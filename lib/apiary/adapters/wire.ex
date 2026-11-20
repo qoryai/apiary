@@ -705,7 +705,7 @@ defmodule Apiary.Adapters.Wire do
 
   def text?(_value, _min, _max), do: false
 
-  # Whether the string `value` is one line as an account's title must be: no character
-  # that `Apiary.Names.refused?/1` refuses, so no line feed or carriage return either.
+  # Whether the string `value` is one line, as an account's title must be. It has no
+  # character that `Apiary.Names.refused?/1` refuses, so no line feed or carriage return.
   defp line?(value) when is_binary(value), do: not Apiary.Names.refused?(value)
 end

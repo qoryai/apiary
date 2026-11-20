@@ -88,9 +88,10 @@ defmodule Apiary.WorkItems.Proposal do
   @spec max_answer() :: pos_integer
   def max_answer, do: @max_short
 
-  # text?/1 is whether `text` is valid UTF-8 with no character that an answer refuses
-  # (questions.schema.json `$defs/text`): none `Apiary.Names.refused?/2` refuses in a text
-  # of several lines kept as written, so tab, line feed and carriage return pass.
+  # text?/1 is whether `text` is valid UTF-8 with no character that an answer refuses.
+  # The check is `Apiary.Names.refused?/2` with `lines: :crlf`: tab, line feed and
+  # carriage return pass. `Apiary.Names` refuses more characters than
+  # questions.schema.json `$defs/text` does, such as the tag characters.
   @doc false
   @spec text?(String.t()) :: boolean
   def text?(text) when is_binary(text),

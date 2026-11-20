@@ -234,7 +234,7 @@ defmodule Apiary.Sources.MemberCommentTest do
       # The control characters, C1 among them, the separators, the bidirectional controls
       # and the format characters a prose line refuses.
       for c <-
-            ~w(0000 0009 000A 001F 007F 0085 009F 00AD 061C 180E 200B 200E 200F 2028 2029 202A 202E 2060 2064 2066 2069 FEFF FFF9 FFFB) do
+            ~w(0000 0009 000A 001F 007F 0085 009F 00AD 061C 180E 200B 200E 200F 2028 2029 202A 202E 2060 2064 2066 2069 FEFF FFF9 FFFB E0067) do
         char = <<String.to_integer(c, 16)::utf8>>
         assert Comment.member_name("da" <> char <> "na@example.com") == "dana", c
       end

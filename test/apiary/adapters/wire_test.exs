@@ -1150,6 +1150,7 @@ defmodule Apiary.Adapters.WireTest do
             %{"account" => %{"ref" => "1001", "title" => "ac\tme"}},
             %{"account" => %{"ref" => "1001", "title" => "acme\u202E"}},
             %{"account" => %{"ref" => "1001", "title" => "ac\u200Bme"}},
+            %{"account" => %{"ref" => "1001", "title" => "ac\u{E0067}me"}},
             %{"account" => %{"ref" => "1001", "title" => "ac\u0085me"}}
           ] do
         assert Wire.grant_report(Map.merge(body, change)) == :error, inspect(change)

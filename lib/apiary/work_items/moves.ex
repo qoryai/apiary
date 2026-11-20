@@ -966,10 +966,10 @@ defmodule Apiary.WorkItems.Moves do
   # (`Apiary.WorkItems.Explore.member_view/2`).
   @no_run_at_stage [:gate | @no_run]
 
-  # A member's name in the questions and the review comments: at most 160 characters,
-  # with none of the white space and the characters `$defs/line` refuses
-  # (`priv/schemas/artifacts/questions.schema.json`, `Apiary.Names.refused?/1`), each run
-  # of them made one space.
+  # A member's name in the questions and the review comments: at most 160 characters.
+  # Each run of white space, and of characters that `Apiary.Names.refused?/1` refuses,
+  # becomes one space. `Apiary.Names` refuses more characters than `$defs/line` does in
+  # `priv/schemas/artifacts/questions.schema.json`, such as the tag characters.
   @member_name 160
   # A member's name in the questions and the review comments when nothing of it is left
   # for one line (`person_name/1`).

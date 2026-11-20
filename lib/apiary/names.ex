@@ -1,16 +1,21 @@
 defmodule Apiary.Names do
   @moduledoc """
-  The characters a name or a label a person types may hold, where other people read it:
-  a workspace's name, a node's, a pool's, a gateway's and an adapter's, an access key's
-  label, a service connection's name and a secret's note.
+  The characters that a text a person types may contain, where other people read it.
+  Such texts are names and labels, such as a workspace's name or an access key's label.
+  They are also texts of several lines, such as a comment or a first instruction.
 
-  None may be a control character (C0, DEL, C1), a format character (category Cf: the
-  bidirectional controls, the zero-width space, the byte order mark, the soft hyphen, tag
-  characters and the like) or the line or paragraph separator (U+2028, U+2029), which
-  would hide part of the name, or make it, or the text around it, read otherwise than it
-  is. The join controls ZWNJ and ZWJ stay allowed: a name in some scripts, and an emoji
-  sequence, needs them. An organisation's name refuses the same control and format
-  characters, and keeps more rules (`Apiary.Organisations.Organisation.validate_name/2`).
+  No such text may contain a control character (C0, DEL, C1). It may not contain a format
+  character either (category Cf). Cf covers the bidirectional controls, the zero-width
+  space, the byte order mark, the soft hyphen and the tag characters. The line and
+  paragraph separators (U+2028, U+2029) are refused too. Each of these can hide part of
+  the text, or make the text read otherwise than it is.
+
+  The join controls ZWNJ and ZWJ stay allowed: a name in some scripts needs them, and so
+  does an emoji sequence. With `lines: true`, tab and line feed are allowed too. With
+  `lines: :crlf`, carriage return is allowed as well, for a text kept as it was written.
+
+  An organisation's name refuses the same control and format characters. It has more
+  rules too (`Apiary.Organisations.Organisation.validate_name/2`).
   """
   use Gettext, backend: ApiaryWeb.Gettext
   import Ecto.Changeset
@@ -55,11 +60,9 @@ defmodule Apiary.Names do
   def refused?(text, opts \\ []) when is_binary(text),
     do: not String.valid?(text) or Regex.match?(pattern(opts), text)
 
-  defp pattern(opts) do
-    case Keyword.get(opts, :lines, false) do
-      :crlf -> @refused_in_crlf_lines
-      lines when lines in [false, nil] -> @refused
-      _true -> @refused_in_lines
-    end
-  end
+  defp pattern(opts), do: lines_pattern(Keyword.get(opts, :lines, false))
+
+  defp lines_pattern(false), do: @refused
+  defp lines_pattern(true), do: @refused_in_lines
+  defp lines_pattern(:crlf), do: @refused_in_crlf_lines
 end

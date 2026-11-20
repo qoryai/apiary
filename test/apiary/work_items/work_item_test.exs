@@ -793,21 +793,19 @@ defmodule Apiary.WorkItems.WorkItemTest do
                snapshot(%{first_instruction: "One\tline\r\nand the next, ünïcödé."})
              ).valid?
 
-      for text <- [
-            "a\u0000b",
-            "a\u001Bb",
-            "a\u007Fb",
-            "a\u0085b",
-            "a\u00ADb",
-            "a\u202Eb",
-            "a\u2066b",
-            "a\uFEFFb"
+      for {text, message} <- [
+            {"a\u0000b", "must not contain control characters"},
+            {"a\u001Bb", "must not contain control characters"},
+            {"a\u007Fb", "must not contain control characters"},
+            {"a\u0085b", "must not contain control characters"},
+            {"a\u00ADb", "must not contain invisible characters"},
+            {"a\u202Eb", "must not contain invisible characters"},
+            {"a\u2066b", "must not contain invisible characters"},
+            {"a\uFEFFb", "must not contain invisible characters"},
+            {"a\u{E0067}b", "must not contain invisible characters"}
           ] do
         changeset = WorkItem.take_in_changeset(%WorkItem{}, snapshot(%{first_instruction: text}))
-
-        assert %{first_instruction: ["must not contain control characters"]} =
-                 errors_on(changeset),
-               inspect(text)
+        assert %{first_instruction: [^message]} = errors_on(changeset), inspect(text)
 
         again =
           WorkItem.take_in_again_changeset(
@@ -815,17 +813,28 @@ defmodule Apiary.WorkItems.WorkItemTest do
             again(%{first_instruction: text})
           )
 
-        assert %{first_instruction: ["must not contain control characters"]} =
-                 errors_on(again),
-               inspect(text)
+        assert %{first_instruction: [^message]} = errors_on(again), inspect(text)
       end
+    end
+
+    test "has each message once for a control and a format character together" do
+      changeset =
+        WorkItem.take_in_changeset(
+          %WorkItem{},
+          snapshot(%{first_instruction: "a\u0007b\u200Bc\u0001d\u202Ee"})
+        )
+
+      assert Enum.sort(errors_on(changeset).first_instruction) == [
+               "must not contain control characters",
+               "must not contain invisible characters"
+             ]
     end
 
     test "is refused with a zero-width space" do
       changeset =
         WorkItem.take_in_changeset(%WorkItem{}, snapshot(%{first_instruction: "a\u200Bb"}))
 
-      assert %{first_instruction: ["must not contain control characters"]} =
+      assert %{first_instruction: ["must not contain invisible characters"]} =
                errors_on(changeset)
     end
 
@@ -838,7 +847,7 @@ defmodule Apiary.WorkItems.WorkItemTest do
           snapshot(%{first_instruction: "Go, team #{flag}"})
         )
 
-      assert %{first_instruction: ["must not contain control characters"]} =
+      assert %{first_instruction: ["must not contain invisible characters"]} =
                errors_on(changeset)
     end
 

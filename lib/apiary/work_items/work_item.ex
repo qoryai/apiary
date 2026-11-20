@@ -243,10 +243,9 @@ defmodule Apiary.WorkItems.WorkItem do
   def test_collection_title, do: @test_collection_title
 
   # test_changeset/2 is the changeset of a new test work item: the line a person typed as
-  # its `title`, not blank, within the title's bounds and with no character
-  # `Apiary.Names.validate_characters/3` refuses in a text of several lines but carriage
-  # return, and its owner;
-  # `test` set, `test_collection_title/0` as its collection's title, a fresh public id
+  # its `title`, and its owner. The title is not blank and is within the title's bounds.
+  # It has no character that `Apiary.Names.validate_characters/3` refuses with
+  # `lines: :crlf` (`validate_text/2`). The changeset has `test` set, `test_collection_title/0` as its collection's title, a fresh public id
   # and take in 1. It has no ticket, no connection, no adapter and no target, whatever
   # `attrs` holds, in every domain. A second live test work item of the workspace is an
   # error on `test`. The workspace, the number, the state and who took it in, and when,
@@ -263,7 +262,7 @@ defmodule Apiary.WorkItems.WorkItem do
         do: [title: {"can't be blank", validation: :required}],
         else: []
     end)
-    |> Apiary.Names.validate_characters(:title, lines: :crlf)
+    |> validate_text(:title)
     |> put_change(:test, true)
     |> put_change(:collection_title, @test_collection_title)
     |> put_change(:public_id, Apiary.PublicId.generate(@prefix))
@@ -297,12 +296,45 @@ defmodule Apiary.WorkItems.WorkItem do
     end
   end
 
-  # The first instruction: at most `@max_instruction` code points, and no character
-  # `Apiary.Names.validate_characters/3` refuses in a text of several lines but carriage
-  # return, so that a work item taken in can always be given to its run as it was written.
+  # The first instruction: at most `@max_instruction` code points. It has no character
+  # that `Apiary.Names.validate_characters/3` refuses with `lines: :crlf`. So a work item
+  # taken in can always be given to its run as it was written.
   defp validate_instruction(changeset) do
     changeset
     |> validate_length(:first_instruction, max: @max_instruction, count: :codepoints)
-    |> Apiary.Names.validate_characters(:first_instruction, lines: :crlf)
+    |> validate_text(:first_instruction)
+  end
+
+  # A typed text that `Apiary.Names.refused?/2` refuses with `lines: :crlf`. A control
+  # character (Cc) is an error with one message. A format character (Cf), U+2028 or
+  # U+2029 is an error with the other. Text that is not UTF-8 has both errors.
+  defp validate_text(changeset, field) do
+    changeset
+    |> validate_change(field, fn ^field, text ->
+      if :control in refused_kinds(text),
+        do: [{field, dgettext_noop("errors", "must not contain control characters")}],
+        else: []
+    end)
+    |> validate_change(field, fn ^field, text ->
+      if :invisible in refused_kinds(text),
+        do: [{field, dgettext_noop("errors", "must not contain invisible characters")}],
+        else: []
+    end)
+  end
+
+  defp refused_kinds(text) do
+    cond do
+      not String.valid?(text) ->
+        [:control, :invisible]
+
+      Apiary.Names.refused?(text, lines: :crlf) ->
+        for char <- String.codepoints(text),
+            Apiary.Names.refused?(char, lines: :crlf),
+            uniq: true,
+            do: if(Regex.match?(~r/\p{Cc}/u, char), do: :control, else: :invisible)
+
+      true ->
+        []
+    end
   end
 end

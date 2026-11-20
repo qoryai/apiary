@@ -131,6 +131,9 @@ defmodule Apiary.WorkItems.ReviewCommentsTest do
       assert WorkItems.review_comment(scope, work_item, 1, "a\u200Bb") ==
                {:error, {:invalid, %{comment: :characters}}}
 
+      assert WorkItems.review_comment(scope, work_item, 1, "a\u{E0067}b") ==
+               {:error, {:invalid, %{comment: :characters}}}
+
       assert WorkItems.review_comment(scope, work_item, 1, %{"1" => @comment}) ==
                {:error, {:invalid, :form}}
 

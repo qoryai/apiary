@@ -678,11 +678,13 @@ msgstr ""
 #: lib/apiary/accounts/user.ex
 #: lib/apiary/names.ex
 #: lib/apiary/organisations/organisation.ex
+#: lib/apiary/work_items/work_item.ex
 #, elixir-autogen, elixir-format
 msgid "must not contain control characters"
 msgstr ""
 
 #: lib/apiary/organisations/organisation.ex
+#: lib/apiary/work_items/work_item.ex
 #, elixir-autogen, elixir-format
 msgid "must not contain invisible characters"
 msgstr ""
