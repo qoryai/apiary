@@ -492,6 +492,12 @@ defmodule Apiary.MachineTypesTest do
         assert Keyword.has_key?(changeset.errors, :name), inspect(name)
       end
 
+      # A name of only U+200C, or of U+200D and spaces, is blank.
+      for name <- ["\u200C", " \u200D  "] do
+        changeset = MachineType.changeset(%MachineType{}, %{@large | name: name})
+        assert changeset.errors[:name] == {"can't be blank", [validation: :required]}
+      end
+
       # A format character is the error a control character is.
       for name <- ["Zero\u200Bwidth", "Flag \u{1F3F4}\u{E0067}\u{E007F}"] do
         changeset = MachineType.changeset(%MachineType{}, %{@large | name: name})

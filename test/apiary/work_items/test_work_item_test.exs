@@ -214,6 +214,13 @@ defmodule Apiary.WorkItems.TestWorkItemTest do
       end
     end
 
+    test "refuses a line of only U+200C, or of U+200D and spaces, as blank" do
+      for line <- ["\u200C", " \u200D  "] do
+        assert %{title: ["can't be blank"]} =
+                 errors_on(changeset(%{title: line, owner_id: Ecto.UUID.generate()}))
+      end
+    end
+
     test "keeps a line with a carriage return and line feed" do
       assert changeset(%{title: "Say hi\r\nand stop", owner_id: Ecto.UUID.generate()}).valid?
     end

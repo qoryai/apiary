@@ -259,7 +259,7 @@ defmodule Apiary.WorkItems.WorkItem do
     |> validate_required([:title, :owner_id])
     |> validate_length(:title, min: 1, max: @max_title, count: :codepoints)
     |> validate_change(:title, fn :title, line ->
-      if String.trim(line) == "",
+      if Apiary.Names.blank?(line),
         do: [title: {"can't be blank", validation: :required}],
         else: []
     end)

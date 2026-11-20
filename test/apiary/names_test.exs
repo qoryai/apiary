@@ -83,6 +83,13 @@ defmodule Apiary.NamesTest do
     end
   end
 
+  test "blank?/1 is true for a text of only white space, U+200C and U+200D" do
+    for text <- ["", "  ", "\u200C", "\u200D  ", " \u200C\u200D\t"],
+        do: assert(Names.blank?(text))
+
+    for text <- ["a", "\u200Ca", "👩\u200D💻"], do: refute(Names.blank?(text))
+  end
+
   describe "a text kept as written (lines: :crlf)" do
     test "keeps tab, line feed and carriage return" do
       assert errors("One\tline\r\nand the next\r", lines: :crlf) == []

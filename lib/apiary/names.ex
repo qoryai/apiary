@@ -60,6 +60,14 @@ defmodule Apiary.Names do
   def refused?(text, opts \\ []) when is_binary(text),
     do: not String.valid?(text) or Regex.match?(pattern(opts), text)
 
+  @doc """
+  blank?/1 is true when `text` is empty or has only white space, U+200C and U+200D. The
+  join controls show nothing on their own, so a text of only them is blank.
+  """
+  @spec blank?(String.t()) :: boolean
+  def blank?(text) when is_binary(text),
+    do: text |> String.replace(["\u200C", "\u200D"], "") |> String.trim() == ""
+
   defp pattern(opts), do: lines_pattern(Keyword.get(opts, :lines, false))
 
   defp lines_pattern(false), do: @refused
