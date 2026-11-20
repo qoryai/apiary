@@ -214,6 +214,10 @@ defmodule Apiary.WorkItems.TestWorkItemTest do
       end
     end
 
+    test "keeps a line with a carriage return and line feed" do
+      assert changeset(%{title: "Say hi\r\nand stop", owner_id: Ecto.UUID.generate()}).valid?
+    end
+
     test "refuses a line with a zero-width space" do
       assert %{title: ["must not contain control characters"]} =
                errors_on(changeset(%{title: "hidden\u200Bword", owner_id: Ecto.UUID.generate()}))

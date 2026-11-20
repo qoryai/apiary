@@ -68,11 +68,30 @@ defmodule Apiary.NamesTest do
     for text <- ["a\nb", "a\tb"] do
       assert Names.refused?(text), inspect(text)
       refute Names.refused?(text, lines: true), inspect(text)
+      refute Names.refused?(text, lines: :crlf), inspect(text)
     end
+
+    assert Names.refused?("a\r\nb", lines: true)
+    refute Names.refused?("a\r\nb", lines: :crlf)
+    assert Names.refused?("a\r\n\u200Bb", lines: :crlf)
 
     for text <- ["Build 01", "👩\u200D💻 builds", "می\u200Cخواهم", ""] do
       refute Names.refused?(text), inspect(text)
       refute Names.refused?(text, lines: true), inspect(text)
+    end
+  end
+
+  describe "a text kept as written (lines: :crlf)" do
+    test "keeps tab, line feed and carriage return" do
+      assert errors("One\tline\r\nand the next\r", lines: :crlf) == []
+    end
+
+    test "refuses every other control or format character" do
+      for cp <- [0x0, 0x7, 0xB, 0xC, 0x1B, 0x7F, 0x85, 0x200B, 0x202E, 0xE0067, 0x2028] do
+        assert errors("Build\r\n#{<<cp::utf8>>}01", lines: :crlf) ==
+                 ["must not contain control characters"],
+               Integer.to_string(cp, 16)
+      end
     end
   end
 

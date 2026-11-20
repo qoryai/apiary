@@ -177,7 +177,7 @@ defmodule Apiary.Dispatches.Inputs do
     instruction = instruction(work_item)
 
     if (test or AdapterWire.url?(url)) and code_points(instruction) <= @max_instruction and
-         not Apiary.Names.refused?(instruction, lines: true),
+         not Apiary.Names.refused?(instruction, lines: :crlf),
        do: :ok,
        else: {:error, :inputs_invalid}
   end

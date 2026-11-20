@@ -244,7 +244,8 @@ defmodule Apiary.WorkItems.WorkItem do
 
   # test_changeset/2 is the changeset of a new test work item: the line a person typed as
   # its `title`, not blank, within the title's bounds and with no character
-  # `Apiary.Names.validate_characters/3` refuses in a text of several lines, and its owner;
+  # `Apiary.Names.validate_characters/3` refuses in a text of several lines but carriage
+  # return, and its owner;
   # `test` set, `test_collection_title/0` as its collection's title, a fresh public id
   # and take in 1. It has no ticket, no connection, no adapter and no target, whatever
   # `attrs` holds, in every domain. A second live test work item of the workspace is an
@@ -262,7 +263,7 @@ defmodule Apiary.WorkItems.WorkItem do
         do: [title: {"can't be blank", validation: :required}],
         else: []
     end)
-    |> Apiary.Names.validate_characters(:title, lines: true)
+    |> Apiary.Names.validate_characters(:title, lines: :crlf)
     |> put_change(:test, true)
     |> put_change(:collection_title, @test_collection_title)
     |> put_change(:public_id, Apiary.PublicId.generate(@prefix))
@@ -297,11 +298,11 @@ defmodule Apiary.WorkItems.WorkItem do
   end
 
   # The first instruction: at most `@max_instruction` code points, and no character
-  # `Apiary.Names.validate_characters/3` refuses in a text of several lines, so that a
-  # work item taken in can always be given to its run as it was written.
+  # `Apiary.Names.validate_characters/3` refuses in a text of several lines but carriage
+  # return, so that a work item taken in can always be given to its run as it was written.
   defp validate_instruction(changeset) do
     changeset
     |> validate_length(:first_instruction, max: @max_instruction, count: :codepoints)
-    |> Apiary.Names.validate_characters(:first_instruction, lines: true)
+    |> Apiary.Names.validate_characters(:first_instruction, lines: :crlf)
   end
 end

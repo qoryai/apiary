@@ -787,15 +787,14 @@ defmodule Apiary.WorkItems.WorkItemTest do
   end
 
   describe "the first instruction" do
-    test "keeps tab and line feed, and refuses every other control or format character" do
+    test "keeps tab, line feed and carriage return, and refuses other control characters" do
       assert WorkItem.take_in_changeset(
                %WorkItem{},
-               snapshot(%{first_instruction: "One\tline\nand the next, ünïcödé."})
+               snapshot(%{first_instruction: "One\tline\r\nand the next, ünïcödé."})
              ).valid?
 
       for text <- [
             "a\u0000b",
-            "a\rb",
             "a\u001Bb",
             "a\u007Fb",
             "a\u0085b",

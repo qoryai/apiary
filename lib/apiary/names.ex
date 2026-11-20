@@ -18,6 +18,8 @@ defmodule Apiary.Names do
   @refused ~r/(?![\x{200C}\x{200D}])[\p{Cc}\p{Cf}\x{2028}\x{2029}]/u
   # The same, but for tab and line feed: a text of several lines.
   @refused_in_lines ~r/(?![\x{9}\x{A}\x{200C}\x{200D}])[\p{Cc}\p{Cf}\x{2028}\x{2029}]/u
+  # The same, but for carriage return too: a text of several lines kept as written.
+  @refused_in_crlf_lines ~r/(?![\x{9}\x{A}\x{D}\x{200C}\x{200D}])[\p{Cc}\p{Cf}\x{2028}\x{2029}]/u
 
   @doc """
   validate_characters/3 refuses a `field` of `changeset` that is not UTF-8 text (`must be
@@ -26,7 +28,8 @@ defmodule Apiary.Names do
 
   With `lines: true`, for a text of several lines a person writes, tab and line feed are
   allowed too; every other character above stays refused, the carriage return among
-  them, which the caller turns into a line feed first where it takes one.
+  them, which the caller turns into a line feed first where it takes one. With
+  `lines: :crlf`, the carriage return is allowed too, for a text kept as it was written.
   """
   @spec validate_characters(Ecto.Changeset.t(), atom, keyword) :: Ecto.Changeset.t()
   def validate_characters(changeset, field, opts \\ []) do
@@ -52,6 +55,11 @@ defmodule Apiary.Names do
   def refused?(text, opts \\ []) when is_binary(text),
     do: not String.valid?(text) or Regex.match?(pattern(opts), text)
 
-  defp pattern(opts),
-    do: if(Keyword.get(opts, :lines, false), do: @refused_in_lines, else: @refused)
+  defp pattern(opts) do
+    case Keyword.get(opts, :lines, false) do
+      :crlf -> @refused_in_crlf_lines
+      lines when lines in [false, nil] -> @refused
+      _true -> @refused_in_lines
+    end
+  end
 end
