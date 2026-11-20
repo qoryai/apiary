@@ -269,7 +269,6 @@ defmodule Apiary.Artifacts do
 
   @stage_id ~r/\A[A-Za-z0-9_-]{1,64}\z/
   @max_note 4000
-  @refused_in_note ~r/(?![\x{9}\x{A}\x{200C}\x{200D}])[\p{Cc}\p{Cf}\x{2028}\x{2029}]/u
 
   # The types only the member actions write for a person (`Apiary.WorkItems.Moves`).
   @member_types ~w(questions review-comments)
@@ -1064,7 +1063,7 @@ defmodule Apiary.Artifacts do
   defp note?(note) when is_binary(note) do
     byte_size(note) <= 4 * @max_note and String.valid?(note) and
       length(String.to_charlist(note)) <= @max_note and
-      not Regex.match?(@refused_in_note, note)
+      not Apiary.Names.refused?(note, lines: true)
   end
 
   defp note?(_note), do: false

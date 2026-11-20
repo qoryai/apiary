@@ -682,6 +682,22 @@ defmodule Apiary.WorkItems.ReviewCommentsTest do
                Apiary.Explore.Questions.newest(reload(work_item))
     end
 
+    test "has a flag's tag characters made one space", %{scope: scope} do
+      work_item = scope |> taken_in_fixture() |> end_run!(questions_result(["Which basket?"]))
+      flag = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}"
+
+      {1, _rows} =
+        Repo.update_all(from(u in Apiary.Accounts.User, where: u.id == ^scope.user.id),
+          set: [email: "Ann#{flag}Example@example.com"]
+        )
+
+      assert {:ok, _} = WorkItems.answer(scope, work_item, 1, %{"1" => "The small one."})
+      name = "Ann\u{1F3F4} Example"
+
+      assert {_version, %{"questions" => [%{"answer" => %{"by" => %{"name" => ^name}}}]}} =
+               Apiary.Explore.Questions.newest(reload(work_item))
+    end
+
     test "is unnamed member when nothing of it is left for one line", %{scope: scope} do
       work_item = scope |> taken_in_fixture() |> end_run!(questions_result(["Which basket?"]))
 

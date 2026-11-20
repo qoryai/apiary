@@ -59,8 +59,6 @@ defmodule Apiary.WorkItems.Proposal do
   # questions.schema.json: `$defs/short_text`, and the most questions a form shows.
   @max_short 2000
   @max_questions 20
-  # questions.schema.json `$defs/text`: the characters a text refuses.
-  @refused ~r/[\x{0}-\x{8}\x{B}\x{C}\x{E}-\x{1F}\x{7F}-\x{9F}\x{AD}\x{61C}\x{180E}\x{200B}\x{200E}\x{200F}\x{2028}\x{2029}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}\x{FEFF}\x{FFF9}-\x{FFFB}]/u
 
   @typedoc "An option a run offers for a question."
   @type option :: %{
@@ -91,11 +89,12 @@ defmodule Apiary.WorkItems.Proposal do
   def max_answer, do: @max_short
 
   # text?/1 is whether `text` is valid UTF-8 with no character that an answer refuses
-  # (questions.schema.json `$defs/text`).
+  # (questions.schema.json `$defs/text`): none `Apiary.Names.refused?/2` refuses in a text
+  # of several lines kept as written, so tab, line feed and carriage return pass.
   @doc false
   @spec text?(String.t()) :: boolean
   def text?(text) when is_binary(text),
-    do: String.valid?(text) and not Regex.match?(@refused, text)
+    do: not Apiary.Names.refused?(text, lines: :crlf)
 
   # max_questions/0 is the most questions a form answers at once.
   @doc false
@@ -327,7 +326,7 @@ defmodule Apiary.WorkItems.Proposal do
   end
 
   defp clean(value) do
-    if String.valid?(value) and not Regex.match?(@refused, value),
+    if text?(value),
       do: {:ok, normal(value)},
       else: {:error, :characters}
   end
