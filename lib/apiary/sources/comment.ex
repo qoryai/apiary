@@ -50,10 +50,6 @@ defmodule Apiary.Sources.Comment do
   @prefix "sc"
   @post_states [:posting, :posted, :not_posted, :kept]
   @post_failures [:item_gone, :not_permitted, :too_long, :unreachable, :deleted_at_source]
-  # The characters a prose line refuses (`description.schema.json`, `$defs.line`): the
-  # control characters, the bidirectional controls, the line and paragraph separators and
-  # the format characters that are usually not shown.
-  @not_in_line ~r/[\x{0}-\x{1F}\x{7F}-\x{9F}\x{AD}\x{61C}\x{180E}\x{200B}\x{200E}\x{200F}\x{2028}\x{2029}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}\x{FEFF}\x{FFF9}-\x{FFFB}]/u
   # A character other than a space: `author_name` has at least one.
   @not_only_spaces ~r/[^\x{20}\x{A0}\x{1680}\x{2000}-\x{200A}\x{202F}\x{205F}\x{3000}]/u
   # The name of a member's comment when the rule takes nothing of its account's short name.
@@ -155,8 +151,9 @@ defmodule Apiary.Sources.Comment do
   # (`Apiary.Accounts.User.short_name/1`), made to follow the contract's rule for the
   # name of a comment entry (`changes.schema.json`, `author_name`, a prose line of
   # `description.schema.json`): without the characters a prose line refuses
-  # (`@not_in_line`), cut to 100 characters, code points, and with at least one that is
-  # not a space (`@not_only_spaces`). `Member` when nothing is left that the rule takes.
+  # (`Apiary.Names.refused?/1`), cut to 100 characters, code points, and with at least
+  # one that is not a space (`@not_only_spaces`). `Member` when nothing is left that the
+  # rule takes.
   @doc false
   @spec member_name(String.t() | nil) :: String.t()
   def member_name(email) do
@@ -165,8 +162,8 @@ defmodule Apiary.Sources.Comment do
         do:
           email
           |> Apiary.Accounts.User.short_name()
-          |> String.replace(@not_in_line, "")
           |> String.codepoints()
+          |> Enum.reject(&Apiary.Names.refused?/1)
           |> Enum.take(@max_name)
           |> Enum.join(),
         else: ""
@@ -176,13 +173,13 @@ defmodule Apiary.Sources.Comment do
 
   # member_name?/1 is true when `name` is a name the contract's rule takes for a comment
   # entry, as `member_name/1` makes one: valid UTF-8, 1 to 100 characters, code points,
-  # none a prose line refuses, at least one not a space.
+  # none a prose line refuses (`Apiary.Names.refused?/1`), at least one not a space.
   @doc false
   @spec member_name?(term) :: boolean
   def member_name?(name) do
     is_binary(name) and String.valid?(name) and byte_size(name) <= 4 * @max_name and
       length(String.to_charlist(name)) in 1..@max_name and
-      not String.match?(name, @not_in_line) and
+      not Apiary.Names.refused?(name) and
       String.match?(name, @not_only_spaces)
   end
 

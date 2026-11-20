@@ -73,10 +73,6 @@ defmodule Apiary.Dispatches.Inputs do
   @former_member "former member"
   # explore/v1 inputs.schema.json: `$defs/member` name, 1 to 160 characters on one line.
   @max_name 160
-  # inputs.schema.json `$defs/text`: the characters a text refuses; a name refuses tab,
-  # line feed and carriage return besides.
-  @refused_in_text ~r/[\x{0}-\x{8}\x{B}\x{C}\x{E}-\x{1F}\x{7F}-\x{9F}\x{AD}\x{61C}\x{180E}\x{200B}\x{200E}\x{200F}\x{2028}\x{2029}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}\x{FEFF}\x{FFF9}-\x{FFFB}]/u
-  @refused_in_name ~r/[\x{9}\x{A}\x{D}]/u
   @max_instruction 4000
 
   # max_bytes/0 is the most bytes an input takes, encoded.
@@ -173,9 +169,7 @@ defmodule Apiary.Dispatches.Inputs do
   end
 
   defp name?(name),
-    do:
-      code_points(name) in 1..@max_name and not Regex.match?(@refused_in_text, name) and
-        not Regex.match?(@refused_in_name, name)
+    do: code_points(name) in 1..@max_name and not Apiary.Names.refused?(name)
 
   # What the database does not hold to the contract's rules already. A test work item has
   # no address to check.
@@ -183,7 +177,7 @@ defmodule Apiary.Dispatches.Inputs do
     instruction = instruction(work_item)
 
     if (test or AdapterWire.url?(url)) and code_points(instruction) <= @max_instruction and
-         not Regex.match?(@refused_in_text, instruction),
+         not Apiary.Names.refused?(instruction, lines: true),
        do: :ok,
        else: {:error, :inputs_invalid}
   end

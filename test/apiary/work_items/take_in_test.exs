@@ -287,8 +287,8 @@ defmodule Apiary.WorkItems.TakeInTest do
       for {text, message} <- [
             {long, "should be at most %{count} character(s)"},
             {"stop\u0007here", "must not contain control characters"},
-            {"hidden\u200Bword", "must not contain invisible characters"},
-            {"turned\u202Earound", "must not contain invisible characters"}
+            {"hidden\u200Bword", "must not contain control characters"},
+            {"turned\u202Earound", "must not contain control characters"}
           ] do
         assert {:error, %Ecto.Changeset{} = changeset} =
                  WorkItems.take_in(ctx.scope, ctx.ticket.public_id, %{first_instruction: text})

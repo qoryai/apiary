@@ -57,6 +57,25 @@ defmodule Apiary.NamesTest do
     assert errors("a\tb", lines: false) == ["must not contain control characters"]
   end
 
+  test "refused?/2 is true for a text validate_characters/3 refuses, with the same lines:" do
+    flag = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}"
+
+    for text <- ["Build\u200B01", "Scotland #{flag}", "a\rb", "a\u2028b", <<0xFF>>] do
+      assert Names.refused?(text), inspect(text)
+      assert Names.refused?(text, lines: true), inspect(text)
+    end
+
+    for text <- ["a\nb", "a\tb"] do
+      assert Names.refused?(text), inspect(text)
+      refute Names.refused?(text, lines: true), inspect(text)
+    end
+
+    for text <- ["Build 01", "👩\u200D💻 builds", "می\u200Cخواهم", ""] do
+      refute Names.refused?(text), inspect(text)
+      refute Names.refused?(text, lines: true), inspect(text)
+    end
+  end
+
   describe "a text of several lines (lines: true)" do
     test "keeps tab and line feed" do
       for text <- ["First line\nsecond line", "a\tb", "\n\nThree\n", "Build 01"] do

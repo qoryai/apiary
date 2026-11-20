@@ -30,14 +30,12 @@ defmodule Apiary.Names do
   """
   @spec validate_characters(Ecto.Changeset.t(), atom, keyword) :: Ecto.Changeset.t()
   def validate_characters(changeset, field, opts \\ []) do
-    refused = if Keyword.get(opts, :lines, false), do: @refused_in_lines, else: @refused
-
     validate_change(changeset, field, fn ^field, value ->
       cond do
         not String.valid?(value) ->
           [{field, dgettext_noop("errors", "must be UTF-8 text")}]
 
-        Regex.match?(refused, value) ->
+        Regex.match?(pattern(opts), value) ->
           [{field, dgettext_noop("errors", "must not contain control characters")}]
 
         true ->
@@ -45,4 +43,15 @@ defmodule Apiary.Names do
       end
     end)
   end
+
+  @doc """
+  refused?/2 is true when `text` is not UTF-8 text or contains a character that
+  `validate_characters/3` refuses, with the same `lines:` option.
+  """
+  @spec refused?(String.t(), keyword) :: boolean
+  def refused?(text, opts \\ []) when is_binary(text),
+    do: not String.valid?(text) or Regex.match?(pattern(opts), text)
+
+  defp pattern(opts),
+    do: if(Keyword.get(opts, :lines, false), do: @refused_in_lines, else: @refused)
 end

@@ -208,11 +208,22 @@ defmodule Apiary.WorkItems.TestWorkItemTest do
 
       for {line, message} <- [
             {"stop\u0007here", "must not contain control characters"},
-            {"hidden\u200Bword", "must not contain invisible characters"},
-            {"turned\u202Earound", "must not contain invisible characters"}
+            {"turned\u202Earound", "must not contain control characters"}
           ] do
         assert %{title: [^message]} = errors_on(changeset(%{title: line, owner_id: owner_id}))
       end
+    end
+
+    test "refuses a line with a zero-width space" do
+      assert %{title: ["must not contain control characters"]} =
+               errors_on(changeset(%{title: "hidden\u200Bword", owner_id: Ecto.UUID.generate()}))
+    end
+
+    test "refuses a line with a flag's tag characters" do
+      flag = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}"
+
+      assert %{title: ["must not contain control characters"]} =
+               errors_on(changeset(%{title: "Hi #{flag}", owner_id: Ecto.UUID.generate()}))
     end
   end
 

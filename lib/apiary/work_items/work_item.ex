@@ -62,11 +62,6 @@ defmodule Apiary.WorkItems.WorkItem do
   # definitions.schema.json: $defs.url as a ticket's is held, and $defs.target's system.
   @url ~r{\Ahttps://[^/?#@\s]+([/?#]\S*)?\z}
   @system ~r/\A[a-z0-9.-]{1,253}\z/
-  # explore v1 inputs.schema.json `$defs/text`, to which a run's input holds the first
-  # instruction: the control characters it refuses (tab, line feed and carriage return
-  # are allowed), then the other characters it refuses, which do not show.
-  @control ~r/[\x{0}-\x{8}\x{B}\x{C}\x{E}-\x{1F}\x{7F}-\x{9F}]/u
-  @invisible ~r/[\x{AD}\x{61C}\x{180E}\x{200B}\x{200E}\x{200F}\x{2028}\x{2029}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}\x{FEFF}\x{FFF9}-\x{FFFB}]/u
 
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
@@ -248,8 +243,8 @@ defmodule Apiary.WorkItems.WorkItem do
   def test_collection_title, do: @test_collection_title
 
   # test_changeset/2 is the changeset of a new test work item: the line a person typed as
-  # its `title`, not blank, within the title's bounds and with none of the characters a
-  # run's input refuses in a text, as a first instruction holds them, and its owner;
+  # its `title`, not blank, within the title's bounds and with no character
+  # `Apiary.Names.validate_characters/3` refuses in a text of several lines, and its owner;
   # `test` set, `test_collection_title/0` as its collection's title, a fresh public id
   # and take in 1. It has no ticket, no connection, no adapter and no target, whatever
   # `attrs` holds, in every domain. A second live test work item of the workspace is an
@@ -267,16 +262,7 @@ defmodule Apiary.WorkItems.WorkItem do
         do: [title: {"can't be blank", validation: :required}],
         else: []
     end)
-    |> refuse_in_text(
-      :title,
-      @control,
-      dgettext_noop("errors", "must not contain control characters")
-    )
-    |> refuse_in_text(
-      :title,
-      @invisible,
-      dgettext_noop("errors", "must not contain invisible characters")
-    )
+    |> Apiary.Names.validate_characters(:title, lines: true)
     |> put_change(:test, true)
     |> put_change(:collection_title, @test_collection_title)
     |> put_change(:public_id, Apiary.PublicId.generate(@prefix))
@@ -310,29 +296,12 @@ defmodule Apiary.WorkItems.WorkItem do
     end
   end
 
-  # The first instruction: at most `@max_instruction` code points, and none of the
-  # characters a run's input refuses in a text, so that a work item taken in can always
-  # be given to its run as it was written.
+  # The first instruction: at most `@max_instruction` code points, and no character
+  # `Apiary.Names.validate_characters/3` refuses in a text of several lines, so that a
+  # work item taken in can always be given to its run as it was written.
   defp validate_instruction(changeset) do
     changeset
     |> validate_length(:first_instruction, max: @max_instruction, count: :codepoints)
-    |> refuse_in_text(
-      :first_instruction,
-      @control,
-      dgettext_noop("errors", "must not contain control characters")
-    )
-    |> refuse_in_text(
-      :first_instruction,
-      @invisible,
-      dgettext_noop("errors", "must not contain invisible characters")
-    )
-  end
-
-  defp refuse_in_text(changeset, field, pattern, message) do
-    validate_change(changeset, field, fn ^field, text ->
-      if String.valid?(text) and not Regex.match?(pattern, text),
-        do: [],
-        else: [{field, message}]
-    end)
+    |> Apiary.Names.validate_characters(:first_instruction, lines: true)
   end
 end
