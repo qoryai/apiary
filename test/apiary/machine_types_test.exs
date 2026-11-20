@@ -135,6 +135,11 @@ defmodule Apiary.MachineTypesTest do
       for name <- ["a\u200Cb", "a\u200Db", "a\u00A0b", "a\u3000b", "\u{1F3F4} flag"] do
         assert stored?(name), inspect(name)
       end
+
+      # The neighbours of the ranges the check refuses.
+      for cp <- [0xAC, 0xAE, 0x200A, 0x2010, 0x2065, 0xFEFE, 0xE0080] do
+        assert stored?("a#{<<cp::utf8>>}b"), Integer.to_string(cp, 16)
+      end
     end
   end
 

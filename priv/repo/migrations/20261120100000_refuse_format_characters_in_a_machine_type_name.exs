@@ -1,9 +1,10 @@
 defmodule Apiary.Repo.Migrations.RefuseFormatCharactersInAMachineTypeName do
   use Ecto.Migration
 
-  # A machine type's name refuses what `Apiary.Names.refused?/1` refuses: the control
-  # characters (Cc), the format characters (Cf) but U+200C and U+200D, and U+2028 and
-  # U+2029. Postgres regular expressions have no `\p{Cf}`, so the ranges are written out.
+  # The check refuses a machine type name that has a character `Apiary.Names.refused?/1`
+  # refuses. Those are the control characters (Cc), the format characters (Cf) except
+  # U+200C and U+200D, and U+2028 and U+2029. Postgres regular expressions have no
+  # `\p{Cf}`, so the ranges are written out.
   # shortcut: the Cf ranges are those of the Unicode version that Erlang's regular
   # expressions use; replace them when a newer Unicode version adds a format character.
   @refused "\\x01-\\x1f\\x7f-\\x9f\\u00ad\\u0600-\\u0605\\u061c\\u06dd\\u070f" <>

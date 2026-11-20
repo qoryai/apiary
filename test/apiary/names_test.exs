@@ -75,6 +75,8 @@ defmodule Apiary.NamesTest do
     refute Names.refused?("a\r\nb", lines: :crlf)
     assert Names.refused?("a\r\n\u200Bb", lines: :crlf)
 
+    assert_raise FunctionClauseError, fn -> Names.refused?("a", lines: :yes) end
+
     for text <- ["Build 01", "👩\u200D💻 builds", "می\u200Cخواهم", ""] do
       refute Names.refused?(text), inspect(text)
       refute Names.refused?(text, lines: true), inspect(text)

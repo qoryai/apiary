@@ -245,8 +245,9 @@ defmodule Apiary.WorkItems.WorkItem do
   # test_changeset/2 is the changeset of a new test work item: the line a person typed as
   # its `title`, and its owner. The title is not blank and is within the title's bounds.
   # It has no character that `Apiary.Names.validate_characters/3` refuses with
-  # `lines: :crlf` (`validate_text/2`). The changeset has `test` set, `test_collection_title/0` as its collection's title, a fresh public id
-  # and take in 1. It has no ticket, no connection, no adapter and no target, whatever
+  # `lines: :crlf` (`validate_text/2`). The changeset has `test` set,
+  # `test_collection_title/0` as its collection's title, a fresh public id and take in 1.
+  # It has no ticket, no connection, no adapter and no target, whatever
   # `attrs` holds, in every domain. A second live test work item of the workspace is an
   # error on `test`. The workspace, the number, the state and who took it in, and when,
   # are the caller's to put.
@@ -305,20 +306,20 @@ defmodule Apiary.WorkItems.WorkItem do
     |> validate_text(:first_instruction)
   end
 
-  # A typed text that `Apiary.Names.refused?/2` refuses with `lines: :crlf`. A control
-  # character (Cc) is an error with one message. A format character (Cf), U+2028 or
-  # U+2029 is an error with the other. Text that is not UTF-8 has both errors.
+  # A typed text that `Apiary.Names.refused?/2` refuses with `lines: :crlf` is an error.
+  # Tab, line feed and carriage return pass. A control character (Cc) is the error
+  # `must not contain control characters`. A format character (Cf), U+2028 or U+2029 is
+  # the error `must not contain invisible characters`. Text that is not UTF-8 has both.
   defp validate_text(changeset, field) do
-    changeset
-    |> validate_change(field, fn ^field, text ->
-      if :control in refused_kinds(text),
-        do: [{field, dgettext_noop("errors", "must not contain control characters")}],
-        else: []
-    end)
-    |> validate_change(field, fn ^field, text ->
-      if :invisible in refused_kinds(text),
-        do: [{field, dgettext_noop("errors", "must not contain invisible characters")}],
-        else: []
+    validate_change(changeset, field, fn ^field, text ->
+      kinds = refused_kinds(text)
+
+      for {kind, message} <- [
+            control: dgettext_noop("errors", "must not contain control characters"),
+            invisible: dgettext_noop("errors", "must not contain invisible characters")
+          ],
+          kind in kinds,
+          do: {field, message}
     end)
   end
 

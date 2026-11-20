@@ -856,6 +856,11 @@ defmodule Apiary.WorkItems.WorkItemTest do
         WorkItem.take_in_changeset(%WorkItem{}, snapshot(%{first_instruction: <<0xFF>>}))
 
       refute changeset.valid?
+
+      assert Enum.sort(errors_on(changeset).first_instruction) == [
+               "must not contain control characters",
+               "must not contain invisible characters"
+             ]
     end
   end
 

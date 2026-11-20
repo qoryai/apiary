@@ -28,7 +28,7 @@ defmodule Apiary.Names do
 
   @doc """
   validate_characters/3 refuses a `field` of `changeset` that is not UTF-8 text (`must be
-  UTF-8 text`) or that holds a control character, a format character but ZWNJ and ZWJ, or
+  UTF-8 text`) or that contains a control character, a format character but ZWNJ and ZWJ, or
   a line or paragraph separator (`must not contain control characters`).
 
   With `lines: true`, for a text of several lines a person writes, tab and line feed are
