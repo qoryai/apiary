@@ -62,7 +62,7 @@ defmodule Apiary.Names do
 
   @doc """
   blank?/1 is true when `text` is empty or has only white space, U+200C and U+200D. The
-  join controls show nothing on their own, so a text of only them is blank.
+  join controls have no glyph, so a text of only them is blank.
   """
   @spec blank?(String.t()) :: boolean
   def blank?(text) when is_binary(text),

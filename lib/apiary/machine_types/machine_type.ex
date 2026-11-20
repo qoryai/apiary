@@ -59,8 +59,8 @@ defmodule Apiary.MachineTypes.MachineType do
   one a type may have is an error on `:key` with `validation: :format`, and `default` one
   with `validation: :reserved`; a key another type has, `constraint: :unique`.
 
-  A blank name, or one longer than 100 code points, is an error on `:name`. A name of
-  only white space, U+200C and U+200D is blank (`Apiary.Names.blank?/1`). So is a name
+  A name of only white space, U+200C and U+200D is blank (`Apiary.Names.blank?/1`). A
+  blank name, or one longer than 100 code points, is an error on `:name`. So is a name
   with a character that `Apiary.Names.validate_characters/3` refuses in one line. That
   error is `has invalid format`, with `validation: :format`. The diagnostics contract
   takes a name of 1 to 100 code points with no control character. A name another type
