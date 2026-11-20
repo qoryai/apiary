@@ -787,7 +787,7 @@ defmodule Apiary.WorkItems.WorkItemTest do
   end
 
   describe "the first instruction" do
-    test "holds tab and line feed, and none of the characters a run's input refuses" do
+    test "keeps tab and line feed, and refuses every other control or format character" do
       assert WorkItem.take_in_changeset(
                %WorkItem{},
                snapshot(%{first_instruction: "One\tline\nand the next, ünïcödé."})
