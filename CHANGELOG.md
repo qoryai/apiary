@@ -2162,6 +2162,17 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+<!-- feature: secrets -->
+- In a walled run, the agent reads only the variables whose names start with `AGENT_`,
+  without the prefix: it reads `AGENT_TEST_USER` as `TEST_USER`. To give the agent a
+  variable it read before, add it again with `AGENT_` in front. The run's setup receives
+  every variable, with `AGENT_` removed from the names. A save refuses `AGENT_` alone,
+  `AGENT_` followed by a digit, and names beginning `AGENT_QORY_`. Both Variables pages
+  say which variables the agent reads. A name that no run receives now says “No run
+  receives it”, in place of “On Forager's deny list”, and a save of a name beginning
+  `QORY_` says “names beginning QORY_ are reserved for Qory”, in place of “… reserved for
+  Forager”.
+<!-- /feature -->
 <!-- feature: factory, secrets -->
 - **Organisation settings › Model providers** is now **Model provider keys**, a list with
   one row per key, in the order the keys were added. A row has the key's name, such as

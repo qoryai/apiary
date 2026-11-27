@@ -160,7 +160,19 @@ again, to anyone, and the page lists only names, value IDs and who changed each 
 when. A **variable** is a plain value of the workspace, such as the address of a package
 registry. A **locked** variable sets aside every repository override of it; no page sets a
 repository override. Every member reads both views; owners and admins change them. A name
-beginning `QORY_` is reserved for Forager and is refused.
+beginning `QORY_` is reserved for Qory and is refused.
+
+In a walled run, the agent reads only the variables whose names start with `AGENT_`,
+without the prefix: it reads `AGENT_TEST_USER` as `TEST_USER`. A run without a wall
+receives none of these variables, unless its machine accepts them; then it receives every
+variable under the name as typed. The setup container receives every variable, with
+`AGENT_` removed from the names that start with it; if a variable without the prefix has
+the same name, the setup container receives that variable's value. A setup that runs
+inside the agent's container (`wall.setup` inside) receives only the agent's variables.
+`QORY_RUN_SYSTEM` and `QORY_RUN_REPOSITORIES` are not affected. A value that a setup
+command writes into the working folder is readable by the agent. A save refuses `AGENT_`
+alone, `AGENT_` followed by a digit, and a name beginning `AGENT_QORY_`, whatever its
+case.
 <!-- /feature -->
 
 Your preferences are under **Your settings › Preferences**, in the menu of your account: the
