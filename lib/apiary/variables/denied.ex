@@ -13,14 +13,18 @@ defmodule Apiary.Variables.Denied do
 
     * `left_out?/1`, for a variable: a name on any of the four lists. A run receives none
       of them: `Apiary.Variables.for_run/2` leaves them out, and a page warns when one is
-      saved.
+      saved. The same holds for an `AGENT_` name whose name without the prefix is on a
+      list, such as `AGENT_GITHUB_TOKEN` (`Apiary.Variables.Agent.left_out?/1`), since
+      a walled run compares the name the agent reads. The typed name is checked too, for
+      a run without a wall (`Apiary.Variables.Agent`).
     * `denied?/1`, for a connection's placeholder: a name of `names` or a pattern of
       `patterns` alone. Forager allows a placeholder on a forge token's name or a model
       key's name, which the gateway then replaces.
 
   Saving a name on the list is warned about, not refused, since Forager leaves it out
   anyway, with one exception: a name matching `QORY_*` is reserved for Forager, and is
-  refused at every level (`refused?/1`).
+  refused at every level (`refused?/1`), and so is `AGENT_` followed by such a name
+  (`Apiary.Variables.Agent.refusal/1`).
 
   Forager's `QORY_*` entry leaves in two names when the server sets them, by these names
   exactly, in upper case: `QORY_RUN_SYSTEM` and `QORY_RUN_REPOSITORIES`, the system and the

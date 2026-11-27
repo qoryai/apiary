@@ -168,4 +168,32 @@ defmodule ApiaryWeb.Contract.RunVariablesClaimedTest do
 
     assert :ok = ForagerSchemas.validate("run-configuration.schema.json", next.resp_body)
   end
+
+  test "an attach serves AGENT_ names as typed, less those whose name without AGENT_ Forager leaves out",
+       ctx do
+    {:ok, _organisation} =
+      OrganisationVariables.create(ctx.scope, %{name: "AGENT_REGION", value: "eu-west-1"})
+
+    set!(ctx, :workspace, "AGENT_TEST_USER", "agent")
+    set!(ctx, :workspace, "TEST_USER", "setup")
+    set!(ctx, ctx.target, "AGENT_AGENT_X", "twice")
+    set!(ctx, :workspace, "AGENT_GITHUB_TOKEN", "a forge token")
+    set!(ctx, ctx.target, "AGENT_PATH", "/tmp")
+
+    {_run_id, attached} = attached(ctx)
+    assert attached.status == 200
+
+    # Forager splits the names and removes the prefix on the machine: the run configuration
+    # has each name as typed.
+    assert values(attached) == %{
+             "QORY_RUN_SYSTEM" => "forge.example.com",
+             "QORY_RUN_REPOSITORIES" => "acme/shop",
+             "AGENT_REGION" => "eu-west-1",
+             "AGENT_TEST_USER" => "agent",
+             "TEST_USER" => "setup",
+             "AGENT_AGENT_X" => "twice"
+           }
+
+    assert :ok = ForagerSchemas.validate("run-configuration.schema.json", attached.resp_body)
+  end
 end
