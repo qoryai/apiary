@@ -809,8 +809,12 @@ gives `escalate` waits for answers first: its escalation is kept, and the answer
 next round. Returns `201` with the version, as `POST artifacts` does.
 
 A run of a workflow entry outside a loop must push a verdict. Make `qory run verdict
-passed` the last step of the workflow, on a first run and on a rerun. A run that ends with
-no verdict and no open question stops the stage: a member sees "The run stopped before its
+passed` the last step of the workflow, on a first run and on a rerun. The exception is a
+workflow that sets `judges: false` in the stack, read at the run's harness commit: where a
+later entry of the stage's sequence follows, such a run, or a session of a run of a stage
+with `shared_run: true`, that ends with no verdict goes on to the next entry, as `passed`
+does. At the sequence's last entry, and for any other workflow, a run that ends with no
+verdict and no open question stops the stage: a member sees "The run stopped before its
 verdict." with **Run another round**, and with the accept button where an output has a
 version or no output is required. Where the accept starts a run of the stage, or an entry
 whose workflow the stage then waits for, the button is **Start** and the name of that

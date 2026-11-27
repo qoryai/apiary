@@ -7865,7 +7865,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   defp unstarted_words(:shared_access_differs),
     do:
       gettext(
-        "Run the round again. The harness sets access levels that cannot share one run: only read and write can."
+        "Set one access level for the workflows of this stage in the harness, or read beside one other level, then run the round again."
       )
 
   defp unstarted_words(:model_choice_missing),

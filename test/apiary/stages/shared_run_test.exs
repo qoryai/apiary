@@ -129,6 +129,39 @@ defmodule Apiary.Stages.SharedRunTest do
     {work_item, claim!(run)}
   end
 
+  # The workflows whose entry in the stack file the run's walk read has `judges: false`,
+  # as the walk's job records them; nil as for a walk made before the column.
+  defp non_judging!(run, names) do
+    {1, _rows} =
+      Repo.update_all(from(h in RunHarness, where: h.dispatch_run_id == ^run.id),
+        set: [non_judging_workflows: names]
+      )
+
+    :ok
+  end
+
+  # A process of Plan, whose gate is none, then `build`: a run of Build is not the take
+  # in's run, a run of Explore.
+  defp save_after_plan!(scope, build) do
+    plan = %{"gate" => %{"kind" => "none"}}
+
+    save!(scope, [
+      stage(Processes.new_stage_id(), "Plan", workflows(["plan-the-build"]), plan),
+      build
+    ])
+  end
+
+  # A work item taken in and passed through Plan, and its run of Build, claimed with the
+  # level read.
+  defp at_build!(scope) do
+    passed = fn run, _registered -> verdict!(run, "passed") end
+    work_item = scope |> taken_in_fixture() |> end_run!(passed)
+    assert %WorkItem{stage_id: @build, stage_state: :running} = work_item
+    run = newest_run(work_item)
+    walk!(run, :read)
+    {work_item, claim!(run)}
+  end
+
   defp walk!(run, level) do
     case Repo.update_all(from(h in RunHarness, where: h.dispatch_run_id == ^run.id),
            set: [access_level: level]
@@ -226,6 +259,127 @@ defmodule Apiary.Stages.SharedRunTest do
       assert report(run, 2) == :end
 
       assert %WorkItem{stage_state: :escalated, stage_entry: 1} = reload(work_item)
+      assert [%Escalation{cause: :run_stopped, points: [@no_verdict]}] = escalations(work_item)
+    end
+
+    test "a session of a workflow that does not judge goes on to the next workflow with no verdict",
+         %{scope: scope} do
+      save!(scope, [
+        build(workflows(~w(plan-the-build write-acceptance-checks implement-changes)))
+      ])
+
+      {work_item, run} = taken_in!(scope)
+      non_judging!(run, ["write-acceptance-checks"])
+
+      :ok = verdict!(run, "passed")
+      assert {:session, %{session: 2, workflow: "write-acceptance-checks"}} = report(run, 1)
+
+      # Session 2 stores no verdict: the run goes on in the same run.
+      assert {:session, %{session: 3, workflow: "implement-changes"}} = report(run, 2)
+      assert %WorkItem{stage_state: :running, stage_entry: 2} = reload(work_item)
+      assert escalations(work_item) == []
+
+      :ok = verdict!(run, "passed")
+      assert report(run, 3) == :end
+      assert %WorkItem{stage_state: :at_gate} = reload(work_item)
+      assert runs(work_item) |> Enum.map(& &1.id) == [run.id]
+    end
+
+    test "a session of a workflow that does not judge, as the last entry, escalates with no verdict",
+         %{scope: scope} do
+      save!(scope, [build(workflows(~w(plan-the-build write-acceptance-checks)))])
+
+      {work_item, run} = taken_in!(scope)
+      non_judging!(run, ["write-acceptance-checks"])
+
+      :ok = verdict!(run, "passed")
+      assert {:session, %{workflow: "write-acceptance-checks"}} = report(run, 1)
+      assert report(run, 2) == :end
+
+      assert %WorkItem{stage_state: :escalated, stage_entry: 1} = reload(work_item)
+      assert [%Escalation{cause: :run_stopped, points: [@no_verdict]}] = escalations(work_item)
+    end
+
+    test "a walk made before the column, or that lists other workflows, escalates as today",
+         %{scope: scope} do
+      save!(scope, [
+        build(workflows(~w(plan-the-build write-acceptance-checks implement-changes)))
+      ])
+
+      for non_judging <- [nil, ["implement-changes"]] do
+        {work_item, run} = taken_in!(scope)
+        non_judging!(run, non_judging)
+
+        :ok = verdict!(run, "passed")
+        assert {:session, %{workflow: "write-acceptance-checks"}} = report(run, 1)
+        assert report(run, 2) == :end
+
+        assert %WorkItem{stage_state: :escalated, stage_entry: 1} = reload(work_item)
+        assert [%Escalation{cause: :run_stopped, points: [@no_verdict]}] = escalations(work_item)
+      end
+    end
+
+    test "a run that exits with no verdict reads whether its newest session's workflow judges",
+         %{scope: scope} do
+      save_after_plan!(
+        scope,
+        build(workflows(~w(plan-the-build write-acceptance-checks implement-changes)))
+      )
+
+      # The run's first workflow does not judge; its second, the newest session's, judges.
+      {work_item, run} = at_build!(scope)
+      registered = registered!(scope, run)
+      non_judging!(run, ["plan-the-build"])
+
+      assert {:session, %{workflow: "write-acceptance-checks"}} = report(run, 1)
+      exited!(run, registered)
+
+      assert %WorkItem{stage_state: :escalated, stage_entry: 1} = reload(work_item)
+      assert [%Escalation{cause: :run_stopped, points: [@no_verdict]}] = escalations(work_item)
+
+      # The newest session's workflow does not judge: the next entry is a new run.
+      {work_item, run} = at_build!(scope)
+      registered = registered!(scope, run)
+      non_judging!(run, ["write-acceptance-checks"])
+
+      :ok = verdict!(run, "passed")
+      assert {:session, %{workflow: "write-acceptance-checks"}} = report(run, 1)
+      exited!(run, registered)
+
+      assert %WorkItem{stage_state: :running, stage_entry: 2} = reload(work_item)
+      assert [_plan, _shared, %DispatchRun{workflow: "implement-changes"}] = runs(work_item)
+      assert escalations(work_item) == []
+    end
+
+    test "without shared_run, a run of a workflow that does not judge queues the next entry's run",
+         %{scope: scope} do
+      save_after_plan!(
+        scope,
+        stage(@build, "Build", workflows(~w(plan-the-build write-acceptance-checks)))
+      )
+
+      {work_item, run} = at_build!(scope)
+      non_judging!(run, ["plan-the-build", "write-acceptance-checks"])
+
+      work_item = end_run!(work_item, nil)
+      assert %WorkItem{stage_state: :running, stage_entry: 1} = work_item
+
+      assert [
+               _plan,
+               %DispatchRun{id: first},
+               %DispatchRun{workflow: "write-acceptance-checks"} = next
+             ] =
+               runs(work_item)
+
+      assert first == run.id
+      assert escalations(work_item) == []
+
+      # The last entry stops the stage with no verdict, though its workflow does not judge.
+      walk!(next, :read)
+      non_judging!(next, ["plan-the-build", "write-acceptance-checks"])
+      work_item = end_run!(work_item, nil)
+
+      assert %WorkItem{stage_state: :escalated, stage_entry: 1} = work_item
       assert [%Escalation{cause: :run_stopped, points: [@no_verdict]}] = escalations(work_item)
     end
 

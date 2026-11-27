@@ -38,7 +38,11 @@ defmodule Apiary.Stages.Runner do
   #     `return_limit`, with a point with the member's action and the count of returns,
   #     then a point for each open finding of the stage, else the verdict's points.
   #     A run with no verdict escalates, `run_stopped`, with a point
-  #     that says so, on a first run and on a rerun. A test work item's run with no verdict
+  #     that says so, on a first run and on a rerun, unless its workflow sets
+  #     `judges: false` in the stack file read at the run's harness commit
+  #     (`facts.judges`) and a later entry of the sequence follows: such a run goes on
+  #     to the next entry, as `passed` does. At the sequence's last entry it stops the
+  #     stage as before. A test work item's run with no verdict
   #     goes on (`facts.test`): the built-in `hello` writes no verdict
   #     (`Apiary.Harnesses.Builtin`). So does a run of Explore whose take in has a
   #     proposal, or that left open questions (`facts.explore_result`), and a run of
@@ -180,13 +184,15 @@ defmodule Apiary.Stages.Runner do
   the document's machine type (`machine`), the harness's declarations by workflow name
   (`declarations`), whether the work item is a test work item (`test`) and, at a run's
   end, whether the run is a run of Explore whose take in has a proposal, or that left open
-  questions (`explore_result`), and whether it is a run of Explore that pushed `passed` or
-  `changes-requested` (`explore_verdict`); the stages before this one in the document, by
-  id with their names (`earlier`), the count of the stage's runs in the work item's take
-  in that returned the work item to an earlier stage (`returns`), the numbers of the open
-  blocking findings the stage owns (`open_blocking`) and the text of each of its open
-  findings (`open_findings`), whether the stage's newest run ran its workflows as sessions
-  of one run (`shared_run`), and the input types of
+  questions (`explore_result`), whether it is a run of Explore that pushed `passed` or
+  `changes-requested` (`explore_verdict`), and whether the workflow of the run or session
+  that ended judges (`judges`, true where absent): false where the stack file read at the
+  run's harness commit sets `judges: false` for it; the stages before this one in the
+  document, by id with their names (`earlier`), the count of the stage's runs in the work
+  item's take in that returned the work item to an earlier stage (`returns`), the numbers
+  of the open blocking findings the stage owns (`open_blocking`) and the text of each of
+  its open findings (`open_findings`), whether the stage's newest run ran its workflows as
+  sessions of one run (`shared_run`), and the input types of
   the stage's conditions that count, each whose version the stage reads has a file of
   more than 0 bytes (`counted`); the id of the track the work item is on (`track`, nil for
   none); and, for an entry of a stage that a person moved the work item into, `forced`,
@@ -224,6 +230,7 @@ defmodule Apiary.Stages.Runner do
           optional(:test) => boolean,
           optional(:explore_result) => boolean,
           optional(:explore_verdict) => boolean,
+          optional(:judges) => boolean,
           optional(:earlier) => %{String.t() => String.t()},
           optional(:returns) => non_neg_integer,
           optional(:open_blocking) => [pos_integer],
@@ -756,7 +763,7 @@ defmodule Apiary.Stages.Runner do
       verdict == :changes_requested and key != nil ->
         return_or_escalate(stage, position, key, points, facts)
 
-      is_nil(verdict) and not no_verdict_goes_on?(facts) ->
+      is_nil(verdict) and not no_verdict_goes_on?(stage, position, facts) ->
         escalate(:run_stopped, Points.no_verdict(), position)
 
       true ->
@@ -776,11 +783,16 @@ defmodule Apiary.Stages.Runner do
 
   # Whether a run with no verdict outside a loop goes on: a test work item's run, a run of
   # Explore whose take in has a proposal, or that left open questions, as Explore's result
-  # is its proposal or its questions, and a run of Explore that pushed `passed` or
-  # `changes-requested`.
-  defp no_verdict_goes_on?(facts) do
+  # is its proposal or its questions, a run of Explore that pushed `passed` or
+  # `changes-requested`, and a run of a workflow that does not judge (`facts.judges`
+  # false) at an entry that a later entry of the sequence follows. At the sequence's last
+  # entry such a run stops the stage, so no stage reaches its checks and gate without a
+  # verdict.
+  defp no_verdict_goes_on?(stage, position, facts) do
     Map.get(facts, :test, false) or Map.get(facts, :explore_result, false) or
-      Map.get(facts, :explore_verdict, false)
+      Map.get(facts, :explore_verdict, false) or
+      (Map.get(facts, :judges, true) == false and
+         position.entry + 1 < length(sequence(stage)))
   end
 
   # The next workflow of the loop's ring, or the next round from its first, or the round

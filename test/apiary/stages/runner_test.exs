@@ -299,6 +299,99 @@ defmodule Apiary.Stages.RunnerTest do
     end
   end
 
+  describe "a workflow that does not judge (judges: false)" do
+    @no_verdict_run {:run, {:verdict, nil, nil}}
+    @not_judging %{judges: false}
+
+    # Verify: capture-demos, then verify-a-ticket, which records no verdict, then review,
+    # which judges.
+    defp review_after, do: stage([wf("capture-demos"), wf("verify-a-ticket"), wf("review")])
+
+    test "a judging workflow with no verdict still escalates run_stopped, at any entry" do
+      for facts <- [%{}, %{judges: true}], position <- [pos(0, nil, 1), pos(1, nil, 1)] do
+        assert Runner.step(review_after(), position, @no_verdict_run, facts) == %{
+                 state: :escalated,
+                 position: position,
+                 actions: [{:escalate, :run_stopped, [@no_verdict]}]
+               }
+      end
+    end
+
+    test "with no verdict it goes on to the next entry" do
+      assert queued(Runner.step(review_after(), pos(1, nil, 1), @no_verdict_run, @not_judging)) ==
+               {"review", 2, nil, 1}
+
+      # A later entry that is a loop starts at its round 1.
+      assert queued(Runner.step(build(), pos(0, nil, 1), @no_verdict_run, @not_judging)) ==
+               {"capture-demo", 1, 0, 1}
+    end
+
+    test "as the last entry, with no verdict, it escalates run_stopped" do
+      position = pos(2, nil, 1)
+
+      for facts <- [@not_judging, %{judges: false, failed_checks: ["submission"]}] do
+        assert Runner.step(review_after(), position, @no_verdict_run, facts) == %{
+                 state: :escalated,
+                 position: position,
+                 actions: [{:escalate, :run_stopped, [@no_verdict]}]
+               }
+      end
+
+      assert %{actions: [{:escalate, :run_stopped, [@no_verdict]}]} =
+               Runner.step(stage([wf("a")]), pos(0, nil, 1), @no_verdict_run, @not_judging)
+    end
+
+    test "in a loop, judges: false and judges: true give the same ring step" do
+      for position <- [pos(1, 0, 1), pos(1, 1, 1), pos(1, 1, 3)] do
+        assert Runner.step(build(), position, @no_verdict_run, @not_judging) ==
+                 Runner.step(build(), position, @no_verdict_run, %{judges: true})
+      end
+
+      assert queued(Runner.step(build(), pos(1, 0, 1), @no_verdict_run, @not_judging)) ==
+               {"fix-demo-findings", 1, 1, 1}
+    end
+
+    test "a first attempt with no verdict goes on to the next entry and passes nothing over" do
+      stage = stage([wf("draft-notes", %{"first_attempt" => true}), wf("check-notes"), wf("c")])
+
+      assert %{state: :running, actions: [{:queue, %{workflow: "check-notes", entry: 1}}]} =
+               Runner.step(stage, pos(0, nil, 1), @no_verdict_run, @not_judging)
+    end
+
+    test "an entry with a return key and no verdict goes on and does not return" do
+      key = %{"stage" => "st_6ns22c4pav"}
+      stage = stage([wf("implement-changes", %{"return" => key}), wf("review-changes")])
+      facts = %{judges: false, earlier: %{"st_6ns22c4pav" => "Build"}, returns: 0}
+
+      assert queued(Runner.step(stage, pos(0, nil, 1), @no_verdict_run, facts)) ==
+               {"review-changes", 1, nil, 1}
+    end
+
+    test "a recorded verdict, a stopped run and open questions act as for a judging workflow" do
+      stopped = [again("The run stopped: it was lost.")]
+      blocked = [again("blocked")]
+
+      for result <- [
+            {:verdict, :passed, nil},
+            {:verdict, :changes_requested, nil},
+            {:verdict, :escalate, blocked},
+            {:stopped, stopped},
+            {:questions, "Which page?", []}
+          ] do
+        assert Runner.step(review_after(), pos(1, nil, 1), {:run, result}, @not_judging) ==
+                 Runner.step(review_after(), pos(1, nil, 1), {:run, result}, %{})
+      end
+
+      assert %{actions: [{:escalate, :run_stopped, ^stopped}]} =
+               Runner.step(
+                 review_after(),
+                 pos(1, nil, 1),
+                 {:run, {:stopped, stopped}},
+                 @not_judging
+               )
+    end
+  end
+
   describe "a first attempt" do
     defp attempt,
       do: stage([wf("small-change", %{"first_attempt" => true}), wf("plan"), wf("check")])

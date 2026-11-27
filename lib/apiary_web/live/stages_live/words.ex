@@ -742,7 +742,7 @@ defmodule ApiaryWeb.StagesLive.Words do
 
       :access ->
         gettext(
-          "Give the workflows in %{stage} one access level, or only read and write. They run one after the other on one machine.",
+          "Give the workflows in %{stage} one access level, or read beside one other level. They run one after the other on one machine.",
           stage: stage
         )
 

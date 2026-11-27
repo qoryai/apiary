@@ -2972,7 +2972,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
             {:access,
              "Move one of the workflows to a separate stage in Workspace settings › Workflows, then run the round again."},
             {nil,
-             "Run the round again. The harness sets access levels that cannot share one run: only read and write can."}
+             "Set one access level for the workflows of this stage in the harness, or read beside one other level, then run the round again."}
           ] do
         r =
           run(%{

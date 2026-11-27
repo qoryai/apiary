@@ -77,6 +77,12 @@ defmodule Apiary.Harnesses.RunHarness do
     field :workflow_levels, {:map, Ecto.Enum},
       values: [read: "read", write_no_push: "write-no-push", write: "write"]
 
+    # The names of the workflows whose entry in the stack file the walk read has
+    # `judges: false` (`Apiary.Harnesses.Reader.non_judging/1`): `[]` for none; nil for a
+    # walk made before the column, a walk that read no stack file and the built-in
+    # harness, whose workflows judge. Read by `Apiary.Stages.run_judges?/2`.
+    field :non_judging_workflows, {:array, :string}
+
     field :failure, :string
     field :failed_source, :string
     field :failure_rule, :map

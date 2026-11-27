@@ -880,9 +880,7 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
                "Move implement-changes to a separate stage in Workspace settings › Workflows, or ask whoever keeps the harness to give it write access, then run the round again."
     end
 
-    # A guard against a rule that lets every mix share one run: the old rule refused this
-    # stage too.
-    test "with shared_run ends before it starts where the harness sets write-no-push beside a read entry",
+    test "with shared_run starts at write-no-push where the harness sets write-no-push beside a read entry",
          ctx do
       build!(
         ctx,
@@ -895,6 +893,32 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
 
       work_item = walked!(ctx, :write)
       table!(work_item, %{"plan-the-build" => :write, "implement-changes" => :write_no_push})
+
+      assert %{"access" => "write-no-push", "shared_run" => true} = documents(claim(ctx))
+    end
+
+    # A guard against a rule that lets every mix share one run: write-no-push beside a read
+    # entry and a write entry.
+    test "with shared_run ends before it starts where the harness sets write-no-push beside a read and a write entry",
+         ctx do
+      build!(
+        ctx,
+        [
+          %{"workflow" => "plan-the-build", "access" => "read"},
+          %{"workflow" => "write-acceptance-checks"},
+          %{"workflow" => "implement-changes"}
+        ],
+        %{"shared_run" => true}
+      )
+
+      work_item = walked!(ctx, :write)
+
+      table!(work_item, %{
+        "plan-the-build" => :write,
+        "write-acceptance-checks" => :write,
+        "implement-changes" => :write_no_push
+      })
+
       :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
       claim = signed(ctx, "/v1/pools/claim", %{"version" => 1, "wait_seconds" => 0})
       assert claim.status == 204

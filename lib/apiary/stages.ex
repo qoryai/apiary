@@ -568,7 +568,7 @@ defmodule Apiary.Stages do
 
   # shared_access/1 checks, at the claim of `run`, a run of the queue, that the workflow
   # entries of its stage, where the stage has `shared_run: true`, have access levels that
-  # one run can have, one level or `read` beside `write`
+  # one run can have, one level or `read` beside one other level
   # (`Apiary.Processes.shared_access/2`), with the levels the run's harness resolves for
   # its workflows, as the run's credential takes them (`run_levels/2`): its walk can
   # resolve other levels than the workspace's harness declared at the process's save.
@@ -798,7 +798,12 @@ defmodule Apiary.Stages do
          {:ok, pending} <- pending_session(pending, work_item) do
       previous = sessions |> Enum.map(& &1.verdict_number) |> Enum.reject(&is_nil/1)
       {result, seen} = session_result(work_item, run, state, Enum.max(previous, fn -> nil end))
-      facts = facts(work_item, version, stage)
+
+      facts =
+        work_item
+        |> facts(version, stage)
+        |> Map.put(:judges, run_judges?(run.id, pending.workflow))
+
       outcome = Runner.step(stage, position(work_item), {:run, result}, facts)
 
       {work_item, next} =
@@ -1362,7 +1367,7 @@ defmodule Apiary.Stages do
   # `:read`. A run the stage runner did not queue has the walk's level.
   #
   # A run of a stage with `shared_run: true` runs every entry of the stage as a session,
-  # and the stage may have `read` entries beside `write` entries
+  # and the stage may have `read` entries beside `write` or `write-no-push` entries
   # (`Apiary.Processes.shared_access/2`). Such a run has the highest level of the stage's
   # entries (`shared_level/3`), each as the run's harness resolves it, on whichever entry
   # it starts or, after a pause, starts again: a run that starts on `review-changes`
@@ -4405,7 +4410,9 @@ defmodule Apiary.Stages do
 
   # What the run gave, as the runner reads it, with the facts of the run for the runner
   # (`Apiary.Stages.Runner.facts/0`); `:unsettled` while a run ended by its exit has no
-  # outcome stored yet (`Apiary.Dispatches.Settle`).
+  # outcome stored yet (`Apiary.Dispatches.Settle`). A run that ended by its exit has
+  # `judges`, whether the workflow it ran last judges (`run_judges?/2`): its newest
+  # session's for a run of a stage with `shared_run: true`.
   defp run_result(_work_item, %DispatchRun{end_cause: :run_ended, result_outcome: nil}, _ctx),
     do: :unsettled
 
@@ -4417,10 +4424,31 @@ defmodule Apiary.Stages do
     run = %{run | explore: explore_run?(run)}
 
     case run do
-      %DispatchRun{explore: true} -> explore_result(work_item, run, context)
-      %DispatchRun{end_cause: :run_ended} -> {:ok, reported_result(work_item, run), %{}}
-      run -> {:ok, {:stopped, stopped_points(run, work_item, context)}, %{}}
+      %DispatchRun{explore: true} ->
+        explore_result(work_item, run, context)
+
+      %DispatchRun{end_cause: :run_ended} ->
+        judges = run_judges?(run.id, session_workflow(run))
+        {:ok, reported_result(work_item, run), %{judges: judges}}
+
+      run ->
+        {:ok, {:stopped, stopped_points(run, work_item, context)}, %{}}
     end
+  end
+
+  # run_judges?/2 is whether `workflow` judges in the harness of the run of the queue `id`:
+  # false where the stack file its walk read sets `judges: false` for it
+  # (`Apiary.Harnesses.RunHarness`, `non_judging_workflows`), true for any other workflow,
+  # for a walk with nil there, and for a run with no walk.
+  defp run_judges?(id, workflow) do
+    non_judging =
+      Repo.one(
+        from h in Apiary.Harnesses.RunHarness,
+          where: h.dispatch_run_id == ^id,
+          select: h.non_judging_workflows
+      ) || []
+
+    workflow not in non_judging
   end
 
   # Whether `run` is a run of Explore whose take in has a proposal, or that left open

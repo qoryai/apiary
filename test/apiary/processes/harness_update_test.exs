@@ -270,6 +270,13 @@ defmodule Apiary.Processes.HarnessUpdateTest do
       assert {:ok, %{number: 2}} = HarnessUpdate.save(ctx.scope, ctx.workspace, update)
     end
 
+    test "of a shared stage whose harness sets read beside write-no-push saves", ctx do
+      main_at!(shared_files("read", "write-no-push"))
+
+      assert {:ok, %{refused: []} = update} = HarnessUpdate.read(ctx.scope, ctx.workspace)
+      assert {:ok, %{number: 2}} = HarnessUpdate.save(ctx.scope, ctx.workspace, update)
+    end
+
     test "of a shared stage whose harness sets its workflows one access saves", ctx do
       main_at!(shared_files("read", "read"))
 

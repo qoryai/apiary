@@ -2162,6 +2162,20 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+<!-- feature: workflow_model -->
+- A run outside a loop that ends with no verdict, or such a session of a run of a stage
+  with `shared_run: true`, goes on to the stage's next entry when its workflow sets
+  `judges: false` in the stack file at the run's harness commit and a later entry follows.
+  Before, it stopped the stage with “The run stopped before its verdict.” At the stage's
+  last entry, and for a workflow without `judges` or with `judges: true`, such a run stops
+  the stage as before.
+- A stage with `shared_run: true` may have `read` workflows beside `write-no-push`
+  workflows, as it may beside `write` workflows. `write-no-push` beside `write` is still
+  refused. The save refusal reads “Give the workflows in Build one access level, or read
+  beside one other level. They run one after the other on one machine.”, and a run that
+  the claim stops for the mix shows “Set one access level for the workflows of this stage
+  in the harness, or read beside one other level, then run the round again.”
+<!-- /feature -->
 <!-- feature: factory, secrets -->
 - **Organisation settings › Model providers** is now **Model provider keys**, a list with
   one row per key, in the order the keys were added. A row has the key's name, such as
@@ -3537,6 +3551,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Migrations
 
 <!-- feature: workflow_model -->
+- `run_harnesses` (20261127120000): a nullable column `non_judging_workflows`, the names
+  of the workflows whose entry in the stack file the run's walk read has `judges: false`.
+  It changes no row: a walk made before this change has none, and its workflows judge.
+  Rolling back drops the column.
 - `artifact_versions` (20261126120000): a nullable column `workflow`, the workflow of the
   run's session that pushed the version. It changes no row: a version stored before this
   change has none, and `GET artifacts` returns `workflow: null` for such a version that a
