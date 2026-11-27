@@ -177,13 +177,13 @@ defmodule Apiary.Kinds.ServicesTest do
       end
     end
 
-    test "builds its auth on the schemes and members of the contract's auth, but those of oauth" do
+    test "copies the schemes and members of the contract's auth, but those of oauth" do
       contract =
         Application.app_dir(:apiary, ["priv", "contract", "auth.schema.json"])
         |> File.read!()
         |> Jason.decode!()
 
-      own =
+      auth =
         Application.app_dir(:apiary, ["priv", "schemas", "service-definition.schema.json"])
         |> File.read!()
         |> Jason.decode!()
@@ -195,18 +195,29 @@ defmodule Apiary.Kinds.ServicesTest do
 
       for member <- oauth do
         assert Map.has_key?(contract["properties"], member), member
-        refute Map.has_key?(own["properties"], member), member
+        refute Map.has_key?(auth["properties"], member), member
       end
 
-      for member <- Map.keys(contract["properties"]) -- oauth do
-        assert own["properties"][member]["$ref"] ==
-                 contract["$id"] <> "#/properties/" <> member,
-               member
+      # shortcut: the contract's auth accepts must_understand, which Qory Apiary does not
+      # read yet; replace when a service definition takes must_understand.
+      assert Map.has_key?(contract["properties"], "must_understand")
+      refute Map.has_key?(auth["properties"], "must_understand")
+
+      for member <- Map.keys(contract["properties"]) -- ["username", "must_understand" | oauth] do
+        assert auth["properties"][member] == contract["properties"][member], member
       end
 
+      # The username is the contract's, with a maxLength of 128 added: a maxLength that the
+      # contract gains, below 128 or not, fails the comparison.
+      assert Map.delete(auth["properties"]["username"], "maxLength") ==
+               contract["properties"]["username"]
+
+      assert auth["properties"]["username"]["maxLength"] == 128
+
+      assert auth["additionalProperties"] == false
       assert Enum.at(contract["allOf"], 0)["then"] == %{"required" => ["header"]}
-      assert %{"$ref" => ref} = Enum.at(own["allOf"], 0)
-      assert ref == contract["$id"] <> "#/allOf/0"
+      assert Enum.at(auth["allOf"], 0) == Enum.at(contract["allOf"], 0)
+      refute Jason.encode!(auth) =~ contract["$id"]
     end
 
     test "has one canonical encoding, whatever the order of its members" do

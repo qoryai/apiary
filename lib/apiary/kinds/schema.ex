@@ -1,22 +1,21 @@
 defmodule Apiary.Kinds.Schema do
   @moduledoc """
   Schema builds and keeps the JSON Schemas the kinds are validated against with JSV: an
-  integration's `description.json` (the integrations contract's
-  `description.schema.json`, vendored under `priv/contract/integration/`), a service
-  definition (`priv/schemas/service-definition.schema.json`), and an integration's
-  settings schema. Every schema is given `Apiary.Kinds.Pattern.end_only/1` first, so its
-  patterns read `$` as the contracts do. A schema from a file is built once and kept in
-  `:persistent_term`. Nothing is fetched over the network. A reference outside the file
-  resolves, by its URL, to one of four vendored files: the Forager contract's
-  `auth.schema.json`, which a service definition's `auth` and a description's
-  `model_provider` role refer to, and its `api-format.schema.json`, which that role
-  refers to, both under `priv/contract/`; and the integrations contract's
+  integration's `description.json` (the integrations contract's `description.schema.json`,
+  vendored under `priv/contract/integration/`), a service definition
+  (`priv/schemas/service-definition.schema.json`), and an integration's settings schema.
+  Every schema is given `Apiary.Kinds.Pattern.end_only/1` first, so its patterns read `$`
+  as the contracts do. A schema from a file is built once and kept in `:persistent_term`.
+  Nothing is fetched over the network. A reference outside the file resolves, by its URL,
+  to one of four vendored files: the Forager contract's `auth.schema.json`, which a
+  description's `model_provider` role refers to, and its `api-format.schema.json`, which
+  that role refers to, both under `priv/contract/`; and the integrations contract's
   `definitions.schema.json`, under `priv/contract/integration/`, which the description's
   schema refers to, and `description.schema.json`, which `definitions.schema.json` refers
-  to. JSON Schema's meta-schemas, which JSV embeds, and schemas of loaded
-  modules resolve through JSV's local resolvers, and no other reference resolves. A
-  settings schema reaches no module it names: `Apiary.Kinds.SettingsResolver` answers its
-  `jsv:` references first.
+  to. JSON Schema's meta-schemas, which JSV embeds, and schemas of loaded modules resolve
+  through JSV's local resolvers, and no other reference resolves. A settings schema
+  reaches no module it names: `Apiary.Kinds.SettingsResolver` answers its `jsv:`
+  references first.
   """
 
   @behaviour JSV.Resolver
