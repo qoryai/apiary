@@ -379,6 +379,60 @@ defmodule Apiary.Stages.RunnerTest do
       end
     end
 
+    test "past a later entry that its condition holds back, it goes on to the next that runs" do
+      stage = stage([wf("a"), wf("b", %{"when" => %{"input" => "demo"}}), wf("c")])
+
+      assert %{
+               state: :running,
+               actions: [
+                 {:skip, %{workflow: "b", entry: 1, input: "demo"}},
+                 {:queue, %{workflow: "c", entry: 2, loop_entry: nil, round: 1}}
+               ]
+             } = Runner.step(stage, pos(0, nil, 1), @no_verdict_run, @not_judging)
+    end
+
+    test "a later entry with a changed condition is read at that entry's runs" do
+      stage = held_later(wf("b", %{"when" => %{"input" => "demo", "changed" => true}}))
+      stored = %{"demo" => [%{at: ~U[2026-11-17 10:00:00.000000Z], by: nil}]}
+      queued_at = ~U[2026-11-17 11:00:00.000000Z]
+
+      # A run of b at entry 1 passed after demo was stored: demo has not changed for b.
+      facts = %{
+        judges: false,
+        stored: stored,
+        passed: [%{entry: 1, loop_entry: nil, workflow: "b", queued_at: queued_at}]
+      }
+
+      assert Runner.step(stage, pos(0, nil, 1), @no_verdict_run, facts) == %{
+               state: :escalated,
+               position: pos(0, nil, 1),
+               actions: [{:escalate, :run_stopped, [@no_verdict]}]
+             }
+
+      # The run that passed is a's at entry 0: demo has changed for b.
+      facts = %{
+        facts
+        | passed: [%{entry: 0, loop_entry: nil, workflow: "a", queued_at: queued_at}]
+      }
+
+      assert queued(Runner.step(stage, pos(0, nil, 1), @no_verdict_run, facts)) ==
+               {"b", 1, nil, 1}
+    end
+
+    test "before a later workflow the harness does not declare, it escalates run_stopped" do
+      # The stage would wait for b, and a version of demo at the resume would pass b over
+      # and take the stage to its gate with no verdict.
+      for later <- [wf("b", %{"unless" => %{"input" => "demo"}}), loop([wf("b")])] do
+        facts = %{judges: false, undeclared: ["b"]}
+
+        assert Runner.step(held_later(later), pos(0, nil, 1), @no_verdict_run, facts) == %{
+                 state: :escalated,
+                 position: pos(0, nil, 1),
+                 actions: [{:escalate, :run_stopped, [@no_verdict]}]
+               }
+      end
+    end
+
     test "in a loop, judges: false and judges: true give the same ring step" do
       for position <- [pos(1, 0, 1), pos(1, 1, 1), pos(1, 1, 3)] do
         assert Runner.step(build(), position, @no_verdict_run, @not_judging) ==

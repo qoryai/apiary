@@ -42,7 +42,7 @@ defmodule Apiary.Stages.Runner do
   #     `judges: false` in the stack file read at the run's harness commit
   #     (`facts.judges`) and a later entry of the sequence runs: such a run goes on
   #     to the next entry, as `passed` does. At the sequence's last entry, and where
-  #     every later entry is held back, it stops the stage as before. A test work item's
+  #     no later entry runs, it stops the stage as before. A test work item's
   #     run with no verdict goes on (`facts.test`): the built-in `hello` writes no verdict
   #     (`Apiary.Harnesses.Builtin`). So does a run of Explore whose take in has a
   #     proposal, or that left open questions (`facts.explore_result`), and a run of
@@ -786,8 +786,8 @@ defmodule Apiary.Stages.Runner do
   # is its proposal or its questions, a run of Explore that pushed `passed` or
   # `changes-requested`, and a run of a workflow that does not judge (`facts.judges`
   # false) where a later entry of the sequence runs (`later_entry_runs?/3`). At the
-  # sequence's last entry, and where every later entry is held back, such a run stops the
-  # stage, so no stage reaches its checks and gate without a verdict.
+  # sequence's last entry, and where no later entry runs, such a run stops the stage, so
+  # this run does not take the stage to its checks and gate.
   defp no_verdict_goes_on?(stage, position, facts) do
     Map.get(facts, :test, false) or Map.get(facts, :explore_result, false) or
       Map.get(facts, :explore_verdict, false) or
@@ -795,17 +795,31 @@ defmodule Apiary.Stages.Runner do
   end
 
   # Whether an entry after `position` runs with `facts`: a workflow that no `when` or
-  # `unless` holds back, or a loop that is not passed over (`passed_over?/3`).
+  # `unless` holds back and that the harness declares, or a loop that its condition does
+  # not hold back with such a workflow in its body. An undeclared workflow does not count:
+  # the stage waits for it, and its condition is read again at the resume.
   defp later_entry_runs?(stage, position, facts) do
     stage
     |> sequence()
     |> Enum.with_index()
     |> Enum.drop(position.entry + 1)
     |> Enum.any?(fn
-      {%{"loop" => _loop}, index} -> not passed_over?(stage, index, facts)
-      {entry, index} -> is_nil(unmet(entry, facts, {index, nil, entry["workflow"]}))
+      {%{"loop" => _loop} = loop, index} ->
+        is_nil(unmet(loop, facts)) and
+          stage
+          |> body(index)
+          |> Enum.with_index()
+          |> Enum.any?(fn {entry, j} ->
+            entry_runs?(entry, facts, {index, j, entry["workflow"]})
+          end)
+
+      {entry, index} ->
+        entry_runs?(entry, facts, {index, nil, entry["workflow"]})
     end)
   end
+
+  defp entry_runs?(entry, facts, key),
+    do: is_nil(unmet(entry, facts, key)) and entry["workflow"] not in undeclared(facts)
 
   # The next workflow of the loop's ring, or the next round from its first, or the round
   # limit, whose point has `findings`, the open findings of the run that ended the round
