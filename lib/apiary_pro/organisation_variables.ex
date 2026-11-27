@@ -408,7 +408,7 @@ defmodule ApiaryPro.OrganisationVariables do
         refuse(
           changeset,
           :name,
-          dgettext_noop("errors", "names beginning QORY_ are reserved for Forager")
+          dgettext_noop("errors", "names beginning QORY_ are reserved for Qory")
         )
 
       reason = Agent.refusal(name) ->

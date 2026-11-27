@@ -1279,9 +1279,13 @@ msgid "Let workspaces allow more hosts?"
 msgstr ""
 
 #: lib/apiary_pro_web/live/settings_live/secrets.ex
-#: lib/apiary_pro_web/live/settings_live/variables.ex
 #, elixir-autogen, elixir-format
 msgid "Letters, digits and _, starting with a letter or _."
+msgstr ""
+
+#: lib/apiary_pro_web/live/settings_live/variables.ex
+#, elixir-autogen, elixir-format
+msgid "Letters, digits and _, starting with a letter or _. If the agent needs the value, start the name with %{prefix}."
 msgstr ""
 
 #: lib/apiary_pro_web/live/instance_live/accounts.ex
@@ -2307,6 +2311,11 @@ msgstr ""
 #: lib/apiary_pro_web/live/instance_live/organisations.ex
 #, elixir-autogen, elixir-format
 msgid "The admin you choose is offered the ownership of %{name}, and becomes its owner only when they accept it. The offer replaces any pending one."
+msgstr ""
+
+#: lib/apiary_pro_web/live/settings_live/variables.ex
+#, elixir-autogen, elixir-format
+msgid "The agent reads only variables whose names start with %{prefix}, without the prefix. For example, it reads %{example} as %{stripped}."
 msgstr ""
 
 #: lib/apiary_pro_web/live/policy_live/organisation.ex

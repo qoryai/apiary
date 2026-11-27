@@ -65,6 +65,21 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
 
   defp refute_value(html), do: refute(html =~ @value)
 
+  # The words of the element `selector`, without its markup, on one line.
+  defp words(lv, selector),
+    do:
+      lv
+      |> element(selector)
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.text()
+      |> String.split()
+      |> Enum.join(" ")
+
+  # The line that says which variables the agent reads, on every view of the Variables tab.
+  @agent_words "The agent reads only variables whose names start with AGENT_, without the prefix. " <>
+                 "For example, it reads AGENT_TEST_USER as TEST_USER."
+
   # The nonce and the ciphertext of each of a secret's values, as the database has them.
   defp sealed_rows(secret) do
     Repo.all(from v in Value, where: v.secret_id == ^secret.id, select: {v.nonce, v.ciphertext})
@@ -1082,7 +1097,7 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
       refute has_element?(lv, "#variable-#{variable.id}-lock.q-stw-wrap")
     end
 
-    test "a name on Forager's deny list is saved with a warning, and its row says so",
+    test "a name on the deny list is saved with a warning, and its row says so",
          %{conn: conn, scope: scope} do
       {:ok, lv, _html} = live(conn, variables_path(scope, "/new"))
       refute has_element?(lv, "#variable-warning")
@@ -1090,13 +1105,18 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
       # Warned while typed, for a name and a pattern, a forge token and a model key.
       for name <- ["PATH", "http_proxy", "GH_TOKEN", "ANTHROPIC_API_KEY"] do
         lv |> form("#variable-form", variable: %{name: name, value: "x"}) |> render_change()
-        assert has_element?(lv, "#variable-warning", "#{name} is on Forager's deny list.")
+
+        assert has_element?(
+                 lv,
+                 "#variable-warning",
+                 "#{name} is on the list of names that no run receives."
+               )
       end
 
       lv |> form("#variable-form", variable: %{name: "NODE_ENV", value: "x"}) |> render_change()
       refute has_element?(lv, "#variable-warning")
 
-      # Saved all the same, and its row says it is on the list.
+      # Saved all the same, and its row says that no run receives it.
       lv
       |> form("#variable-form", variable: %{name: "PATH", value: "/opt/bin"})
       |> render_submit()
@@ -1104,7 +1124,97 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
       assert_patch(lv, variables_path(scope))
       {:ok, [variable]} = Variables.list_variables(scope, :workspace)
       assert variable.name == "PATH"
-      assert has_element?(lv, "#variable-#{variable.id}-denied")
+      assert has_element?(lv, "#variable-#{variable.id}-denied", "No run receives it")
+    end
+
+    test "the Variables tab says which variables the agent reads, on every view",
+         %{conn: conn, scope: scope} do
+      # Empty.
+      {:ok, lv, _html} = live(conn, variables_path(scope))
+      assert words(lv, "#variables-agent") == @agent_words
+
+      for name <- ["AGENT_", "AGENT_TEST_USER", "TEST_USER"],
+          do: assert(has_element?(lv, "#variables-agent code", name))
+
+      # Not on the Secrets tab.
+      {:ok, lv, _html} = live(conn, secrets_path(scope))
+      refute has_element?(lv, "#variables-agent")
+
+      # With variables, on Change value, and on New variable, with the name's hint.
+      variable = variable!(scope, :workspace, "AGENT_TEST_USER", "tester")
+      {:ok, lv, _html} = live(conn, variables_path(scope))
+      assert words(lv, "#variables-agent") == @agent_words
+
+      {:ok, lv, _html} = live(conn, variables_path(scope, "/#{variable.id}/change"))
+      assert has_element?(lv, "#variable-page")
+      assert words(lv, "#variables-agent") == @agent_words
+
+      {:ok, lv, _html} = live(conn, variables_path(scope, "/new"))
+      assert words(lv, "#variables-agent") == @agent_words
+
+      assert words(lv, "#variable_name-hint") ==
+               "Letters, digits and _, starting with a letter or _. " <>
+                 "If the agent needs the value, start the name with AGENT_."
+
+      assert has_element?(lv, "#variable_name-hint code", "AGENT_")
+      assert has_element?(lv, "#variable_name[aria-describedby=variable_name-hint]")
+    end
+
+    test "an AGENT_ name whose name without the prefix is on the deny list is saved with a warning",
+         %{conn: conn, scope: scope} do
+      {:ok, lv, _html} = live(conn, variables_path(scope, "/new"))
+
+      lv
+      |> form("#variable-form", variable: %{name: "AGENT_GITHUB_TOKEN", value: "x"})
+      |> render_change()
+
+      assert words(lv, "#variable-warning") ==
+               "GITHUB_TOKEN is on the list of names that no run receives, " <>
+                 "so no run receives AGENT_GITHUB_TOKEN."
+
+      # The warning describes the field, beside its hint.
+      assert has_element?(lv, "#variable_name[aria-describedby~=variable-warning]")
+      assert has_element?(lv, "#variable_name[aria-describedby~=variable_name-hint]")
+
+      # A plain name keeps its warning; a name the agent reads has none.
+      lv
+      |> form("#variable-form", variable: %{name: "GITHUB_TOKEN", value: "x"})
+      |> render_change()
+
+      assert words(lv, "#variable-warning") ==
+               "GITHUB_TOKEN is on the list of names that no run receives."
+
+      lv
+      |> form("#variable-form", variable: %{name: "AGENT_TEST_USER", value: "x"})
+      |> render_change()
+
+      refute has_element?(lv, "#variable-warning")
+
+      lv
+      |> form("#variable-form", variable: %{name: "AGENT_GITHUB_TOKEN", value: "x"})
+      |> render_submit()
+
+      assert_patch(lv, variables_path(scope))
+      {:ok, [variable]} = Variables.list_variables(scope, :workspace)
+      assert variable.name == "AGENT_GITHUB_TOKEN"
+      assert has_element?(lv, "#variable-#{variable.id}-denied", "No run receives it")
+    end
+
+    test "an AGENT_ name the agent could not read is refused under Name",
+         %{conn: conn, scope: scope} do
+      {:ok, lv, _html} = live(conn, variables_path(scope, "/new"))
+
+      for {name, message} <- [
+            {"AGENT_QORY_X", "names beginning AGENT_QORY_ are reserved for Qory"},
+            {"AGENT_", "needs a name after AGENT_"},
+            {"AGENT_1X", "must continue after AGENT_ with a letter or _"}
+          ] do
+        lv |> form("#variable-form", variable: %{name: name, value: "x"}) |> render_submit()
+        assert has_element?(lv, "#variable_name-error", message)
+        refute has_element?(lv, "#variable_name-hint")
+      end
+
+      assert {:ok, []} = Variables.list_variables(scope, :workspace)
     end
 
     test "a QORY_ name is refused, and a name already set too", %{conn: conn, scope: scope} do
@@ -1116,7 +1226,7 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
         |> form("#variable-form", variable: %{name: "qory_token", value: "x"})
         |> render_submit()
 
-      assert html =~ "names beginning QORY_ are reserved for Forager"
+      assert html =~ "names beginning QORY_ are reserved for Qory"
 
       # The error describes the field in place of its hint, and the hint goes.
       assert has_element?(lv, "#variable_name[aria-describedby=variable_name-error]")

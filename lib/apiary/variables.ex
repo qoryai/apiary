@@ -22,7 +22,7 @@ defmodule Apiary.Variables do
     * a name that breaks the rule, `^[A-Za-z_][A-Za-z0-9_]{0,127}$`, or a value over 4096
       bytes, or with a NUL, a carriage return or a line feed;
     * a name beginning `QORY_`, whatever its case, at every level: "names beginning QORY_
-      are reserved for Forager" (`Apiary.Variables.Denied.refused?/1`); any other name on
+      are reserved for Qory" (`Apiary.Variables.Denied.refused?/1`); any other name on
       Forager's deny list is saved, and the page warns (`Apiary.Variables.Denied.left_out?/1`):
       a run is given no variable of such a name (`for_run/2`);
     * a name beginning `AGENT_`, the prefix of the variables the agent reads
@@ -525,7 +525,7 @@ defmodule Apiary.Variables do
         refuse(
           changeset,
           :name,
-          dgettext_noop("errors", "names beginning QORY_ are reserved for Forager")
+          dgettext_noop("errors", "names beginning QORY_ are reserved for Qory")
         )
 
       reason = Agent.refusal(name) ->

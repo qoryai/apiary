@@ -749,7 +749,7 @@ msgstr ""
 
 #: lib/apiary/variables.ex
 #, elixir-autogen, elixir-format
-msgid "names beginning QORY_ are reserved for Forager"
+msgid "names beginning QORY_ are reserved for Qory"
 msgstr ""
 
 #: lib/apiary/variables.ex
