@@ -2498,6 +2498,15 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
              ) ==
                "Write the harness source as https://code.example.com/acme/harness, the case the forge names it in."
 
+      # A linked source at an address its repository has left.
+      assert words.(
+               failure.(:source_moved, "https://code.example.com/acme/old-harness", %{
+                 "rule" => "source_moved",
+                 "values" => %{"canonical" => "https://code.example.com/acme/harness"}
+               })
+             ) ==
+               "Write the harness source as https://code.example.com/acme/harness, its current address on the forge."
+
       # The chosen source's address or folder, before any call: the form rule it breaks.
       for {rule, line} <- [
             {%{"rule" => "host", "values" => %{}},

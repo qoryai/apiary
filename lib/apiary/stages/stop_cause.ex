@@ -811,6 +811,17 @@ defmodule Apiary.Stages.StopCause do
   defp harness_reason("source_case", _walk, n),
     do: {:whole, hidden_source_case_words(n.workspace)}
 
+  defp harness_reason(
+         "source_moved",
+         %RunHarness{failure_rule: %{"values" => %{"canonical" => canonical}}},
+         _n
+       )
+       when is_binary(canonical),
+       do: {:whole, source_moved_words(canonical)}
+
+  defp harness_reason("source_moved", _walk, n),
+    do: {:whole, hidden_address_words(n.workspace)}
+
   # Entries the run configuration cannot take: by the reason, or with the code for a
   # reason with no words.
   defp harness_reason("harness_entries" = code, walk, n) do
@@ -1080,19 +1091,8 @@ defmodule Apiary.Stages.StopCause do
         source: source
       )
 
-  defp entries_words("path_refused", _host, nil, ws, :take_in),
-    do:
-      gettext(
-        "Ask an owner or admin of %{workspace} to correct the harness source addresses, then take the work item in again.",
-        workspace: ws
-      )
-
-  defp entries_words("path_refused", _host, nil, ws, :explore),
-    do:
-      gettext(
-        "Ask an owner or admin of %{workspace} to correct the harness source addresses, then run Explore again.",
-        workspace: ws
-      )
+  defp entries_words("path_refused", _host, nil, ws, ending),
+    do: hidden_address_words(ws, ending)
 
   defp entries_words("integration_overlap", host, _source, _ws, :take_in) when is_binary(host),
     do:
@@ -1152,6 +1152,48 @@ defmodule Apiary.Stages.StopCause do
         first: first,
         second: second,
         host: host
+      )
+
+  @doc false
+  # hidden_address_words/2 is the fix of a walk whose harness source addresses need
+  # correcting, for a hidden harness or a rule with no address: what owners and admins of
+  # `workspace` do, ending with `ending`.
+  @spec hidden_address_words(String.t(), :take_in | :explore) :: String.t()
+  def hidden_address_words(workspace, ending \\ :take_in)
+
+  def hidden_address_words(workspace, :take_in),
+    do:
+      gettext(
+        "Ask an owner or admin of %{workspace} to correct the harness source addresses, then take the work item in again.",
+        workspace: workspace
+      )
+
+  def hidden_address_words(workspace, :explore),
+    do:
+      gettext(
+        "Ask an owner or admin of %{workspace} to correct the harness source addresses, then run Explore again.",
+        workspace: workspace
+      )
+
+  @doc false
+  # source_moved_words/2 is the fix of a walk that failed `source_moved`: a harness source
+  # whose address is not the current one of its repository, `canonical`, ending with
+  # `ending`. The run's page and its stop cause show the same words.
+  @spec source_moved_words(String.t(), :take_in | :explore) :: String.t()
+  def source_moved_words(canonical, ending \\ :take_in)
+
+  def source_moved_words(canonical, :take_in),
+    do:
+      gettext(
+        "Write the harness source as %{canonical}, its current address on the forge, then take the work item in again.",
+        canonical: canonical
+      )
+
+  def source_moved_words(canonical, :explore),
+    do:
+      gettext(
+        "Write the harness source as %{canonical}, its current address on the forge, then run Explore again.",
+        canonical: canonical
       )
 
   @doc false

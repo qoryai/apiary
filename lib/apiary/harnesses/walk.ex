@@ -150,10 +150,13 @@ defmodule Apiary.Harnesses.Walk do
   #     `credential_scope` other than `resource`: `grant`, or none said since the adapter
   #     started), the run gets no read token: a source its host serves to anyone is read
   #     as public, and any other fails `assigned_without_token`;
-  #   * where the adapter's result has a `path` that differs from the address's path only
-  #     in letter case, the source fails `source_case`, with the address in the adapter's
-  #     case: the run's proxy matches the token's paths with case, so the run could not
-  #     fetch it. A public source, read with no token, has no such check.
+  #   * where the adapter's result has a `path` that differs from the address's path, the
+  #     source fails `source_case` for a difference only in letter case, and
+  #     `source_moved` for any other, such as a repository renamed or moved since the
+  #     address was written, each with the address at the adapter's path: the run's
+  #     token covers the adapter's path, matched with case, and qory fetches the address
+  #     as written, so the run could not fetch it. A public source, read with no token,
+  #     has no such check.
   #
   # ## The access level
   #
@@ -238,6 +241,9 @@ defmodule Apiary.Harnesses.Walk do
     # A linked source whose address differs from the path its adapter resolved only in
     # letter case.
     :source_case,
+    # A linked source whose address differs from the path its adapter resolved otherwise:
+    # the resource's current path on its system.
+    :source_moved,
     :adapter_unavailable,
     :adapter_failed,
     :walk_error,
@@ -878,7 +884,7 @@ defmodule Apiary.Harnesses.Walk do
             if without_token?(adapter, grant, organisation_id) do
               without_token(source, shown)
             else
-              same_case!(source, path, shown)
+              same_path!(source, path, shown)
               link(candidate, source, grant.organisation_id != organisation_id)
               {source, location(adapter, grant.grant_ref, resource_ref, shown, [], shown)}
             end
@@ -960,28 +966,34 @@ defmodule Apiary.Harnesses.Walk do
   end
 
   # A linked source whose address's path differs from `path`, the resource's path as its
-  # adapter resolved it, only in letter case fails `source_case`, with the address in the
-  # adapter's case (`canonical`): the address as written, its scheme, host, port and any
-  # `.git` kept, with the adapter's path. The run's proxy matches the credential's paths
-  # with case, and qory clones the address as written, so the run could not fetch it. A
-  # hidden harness's rule has no address. No path, or a path that differs otherwise,
-  # passes.
-  defp same_case!(%{"git" => git}, path, shown) when is_binary(path) do
+  # adapter resolved it, current at the call, fails: `source_case` where it differs only
+  # in letter case, `source_moved` where it differs otherwise, as for a repository
+  # renamed or moved since the address was written. Either has the address at the
+  # adapter's path (`canonical`): the address as written, its scheme, host, port and any
+  # `.git` kept, with the adapter's path. The run's credential covers the adapter's path,
+  # and the proxy matches it with case, while qory clones the address as written, so the
+  # run could not fetch it. A hidden harness's rule has no address. No path passes.
+  defp same_path!(%{"git" => git}, path, shown) when is_binary(path) do
     %URI{path: written} = uri = URI.parse(git)
     trimmed = String.trim(written || "", "/")
     git_suffix = if String.ends_with?(trimmed, ".git"), do: ".git", else: ""
     written = String.replace_suffix(trimmed, ".git", "")
 
-    if written != path and String.downcase(written) == String.downcase(path) do
+    if written != path do
+      code =
+        if String.downcase(written) == String.downcase(path),
+          do: :source_case,
+          else: :source_moved
+
       canonical = shown(URI.to_string(%{uri | path: "/" <> path <> git_suffix}))
       values = if get(:hidden), do: [], else: [canonical: canonical]
-      fail(:source_case, shown, rule("source_case", values))
+      fail(code, shown, rule(Atom.to_string(code), values))
     end
 
     :ok
   end
 
-  defp same_case!(_source, _path, _shown), do: :ok
+  defp same_path!(_source, _path, _shown), do: :ok
 
   # A full commit id, as `Apiary.Dispatches.Built` takes one: 40 lower-case hex digits
   # for SHA-1, 64 for SHA-256. A branch, a tag or a short id is none.

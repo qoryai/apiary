@@ -463,6 +463,34 @@ defmodule Apiary.Stages.StopCauseTest do
                "Write the harness source as https://code.example.com/acme/harness, the case the forge names it in, then take the work item in again."
     end
 
+    test "a source at an address its repository has left: write its current address" do
+      %{scope: scope} = sign_up_fixture()
+      ws = scope.workspace.name
+
+      {run, work_item} =
+        walk_failed(scope, "source_moved", "https://code.example.com/acme/old-harness")
+
+      {1, _rows} =
+        Repo.update_all(
+          from(h in Apiary.Harnesses.RunHarness, where: h.dispatch_run_id == ^run.id),
+          set: [
+            failure_rule: %{
+              "rule" => "source_moved",
+              "values" => %{"canonical" => "https://code.example.com/acme/harness"}
+            }
+          ]
+        )
+
+      assert StopCause.text(run, work_item) ==
+               "Write the harness source as https://code.example.com/acme/harness, its current address on the forge, then take the work item in again."
+
+      # A hidden harness's rule has no address.
+      {run, work_item} = walk_failed(scope, "source_moved", nil)
+
+      assert StopCause.text(run, work_item) ==
+               "Ask an owner or admin of #{ws} to correct the harness source addresses, then take the work item in again."
+    end
+
     test "on the workspace's choice, the fix is on the set-up step Harness" do
       %{scope: scope} = sign_up_fixture()
       ws = scope.workspace.name

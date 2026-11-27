@@ -1540,6 +1540,16 @@ defmodule ApiaryWeb.HarnessComponents do
            canonical: canonical
          )
 
+  defp walk_words(
+         %{failure: :source_moved, rule: %{"values" => %{"canonical" => canonical}}},
+         _source
+       )
+       when is_binary(canonical),
+       do:
+         gettext("Write the harness source as %{canonical}, its current address on the forge.",
+           canonical: canonical
+         )
+
   defp walk_words(%{failure: :too_many}, source),
     do:
       gettext(

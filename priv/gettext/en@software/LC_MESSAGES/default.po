@@ -26169,6 +26169,21 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
+msgid "Write the harness source as %{canonical}, its current address on the forge, then run Explore again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Write the harness source as %{canonical}, its current address on the forge, then take the work item in again."
+msgstr ""
+
+#: lib/apiary_web/components/harness_components.ex
+#, elixir-autogen, elixir-format
+msgid "Write the harness source as %{canonical}, its current address on the forge."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
 msgid "Write the harness source as %{canonical}, the case the forge names it in, then run Explore again."
 msgstr ""
 

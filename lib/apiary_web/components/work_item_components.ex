@@ -7681,6 +7681,18 @@ defmodule ApiaryWeb.WorkItemComponents do
             )
         end
 
+      "source_moved" ->
+        case failure.rule do
+          %{"values" => %{"canonical" => canonical}} when is_binary(canonical) ->
+            Apiary.Stages.StopCause.source_moved_words(canonical, :explore)
+
+          _hidden ->
+            Apiary.Stages.StopCause.hidden_address_words(
+              failure[:workspace] || gettext("this workspace"),
+              :explore
+            )
+        end
+
       "harness_entries" ->
         Apiary.Stages.StopCause.harness_entries_words(
           failure.rule,

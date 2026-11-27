@@ -78,6 +78,11 @@ A run ends `harness_unresolved` before it fetches anything in these cases:
   stack proxy matches paths with case, so the run could not fetch it. The rule's
   `canonical` is the address with the adapter's path, its scheme, port and any `.git`
   kept, and none for a hidden harness.
+- `source_moved`: a linked source whose address's path differs from the `path` the
+  adapter resolved in more than letter case, such as `acme/old-harness` for a repository
+  now at `acme/harness`. The adapter answers the resource's current path, and the read
+  token covers that path, while qory fetches the address as written, so the run could
+  not fetch it. The rule's `canonical` is as for `source_case`.
 - `harness_entries`: entries the run configuration cannot take, with the reason in the
   rule's values: `path_refused`, a path the templates refuse, with the source as the
   failed source unless the harness is hidden; `too_many_paths`, an item with more than 32

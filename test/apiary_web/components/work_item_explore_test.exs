@@ -3530,6 +3530,21 @@ defmodule ApiaryWeb.WorkItemExploreTest do
              },
              "Write the harness source as https://code.example.com/acme/harness, the case the forge names it in, then run Explore again."},
             {%{
+               code: "source_moved",
+               source: "https://code.example.com/acme/old-harness",
+               rule: %{
+                 "rule" => "source_moved",
+                 "values" => %{"canonical" => "https://code.example.com/acme/harness"}
+               }
+             },
+             "Write the harness source as https://code.example.com/acme/harness, its current address on the forge, then run Explore again."},
+            {%{
+               code: "source_moved",
+               workspace: "Main",
+               rule: %{"rule" => "source_moved", "values" => %{}}
+             },
+             "Ask an owner or admin of Main to correct the harness source addresses, then run Explore again."},
+            {%{
                code: "harness_entries",
                rule: %{
                  "rule" => "harness_entries",

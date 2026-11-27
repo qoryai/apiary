@@ -4082,6 +4082,71 @@ defmodule Apiary.Harnesses.WalkTest do
                })
     end
 
+    test "a covered source at an address its repository has left fails source_moved", ctx do
+      old = "https://code.example.com/acme/old-harness"
+      setting(ctx.scope, "extends: {git: \"#{old}\", ref: v1, stack: web}\n")
+
+      serve([ctx.run],
+        covered:
+          covering(ctx, %{
+            old => {"G_run", "R_harness", "acme/harness"},
+            @tools => {"G_run", "R_tools"}
+          }),
+        files: @base_files
+      )
+
+      # The adapter answers the repository's current path: the run's token would cover
+      # that path, not the one qory fetches.
+      assert {:failed,
+              %{
+                failure: :source_moved,
+                source: ^old,
+                rule: %{
+                  "rule" => "source_moved",
+                  "values" => %{"canonical" => "https://code.example.com/acme/harness"}
+                }
+              }} = Walk.run(ctx.input)
+
+      # A save's walk fails the same way.
+      assert {:failed,
+              %{
+                failure: :source_moved,
+                rule: %{"values" => %{"canonical" => "https://code.example.com/acme/harness"}}
+              }} =
+               Walk.pin_base(ctx.scope.organisation, %{
+                 "git" => old,
+                 "ref" => "v1",
+                 "stack" => "web"
+               })
+    end
+
+    test "a hidden harness's moved source has no address in its rule", ctx do
+      admin = %{
+        instance_admin_scope()
+        | organisation: ctx.scope.organisation,
+          workspace: ctx.scope.workspace
+      }
+
+      old = "https://code.example.com/acme/old-harness"
+      setting(admin, "extends: {git: \"#{old}\", ref: v1, stack: web}\n")
+
+      serve([ctx.run],
+        covered:
+          covering(ctx, %{
+            old => {"G_run", "R_harness", "acme/harness"},
+            @tools => {"G_run", "R_tools"}
+          }),
+        files: @base_files
+      )
+
+      assert {:failed,
+              %{
+                failure: :source_moved,
+                source: nil,
+                rule: %{"rule" => "source_moved", "values" => %{}}
+              }} = Walk.run(ctx.input)
+    end
+
     test "the address in the forge's case keeps the written scheme, port and .git", ctx do
       mixed = "https://code.example.com:8443/Acme/Harness.git"
       setting(ctx.scope, "extends: {git: \"#{mixed}\", ref: v1, stack: web}\n")
