@@ -8,7 +8,10 @@ defmodule Apiary.Variables.Agent do
   that begin with it; where a variable without the prefix has the same name, that
   variable's value wins there. `QORY_RUN_SYSTEM` and `QORY_RUN_REPOSITORIES` are not
   subject to the prefix. A run without a wall receives none of these variables, unless its
-  machine accepts them; then it receives every variable under the name as typed.
+  machine accepts them; then it receives every variable under the name as typed. The rule
+  is written in the Forager contract, in the description of `variables` in
+  `priv/contract/run-configuration.schema.json`, copied at the commit in
+  `.forager-contract-ref`.
 
   Qory Apiary sends every variable under the name as typed, in the run configuration's
   `variables`; Forager splits them and removes the prefix on the machine. Qory Apiary

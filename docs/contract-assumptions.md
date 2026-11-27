@@ -433,11 +433,12 @@ gives the agent only the names that begin with `AGENT_`, with the prefix removed
 (`AGENT_TEST_USER` reaches the agent as `TEST_USER`), and gives the setup container every
 variable, with `AGENT_` removed and a variable without the prefix of the same name winning;
 a setup inside the agent's container receives only the agent's variables, and
-`QORY_RUN_SYSTEM` and `QORY_RUN_REPOSITORIES` reach both, unprefixed; and what it is about
-from the step and the work item, never from the request; a prebuild's input is the
-`environment_ref` its run of the queue was queued for. The claim encodes the run's
-documents once (the run contract's `documents.schema.json`: `step`, `domain`,
-`access` (`read`, `write-no-push` or `write`) and `target` together or neither,
+`QORY_RUN_SYSTEM` and `QORY_RUN_REPOSITORIES` reach both, unprefixed (the description of
+`variables` in the contract's `run-configuration.schema.json`, at Forager's commit
+`5063f681`); and what it is about from the step and the work item, never from the request;
+a prebuild's input is the `environment_ref` its run of the queue was queued for. The claim
+encodes the run's documents once (the run contract's `documents.schema.json`: `step`,
+`domain`, `access` (`read`, `write-no-push` or `write`) and `target` together or neither,
 `subject`, the run's work item, `trigger`, set to `take_in` on the run that a take in
 starts and on its requeues after a missing image or a pause, `run_settings`, `workflow` and
 `harness_hidden` together or none, and `inputs`) and keeps the bytes on the registered
