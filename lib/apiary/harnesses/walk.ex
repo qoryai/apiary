@@ -164,7 +164,7 @@ defmodule Apiary.Harnesses.Walk do
   # `non_judging` (`Apiary.Harnesses.Reader.non_judging/1`): `[]` for a stack file that
   # sets none, nil for a section whose base is not read. A run or session of such a
   # workflow outside a loop that records no verdict goes on to the stage's next entry,
-  # where a later entry follows (`Apiary.Stages.Runner`).
+  # where a later entry runs (`Apiary.Stages.Runner`).
   #
   # ## The plan type
   #

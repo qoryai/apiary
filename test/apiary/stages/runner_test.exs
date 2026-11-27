@@ -341,6 +341,44 @@ defmodule Apiary.Stages.RunnerTest do
                Runner.step(stage([wf("a")]), pos(0, nil, 1), @no_verdict_run, @not_judging)
     end
 
+    # A gate none would approve a stage that reaches it with no verdict.
+    defp held_later(later), do: stage([wf("a"), later], gate: %{"kind" => "none"})
+
+    test "before a later entry that its condition holds back, it escalates run_stopped" do
+      stage = held_later(wf("b", %{"when" => %{"input" => "demo"}}))
+
+      assert Runner.step(stage, pos(0, nil, 1), @no_verdict_run, @not_judging) == %{
+               state: :escalated,
+               position: pos(0, nil, 1),
+               actions: [{:escalate, :run_stopped, [@no_verdict]}]
+             }
+    end
+
+    test "before a later entry whose condition is met, it goes on to that entry" do
+      stage = held_later(wf("b", %{"when" => %{"input" => "demo"}}))
+      facts = %{judges: false, counted: ["demo"]}
+      outcome = Runner.step(stage, pos(0, nil, 1), @no_verdict_run, facts)
+
+      assert outcome.state == :running
+      assert queued(outcome) == {"b", 1, nil, 1}
+    end
+
+    test "before a later loop that is passed over, it escalates run_stopped" do
+      demo = %{"when" => %{"input" => "demo"}}
+
+      # The loop's condition holds it back, or the condition of every workflow of its body.
+      for later <- [
+            Map.merge(loop([wf("fix")]), demo),
+            loop([wf("fix", demo), wf("check", demo)])
+          ] do
+        assert Runner.step(held_later(later), pos(0, nil, 1), @no_verdict_run, @not_judging) == %{
+                 state: :escalated,
+                 position: pos(0, nil, 1),
+                 actions: [{:escalate, :run_stopped, [@no_verdict]}]
+               }
+      end
+    end
+
     test "in a loop, judges: false and judges: true give the same ring step" do
       for position <- [pos(1, 0, 1), pos(1, 1, 1), pos(1, 1, 3)] do
         assert Runner.step(build(), position, @no_verdict_run, @not_judging) ==

@@ -40,10 +40,10 @@ defmodule Apiary.Stages.Runner do
   #     A run with no verdict escalates, `run_stopped`, with a point
   #     that says so, on a first run and on a rerun, unless its workflow sets
   #     `judges: false` in the stack file read at the run's harness commit
-  #     (`facts.judges`) and a later entry of the sequence follows: such a run goes on
-  #     to the next entry, as `passed` does. At the sequence's last entry it stops the
-  #     stage as before. A test work item's run with no verdict
-  #     goes on (`facts.test`): the built-in `hello` writes no verdict
+  #     (`facts.judges`) and a later entry of the sequence runs: such a run goes on
+  #     to the next entry, as `passed` does. At the sequence's last entry, and where
+  #     every later entry is held back, it stops the stage as before. A test work item's
+  #     run with no verdict goes on (`facts.test`): the built-in `hello` writes no verdict
   #     (`Apiary.Harnesses.Builtin`). So does a run of Explore whose take in has a
   #     proposal, or that left open questions (`facts.explore_result`), and a run of
   #     Explore that pushed `passed` or `changes-requested`, which Explore counts as no
@@ -785,14 +785,26 @@ defmodule Apiary.Stages.Runner do
   # Explore whose take in has a proposal, or that left open questions, as Explore's result
   # is its proposal or its questions, a run of Explore that pushed `passed` or
   # `changes-requested`, and a run of a workflow that does not judge (`facts.judges`
-  # false) at an entry that a later entry of the sequence follows. At the sequence's last
-  # entry such a run stops the stage, so no stage reaches its checks and gate without a
-  # verdict.
+  # false) where a later entry of the sequence runs (`later_entry_runs?/3`). At the
+  # sequence's last entry, and where every later entry is held back, such a run stops the
+  # stage, so no stage reaches its checks and gate without a verdict.
   defp no_verdict_goes_on?(stage, position, facts) do
     Map.get(facts, :test, false) or Map.get(facts, :explore_result, false) or
       Map.get(facts, :explore_verdict, false) or
-      (Map.get(facts, :judges, true) == false and
-         position.entry + 1 < length(sequence(stage)))
+      (Map.get(facts, :judges, true) == false and later_entry_runs?(stage, position, facts))
+  end
+
+  # Whether an entry after `position` runs with `facts`: a workflow that no `when` or
+  # `unless` holds back, or a loop that is not passed over (`passed_over?/3`).
+  defp later_entry_runs?(stage, position, facts) do
+    stage
+    |> sequence()
+    |> Enum.with_index()
+    |> Enum.drop(position.entry + 1)
+    |> Enum.any?(fn
+      {%{"loop" => _loop}, index} -> not passed_over?(stage, index, facts)
+      {entry, index} -> is_nil(unmet(entry, facts, {index, nil, entry["workflow"]}))
+    end)
   end
 
   # The next workflow of the loop's ring, or the next round from its first, or the round
