@@ -794,32 +794,37 @@ defmodule Apiary.Stages.Runner do
       (Map.get(facts, :judges, true) == false and later_entry_runs?(stage, position, facts))
   end
 
-  # Whether an entry after `position` runs with `facts`: a workflow that no `when` or
-  # `unless` holds back and that the harness declares, or a loop that its condition does
-  # not hold back with such a workflow in its body. An undeclared workflow does not count:
-  # the stage waits for it, and its condition is read again at the resume.
+  # Whether the entry that the sequence starts after `position` with `facts` runs: the first
+  # later workflow that no `when` or `unless` holds back, or, in the first later loop that
+  # its condition does not hold back, the first such workflow of its body, as `start/3`
+  # starts it. It runs only when the harness declares its workflow: the stage waits for an
+  # undeclared workflow, and reads its condition again at the resume.
   defp later_entry_runs?(stage, position, facts) do
     stage
     |> sequence()
     |> Enum.with_index()
     |> Enum.drop(position.entry + 1)
-    |> Enum.any?(fn
+    |> Enum.find_value(fn
       {%{"loop" => _loop} = loop, index} ->
-        is_nil(unmet(loop, facts)) and
+        if is_nil(unmet(loop, facts)) do
           stage
           |> body(index)
           |> Enum.with_index()
-          |> Enum.any?(fn {entry, j} ->
-            entry_runs?(entry, facts, {index, j, entry["workflow"]})
+          |> Enum.find_value(fn {entry, j} ->
+            first_runs(entry, facts, {index, j, entry["workflow"]})
           end)
+        end
 
       {entry, index} ->
-        entry_runs?(entry, facts, {index, nil, entry["workflow"]})
-    end)
+        first_runs(entry, facts, {index, nil, entry["workflow"]})
+    end) == :declared
   end
 
-  defp entry_runs?(entry, facts, key),
-    do: is_nil(unmet(entry, facts, key)) and entry["workflow"] not in undeclared(facts)
+  # nil for an entry that a condition holds back, so the search goes on to the next one.
+  defp first_runs(entry, facts, key) do
+    if is_nil(unmet(entry, facts, key)),
+      do: if(entry["workflow"] in undeclared(facts), do: :undeclared, else: :declared)
+  end
 
   # The next workflow of the loop's ring, or the next round from its first, or the round
   # limit, whose point has `findings`, the open findings of the run that ended the round

@@ -420,12 +420,22 @@ defmodule Apiary.Stages.RunnerTest do
     end
 
     test "before a later workflow the harness does not declare, it escalates run_stopped" do
-      # The stage would wait for b, and a version of demo at the resume would pass b over
-      # and take the stage to its gate with no verdict.
-      for later <- [wf("b", %{"unless" => %{"input" => "demo"}}), loop([wf("b")])] do
-        facts = %{judges: false, undeclared: ["b"]}
+      # The stage would wait for b (or x), the first later workflow, and a version of demo at
+      # the resume would pass the rest over and take the stage to its gate with no verdict.
+      # A declared workflow after it does not count.
+      unless_demo = %{"unless" => %{"input" => "demo"}}
+      none = %{"kind" => "none"}
 
-        assert Runner.step(held_later(later), pos(0, nil, 1), @no_verdict_run, facts) == %{
+      for {seq, undeclared} <- [
+            {held_later(wf("b", unless_demo)), ["b"]},
+            {held_later(loop([wf("b")])), ["b"]},
+            {stage([wf("a"), wf("b", unless_demo), wf("c", unless_demo)], gate: none), ["b"]},
+            {stage([wf("a"), loop([wf("x", unless_demo), wf("y", unless_demo)])], gate: none),
+             ["x"]}
+          ] do
+        facts = %{judges: false, undeclared: undeclared}
+
+        assert Runner.step(seq, pos(0, nil, 1), @no_verdict_run, facts) == %{
                  state: :escalated,
                  position: pos(0, nil, 1),
                  actions: [{:escalate, :run_stopped, [@no_verdict]}]
