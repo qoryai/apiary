@@ -813,15 +813,13 @@ passed` the last step of the workflow, on a first run and on a rerun. The except
 workflow that sets `judges: false` in the stack, read at the run's harness commit: where a
 later entry of the stage's sequence runs, such a run, or a session of a run of a stage
 with `shared_run: true`, that ends with no verdict goes on to the next entry, as `passed`
-does. `judges` is read in every stage except at the end of a run of Explore: there
-Explore's rules for a run with no verdict apply. Between the sessions of a run of Explore
-with `shared_run: true`, `judges` is read as in any other stage. At the sequence's last
-entry, and for any other workflow, a run that ends with no
-verdict and no open question stops the stage: a member sees "The run stopped before its
-verdict." with **Run another round**, and with the accept button where an output has a
-version or no output is required. Where the accept starts a run of the stage, or an entry
-whose workflow the stage then waits for, the button is **Start** and the name of that
-entry: its `name` in the process, else its workflow, such as **Start verify-a-ticket**.
+does. Otherwise, as before, a run that ends with no verdict and no open question stops
+the stage: when no later entry runs, or when its workflow has no `judges` or sets
+`judges: true`. A member then sees "The run stopped before its verdict." with **Run
+another round**, and with the accept button where an output has a version or no output is
+required. Where the accept starts a run of the stage, or an entry whose workflow the
+stage then waits for, the button is **Start** and the name of that entry: its `name` in
+the process, else its workflow, such as **Start verify-a-ticket**.
 Where the accept takes the stage to its gate, or the stage escalates again, the button is
 **Accept as it is**. An accept that takes the stage to its gate, after the sequence's last
 entry, also needs every required output: while one has no version, the page shows no
@@ -830,6 +828,9 @@ entry, also needs every required output: while one has no version, the page show
 work item's run needs no verdict. Nor does a run of Explore whose take in has a proposal,
 or that left open questions: Explore's result is its proposal or its questions. A run of
 Explore that pushes `passed` or `changes-requested` goes on to the stage's checks.
+`judges` is read in every stage except at the end of a run of Explore: there Explore's
+rules for a run with no verdict apply. Between the sessions of a run of Explore with
+`shared_run: true`, `judges` is read as in any other stage.
 
 Checks: a body over 64 KiB is `413` `payload_too_large`; a body with a member other than
 `verdict`, `points`, `track` and `full_suite`, or a `verdict` that is not one of the
