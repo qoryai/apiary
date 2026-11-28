@@ -5455,6 +5455,51 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
              )
     end
 
+    test "the stage picked in Move back's list ends with its escalation", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = on_track!(scope, "fast-track")
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      view
+      |> element("#work-item-stage-escalation-stage")
+      |> render_change(%{"stage" => @explore})
+
+      view
+      |> form("#work-item-stage-escalation-form", %{"note" => ""})
+      |> render_submit(%{"how" => "another_round"})
+
+      confirm_spend(view)
+      assert %WorkItem{stage_state: :running} = Repo.get!(WorkItem, work_item.id)
+
+      # The round escalates again: the list opens on the nearest stage, not on Explore.
+      escalate = fn run, _registered ->
+        {:ok, _version} =
+          Stages.Artifacts.push_json(
+            {:run, run},
+            Repo.get!(WorkItem, run.work_item_id),
+            "verdict",
+            %{
+              "verdict" => "escalate",
+              "points" => [%{"text" => "A server check still fails.", "action" => "run_again"}]
+            },
+            stage_id: run.stage_id
+          )
+      end
+
+      assert %WorkItem{stage_state: :escalated} =
+               WorkItem |> Repo.get!(work_item.id) |> end_run!(escalate)
+
+      send(view.pid, {:stage_changed, work_item.public_id})
+
+      assert texts(view, "#work-item-stage-escalation-move-line") == [
+               "Shape runs again with your note."
+             ]
+
+      refute has_element?(view, "#work-item-stage-escalation-stage option[selected]")
+    end
+
     test "worded/2 gives a return limit's point no action where the card shows neither a switch nor Move back" do
       [point] = Apiary.Stages.Points.return_limit(2, "Verify", "Build")
 

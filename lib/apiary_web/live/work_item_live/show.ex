@@ -2393,13 +2393,20 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         explore.status == :confirm and at_explore?(row, flow) and
           not escalated?(flow, :confirm)
 
-      # A form opened in another stage, its check and the stage picked in Move back's list
-      # close when the stage changes.
+      # A form opened in another stage, and its check, close when the stage changes.
       socket =
         if stage_key(socket.assigns[:flow]) == stage_key(flow),
           do: socket,
-          else:
-            assign(socket, stage_asking: nil, stage_error: nil, stage_check: nil, stage_pick: nil)
+          else: assign(socket, stage_asking: nil, stage_error: nil, stage_check: nil)
+
+      # The stage picked in Move back's list lasts while the stage stays escalated: Run
+      # another round and every resolution end it, so a later escalation opens on the
+      # nearest stage, or the return stage.
+      socket =
+        if stage_key(socket.assigns[:flow]) == stage_key(flow) and
+             match?(%{state: :escalated}, flow),
+           do: socket,
+           else: assign(socket, :stage_pick, nil)
 
       # The track picked at a gate ends with the stage and with the take in.
       socket =
