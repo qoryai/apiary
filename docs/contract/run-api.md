@@ -143,8 +143,9 @@ Returns `200` with the work item snapshot:
      "note": "Add the empty cart.", "artifact_version_id": "av_...", "at": "..."}
   ],
   "pushed_commits": [
-    {"system": "forge", "path": "acme/shop", "commit": "0123456789abcdef0123456789abcdef01234567",
-     "run_id": "<run_id>", "cancelled": false, "at": "2026-11-17T09:00:00Z"}
+    {"collection": "R_1001", "system": "forge", "path": "acme/shop",
+     "commit": "0123456789abcdef0123456789abcdef01234567", "run_id": "<run_id>",
+     "cancelled": false, "at": "2026-11-17T09:00:00Z"}
   ]
 }
 ```
@@ -238,9 +239,11 @@ Returns `200` with the work item snapshot:
   run is a run of the work item with a lower `run.number`. Entries are ordered by the run's
   number, then by the order in which Qory Apiary recorded the run's commits: entries of
   one run are in the order Apiary recorded them, and two posts in the same second keep that
-  order. `run_id` is the id of the run that reported the commit, as in `writer` of an
-  artifact version. `cancelled` is true when a member cancelled that run, and false for a
-  run that ended at its time limit, was released or lost its machine. `cancelled` is read
+  order. `collection` is the collection of the target of the run that reported the
+  commit, as in `target.collection` of `GET findings`, recorded with the commit. `run_id`
+  is the id of the run that reported the commit, as in `writer` of an artifact version.
+  `cancelled` is true when a member cancelled that run, and false for a run that ended at
+  its time limit, was released or lost its machine. `cancelled` is read
   when the work item is read, so a cancel after the report marks the run's earlier commits
   too. `at` is when Qory Apiary recorded the commit. The list is `[]`, never null, when
   there is none.
@@ -864,9 +867,9 @@ of the work item can continue from them. The body, at most 64 KiB:
   40 or 64 lowercase hexadecimal characters. Qory Apiary reads no git and checks only that
   form; whether a commit descends from another is the run's check.
 - Qory Apiary appends one entry for each commit and place, in the order of `repositories`,
-  to the run's list. A commit that the run reported before for the same `system` and
-  `path`, or twice in one body, is stored once and takes no position: the run may send
-  a report again. Entries of one run are in the order Apiary recorded them, and two posts
+  to the run's list, with the collection of the run's target. A commit that the run
+  reported before for the same `system` and `path`, or twice in one body, is stored once
+  and takes no position: the run may send a report again. Entries of one run are in the order Apiary recorded them, and two posts
   in the same second keep that order.
 - Returns `204`, signed, with no body.
 - The report is stored under the lock of the work item that a push, a verdict, the end of a
@@ -877,7 +880,8 @@ of the work item can continue from them. The body, at most 64 KiB:
 - The run API lists the commits to later runs in `pushed_commits` of `GET work-item`.
 
 Checks, after checks 1 to 4 of the order of checks: a run that has not `write` access is
-`409` `not_writable`, before the body is read; a body over 64 KiB is `413`
+`409` `not_writable`, before the body is read, and so is a run with no target, under the
+work item's lock after the body is read; a body over 64 KiB is `413`
 `payload_too_large`, as for a verdict; a body that is not an object with `repositories`,
 has more than 64 repositories, or has a member other than the ones above, or a `commit`
 that is not a full commit id, is `400` `invalid_request`, with the first member that failed
@@ -1150,7 +1154,7 @@ chunks are sent ends the answer there. No byte of a transcript is logged.
 | `409` | `open_blocking_findings` | `message`, `stage`, `findings` | A `passed` verdict while the run's stage owns an open blocking finding |
 | `409` | `run_ended` | `message` | A next-session request after the run ended or a member cancelled it, after the stage stopped running the run, or for inputs that ended the run |
 | `409` | `session_mismatch` | `message` | A next-session request for an older session than the newest one the run reported |
-| `409` | `not_writable` | `message` | A report of pushed commits from a run whose access is not `write` |
+| `409` | `not_writable` | `message` | A report of pushed commits from a run whose access is not `write`, or from a run with no target |
 | `409` | `inputs_invalid` | | A ticket value that breaks Explore's input rules |
 | `409` | `no_version` | `type`, `message` | A withdrawal of a name that has no version outside cancelled runs |
 | `409` | `already_withdrawn` | `type`, `message` | A withdrawal of a name whose newest version is a withdrawal |

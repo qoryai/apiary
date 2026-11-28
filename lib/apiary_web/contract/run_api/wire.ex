@@ -101,10 +101,12 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   end
 
   # The commits the work item's earlier runs reported pushing, in the order of the run's
-  # number and then the order the run reported them; `[]` for none.
+  # number and then the order the run reported them, each with the collection of the
+  # reporting run's target; `[]` for none.
   defp pushed_commits(entries) do
     Enum.map(entries, fn entry ->
       object([
+        {"collection", entry.collection},
         {"system", entry.system},
         {"path", entry.path},
         {"commit", entry.commit},

@@ -175,6 +175,36 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
       assert org == ctx.run.organisation_id and ws == ctx.run.workspace_id
     end
 
+    test "stores the collection of the run's target with each commit", ctx do
+      collection = ctx.work_item.target_collection_external_ref
+      assert is_binary(collection)
+
+      assert write(ctx, report([repo(@a), repo(@b, "acme/docs")])).status == 204
+
+      assert Repo.all(
+               from c in PushedCommit, where: c.run_id == ^ctx.run.id, select: c.collection
+             ) ==
+               [collection, collection]
+    end
+
+    test "a run with no target is 409 not_writable, and nothing is stored", ctx do
+      {1, _rows} =
+        Repo.update_all(from(w in Apiary.WorkItems.WorkItem, where: w.id == ^ctx.work_item.id),
+          set: [target_collection_external_ref: nil, target_system: nil, target_path: nil]
+        )
+
+      conn = write(ctx, report([repo(@a)]))
+      assert signed_answer?(conn)
+
+      assert json_response(conn, 409) == %{
+               "error" => "not_writable",
+               "message" =>
+                 "Record pushed commits only from a run with write access. This run cannot push."
+             }
+
+      assert rows(ctx.run) == []
+    end
+
     test "takes a 64 character commit id", ctx do
       assert write(ctx, report([repo(@d)])).status == 204
       assert commits(ctx.run) == [@d]
@@ -424,8 +454,11 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
       conn = read(ctx, "/work-item")
       assert signed_answer?(conn)
 
+      collection = ctx.work_item.target_collection_external_ref
+
       assert [
                %{
+                 "collection" => ^collection,
                  "system" => "forge",
                  "path" => "acme/shop",
                  "commit" => @a,
@@ -446,7 +479,23 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
       assert {"pushed_commits", [%Jason.OrderedObject{values: members} | _]} =
                List.keyfind(values, "pushed_commits", 0)
 
-      assert Enum.map(members, &elem(&1, 0)) == ~w(system path commit run_id cancelled at)
+      assert Enum.map(members, &elem(&1, 0)) ==
+               ~w(collection system path commit run_id cancelled at)
+    end
+
+    test "the collection is the one recorded with the commit, not the target's now", ctx do
+      collection = ctx.work_item.target_collection_external_ref
+      earlier = sibling(ctx)
+      record!(ctx, earlier, [%{path: "acme/shop", commit: @a}])
+
+      {1, _rows} =
+        Repo.update_all(from(w in Apiary.WorkItems.WorkItem, where: w.id == ^ctx.work_item.id),
+          set: [target_collection_external_ref: "R_2002"]
+        )
+
+      ctx = latest!(ctx)
+      assert [%{"collection" => ^collection, "commit" => @a}] = listed(read(ctx, "/work-item"))
+      refute collection == "R_2002"
     end
 
     test "the mark is only a member's cancel: not a time limit, a release or a lost run", ctx do

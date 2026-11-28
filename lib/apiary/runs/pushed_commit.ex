@@ -4,8 +4,9 @@ defmodule Apiary.Runs.PushedCommit do
   # the run API (`POST /v1/runs/<run_id>/pushed-commits`, docs/contract/run-api.md); the
   # next run of the work item reads the list (`for_run/2`) to continue from it.
   #
-  # `system` and `path` are the place the commit went to, labels as the run sent them
-  # (`Apiary.Runs.Target.label/1`). `commit` is the full commit id, 40 or 64 lowercase hex
+  # `collection` is the collection of the run's target when the run reported the commit
+  # (`Apiary.Runs.Target.dispatched/1`). `system` and `path` are the place the commit went
+  # to, labels as the run sent them (`Apiary.Runs.Target.label/1`). `commit` is the full commit id, 40 or 64 lowercase hex
   # characters: Qory Apiary reads no git, so it checks only that form. `sequence` is the
   # position in the run's list, from 1; `at` is when Qory Apiary stored the row.
   #
@@ -18,7 +19,7 @@ defmodule Apiary.Runs.PushedCommit do
 
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Repo
-  alias Apiary.Runs.Run
+  alias Apiary.Runs.{Run, Target}
   alias Apiary.WorkItems.WorkItem
 
   @typedoc "One commit of one run."
@@ -26,6 +27,7 @@ defmodule Apiary.Runs.PushedCommit do
 
   @typedoc "A commit as `for_run/2` lists it."
   @type entry :: %{
+          collection: String.t(),
           system: String.t(),
           path: String.t(),
           commit: String.t(),
@@ -38,6 +40,7 @@ defmodule Apiary.Runs.PushedCommit do
   @foreign_key_type :binary_id
   schema "run_pushed_commits" do
     field :sequence, :integer
+    field :collection, :string
     field :system, :string
     field :path, :string
     field :commit, :string
@@ -68,23 +71,28 @@ defmodule Apiary.Runs.PushedCommit do
 
   @doc """
   Stores the commits `repositories`, `[%{system:, path:, commit:}]`, as the next rows of
-  the run's list, in the order given, `:ok`. A commit the run reported before for the same
-  system and path, or twice in `repositories`, is stored once and takes no position. Under
-  the work item's lock, as a push and a cancel take it, with the run's run of the queue
-  read again: `{:error, :run_ended}` when `refusal/1` says so, and `{:error, :not_found}`
-  for a work item or a run that is gone.
+  the run's list, in the order given, `:ok`, each with the collection of the run's target.
+  A commit the run reported before for the same system and path, or twice in
+  `repositories`, is stored once and takes no position. Under the work item's lock, as a
+  push and a cancel take it, with the run's run of the queue read again:
+  `{:error, :run_ended}` when `refusal/1` says so, `{:error, :not_writable}` for a run
+  with no target, and `{:error, :not_found}` for a work item or a run that is gone.
   """
-  @spec record(WorkItem.t(), Run.t(), [map]) :: :ok | {:error, :run_ended | :not_found}
+  @spec record(WorkItem.t(), Run.t(), [map]) ::
+          :ok | {:error, :run_ended | :not_writable | :not_found}
   def record(%WorkItem{} = work_item, %Run{} = run, repositories) when is_list(repositories) do
     result =
       Repo.transact(fn ->
         with %WorkItem{} <- held(work_item),
              %Run{} = run <- Repo.get(Run, run.id),
              %DispatchRun{} = dispatch_run <- Repo.get(DispatchRun, run.dispatch_run_id),
-             nil <- refusal(dispatch_run) do
-          {:ok, store(run, repositories)}
+             nil <- refusal(dispatch_run),
+             {:target, %{collection_external_ref: collection}} <-
+               {:target, Target.dispatched(dispatch_run.id)} do
+          {:ok, store(run, collection, repositories)}
         else
           :run_ended -> {:error, :run_ended}
+          {:target, nil} -> {:error, :not_writable}
           _gone -> {:error, :not_found}
         end
       end)
@@ -100,7 +108,7 @@ defmodule Apiary.Runs.PushedCommit do
     )
   end
 
-  defp store(%Run{} = run, repositories) do
+  defp store(%Run{} = run, collection, repositories) do
     stored =
       MapSet.new(
         Repo.all(
@@ -128,6 +136,7 @@ defmodule Apiary.Runs.PushedCommit do
           workspace_id: run.workspace_id,
           run_id: run.id,
           sequence: sequence,
+          collection: collection,
           system: system,
           path: path,
           commit: commit,
@@ -158,6 +167,7 @@ defmodule Apiary.Runs.PushedCommit do
       where: d.work_item_id == ^work_item_id and r.id != ^run_id and r.number < ^number,
       order_by: [asc: r.number, asc: c.sequence],
       select: %{
+        collection: c.collection,
         system: c.system,
         path: c.path,
         commit: c.commit,
