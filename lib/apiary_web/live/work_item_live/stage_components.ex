@@ -26,7 +26,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   alias ApiaryWeb.{PauseWords, People, SettingsComponents}
   alias ApiaryWeb.WorkItemComponents
-  alias ApiaryWeb.WorkItemLive.{GateChanges, Workflow}
+  alias ApiaryWeb.WorkItemLive.{GateChanges, VerifyTab, Workflow}
 
   @note_units 2 * 2_000
 
@@ -481,6 +481,16 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
             id={"#{@id}-mark-#{frame_key(output)}"}
             mark={@marks[{output.type, output.name}]}
           />
+          <div
+            :if={@scenarios[output[:version_id]]}
+            id={"#{@id}-output-#{frame_key(output)}-scenario"}
+            class="grid gap-2 pt-1"
+          >
+            <VerifyTab.scenario_steps
+              id={"#{@id}-output-#{frame_key(output)}-scenario"}
+              scenario={@scenarios[output.version_id]}
+            />
+          </div>
         </li>
       </ul>
       <ul :if={@others != []} id={"#{@id}-recorded"} class="flex flex-col gap-1">
@@ -493,6 +503,16 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           >{version_words(other.type, other.version.number)}<%= if other.name != "main" do %> · {other.name}<% end %></.link>
           <span :if={!@version_path} phx-no-format>{version_words(other.type, other.version.number)}<%= if other.name != "main" do %> · {other.name}<% end %></span>
           <span :if={@changed[other.version.public_id]} phx-no-format> · <span id={"#{@id}-recorded-#{frame_key(other)}-changed"} class="text-warning">{@changed[other.version.public_id]}</span></span>
+          <div
+            :if={@scenarios[other.version.public_id]}
+            id={"#{@id}-recorded-#{frame_key(other)}-scenario"}
+            class="grid gap-2 pt-1"
+          >
+            <VerifyTab.scenario_steps
+              id={"#{@id}-recorded-#{frame_key(other)}-scenario"}
+              scenario={@scenarios[other.version.public_id]}
+            />
+          </div>
         </li>
       </ul>
       <GateChanges.changes
@@ -577,7 +597,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   end
 
   # The gate card's controls (`gate_controls/2`), the mark of each changed version on its
-  # lines by public id (`changed`), and, where a line is a changed version of the
+  # lines by public id (`changed`), the title and steps of each changed demo script that
+  # the page read, under its line (`scenarios`), and, where a line is a changed version of the
   # acceptance criteria that the page compared with the version approved before it
   # (`criteria`), its changes and the line above them (`lead`): what to do, as
   # `{:action, text}`, which contains only controls that the card shows, or who decides, as
@@ -630,6 +651,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       controls: controls,
       changed:
         Map.new(changes, fn {id, change} -> {id, GateChanges.mark(change.of, change.whose)} end),
+      scenarios: for({id, %{scenario: %{} = scenario}} <- changes, into: %{}, do: {id, scenario}),
       criteria: criteria,
       lead: lead
     )

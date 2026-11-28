@@ -3284,6 +3284,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- feature: workflow_model -->
 - At a loop's round limit, each point of the run's verdict keeps its fix line, after its
   text. Before, the round limit's point showed the text alone.
+- At a gate, a demo script that a run changed after a person's answer, comment or request
+  shows its title and steps under its line, as a changed acceptance criterion shows its
+  texts. Before, the line showed only the mark, so the person approved a scenario they
+  could not see.
 <!-- /feature -->
 <!-- feature: factory -->
 - A claim that queues a build no longer fails when a member's Rebuild of the same target

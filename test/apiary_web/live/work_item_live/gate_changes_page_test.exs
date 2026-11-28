@@ -236,8 +236,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
 
   # A work item at Build's gate with acceptance criteria v2, which Build's second run
   # stored after the person of `asker` picked Request changes at Build's gate, with that
-  # request as its `decision`.
-  defp changed!(scope, asker \\ nil) do
+  # request as its `decision`. `more` stores more versions in that run, with the run and the
+  # decision.
+  defp changed!(scope, asker \\ nil, more \\ fn _run, _decision -> :ok end) do
     work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
     {:ok, _confirmed} = WorkItems.confirm(scope, work_item, 1)
 
@@ -272,6 +273,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
       end_run(work_item, fn run, _registered ->
         json!(run, "acceptance-criteria", @criteria_two, decision: decision)
         markdown!(run, "build-report", "## Build report\n\nA cancel rule of 12 hours.")
+        more.(run, decision)
         passed!(run)
       end)
 
@@ -565,6 +567,86 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
 
       assert_criteria(view, "Changed after #{names.sam}'s #{word}")
     end
+  end
+
+  test "an answer that adds a criterion and a scenario: the card shows both, the scenario " <>
+         "with its title and steps; another type shows only the mark",
+       %{conn: conn, scope: scope, sam: sam} do
+    {:ok, _type} =
+      Artifacts.create_type(scope, scope.workspace, %{
+        "name" => "demo-script",
+        "base_view" => "file"
+      })
+
+    script = %{
+      "scenario" => 1,
+      "title" => "Cancel 11 hours before the start",
+      "steps" => [
+        %{
+          "title" => "Book a court for 11 hours from now",
+          "expected" => "The booking is listed."
+        },
+        %{"title" => "Pick Cancel booking"}
+      ]
+    }
+
+    # Build's second run stores the scenario and the spec v2 beside the acceptance criteria
+    # v2, after the same note.
+    more = fn run, decision ->
+      json!(run, "demo-script", script, name: "scenario-1", decision: decision)
+      markdown!(run, "spec", "## Spec\n\nLet members cancel up to 12 hours before.")
+
+      {1, _rows} =
+        Repo.update_all(
+          from(v in Artifacts.Version,
+            join: a in assoc(v, :artifact),
+            where: a.work_item_id == ^run.work_item_id and a.type == "spec" and v.number == 2
+          ),
+          set: [decision_id: decision]
+        )
+    end
+
+    work_item = scope |> changed!(nil, more) |> linked!(:answer, scope)
+
+    # linked!/3 set the criteria's decision to the answer: the same for the other two.
+    answer =
+      Repo.one!(
+        from v in Artifacts.Version,
+          join: a in assoc(v, :artifact),
+          where: a.work_item_id == ^work_item.id and a.type == "acceptance-criteria",
+          where: v.number == 2,
+          select: v.decision_id
+      )
+
+    {2, _rows} =
+      Repo.update_all(
+        from(v in Artifacts.Version,
+          join: a in assoc(v, :artifact),
+          where: a.work_item_id == ^work_item.id and a.type in ["demo-script", "spec"],
+          where: not is_nil(v.decision_id)
+        ),
+        set: [decision_id: answer]
+      )
+
+    {:ok, view, _html} =
+      conn |> log_in_user(sam) |> live(page(scope, work_item.number, "/stages/#{@build}"))
+
+    mark = "Changed after your answer"
+    assert_criteria(view, mark)
+
+    line = "#{@card}-recorded-demo-script--scenario-1--"
+    assert has_element?(view, "#{line}-changed.text-warning", mark)
+
+    assert text(view, "#{line}-scenario-h") == "Scenario 1: Cancel 11 hours before the start"
+
+    assert text(view, "#{line}-scenario-steps") ==
+             "Step 1: Book a court for 11 hours from now Expected: The booking is listed. " <>
+               "Step 2: Pick Cancel booking"
+
+    # The spec, another type, shows its line with the mark and nothing under it.
+    assert text(view, "#{@card}-recorded-spec") == "spec v2 · #{mark}"
+    refute has_element?(view, "#{@card}-recorded-spec-scenario")
+    refute has_element?(view, "#{@card}-recorded-acceptance-criteria-scenario")
   end
 
   test "another approver: the person's name in every mark and in the line of what to do",

@@ -2833,8 +2833,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # The flow at a gate with each changed version of the acceptance criteria that has a
   # version approved before it (`flow.changes`, `earlier`) compared with that version
-  # (`GateChanges.compare/2`), as its `criteria`. Each JSON document is read
-  # once per version (`VerifyTab.stored_json/3`). Returns the flow and `reads`.
+  # (`GateChanges.compare/2`), as its `criteria`, and each changed demo script with its
+  # title and steps (`VerifyTab.script_scenario/2`), as its `scenario`, nil where its document
+  # could not be read. Each JSON document is read once per version
+  # (`VerifyTab.stored_json/3`). Returns the flow and `reads`.
   defp with_criteria(%{state: :at_gate, changes: changes} = flow, reads) when changes != %{} do
     {changes, reads} =
       Enum.map_reduce(changes, reads, fn
@@ -2852,6 +2854,17 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             )
 
           {{id, Map.put(change, :criteria, compared)}, reads}
+
+        {id, %{type: "demo-script"} = change}, reads ->
+          reads = VerifyTab.stored_json(reads, id, change.version)
+
+          scenario =
+            case reads[{:json, id}] do
+              %{} = data -> VerifyTab.script_scenario(change.name, data)
+              nil -> nil
+            end
+
+          {{id, Map.put(change, :scenario, scenario)}, reads}
 
         entry, reads ->
           {entry, reads}
