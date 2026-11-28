@@ -2508,7 +2508,8 @@ defmodule Apiary.Stages do
     do: facts |> Map.merge(%{feedback: true, feedback_noted: true}) |> Map.merge(extra)
 
   # The facts once the stage's open findings are accepted.
-  defp findings_accepted(facts), do: Map.merge(facts, %{open_blocking: [], open_findings: []})
+  defp findings_accepted(facts),
+    do: Map.merge(facts, %{open_blocking: [], open_findings: [], limit_findings: []})
 
   # The versions that a condition `{input: T, changed: true}` reads (`stored`), with the
   # versions of the stage's outputs that an approval covers, `approved_at`, a list of
@@ -4219,6 +4220,7 @@ defmodule Apiary.Stages do
       returns: returns(work_item, stage),
       open_blocking: for(%{severity: "blocking", number: number} <- findings, do: number),
       open_findings: Findings.texts(findings),
+      limit_findings: Findings.texts(findings, true),
       shared_run: newest_run_shared?(work_item, stage)
     })
   end

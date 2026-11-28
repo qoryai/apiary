@@ -1930,6 +1930,33 @@ defmodule Apiary.Stages.RunnerTest do
       assert String.ends_with?(point["text"], "f20: Point.")
     end
 
+    test "at the round limit the stage's open findings keep their fixes" do
+      facts = %{
+        open_findings: ["f1: The total is wrong."],
+        limit_findings: ["f1: The total is wrong. Subtract the discount first."]
+      }
+
+      ended = {:run, {:verdict, :changes_requested, [again("Of the verdict.")]}}
+
+      assert [{:escalate, :round_limit, [point]}] =
+               Runner.step(with_feedback(), pos(2, 1, 3), ended, facts).actions
+
+      assert point["text"] ==
+               "3 of 3 rounds ran, and 1 review finding is still open. " <>
+                 "f1: The total is wrong. Subtract the discount first."
+
+      # After failed checks at the round limit too.
+      checks = Map.put(facts, :failed_checks, ["criteria"])
+
+      assert [{:escalate, :round_limit, [point | _checks]}] =
+               Runner.step(build(), pos(1, 1, 3), {:run, {:verdict, :passed, nil}}, checks).actions
+
+      assert String.ends_with?(
+               point["text"],
+               "f1: The total is wrong. Subtract the discount first."
+             )
+    end
+
     test "the stage's open findings are in the point of a failed check at the round limit" do
       facts = %{failed_checks: ["criteria"], open_findings: ["f1: The total is wrong."]}
       ended = {:run, {:verdict, :passed, nil}}

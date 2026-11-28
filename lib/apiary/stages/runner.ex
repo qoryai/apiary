@@ -22,9 +22,10 @@ defmodule Apiary.Stages.Runner do
   #     ring goes back to the first, which starts the next round. At the round limit the
   #     stage escalates, `round_limit`, with a point that says so
   #     (`Apiary.Stages.Points`). The point also has the open findings of the stage
-  #     (`facts.open_findings`): their number and the text of each. Where the stage has
-  #     none, and the last run of the round ended `changes-requested`, its open findings are
-  #     the verdict's points, each with its fix line where it has one.
+  #     (`facts.open_findings`): their number and the text of each, followed by its fix
+  #     where it has one (`facts.limit_findings`). Where the stage has none, and the last
+  #     run of the round ended `changes-requested`, its open findings are the verdict's
+  #     points, each with its fix line where it has one.
   #   * A workflow entry outside a loop with `first_attempt: true` ends the sequence when its
   #     run ends `passed`: each workflow after it is passed over (`{:skip, spec}` with the
   #     reason `first_attempt_passed`, those in a loop's body included), and the Exists
@@ -184,8 +185,9 @@ defmodule Apiary.Stages.Runner do
   `changes-requested` (`explore_verdict`); the stages before this one in the document, by
   id with their names (`earlier`), the count of the stage's runs in the work item's take
   in that returned the work item to an earlier stage (`returns`), the numbers of the open
-  blocking findings the stage owns (`open_blocking`) and the text of each of its open
-  findings (`open_findings`), whether the stage's newest run ran its workflows as sessions
+  blocking findings the stage owns (`open_blocking`), the text of each of its open
+  findings (`open_findings`) and the same texts each followed by the finding's fix where
+  it has one, for a round limit (`limit_findings`, else `open_findings`), whether the stage's newest run ran its workflows as sessions
   of one run (`shared_run`), and the input types of
   the stage's conditions that count, each whose version the stage reads has a file of
   more than 0 bytes (`counted`); the id of the track the work item is on (`track`, nil for
@@ -228,6 +230,7 @@ defmodule Apiary.Stages.Runner do
           optional(:returns) => non_neg_integer,
           optional(:open_blocking) => [pos_integer],
           optional(:open_findings) => [String.t()],
+          optional(:limit_findings) => [String.t()],
           optional(:shared_run) => boolean
         }
 
@@ -802,14 +805,14 @@ defmodule Apiary.Stages.Runner do
     end
   end
 
-  # The open findings of the stage (`facts.open_findings`). With none, those of a run that
-  # ended `changes-requested`: the text of each point of its verdict, followed by the
-  # point's fix line where it has one, as the page shows a point's fix after its text.
-  # None for any other verdict.
+  # The open findings of the stage, each followed by its fix where it has one
+  # (`limit_findings/1`). With none, those of a run that ended `changes-requested`: the
+  # text of each point of its verdict, followed by the point's fix line where it has one,
+  # as the page shows a point's fix after its text. None for any other verdict.
   defp findings(verdict, points, facts) do
     case {open_findings(facts), verdict} do
-      {[_ | _] = open, _verdict} ->
-        open
+      {[_ | _], _verdict} ->
+        limit_findings(facts)
 
       {[], :changes_requested} ->
         for %{"text" => text} = point <- points || [], is_binary(text), do: with_fix(text, point)
@@ -823,6 +826,10 @@ defmodule Apiary.Stages.Runner do
   defp with_fix(text, _point), do: text
 
   defp open_findings(facts), do: Map.get(facts, :open_findings, [])
+
+  # The open findings as a round limit's point has them: with their fixes
+  # (`facts.limit_findings`), else as `open_findings/1` has them.
+  defp limit_findings(facts), do: Map.get(facts, :limit_findings) || open_findings(facts)
 
   ## The return to an earlier stage (choice 10)
 
@@ -923,7 +930,7 @@ defmodule Apiary.Stages.Runner do
 
               escalate(
                 :round_limit,
-                Points.round_limit(position.round, rounds, open_findings(facts)) ++
+                Points.round_limit(position.round, rounds, limit_findings(facts)) ++
                   Points.check_failed(failed),
                 position
               )
