@@ -762,9 +762,9 @@ The body, at most 64 KiB:
   With no points, the text is "3 of 3 rounds ran." Where the stage owns open findings
   ([GET findings](#get-findings)), the point has those in place of the verdict's points,
   whatever the verdict: their number, then the id and the `point` of each, such as "f3: The
-  total is wrong.", blocking ones first, of at most 20. At the limit of a `return`, the
-  escalation has one point with such a text for each of them, in place of the verdict's
-  points. The stage runner writes these points,
+  total is wrong.", followed by the finding's `fix` where it has one, blocking ones first,
+  of at most 20. At the limit of a `return`, the escalation has one point with the id and
+  the `point` of each of them, in place of the verdict's points. The stage runner writes these points,
   and the limit of one sentence and 500 characters below does not apply to them: with
   findings, the text of a round limit's point is more than one sentence and can be longer
   than 500 characters. With `passed`, a verdict has none.

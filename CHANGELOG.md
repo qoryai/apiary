@@ -3282,8 +3282,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Fixed
 
 <!-- feature: workflow_model -->
-- At a loop's round limit, each point of the run's verdict keeps its fix line, after its
-  text. Before, the round limit's point showed the text alone.
+- At a loop's round limit, each point of the run's verdict, and each open review finding
+  that takes its place, keeps its fix after its text. Before, the round limit's point
+  showed the text alone.
 - At a gate, a demo script that a run changed after a person's answer, comment or request
   shows its title and steps under its line, as a changed acceptance criterion shows its
   texts. Before, the line showed only the mark, so the person approved a scenario they
