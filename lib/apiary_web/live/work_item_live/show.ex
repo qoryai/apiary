@@ -273,6 +273,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             check={@stage_check}
             notice={@stage_notice}
             needs_path={needs_path(@flow, @tab, @current_scope, @number)}
+            pick={@stage_pick}
           />
           <.step_card
             :if={step_card?(@flow, @item)}
@@ -749,6 +750,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            stage_error: nil,
            stage_check: nil,
            stage_notice: nil,
+           stage_pick: nil,
            move_error: nil,
            followed_run: nil,
            quiet_timer: nil,
@@ -991,6 +993,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   def handle_event("spend_cancel", _params, socket), do: {:noreply, assign(socket, :spend, nil)}
+
+  # The stage picked in Move back's list beside a switch: the line under Move back follows it.
+  def handle_event("stage_move_pick", %{"stage" => stage}, socket) when is_binary(stage),
+    do: {:noreply, assign(socket, :stage_pick, stage)}
 
   # The note typed in the spend's dialog, where it changes the run that starts.
   def handle_event("spend_note", params, %{assigns: %{spend: %{} = spend}} = socket),
@@ -2387,11 +2393,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         explore.status == :confirm and at_explore?(row, flow) and
           not escalated?(flow, :confirm)
 
-      # A form opened in another stage, and its check, close when the stage changes.
+      # A form opened in another stage, its check and the stage picked in Move back's list
+      # close when the stage changes.
       socket =
         if stage_key(socket.assigns[:flow]) == stage_key(flow),
           do: socket,
-          else: assign(socket, stage_asking: nil, stage_error: nil, stage_check: nil)
+          else:
+            assign(socket, stage_asking: nil, stage_error: nil, stage_check: nil, stage_pick: nil)
 
       # The track picked at a gate ends with the stage and with the take in.
       socket =

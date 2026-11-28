@@ -2162,6 +2162,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+<!-- feature: workflow_model -->
+- An escalation that offers **Switch to `<track>`** also offers the list of earlier stages
+  and **Move back**, between the switches and **Close**. The line under **Move back**
+  follows the stage picked: “Shape runs again with your note. You pick the track again at
+  its gate.”, or “Explore runs again with your note.” where that stage's gate offers no
+  tracks. The return limit's point there reads “Pick Switch to Full, or pick Move back to
+  return the work item to Shape once more.” Before, the card had no **Move back** beside a
+  switch, and the server refused a move back.
+<!-- /feature -->
 <!-- feature: factory -->
 - A run's deadline follows its session time limits: the first session's limit plus 2 hours
   from the attach, then each later session's limit plus 2 hours from the end of the session

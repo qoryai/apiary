@@ -187,8 +187,8 @@ defmodule Apiary.Stages.Points do
   # return_action/2 is the member's action at a return limit to the stage `to`, for the
   # controls the escalation card shows: Move back and Accept as it is (`:accept`), Move
   # back and Start with the entry `workflow` (`{:start, workflow}`), Move back alone
-  # (`:move_back`), or the switch buttons, whose labels `labels` lists in one string
-  # (`{:switch, labels}`), in the calling process's locale.
+  # (`:move_back`), or the switch buttons, whose labels `labels` lists in one string, and
+  # Move back (`{:switch, labels}`), in the calling process's locale.
   @doc false
   @spec return_action(
           String.t(),
@@ -212,7 +212,13 @@ defmodule Apiary.Stages.Points do
   def return_action(to, :move_back),
     do: gettext("Pick Move back to return the work item to %{to} once more.", to: to)
 
-  def return_action(_to, {:switch, labels}), do: gettext("Pick %{switches}.", switches: labels)
+  def return_action(to, {:switch, labels}),
+    do:
+      gettext(
+        "Pick %{switches}, or pick Move back to return the work item to %{to} once more.",
+        switches: labels,
+        to: to
+      )
 
   # no_verdict/0 is the point of a run outside a loop that ended with no verdict
   # (`Apiary.Stages.Runner`).
