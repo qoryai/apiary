@@ -26,8 +26,10 @@ defmodule Apiary.Processes.Export do
       document has: `Apiary.Harnesses.Reader.template/1` reads any key, and in a workspace
       made from the file on an instance with no type of that key, the runs of an entry
       with such a key start on the workspace's default type.
-    * `artifact_types` lists each standard type the workspace shows, by name alone, less
-      the types no workspace can hide, then each custom type's definition.
+    * `artifact_types` lists each standard type the workspace shows, by name alone, then
+      each custom type's definition. The types no workspace can hide are shown, so they are
+      listed: qory refuses a file with a stage output of a type that `artifact_types` does
+      not list.
 
   ## The YAML
 
@@ -175,9 +177,7 @@ defmodule Apiary.Processes.Export do
     {standard, custom} = workspace |> Artifacts.all_types() |> Enum.split_with(& &1.standard)
 
     names =
-      for %Type{shown: true, name: name} <- standard,
-          name not in Type.always_on(),
-          do: {:ordered, [{"name", name}]}
+      for %Type{shown: true, name: name} <- standard, do: {:ordered, [{"name", name}]}
 
     names ++ Enum.map(custom, &custom_type/1)
   end
