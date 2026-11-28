@@ -1948,6 +1948,16 @@ inverted.
 - **Colour marks a state, never a mood,** and is never the only carrier: a badge has its
   word, an error its icon and sentence, a connection in the timeline its glyph and word,
   a destination's denied number the words of its split.
+- **A running run's dot and its words agree.** A running run's dot pulses blue while the
+  run is alive, and is amber and still once it is quiet: no heartbeat for longer than its
+  interval (`ApiaryWeb.RunComponents.quiet_for/2`). On a work item's page, the status
+  words under the title and a block's words that link to a running run (`head_ref/2`,
+  `place_ref/2` of `ApiaryWeb.WorkItemComponents`) are blue, and amber with the dot; the
+  same words for any other run are `accent`. On the Work items list, each row whose mark
+  is running has the same dot, for a run of the workspace the list shows
+  (`ApiaryWeb.WorkItemLive.Workflow.row_liveness/2`). The list listens on no run: while a
+  row's run is running, it reads the runs' heartbeats again every 5 seconds, in one
+  query. On a work item's page, the dot of a later stage's run is blue and still.
 - **Borders on the page, shadows in the air.** What rests on the page has a 1 px border
   and at most `shadow-xs`; only what floats (menus, toasts, tooltips, the palette, the
   drawer) has a real shadow.

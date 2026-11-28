@@ -1610,6 +1610,29 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, ".q-wi-stage-done .q-wi-stage-n")
     end
 
+    test "the head's link to the run has the dot's colour: blue, then amber on a tick", %{
+      conn: conn,
+      scope: scope
+    } do
+      {view, _run} = running_explore(conn, scope)
+      assert dots(view) == [:alive, :alive]
+
+      assert has_element?(
+               view,
+               ".q-wi-meta .q-wi-st a.text-info-soft-content",
+               "Explore is running"
+             )
+
+      refute has_element?(view, ".q-wi-meta .q-wi-st a.text-accent")
+
+      seconds_pass(view, 62)
+      send(view.pid, :quiet_tick)
+
+      assert dots(view) == [:quiet, :quiet]
+      assert has_element?(view, ".q-wi-meta .q-wi-st a.text-primary-soft-content")
+      refute has_element?(view, ".q-wi-meta .q-wi-st a.text-info-soft-content")
+    end
+
     test "a quiet run's badge is amber on the one card, and blue while it is alive", %{
       conn: conn,
       scope: scope
@@ -7956,6 +7979,123 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, ~s|#work-item-head-stages-#{@shape}[aria-current="step"]|)
       assert has_element?(view, "#work-item-stage-state", "At the gate")
       assert has_element?(view, "#work-item-stage-gate-approve-go", "Approve")
+    end
+  end
+
+  describe "the list's running dot" do
+    # The dot of the row of `work_item` on the list.
+    defp row_dot(view, work_item) do
+      row = "#work-item-#{work_item.public_id}"
+
+      cond do
+        has_element?(view, "#{row} [data-liveness=alive] .q-sdot-running > i.q-ripple") ->
+          :alive
+
+        has_element?(view, "#{row} [data-liveness=quiet] .q-sdot-running > .q-dot.q-alive-amber") ->
+          :quiet
+
+        has_element?(view, "#{row} .q-sdot-running > i[class~='after:hidden']") ->
+          :still
+      end
+    end
+
+    defp list_assigns(view), do: :sys.get_state(view.pid).socket.assigns
+
+    # A work item whose run of Explore runs, its row heard of `seconds` ago.
+    defp running_row!(scope, seconds) do
+      work_item = taken_in_fixture(scope)
+      {run, _dispatch_run} = registered!(work_item, newest_run(work_item), :handed_over)
+      heard!(run, seconds)
+      {work_item, run}
+    end
+
+    defp heard!(run, seconds) do
+      at = DateTime.add(DateTime.utc_now(), -seconds, :second)
+
+      run
+      |> Ecto.Changeset.change(inserted_at: at, last_heartbeat_at: at)
+      |> Repo.update!()
+    end
+
+    test "a row of a running Explore run pulses while alive, and is amber once quiet", %{
+      conn: conn,
+      scope: scope
+    } do
+      {alive, _run} = running_row!(scope, 0)
+      {quiet, _run} = running_row!(scope, 62)
+
+      {:ok, view, _html} = live(conn, list(scope))
+      assert row_dot(view, alive) == :alive
+      assert row_dot(view, quiet) == :quiet
+    end
+
+    test "a tick reads the heartbeats again: amber once late, and alive again", %{
+      conn: conn,
+      scope: scope
+    } do
+      {work_item, run} = running_row!(scope, 0)
+      {:ok, view, _html} = live(conn, list(scope))
+      assert row_dot(view, work_item) == :alive
+      assert is_reference(list_assigns(view).quiet_timer)
+
+      run = heard!(run, 62)
+      send(view.pid, :quiet_tick)
+      assert row_dot(view, work_item) == :quiet
+
+      # A heartbeat that arrived keeps the row alive across a tick.
+      heard!(run, 0)
+      send(view.pid, :quiet_tick)
+      assert row_dot(view, work_item) == :alive
+      assert is_reference(list_assigns(view).quiet_timer)
+    end
+
+    test "a row whose later stage runs has the dot too", %{conn: conn, scope: scope} do
+      work_item =
+        scope
+        |> taken_in_fixture()
+        |> end_run!(understood_result())
+        |> place!(Processes.current(scope.workspace), @build, :running)
+
+      {run, _dispatch_run} = registered!(work_item, stage_run!(work_item, @build), :handed_over)
+      heard!(run, 0)
+
+      {:ok, view, _html} = live(conn, list(scope))
+      assert has_element?(view, "#work-item-#{work_item.public_id}", "Running")
+      assert row_dot(view, work_item) == :alive
+
+      heard!(run, 62)
+      send(view.pid, :quiet_tick)
+      assert row_dot(view, work_item) == :quiet
+    end
+
+    test "a list with no running run has no timer", %{conn: conn, scope: scope} do
+      work_item = taken_in_fixture(scope)
+      {:ok, view, _html} = live(conn, list(scope))
+
+      assert has_element?(view, "#work-item-#{work_item.public_id}")
+      assert list_assigns(view).liveness == %{}
+      assert list_assigns(view).quiet_timer == nil
+    end
+
+    test "reads a run of the scope's workspace alone, as the work item page follows one", %{
+      scope: scope
+    } do
+      {work_item, _run} = running_row!(scope, 0)
+      id = work_item.public_id
+
+      assert ApiaryWeb.WorkItemLive.Workflow.row_liveness(scope, [id]) == %{id => :alive}
+
+      # The work item moved to another workspace; its run stays where it ran.
+      there = workspace_fixture(scope.organisation, "There")
+
+      Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
+        set: [workspace_id: there.id]
+      )
+
+      assert ApiaryWeb.WorkItemLive.Workflow.row_liveness(%{scope | workspace: there}, [id]) ==
+               %{}
+
+      assert ApiaryWeb.WorkItemLive.Workflow.row_liveness(scope, [id]) == %{}
     end
   end
 
