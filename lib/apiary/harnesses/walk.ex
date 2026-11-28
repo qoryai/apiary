@@ -150,13 +150,14 @@ defmodule Apiary.Harnesses.Walk do
   #     `credential_scope` other than `resource`: `grant`, or none said since the adapter
   #     started), the run gets no read token: a source its host serves to anyone is read
   #     as public, and any other fails `assigned_without_token`;
-  #   * where the adapter's result has a `path` that differs from the address's path, the
-  #     source fails `source_case` for a difference only in letter case, and
-  #     `source_moved` for any other, such as a repository renamed or moved since the
-  #     address was written, each with the address at the adapter's path: the run's
-  #     token covers the adapter's path, matched with case, and qory fetches the address
-  #     as written, so the run could not fetch it. A public source, read with no token,
-  #     has no such check.
+  #   * where the adapter's result has a `path`, the paths its credential items for the
+  #     address's host cover, filled with that path as a run's harness entry has them,
+  #     must cover the requests qory sends to fetch the address as written; the run's
+  #     proxy sets the token only on those, matched with case. A source whose requests
+  #     those paths cover only with another letter case fails `source_case`, and one they
+  #     do not cover at all, such as a repository renamed or moved since the address was
+  #     written, fails `source_moved`, each with the address the token would cover. A
+  #     public source, read with no token, has no such check.
   #
   # ## The access level
   #
@@ -884,7 +885,7 @@ defmodule Apiary.Harnesses.Walk do
             if without_token?(adapter, grant, organisation_id) do
               without_token(source, shown)
             else
-              same_path!(source, path, shown)
+              same_path!(source, adapter, path, shown)
               link(candidate, source, grant.organisation_id != organisation_id)
               {source, location(adapter, grant.grant_ref, resource_ref, shown, [], shown)}
             end
@@ -965,35 +966,119 @@ defmodule Apiary.Harnesses.Walk do
     end
   end
 
-  # A linked source whose address's path differs from `path`, the resource's path as its
-  # adapter resolved it, current at the call, fails: `source_case` where it differs only
-  # in letter case, `source_moved` where it differs otherwise, as for a repository
-  # renamed or moved since the address was written. Either has the address at the
-  # adapter's path (`canonical`): the address as written, its scheme, host, port and any
-  # `.git` kept, with the adapter's path. The run's credential covers the adapter's path,
-  # and the proxy matches it with case, while qory clones the address as written, so the
-  # run could not fetch it. A hidden harness's rule has no address. No path passes.
-  defp same_path!(%{"git" => git}, path, shown) when is_binary(path) do
+  # A linked source whose address qory could not fetch with the run's token fails. The
+  # token covers the paths of the adapter's credential items for the address's host, each
+  # `{target.path}` filled with `path`, the resource's path as the adapter resolved it,
+  # current at the call, as a run's harness entry has them (`Apiary.Runs.RunCredentials`),
+  # and the run's proxy matches them with case; qory fetches the address as written, at
+  # `<path>/info/refs` and `<path>/git-upload-pack`. Where those paths cover the requests
+  # only with another letter case, `source_case`, with the address in the case of the path
+  # that covers them; where they do not cover them at all, `source_moved`, as for a
+  # repository renamed or moved since the address was written, with the address a
+  # template makes with the resource's path. Either address keeps the written scheme,
+  # host and port (`canonical`); a hidden harness's rule has none. A source passes with
+  # no `path`, with no item for its host, with an item for its host that has no paths,
+  # and with a path the templates refuse, which the claim refuses (`harness_entries`).
+  defp same_path!(%{"git" => git}, %Node{source_apply: [_ | _] = items}, path, shown)
+       when is_binary(path) do
+    host = Apiary.Policy.ComposedConfiguration.source_host(git)
     %URI{path: written} = uri = URI.parse(git)
-    trimmed = String.trim(written || "", "/")
-    git_suffix = if String.ends_with?(trimmed, ".git"), do: ".git", else: ""
-    written = String.replace_suffix(trimmed, ".git", "")
+    written = "/" <> String.trim(written || "", "/")
+    requests = [written <> "/info/refs", written <> "/git-upload-pack"]
 
-    if written != path do
-      code =
-        if String.downcase(written) == String.downcase(path),
-          do: :source_case,
-          else: :source_moved
+    with {patterns, filled} <- covered_paths(Enum.filter(items, &(host in &1["hosts"])), path),
+         false <- covers?(patterns, requests, & &1) do
+      lower = &String.downcase/1
 
-      canonical = shown(URI.to_string(%{uri | path: "/" <> path <> git_suffix}))
-      values = if get(:hidden), do: [], else: [canonical: canonical]
-      fail(code, shown, rule(Atom.to_string(code), values))
+      cond do
+        pattern = Enum.find(patterns, &covers?([&1], requests, lower)) ->
+          path_failed(:source_case, uri, cased(written, pattern), shown)
+
+        prefix = moved_prefix(filled, written) ->
+          path_failed(:source_moved, uri, prefix, shown)
+
+        true ->
+          :ok
+      end
+    else
+      _passes -> :ok
     end
-
-    :ok
   end
 
-  defp same_path!(_source, _path, _shown), do: :ok
+  defp same_path!(_source, _adapter, _path, _shown), do: :ok
+
+  defp path_failed(code, uri, path, shown) do
+    canonical = shown(URI.to_string(%{uri | path: path}))
+    values = if get(:hidden), do: [], else: [canonical: canonical]
+    fail(code, shown, rule(Atom.to_string(code), values))
+  end
+
+  # The paths that the credential items `items` of one host cover for a resource at
+  # `path`, `{patterns, filled}`: every path, and those filled from a template; nil where
+  # they cover the whole host (no items, or one with no paths) or the templates refuse
+  # `path`.
+  defp covered_paths([], _path), do: nil
+
+  defp covered_paths(items, path) do
+    paths = Enum.map(items, &(&1["paths"] || []))
+
+    cond do
+      Enum.any?(paths, &(&1 == [])) ->
+        nil
+
+      match?({:error, _}, Apiary.Integrations.ApplyTemplates.fill(items, path)) ->
+        nil
+
+      true ->
+        all = List.flatten(paths)
+        filled = for t <- all, String.contains?(t, "{target.path}"), do: fill(t, path)
+        {Enum.map(all, &fill(&1, path)), filled}
+    end
+  end
+
+  defp fill(template, path), do: String.replace(template, "{target.path}", path)
+
+  # Whether `patterns` cover each of `requests`, both through `case_of`.
+  defp covers?(patterns, requests, case_of) do
+    Enum.all?(requests, fn request ->
+      Enum.any?(patterns, &RunCredentials.paths_meet?(case_of.(&1), case_of.(request)))
+    end)
+  end
+
+  # `written`, each segment in the letter case of the same segment of `pattern`, which
+  # covers it in another case.
+  defp cased(written, pattern) do
+    theirs = pattern |> String.trim_trailing("*") |> String.split("/")
+
+    written
+    |> String.split("/")
+    |> Enum.with_index()
+    |> Enum.map_join("/", fn {segment, i} ->
+      case Enum.at(theirs, i) do
+        "{}" -> segment
+        other when is_binary(other) -> if(lower_eq?(other, segment), do: other, else: segment)
+        nil -> segment
+      end
+    end)
+  end
+
+  defp lower_eq?(a, b), do: String.downcase(a) == String.downcase(b)
+
+  # The path a template makes with the resource's path, as an address writes it: a
+  # filled path up to its final `*`, with no `/` at its end; one that ends `.git` where
+  # `written` does, and one that does not where it does not, if there is one. Nil for no
+  # template, or only templates with a segment `{}`.
+  defp moved_prefix(filled, written) do
+    prefixes =
+      for p <- filled,
+          prefix = p |> String.trim_trailing("*") |> String.trim_trailing("/"),
+          prefix != "",
+          not String.contains?(prefix, "{}"),
+          do: prefix
+
+    git? = String.ends_with?(written, ".git")
+    Enum.find(prefixes, &(String.ends_with?(&1, ".git") == git?)) || List.first(prefixes)
+  end
 
   # A full commit id, as `Apiary.Dispatches.Built` takes one: 40 lower-case hex digits
   # for SHA-1, 64 for SHA-256. A branch, a tag or a short id is none.

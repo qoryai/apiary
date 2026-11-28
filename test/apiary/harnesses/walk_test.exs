@@ -302,6 +302,18 @@ defmodule Apiary.Harnesses.WalkTest do
   defp resolves(calls), do: for({_host, "resolve", call} <- calls, do: call["addresses"])
 
   # The run's adapter covering the target and `more` addresses under `G_run`.
+  # The run's adapter has one credential item for code.example.com, with `paths`.
+  defp templates!(ctx, paths) do
+    {1, _rows} =
+      Repo.update_all(from(n in Node, where: n.id == ^ctx.run.adapter.id),
+        set: [
+          source_apply: [
+            %{"hosts" => ["code.example.com"], "scheme" => "basic", "paths" => paths}
+          ]
+        ]
+      )
+  end
+
   defp covering(ctx, more \\ %{}) do
     %{
       ctx.run.adapter.id =>
@@ -4051,6 +4063,7 @@ defmodule Apiary.Harnesses.WalkTest do
 
     test "a covered source written in another letter case than its path fails source_case",
          ctx do
+      templates!(ctx, ["/{target.path}.git/*", "/{target.path}/*"])
       mixed = "https://code.example.com/Acme/Harness"
       setting(ctx.scope, "extends: {git: \"#{mixed}\", ref: v1, stack: web}\n")
 
@@ -4083,6 +4096,7 @@ defmodule Apiary.Harnesses.WalkTest do
     end
 
     test "a covered source at an address its repository has left fails source_moved", ctx do
+      templates!(ctx, ["/{target.path}.git/*", "/{target.path}/*"])
       old = "https://code.example.com/acme/old-harness"
       setting(ctx.scope, "extends: {git: \"#{old}\", ref: v1, stack: web}\n")
 
@@ -4121,6 +4135,8 @@ defmodule Apiary.Harnesses.WalkTest do
     end
 
     test "a hidden harness's moved source has no address in its rule", ctx do
+      templates!(ctx, ["/{target.path}.git/*", "/{target.path}/*"])
+
       admin = %{
         instance_admin_scope()
         | organisation: ctx.scope.organisation,
@@ -4147,7 +4163,78 @@ defmodule Apiary.Harnesses.WalkTest do
               }} = Walk.run(ctx.input)
     end
 
+    test "a source of a forge under a path prefix passes where the templates cover it", ctx do
+      templates!(ctx, ["/gitlab/{target.path}.git/*", "/gitlab/{target.path}/*"])
+      prefixed = "https://code.example.com/gitlab/acme/harness"
+      setting(ctx.scope, "extends: {git: \"#{prefixed}\", ref: v1, stack: web}\n")
+
+      serve([ctx.run],
+        covered:
+          covering(ctx, %{
+            prefixed => {"G_run", "R_harness", "acme/harness"},
+            @tools => {"G_run", "R_tools"}
+          }),
+        files: @base_files
+      )
+
+      assert {:ok, _walked} = Walk.run(ctx.input)
+    end
+
+    test "a moved source's current address is the one a template makes", ctx do
+      templates!(ctx, ["/gitlab/{target.path}.git/*", "/gitlab/{target.path}/*"])
+      old = "https://code.example.com/gitlab/acme/old-harness"
+      setting(ctx.scope, "extends: {git: \"#{old}\", ref: v1, stack: web}\n")
+
+      serve([ctx.run],
+        covered:
+          covering(ctx, %{
+            old => {"G_run", "R_harness", "acme/harness"},
+            @tools => {"G_run", "R_tools"}
+          }),
+        files: @base_files
+      )
+
+      assert {:failed,
+              %{
+                failure: :source_moved,
+                rule: %{
+                  "values" => %{"canonical" => "https://code.example.com/gitlab/acme/harness"}
+                }
+              }} = Walk.run(ctx.input)
+
+      # A save's walk fails the same way.
+      assert {:failed,
+              %{
+                failure: :source_moved,
+                rule: %{
+                  "values" => %{"canonical" => "https://code.example.com/gitlab/acme/harness"}
+                }
+              }} =
+               Walk.pin_base(ctx.scope.organisation, %{
+                 "git" => old,
+                 "ref" => "v1",
+                 "stack" => "web"
+               })
+    end
+
+    test "with no credential item for its host, a source's path is not compared", ctx do
+      old = "https://code.example.com/acme/old-harness"
+      setting(ctx.scope, "extends: {git: \"#{old}\", ref: v1, stack: web}\n")
+
+      serve([ctx.run],
+        covered:
+          covering(ctx, %{
+            old => {"G_run", "R_harness", "acme/harness"},
+            @tools => {"G_run", "R_tools"}
+          }),
+        files: @base_files
+      )
+
+      assert {:ok, _walked} = Walk.run(ctx.input)
+    end
+
     test "the address in the forge's case keeps the written scheme, port and .git", ctx do
+      templates!(ctx, ["/{target.path}.git/*", "/{target.path}/*"])
       mixed = "https://code.example.com:8443/Acme/Harness.git"
       setting(ctx.scope, "extends: {git: \"#{mixed}\", ref: v1, stack: web}\n")
 
@@ -4170,6 +4257,7 @@ defmodule Apiary.Harnesses.WalkTest do
     end
 
     test "a covered source written in the case of its path passes", ctx do
+      templates!(ctx, ["/{target.path}.git/*", "/{target.path}/*"])
       setting(ctx.scope, @setting)
 
       serve([ctx.run],

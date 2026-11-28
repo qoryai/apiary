@@ -73,16 +73,20 @@ A run ends `harness_unresolved` before it fetches anything in these cases:
   organisation goes only to runs that Qory provides both parts of: the instance's gateway
   and the instance's node pool. The claim checks this, the first point where the gateway
   is known, and each secrets request checks it again.
-- `source_case`: a linked source whose address's path differs from the `path` the
-  adapter resolved only in letter case, such as `Acme/Harness` for `acme/harness`. The
-  stack proxy matches paths with case, so the run could not fetch it. The rule's
-  `canonical` is the address with the adapter's path, its scheme, port and any `.git`
-  kept, and none for a hidden harness.
-- `source_moved`: a linked source whose address's path differs from the `path` the
-  adapter resolved in more than letter case, such as `acme/old-harness` for a repository
-  now at `acme/harness`. The adapter answers the resource's current path, and the read
-  token covers that path, while qory fetches the address as written, so the run could
-  not fetch it. The rule's `canonical` is as for `source_case`.
+- `source_case` and `source_moved`: a linked source whose address qory could not fetch
+  with the run's read token. The token covers the paths of the adapter's source items for
+  the address's host, filled with the `path` the adapter resolved, the resource's current
+  path, and the stack proxy matches them with case. qory fetches the address as written,
+  at `<path>/info/refs` and `<path>/git-upload-pack`. Where the paths cover those
+  requests only in another letter case, such as `Acme/Harness` for `acme/harness`, the
+  source fails `source_case`. Where they do not cover them at all, such as
+  `acme/old-harness` for a repository now at `acme/harness`, it fails `source_moved`. A
+  forge served under a path prefix passes where its templates have the prefix, such as
+  `/gitlab/{target.path}/*`. The rule's `canonical` is the address the token covers: for
+  `source_case` the written address in the case of the covering path, for `source_moved`
+  the one a template makes with the resource's path, each with the written scheme, host
+  and port, and none for a hidden harness. A source passes with no `path`, with no item
+  for its host, or with an item for its host that has no paths.
 - `harness_entries`: entries the run configuration cannot take, with the reason in the
   rule's values: `path_refused`, a path the templates refuse, with the source as the
   failed source unless the harness is hidden; `too_many_paths`, an item with more than 32

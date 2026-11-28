@@ -555,8 +555,11 @@ defmodule Apiary.Runs.RunCredentials do
 
   defp pathless?(item), do: item["paths"] in [nil, []]
 
-  # Whether two path patterns match one request path.
-  defp paths_meet?(a, b), do: meet?(pattern(a), pattern(b))
+  @doc false
+  # paths_meet?/2 is whether two path patterns, or a pattern and a request path, match one
+  # request path, as the gateway matches an apply item's paths (`conflict/1`).
+  @spec paths_meet?(String.t(), String.t()) :: boolean
+  def paths_meet?(a, b), do: meet?(pattern(a), pattern(b))
 
   # A pattern's segments, and whether it ends with `*`: the last segment is then the
   # prefix of a segment, after which anything may follow.
