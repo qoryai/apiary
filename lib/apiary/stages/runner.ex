@@ -24,7 +24,7 @@ defmodule Apiary.Stages.Runner do
   #     (`Apiary.Stages.Points`). The point also has the open findings of the stage
   #     (`facts.open_findings`): their number and the text of each. Where the stage has
   #     none, and the last run of the round ended `changes-requested`, its open findings are
-  #     the verdict's points.
+  #     the verdict's points, each with its fix line where it has one.
   #   * A workflow entry outside a loop with `first_attempt: true` ends the sequence when its
   #     run ends `passed`: each workflow after it is passed over (`{:skip, spec}` with the
   #     reason `first_attempt_passed`, those in a loop's body included), and the Exists
@@ -803,20 +803,24 @@ defmodule Apiary.Stages.Runner do
   end
 
   # The open findings of the stage (`facts.open_findings`). With none, those of a run that
-  # ended `changes-requested`: the text of each point of its verdict. None for any other
-  # verdict.
+  # ended `changes-requested`: the text of each point of its verdict, followed by the
+  # point's fix line where it has one, as the page shows a point's fix after its text.
+  # None for any other verdict.
   defp findings(verdict, points, facts) do
     case {open_findings(facts), verdict} do
       {[_ | _] = open, _verdict} ->
         open
 
       {[], :changes_requested} ->
-        for(%{"text" => text} <- points || [], is_binary(text), do: text)
+        for %{"text" => text} = point <- points || [], is_binary(text), do: with_fix(text, point)
 
       _none ->
         []
     end
   end
+
+  defp with_fix(text, %{"fix" => fix}) when is_binary(fix) and fix != "", do: text <> " " <> fix
+  defp with_fix(text, _point), do: text
 
   defp open_findings(facts), do: Map.get(facts, :open_findings, [])
 

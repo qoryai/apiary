@@ -3272,6 +3272,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+<!-- feature: workflow_model -->
+- At a loop's round limit, each point of the run's verdict keeps its fix line, after its
+  text. Before, the round limit's point showed the text alone.
+<!-- /feature -->
 <!-- feature: factory -->
 - A claim that queues a build no longer fails when a member's Rebuild of the same target
   runs at the same time. The two waited on each other, and Postgres aborted the claim

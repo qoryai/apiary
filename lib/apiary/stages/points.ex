@@ -47,7 +47,8 @@ defmodule Apiary.Stages.Points do
 
   # round_limit/3 is the point of a loop that ran `ran` of its `rounds` rounds, with
   # `findings`, the text of each finding still open: the work item's findings
-  # (`Apiary.Findings.texts/1`), else a verdict's points, in their order. The point's text
+  # (`Apiary.Findings.texts/1`), else a verdict's points, each followed by its fix line
+  # where it has one (`Apiary.Stages.Runner`), in their order. The point's text
   # has their number, then each text, of at most @max_findings. Its `fix` is to read them and pick
   # Accept as it is or Run another round; its `without_accept` fix is to read them and
   # pick Run another round; `open_findings` is their number. With no open finding, the

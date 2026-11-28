@@ -751,7 +751,8 @@ The body, at most 64 KiB:
   them as it shows every other member of the file. If a `changes-requested` verdict with
   points ends the last round of a loop, the stage escalates at its round limit with one
   point. Its text is "3 of 3 rounds ran, and 2 review findings are still open." followed
-  by the `text` of each point, and its fix is "Read the 2 open findings, then pick Accept
+  by the `text` of each point, each followed by the point's `fix` where it has one, and
+  its fix is "Read the 2 open findings, then pick Accept
   as it is or Run another round." Where the accept starts a run of the stage, or an
   entry whose workflow the stage then waits for, the page shows **Start** and the name of
   that entry in place of **Accept as it is** (the accept button, in the paragraph on a

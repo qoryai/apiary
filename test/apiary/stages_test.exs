@@ -2203,6 +2203,26 @@ defmodule Apiary.StagesTest do
       assert [%{kind: :check}, %{kind: :check}] = Stages.notes(work_item)
     end
 
+    test "at the round limit, a verdict point's fix line stays in the point", %{scope: scope} do
+      save!(scope, [
+        passed_explore(),
+        stage(@build, "Build", [
+          %{"loop" => %{"rounds" => 1, "body" => [%{"workflow" => "capture-demo"}]}}
+        ])
+      ])
+
+      fix = "Move the work item back to Shape and agree the API first."
+      point = Map.put(again("The plan and the code use two APIs."), "fix", fix)
+      work_item = take_in!(scope) |> end_run!(verdict("changes-requested", [point]))
+
+      assert %Escalation{cause: :round_limit, points: [%{"text" => text}]} =
+               escalation(work_item)
+
+      assert text ==
+               "1 of 1 round ran, and 1 review finding is still open. " <>
+                 "The plan and the code use two APIs. " <> fix
+    end
+
     test "a workflow's report reads the questions named main alone", %{scope: scope} do
       save!(scope, [
         passed_explore(),
