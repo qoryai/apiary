@@ -2328,10 +2328,22 @@ defmodule Apiary.Stages do
   end
 
   # A move forward passes the stage, so it is refused while the stage owns an open blocking
-  # finding; a move back is not.
+  # finding, and while its open escalation is offered a switch, which leaves only the switch
+  # and Move back; a move back is not.
   defp moved_forward(work_item, version, stage, target) do
-    if forward?(version, stage, target), do: Findings.gate(work_item, stage), else: :ok
+    if forward?(version, stage, target) do
+      with :ok <- no_forward_on_switch(work_item, version, stage),
+           do: Findings.gate(work_item, stage)
+    else
+      :ok
+    end
   end
+
+  defp no_forward_on_switch(%WorkItem{stage_state: :escalated} = work_item, version, stage) do
+    if switch_offers(work_item, version, stage), do: {:error, :invalid}, else: :ok
+  end
+
+  defp no_forward_on_switch(_work_item, _version, _stage), do: :ok
 
   defp forward?(version, stage, target) do
     ids = Enum.map(version.document["stages"], & &1["id"])

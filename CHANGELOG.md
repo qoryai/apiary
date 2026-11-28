@@ -2169,7 +2169,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   its gate.”, or “Explore runs again with your note.” where that stage's gate offers no
   tracks. The return limit's point there reads “Pick Switch to Full, or pick Move back to
   return the work item to Shape once more.” Before, the card had no **Move back** beside a
-  switch, and the server refused a move back.
+  switch, and the server refused a move back. A move forward there is still refused.
 <!-- /feature -->
 <!-- feature: factory -->
 - A run's deadline follows its session time limits: the first session's limit plus 2 hours

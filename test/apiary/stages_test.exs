@@ -8190,7 +8190,7 @@ defmodule Apiary.StagesTest do
     @on_standard %{"track" => "standard"}
 
     # Explore offers both tracks, Shape runs on Standard only, Build offers no track.
-    defp switch_process!(scope, offered \\ ["standard", "fast-track"]) do
+    defp switch_process!(scope, offered \\ ["standard", "fast-track"], more \\ []) do
       {:ok, _type} =
         Artifacts.create_type(scope, scope.workspace, %{
           "name" => "build-report",
@@ -8207,6 +8207,7 @@ defmodule Apiary.StagesTest do
           stage(@build, "Build", [%{"workflow" => "make-a-small-change"}], %{
             "outputs" => [%{"type" => "build-report", "required" => false}]
           })
+          | more
         ]
       }
 
@@ -8215,8 +8216,8 @@ defmodule Apiary.StagesTest do
 
     # The work item escalated in its stage, on the track `track` that Explore's gate
     # recorded: Build on Fast track, which passes Shape over, else Shape.
-    defp escalated!(scope, track, stage_id) do
-      switch_process!(scope)
+    defp escalated!(scope, track, stage_id, more \\ []) do
+      switch_process!(scope, ["standard", "fast-track"], more)
       work_item = take_in!(scope) |> end_run!(understood_result())
       {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: track)
 
@@ -8388,6 +8389,24 @@ defmodule Apiary.StagesTest do
 
       assert %Escalation{resolution: :move_back} =
                Repo.get_by(Escalation, work_item_id: work_item.id)
+    end
+
+    test "a forward move is refused while the escalation is offered a switch", %{scope: scope} do
+      verify = [stage(@verify, "Verify", [%{"workflow" => "verify-a-ticket"}], %{})]
+      work_item = escalated!(scope, "fast-track", @build, verify)
+
+      assert Stages.move(scope, work_item, @verify, nil, expect_stage: @build) ==
+               {:error, :invalid}
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = reload(work_item)
+      assert %Escalation{resolution: nil} = escalation(work_item)
+    end
+
+    test "a forward move is allowed where the escalation is offered no switch", %{scope: scope} do
+      work_item = escalated!(scope, "standard", @shape)
+
+      assert {:ok, %WorkItem{stage_id: @build}} =
+               Stages.move(scope, work_item, @build, nil, expect_stage: @shape)
     end
 
     test "a person's move of a work item on the gate's first track still resolves the escalation",
