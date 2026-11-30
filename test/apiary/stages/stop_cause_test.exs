@@ -633,6 +633,143 @@ defmodule Apiary.Stages.StopCauseTest do
     end
   end
 
+  describe "a run qory closed with an end code for a known cause" do
+    @describetag needs: [:factory, :workflow_model]
+
+    # The run of `read_run/3`, closed with `reason`, in the stage Build of a saved process
+    # whose stage declares `outputs`.
+    defp closed(scope, reason, outputs \\ []) do
+      document = %{
+        "schema" => "qory.process/v1",
+        "machine" => "default",
+        "stages" => [
+          %{
+            "id" => @stage,
+            "name" => "Build",
+            "inputs" => [],
+            "sequence" => [%{"workflow" => "capture-demo"}],
+            "outputs" => outputs,
+            "gate" => %{"kind" => "none"}
+          }
+        ]
+      }
+
+      {:ok, version} = Apiary.Processes.save(scope, scope.workspace, document)
+      {run, work_item} = read_run(scope, reason, nil)
+
+      {%{run | stage_id: @stage, process_version_id: version.id}, work_item}
+    end
+
+    # The run's registered run started, and the run has a session row for each
+    # `{sequence, forager_session}` of `sessions`.
+    defp ran_sessions!(run, sessions) do
+      {1, _rows} =
+        Repo.update_all(from(r in Apiary.Runs.Run, where: r.dispatch_run_id == ^run.id),
+          set: [started_at: DateTime.utc_now()]
+        )
+
+      for {sequence, forager_session} <- sessions do
+        Repo.insert!(%Apiary.Stages.Session{
+          organisation_id: run.organisation_id,
+          workspace_id: run.workspace_id,
+          dispatch_run_id: run.id,
+          sequence: sequence,
+          forager_session: forager_session,
+          stage_entry: 0,
+          round: 1,
+          workflow: "capture-demo"
+        })
+      end
+    end
+
+    # The point's text on the work item page, after "The run stopped:".
+    defp page_line(run, work_item) do
+      [%{"text" => text, "action" => "run_again"} = point] =
+        run |> StopCause.parts(work_item) |> Apiary.Stages.Points.stopped()
+
+      refute Map.has_key?(point, "fix")
+      text
+    end
+
+    test "next_session_failed: after session 2, the request to start session 3", %{
+      scope: scope
+    } do
+      {run, work_item} = closed(scope, "next_session_failed")
+      ran_sessions!(run, [{1, 1}, {2, 2}])
+
+      assert page_line(run, work_item) ==
+               "The run stopped: after session 2, Qory Apiary refused or did not answer the request to start session 3."
+    end
+
+    test "next_session_failed: a session whose answer the run did not get is not counted", %{
+      scope: scope
+    } do
+      {run, work_item} = closed(scope, "next_session_failed")
+
+      # Qory Apiary wrote session 3 with its answer to the end of session 2, but the run's
+      # events started only sessions 1 and 2.
+      ran_sessions!(run, [{1, 1}, {2, 2}, {3, nil}])
+      registered = Repo.get_by!(Apiary.Runs.Run, dispatch_run_id: run.id)
+
+      Apiary.RunEventsFixtures.events_fixture(registered, [
+        {1, "session.started", Apiary.RunEventsFixtures.session_started_data()},
+        {2, "session.started", Apiary.RunEventsFixtures.session_started_data(%{"session" => 2})}
+      ])
+
+      assert page_line(run, work_item) ==
+               "The run stopped: after session 2, Qory Apiary refused or did not answer the request to start session 3."
+    end
+
+    test "next_session_failed: a run with no session has the line of a run with no result", %{
+      scope: scope
+    } do
+      {run, work_item} = closed(scope, "next_session_failed")
+
+      assert StopCause.text(run, work_item) == "The run ended without a result."
+    end
+
+    test "outputs_invalid: names the stage's one output", %{scope: scope} do
+      {run, work_item} =
+        closed(scope, "outputs_invalid", [%{"type" => "walkthrough", "required" => true}])
+
+      assert page_line(run, work_item) ==
+               "The run stopped: before sending its work, because the output walkthrough is missing or does not match its type."
+    end
+
+    test "outputs_invalid: lists the stage's outputs, in their order", %{scope: scope} do
+      outputs = [
+        %{"type" => "walkthrough", "required" => true},
+        %{"type" => "decision-record", "required" => false}
+      ]
+
+      {run, work_item} = closed(scope, "outputs_invalid", outputs)
+
+      assert page_line(run, work_item) ==
+               "The run stopped: before sending its work, because one of its outputs (walkthrough, decision-record) is missing or does not match its type."
+    end
+
+    test "outputs_invalid: a stage with no output known says an output", %{scope: scope} do
+      {run, work_item} = closed(scope, "outputs_invalid")
+
+      assert page_line(run, work_item) ==
+               "The run stopped: before sending its work, because an output is missing or does not match its type."
+
+      # A run placed in no stage or no version.
+      run = %{run | stage_id: nil, process_version_id: nil}
+      work_item = %{work_item | stage_id: nil, process_version_id: nil}
+
+      assert page_line(run, work_item) ==
+               "The run stopped: before sending its work, because an output is missing or does not match its type."
+    end
+
+    test "run_api_failed: the run lost contact with Qory Apiary", %{scope: scope} do
+      {run, work_item} = closed(scope, "run_api_failed")
+
+      assert StopCause.parts(run, work_item) == {"The run lost contact with Qory Apiary.", nil}
+      assert page_line(run, work_item) == "The run stopped: it lost contact with Qory Apiary."
+    end
+  end
+
   describe "a run whose harness has no skill for its workflow" do
     @describetag needs: :factory
 

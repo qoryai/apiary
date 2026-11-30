@@ -3379,6 +3379,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   no result.” on its work item, after “The run stopped:”. Before, it read “The run ended
   without a result.”
 <!-- /feature -->
+<!-- feature: factory -->
+- A run that qory closes with `next_session_failed`, `outputs_invalid` or `run_api_failed`
+  shows its cause on its work item, such as “The run stopped: it lost contact with Qory
+  Apiary.” Before, it read “The run stopped: it ended without a result.”
+<!-- /feature -->
 <!-- feature: workflow_model -->
 - Explore starts on a work item of a software workspace made before the upgrade that
   added `workspaces.qory_stack`. This covers a work item taken in after this upgrade, and
