@@ -40,8 +40,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # **Live.** The page listens on its workspace's work items
   # (`Apiary.WorkItems.subscribe/1`) and reads everything again when a message names its
   # work item; a work item that moved to another workspace is then not found here. While
-  # Explore's run is running, it also listens on that run (`Apiary.Runs.subscribe/2`), and
-  # only the dot of that run and the colour of the links to it change (`follow_run/1`).
+  # the latest run, of any stage, is running, it also listens on that run
+  # (`Apiary.Runs.subscribe/2`), and only the dot of that run and the colour of the links
+  # to it change (`follow_run/1`).
   # While the latest run waits in the queue and no pool can take it (`no_pool/2`), the
   # header shows that at any stage, and so do Explore's tab and, where the page has it,
   # the step card for a run of Explore. A later stage's run has no block that shows a
@@ -3034,11 +3035,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       explore.earlier_runs ++ Enum.flat_map(explore.earlier_take_ins, & &1.runs)
   end
 
-  # The dot of the page's Explore run, by the way of the run's page: its row arrives with
-  # each message of the run's topic, heartbeats included, and quiet is recomputed from that
-  # row on a timer. A tick runs no query. A run with a `pending` row is followed for the
-  # message that it started, with no timer and no read. Any other run is not followed, and
-  # neither is a run of another workspace, because the scope has no topic for it.
+  # The dot of the page's latest run, of any stage, by the way of the run's page: its row
+  # arrives with each message of the run's topic, heartbeats included, and quiet is
+  # recomputed from that row on a timer. A tick runs no query. A run with a `pending` row
+  # is followed for the message that it started, with no timer and no read. Any other run
+  # is not followed, and neither is a run of another workspace, because the scope has no
+  # topic for it.
   defp follow_run(socket) do
     old = socket.assigns.followed_run
     new = if connected?(socket), do: followable(socket)

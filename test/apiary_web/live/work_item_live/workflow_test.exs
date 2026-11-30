@@ -1583,7 +1583,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert tick_queries(view) == 0
     end
 
-    test "a run of a later stage has no timer, and its dot stays as it is", %{
+    test "a run of a later stage is followed: its dot pulses, then is amber on a tick", %{
       conn: conn,
       scope: scope
     } do
@@ -1593,21 +1593,59 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         |> end_run!(understood_result())
         |> place!(Processes.current(scope.workspace), @build, :running)
 
-      registered!(work_item, stage_run!(work_item, @build), :handed_over)
+      {run, _dispatch_run} =
+        registered!(work_item, stage_run!(work_item, @build), :handed_over)
+
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      assert page_assigns(view).followed_run == nil
-      assert page_assigns(view).quiet_timer == nil
-      assert tick_queries(view) == 0
+      assert page_assigns(view).followed_run.id == run.id
+      assert is_reference(page_assigns(view).quiet_timer)
+      assert has_element?(view, "#work-item-head-stage-status [data-liveness=alive] i.q-ripple")
       refute has_element?(view, ".q-dot.q-alive-amber")
-      refute has_element?(view, ".q-wi-meta .q-ripple")
-      assert has_element?(view, ".q-wi-meta .q-sdot-running > i")
       refute has_element?(view, ".q-wi-mk-run")
       assert has_element?(view, "#work-item-stage-state .q-wi-badge.bg-info-soft", "Running")
       refute has_element?(view, ".bg-success-soft")
       assert has_element?(view, "#work-item-record .text-info-soft-content", "running")
       # The stage that is done has the green mark.
       assert has_element?(view, ".q-wi-stage-done .q-wi-stage-n")
+
+      seconds_pass(view, 62)
+      assert tick_queries(view) == 0
+
+      assert has_element?(
+               view,
+               "#work-item-head-stage-status [data-liveness=quiet] .q-dot.q-alive-amber"
+             )
+
+      refute has_element?(view, ".q-wi-meta .q-ripple")
+      assert has_element?(view, "#work-item-stage-state .q-wi-badge.bg-primary-soft", "Running")
+    end
+
+    test "a later stage's quiet run has the same dot on its page and on the list", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item =
+        scope
+        |> taken_in_fixture()
+        |> end_run!(understood_result())
+        |> place!(Processes.current(scope.workspace), @build, :running)
+
+      {run, _dispatch_run} =
+        registered!(work_item, stage_run!(work_item, @build), :handed_over)
+
+      heard!(run, 62)
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      assert has_element?(view, "#work-item-head-stage-status [data-liveness=quiet]")
+      {:ok, list_view, _html} = live(conn, list(scope))
+      assert row_dot(list_view, work_item) == :quiet
+
+      heard!(run, 0)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      assert has_element?(view, "#work-item-head-stage-status [data-liveness=alive]")
+      {:ok, list_view, _html} = live(conn, list(scope))
+      assert row_dot(list_view, work_item) == :alive
     end
 
     test "the head's link to the run has the dot's colour: blue, then amber on a tick", %{
@@ -7814,7 +7852,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
     test "a process whose Explore is Plan: a live run at Build is not Explore's on the tab or the page",
          %{conn: conn, scope: scope} do
-      {work_item, _failed, _running} = no_explore_at_build!(scope)
+      {work_item, _failed, running} = no_explore_at_build!(scope)
       to = page(scope, work_item.number)
 
       assert {:error, {:live_redirect, %{to: ^to}}} = live(conn, to <> "/explore")
@@ -7829,10 +7867,10 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         assert has_element?(view, "#work-item-head-stage-status", "Build · Running")
       end
 
-      # `live_heard/1`: the page does not follow the run, as at a later stage of a process
-      # with Explore.
+      # `live_heard/1`: the page follows the run for the header's dot, as at a later stage
+      # of a process with Explore.
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
-      assert page_assigns(view).followed_run == nil
+      assert page_assigns(view).followed_run.id == running.id
     end
   end
 

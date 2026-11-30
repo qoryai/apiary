@@ -210,8 +210,8 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   # A running mark is the state's dot of the run's page
   # (`ApiaryWeb.TargetComponents.state_mark/1`): blue and still, as where no heartbeat is
-  # read (a later stage's run on a work item's page). With `liveness`, it pulses while the
-  # run is alive, and it is amber and still once the run is quiet. `q-ripple` on the dot
+  # read (a run that is not registered or not running yet). With `liveness`, it pulses
+  # while the run is alive, and it is amber and still once the run is quiet. `q-ripple` on the dot
   # only adds the rules that hide its ring for reduced motion.
   defp running_mark(assigns) do
     ~H"""
@@ -234,8 +234,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :kind, :atom, required: true
   attr :run, :any, default: nil
 
-  # The mark on a work item's page: a running mark reads a registered run of Explore's
-  # liveness (`running_mark/1`), any other mark is `work_item_mark/1`.
+  # The mark on a work item's page: a running mark reads the liveness of a registered run
+  # of any stage (`running_mark/1`), any other mark is `work_item_mark/1`.
   defp status_mark(%{kind: :run} = assigns) do
     assigns = assign(assigns, :liveness, mark_liveness(assigns.run))
 
@@ -246,8 +246,7 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   defp status_mark(assigns), do: ~H|<.work_item_mark kind={@kind} />|
 
-  defp mark_liveness(%{liveness: liveness, other_stage: false}) when liveness in [:alive, :quiet],
-    do: liveness
+  defp mark_liveness(%{liveness: liveness}) when liveness in [:alive, :quiet], do: liveness
 
   defp mark_liveness(_run), do: nil
 

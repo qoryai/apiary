@@ -3281,8 +3281,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- /feature -->
 <!-- feature: factory -->
 - On a work item's page, the status words and the links to a running run are blue, and
-  amber with the dot once the run is quiet. On the Work items list, a running row's dot
-  pulses while the run is alive and is amber and still once it is quiet.
+  amber with the dot once the run is quiet. The dot under the title pulses for a running
+  run of any stage, not only of Explore, and is amber once that run is quiet. On the Work
+  items list, a running row's dot pulses while the run is alive and is amber and still
+  once it is quiet.
 <!-- /feature -->
 <!-- feature: factory -->
 - A claim that queues a build no longer fails when a member's Rebuild of the same target
