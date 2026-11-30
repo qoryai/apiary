@@ -36,11 +36,13 @@ defmodule Apiary.Stacks.Document do
   #   6. The run contract's `harness_section` (`documents.schema.json` beside this file,
   #      vendored from the integrations contract at the commit in `.contract-ref`
   #      beside it), validated with JSV: git sources and exports only, no `{path}`
-  #      source, no module by name alone, no `link`. A bare `{git, ref}` source, the root
-  #      of a remote source, is allowed. A document with `extends` extends that base and
-  #      has no `workflows`; one without `extends` defines a stack: it lists at least one
-  #      module and may contain `workflows`, each with `access`, `plan` and `tier` only.
-  #      A workflow with `plan` has `access: write`.
+  #      source, no module by name alone. A bare `{git, ref}` source, the root of a
+  #      remote source, is allowed. A document with `extends` extends that base and has
+  #      no `workflows`; one without `extends` defines a stack: it lists at least one
+  #      module and may contain `workflows`, each with `access`, `plan`, `tier`,
+  #      `judges`, `review_group`, `runs_locked_checks` and `before_session`. A workflow
+  #      with `plan` has `access: write`. The schema refuses no member that it does not
+  #      define below the top level, such as a module's `link`.
   @moduledoc false
 
   @behaviour JSV.Resolver
@@ -49,10 +51,6 @@ defmodule Apiary.Stacks.Document do
 
   alias Apiary.Harnesses.Reader
 
-  # shortcut: the harness save reads documents.schema.json at 4ad23d9c, whose harness
-  # section has no member that it does not define. The copy at 699a22cf accepts such a
-  # member, and the save would accept it. Copy the file at the run contract's commit
-  # when the save checks the harness section closed in another way.
   @schema_path Path.join(__DIR__, "documents.schema.json")
   @external_resource @schema_path
   @schema @schema_path |> File.read!() |> Jason.decode!()

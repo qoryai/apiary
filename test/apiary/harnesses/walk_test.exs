@@ -1489,7 +1489,7 @@ defmodule Apiary.Harnesses.WalkTest do
       }
 
       base = "extends: {git: \"#{@harness}\", ref: v1}\n"
-      schema = "modules:\n  - source: {git: \"#{@tools}\", ref: v2, bogus: x}\n"
+      schema = "modules:\n  - source: {git: \"#{@tools}\", ref: v2, module: ../lint}\n"
       repeated = "modules: []\nmodules: []\n"
 
       walk = fn stack ->
@@ -1522,7 +1522,8 @@ defmodule Apiary.Harnesses.WalkTest do
       assert %{"message" => "repeats a key", "message_values" => %{}} = walk.(repeated)
     end
 
-    test "a stored flat bind fails the walk in the save check's words, hidden or not", ctx do
+    test "a stored bind the save refuses fails the walk in the save check's words, hidden or not",
+         ctx do
       admin = %{
         instance_admin_scope()
         | organisation: ctx.scope.organisation,
@@ -1530,22 +1531,20 @@ defmodule Apiary.Harnesses.WalkTest do
       }
 
       base = "extends: {git: \"#{@harness}\", ref: v1}\n"
-      flat = base <> "bind: {agents/developer: web-developer}\n"
+      listed = base <> "bind: {commands: {ship: [web-ship, web-release]}}\n"
 
-      # A row saved before bind was nested: the save refuses a flat bind.
+      # A row written past the save: the save refuses a list on a commands role.
       walk = fn scope ->
         stack = setting(scope, base)
-        Repo.update_all(from(s in Stacks.Stack, where: s.id == ^stack.id), set: [harness: flat])
+        Repo.update_all(from(s in Stacks.Stack, where: s.id == ^stack.id), set: [harness: listed])
         serve([ctx.run], covered: covering(ctx), files: @base_files)
         assert {:failed, %{failure: :invalid, rule: rule}} = Walk.run(ctx.input)
         rule
       end
 
       assert %{
-               "message" =>
-                 "Write bind by kind, then by role, such as " <>
-                   "bind: {agents: {developer: web-developer}}: %{key} is a flat key.",
-               "values" => %{"key" => "agents/developer"}
+               "message" => "Give one name per role: %{place} is a list.",
+               "values" => %{"place" => "bind.commands.ship"}
              } = walk.(ctx.scope)
 
       assert walk.(admin) == %{

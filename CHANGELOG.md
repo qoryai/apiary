@@ -2162,6 +2162,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+- The save of a harness document checks it against the run contract's documents schema
+  at integrations `0a54b20`. A workflow of a stack that the document defines may have
+  `judges`, `review_group`, `runs_locked_checks` and `before_session`, as in
+  `qory-stack.yaml`. Below the top level, the schema leaves a member that it does not
+  define open, so the save no longer refuses one, such as a flat key or another kind
+  under `bind`, a module's `link` or a workflow's `time_limit`.
 <!-- feature: factory -->
 - A run's deadline follows its session time limits: the first session's limit plus 2 hours
   from the attach, then each later session's limit plus 2 hours from the end of the session
@@ -2268,12 +2274,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - In a run's diagnostics, the machine type is `run.machine.type`, in place of
   `run.machine.key`. A harness document without `extends` may set `plan` and `tier` on a
   workflow, as in `qory-stack.yaml`, and a workflow with `plan` has `access: write`. The
-  save of a document whose workflow sets `time_limit` fails. The copies of the
-  integrations run and diagnostics contracts are at the commits that make these changes;
-  the run contract there allows a session time limit of 1 to 1440 minutes, and Qory
-  Apiary still saves a time limit of 15 minutes or more. A save whose workflow sets
-  `plan` without `access: write`, or sets `time_limit`, fails with a message that starts
-  with the fix and contains the workflow's name.
+  copies of the integrations run and diagnostics contracts are at the commits that make
+  these changes; the run contract there allows a session time limit of 1 to 1440 minutes,
+  and Qory Apiary still saves a time limit of 15 minutes or more. A save whose workflow
+  sets `plan` without `access: write` fails with a message that starts with the fix and
+  contains the workflow's name.
 <!-- feature: workflow_model -->
 - Qory Apiary checks a next-session request in the order of the run contract's refusals.
   A run of Explore gets `404` `not_found`, and a run whose stage no longer runs it gets
@@ -2862,15 +2867,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   permission.
 <!-- /feature -->
 - A harness document's `bind`, in Workspace settings › Harness and the set-up's Harness
-  step, is set by kind, then by role: `bind: {agents: {developer: web-developer}}`. Only
-  the kinds `agents`, `commands` and `skills` are taken. An agents role takes one name
-  or a list of 1 or more; a commands or skills role takes one name. A save of a flat key
-  fails with “Write bind by kind, then by role, such as bind: {agents: {developer:
-  web-developer}}: agents/developer is a flat key.”, of another kind with “Use agents,
-  commands or skills under bind: tools is not a kind.”, of a list for a commands or
-  skills role with “Give one name per role: bind.commands.ship is a list.”, and of an
-  empty agents list with “Give 1 or more agents for bind.agents.reviewer: the list is
-  empty.”
+  step, is set by kind, then by role: `bind: {agents: {developer: web-developer}}`. The
+  kinds are `agents`, `commands` and `skills`. An agents role takes one name
+  or a list of 1 or more; a commands or skills role takes one name. A save of a list for a
+  commands or skills role fails with “Give one name per role: bind.commands.ship is a
+  list.”, and of an empty agents list with “Give 1 or more agents for
+  bind.agents.reviewer: the list is empty.”
 - The pages people in an organisation read no longer contain “instance”, “instance admin”
   or “this server”. Where only support can fix a case, the page shows “Contact support”,
   which links to the support address where one is set, and what Qory Apiary offers is
@@ -3230,9 +3232,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   description keeps `links`. No page reads it yet. The contract states that the control
   plane writes no `watch` entry; the kind stays defined. The run contract, with its
   findings records and the check fixtures of `DocumentsCheck`, and the integration
-  definitions that it refers to are at `699a22c`. The explore contract and the run
-  documents schema that the harness save reads are at `4ad23d9`. The diagnostics contract
-  stays at `e0d7be1` and the provisioner contract at `8d859a1`.
+  definitions that it refers to are at `699a22c`. The explore contract is at `4ad23d9`. The
+  run documents schema that the harness save reads is at `0a54b20`. The diagnostics
+  contract stays at `e0d7be1` and the provisioner contract at `8d859a1`.
 - The reply to a change request (`changes-submitted.schema.json`) and the reports of a
   change request (`changes-failed.schema.json`) are vendored with their fixtures.
   `POST /v1/work-items/changes/submitted` reads the reply.

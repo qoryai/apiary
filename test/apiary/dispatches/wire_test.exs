@@ -116,10 +116,11 @@ defmodule Apiary.Dispatches.WireTest do
   # adds deliver, read_targets, the findings calls, a workflow's review_group and
   # runs_locked_checks, and the end codes next_session_failed and outputs_invalid. It keeps
   # type_settings in place of full_suite, and a reader that ignores a member that a schema
-  # does not define unless must_understand lists it. The explore contract, and the run
-  # contract's documents.schema.json that the harness save reads, are at 4ad23d9c. That
-  # commit replaces the step explore with the step workflow, and the work item with a
-  # subject and a trigger.
+  # does not define unless must_understand lists it. The explore contract is at 4ad23d9c.
+  # That commit replaces the step explore with the step workflow, and the work item with a
+  # subject and a trigger. The run contract's documents.schema.json that the harness save
+  # reads is at 0a54b200. That commit comes after 699a22cf and adds judges and
+  # before_session to a workflow of a stack that a harness section defines.
   # shortcut: the explore copy stays at 4ad23d9c, because the explore inputs at 699a22cf
   # require `destinations`, which the claim does not write; copy the explore contract at
   # the run contract's commit when the claim writes the destinations of a run.
@@ -209,19 +210,15 @@ defmodule Apiary.Dispatches.WireTest do
     end
   end
 
-  # shortcut: the harness save reads documents.schema.json at 4ad23d9c, whose harness
-  # section has no member that it does not define. The copy at 699a22cf accepts such a
-  # member, and the save would accept it. Copy the file at the run contract's commit
-  # when the save checks the harness section closed in another way.
-  test "the run contract that saves a harness document is the copy at 4ad23d9c" do
+  test "the run contract that saves a harness document is the copy at 0a54b200" do
     lib = Path.expand("../../../lib/apiary/stacks", __DIR__)
 
     assert File.read!(Path.join(lib, ".contract-ref")) ==
-             "4ad23d9c3dac160af283e95c184a1b11db293074\n"
+             "0a54b2004dd3f1a08d0b70919535d3966c9f54d3\n"
 
     assert :crypto.hash(:sha256, File.read!(Path.join(lib, "documents.schema.json")))
            |> Base.encode16(case: :lower) ==
-             "89b59a7110444cb69ade8376bfddb6298cbb3e97e2747e53f0808f5d84759590"
+             "b37e489cd0170a6b564e8b8b0645ef53f953fdbf471978e58674e927f6912f91"
   end
 
   @tag :contract
