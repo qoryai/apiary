@@ -2163,6 +2163,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Changed
 
 <!-- feature: factory -->
+- A node pool's starter may send a member that the provisioner contract does not define.
+  Qory Apiary ignores it, at any depth, unless the request's `must_understand` lists it. A
+  request whose `must_understand` lists a member Qory Apiary does not read gets `400`
+  `invalid_request`.
+- An adapter, a source or a run may send a member its contract does not define. Qory
+  Apiary ignores it, and passes on to a run only the members it reads. A document whose
+  `must_understand` lists a member Qory Apiary does not read is refused.
+<!-- /feature -->
+<!-- feature: factory -->
 - A run's deadline follows its session time limits: the first session's limit plus 2 hours
   from the attach, then each later session's limit plus 2 hours from the end of the session
   before. Before, every run had 24 hours and 15 minutes. The machine lifetime in the claim
