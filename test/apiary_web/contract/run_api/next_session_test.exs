@@ -297,8 +297,8 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
           request(ctx, Jason.encode!(ended(1)) <> String.duplicate(" ", 4 * 1024)),
           request(ctx, "not json"),
           request(ctx, ended(1, "paused")),
-          request(ctx, Map.put(ended(1), String.duplicate("x", 65), true)),
-          request(ctx, Map.put(ended(1), "", true))
+          request(ctx, Map.put(ended(1), "must_understand", ["/zz"])),
+          request(ctx, Map.put(ended(1), "must_understand", "x"))
         ]
 
       :ok = verdict!(ctx, "passed")
@@ -319,19 +319,58 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
           do: assert(refusal_valid?(conn), conn.resp_body)
     end
 
-    test "names the first member that fails, whatever the length of its name", ctx do
-      long = String.duplicate("x", 65)
+    test "ignores a member the schema does not define, whatever its name, unless must_understand lists it",
+         ctx do
+      :ok = verdict!(ctx, "passed")
+      first = request(ctx, ended(1))
+      assert first.status == 200
 
-      for {body, names} <- [
-            {Map.put(ended(1), long, true), [long]},
-            {ended(1) |> Map.put(long, true) |> Map.put("verdict", "passed"), ["verdict"]},
-            {Map.put(ended(1), "", true), ["body"]},
-            {"[]", ["body"]}
+      unknown =
+        ended(1)
+        |> Map.put(String.duplicate("x", 65), true)
+        |> Map.put("", true)
+        |> Map.put("verdict", "passed")
+        |> Map.put("type_settings", %{"foo" => true})
+        |> Map.put("Must_Understand", ["/zz"])
+
+      # A repeat of session 1 gets the stored answer, byte for byte.
+      for body <- [
+            unknown,
+            Map.put(unknown, "must_understand", []),
+            Map.put(unknown, "must_understand", ["/session", "/state", "/reason"])
           ] do
-        assert %{"error" => "invalid_request", "names" => ^names} =
-                 json_response(request(ctx, body), 400),
-               inspect(body)
+        conn = request(ctx, body)
+        assert {conn.status, conn.resp_body} == {200, first.resp_body}, inspect(body)
       end
+
+      # No member below type_settings is read: a list with one is refused.
+      for list <- [
+            ["/verdict"],
+            ["/type_settings"],
+            ["/type_settings/foo"],
+            ["/zz"],
+            ["/must_understand"],
+            ["/Session"],
+            ["/session", "/session"],
+            ["/session\n"],
+            ["/session~2"],
+            ["/" <> String.duplicate("s", 256)],
+            Enum.map(1..33, &"/session#{&1}"),
+            nil,
+            "/session"
+          ] do
+        assert %{"error" => "invalid_request", "names" => ["must_understand"]} =
+                 json_response(request(ctx, Map.put(unknown, "must_understand", list)), 400),
+               inspect(list)
+      end
+    end
+
+    test "reads every member the request's schema defines, and no other" do
+      schema = Path.join(@run_fixtures, "../next-session-request.schema.json")
+
+      assert Apiary.MustUnderstandPointers.reads(
+               ApiaryWeb.Contract.RunApi.Body.next_session_reads()
+             ) == Apiary.MustUnderstandPointers.schema(schema)
     end
 
     test "checks a run the stage runner did not queue before the body: 404 for a long body",
@@ -507,7 +546,7 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
             {ended(1, "cancelled"), "reason"},
             {ended(1, "failed", "timeout"), "reason"},
             {ended(1, "cancelled", "gateway_lost"), "reason"},
-            {Map.put(ended(1), "verdict", "passed"), "verdict"}
+            {Map.put(ended(1), "must_understand", ["/verdict"]), "must_understand"}
           ] do
         conn = request(ctx, body)
         assert signed_answer?(conn)
@@ -523,7 +562,7 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
       assert sessions(ctx) == stored
     end
 
-    test "the vendored request fixtures: each valid one is read, each invalid and closed one is 400",
+    test "the vendored request fixtures: each valid and closed one is read, each invalid one is 400",
          ctx do
       valid = Path.wildcard(Path.join(@run_fixtures, "next-session-request/*.json"))
       invalid = Path.wildcard(Path.join(@run_fixtures, "invalid/next-session-request-*.json"))
@@ -532,7 +571,7 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
       assert length(invalid) == 11
       assert length(closed) == 2
 
-      for file <- valid do
+      for file <- valid ++ closed do
         assert {:ok, _report} = ApiaryWeb.Contract.RunApi.Body.next_session(File.read!(file)),
                file
       end
@@ -542,9 +581,14 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
                file
       end
 
-      # A known gap: the shortcut at `ApiaryWeb.Contract.RunApi.Body.next_session/1`.
+      # A closed fixture reads as the fixture without its undefined member.
       for file <- closed do
-        assert json_response(request(ctx, File.read!(file)), 400)["error"] == "invalid_request",
+        document = file |> File.read!() |> Jason.decode!()
+
+        assert ApiaryWeb.Contract.RunApi.Body.next_session(File.read!(file)) ==
+                 ApiaryWeb.Contract.RunApi.Body.next_session(
+                   Jason.encode!(Map.take(document, ~w(session state reason)))
+                 ),
                file
       end
     end

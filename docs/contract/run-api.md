@@ -1096,8 +1096,10 @@ the run's checks before the request's.
    answer instead.
 5. A body over 4 KiB is `413` `payload_too_large`.
 6. A body outside the request's schema is `400` `invalid_request`. `names` contains the
-   first member that failed, at any length of its name. It contains `body` for a body
-   that is not a JSON object, or for a member with an empty name.
+   first member that failed, or `body` for a body that is not a JSON object. A member the
+   schema does not define is ignored, unless `must_understand` lists it. A
+   `must_understand` that lists a member other than `session`, `state` and `reason` is
+   `400` `invalid_request` with `must_understand` in `names`.
 7. A request for an older session than the newest one the run reported is `409`
    `session_mismatch`.
 8. A store that cannot read the run's newest verdict or questions is `503`
