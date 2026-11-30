@@ -5540,13 +5540,13 @@ defmodule Apiary.StagesTest do
         take_in!(scope)
         |> end_run!(fn run, registered ->
           pushes(["build-plan"], 1).(run, registered)
-          # A session of a workflow that Build does not run pushes a newer build plan.
-          pushes(["build-plan"], 2).(%{run | workflow: "implement-changes"}, registered)
+          # A session of Verify's workflow, which Build does not run, pushes a newer build plan.
+          pushes(["build-plan"], 2).(%{run | workflow: "verify-a-ticket"}, registered)
           verdict("passed").(run, registered)
         end)
 
       assert [
-               %{number: 2, workflow: "implement-changes"},
+               %{number: 2, workflow: "verify-a-ticket"},
                %{number: 1, workflow: "plan-the-build"}
              ] = versions(work_item, "build-plan")
 
@@ -10215,7 +10215,7 @@ defmodule Apiary.StagesTest do
 
             {:ok, _version} =
               Stages.Artifacts.push(
-                {:run, %{run | workflow: "implement-changes"}},
+                {:run, %{run | workflow: "verify-a-ticket"}},
                 Repo.get!(WorkItem, run.work_item_id),
                 "pull-request",
                 [
@@ -10232,7 +10232,7 @@ defmodule Apiary.StagesTest do
         )
 
       [foreign, own] = versions(work_item, "pull-request")
-      assert %{number: 2, workflow: "implement-changes"} = foreign
+      assert %{number: 2, workflow: "verify-a-ticket"} = foreign
       assert [%GateDecision{automatic: true, versions: covered}] = decisions(work_item)
       assert own.public_id in covered
       refute foreign.public_id in covered
