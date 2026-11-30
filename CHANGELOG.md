@@ -2183,9 +2183,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- feature: secrets -->
 - The Forager contract is vendored at a later commit. `NODE_USE_ENV_PROXY` is on Forager's
   deny list of variables: a run receives no variable of that name, and the form and the
-  list say so. The `auth` of a service definition, of a runtime and of a model provider
-  may have members that the contract does not define, which Forager ignores, and
-  `must_understand`, the list of its members that a reader must understand.
+  list say so.
 <!-- /feature -->
 <!-- feature: factory -->
 - A run's deadline follows its session time limits: the first session's limit plus 2 hours
