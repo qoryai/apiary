@@ -29,6 +29,86 @@ of the workflow's entry in the stage of `process.yaml`, which may be `read` or
 none declares `read`. A run of a stage whose version has no entry for its workflow has
 `read`.
 
+## The run's harness credentials
+
+A run whose harness comes from private sources gets one read-only credential entry for
+each link of its harness walk, `harness-1` to `harness-5`, beside `work-1` and `push-1`
+in the run configuration. A link is the grant of one account's integration that covers
+sources of the harness; a link through an assignment, a grant of another organisation
+than the run's, gets one entry for each resource. Each entry has the source role's apply
+items of the link's adapter whose hosts are all in the run's `stack_hosts`, with
+`{target.path}` filled with each resource's `path` from the adapter's `resolve` answer.
+An item has no `paths` where a resource has no `path`. A source that no grant covers,
+public or at a full commit id, and the built-in harness get no entry.
+
+The gateway sets a harness credential only on the stack proxy, while it fetches the
+harness before the first session, so the run's sessions never get it. On the gateway's
+secrets request, Qory Apiary calls the link's adapter with purpose `harness`, the
+grant's `grant_ref`, the resources and access `read`, and seals the answer to the
+gateway's key, as for `work-1`. Each call writes a `run_credential.issue` Activity entry,
+with the sources the entry reads, or none for a hidden harness. Before each call, Qory
+Apiary checks that the grant is live, of a connected connection of the entry's adapter,
+and either of the run's organisation or covered by an assignment still in force for each
+source of the entry, under an adapter whose credential reaches only the resources of the
+call (`credential_scope: resource`). An entry under another organisation's grant is
+sealed only for a run that the instance's gateway serves and the instance's node pool
+claimed. Otherwise the call is not made, and the request is refused. The Activity entry
+names the cause: `connection_gone` for a connection that is not connected,
+`harness_not_allowed` for a grant that ended or that the run may no longer use, and
+`machine_not_provided` for an entry under another organisation's grant whose run is on a
+gateway or a node pool that Qory does not provide.
+
+A run ends `harness_unresolved` before it fetches anything in these cases:
+
+- `assigned_without_token`: an assigned private source, under an adapter whose credential
+  reaches its whole grant (`credential_scope: grant` in the adapter's description), or
+  under an adapter that has not started since Qory Apiary began to keep that value. Such
+  an adapter gives no token for an assigned source. A public assigned source is read
+  from its host.
+- `assigned_gateway`: a link through an assignment on a machine that the run's
+  organisation controls: a gateway of the organisation or of one of its workspaces, or a
+  node pool of a workspace, also one that names the instance's gateway. The run's machine
+  reaches the gateway's stack proxy with the run key, and the proxy sets the token on its
+  requests until the first session. So the read token for a source assigned from another
+  organisation goes only to runs that Qory provides both parts of: the instance's gateway
+  and the instance's node pool. The claim checks this, the first point where the gateway
+  is known, and each secrets request checks it again.
+- `source_case` and `source_moved`: a linked source whose address qory could not fetch
+  with the run's read token. The walk counts the paths of every source item of the
+  adapter for the address's host, filled with the `path` the adapter resolved, the
+  resource's current path. The stack proxy matches the paths with case. qory fetches the
+  address as written, at `<path>/info/refs` and `<path>/git-upload-pack`. Where the paths
+  cover both requests only in another letter case, such as `Acme/Harness` for
+  `acme/harness`, the source fails `source_case`. Where they do not cover them, such as
+  `acme/old-harness` for a repository now at `acme/harness`, it fails `source_moved`. A
+  forge served under a path prefix passes where its templates have the prefix, such as
+  `/gitlab/{target.path}/*`. The rule's `canonical` is the address the token covers, with
+  the written scheme, host and port, and none for a hidden harness: for `source_case`,
+  the written address in the case of the path that covers `<path>/info/refs`; for
+  `source_moved`, a template up to the end of its `{target.path}` segment, filled with
+  the resource's path, such as `/acme/harness.git` from `/{target.path}.git/info/refs`,
+  whose two requests the paths cover, with `.git` as the written address has it where a
+  template allows. A source passes with no `path`, with no item for its host, with an
+  item for its host that has no paths, and where no template makes an address the paths
+  cover.
+- `integration_hosts`: only a run's walk, once its pins are complete, fails this, never a
+  save's. A run's harness entry keeps only the source items of the adapter whose hosts
+  are all in the run's `stack_hosts`, the hosts of its pins. A linked source that the
+  items for its host cover, as for `source_moved`, but that the kept items do not, gets
+  no token, so it fails here, with the source as the failed source unless the harness is
+  hidden. The rule's `host` is the source's host, and none for a hidden harness.
+- `harness_entries`: entries the run configuration cannot take, with the reason in the
+  rule's values: `path_refused`, a path the templates refuse, with the source as the
+  failed source unless the harness is hidden; `too_many_paths`, an item with more than 32
+  paths; `overlap`, the paths of the entries of two links on one host overlap;
+  `nested_sources`, the paths of two resources of one assigned link nest, with the
+  address of each one's first source as `first` and `second`; or
+  `integration_overlap`, the adapter's items cause the overlap: two items of one entry
+  on one host, an item with no paths beside another on its host (a resource the adapter
+  resolved no `path` for), or a path with no `{target.path}`, which every entry of the
+  adapter has. The gateway checks the items in the same way. The last four have the
+  `host`, except for a hidden harness.
+
 ## The run's track
 
 The `inputs` of a run of any stage but Explore's contain `track`, the id of the work
