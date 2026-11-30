@@ -8,7 +8,7 @@ defmodule Apiary.SecretsTest do
 
   alias Apiary.{KeyDerivation, Secrets}
   alias Apiary.Audit.Entry
-  alias Apiary.Secrets.{Cipher, DataKey, Secret, Value}
+  alias Apiary.Secrets.{Cipher, DataKey, PackageSource, Secret, Value}
 
   @value "ghp_exampleTokenValue0123456789"
 
@@ -897,6 +897,418 @@ defmodule Apiary.SecretsTest do
       assert {:ok, _} = Secrets.update_secret(scope, secret, %{name: "KEYS"})
       assert {:ok, _} = Secrets.rename_value(scope, secret, nil, nil)
       assert length(trail(secret)) == 1
+    end
+  end
+
+  describe "a package source" do
+    @describetag needs: [:secrets, :factory]
+
+    @source %{hosts: ["npm.example.com"], paths: ["/npm/*"], scheme: "bearer"}
+
+    defp mark_errors(scope, secret, attrs) do
+      assert {:error, %Ecto.Changeset{} = changeset} =
+               Secrets.mark_package_source(scope, secret, Map.merge(@source, attrs))
+
+      errors_on(changeset)
+    end
+
+    test "mark_package_source/3 marks a secret of one value, read with the secret",
+         %{scope: scope} do
+      secret = create!(scope, %{name: "NPM_TOKEN"})
+      assert secret.package_source == nil
+
+      assert {:ok, marked} = Secrets.mark_package_source(scope, secret, @source)
+
+      assert %PackageSource{
+               hosts: ["npm.example.com"],
+               paths: ["/npm/*"],
+               scheme: :bearer,
+               username: nil,
+               header: nil
+             } = marked.package_source
+
+      assert {:ok, [listed]} = Secrets.list_secrets(scope)
+      assert listed.package_source.hosts == ["npm.example.com"]
+      assert {:ok, read} = Secrets.get_secret(scope, secret.public_id)
+      assert read.package_source.paths == ["/npm/*"]
+
+      # The value stays as it was.
+      assert reveal(scope, secret) == {:ok, @value}
+    end
+
+    test "a second mark changes the one the secret has", %{scope: scope} do
+      secret = create!(scope, %{name: "PYPI_TOKEN"})
+      {:ok, marked} = Secrets.mark_package_source(scope, secret, @source)
+
+      assert {:ok, changed} =
+               Secrets.mark_package_source(scope, marked, %{
+                 hosts: [" PyPI.Example.com ", "pypi.example.com", "", "10.0.0.7"],
+                 paths: ["/simple/*", " /packages/* ", "/simple/*"],
+                 scheme: "basic",
+                 username: "reader"
+               })
+
+      assert %PackageSource{
+               hosts: ["pypi.example.com", "10.0.0.7"],
+               paths: ["/simple/*", "/packages/*"],
+               scheme: :basic,
+               username: "reader",
+               header: nil
+             } = changed.package_source
+
+      assert Repo.aggregate(PackageSource, :count) == 1
+
+      assert {:ok, header} =
+               Secrets.mark_package_source(scope, changed, %{
+                 scheme: "header",
+                 header: "X-Api-Key",
+                 username: "left-over"
+               })
+
+      assert %PackageSource{scheme: :header, header: "X-Api-Key", username: nil} =
+               header.package_source
+    end
+
+    test "unmark_package_source/2 removes it, and the secret and its value stay",
+         %{scope: scope} do
+      secret = create!(scope, %{name: "NPM_TOKEN"})
+      {:ok, marked} = Secrets.mark_package_source(scope, secret, @source)
+
+      assert {:ok, unmarked} = Secrets.unmark_package_source(scope, marked)
+      assert unmarked.package_source == nil
+      assert Repo.aggregate(PackageSource, :count) == 0
+      assert reveal(scope, secret) == {:ok, @value}
+
+      # A secret with none stays as it is, and nothing is recorded.
+      entries = length(trail(secret))
+      assert {:ok, again} = Secrets.unmark_package_source(scope, unmarked)
+      assert again.package_source == nil
+      assert length(trail(secret)) == entries
+    end
+
+    test "the hosts are 1 to 16 exact host names", %{scope: scope} do
+      secret = create!(scope, %{name: "NPM_TOKEN"})
+
+      assert mark_errors(scope, secret, %{hosts: []}) == %{hosts: ["Add at least one host."]}
+      assert mark_errors(scope, secret, %{hosts: [" ", ""]}).hosts == ["Add at least one host."]
+
+      for host <- [
+            "https://npm.example.com",
+            "npm.example.com/npm",
+            "*.example.com",
+            "npm.example.com:8443",
+            "npm_registry.example.com",
+            "npm.example.123",
+            "user@npm.example.com",
+            String.duplicate("a.", 127) <> "com"
+          ] do
+        assert mark_errors(scope, secret, %{hosts: ["npm.example.com", host]}) == %{
+                 hosts: ["Write a host name, such as npm.example.com, with no https:// or path."]
+               },
+               host
+      end
+
+      sixteen = for n <- 1..16, do: "npm-#{n}.example.com"
+
+      assert {:ok, marked} =
+               Secrets.mark_package_source(scope, secret, %{@source | hosts: sixteen})
+
+      assert marked.package_source.hosts == sixteen
+
+      assert mark_errors(scope, marked, %{hosts: sixteen ++ ["npm-17.example.com"]}) == %{
+               hosts: ["should have at most 16 item(s)"]
+             }
+    end
+
+    test "the paths are 1 to 32 paths from /", %{scope: scope} do
+      secret = create!(scope, %{name: "NPM_TOKEN"})
+
+      assert mark_errors(scope, secret, %{paths: []}) == %{paths: ["Add at least one path."]}
+
+      for path <- ["npm/*", "/npm/*/tarballs", "/npm?x=1", "/npm/{}", "/np m", "/npm#top"] do
+        assert mark_errors(scope, secret, %{paths: ["/npm/*", path]}) == %{
+                 paths: ["Write each path from /, such as /npm/*."]
+               },
+               path
+      end
+
+      paths = for n <- 1..32, do: "/scope-#{n}/*"
+      assert {:ok, marked} = Secrets.mark_package_source(scope, secret, %{@source | paths: paths})
+      assert marked.package_source.paths == paths
+
+      assert mark_errors(scope, marked, %{paths: paths ++ ["/scope-33/*"]}) == %{
+               paths: ["should have at most 32 item(s)"]
+             }
+    end
+
+    test "the sign-in takes a user name with basic and a header name with header",
+         %{scope: scope} do
+      secret = create!(scope, %{name: "NPM_TOKEN"})
+
+      assert mark_errors(scope, secret, %{scheme: "basic"}) == %{
+               username: ["Write the user name."]
+             }
+
+      for username <- ["", "   ", "re:ader", "re ader"] do
+        assert mark_errors(scope, secret, %{scheme: "basic", username: username}) == %{
+                 username: ["Write the user name."]
+               },
+               username
+      end
+
+      assert mark_errors(scope, secret, %{scheme: "header"}) == %{
+               header: ["Write the header name."]
+             }
+
+      for header <- ["", "X Api Key", "Host", "Cookie", "Proxy-Authorization", "X_Qory_Run"] do
+        assert mark_errors(scope, secret, %{scheme: "header", header: header}) == %{
+                 header: ["Write the header name."]
+               },
+               header
+      end
+
+      assert mark_errors(scope, secret, %{scheme: "digest"}) == %{scheme: ["is invalid"]}
+      assert mark_errors(scope, secret, %{scheme: nil}) == %{scheme: ["can't be blank"]}
+
+      # Nothing was stored by a refused mark.
+      assert Repo.aggregate(PackageSource, :count) == 0
+    end
+
+    test "a secret with value ids is refused, and a marked secret takes no second value",
+         %{scope: scope} do
+      {:ok, several} =
+        Secrets.create_secret(scope, %{
+          name: "DEPLOY_KEYS",
+          values: [%{value_id: "one", value: "value-one"}, %{value_id: "two", value: "value-two"}]
+        })
+
+      assert mark_errors(scope, several, %{}) == %{
+               package_source: ["A package source takes one value. Remove the others."]
+             }
+
+      named = create!(scope, %{name: "NAMED"})
+      {:ok, named} = Secrets.rename_value(scope, named, nil, "main")
+
+      assert mark_errors(scope, named, %{}) == %{
+               package_source: ["A package source takes one value. Remove the others."]
+             }
+
+      secret = create!(scope, %{name: "NPM_TOKEN"})
+      {:ok, marked} = Secrets.mark_package_source(scope, secret, @source)
+
+      assert Secrets.add_value(scope, marked, %{
+               value_id: "second",
+               value: "another-value",
+               first_value_id: "first"
+             }) == {:error, :package_source}
+
+      assert Secrets.rename_value(scope, marked, nil, "main") == {:error, :package_source}
+      assert [%Value{value_id: nil}] = Repo.all(from v in Value, where: v.secret_id == ^secret.id)
+
+      # Its one value is replaced as any secret's.
+      assert {:ok, _secret} = Secrets.set_value(scope, marked, nil, "a-new-token-value")
+      assert reveal(scope, secret) == {:ok, "a-new-token-value"}
+    end
+
+    test "create_secret/2 marks a new secret of one value, and refuses several values",
+         %{scope: scope} do
+      assert {:ok, secret} =
+               Secrets.create_secret(scope, %{
+                 name: "NPM_TOKEN",
+                 value: @value,
+                 package_source: @source
+               })
+
+      assert %PackageSource{hosts: ["npm.example.com"], scheme: :bearer} = secret.package_source
+
+      assert {:error, %Ecto.Changeset{} = refused} =
+               Secrets.create_secret(scope, %{
+                 name: "bad name",
+                 value: @value,
+                 package_source: %{hosts: [], paths: ["npm"], scheme: "basic"}
+               })
+
+      assert %{
+               name: [_ | _],
+               hosts: ["Add at least one host."],
+               paths: ["Write each path from /, such as /npm/*."],
+               username: ["Write the user name."]
+             } = errors_on(refused)
+
+      assert {:error, %Ecto.Changeset{} = several} =
+               Secrets.create_secret(scope, %{
+                 name: "SEVERAL",
+                 values: [
+                   %{value_id: "one", value: "value-one"},
+                   %{value_id: "two", value: "value-two"}
+                 ],
+                 package_source: @source
+               })
+
+      assert errors_on(several).package_source == [
+               "A package source takes one value. Remove the others."
+             ]
+
+      refute inspect(several, limit: :infinity, printable_limit: :infinity) =~ "value-one"
+
+      # One value with a value id is no package source either.
+      assert {:error, %Ecto.Changeset{} = named} =
+               Secrets.create_secret(scope, %{
+                 name: "NAMED",
+                 value: @value,
+                 value_id: "main",
+                 package_source: @source
+               })
+
+      assert errors_on(named).package_source == [
+               "A package source takes one value. Remove the others."
+             ]
+
+      assert {:ok, [only]} = Secrets.list_secrets(scope)
+      assert only.name == "NPM_TOKEN"
+    end
+
+    test "update_secret/3 sets, changes and removes it with the name and the note",
+         %{scope: scope} do
+      secret = create!(scope, %{name: "NPM_TOKEN"})
+
+      assert {:ok, marked} =
+               Secrets.update_secret(scope, secret, %{
+                 name: "NPM_TOKEN",
+                 note: "Reads packages",
+                 package_source: @source
+               })
+
+      assert marked.note == "Reads packages"
+      assert marked.package_source.hosts == ["npm.example.com"]
+
+      # Without the key, the package source stays.
+      assert {:ok, kept} = Secrets.update_secret(scope, marked, %{note: "Reads private packages"})
+      assert kept.package_source.hosts == ["npm.example.com"]
+
+      assert {:error, %Ecto.Changeset{} = refused} =
+               Secrets.update_secret(scope, kept, %{
+                 name: "NPM_TOKEN",
+                 package_source: %{@source | hosts: ["https://npm.example.com"]}
+               })
+
+      assert errors_on(refused) == %{
+               hosts: ["Write a host name, such as npm.example.com, with no https:// or path."]
+             }
+
+      assert {:ok, unmarked} = Secrets.update_secret(scope, kept, %{package_source: nil})
+      assert unmarked.package_source == nil
+      assert unmarked.note == "Reads private packages"
+    end
+
+    test "deleting the secret deletes its package source", %{scope: scope} do
+      secret = create!(scope, %{name: "NPM_TOKEN", package_source: @source})
+      assert Repo.aggregate(PackageSource, :count) == 1
+
+      assert {:ok, _deleted} = Secrets.delete_secret(scope, secret)
+      assert Repo.aggregate(PackageSource, :count) == 0
+    end
+
+    test "a member marks none, and a secret of another workspace is not found",
+         %{scope: scope} do
+      secret = create!(scope, %{name: "NPM_TOKEN"})
+      %{scope: member} = member_fixture(scope)
+
+      assert Secrets.mark_package_source(member, secret, @source) == {:error, :forbidden}
+
+      other = sign_up_fixture().scope
+      assert Secrets.mark_package_source(other, secret, @source) == {:error, :not_found}
+
+      # A model provider's keys are never marked.
+      {:ok, provider} =
+        Apiary.Connections.create_provider(
+          scope,
+          %{provider: "anthropic", keys: [%{value_id: "main", value: "sk-fixture-key-0123"}]},
+          :workspace
+        )
+
+      keys = Repo.get!(Secret, provider.secret_id)
+      assert Secrets.mark_package_source(scope, keys, @source) == {:error, :not_found}
+      assert Repo.aggregate(PackageSource, :count) == 0
+    end
+
+    test "each change is an updated entry of the secret, with the package source and no value",
+         %{scope: scope} do
+      secret = create!(scope, %{name: "NPM_TOKEN", package_source: @source})
+
+      assert [created] = trail(secret)
+      assert created.details["change"] == "created"
+
+      assert created.after["package_source"] == %{
+               "hosts" => ["npm.example.com"],
+               "paths" => ["/npm/*"],
+               "scheme" => "bearer",
+               "username" => nil,
+               "header" => nil
+             }
+
+      {:ok, changed} =
+        Secrets.mark_package_source(scope, secret, %{@source | paths: ["/npm/*", "/tarballs/*"]})
+
+      # The same again changes nothing and records nothing.
+      {:ok, changed} =
+        Secrets.mark_package_source(scope, changed, %{@source | paths: ["/npm/*", "/tarballs/*"]})
+
+      {:ok, _unmarked} = Secrets.unmark_package_source(scope, changed)
+
+      assert [_created, marked, unmarked] = trail(secret)
+      assert marked.action == "secret.write"
+      assert marked.details["change"] == "updated"
+      assert marked.details["name"] == "NPM_TOKEN"
+      assert marked.before["package_source"]["paths"] == ["/npm/*"]
+      assert marked.after["package_source"]["paths"] == ["/npm/*", "/tarballs/*"]
+      assert unmarked.details["change"] == "updated"
+      assert unmarked.before["package_source"]["hosts"] == ["npm.example.com"]
+      assert unmarked.after["package_source"] == nil
+
+      refute inspect(trail(secret), limit: :infinity, printable_limit: :infinity) =~ @value
+    end
+
+    test "the claim's read is the marked secrets by name, with a fingerprint and no value",
+         %{scope: scope, workspace: workspace} do
+      beta = create!(scope, %{name: "beta_TOKEN", package_source: @source})
+      alpha = create!(scope, %{name: "ALPHA_TOKEN", package_source: %{@source | paths: ["/a/*"]}})
+      _unmarked = create!(scope, %{name: "PLAIN"})
+      place = %{organisation_id: workspace.organisation_id, workspace_id: workspace.id}
+
+      assert {:ok, [first, second]} =
+               Repo.transact(fn -> {:ok, Secrets.claim_package_sources(place)} end)
+
+      assert first.secret_id == alpha.id
+      assert first.source.paths == ["/a/*"]
+      assert second.secret_id == beta.id
+
+      row = row!(alpha, nil)
+      assert first.fingerprint == :crypto.hash(:sha256, row.nonce <> row.ciphertext)
+      assert byte_size(first.fingerprint) == 32
+      refute first.fingerprint == second.fingerprint
+
+      assert Secrets.reveal_package_source(place, alpha.id) == {:ok, @value, first.fingerprint}
+
+      # A new value has a new fingerprint; the same value written again has one too.
+      {:ok, _secret} = Secrets.set_value(scope, alpha, nil, @value)
+      assert {:ok, @value, changed} = Secrets.reveal_package_source(place, alpha.id)
+      refute changed == first.fingerprint
+
+      # A secret of another workspace, and one that is gone, are not found.
+      elsewhere = %{place | workspace_id: Ecto.UUID.generate()}
+      assert Secrets.reveal_package_source(elsewhere, alpha.id) == {:error, :not_found}
+      {:ok, _deleted} = Secrets.delete_secret(scope, beta)
+      assert Secrets.reveal_package_source(place, beta.id) == {:error, :not_found}
+
+      # A row changed in the database does not decrypt.
+      Repo.update_all(from(v in Value, where: v.secret_id == ^alpha.id),
+        set: [ciphertext: :crypto.strong_rand_bytes(48)]
+      )
+
+      capture_log(fn ->
+        assert Secrets.reveal_package_source(place, alpha.id) == {:error, :unavailable}
+      end)
     end
   end
 end

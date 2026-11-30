@@ -26,6 +26,11 @@ msgstr ""
 msgid "A host takes at most %{max} paths."
 msgstr ""
 
+#: lib/apiary/secrets.ex
+#, elixir-autogen, elixir-format
+msgid "A package source takes one value. Remove the others."
+msgstr ""
+
 #: lib/apiary/policy/rule.ex
 #, elixir-autogen, elixir-format
 msgid "A rule allows or denies a host."
@@ -34,6 +39,16 @@ msgstr ""
 #: lib/apiary/secrets.ex
 #, elixir-autogen, elixir-format
 msgid "A secret holds at most %{count} values."
+msgstr ""
+
+#: lib/apiary/secrets/package_source.ex
+#, elixir-autogen, elixir-format
+msgid "Add at least one host."
+msgstr ""
+
+#: lib/apiary/secrets/package_source.ex
+#, elixir-autogen, elixir-format
+msgid "Add at least one path."
 msgstr ""
 
 #: lib/apiary/policy/rule.ex
@@ -305,14 +320,29 @@ msgstr ""
 msgid "Use light, balanced or thinking: %{tier} is not a tier."
 msgstr ""
 
+#: lib/apiary/secrets/package_source.ex
+#, elixir-autogen, elixir-format
+msgid "Write a host name, such as npm.example.com, with no https:// or path."
+msgstr ""
+
 #: lib/apiary/stacks/document.ex
 #, elixir-autogen, elixir-format
 msgid "Write bind by kind, then by role, such as bind: {agents: {developer: web-developer}}: %{key} is a flat key."
 msgstr ""
 
+#: lib/apiary/secrets/package_source.ex
+#, elixir-autogen, elixir-format
+msgid "Write each path from /, such as /npm/*."
+msgstr ""
+
 #: lib/apiary/kinds/endpoint.ex
 #, elixir-autogen, elixir-format
 msgid "Write the address as four numbers from 0 to 255 with dots between them and no leading zeros, such as 10.0.0.12."
+msgstr ""
+
+#: lib/apiary/secrets/package_source.ex
+#, elixir-autogen, elixir-format
+msgid "Write the header name."
 msgstr ""
 
 #: lib/apiary/kinds/endpoint.ex
@@ -328,6 +358,11 @@ msgstr ""
 #: lib/apiary/kinds/endpoint.ex
 #, elixir-autogen, elixir-format
 msgid "Write the port as a number from 1 to 65535, with no leading zero."
+msgstr ""
+
+#: lib/apiary/secrets/package_source.ex
+#, elixir-autogen, elixir-format
+msgid "Write the user name."
 msgstr ""
 
 #: lib/apiary/policy/rule.ex
