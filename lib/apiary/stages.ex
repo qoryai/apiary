@@ -4346,7 +4346,7 @@ defmodule Apiary.Stages do
       machine: version.document["machine"],
       test: work_item.test,
       earlier: Map.new(earlier_stages(version, stage), &{&1["id"], &1["name"]}),
-      returns: returns(work_item, stage),
+      returns: returns(work_item, version, stage),
       open_blocking: for(%{severity: "blocking", number: number} <- findings, do: number),
       open_findings: Findings.texts(findings),
       shared_run: newest_run_shared?(work_item, stage)
@@ -4380,24 +4380,39 @@ defmodule Apiary.Stages do
   end
 
   # The runs of `stage` in the work item's take in that the workflow entry at the work
-  # item's position returned to an earlier stage (`returned!/3`), counted by stage id and
-  # entry, so each entry with a return key counts its returns apart from the others; 0 at
-  # an entry with no return key.
-  defp returns(work_item, stage) do
+  # item's position returned to an earlier stage (`returned!/3`); 0 at an entry with no
+  # return key. A run counts where its entry, in the process version it ran under, holds the
+  # workflow of the work item's entry: the same entry under `version`, and the same workflow
+  # under another version, so a workflow that a version moved keeps its count and another
+  # workflow at its old place starts from 0.
+  defp returns(work_item, version, stage) do
     with %{entry: entry, loop_entry: nil} <- position(work_item),
          true <- work_item.stage_id == stage["id"],
-         %{"return" => %{}} <- Enum.at(stage["sequence"] || [], entry) do
-      Repo.aggregate(
-        from(d in DispatchRun,
-          where: d.work_item_id == ^work_item.id and d.take_in == ^work_item.take_in,
-          where: d.stage_id == ^stage["id"] and d.returned_entry == ^entry
-        ),
-        :count
+         %{"return" => %{}, "workflow" => workflow} <- Enum.at(stage["sequence"] || [], entry) do
+      from(d in DispatchRun,
+        where: d.work_item_id == ^work_item.id and d.take_in == ^work_item.take_in,
+        where: d.stage_id == ^stage["id"] and not is_nil(d.returned_entry),
+        select: {d.process_version_id, d.returned_entry}
       )
+      |> Repo.all()
+      |> Enum.frequencies()
+      |> Enum.sum_by(fn {{version_id, at}, count} ->
+        if returned_from?(version_id, at, version, stage, entry, workflow), do: count, else: 0
+      end)
     else
       _other -> 0
     end
   end
+
+  defp returned_from?(version_id, at, version, stage, entry, workflow) do
+    case recorded_version(version_id, version) do
+      %{id: id} when id == version.id -> at == entry
+      recorded -> match?(%{"workflow" => ^workflow}, entry_at(recorded, stage["id"], at))
+    end
+  end
+
+  defp entry_at(version, stage_id, at),
+    do: Enum.at((Processes.stage(version, stage_id) || %{})["sequence"] || [], at)
 
   # The stage's workflows that hold it back: with a snapshot of the names the workspace's
   # harness listed, each that is in neither it nor the declarations

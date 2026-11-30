@@ -7340,9 +7340,8 @@ defmodule Apiary.StagesTest do
       assert length(returned(work_item)) == 3
     end
 
-    test "the returns count by entry: a version that moves the entry counts again from 0", %{
-      scope: scope
-    } do
+    test "the returns count by workflow: a moved workflow keeps its count, another at its place starts from 0",
+         %{scope: scope} do
       returning!(scope)
       work_item = take_in!(scope) |> through_build!()
 
@@ -7355,17 +7354,12 @@ defmodule Apiary.StagesTest do
       assert %WorkItem{stage_id: @build} = work_item
       assert returned(work_item) == [@build, @build]
 
-      # Version 2 keeps Build and puts check-a-ticket before verify-a-ticket, whose entry
-      # is then 1, not 0.
+      # Version 2 keeps Build and puts check-a-ticket, with a return key, at entry 0, where
+      # verify-a-ticket was; verify-a-ticket is entry 1.
       %{document: %{"stages" => [explore, build, verify]}} = Processes.current(scope.workspace)
       [entry] = verify["sequence"]
-
-      version =
-        save!(scope, [
-          explore,
-          build,
-          %{verify | "sequence" => [%{"workflow" => "check-a-ticket"}, entry]}
-        ])
+      check = %{"workflow" => "check-a-ticket", "return" => %{"stage" => @build, "limit" => 2}}
+      version = save!(scope, [explore, build, %{verify | "sequence" => [check, entry]}])
 
       {:ok, work_item} = Processes.assign(scope, work_item, version)
 
@@ -7374,14 +7368,21 @@ defmodule Apiary.StagesTest do
       assert version_id == version.id
       assert %DispatchRun{workflow: "check-a-ticket"} = newest_run(work_item)
 
-      work_item = end_run!(work_item, verdict("passed"))
-      assert %DispatchRun{workflow: "verify-a-ticket"} = newest_run(work_item)
-
-      # The two returns were of entry 0. verify-a-ticket is entry 1 now, with none.
+      # The two returns were verify-a-ticket's: check-a-ticket counts from 0 and returns.
       work_item = end_run!(work_item, verdict("changes-requested", @findings))
       assert %WorkItem{stage_id: @build, stage_state: :running} = work_item
       refute escalation(work_item)
       assert returned(work_item) == [@build, @build, @build]
+
+      work_item = end_run!(work_item, verdict("passed"))
+      assert %DispatchRun{workflow: "check-a-ticket"} = newest_run(work_item)
+      work_item = end_run!(work_item, verdict("passed"))
+      assert %DispatchRun{workflow: "verify-a-ticket"} = newest_run(work_item)
+
+      # verify-a-ticket, moved to entry 1, keeps its two returns and escalates at the limit.
+      work_item = end_run!(work_item, verdict("changes-requested", @findings))
+      assert %WorkItem{stage_id: @verify, stage_state: :escalated, stage_entry: 1} = work_item
+      assert %Escalation{cause: :return_limit} = escalation(work_item)
     end
 
     test "a cancelled run with changes requested returns nothing and counts no return", %{

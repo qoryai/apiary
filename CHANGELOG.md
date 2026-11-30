@@ -3281,8 +3281,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   return limit of each workflow apart. Before, a return of one counted against the limit of
   the other, so the stage escalated too early. A capture-demos session whose verdict asks
   for changes reads "did not pass" in the run's rows, in place of what it recorded. A
-  process version that moves such a workflow to another place in the sequence counts its
-  returns from 0 again.
+  process version that moves such a workflow to another place in the sequence keeps its
+  count, and another workflow put at its old place counts from 0.
 - After a move back, a gate refuses a track that skips a stage the work item already
   went through in its take in, with the line "Choose another track. Fast track skips
   Shape, which this work item already went through." The track picker leaves such a
