@@ -3502,6 +3502,16 @@ msgstr ""
 
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
+msgid "%{stage} runs again with your note."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} runs again with your note. You pick the track again at its gate."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
 msgid "%{stage} runs for the first time, with your note and the run's outputs. The next run undoes this attempt, then %{later} runs on %{track}."
 msgid_plural "%{stage} runs for the first time, with your note and the run's outputs. The next run undoes this attempt, then %{later} run on %{track}."
 msgstr[0] "%{stage} runs for the first time, with your note and the build report. A new commit undoes this attempt, then %{later} runs on %{track}."
@@ -3520,6 +3530,16 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{stage} runs only while the work item has %{type}, and it has none."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} runs with your note."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{stage} runs with your note. You pick the track again at its gate."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -17069,7 +17089,7 @@ msgstr ""
 
 #: lib/apiary/stages/points.ex
 #, elixir-autogen, elixir-format
-msgid "Pick %{switches}."
+msgid "Pick %{switches}, or pick Move back to return the work item to %{to} once more."
 msgstr ""
 
 #: lib/apiary/stages/points.ex

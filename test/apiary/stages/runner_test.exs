@@ -1886,6 +1886,42 @@ defmodule Apiary.Stages.RunnerTest do
              ]
     end
 
+    test "a fix with no sentence end ends with a full stop in the round limit's point" do
+      points = [
+        Map.put(again("The plan and the code use two APIs."), "fix", "Move it back to Shape"),
+        Map.put(again("The export has no title."), "fix", "Is the title needed?")
+      ]
+
+      ended = {:run, {:verdict, :changes_requested, points}}
+
+      assert [{:escalate, :round_limit, [point]}] =
+               Runner.step(with_feedback(), pos(2, 1, 3), ended).actions
+
+      assert point["text"] ==
+               "3 of 3 rounds ran, and 2 review findings are still open. " <>
+                 "The plan and the code use two APIs. Move it back to Shape. " <>
+                 "The export has no title. Is the title needed?"
+    end
+
+    test "a verdict point's fix line follows its text in the round limit's point" do
+      points = [
+        Map.put(again("The plan and the code use two APIs."), "fix", "Move it back to Shape."),
+        again("The export has no title.")
+      ]
+
+      ended = {:run, {:verdict, :changes_requested, points}}
+
+      assert [{:escalate, :round_limit, [point]}] =
+               Runner.step(with_feedback(), pos(2, 1, 3), ended).actions
+
+      assert point["text"] ==
+               "3 of 3 rounds ran, and 2 review findings are still open. " <>
+                 "The plan and the code use two APIs. Move it back to Shape. " <>
+                 "The export has no title."
+
+      assert point["open_findings"] == 2
+    end
+
     test "the stage's open findings take the place of the verdict's points at a limit" do
       points = [again("The export has no title.")]
       open = %{open_findings: ["f2: The total is wrong.", "f1: A name is too long."]}
@@ -1909,6 +1945,33 @@ defmodule Apiary.Stages.RunnerTest do
       assert point["open_findings"] == 25
       assert point["text"] =~ "25 review findings are still open."
       assert String.ends_with?(point["text"], "f20: Point.")
+    end
+
+    test "at the round limit the stage's open findings keep their fixes" do
+      facts = %{
+        open_findings: ["f1: The total is wrong."],
+        limit_findings: ["f1: The total is wrong. Subtract the discount first."]
+      }
+
+      ended = {:run, {:verdict, :changes_requested, [again("Of the verdict.")]}}
+
+      assert [{:escalate, :round_limit, [point]}] =
+               Runner.step(with_feedback(), pos(2, 1, 3), ended, facts).actions
+
+      assert point["text"] ==
+               "3 of 3 rounds ran, and 1 review finding is still open. " <>
+                 "f1: The total is wrong. Subtract the discount first."
+
+      # After failed checks at the round limit too.
+      checks = Map.put(facts, :failed_checks, ["criteria"])
+
+      assert [{:escalate, :round_limit, [point | _checks]}] =
+               Runner.step(build(), pos(1, 1, 3), {:run, {:verdict, :passed, nil}}, checks).actions
+
+      assert String.ends_with?(
+               point["text"],
+               "f1: The total is wrong. Subtract the discount first."
+             )
     end
 
     test "the stage's open findings are in the point of a failed check at the round limit" do

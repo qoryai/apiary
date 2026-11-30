@@ -55,15 +55,8 @@ defmodule Apiary.Registry.NamesTest do
     end
   end
 
-  test "names under shared/ and upstream/ for its 4 hosts are of the layout" do
-    for name <- [
-          "shared/base",
-          "shared/tools/node-22",
-          "upstream/docker.io/library/alpine",
-          "upstream/ghcr.io/example/tool",
-          "upstream/mcr.microsoft.com/dotnet/sdk",
-          "upstream/quay.io/example/tool"
-        ] do
+  test "names under shared/ are of the layout" do
+    for name <- ["shared/base", "shared/tools/node-22"] do
       assert Names.layout?(name), name
     end
   end
@@ -82,6 +75,10 @@ defmodule Apiary.Registry.NamesTest do
           "shared/-base",
           "upstream",
           "upstream/docker.io",
+          "upstream/docker.io/library/alpine",
+          "upstream/ghcr.io/example/tool",
+          "upstream/mcr.microsoft.com/dotnet/sdk",
+          "upstream/quay.io/example/tool",
           "upstream/registry.example/x",
           "upstream/docker.io/Library",
           "#{@instance}/#{@instance}/targets",
