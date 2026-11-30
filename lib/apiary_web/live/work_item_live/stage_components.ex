@@ -24,6 +24,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   use ApiaryWeb, :html
 
+  alias Apiary.Findings
   alias ApiaryWeb.{PauseWords, People, SettingsComponents}
   alias ApiaryWeb.WorkItemComponents
   alias ApiaryWeb.WorkItemLive.{GateChanges, Workflow}
@@ -421,6 +422,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           ),
         # A gate `none` takes no decision: the stage passes on once its outputs exist.
         decides: assigns.page.gate_kind != "none",
+        # The open findings that Approve accepts; Explore's Confirm gate shows none.
+        approval:
+          if(assigns.page.confirm_gate, do: [], else: Map.get(assigns.page, :approval, [])),
         started_no_run: started_no_run?(assigns.page),
         # The list of outputs says nothing while no output has a version.
         no_outputs_yet:
@@ -503,6 +507,28 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         page={@page}
         types={@page.missing_outputs}
       />
+      <div :if={@approval != []} id={"#{@id}-approval"} class="flex flex-col gap-1">
+        <h3 class="text-sm font-semibold">
+          {ngettext(
+            "1 finding needs your approval",
+            "%{count} findings need your approval",
+            length(@approval)
+          )}
+        </h3>
+        <ul id={"#{@id}-approval-list"} class="flex flex-col gap-1">
+          <li :for={finding <- @approval} id={"#{@id}-approval-f#{finding.number}"}>
+            {hd(Findings.texts([finding]))}
+            <code :if={finding.file}>{finding.file}</code>
+          </li>
+        </ul>
+        <p :if={:approve in @controls and :changes in @controls} id={"#{@id}-approval-rule"}>
+          {ngettext(
+            "Approve accepts this finding. If you do not accept it, click Request changes.",
+            "Approve accepts these findings. If you do not accept them, click Request changes.",
+            length(@approval)
+          )}
+        </p>
+      </div>
       <p
         :if={
           @decides and not @page.confirm_gate and match?({:listed, _ids}, @page.approvers) and

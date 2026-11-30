@@ -4153,6 +4153,13 @@ msgstr ""
 msgid "0.5x"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "1 finding needs your approval"
+msgid_plural "%{count} findings need your approval"
+msgstr[0] ""
+msgstr[1] ""
+
 #: lib/apiary_web/components/layouts.ex
 #, elixir-autogen, elixir-format
 msgid "1 organisation matches."
@@ -6204,6 +6211,13 @@ msgstr ""
 msgid "Approve"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "Approve accepts this finding. If you do not accept it, click Request changes."
+msgid_plural "Approve accepts these findings. If you do not accept them, click Request changes."
+msgstr[0] ""
+msgstr[1] ""
+
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Approve leaves 1 comment unread."
@@ -8078,6 +8092,13 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Click %{label}, then save. This key has no sign-in yet."
 msgstr ""
+
+#: lib/apiary/findings.ex
+#, elixir-autogen, elixir-format
+msgid "Click Approve. 1 finding needs your approval."
+msgid_plural "Click Approve. %{count} findings need your approval."
+msgstr[0] ""
+msgstr[1] ""
 
 #: lib/apiary/findings.ex
 #, elixir-autogen, elixir-format

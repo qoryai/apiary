@@ -2029,7 +2029,8 @@ defmodule Apiary.Stages do
   # work item page frames (`gate_frames/3`), and sends those of a type delivered after the
   # gate (`Apiary.Artifacts.Delivery.approved/2`): a file of one that cannot be read is
   # `{:error, :store_unavailable}`, and nothing is written. It is refused while the stage
-  # owns an open blocking finding (`Apiary.Findings.gate/2`).
+  # owns an open blocking finding (`Apiary.Findings.gate/2`). It accepts the stage's open
+  # findings that need approval as the member (`Apiary.Findings.accept_approval/3`).
   defp approve_locked(scope, work_item, version, stage, note, audit?, track) do
     artifacts = Artifacts.list(work_item)
     approvals = approvals_by_version(work_item)
@@ -2037,6 +2038,7 @@ defmodule Apiary.Stages do
     details = %{"stage_id" => stage["id"], "versions" => covered}
 
     with :ok <- Findings.gate(work_item, stage),
+         :ok <- Findings.accept_approval(work_item, stage["id"], scope.user.id),
          {:ok, _decision} <-
            decide(scope, work_item, version, stage, :approve, covered, nil, note, track: track),
          {:ok, _entry} <-
@@ -2340,9 +2342,14 @@ defmodule Apiary.Stages do
   end
 
   # A move forward passes the stage, so it is refused while the stage owns an open blocking
-  # finding; a move back is not.
+  # finding, or one that needs approval: a move skips the gate card, so no member sees it.
+  # A move back is not refused.
   defp moved_forward(work_item, version, stage, target) do
-    if forward?(version, stage, target), do: Findings.gate(work_item, stage), else: :ok
+    if forward?(version, stage, target) do
+      with :ok <- Findings.gate(work_item, stage), do: Findings.approval_refusal(work_item, stage)
+    else
+      :ok
+    end
   end
 
   defp forward?(version, stage, target) do
@@ -2520,7 +2527,8 @@ defmodule Apiary.Stages do
     do: facts |> Map.merge(%{feedback: true, feedback_noted: true}) |> Map.merge(extra)
 
   # The facts once the stage's open findings are accepted.
-  defp findings_accepted(facts), do: Map.merge(facts, %{open_blocking: [], open_findings: []})
+  defp findings_accepted(facts),
+    do: Map.merge(facts, %{open_blocking: [], open_approval: [], open_findings: []})
 
   # The versions that a condition `{input: T, changed: true}` reads (`stored`), with the
   # versions of the stage's outputs that an approval covers, `approved_at`, a list of
@@ -2677,7 +2685,10 @@ defmodule Apiary.Stages do
           kind: get_in(stage, ["gate", "kind"]) || "person",
           approvers: Approvers.listed(stage),
           approvable?: state == :at_gate and Approvers.listed?(scope, stage) and missing == [],
-          approvals: approvals(work_item, stage, artifacts)
+          approvals: approvals(work_item, stage, artifacts),
+          # The open findings that Approve accepts (`Apiary.Findings.open_approval/2`).
+          approval:
+            if(state == :at_gate, do: Findings.open_approval(work_item, stage["id"]), else: [])
         }
       }
     else
@@ -4230,6 +4241,7 @@ defmodule Apiary.Stages do
       earlier: Map.new(earlier_stages(version, stage), &{&1["id"], &1["name"]}),
       returns: returns(work_item, stage),
       open_blocking: for(%{severity: "blocking", number: number} <- findings, do: number),
+      open_approval: for(%{severity: "needs-approval", number: number} <- findings, do: number),
       open_findings: Findings.texts(findings),
       shared_run: newest_run_shared?(work_item, stage)
     })
@@ -4303,6 +4315,16 @@ defmodule Apiary.Stages do
 
   defp position(%WorkItem{}), do: nil
 
+  # The stored `stage_loop_rounds`, whose keys the database returns as strings.
+  defp loop_rounds(%{} = rounds) do
+    Map.new(rounds, fn
+      {index, round} when is_integer(index) -> {index, round}
+      {index, round} when is_binary(index) -> {String.to_integer(index), round}
+    end)
+  end
+
+  defp loop_rounds(_none), do: %{}
+
   defp place!(work_item, version, stage_id, state, position) do
     fields = [
       process_version_id: version.id,
@@ -4316,16 +4338,6 @@ defmodule Apiary.Stages do
 
     {1, _rows} = Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id), set: fields)
     struct!(work_item, fields)
-  # The stored `stage_loop_rounds`, whose keys the database returns as strings.
-  defp loop_rounds(%{} = rounds) do
-    Map.new(rounds, fn
-      {index, round} when is_integer(index) -> {index, round}
-      {index, round} when is_binary(index) -> {String.to_integer(index), round}
-    end)
-  end
-
-  defp loop_rounds(_none), do: %{}
-
   end
 
   # A run's `of`: in a loop, the attempt plus the rounds left; outside a loop, the runs

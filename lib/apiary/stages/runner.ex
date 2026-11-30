@@ -66,7 +66,10 @@ defmodule Apiary.Stages.Runner do
   #   * A stage passes only while it owns no open blocking finding (`facts.open_blocking`,
   #     `Apiary.Findings`). `Apiary.Artifacts` refuses a run's `passed` verdict and
   #     `Apiary.Stages` a member's approval, accept and move forward; a stage whose sequence
-  #     ends with one open waits at its gate, a gate `none` too.
+  #     ends with one open waits at its gate, a gate `none` too. A stage with an open
+  #     finding that needs approval (`facts.open_approval`) waits at its gate too, a gate
+  #     `none` included, until a member's approval accepts it; a run's verdict is not
+  #     refused for it.
   #   * A stage with no workflow is worked by people (§ 4): with a required output
   #     missing, it waits at its gate, a gate `none` too, and escalates nothing.
   #   * Request changes runs the sequence again from its first loop, round 1, or from its
@@ -192,7 +195,8 @@ defmodule Apiary.Stages.Runner do
   `changes-requested` (`explore_verdict`); the stages before this one in the document, by
   id with their names (`earlier`), the count of the stage's runs in the work item's take
   in that returned the work item to an earlier stage (`returns`), the numbers of the open
-  blocking findings the stage owns (`open_blocking`) and the text of each of its open
+  blocking findings the stage owns (`open_blocking`), the numbers of its open findings that
+  need approval (`open_approval`), and the text of each of its open
   findings (`open_findings`), whether the stage's newest run ran its workflows as sessions
   of one run (`shared_run`), and the input types of
   the stage's conditions that count, each whose version the stage reads has a file of
@@ -235,6 +239,7 @@ defmodule Apiary.Stages.Runner do
           optional(:earlier) => %{String.t() => String.t()},
           optional(:returns) => non_neg_integer,
           optional(:open_blocking) => [pos_integer],
+          optional(:open_approval) => [pos_integer],
           optional(:open_findings) => [String.t()],
           optional(:shared_run) => boolean
         }
@@ -939,12 +944,12 @@ defmodule Apiary.Stages.Runner do
             round = loop_round(position, index)
             rounds = rounds(stage, index)
 
+            if round >= rounds do
               escalate(
                 :round_limit,
                 Points.round_limit(round, rounds, open_findings(facts)) ++
                   Points.check_failed(failed),
                 %{position | round: round}
-            if round >= rounds do
               )
             else
               round = round + 1
@@ -956,12 +961,15 @@ defmodule Apiary.Stages.Runner do
   end
 
   # A stage with an open blocking finding waits at its gate, a gate `none` too: it passes
-  # once a run closes its findings and a member approves.
+  # once a run closes its findings and a member approves. So does a stage with an open
+  # finding that needs approval: a member's approval accepts it.
   # shortcut: a gate `none` with an open blocking finding stays at its gate after a run
   # closes the finding, until a member approves; step the stage on the close when qory
   # closes findings outside a round.
   defp gate(stage, position, facts) do
-    if get_in(stage, ["gate", "kind"]) == "none" and Map.get(facts, :open_blocking, []) == [],
+    open = Map.get(facts, :open_blocking, []) ++ Map.get(facts, :open_approval, [])
+
+    if get_in(stage, ["gate", "kind"]) == "none" and open == [],
       do: %{state: :done, position: position, actions: [:approve, :advance]},
       else: %{state: :at_gate, position: position, actions: []}
   end

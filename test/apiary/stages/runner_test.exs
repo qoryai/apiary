@@ -560,6 +560,18 @@ defmodule Apiary.Stages.RunnerTest do
                  open_findings: ["f1: A name is too long."]
                })
     end
+
+    test "with an open finding that needs approval, a gate none waits for a member" do
+      for gate <- [@none, @person] do
+        seq = stage([wf("a")], gate: gate)
+
+        assert %{state: :at_gate, actions: []} =
+                 Runner.step(seq, pos(0, nil, 0), @passed, %{
+                   open_blocking: [],
+                   open_approval: [2]
+                 })
+      end
+    end
   end
 
   describe "a run's end in a loop" do
@@ -1614,18 +1626,6 @@ defmodule Apiary.Stages.RunnerTest do
     end
   end
 
-  describe "feedback and the open findings" do
-    @feedback %{"feedback" => "new"}
-
-    # Build in this test, without other conditions: triage-review on new feedback,
-    # plan-the-build, then a loop of implement-changes and review-changes.
-    defp with_feedback do
-      stage([
-        wf("triage-review", %{"when" => @feedback}),
-        wf("plan-the-build"),
-        loop([wf("implement-changes"), wf("review-changes")])
-      ])
-    end
   describe "a restart of a loop" do
     @criteria_changed %{"when" => %{"input" => "acceptance-criteria", "changed" => true}}
     @implement {0, 0, "implement"}
@@ -1729,6 +1729,18 @@ defmodule Apiary.Stages.RunnerTest do
     end
   end
 
+  describe "feedback and the open findings" do
+    @feedback %{"feedback" => "new"}
+
+    # Build in this test, without other conditions: triage-review on new feedback,
+    # plan-the-build, then a loop of implement-changes and review-changes.
+    defp with_feedback do
+      stage([
+        wf("triage-review", %{"when" => @feedback}),
+        wf("plan-the-build"),
+        loop([wf("implement-changes"), wf("review-changes")])
+      ])
+    end
 
     defp feedback_skip(negated) do
       {:skip,

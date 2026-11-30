@@ -1729,6 +1729,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   def refused({:open_blocking_findings, refusal}, _flow),
     do: open_findings(refusal, :request_changes)
 
+  def refused({:open_approval_findings, %{count: count, stage: stage}}, _flow),
+    do: count |> Findings.approval_lines(stage) |> Enum.join(" ")
+
   def refused(:store_unavailable, _flow), do: store_error()
 
   def refused(:not_approver, flow),

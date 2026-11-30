@@ -12,6 +12,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Added
 
+<!-- feature: workflow_model -->
+- A finding can have the severity `needs-approval`. It never refuses a run's `passed`
+  verdict; the gate card lists the open ones above Approve, and Approve or Confirm accepts
+  them as the member. A run cannot close one (400 `invalid_request`). While one is open, a
+  move forward is refused and a gate `none` waits.
+<!-- /feature -->
 <!-- feature: factory -->
 - An organisation's connection to an adapter has one external account. The server returns
   409 `connection_held` for a grant report with another ref than the connection's grant
@@ -3272,16 +3278,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+<!-- feature: workflow_model -->
+- A failed output check or Run another round that starts a loop again counts as that loop's
+  next round, so two loops that start each other again stop at the loop's round limit.
+<!-- /feature -->
 <!-- feature: factory -->
 - A claim that queues a build no longer fails when a member's Rebuild of the same target
   runs at the same time. The two waited on each other, and Postgres aborted the claim
   (`deadlock_detected`). Both now lock the workspace's run counter before they write an
   environment record or a waiting prebuild, so the second waits for the first. Run
   numbers stay in order, without gaps.
-<!-- feature: workflow_model -->
-- A failed output check or Run another round that starts a loop again counts as that loop's
-  next round, so two loops that start each other again stop at the loop's round limit.
-<!-- /feature -->
 - A claim that frees a lapsed prebuild no longer fails when a listing of the prebuild's
   connection, an assign, an unlink, a disconnect, a Backlog switch, a choice or an
   adapter's start writes the same collections at the same time. Those changes now lock
