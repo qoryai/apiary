@@ -368,9 +368,17 @@ defmodule Apiary.Stages.NoteCriteriaTest do
          %{scope: scope} do
       # A run that failed before it gave a verdict; a run that a member cancelled after it
       # gave `passed`, which counts for nothing.
+      cancelled = fn run, registered ->
+        push!(run, "verdict", @passed)
+
+        registered
+        |> Ecto.Changeset.change(cancel_requested_at: DateTime.utc_now())
+        |> Repo.update!()
+      end
+
       for {result, run_changes} <- [
             {nil, %{exit_state: "failed", outcome_state: "failed"}},
-            {build_run(nil, @passed), %{cancel_requested_at: DateTime.utc_now()}}
+            {cancelled, %{}}
           ] do
         work_item = at_gate!(scope)
         {:ok, _work_item} = request(scope, work_item, ["ac-3"])

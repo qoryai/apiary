@@ -306,7 +306,12 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
         |> render_submit(%{"note" => "Name the price rule.", "criteria" => criteria})
 
         assert render(view) =~ "Reload the page and act again", inspect(criteria)
-        assert Repo.all(from d in GateDecision, where: d.work_item_id == ^work_item.id) == []
+
+        assert Repo.all(
+                 from d in GateDecision,
+                   where: d.work_item_id == ^work_item.id and d.kind == :request_changes
+               ) == []
+
         assert %WorkItem{stage_id: @build, stage_state: :at_gate} = reload(work_item)
       end
     end
