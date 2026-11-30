@@ -171,7 +171,7 @@
           "$ref": "https://qory.dev/contracts/run/v1/findings.schema.json#/$defs/source"
         },
         "severity": {
-          "description": "A raise: blocking or non-blocking.",
+          "description": "A raise: blocking, non-blocking or needs-approval.",
           "$ref": "https://qory.dev/contracts/run/v1/findings.schema.json#/$defs/severity"
         },
         "place": {

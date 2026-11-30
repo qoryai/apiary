@@ -158,7 +158,7 @@ defmodule ApiaryWeb.Contract.ChangesReportControllerTest do
         Enum.map(fixtures("invalid/changes-submitted-*.json"), &as_written/1) ++
           [as_written("refused-by-control-plane/changes-submitted-address-other-host.json")]
 
-      assert length(bodies) == 11
+      assert length(bodies) == 21
 
       for written <- bodies do
         conn = send_post(ctx, @submitted, written)

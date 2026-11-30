@@ -112,15 +112,16 @@ defmodule Apiary.Dispatches.WireTest do
   # is at 4761b92c, which allows a claim answer's max_lifetime_minutes up to 10080, after
   # 699a22cf, which opens its schemas: a reader ignores a member that a schema does not
   # define unless must_understand lists it, and the fixtures with such a member move from
-  # `invalid/` to `closed/`. The run contract is at 699a22cf, the integration contract's commit, which
-  # adds deliver, read_targets, the findings calls, a workflow's review_group and
-  # runs_locked_checks, and the end codes next_session_failed and outputs_invalid. It keeps
-  # type_settings in place of full_suite, and a reader that ignores a member that a schema
-  # does not define unless must_understand lists it. The explore contract, and the run
-  # contract's documents.schema.json that the harness save reads, are at 4ad23d9c. That
-  # commit replaces the step explore with the step workflow, and the work item with a
-  # subject and a trigger.
-  # shortcut: the explore copy stays at 4ad23d9c, because the explore inputs at 699a22cf
+  # `invalid/` to `closed/`. The run contract is at 18b28a28, the integration contract's
+  # commit, which adds the finding severity needs-approval and a workflow's judges, after
+  # 699a22cf, which adds deliver, read_targets, the findings calls, a workflow's
+  # review_group and runs_locked_checks, and the end codes next_session_failed and
+  # outputs_invalid. It keeps type_settings in place of full_suite, and a reader that
+  # ignores a member that a schema does not define unless must_understand lists it. The
+  # explore contract, and the run contract's documents.schema.json that the harness save
+  # reads, are at 4ad23d9c. That commit replaces the step explore with the step workflow,
+  # and the work item with a subject and a trigger.
+  # shortcut: the explore copy stays at 4ad23d9c, because the explore inputs at 18b28a28
   # require `destinations`, which the claim does not write; copy the explore contract at
   # the run contract's commit when the claim writes the destinations of a run.
   # The diagnostics contract is at e0d7be15, which writes a target as
@@ -134,16 +135,16 @@ defmodule Apiary.Dispatches.WireTest do
   # the tier balanced in place of fast, the outcome of a run with its end codes, a later
   # session's runtime, run_settings on every explore run, and
   # model_provider_credential_name in place of model_credential in the next-session
-  # answer. The integration contract is at 699a22cf too:
+  # answer. The integration contract is at 18b28a28 too:
   # test/apiary/contract_copies_test.exs checks its copies, and the run schemas read its
   # definitions.
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", "4761b92ce5fa22a5e95659bf8a00936b437ea225"},
-          {"run/v1", "699a22cf96ee3e0e8da5897c5f8835d07f71150c"},
+          {"run/v1", "18b28a28f9ec8d83e56dff11ac159e6eff2f4325"},
           {"explore/v1", "4ad23d9c3dac160af283e95c184a1b11db293074"},
           {"diagnostics/v1", "e0d7be154b18fac6df3b637c80486ac1102ce707"},
-          {"integration/v1", "699a22cf96ee3e0e8da5897c5f8835d07f71150c"}
+          {"integration/v1", "18b28a28f9ec8d83e56dff11ac159e6eff2f4325"}
         ] do
       assert File.read!(Path.join([@vendored, dir, ".contract-ref"])) == ref <> "\n", dir
     end
@@ -172,16 +173,16 @@ defmodule Apiary.Dispatches.WireTest do
     count = &(fixtures |> Path.join(&1) |> Path.wildcard() |> length())
 
     counts = %{
-      "documents" => 43,
+      "documents" => 44,
       "next-session-request" => 6,
       "next-session-answer" => 9,
       "next-session-refusal" => 9,
       "outcome" => 25,
-      "findings" => 4,
-      "findings-post" => 10,
+      "findings" => 5,
+      "findings-post" => 11,
       "findings-post-answer" => 2,
       "findings-refusal" => 5,
-      "invalid" => 241,
+      "invalid" => 243,
       "closed" => 43,
       "check" => 11
     }

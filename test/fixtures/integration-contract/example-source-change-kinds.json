@@ -22,7 +22,10 @@
       "change_kinds": [
         "pull-request",
         "reply"
-      ]
+      ],
+      "applied_titles": {
+        "reply": "Case"
+      }
     }
   }
 }

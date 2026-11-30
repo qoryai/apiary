@@ -147,7 +147,7 @@ defmodule Apiary.Adapters.CallWireTest do
       |> Path.wildcard()
       |> Enum.map(&Path.basename/1)
 
-    assert length(names) == 48
+    assert length(names) == 52
 
     for name <- names do
       body = fixture("invalid/" <> name)
@@ -165,6 +165,14 @@ defmodule Apiary.Adapters.CallWireTest do
   test "a public read with a grant_ref is refused" do
     name = "read-public-with-grant-ref.json"
     refute CallWire.call?(call_path(name), fixture("closed/" <> name))
+  end
+
+  # shortcut: the reader refuses a resolve result with `path`, which the contract allows;
+  # replace when a run reads a result's path, and read this fixture as written.
+  test "a resolve answer whose results have a path is refused" do
+    body = fixture("resolve-answer/with-path.json")
+    addresses = %{"addresses" => for(%{"address" => a} <- body["results"], do: a)}
+    assert answer("resolve", body, addresses) == :error
   end
 
   describe "a run credential's answer" do

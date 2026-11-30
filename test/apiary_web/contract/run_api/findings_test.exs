@@ -346,6 +346,26 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
              }
     end
 
+    test "shows a finding that needs approval, open and then accepted by a member", ctx do
+      body =
+        valid!("findings-post", %{
+          "events" => [raise_event(ctx, "r1", %{"severity" => "needs-approval"})]
+        })
+
+      assert json_response(write(ctx, body), 200)
+
+      assert %{"findings" => [%{"id" => "f1", "severity" => "needs-approval", "state" => "open"}]} =
+               valid!("findings", json_response(read(ctx), 200))
+
+      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+      :ok = Findings.accept_approval(work_item, "st_6ns22c4pav", ctx.scope.user.id)
+
+      assert %{"findings" => [%{"severity" => "needs-approval", "state" => "accepted"} = f1]} =
+               valid!("findings", json_response(read(ctx), 200))
+
+      assert Enum.map(f1["events"], & &1["kind"]) == ~w(raised accepted)
+    end
+
     test "shows the findings with their events, open ones first, and the base", ctx do
       write(ctx, %{
         "bases" => [%{"target" => ctx.target, "base" => @base}],
