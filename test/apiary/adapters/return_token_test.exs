@@ -199,6 +199,8 @@ defmodule Apiary.Adapters.ReturnTokenTest do
           ~s("outcome":"linked"),
           ~s("outcome":"cancelled","outcome":"linked")
         ),
+        # A member twice inside a member the contract does not define, which is ignored.
+        String.replace(Jason.encode!(map), ~s("version":1), ~s("zz":{"a":1,"a":2},"version":1)),
         "not json",
         "[]",
         "null"

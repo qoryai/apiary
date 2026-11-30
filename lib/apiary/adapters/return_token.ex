@@ -14,7 +14,7 @@ defmodule Apiary.Adapters.ReturnToken do
   # the return's message (`Apiary.Contract.SignedMessage.connect_return/1`):
   # `qory-connect-return-ed25519-v1`, a line feed, then the payload's bytes as sent.
   #
-  # The payload, a JSON object, its members in any order and none twice:
+  # The payload, a JSON object, its members in any order and none twice, at any depth:
   #
   #   * `version`, 1;
   #   * `connection_id`, the connection, by its public id (`ac_`);
@@ -141,14 +141,11 @@ defmodule Apiary.Adapters.ReturnToken do
     end
   end
 
-  # The payload against its rules: an object, no member twice, every required member,
+  # The payload against its rules: an object, no member twice at any depth
+  # (`Apiary.Adapters.Wire.decode/1`), every required member,
   # `reason` exactly with `refused`, and a `must_understand` of these members alone.
   defp read(payload) do
-    with {:ok, %Jason.OrderedObject{values: values}} <-
-           Jason.decode(payload, objects: :ordered_objects),
-         keys = Enum.map(values, &elem(&1, 0)),
-         true <- Enum.uniq(keys) == keys,
-         map = Map.new(values),
+    with {:ok, map} <- Apiary.Adapters.Wire.decode(payload),
          true <- map["version"] === @version,
          true <- PublicId.valid?("ac", map["connection_id"]),
          {:ok, nonce} <- Ed25519.decode(map["nonce"], @nonce_size),
