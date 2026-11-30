@@ -3435,6 +3435,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Security
 
+<!-- feature: workflow_model -->
+- The next run may change only the acceptance criteria that a person ticks under the note
+  of Request changes, Move back or an escalation: the run API sends their ids in
+  `criteria` on those notes. Up to this change, such a note let the run change every
+  criterion.
+<!-- /feature -->
 <!-- feature: factory, secrets -->
 - A gateway made in a workspace receives a run's work credential, or a model key of
   either chain, only for runs of that workspace. Up to this change, a gateway made in one
@@ -3542,6 +3548,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+<!-- feature: workflow_model -->
+- `gate_decisions`, `escalations` (20261128120000): a column `criteria`, an array of
+  text, `NOT NULL` with the default `{}`, which fills every existing row. Rolling back
+  drops the columns.
+<!-- /feature -->
 <!-- feature: factory -->
 - `dispatches` (20261127140000): Adds `dispatches.machine_lifetime_minutes`.
 <!-- /feature -->
