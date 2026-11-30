@@ -12,7 +12,8 @@ defmodule Apiary.Stages.Points do
   # run's point has `fix`, the stop cause's fix line, where the cause has one, and the
   # point of a return limit has `fix` with the count of returns. The text of a
   # `round_limit` point with open findings is its sentence followed by the text of each
-  # finding, up to 20, so it is longer than one sentence. A point of
+  # finding, up to 20, each followed by its fix where it has one, so it is longer than one
+  # sentence. A point of
   # a failed check opens with its action, "Run another round:", and has `action_in_text`
   # set to true, so the page adds no action sentence after it, and `missing_type`, the
   # output type that the run stored no version of. A round limit's point with

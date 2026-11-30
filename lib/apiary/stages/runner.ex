@@ -188,9 +188,9 @@ defmodule Apiary.Stages.Runner do
   in that returned the work item to an earlier stage (`returns`), the numbers of the open
   blocking findings the stage owns (`open_blocking`), the text of each of its open
   findings (`open_findings`) and the same texts each followed by the finding's fix where
-  it has one, for a round limit (`limit_findings`, else `open_findings`), whether the stage's newest run ran its workflows as sessions
-  of one run (`shared_run`), and the input types of
-  the stage's conditions that count, each whose version the stage reads has a file of
+  it has one, for a round limit (`limit_findings`, else `open_findings`), whether the
+  stage's newest run ran its workflows as sessions of one run (`shared_run`), and the
+  input types of the stage's conditions that count, each whose version the stage reads has a file of
   more than 0 bytes (`counted`); the id of the track the work item is on (`track`, nil for
   none); and, for an entry of a stage that a person moved the work item into, `forced`,
   true: the condition on the stage then does not pass it over. For a stage with
