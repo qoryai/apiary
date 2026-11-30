@@ -3408,6 +3408,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - While the stage card at Explore shows **Waits for a person**, whatever the cause, the page
   shows no **Confirm**, and a confirmation from a page opened earlier writes nothing.
   **Confirm** shows again once the stage reaches its gate.
+- In a stage with `shared_run: true`, each session that ended `passed` counts as a run of
+  its entry for `{input: <type>, changed: true}`. Before, only the run's first session
+  counted, so an entry of a later session, such as write-acceptance-checks, ran again
+  although its input had not changed.
+- At a gate `none`, a stage that waits at its gate with an open blocking finding passes the
+  gate when a run closes the last one, once each required output passes its check. Before,
+  the stage waited for a member's **Approve**.
 <!-- /feature -->
 <!-- feature: factory -->
 - **Take in again** on a Backlog row brings the work item back and opens its page, or
