@@ -1074,6 +1074,35 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
     end
   end
 
+  describe "script_scenario/2" do
+    test "a script with no title, and steps that are not a list: no title and no steps" do
+      assert VerifyTab.script_scenario("scenario-2", %{"steps" => "Pick Cancel booking"}) == %{
+               number: 2,
+               title: nil,
+               steps: [],
+               artifact: %{name: "scenario-2"}
+             }
+
+      assert %{title: nil, steps: []} =
+               VerifyTab.script_scenario("scenario-3", %{"title" => 3, "steps" => %{"a" => 1}})
+    end
+
+    test "only steps with a title count, and the number is the script's" do
+      data = %{
+        "scenario" => "scenario-4",
+        "title" => "Cancel",
+        "steps" => [%{"title" => "Pick Cancel booking", "expected" => 1}, %{"expected" => "No."}]
+      }
+
+      assert VerifyTab.script_scenario("other", data) == %{
+               number: 4,
+               title: "Cancel",
+               steps: [%{title: "Pick Cancel booking", expected: nil}],
+               artifact: %{name: "other"}
+             }
+    end
+  end
+
   describe "queue/4" do
     test "is the scenarios the tab shows: in scenario order, of the verified commit",
          %{scope: scope} do

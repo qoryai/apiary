@@ -5403,10 +5403,10 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       work_item
     end
 
-    test "Fast track: Switch to Standard, Run another round and Close, and no Accept, stage list or Move back",
+    test "Fast track: Switch to Standard, the stage list and Move back, Run another round and Close, and no Accept",
          %{conn: conn, scope: scope} do
       work_item = on_track!(scope, "fast-track")
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      {:ok, view, html} = live(conn, page(scope, work_item.number))
 
       assert has_element?(
                view,
@@ -5418,8 +5418,197 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#work-item-stage-escalation-close", "Close")
       assert has_element?(view, "#work-item-needs #work-item-stage-escalation-another")
       refute has_element?(view, "#work-item-stage-escalation-accept")
-      refute has_element?(view, "#work-item-stage-escalation-stage")
-      refute has_element?(view, "#work-item-stage-escalation-move")
+      assert has_element?(view, "#work-item-stage-escalation-move", "Move back")
+
+      # The earlier stages, nearest first: the list opens on the nearest.
+      assert texts(view, "#work-item-stage-escalation-stage option") == ["Shape", "Explore"]
+      refute has_element?(view, "#work-item-stage-escalation-stage option[selected]")
+
+      # One row between the switch with its line and Close.
+      at = fn id -> html |> :binary.match(~s|id="#{id}"|) |> elem(0) end
+
+      assert at.("work-item-stage-escalation-switch-standard-line") <
+               at.("work-item-stage-escalation-stage")
+
+      assert at.("work-item-stage-escalation-move") < at.("work-item-stage-escalation-close")
+    end
+
+    test "the line under Move back follows the stage picked", %{conn: conn, scope: scope} do
+      work_item = on_track!(scope, "fast-track")
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert texts(view, "#work-item-stage-escalation-move-line") == [
+               "Shape runs again with your note."
+             ]
+
+      view
+      |> element("#work-item-stage-escalation-stage")
+      |> render_change(%{"stage" => @explore})
+
+      assert texts(view, "#work-item-stage-escalation-move-line") == [
+               "Explore runs again with your note. You pick the track again at its gate."
+             ]
+
+      assert has_element?(
+               view,
+               ~s|#work-item-stage-escalation-stage option[value="#{@explore}"][selected]|
+             )
+    end
+
+    test "the line under Move back says a stage the track passed over runs, not runs again",
+         %{conn: conn, scope: scope} do
+      work_item = on_track!(scope, "fast-track")
+
+      # Fast track passed Shape over whole after Explore's gate.
+      passed_over! = fn stage_id ->
+        Repo.insert!(%Stages.Skip{
+          organisation_id: work_item.organisation_id,
+          workspace_id: work_item.workspace_id,
+          work_item_id: work_item.id,
+          process_version_id: work_item.process_version_id,
+          stage_id: stage_id,
+          take_in: work_item.take_in,
+          round: 1,
+          track: "fast-track",
+          after_attempt: 0,
+          inserted_at: DateTime.utc_now()
+        })
+      end
+
+      passed_over!.(@shape)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert texts(view, "#work-item-stage-escalation-move-line") == [
+               "Shape runs with your note."
+             ]
+
+      view
+      |> element("#work-item-stage-escalation-stage")
+      |> render_change(%{"stage" => @explore})
+
+      assert texts(view, "#work-item-stage-escalation-move-line") == [
+               "Explore runs again with your note. You pick the track again at its gate."
+             ]
+
+      # A stage passed over whose gate offers tracks: Explore here, to read the sentence.
+      passed_over!.(@explore)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      view
+      |> element("#work-item-stage-escalation-stage")
+      |> render_change(%{"stage" => @explore})
+
+      assert texts(view, "#work-item-stage-escalation-move-line") == [
+               "Explore runs with your note. You pick the track again at its gate."
+             ]
+    end
+
+    test "the stage picked in Move back's list ends with its escalation", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = on_track!(scope, "fast-track")
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      view
+      |> element("#work-item-stage-escalation-stage")
+      |> render_change(%{"stage" => @explore})
+
+      view
+      |> form("#work-item-stage-escalation-form", %{"note" => ""})
+      |> render_submit(%{"how" => "another_round"})
+
+      confirm_spend(view)
+      assert %WorkItem{stage_state: :running} = Repo.get!(WorkItem, work_item.id)
+
+      # The round escalates again: the list opens on the nearest stage, not on Explore.
+      escalate = fn run, _registered ->
+        {:ok, _version} =
+          Stages.Artifacts.push_json(
+            {:run, run},
+            Repo.get!(WorkItem, run.work_item_id),
+            "verdict",
+            %{
+              "verdict" => "escalate",
+              "points" => [%{"text" => "A server check still fails.", "action" => "run_again"}]
+            },
+            stage_id: run.stage_id
+          )
+      end
+
+      assert %WorkItem{stage_state: :escalated} =
+               WorkItem |> Repo.get!(work_item.id) |> end_run!(escalate)
+
+      send(view.pid, {:stage_changed, work_item.public_id})
+
+      assert texts(view, "#work-item-stage-escalation-move-line") == [
+               "Shape runs again with your note."
+             ]
+
+      refute has_element?(view, "#work-item-stage-escalation-stage option[selected]")
+    end
+
+    test "the stage picked in Move back's list ends when the stage changes, and when another member resolves the escalation",
+         %{conn: conn, scope: scope} do
+      work_item = on_track!(scope, "fast-track")
+      n = System.unique_integer([:positive])
+      %{token: token} = invitation_fixture(scope, %{"email" => "kim#{n}@example.com"})
+
+      %{user: kim} =
+        sign_up_fixture(%{email: "kim#{n}@example.com", invitation_token: token})
+
+      kim = workspace_scope(kim, scope.workspace)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      pick_explore = fn ->
+        view
+        |> element("#work-item-stage-escalation-stage")
+        |> render_change(%{"stage" => @explore})
+
+        assert texts(view, "#work-item-stage-escalation-move-line") == [
+                 "Explore runs again with your note. You pick the track again at its gate."
+               ]
+      end
+
+      # Build escalates again, and the page reads it.
+      escalate_again = fn ->
+        work_item
+        |> Repo.reload!()
+        |> place!(%{id: work_item.process_version_id}, @build, :escalated)
+        |> escalate!(:escalate, [
+          %{"text" => "A server check still fails.", "action" => "run_again"}
+        ])
+
+        send(view.pid, {:stage_changed, work_item.public_id})
+
+        assert texts(view, "#work-item-stage-escalation-move-line") == [
+                 "Shape runs again with your note."
+               ]
+
+        refute has_element?(view, "#work-item-stage-escalation-stage option[selected]")
+      end
+
+      # Kim moves the work item back to Shape: the stage changes.
+      pick_explore.()
+
+      {:ok, %WorkItem{stage_id: @shape}} =
+        Stages.move(kim, Repo.reload!(work_item), @shape, "Read it again.", expect_stage: @build)
+
+      send(view.pid, {:stage_changed, work_item.public_id})
+      refute has_element?(view, "#work-item-stage-escalation-move-line")
+      escalate_again.()
+
+      # Kim picks Run another round: the stage stays Build.
+      pick_explore.()
+
+      {:ok, _running} =
+        Stages.resolve_escalation(kim, Repo.reload!(work_item), :another_round, nil,
+          expect_stage: @build
+        )
+
+      send(view.pid, {:stage_changed, work_item.public_id})
+      refute has_element?(view, "#work-item-stage-escalation-move-line")
+      escalate_again.()
     end
 
     test "worded/2 gives a return limit's point no action where the card shows neither a switch nor Move back" do
@@ -5444,7 +5633,11 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       [point] = Apiary.Stages.Points.return_limit(2, "Verify", "Build")
       tracks = [%{id: "standard", name: "Standard"}, %{id: "hotfix", name: "Hotfix"}]
 
-      assert %{"text" => "Pick Switch to Standard or Switch to Hotfix."} =
+      assert %{
+               "text" =>
+                 "Pick Switch to Standard or Switch to Hotfix, or pick Move back to return " <>
+                   "the work item to Build once more."
+             } =
                ApiaryWeb.WorkItemLive.Workflow.worded(point, %{
                  accept: false,
                  switch: tracks,
@@ -5705,7 +5898,8 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert texts(view, "#work-item-needs-points li") == [
-               "Pick Switch to Standard. Verify's run asked for changes again after 2 returns " <>
+               "Pick Switch to Standard, or pick Move back to return the work item to Build " <>
+                 "once more. Verify's run asked for changes again after 2 returns " <>
                  "to Build, the most that Verify allows."
              ]
 
@@ -5715,7 +5909,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
                "Switch to Standard"
              )
 
-      refute has_element?(view, "#work-item-stage-escalation-move")
+      assert has_element?(view, "#work-item-stage-escalation-move", "Move back")
       refute has_element?(view, "#work-item-stage-escalation-accept")
     end
 
@@ -5903,18 +6097,13 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#work-item-notes", "Moved")
     end
 
-    test "a stale form that sends Accept as it is or Move back is refused", %{
-      conn: conn,
-      scope: scope
-    } do
+    test "a stale form that sends Accept as it is is refused", %{conn: conn, scope: scope} do
       work_item = on_track!(scope, "fast-track")
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      for params <- [%{"how" => "accept"}, %{"how" => "move_back", "stage" => @shape}] do
-        view
-        |> form("#work-item-stage-escalation-form", %{"note" => ""})
-        |> render_submit(params)
-      end
+      view
+      |> form("#work-item-stage-escalation-form", %{"note" => ""})
+      |> render_submit(%{"how" => "accept"})
 
       assert %Escalation{resolution: nil} = escalation(work_item)
 
@@ -5922,10 +6111,31 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
                Repo.get!(WorkItem, work_item.id)
     end
 
-    test "a person's move event is refused on an escalation that is offered a switch", %{
-      conn: conn,
-      scope: scope
-    } do
+    test "Move back beside a switch returns the work item to the stage picked, with the note",
+         %{conn: conn, scope: scope} do
+      work_item = on_track!(scope, "fast-track")
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      view
+      |> form("#work-item-stage-escalation-form", %{
+        "note" => "Agree the API first",
+        "stage" => @shape
+      })
+      |> put_submitter("#work-item-stage-escalation-move")
+      |> render_submit()
+
+      assert has_element?(view, "#spend-dialog-title", "Move back?")
+      confirm_spend(view)
+
+      assert %Escalation{resolution: :move_back, note: "Agree the API first"} =
+               escalation(work_item)
+
+      assert %WorkItem{stage_id: @shape, stage_state: :running} =
+               Repo.get!(WorkItem, work_item.id)
+    end
+
+    test "a person's move event on an escalation that is offered a switch resolves it as a move back",
+         %{conn: conn, scope: scope} do
       work_item = on_track!(scope, "fast-track")
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
@@ -5938,10 +6148,8 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       confirm_spend(view)
 
-      assert %Escalation{resolution: nil} = escalation(work_item)
-
-      assert %WorkItem{stage_id: @build, stage_state: :escalated} =
-               Repo.get!(WorkItem, work_item.id)
+      assert %Escalation{resolution: :move_back} = escalation(work_item)
+      assert Repo.get!(WorkItem, work_item.id).stage_id == @shape
     end
 
     test "the same move event on a Standard escalation resolves it as a move back", %{
