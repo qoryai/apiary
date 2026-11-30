@@ -127,7 +127,8 @@ defmodule Apiary.Runs.SecretsRequestTest do
     end
 
     test "is answered each with the run's model key", ctx do
-      assert {:ok, body} = answer(ctx, [ctx.model, "package-2", "package-1"])
+      # The names in the order of the run configuration, as the contract takes them.
+      assert {:ok, body} = answer(ctx, [ctx.model, "package-1", "package-2"])
 
       assert %{"values" => values} = opened(ctx, body)
 
@@ -184,7 +185,7 @@ defmodule Apiary.Runs.SecretsRequestTest do
       assert log =~ "the package source package-1 cannot be read (not_found)"
 
       # With the other one too: nothing is sealed.
-      assert {{:error, :credential_unavailable}, _log} = refused(ctx, ["package-2", "package-1"])
+      assert {{:error, :credential_unavailable}, _log} = refused(ctx, ["package-1", "package-2"])
 
       # The other secret is there, and its entry alone is answered.
       assert {:ok, body} = answer(ctx, ["package-2"])
@@ -206,8 +207,8 @@ defmodule Apiary.Runs.SecretsRequestTest do
     end
 
     test "credential_unavailable for a value that fails its integrity check", ctx do
-      # The row's ciphertext changed in the database, and the claim's fingerprint moved
-      # with it, as by someone who writes both tables.
+      # The row's ciphertext changed in the database: the value does not decrypt, which
+      # the read checks before the fingerprint.
       row = Repo.one!(from v in Value, where: v.secret_id == ^ctx.npm.id)
       forged = :crypto.strong_rand_bytes(byte_size(row.ciphertext))
 
@@ -215,8 +216,10 @@ defmodule Apiary.Runs.SecretsRequestTest do
         Repo.update_all(from(v in Value, where: v.id == ^row.id), set: [ciphertext: forged])
 
       assert {{:error, :credential_unavailable}, log} = refused(ctx, ["package-1"])
-      assert log =~ "the package source package-1 cannot be read (value_changed)"
+      assert log =~ "the package source package-1 cannot be read (unavailable)"
 
+      # The same with the claim's fingerprint moved with it, as by someone who writes both
+      # tables.
       {1, _rows} =
         Repo.update_all(
           from(p in RunPackageSources, where: p.run_id == ^ctx.run.id and p.position == 1),
