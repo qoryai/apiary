@@ -3647,13 +3647,14 @@ defmodule Apiary.Stages do
     end)
   end
 
-  # A gate `none` records the approval of the stage's newest outputs: with no member,
-  # `automatic`, when the stage passed its gate; with the member `by` who accepted the
-  # escalation that ended the stage. The accept approves the newest versions that exist,
-  # as the stage's checks did not run. A version with a `decision` is left out: only a
-  # person's approval at a gate lists it. The versions of a type delivered after the gate
-  # are sent (`Apiary.Artifacts.Delivery.approved/2`); a file of one that cannot be read
-  # raises `Apiary.Stages.DeliveryUnreadable`, and the caller's transaction rolls back.
+  # A gate `none` records the approval of the stage's newest outputs that a workflow of the
+  # stage wrote (`newest_outputs/2`): with no member, `automatic`, when the stage passed its
+  # gate; with the member `by` who accepted the escalation that ended the stage. The accept
+  # approves the newest such versions that exist, as the stage's checks did not run. A
+  # version with a `decision` is left out: only a person's approval at a gate lists it. The
+  # versions of a type delivered after the gate are sent
+  # (`Apiary.Artifacts.Delivery.approved/2`); a file of one that cannot be read raises
+  # `Apiary.Stages.DeliveryUnreadable`, and the caller's transaction rolls back.
   defp approve_none!(work_item, version, stage, by) do
     versions =
       for v <- newest_outputs(stage, Artifacts.list(work_item)),
@@ -5220,12 +5221,19 @@ defmodule Apiary.Stages do
 
   ## Outputs, inputs and approvals
 
-  # The newest version of each name of each output type made in the stage, in the
-  # stage's order of types and `Artifacts.name_order/1` within a type: what an approval
-  # at a gate `none` covers, so each scenario's film keeps its version beside the others.
+  # The newest version of each name of each output type made in the stage by a session of
+  # a workflow of the stage, in the stage's order of types and `Artifacts.name_order/1`
+  # within a type: what an approval at a gate `none` covers, so each scenario's film keeps
+  # its version beside the others. A version's `workflow` is that of the session that
+  # pushed it; the stage's workflows are those of its sequence (`Processes.workflows/1`),
+  # which its runs and sessions are queued with. A version of another workflow, of a
+  # person, or with no workflow is left out; a name with only such versions has none.
   defp newest_outputs(stage, artifacts) do
+    workflows = Processes.workflows(stage)
+    by_stage? = &(is_binary(&1.workflow) and &1.workflow in workflows)
+
     for output <- Map.get(stage, "outputs", []),
-        {_name, version} <- newest_names(artifacts, output["type"], stage["id"]),
+        {_name, version} <- newest_names(artifacts, output["type"], stage["id"], by_stage?),
         do: version
   end
 
@@ -5383,12 +5391,12 @@ defmodule Apiary.Stages do
     |> Repo.one()
   end
 
-  # The newest version of each name of `type` made in `stage_id`, as `newest_made_in/3`
-  # takes one: `{name, version}`, in `Artifacts.name_order/1`.
-  defp newest_names(artifacts, type, stage_id) do
+  # The newest version of each name of `type` made in `stage_id` for which `keep` is true,
+  # as `newest_made_in/4` takes one: `{name, version}`, in `Artifacts.name_order/1`.
+  defp newest_names(artifacts, type, stage_id, keep \\ fn _version -> true end) do
     for artifact <- Enum.sort_by(artifacts, &Artifacts.name_order(&1.name)),
         artifact.type == type,
-        version = newest_made_in([artifact], type, stage_id),
+        version = newest_made_in([artifact], type, stage_id, keep),
         version != nil,
         do: {artifact.name, version}
   end

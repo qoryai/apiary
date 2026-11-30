@@ -5532,6 +5532,33 @@ defmodule Apiary.StagesTest do
       assert [%{number: 1, withdrawn: false}] = versions(work_item, "build-plan")
     end
 
+    test "approves the stage workflow's build plan, not a newer one of another workflow",
+         %{scope: scope} do
+      plan_then_verify!(scope)
+
+      work_item =
+        take_in!(scope)
+        |> end_run!(fn run, registered ->
+          pushes(["build-plan"], 1).(run, registered)
+          # A session of a workflow that Build does not run pushes a newer build plan.
+          pushes(["build-plan"], 2).(%{run | workflow: "implement-changes"}, registered)
+          verdict("passed").(run, registered)
+        end)
+
+      assert [
+               %{number: 2, workflow: "implement-changes"},
+               %{number: 1, workflow: "plan-the-build"}
+             ] = versions(work_item, "build-plan")
+
+      plan = version_id(work_item, "build-plan", 1)
+
+      assert [%GateDecision{kind: :approve, automatic: true, versions: [^plan]}] =
+               decisions(work_item)
+
+      assert %WorkItem{stage_id: @shape} = work_item
+      assert [%{type: "build-plan", version: %{id: ^plan}}] = Stages.inputs(work_item)
+    end
+
     test "a passed run records an approval of the newest outputs, and Verify's run reads them",
          %{scope: scope} do
       build_then_verify!(scope)
@@ -10171,6 +10198,48 @@ defmodule Apiary.StagesTest do
       assert %{delivery: :sent} = Repo.get!(Artifacts.Version, pushed.id)
       assert [%{"change_request_id" => id}] = changes(adapter)
       assert id == pushed.public_id
+    end
+
+    test "a gate none's approval sends no newer version that another workflow pushed",
+         %{scope: scope} do
+      {work_item, adapter, content} =
+        delivered_after_gate!(scope, %{"gate" => %{"kind" => "none"}})
+
+      other = Map.put(content, "title", "Change the sale price")
+
+      work_item =
+        end_run!(
+          work_item,
+          fn run, registered ->
+            push_change(content).(run, registered)
+
+            {:ok, _version} =
+              Stages.Artifacts.push(
+                {:run, %{run | workflow: "implement-changes"}},
+                Repo.get!(WorkItem, run.work_item_id),
+                "pull-request",
+                [
+                  %{
+                    filename: "pull-request.json",
+                    content_type: "application/json",
+                    binary: Jason.encode!(other)
+                  }
+                ],
+                stage_id: @explore
+              )
+          end,
+          @write
+        )
+
+      [foreign, own] = versions(work_item, "pull-request")
+      assert %{number: 2, workflow: "implement-changes"} = foreign
+      assert [%GateDecision{automatic: true, versions: covered}] = decisions(work_item)
+      assert own.public_id in covered
+      refute foreign.public_id in covered
+      assert %{delivery: :sent} = Repo.get!(Artifacts.Version, own.id)
+      assert Repo.get!(Artifacts.Version, foreign.id).delivery == nil
+      assert [%{"change_request_id" => id}] = changes(adapter)
+      assert id == own.public_id
     end
 
     test "a gate none's approval raises when the version's file cannot be read, and writes nothing",

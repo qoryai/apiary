@@ -3457,6 +3457,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A run cannot withdraw an artifact name when an approval at a gate covers any version of
   it, a member's approval or the automatic approval of a gate `none`. Before, only a
   member's approval of the newest version stopped the withdrawal.
+- A gate `none` approves and delivers only versions that a workflow of the stage pushed:
+  of each name, the newest such version. Before, it took the newest version whoever
+  pushed it, so a session of another workflow could replace an approved build plan.
 <!-- /feature -->
 - By default the release starts no Erlang distribution: before, every instance listened for
   other nodes with a cookie that every copy of the image holds, so anything that could reach

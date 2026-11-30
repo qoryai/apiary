@@ -316,7 +316,10 @@ so the newest verdict in `GET work-item` is never a withdrawal. An approval is
 `{"by": {"name": "dana"}, "automatic": false, "stage_id": "st_...", "at": "..."}`. A
 gate `none` records an approval of the stage's newest versions, leaving out withdrawals
 and versions by a run a member cancelled, when the stage passes it:
-`{"by": null, "automatic": true, ...}`. When a member accepted the escalation that ended
+`{"by": null, "automatic": true, ...}`. It takes only versions whose `writer.workflow` is
+a workflow of the stage's sequence: of each name, the newest such version. A version that
+a person or another workflow wrote, or with a null `workflow`, is neither approved nor
+delivered. When a member accepted the escalation that ended
 such a stage, the approval has the member in `by` and `automatic` false. `decision` is
 the id of the person's note that asked for the version (`POST artifacts`), and
 `decision_at` the time of that note, as `at` of the note in `GET work-item`; both are
