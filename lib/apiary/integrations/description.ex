@@ -22,7 +22,10 @@ defmodule Apiary.Integrations.Description do
     * the credential role's `argument` compiles;
     * each host of the source role's `apply` items has an equal entry in
       `egress_hosts`, and each path template of them stays in Forager's path grammar
-      whatever target path fills it.
+      whatever target path fills it;
+    * the top-level `must_understand` lists no pointer that Qory Apiary does not read
+      (`reads?/1`): `/links`, or a pointer below it. Qory Apiary keeps a description's
+      `links` and reads none of them.
 
   A role other than `credential` is read as it is: the `source` and `model_provider`
   roles once the schema has checked their shapes, and, in the program form, a role the
@@ -127,6 +130,15 @@ defmodule Apiary.Integrations.Description do
   # A source's words for one collection and for many, as its description gives them.
   @typedoc false
   @type collection_noun :: %{one: String.t(), other: String.t()}
+
+  # The pointers that the schema's top-level `must_understand` allows.
+  @schema_file Path.expand("../../../priv/contract/integration/description.schema.json", __DIR__)
+  @external_resource @schema_file
+  @pointer @schema_file
+           |> File.read!()
+           |> Jason.decode!()
+           |> get_in(["$defs", "must_understand", "items", "pattern"])
+           |> Regex.compile!()
 
   @settings_max 65_536
   @max_bytes 262_144
@@ -274,8 +286,26 @@ defmodule Apiary.Integrations.Description do
       |> get_in(["roles", "source", "apply"])
       |> ApplyTemplates.problems(egress_host_entries(document))
 
-    without_file ++ nested ++ argument ++ apply
+    not_read =
+      for pointer <- List.wrap(document["must_understand"]),
+          not reads?(pointer),
+          do: {:must_understand, pointer}
+
+    without_file ++ nested ++ argument ++ apply ++ not_read
   end
+
+  @doc """
+  reads?/1 is whether Qory Apiary reads the member of a description at `pointer`, a JSON
+  Pointer counted from the description: one that the schema's `must_understand` allows,
+  but `/links` and every pointer below it.
+  """
+  @spec reads?(term) :: boolean
+  def reads?(pointer) when is_binary(pointer) do
+    Regex.match?(@pointer, pointer) and pointer != "/links" and
+      not String.starts_with?(pointer, "/links/")
+  end
+
+  def reads?(_pointer), do: false
 
   defp nested_secret?(%{} = schema) do
     Enum.any?(schema, fn

@@ -488,6 +488,39 @@ defmodule Apiary.Integrations.DescriptionTest do
                parse(Map.put(minimal, "domains", ["software"]))
     end
 
+    test "is read with a top-level member the schema does not define, as without it" do
+      assert {:ok, read} = parse(github_description())
+
+      for changed <- [
+            Map.put(github_description(), "publisher", "Acme"),
+            Map.put(github_description(), "zz", %{"a" => [1]}),
+            Map.put(github_description(), "Must_Understand", ["/zz"])
+          ] do
+        assert {:ok, changed_read} = parse(changed)
+        assert Map.drop(changed_read, [:document]) == Map.drop(read, [:document])
+      end
+    end
+
+    test "is read when its must_understand lists only members Qory Apiary reads" do
+      for list <- [[], ["/name"], ["/roles/credential/argument", "/settings"], ["/settings/a/b"]] do
+        assert {:ok, _} = parse(Map.put(github_description(), "must_understand", list)),
+               inspect(list)
+      end
+    end
+
+    test "is refused when its must_understand lists a member Qory Apiary does not read" do
+      for list <- [["/zz"], ["/name", "/zz"], ["/links"], ["/links/0/system"], ["/links/0"]] do
+        assert {:error, {:description_invalid, _}} =
+                 parse(Map.put(github_description(), "must_understand", list)),
+               inspect(list)
+      end
+
+      assert {:error, {:description_invalid, problems}} =
+               parse(Map.put(github_description(), "must_understand", ["/links"]))
+
+      assert {:must_understand, "/links"} in problems
+    end
+
     test "is read with a role Qory Apiary does not know, which it leaves as it is" do
       assert {:ok, tracker} = parse(tracker_description())
       assert tracker.roles == ["acme_role", "credential"]
