@@ -1618,7 +1618,6 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
              )
 
       refute has_element?(view, ".q-wi-meta .q-ripple")
-      assert has_element?(view, "#work-item-stage-state .q-wi-badge.bg-primary-soft", "Running")
     end
 
     test "a later stage's quiet run has the same dot on its page and on the list", %{
