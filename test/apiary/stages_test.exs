@@ -2203,6 +2203,26 @@ defmodule Apiary.StagesTest do
       assert [%{kind: :check}, %{kind: :check}] = Stages.notes(work_item)
     end
 
+    test "at the round limit, a verdict point's fix line stays in the point", %{scope: scope} do
+      save!(scope, [
+        passed_explore(),
+        stage(@build, "Build", [
+          %{"loop" => %{"rounds" => 1, "body" => [%{"workflow" => "capture-demo"}]}}
+        ])
+      ])
+
+      fix = "Move the work item back to Shape and agree the API first."
+      point = Map.put(again("The plan and the code use two APIs."), "fix", fix)
+      work_item = take_in!(scope) |> end_run!(verdict("changes-requested", [point]))
+
+      assert %Escalation{cause: :round_limit, points: [%{"text" => text}]} =
+               escalation(work_item)
+
+      assert text ==
+               "1 of 1 round ran, and 1 review finding is still open. " <>
+                 "The plan and the code use two APIs. " <> fix
+    end
+
     test "a workflow's report reads the questions named main alone", %{scope: scope} do
       save!(scope, [
         passed_explore(),
@@ -8170,7 +8190,7 @@ defmodule Apiary.StagesTest do
     @on_standard %{"track" => "standard"}
 
     # Explore offers both tracks, Shape runs on Standard only, Build offers no track.
-    defp switch_process!(scope, offered \\ ["standard", "fast-track"]) do
+    defp switch_process!(scope, offered \\ ["standard", "fast-track"], more \\ []) do
       {:ok, _type} =
         Artifacts.create_type(scope, scope.workspace, %{
           "name" => "build-report",
@@ -8187,6 +8207,7 @@ defmodule Apiary.StagesTest do
           stage(@build, "Build", [%{"workflow" => "make-a-small-change"}], %{
             "outputs" => [%{"type" => "build-report", "required" => false}]
           })
+          | more
         ]
       }
 
@@ -8195,8 +8216,8 @@ defmodule Apiary.StagesTest do
 
     # The work item escalated in its stage, on the track `track` that Explore's gate
     # recorded: Build on Fast track, which passes Shape over, else Shape.
-    defp escalated!(scope, track, stage_id) do
-      switch_process!(scope)
+    defp escalated!(scope, track, stage_id, more \\ []) do
+      switch_process!(scope, ["standard", "fast-track"], more)
       work_item = take_in!(scope) |> end_run!(understood_result())
       {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: track)
 
@@ -8360,17 +8381,43 @@ defmodule Apiary.StagesTest do
       assert {:ok, %WorkItem{stage_id: @shape}} = switch(scope, work_item, "standard")
     end
 
-    test "a person's move is refused where the escalation is offered a switch, and not otherwise",
-         %{scope: scope} do
+    test "a person's move resolves an escalation that is offered a switch", %{scope: scope} do
       work_item = escalated_in_build!(scope, "fast-track")
-      before = decisions(work_item)
 
-      assert Stages.move(scope, work_item, @explore, nil, expect_stage: @build) ==
+      assert {:ok, %WorkItem{stage_id: @explore}} =
+               Stages.move(scope, work_item, @explore, nil, expect_stage: @build)
+
+      assert %Escalation{resolution: :move_back} =
+               Repo.get_by(Escalation, work_item_id: work_item.id)
+    end
+
+    test "a forward move is refused while the escalation is offered a switch", %{scope: scope} do
+      verify = [stage(@verify, "Verify", [%{"workflow" => "verify-a-ticket"}], %{})]
+      work_item = escalated!(scope, "fast-track", @build, verify)
+
+      assert Stages.move(scope, work_item, @verify, nil, expect_stage: @build) ==
                {:error, :invalid}
 
       assert %WorkItem{stage_id: @build, stage_state: :escalated} = reload(work_item)
       assert %Escalation{resolution: nil} = escalation(work_item)
-      assert decisions(work_item) == before
+    end
+
+    test "a move to the same stage is refused while the escalation is offered a switch",
+         %{scope: scope} do
+      work_item = escalated_in_build!(scope, "fast-track")
+
+      assert Stages.move(scope, work_item, @build, nil, expect_stage: @build) ==
+               {:error, :invalid}
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = reload(work_item)
+      assert %Escalation{} = escalation(work_item)
+    end
+
+    test "a forward move is allowed where the escalation is offered no switch", %{scope: scope} do
+      work_item = escalated!(scope, "standard", @shape)
+
+      assert {:ok, %WorkItem{stage_id: @build}} =
+               Stages.move(scope, work_item, @build, nil, expect_stage: @shape)
     end
 
     test "a person's move of a work item on the gate's first track still resolves the escalation",
@@ -8499,15 +8546,12 @@ defmodule Apiary.StagesTest do
                Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @shape)
     end
 
-    test "an escalation that is offered a switch refuses Accept as it is and Move back",
-         %{scope: scope} do
+    test "an escalation that is offered a switch refuses Accept as it is", %{scope: scope} do
       work_item = escalated_in_build!(scope, "fast-track")
       before = decisions(work_item)
 
-      for resolution <- [:accept, {:move_back, @explore}, {:move_back, @shape}] do
-        assert Stages.resolve_escalation(scope, work_item, resolution, nil, expect_stage: @build) ==
-                 {:error, :invalid}
-      end
+      assert Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @build) ==
+               {:error, :invalid}
 
       assert %WorkItem{stage_id: @build, stage_state: :escalated} = reload(work_item)
       assert %Escalation{resolution: nil} = escalation(work_item)
@@ -8516,6 +8560,40 @@ defmodule Apiary.StagesTest do
       # Run another round and Close are kept.
       assert {:ok, %WorkItem{state: :closed}} =
                Stages.resolve_escalation(scope, work_item, :close, nil, expect_stage: @build)
+    end
+
+    test "Move back beside a switch starts the stage picked again, with the note",
+         %{scope: scope} do
+      work_item = escalated_in_build!(scope, "fast-track")
+      note = "Agree the API first."
+
+      assert {:ok, %WorkItem{stage_id: @shape, stage_state: :running} = moved} =
+               Stages.resolve_escalation(scope, work_item, {:move_back, @shape}, note,
+                 expect_stage: @build
+               )
+
+      assert %Escalation{resolution: :move_back, note: ^note} =
+               Repo.get_by(Escalation, work_item_id: work_item.id)
+
+      assert %DispatchRun{workflow: "shape-a-ticket", stage_id: @shape} = newest_run(moved)
+    end
+
+    test "Move back to Explore beside a switch lets the person pick the track again at its gate",
+         %{scope: scope} do
+      work_item = escalated_in_build!(scope, "fast-track")
+
+      assert {:ok, %WorkItem{stage_id: @explore}} =
+               Stages.resolve_escalation(scope, work_item, {:move_back, @explore}, nil,
+                 expect_stage: @build
+               )
+
+      work_item = reload(work_item)
+      %DispatchRun{workflow: "explore-a-ticket", attempt: attempt} = newest_run(work_item)
+      work_item = end_run!(work_item, understood_result())
+      assert {:ok, _moved} = WorkItems.confirm(scope, work_item, attempt, track: "standard")
+
+      assert %WorkItem{stage_id: @shape} = work_item = reload(work_item)
+      assert Stages.track(work_item) == "standard"
     end
 
     test "a work item with no track, or at a stage before the gate's, is offered no switch",

@@ -29,7 +29,7 @@ defmodule Apiary.Registry.RunAccess do
   # may push and pull its target's image name, and push and pull the environment image's
   # name while that image does not exist (`environment_exists?/2`), then pull it alone,
   # the image it builds on. Every run may also pull what `Apiary.Registry.Grant` grants
-  # every run, under `shared/` and `upstream/`.
+  # every run, under `shared/`.
   #
   # **The environment image exists** when an environment record of the run's
   # organisation (`Apiary.Environments.Record`) has an `image` under the name in the
@@ -54,11 +54,11 @@ defmodule Apiary.Registry.RunAccess do
   #   * path rules for the registry's host, without a credential, in the
   #     `security_policy`'s `egress.paths`, which a gateway matches against the request's
   #     path alone, without its query and whatever its method, each rule whole or up to a
-  #     final `*`: `/v2/`, `/v2/shared/*` and `/v2/upstream/*` for every run; for its
-  #     target's image name `T`, `/v2/T/manifests/sha256:*`, `/v2/T/blobs/*` and
-  #     `/v2/T/referrers/*` for a run that is not a build; for a build, those three and
-  #     `/v2/T/manifests/<run id>`, and the same four for its environment image's name
-  #     `E`, whether it may push there or only pull. `<run id>` is the run's id as its
+  #     final `*`: `/v2/` and `/v2/shared/*` for every run; for its target's image name
+  #     `T`, `/v2/T/manifests/sha256:*`, `/v2/T/blobs/*` and `/v2/T/referrers/*` for a
+  #     run that is not a build; for a build, those three and `/v2/T/manifests/<run id>`,
+  #     and the same four for its environment image's name `E`, whether it may push there
+  #     or only pull. `<run id>` is the run's id as its
   #     node gave it, the tag a build pushes; a push of an image index puts its child
   #     manifests by digest, under `manifests/sha256:`. The token stays the limit: a path
   #     rule cannot tell a push from a pull, so `E`'s rules stay the same when its image
@@ -391,7 +391,7 @@ defmodule Apiary.Registry.RunAccess do
   end
 
   defp paths(run, names) do
-    base = ["/v2/", "/v2/shared/*", "/v2/upstream/*"]
+    base = ["/v2/", "/v2/shared/*"]
 
     named =
       case names do

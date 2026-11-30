@@ -3,7 +3,8 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
   # until an approval lists it (`Apiary.Stages.unapproved_changes/2`): the mark "Changed
   # on your request" on the version's line of the gate card and on its frame's caption,
   # and, for acceptance criteria, each changed, added or removed criterion with its
-  # earlier and its new text and check, under one line with the next step, so a person
+  # earlier and its new text and check, under one line with the next step, and, for a demo
+  # script, its title and steps under its line (`VerifyTab.scenario_steps/1`), so a person
   # approves without opening another page.
   #
   # The words that depend on the reader are decided when the page is drawn: "your request"
