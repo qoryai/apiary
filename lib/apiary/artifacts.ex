@@ -977,8 +977,10 @@ defmodule Apiary.Artifacts do
            run_id: run_id,
            # shortcut: the workflow is the session open when Qory Apiary handles the push,
            # so a push still in flight when the run moves to its next session is stored
-           # with the next session's workflow; replace it when each run API request has
-           # its session.
+           # with the next session's workflow. A verdict's track can then count as the
+           # next workflow's: proposed where that workflow judges, dropped where it does
+           # not (`Apiary.Stages.proposed_track/2`). Replace it when each run API request
+           # has its session.
            workflow: Apiary.Stages.session_workflow(run),
            scope: nil,
            run: run

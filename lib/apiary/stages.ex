@@ -4065,7 +4065,7 @@ defmodule Apiary.Stages do
     |> Stream.flat_map(& &1.versions)
     |> Stream.filter(
       &(Map.has_key?(non_judging, &1.run_id) and
-          judges?(Map.get(&1, :workflow), non_judging[&1.run_id]))
+          judges?(&1.workflow, non_judging[&1.run_id]))
     )
     |> Enum.reduce_while({:ok, nil}, fn version, found ->
       case Artifacts.stored_json(version) do

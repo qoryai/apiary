@@ -219,7 +219,7 @@ defmodule Apiary.Dispatches.WireTest do
 
     assert :crypto.hash(:sha256, File.read!(Path.join(lib, "documents.schema.json")))
            |> Base.encode16(case: :lower) ==
-             "ca3c958697b4ddcfb35c15ec444ad3a86206f319ddf39af4a1d7a371d102bc31"
+             "33069afa583fa1c914628f12ba52493cb00bd5f8e3759deab965f58b6cea28ce"
   end
 
   @tag :contract

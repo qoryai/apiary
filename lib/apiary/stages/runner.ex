@@ -39,10 +39,11 @@ defmodule Apiary.Stages.Runner do
   #     then a point for each open finding of the stage, else the verdict's points.
   #     A run with no verdict escalates, `run_stopped`, with a point
   #     that says so, on a first run and on a rerun, unless its workflow sets
-  #     `judges: false` in the stack file read at the run's harness commit
-  #     (`facts.judges`) and a later entry of the sequence runs: such a run goes on
-  #     to the next entry, as `passed` does. At the sequence's last entry, and where
-  #     no later entry runs, it stops the stage as before. A test work item's
+  #     `judges: false` in the stack its harness walk read, a stack file at the run's
+  #     harness commit or a harness section without `extends` (`facts.judges`), and a
+  #     later entry of the sequence runs: such a run goes on to the next entry, as
+  #     `passed` does. At the sequence's last entry, and where no later entry runs, it
+  #     stops the stage as before. A test work item's
   #     run with no verdict goes on (`facts.test`): the built-in `hello` writes no verdict
   #     (`Apiary.Harnesses.Builtin`). So does a run of Explore whose take in has a
   #     proposal, or that left open questions (`facts.explore_result`), and a run of
@@ -186,12 +187,13 @@ defmodule Apiary.Stages.Runner do
   end, whether the run is a run of Explore whose take in has a proposal, or that left open
   questions (`explore_result`), whether it is a run of Explore that pushed `passed` or
   `changes-requested` (`explore_verdict`), and whether the workflow of the run or session
-  that ended judges (`judges`, true where absent): false where the stack file read at the
-  run's harness commit sets `judges: false` for it; the stages before this one in the
-  document, by id with their names (`earlier`), the count of the stage's runs in the work
-  item's take in that returned the work item to an earlier stage (`returns`), the numbers
-  of the open blocking findings the stage owns (`open_blocking`) and the text of each of
-  its open findings (`open_findings`), whether the stage's newest run ran its workflows as
+  that ended judges (`judges`, true where absent): false where the stack its harness walk
+  read, a stack file at the run's harness commit or a harness section without `extends`,
+  sets `judges: false` for it; the stages before this one in the document, by id with
+  their names (`earlier`), the count of the stage's runs in the work item's take in that
+  returned the work item to an earlier stage (`returns`), the numbers of the open
+  blocking findings the stage owns (`open_blocking`) and the text of each of its open
+  findings (`open_findings`), whether the stage's newest run ran its workflows as
   sessions of one run (`shared_run`), and the input types of
   the stage's conditions that count, each whose version the stage reads has a file of
   more than 0 bytes (`counted`); the id of the track the work item is on (`track`, nil for

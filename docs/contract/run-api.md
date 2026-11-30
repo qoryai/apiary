@@ -784,7 +784,7 @@ The body, at most 64 KiB:
   present. When a person approves the gate with no track chosen, the approval records
   this track, if the gate offers it. A verdict with no `track` proposes none, and so does
   a verdict that a workflow with `judges: false` pushes: the approval then records the
-  track of the newest verdict that a judging workflow pushed.
+  track of the newest verdict with a `track` that a judging workflow pushed.
 - `full_suite`: optional, for any verdict. The result of the run of the full test suite, as
   the run reports it. `state` is required and is `passed`, `failed` or `not_run`.
   - With `passed` or `failed`, `minutes` is required: how long the run took, a number from 0
@@ -813,16 +813,17 @@ next round. Returns `201` with the version, as `POST artifacts` does.
 A run of a workflow entry outside a loop must push a verdict. Make `qory run verdict
 passed` the last step of the workflow, on a first run and on a rerun. The exception is a
 workflow that sets `judges: false` in the stack: in its `qory-stack.yaml`, read at the
-run's harness commit, or in the `workflows` of a harness document without `extends`. Where
-a later entry of the stage's sequence runs, such a run, or a session of a run of a stage
-with `shared_run: true`, that ends with no verdict goes on to the next entry, as `passed`
-does. Otherwise, as before, a run that ends with no verdict and no open question stops
-the stage: when no later entry runs, or when its workflow has no `judges` or sets
+run's harness commit; in the `workflows` of a harness document without `extends`; or in
+the `workflows` of the harness section without `extends` of the target's harness file.
+Where a later entry of the stage's sequence runs, such a run, or a session of a run of a
+stage with `shared_run: true`, that ends with no verdict goes on to the next entry, as
+`passed` does. Otherwise, as before, a run that ends with no verdict and no open question
+stops the stage: when no later entry runs, or when its workflow has no `judges` or sets
 `judges: true`. A member then sees "The run stopped before its verdict." with **Run
 another round**, and with the accept button where an output has a version or no output is
-required. Where the accept starts a run of the stage, or an entry whose workflow the
-stage then waits for, the button is **Start** and the name of that entry: its `name` in
-the process, else its workflow, such as **Start verify-a-ticket**.
+required. Where the accept starts a run of the stage, or an entry whose workflow the stage
+then waits for, the button is **Start** and the name of that entry: its `name` in the
+process, else its workflow, such as **Start verify-a-ticket**.
 Where the accept takes the stage to its gate, or the stage escalates again, the button is
 **Accept as it is**. An accept that takes the stage to its gate, after the sequence's last
 entry, also needs every required output: while one has no version, the page shows no
@@ -833,7 +834,8 @@ or that left open questions: Explore's result is its proposal or its questions. 
 Explore that pushes `passed` or `changes-requested` goes on to the stage's checks.
 `judges` is read in every stage except at the end of a run of Explore: there Explore's
 rules for a run with no verdict apply. Between the sessions of a run of Explore with
-`shared_run: true`, `judges` is read as in any other stage.
+`shared_run: true`, `judges` is read as in any other stage. In a run of Explore too, a
+verdict that a workflow with `judges: false` pushes proposes no track.
 
 Checks: a body over 64 KiB is `413` `payload_too_large`; a body with a member other than
 `verdict`, `points`, `track` and `full_suite`, or a `verdict` that is not one of the

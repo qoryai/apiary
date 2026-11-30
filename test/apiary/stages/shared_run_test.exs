@@ -438,6 +438,50 @@ defmodule Apiary.Stages.SharedRunTest do
       assert [%Escalation{cause: :run_stopped, points: [@no_verdict]}] = escalations(work_item)
     end
 
+    test "without shared_run, a later run of a workflow that does not judge leaves the earlier run's track",
+         %{scope: scope} do
+      tracks = [
+        %{"id" => "standard", "name" => "Standard"},
+        %{"id" => "fast-track", "name" => "Fast track"}
+      ]
+
+      gate = %{"kind" => "person", "approvers" => "members", "tracks" => ~w(standard fast-track)}
+
+      document = %{
+        "schema" => "qory.process/v1",
+        "machine" => "default",
+        "tracks" => tracks,
+        "stages" => [
+          stage(Processes.new_stage_id(), "Plan", workflows(["plan-the-build"]), %{
+            "gate" => %{"kind" => "none"}
+          }),
+          stage(@build, "Build", workflows(~w(plan-the-build write-acceptance-checks)), %{
+            "gate" => gate
+          })
+        ]
+      }
+
+      {:ok, _version} = Processes.save(scope, scope.workspace, document)
+
+      {work_item, _run} = at_build!(scope)
+
+      work_item =
+        end_run!(work_item, fn run, _registered -> verdict!(run, "passed", "standard") end)
+
+      assert %WorkItem{stage_state: :running, stage_entry: 1} = work_item
+
+      next = newest_run(work_item)
+      assert %DispatchRun{workflow: "write-acceptance-checks"} = next
+      walk!(next, :read)
+      non_judging!(next, ["write-acceptance-checks"])
+
+      work_item =
+        end_run!(work_item, fn run, _registered -> verdict!(run, "passed", "fast-track") end)
+
+      assert %WorkItem{stage_state: :at_gate} = work_item
+      assert Stages.proposed_track(work_item) == "standard"
+    end
+
     test "a failed session stops the run as a run of today that ended without a result", %{
       scope: scope
     } do

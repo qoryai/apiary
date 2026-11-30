@@ -81,7 +81,8 @@ defmodule Apiary.Harnesses.RunHarness do
     # harness section without `extends`, has `judges: false`
     # (`Apiary.Harnesses.Reader.non_judging/1`): `[]` for none; nil for a walk made before
     # the column, a walk that read no stack and the built-in harness, whose workflows
-    # judge. Read by `Apiary.Stages.run_judges?/2`.
+    # judge. Read by `Apiary.Stages.run_judges?/2` and by `Apiary.Stages.proposal/2`, which
+    # takes no track from a verdict that such a workflow pushed.
     field :non_judging_workflows, {:array, :string}
 
     field :failure, :string

@@ -289,8 +289,8 @@ defmodule Apiary.Harnesses.Reader do
 
   @doc """
   non_judging/1 is the names of the workflows a stack's `workflows` list whose entry has
-  `judges: false`, sorted: a run of such a workflow records no verdict. An absent key,
-  `judges: true` and any other value leave the workflow out: it judges.
+  `judges: false`, sorted: a run of such a workflow need not push a verdict. An absent
+  key, `judges: true` and any other value leave the workflow out: it judges.
   """
   @spec non_judging(map) :: [String.t()]
   def non_judging(workflows) when is_map(workflows) do

@@ -2165,16 +2165,17 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- feature: workflow_model -->
 - A run outside a loop that ends with no verdict, or such a session of a run of a stage
   with `shared_run: true`, goes on to the stage's next entry when its workflow sets
-  `judges: false` in the stack file at the run's harness commit and a later entry runs.
+  `judges: false` in the stack of the run's harness and a later entry runs: in the stack
+  file at the run's harness commit, or in a harness section without `extends`.
   Before, it stopped the stage with “The run stopped before its verdict.” Otherwise, as
   before, such a run stops the stage: when no later entry runs, or when its workflow has no
   `judges` or sets `judges: true`. A harness document without `extends` may set `judges`
   on a workflow too, as in `qory-stack.yaml`; a save with a value other than `true` or
   `false` fails.
-- A verdict that a workflow with `judges: false` pushes proposes no track, also with a
-  `track`. When a person approves the gate with no track chosen, the approval records the
-  track of the newest verdict that a judging workflow pushed. Before, it recorded the
-  track of the newest verdict of any workflow.
+- A verdict that a workflow with `judges: false` pushes proposes no track, even when it
+  has a `track`. When a person approves the gate with no track chosen, the approval
+  records the track of the newest verdict with a `track` that a judging workflow pushed.
+  Before, it recorded the track of the newest verdict with a `track` of any workflow.
 - A stage with `shared_run: true` may have `read` workflows beside `write-no-push`
   workflows, as it may beside `write` workflows. `write-no-push` beside `write` is still
   refused. The save refusal reads “Give the workflows in Build one access level, or read
@@ -3558,7 +3559,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 <!-- feature: workflow_model -->
 - `run_harnesses` (20261127120000): a nullable column `non_judging_workflows`, the names
-  of the workflows whose entry in the stack file the run's walk read has `judges: false`.
+  of the workflows whose entry in the stack the run's walk read, a stack file or a harness
+  section without `extends`, has `judges: false`.
   It changes no row: a walk made before this change has none, and its workflows judge.
   Rolling back drops the column.
 - `artifact_versions` (20261126120000): a nullable column `workflow`, the workflow of the

@@ -1090,6 +1090,7 @@ defmodule Apiary.Harnesses.WalkTest do
                )
 
       assert values[:place] == "#/workflows/verify/judges"
+      assert values[:rule] == "value is not of type boolean"
     end
 
     test "a run whose workflow no row has any longer gets read", ctx do

@@ -658,7 +658,7 @@
           ]
         },
         "judges": {
-          "description": "Whether a run of the workflow records a verdict. With false, a run of it outside a loop that ends with no verdict goes on to the stage's next entry, where a later entry runs. Left out, it is true.",
+          "description": "Whether a run of the workflow must push a verdict. With false, a run of it outside a loop that ends with no verdict goes on to the stage's next entry, where a later entry runs. Left out, it is true.",
           "type": "boolean"
         }
       }
