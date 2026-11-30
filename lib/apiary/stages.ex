@@ -5228,6 +5228,10 @@ defmodule Apiary.Stages do
   # pushed it; the stage's workflows are those of its sequence (`Processes.workflows/1`),
   # which its runs and sessions are queued with. A version of another workflow, of a
   # person, or with no workflow is left out; a name with only such versions has none.
+  # A workflow of the stage may still write any of its output types: in the software
+  # factory, the harness's push check of `build-plan` refuses a build plan from any
+  # workflow but plan-the-build before the push reaches Qory Apiary, and qory reads the
+  # build plan by its writer's workflow.
   defp newest_outputs(stage, artifacts) do
     workflows = Processes.workflows(stage)
     by_stage? = &(is_binary(&1.workflow) and &1.workflow in workflows)
