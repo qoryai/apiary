@@ -51,6 +51,24 @@ defmodule Apiary.Contract.MustUnderstandTest do
     assert MustUnderstand.check(["/time~"], @reads) == :error
     assert MustUnderstand.check(["/offers/" <> String.duplicate("1", 248)], @reads) == :ok
     assert MustUnderstand.check(["/offers/" <> String.duplicate("1", 249)], @reads) == :error
+
+    # Counted in characters, as the schemas' maxLength counts them, after at most 1,024
+    # bytes: a pointer of 200 two-byte letters that the reader reads is read.
+    letters = String.duplicate("é", 200)
+    assert byte_size("/" <> letters) == 401
+    assert MustUnderstand.check(["/" <> letters], [[letters]]) == :ok
+
+    long = String.duplicate("é", 255)
+    assert MustUnderstand.check(["/" <> long], [[long]]) == :ok
+    assert MustUnderstand.check(["/" <> long <> "é"], [[long <> "é"]]) == :error
+
+    # Past 1,024 bytes, whatever its characters: 255 four-byte letters.
+    wide = String.duplicate("😀", 255)
+    assert byte_size("/" <> wide) == 1021
+    assert MustUnderstand.check(["/" <> wide], [[wide]]) == :ok
+    assert MustUnderstand.check(["/" <> wide <> "a"], [[wide <> "a"]]) == :ok
+    assert MustUnderstand.check(["/" <> wide <> "😀"], [[wide <> "😀"]]) == :error
+    assert MustUnderstand.check([<<"/", 0xFF>>], [["x"]]) == :error
   end
 
   test "a pointer is written with an index in place of :index" do

@@ -18,12 +18,14 @@ defmodule Apiary.Contract.MustUnderstand do
   #
   # The bounds of every schema's `must_understand` are checked before any entry is
   # compared: a list of at most 32 entries, none twice, each a string of at most 256
-  # bytes, with no line feed, and with `~` only as `~0` or `~1`. `must_understand` itself
+  # characters (its bytes bounded at 1,024 first, then its code points counted), with no
+  # line feed, and with `~` only as `~0` or `~1`. `must_understand` itself
   # is no member, so a pointer to it is refused. Names match by exact case. A member name
   # of the contracts has no `~` and no `/`, so no escaped pointer is one of the reader's.
 
   @max_pointers 32
-  @max_bytes 256
+  @max_bytes 1024
+  @max_length 256
 
   @type pointer :: [String.t() | :index | {:below, (String.t() -> boolean)}]
 
@@ -53,8 +55,10 @@ defmodule Apiary.Contract.MustUnderstand do
       Enum.all?(list, &entry?/1) and length(Enum.uniq(list)) == length(list)
   end
 
-  defp entry?(entry) when is_binary(entry) and byte_size(entry) <= @max_bytes,
-    do: not String.contains?(entry, "\n") and not Regex.match?(~r/~(?![01])/, entry)
+  defp entry?(entry) when is_binary(entry) and byte_size(entry) <= @max_bytes do
+    String.valid?(entry) and length(String.codepoints(entry)) <= @max_length and
+      not String.contains?(entry, "\n") and not Regex.match?(~r/~(?![01])/, entry)
+  end
 
   defp entry?(_entry), do: false
 
