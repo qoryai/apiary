@@ -564,14 +564,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   of `{"repositories": [{"system", "path", "commit"}]}` with 1 to 64 repositories and a
   full 40 or 64 character commit id each. Qory Apiary keeps them in the order it recorded
   them, stores a repeated commit once, and answers `204`. A run that ended gets `409`
-  `run_ended`, a run that has no write access `409` `not_writable`, a body over 64 KiB
-  `413` `payload_too_large`, and a body outside the contract `400` `invalid_request`. A cancel that a member requested does not refuse a
-  report; the report is refused once the run has ended. `GET work-item` has a new member,
-  `pushed_commits`: the commits that the work item's earlier runs reported, from every
-  stage, ordered by run number and then by when they were recorded, each with `run_id`,
-  `cancelled` and `at`. `cancelled` is true only when a member cancelled that run, not when
-  it ended at its time limit, was released or lost its machine. The migration adds the table
-  `run_pushed_commits`.
+  `run_ended`, a run that has no write access or no target `409` `not_writable`, a body
+  over 64 KiB `413` `payload_too_large`, and a body outside the contract `400`
+  `invalid_request`. A cancel that a member requested does not refuse a report; the report
+  is refused once the run has ended. `GET work-item` has a new member, `pushed_commits`:
+  the commits that the work item's earlier runs reported, from every stage, ordered by run
+  number and then by when they were recorded, each with `collection`, `run_id`,
+  `cancelled` and `at`. `collection` is the collection of the target of the run that
+  reported the commit, as it was when the run reported it. `cancelled` is true only when a
+  member cancelled that run, not when it ended at its time limit, was released or lost its
+  machine. The migration adds the table `run_pushed_commits`.
 - A run of any stage but Explore's has the work item's track in its inputs, such as
   `standard` or `fast-track`, at the claim and in each later session of a shared run. A
   work item with no track gets no `track` member, and a run of Explore's stage has none.
@@ -1558,8 +1560,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   Explore tab, those of a running Explore run are amber once the heartbeat is late, and
   so is the word of a later stage's run in the fold at the foot. The dot changes with the
   page open, as on the run's page: on each heartbeat, and within 5 seconds once the
-  heartbeat is late. On the Work items list, a running row and the stages strip's “N
-  exploring” have the same blue dot, still.
+  heartbeat is late. On the Work items list, the stages strip's “N exploring” has the
+  same blue dot, still.
 - The **Document** view of an artifact draws Mermaid diagrams as the **Explore** tab
   does: the same five types in the same looks, each with its source in the fold “Diagram
   source”, and any other diagram as written, under the same lines. On that view, a table
@@ -3304,6 +3306,18 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+<!-- feature: factory, workflow_model -->
+- An exported `process.yaml` lists the standard artifact types every workspace has
+  (`proposal`, `questions`, `review-comments` and `verdict`), so qory accepts a file whose
+  stages output them.
+<!-- /feature -->
+<!-- feature: factory -->
+- On a work item's page, the status words and the links to a running run are blue, and
+  amber with the dot once the run is quiet. The dot under the title pulses for a running
+  run of any stage, not only of Explore, and is amber once that run is quiet. On the Work
+  items list, a running row's dot pulses while the run is alive and is amber and still
+  once it is quiet.
+<!-- /feature -->
 <!-- feature: workflow_model -->
 - At a loop's round limit, each point of the run's verdict, and each open review finding
   that takes its place, keeps its fix after its text. Before, the round limit's point
@@ -3419,6 +3433,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A run that reaches its time limit shows “Attempt 3 reached its time limit, so Build has
   no result.” on its work item, after “The run stopped:”. Before, it read “The run ended
   without a result.”
+<!-- /feature -->
+<!-- feature: factory -->
+- A run that qory closes with `next_session_failed`, `outputs_invalid` or `run_api_failed`
+  shows its cause on its work item, such as “The run stopped: it lost contact with Qory
+  Apiary.” Before, it read “The run stopped: it ended without a result.”
 <!-- /feature -->
 <!-- feature: workflow_model -->
 - Explore starts on a work item of a software workspace made before the upgrade that
@@ -3590,6 +3609,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `run_package_sources` has the package sources a run was claimed with, each with the
   fingerprint of the secret's value and no value, and goes with the run. Rolling back
   drops both.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- `run_pushed_commits` (20261117150000, 20261128093700): a new table, one row for each
+  commit and place that a run reported it pushed, with the column `collection`
+  (`NOT NULL`): the collection of the target of the run that reported the commit, as it
+  was when the run reported it. The second migration adds `collection` to the table that
+  the first one creates. Nothing exists to fill. Rolling back the second drops the
+  column, and rolling back the first drops the table.
 <!-- /feature -->
 <!-- feature: factory -->
 - `dispatches` (20261127140000): Adds `dispatches.machine_lifetime_minutes`.

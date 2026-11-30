@@ -998,7 +998,11 @@ defmodule Apiary.Stages do
   # ended_after_session/1 is the number of the session after which `run` ended, for a run
   # that ran a session: one whose dispatch was handed over or whose run record registered
   # a start, and that has a session (`newest_session/1`). Nil for any other run, such as
-  # one a claim ended, whose sessions an earlier claim that lapsed kept.
+  # one a claim ended, whose sessions an earlier claim that lapsed kept. The number is the
+  # run's, as the next-session request and the run page have it: the newest agent session
+  # the run's events started, else the newest session record once retention deleted the
+  # events, else Qory Apiary's `sequence` for a run with neither. An agent hook's session
+  # takes a number with no request, so the numbers and `sequence` can differ.
   @doc false
   @spec ended_after_session(DispatchRun.t()) :: pos_integer | nil
   def ended_after_session(%DispatchRun{id: id} = run) when is_binary(id) do
@@ -1011,13 +1015,36 @@ defmodule Apiary.Stages do
 
     if ran? do
       case newest_session(run) do
-        %Session{sequence: sequence} -> sequence
+        %Session{sequence: sequence} -> started_session(id) || recorded_session(id) || sequence
         nil -> nil
       end
     end
   end
 
   def ended_after_session(%DispatchRun{}), do: nil
+
+  # The number of the newest agent session that the events of the run of the queue `id`
+  # started (`dev.qory.session.started` with no `bare: true`); nil for none.
+  defp started_session(id) do
+    from(e in Apiary.Runs.Event,
+      join: r in Run,
+      on: r.id == e.run_id,
+      where: r.dispatch_run_id == ^id and e.type == "dev.qory.session.started",
+      select: e.data
+    )
+    |> Repo.all()
+    |> Enum.reject(&(&1["bare"] == true))
+    |> Enum.map(& &1["session"])
+    |> Enum.filter(&(is_integer(&1) and &1 >= 1))
+    |> Enum.max(fn -> nil end)
+  end
+
+  # The newest session number of the records of the run of the queue `id`; nil for none.
+  defp recorded_session(id),
+    do:
+      Repo.one(
+        from r in SessionRecord, where: r.dispatch_run_id == ^id, select: max(r.session_number)
+      )
 
   # What a report of the session `number` does: a repeat of the newest session the run
   # reported returns that step's result; an older one is a mismatch; a newer one steps on

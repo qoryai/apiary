@@ -206,7 +206,11 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         html = tab(invoice_item(%{status: status, run: run}))
 
         assert links(html, "#work-item-explore-wait") == [{words, [@run_page]}]
-        assert attr(html, "#work-item-explore-wait-h a", "class") == ["text-accent"]
+
+        # A running run's link is blue, as its dot; a queued run's has the accent colour.
+        assert attr(html, "#work-item-explore-wait-h a", "class") ==
+                 [if(status == :running, do: "text-info-soft-content", else: "text-accent")]
+
         assert text(html, "#work-item-explore-wait p + p") == line
 
         # The line above the block and Details stay.
@@ -223,6 +227,30 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       assert links(html, "#work-item-explore-wait p + p") == []
       assert text(html, "#work-item-explore-wait p + p") =~ "In attempt 3, the agent writes"
+    end
+
+    test "a link to a running run has its dot's colour: blue while alive, amber once quiet" do
+      for {liveness, class} <- [
+            {nil, "text-info-soft-content"},
+            {:alive, "text-info-soft-content"},
+            {:quiet, "text-primary-soft-content"}
+          ] do
+        run = Map.put(running_run(3), :liveness, liveness)
+        w = invoice_item(%{status: :running, run: run})
+
+        head = render_component(&C.work_item_status/1, work_item: w, can_act: false)
+        assert attr(head, ".q-wi-st a", "class") == [class]
+        assert attr(tab(w), "#work-item-explore-wait-h a", "class") == [class]
+        assert {:link, @run_page, _words, ^class} = C.head_ref(run, "Explore is running")
+        assert {:link, @run_page, _words, ^class} = C.place_ref(run, "Attempt 3")
+      end
+
+      # A run that is not running keeps the accent colour, quiet or not.
+      for state <- [:pending, :completed, :failed] do
+        run = %{running_run(3) | state: state} |> Map.put(:liveness, :quiet)
+        assert {:link, @run_page, _words, "text-accent"} = C.place_ref(run, "Attempt 3")
+        assert {:link, @run_page, _words, "text-accent"} = C.head_ref(run, "Explore")
+      end
     end
 
     test "the head's status and the step card, running and queued" do
@@ -348,8 +376,10 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         assert count(badge, ".bg-success-soft") == 0
 
         html = tab(item.(liveness), earlier_runs: [earlier])
-        assert texts(html, "#work-item-explore-run .#{word}") == ["Running"]
-        assert texts(html, "#work-item-record-43 .#{word}") == ["Running"]
+
+        # The link to the running run has the word's colours too.
+        assert texts(html, "#work-item-explore-run .#{word}") == ["Attempt 3 (Run 43)", "Running"]
+        assert texts(html, "#work-item-record-43 .#{word}") == ["Attempt 3 (Run 43)", "Running"]
         assert count(html, "#work-item-record-40 .#{word}") == 0
 
         assert items(html, "work-item-explore-run") ==
@@ -364,8 +394,13 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       # With no stage run, Cancelling is in place of the state.
       html = tab(item)
-      assert texts(html, "#work-item-explore-run .#{word}") == ["Cancelling"]
-      assert texts(html, "#work-item-record-43 .#{word}") == ["Cancelling"]
+
+      assert texts(html, "#work-item-explore-run .#{word}") == [
+               "Attempt 3 (Run 43)",
+               "Cancelling"
+             ]
+
+      assert texts(html, "#work-item-record-43 .#{word}") == ["Attempt 3 (Run 43)", "Cancelling"]
       refute text(html, "#work-item-record-43") =~ "Running"
 
       # With its stage run, Cancelling is in place of running, after the workflow and round.
@@ -379,7 +414,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       }
 
       html = tab(item, verdicts: [stage_run])
-      assert texts(html, "#work-item-record-43 .#{word}") == ["Cancelling"]
+      assert texts(html, "#work-item-record-43 .#{word}") == ["Attempt 3 (Run 43)", "Cancelling"]
       assert text(html, "#work-item-record-43") =~ "capture-demo round 1 Cancelling"
       refute text(html, "#work-item-record-43") =~ "running"
 
@@ -483,7 +518,9 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert RichText.plain_text(linked) ==
                "Send it again when attempt 3 ends. Attempt 3 (Run 43) started first, so nothing was sent."
 
-      assert [{:link, @run_page, numbered, "text-accent"}] = Enum.filter(linked, &is_tuple/1)
+      assert [{:link, @run_page, numbered, "text-info-soft-content"}] =
+               Enum.filter(linked, &is_tuple/1)
+
       assert RichText.plain_text(numbered) == "Attempt 3 (Run 43)"
       assert C.comment_error({:running, running_run(3)}, :comment) == linked
 

@@ -426,7 +426,7 @@ defmodule Apiary.Runs.Sessions do
   end
 
   # The row of the shared run's sessions that Forager's session `number` is: the row whose
-  # report named it; else, for a session no report ended yet (the one open when a run
+  # report has that number; else, for a session no report ended yet (the one open when a run
   # paused), the newest row with none, when `number` is beyond every reported one; else
   # the row of that sequence. Nil for a run that is not a shared run.
   defp shared_session([], _number), do: nil

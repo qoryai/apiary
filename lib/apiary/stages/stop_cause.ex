@@ -101,7 +101,7 @@ defmodule Apiary.Stages.StopCause do
   # (`ApiaryWeb.Lingo.default_locale/0`) whatever the calling process's locale, as the
   # escalation stores it.
   defp cancelled(run) do
-    Gettext.with_locale(ApiaryWeb.Gettext, ApiaryWeb.Lingo.default_locale(), fn ->
+    in_default_locale(fn ->
       gettext("%{person} cancelled it.", person: Apiary.Runs.Cancel.canceller(run))
     end)
   end
@@ -117,7 +117,8 @@ defmodule Apiary.Stages.StopCause do
   # harness it composed has no skill for the run's workflow (`Apiary.Harnesses.WorkflowGap`),
   # and with a `read_needs_*` reason when a read-only run could not go on
   # (`Apiary.Runs.ReadNeeds`), or `write_needs_wall` when a run that writes has no wall
-  # (`Apiary.Runs.WriteNeeds`), or `timeout` when it reached its time limit.
+  # (`Apiary.Runs.WriteNeeds`), or `timeout` when it reached its time limit; or with
+  # `next_session_failed`, `outputs_invalid` or `run_api_failed` (`end_code/3`).
   defp stopped_split(%DispatchRun{end_cause: :run_ended} = run, %WorkItem{} = work_item, _context) do
     case WorkflowGap.of_dispatch_run(run, work_item) do
       %{} = facts -> workflow_gap(facts, work_item)
@@ -154,7 +155,7 @@ defmodule Apiary.Stages.StopCause do
   @doc false
   @spec failed_after_proposal(pos_integer) :: String.t()
   def failed_after_proposal(version) when is_integer(version) do
-    Gettext.with_locale(ApiaryWeb.Gettext, ApiaryWeb.Lingo.default_locale(), fn ->
+    in_default_locale(fn ->
       gettext("The run failed after it wrote proposal version %{version}.", version: version)
     end)
   end
@@ -258,13 +259,91 @@ defmodule Apiary.Stages.StopCause do
       {:one,
        "Attempt #{run.attempt} reached its time limit, so #{stage_name(run, work_item)} has no result."}
 
+  defp timed_out_or_no_result(%{reason: reason}, run, work_item)
+       when reason in ~w(next_session_failed outputs_invalid run_api_failed),
+       do: end_code(reason, run, work_item)
+
   defp timed_out_or_no_result(_registered, _run, _work_item),
     do: {:one, @no_result}
 
-  # The name of the stage the run was in, from the process version the run started under,
-  # else the work item's; "the stage" for a run placed in no stage or no version. Only the
-  # version's document is read.
+  # The end codes qory closes a run with for a cause it knows. Each cause follows "The run
+  # stopped:" on the work item page (`Apiary.Stages.Points.run_stopped/2`), so two of them
+  # open in lower case; no fix, only another round helps.
+  defp end_code("next_session_failed", run, _work_item) do
+    case Apiary.Stages.ended_after_session(run) do
+      nil ->
+        {:one, @no_result}
+
+      n ->
+        {:one,
+         in_default_locale(fn ->
+           gettext(
+             "after session %{n}, Qory Apiary refused or did not answer the request to start session %{next}.",
+             n: n,
+             next: n + 1
+           )
+         end)}
+    end
+  end
+
+  # The outputs are those the stage declares, which qory checks before it sends the run's
+  # work; the run's end does not say which one failed.
+  defp end_code("outputs_invalid", run, work_item) do
+    types =
+      for %{"type" => type} when is_binary(type) <- stage_outputs(run, work_item), do: type
+
+    {:one,
+     in_default_locale(fn ->
+       case types do
+         [name] ->
+           gettext(
+             "before sending its work, because the output %{name} is missing or does not match its type.",
+             name: name
+           )
+
+         [] ->
+           gettext(
+             "before sending its work, because an output is missing or does not match its type."
+           )
+
+         names ->
+           gettext(
+             "before sending its work, because one of its outputs (%{names}) is missing or does not match its type.",
+             names: Enum.join(names, ", ")
+           )
+       end
+     end)}
+  end
+
+  defp end_code("run_api_failed", _run, _work_item),
+    do: {:one, in_default_locale(fn -> gettext("The run lost contact with Qory Apiary.") end)}
+
+  # The words of `fun` in the default locale (`ApiaryWeb.Lingo.default_locale/0`) whatever
+  # the calling process's locale, as the escalation stores them.
+  defp in_default_locale(fun),
+    do: Gettext.with_locale(ApiaryWeb.Gettext, ApiaryWeb.Lingo.default_locale(), fun)
+
+  # The name of the stage the run was in (`run_stage/2`); "the stage" for a run placed in
+  # no stage or no version.
   defp stage_name(run, work_item) do
+    case run_stage(run, work_item) do
+      %{"name" => name} when is_binary(name) and name != "" -> name
+      _none -> "the stage"
+    end
+  end
+
+  # The outputs the stage the run was in declares (`run_stage/2`); [] for none.
+  defp stage_outputs(run, work_item) do
+    case run_stage(run, work_item) do
+      %{"outputs" => outputs} when is_list(outputs) -> outputs
+      _none -> []
+    end
+  end
+
+  # The stage the run was in, from the process version the run started under, else the
+  # work item's; nil for a run placed in no stage or no version. Only the version's
+  # document is read.
+  defp run_stage(run, work_item) do
     stage_id = run.stage_id || work_item.stage_id
 
     document =
@@ -276,10 +355,7 @@ defmodule Apiary.Stages.StopCause do
           nil
       end
 
-    case document && Processes.stage(document, stage_id) do
-      %{"name" => name} when is_binary(name) and name != "" -> name
-      _none -> "the stage"
-    end
+    document && Processes.stage(document, stage_id)
   end
 
   # The words of `read_needs_words/1` in `ApiaryWeb.WorkItemComponents`, stored once in

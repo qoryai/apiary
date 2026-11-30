@@ -1967,6 +1967,17 @@ inverted.
 - **Colour marks a state, never a mood,** and is never the only carrier: a badge has its
   word, an error its icon and sentence, a connection in the timeline its glyph and word,
   a destination's denied number the words of its split.
+- **A running run's dot and its words agree.** A running run's dot pulses blue while the
+  run is alive, and is amber and still once it is quiet: no heartbeat for longer than its
+  interval (`ApiaryWeb.RunComponents.quiet_for/2`). On a work item's page, the status
+  words under the title and a block's words that link to a running run (`head_ref/2`,
+  `place_ref/2` of `ApiaryWeb.WorkItemComponents`) are blue, and amber with the dot; the
+  same words for any other run are `accent`. On the Work items list, each row whose mark
+  is running has the same dot, for a run of the workspace the list shows
+  (`ApiaryWeb.WorkItemLive.Workflow.row_liveness/2`). The list listens on no run: while a
+  row's mark is running, it reads the runs' heartbeats again every 5 seconds, in one
+  query, so a run that starts running after the list loaded gets its dot. On a work
+  item's page, the dot under the title follows the run of any stage, as on the list.
 - **Borders on the page, shadows in the air.** What rests on the page has a 1 px border
   and at most `shadow-xs`; only what floats (menus, toasts, tooltips, the palette, the
   drawer) has a real shadow.
@@ -2635,7 +2646,16 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   reached" on its run page; the work item shows "Attempt 3 reached its time limit, so
   Build has no result." ("Attempt" stays capitalised after "The run stopped:"; "Build" is
   the stage's name, and "the stage" stands for a run with no stage), with no fix: another
-  round is the next step. A lost run and a run with another end keep their lines. Any
+  round is the next step. A run that qory closes with `next_session_failed`,
+  `outputs_invalid` or `run_api_failed` reads "next session failed", "outputs invalid"
+  or "run api failed" on its run page. The work item shows, after "The run stopped:"
+  and with no fix, "after session 2, Qory Apiary refused or did not answer the request
+  to start session 3." (2 is the last session the run reported; a run with no session
+  number shows "it ended without a result."), "before sending its work, because the
+  output walkthrough is missing or does not match its type." ("one of its outputs
+  (walkthrough, decision-record)" for a stage with several outputs, "an output" when
+  none is known), or "it lost contact with Qory Apiary.". A lost run and a run with
+  another end keep their lines. Any
   other code is the run's starter's, shown as given with spaces for underscores: "no
   longer needed".
   A run a pool's claim registered whose machine never started it reads its cause in
