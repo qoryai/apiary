@@ -23095,6 +23095,11 @@ msgstr ""
 msgid "The run last reported %{version}."
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The run lost contact with Qory Apiary."
+msgstr ""
+
 #: lib/apiary_web/live/node_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "The run on the runs list"
@@ -26869,6 +26874,11 @@ msgstr ""
 msgid "activity history"
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "after session %{n}, Qory Apiary refused or did not answer the request to start session %{next}."
+msgstr ""
+
 #: lib/apiary_web/live/run_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "alive"
@@ -26994,6 +27004,21 @@ msgstr ""
 #: lib/apiary_web/controllers/run_log_controller.ex
 #, elixir-autogen, elixir-format
 msgid "bad request"
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "before sending its work, because an output is missing or does not match its type."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "before sending its work, because one of its outputs (%{names}) is missing or does not match its type."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "before sending its work, because the output %{name} is missing or does not match its type."
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
