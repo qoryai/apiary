@@ -141,8 +141,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
   # reading them and writing the build report, which it requires, its gate listing
   # `approvers`, and Verify, with the fields of `verify` in place of these. With `none?`,
   # Build's gate is a gate `none`, and Verify's entry does not run on the track
-  # "fast-track", so on that track Verify starts no run and waits at its gate.
-  defp process!(scope, approvers, none? \\ false, verify \\ %{}) do
+  # "fast-track", so on that track Verify starts no run and waits at its gate. Build has the
+  # fields of `build` in place of these.
+  defp process!(scope, approvers, none? \\ false, verify \\ %{}, build \\ %{}) do
     document = Processes.default_document("software")
 
     stages =
@@ -174,6 +175,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
                 else: %{"kind" => "person", "approvers" => %{"members" => approvers}}
               )
           })
+          |> Map.merge(build)
 
         %{"id" => @verify} = stage ->
           Map.merge(stage, %{
@@ -647,6 +649,54 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     assert text(view, "#{@card}-recorded-spec") == "spec v2 · #{mark}"
     refute has_element?(view, "#{@card}-recorded-spec-scenario")
     refute has_element?(view, "#{@card}-recorded-acceptance-criteria-scenario")
+  end
+
+  test "a demo script among Build's outputs: a changed one shows its scenario under its row; " <>
+         "an unchanged one, or one whose file is not a JSON object, shows nothing under it",
+       %{conn: conn, scope: scope, sam: sam, alex: alex} do
+    {:ok, _type} =
+      Artifacts.create_type(scope, scope.workspace, %{
+        "name" => "demo-script",
+        "base_view" => "file"
+      })
+
+    outputs = [
+      %{"type" => "build-report", "required" => false},
+      %{"type" => "demo-script", "required" => false}
+    ]
+
+    process!(scope, [sam.id, alex.id], false, %{}, %{"outputs" => outputs})
+
+    script = %{
+      "title" => "Cancel 11 hours before the start",
+      "steps" => [%{"title" => "Pick Cancel booking", "expected" => "The booking stays."}]
+    }
+
+    # Build's second run, after Sam's request, changes scenario 1 and scenario 3, whose file
+    # is a JSON list, and stores scenario 2 with no decision.
+    more = fn run, decision ->
+      json!(run, "demo-script", script, name: "scenario-1", decision: decision)
+      json!(run, "demo-script", script, name: "scenario-2")
+      json!(run, "demo-script", ["Pick Cancel booking"], name: "scenario-3", decision: decision)
+    end
+
+    work_item = changed!(scope, nil, more)
+
+    {:ok, view, _html} =
+      conn |> log_in_user(sam) |> live(page(scope, work_item.number, "/stages/#{@build}"))
+
+    row = "#{@card}-output-demo-script--scenario-1--"
+    assert text(view, "#{row}-scenario-h") == "Scenario 1: Cancel 11 hours before the start"
+
+    assert text(view, "#{row}-scenario-steps") ==
+             "Step 1: Pick Cancel booking Expected: The booking stays."
+
+    assert has_element?(view, "#{@card}-output-demo-script--scenario-3--")
+    assert has_element?(view, "#{@card}-output-demo-script--scenario-3---changed")
+    refute has_element?(view, "#{@card}-output-demo-script--scenario-3---scenario")
+    assert has_element?(view, "#{@card}-output-demo-script--scenario-2--")
+    refute has_element?(view, "#{@card}-output-demo-script--scenario-2---changed")
+    refute has_element?(view, "#{@card}-output-demo-script--scenario-2---scenario")
   end
 
   test "another approver: the person's name in every mark and in the line of what to do",

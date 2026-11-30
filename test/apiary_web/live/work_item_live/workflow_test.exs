@@ -5548,6 +5548,69 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#work-item-stage-escalation-stage option[selected]")
     end
 
+    test "the stage picked in Move back's list ends when the stage changes, and when another member resolves the escalation",
+         %{conn: conn, scope: scope} do
+      work_item = on_track!(scope, "fast-track")
+      n = System.unique_integer([:positive])
+      %{token: token} = invitation_fixture(scope, %{"email" => "kim#{n}@example.com"})
+
+      %{user: kim} =
+        sign_up_fixture(%{email: "kim#{n}@example.com", invitation_token: token})
+
+      kim = workspace_scope(kim, scope.workspace)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      pick_explore = fn ->
+        view
+        |> element("#work-item-stage-escalation-stage")
+        |> render_change(%{"stage" => @explore})
+
+        assert texts(view, "#work-item-stage-escalation-move-line") == [
+                 "Explore runs again with your note. You pick the track again at its gate."
+               ]
+      end
+
+      # Build escalates again, and the page reads it.
+      escalate_again = fn ->
+        work_item
+        |> Repo.reload!()
+        |> place!(%{id: work_item.process_version_id}, @build, :escalated)
+        |> escalate!(:escalate, [
+          %{"text" => "A server check still fails.", "action" => "run_again"}
+        ])
+
+        send(view.pid, {:stage_changed, work_item.public_id})
+
+        assert texts(view, "#work-item-stage-escalation-move-line") == [
+                 "Shape runs again with your note."
+               ]
+
+        refute has_element?(view, "#work-item-stage-escalation-stage option[selected]")
+      end
+
+      # Kim moves the work item back to Shape: the stage changes.
+      pick_explore.()
+
+      {:ok, %WorkItem{stage_id: @shape}} =
+        Stages.move(kim, Repo.reload!(work_item), @shape, "Read it again.", expect_stage: @build)
+
+      send(view.pid, {:stage_changed, work_item.public_id})
+      refute has_element?(view, "#work-item-stage-escalation-move-line")
+      escalate_again.()
+
+      # Kim picks Run another round: the stage stays Build.
+      pick_explore.()
+
+      {:ok, _running} =
+        Stages.resolve_escalation(kim, Repo.reload!(work_item), :another_round, nil,
+          expect_stage: @build
+        )
+
+      send(view.pid, {:stage_changed, work_item.public_id})
+      refute has_element?(view, "#work-item-stage-escalation-move-line")
+      escalate_again.()
+    end
+
     test "worded/2 gives a return limit's point no action where the card shows neither a switch nor Move back" do
       [point] = Apiary.Stages.Points.return_limit(2, "Verify", "Build")
 
