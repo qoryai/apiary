@@ -400,6 +400,15 @@ defmodule Apiary.Runs.RunCredentials do
     end)
   end
 
+  @doc false
+  # harness_items/2 is the apply items of an adapter's source role, `items`, that a run's
+  # harness entry takes: those whose hosts are all in the run's `stack_hosts` (the
+  # moduledoc). The run's walk refuses a source that only a dropped item would let the run
+  # fetch (`Apiary.Harnesses.Walk`).
+  @spec harness_items([map], [String.t()]) :: [map]
+  def harness_items(items, stack_hosts),
+    do: Enum.filter(items, fn %{"hosts" => hosts} -> Enum.all?(hosts, &(&1 in stack_hosts)) end)
+
   # The address of the first source the first resource of the harness entry `link` reads,
   # nil for none.
   defp entry_git(link), do: Enum.find_value(link.resources, &first_git/1)
@@ -410,8 +419,7 @@ defmodule Apiary.Runs.RunCredentials do
   defp harness_apply(link, stack_hosts) do
     case link.adapter_id && Repo.get(Node, link.adapter_id) do
       %Node{source_apply: [_ | _] = items, deleted_at: nil} ->
-        items =
-          Enum.filter(items, fn %{"hosts" => hosts} -> Enum.all?(hosts, &(&1 in stack_hosts)) end)
+        items = harness_items(items, stack_hosts)
 
         fixed =
           for %{"paths" => [_ | _] = paths} <- items,

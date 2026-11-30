@@ -76,8 +76,7 @@ A run ends `harness_unresolved` before it fetches anything in these cases:
 - `source_case` and `source_moved`: a linked source whose address qory could not fetch
   with the run's read token. The walk counts the paths of every source item of the
   adapter for the address's host, filled with the `path` the adapter resolved, the
-  resource's current path; a run's harness entry keeps only the items whose hosts the
-  run's `stack_hosts` list. The stack proxy matches the paths with case. qory fetches the
+  resource's current path. The stack proxy matches the paths with case. qory fetches the
   address as written, at `<path>/info/refs` and `<path>/git-upload-pack`. Where the paths
   cover both requests only in another letter case, such as `Acme/Harness` for
   `acme/harness`, the source fails `source_case`. Where they do not cover them, such as
@@ -92,6 +91,12 @@ A run ends `harness_unresolved` before it fetches anything in these cases:
   template allows. A source passes with no `path`, with no item for its host, with an
   item for its host that has no paths, and where no template makes an address the paths
   cover.
+- `integration_hosts`: only a run's walk, once its pins are complete, fails this, never a
+  save's. A run's harness entry keeps only the source items of the adapter whose hosts
+  are all in the run's `stack_hosts`, the hosts of its pins. A linked source that the
+  items for its host cover, as for `source_moved`, but that the kept items do not, gets
+  no token, so it fails here. The rule's `host` is the source's host, and none for a
+  hidden harness.
 - `harness_entries`: entries the run configuration cannot take, with the reason in the
   rule's values: `path_refused`, a path the templates refuse, with the source as the
   failed source unless the harness is hidden; `too_many_paths`, an item with more than 32

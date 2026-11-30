@@ -3539,6 +3539,19 @@ defmodule ApiaryWeb.WorkItemExploreTest do
              },
              "Write the harness source as https://code.example.com/acme/harness, its current address on the forge, then run Explore again."},
             {%{
+               code: "integration_hosts",
+               rule: %{
+                 "rule" => "integration_hosts",
+                 "values" => %{"host" => "code.example.com"}
+               }
+             },
+             "Ask your Qory Apiary admin to update the code.example.com integration, then run Explore again."},
+            {%{
+               code: "integration_hosts",
+               rule: %{"rule" => "integration_hosts", "values" => %{}}
+             },
+             "Ask your Qory Apiary admin to update the integration for this workspace's harness sources, then run Explore again."},
+            {%{
                code: "source_moved",
                workspace: "Main",
                rule: %{"rule" => "source_moved", "values" => %{}}

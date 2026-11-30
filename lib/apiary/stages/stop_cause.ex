@@ -824,6 +824,9 @@ defmodule Apiary.Stages.StopCause do
 
   # Entries the run configuration cannot take: by the reason, or with the code for a
   # reason with no words.
+  defp harness_reason("integration_hosts", walk, _n),
+    do: {:whole, integration_words(integration_host(walk.failure_rule))}
+
   defp harness_reason("harness_entries" = code, walk, n) do
     case harness_entries_words(walk.failure_rule, walk.failed_source, n.workspace) do
       nil -> unknown_reason(code, n)
@@ -1094,31 +1097,8 @@ defmodule Apiary.Stages.StopCause do
   defp entries_words("path_refused", _host, nil, ws, ending),
     do: hidden_address_words(ws, ending)
 
-  defp entries_words("integration_overlap", host, _source, _ws, :take_in) when is_binary(host),
-    do:
-      gettext(
-        "Ask your Qory Apiary admin to update the %{host} integration, then take the work item in again.",
-        host: host
-      )
-
-  defp entries_words("integration_overlap", host, _source, _ws, :explore) when is_binary(host),
-    do:
-      gettext(
-        "Ask your Qory Apiary admin to update the %{host} integration, then run Explore again.",
-        host: host
-      )
-
-  defp entries_words("integration_overlap", nil, _source, _ws, :take_in),
-    do:
-      gettext(
-        "Ask your Qory Apiary admin to update the integration for this workspace's harness sources, then take the work item in again."
-      )
-
-  defp entries_words("integration_overlap", nil, _source, _ws, :explore),
-    do:
-      gettext(
-        "Ask your Qory Apiary admin to update the integration for this workspace's harness sources, then run Explore again."
-      )
+  defp entries_words("integration_overlap", host, _source, _ws, ending),
+    do: integration_words(host, ending)
 
   defp entries_words("nested_sources", _host, _source, ws, :take_in),
     do:
@@ -1173,6 +1153,47 @@ defmodule Apiary.Stages.StopCause do
       gettext(
         "Ask an owner or admin of %{workspace} to correct the harness source addresses, then run Explore again.",
         workspace: workspace
+      )
+
+  @doc false
+  # integration_host/1 is the host in the values of the rule `rule`, nil for none.
+  @spec integration_host(map | nil) :: String.t() | nil
+  def integration_host(%{"values" => %{"host" => host}}) when is_binary(host), do: host
+  def integration_host(_rule), do: nil
+
+  @doc false
+  # integration_words/2 is the fix of a walk whose harness sources the integration of
+  # `host` gives the run no token for as they are, nil for a hidden harness or a rule with
+  # no host, ending with `ending`: an overlap the adapter's items cause (`harness_entries`,
+  # `integration_overlap`), and an item the run's harness entry drops
+  # (`integration_hosts`).
+  @spec integration_words(String.t() | nil, :take_in | :explore) :: String.t()
+  def integration_words(host, ending \\ :take_in)
+
+  def integration_words(host, :take_in) when is_binary(host),
+    do:
+      gettext(
+        "Ask your Qory Apiary admin to update the %{host} integration, then take the work item in again.",
+        host: host
+      )
+
+  def integration_words(host, :explore) when is_binary(host),
+    do:
+      gettext(
+        "Ask your Qory Apiary admin to update the %{host} integration, then run Explore again.",
+        host: host
+      )
+
+  def integration_words(nil, :take_in),
+    do:
+      gettext(
+        "Ask your Qory Apiary admin to update the integration for this workspace's harness sources, then take the work item in again."
+      )
+
+  def integration_words(nil, :explore),
+    do:
+      gettext(
+        "Ask your Qory Apiary admin to update the integration for this workspace's harness sources, then run Explore again."
       )
 
   @doc false

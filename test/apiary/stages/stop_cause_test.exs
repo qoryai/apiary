@@ -491,6 +491,33 @@ defmodule Apiary.Stages.StopCauseTest do
                "Ask an owner or admin of #{ws} to correct the harness source addresses, then take the work item in again."
     end
 
+    test "a source only an item the run drops covers: the integration's fix, with its host or without" do
+      %{scope: scope} = sign_up_fixture()
+
+      {run, work_item} =
+        walk_failed(scope, "integration_hosts", "https://code.example.com/acme/harness")
+
+      {1, _rows} =
+        Repo.update_all(
+          from(h in Apiary.Harnesses.RunHarness, where: h.dispatch_run_id == ^run.id),
+          set: [
+            failure_rule: %{
+              "rule" => "integration_hosts",
+              "values" => %{"host" => "code.example.com"}
+            }
+          ]
+        )
+
+      assert StopCause.text(run, work_item) ==
+               "Ask your Qory Apiary admin to update the code.example.com integration, then take the work item in again."
+
+      # A hidden harness's rule has no host.
+      {run, work_item} = walk_failed(scope, "integration_hosts", nil)
+
+      assert StopCause.text(run, work_item) ==
+               "Ask your Qory Apiary admin to update the integration for this workspace's harness sources, then take the work item in again."
+    end
+
     test "on the workspace's choice, the fix is on the set-up step Harness" do
       %{scope: scope} = sign_up_fixture()
       ws = scope.workspace.name

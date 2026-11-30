@@ -143,21 +143,26 @@ defmodule Apiary.Harnesses.Walk do
   # `max_links/0` (5) entries fail `too_many`. A run's 6 model keys, its registry, work and
   # push credentials and 5 entries are 14 of the 16 credentials of a run configuration.
   #
-  # Two more checks of a linked source:
+  # Three more checks of a linked source:
   #
   #   * in a run's walk (`run/2`), not a save's (`pin_base/3`): under an assignment whose
   #     adapter's credential does not reach only the resources of a call (a
   #     `credential_scope` other than `resource`: `grant`, or none said since the adapter
   #     started), the run gets no read token: a source its host serves to anyone is read
   #     as public, and any other fails `assigned_without_token`;
-  #   * where the adapter's result has a `path`, the paths its credential items for the
-  #     address's host cover, filled with that path as a run's harness entry has them,
-  #     must cover the requests qory sends to fetch the address as written; the run's
-  #     proxy sets the token only on those, matched with case. A source whose requests
-  #     those paths cover only with another letter case fails `source_case`, and one they
-  #     do not cover at all, such as a repository renamed or moved since the address was
-  #     written, fails `source_moved`, each with the address the token would cover. A
-  #     public source, read with no token, has no such check.
+  #   * where the adapter's result has a `path`, the paths of its credential items for
+  #     the address's host, filled with that path, must cover the requests qory sends to
+  #     fetch the address as written; the run's proxy sets the token only on those,
+  #     matched with case. A source whose requests those paths cover only with another
+  #     letter case fails `source_case`, and one they do not cover at all, such as a
+  #     repository renamed or moved since the address was written, fails `source_moved`,
+  #     each with the address the token would cover;
+  #   * in a run's walk, not a save's, once its pins are complete: a run's harness entry
+  #     keeps only the items whose hosts are all in the run's `stack_hosts`, the hosts of
+  #     its pins, so a source that only a dropped item covers fails `integration_hosts`,
+  #     with its host (`kept_items!/0`).
+  #
+  # A public source, read with no token, has none of the last two checks.
   #
   # ## The access level
   #
@@ -245,6 +250,9 @@ defmodule Apiary.Harnesses.Walk do
     # A linked source whose address differs from the path its adapter resolved otherwise:
     # the resource's current path on its system.
     :source_moved,
+    # Only a run's walk fails this one, once its pins are complete: a linked source that
+    # only a credential item the run's harness entry drops would let the run fetch.
+    :integration_hosts,
     :adapter_unavailable,
     :adapter_failed,
     :walk_error,
@@ -437,6 +445,7 @@ defmodule Apiary.Harnesses.Walk do
   end
 
   defp walked(fields) do
+    if get(:run), do: kept_items!()
     state = Process.get(__MODULE__)
 
     Map.merge(fields, %{
@@ -449,6 +458,56 @@ defmodule Apiary.Harnesses.Walk do
         |> Enum.map(fn {{git, ref}, at} -> %{"git" => git, "ref" => ref, "at" => at} end),
       harness_links: state.links |> Map.values() |> Enum.sort_by(& &1["grant_id"])
     })
+  end
+
+  # A run's walk, once its pins are complete: a linked source fails `integration_hosts`,
+  # with its host unless the harness is hidden, where the adapter's credential items for
+  # its host cover its fetch requests (`same_path!/4`), but the items a run's harness entry
+  # keeps, those whose hosts are all in the run's `stack_hosts`
+  # (`Apiary.Runs.RunCredentials.harness_items/2`), do not: the run would get no token for
+  # it. A save's walk has no run's stack hosts, so it has no such check.
+  defp kept_items! do
+    stack_hosts =
+      :pins
+      |> get()
+      |> Enum.map(fn {{git, _ref}, _at} -> %{"git" => git} end)
+      |> Apiary.Policy.ComposedConfiguration.stack_hosts()
+
+    for link <- Map.values(get(:links)),
+        %Node{source_apply: [_ | _] = items} <- [Repo.get(Node, link["adapter_id"])],
+        {ref, sources} <- link["sources"] || %{},
+        %{"git" => git} <- sources do
+      host = Apiary.Policy.ComposedConfiguration.source_host(git)
+      path = (link["paths"] || %{})[ref]
+      for_host = Enum.filter(items, &(host in &1["hosts"]))
+      kept = Enum.filter(RunCredentials.harness_items(items, stack_hosts), &(&1 in for_host))
+
+      if for_host != [] and fetchable?(for_host, path, git) and not fetchable?(kept, path, git) do
+        values = if get(:hidden), do: [], else: [host: host]
+        fail(:integration_hosts, Document.shown(git), rule("integration_hosts", values))
+      end
+    end
+
+    :ok
+  end
+
+  # Whether the credential items `items` of one host, for a resource at `path`, nil for
+  # none, give a token for the fetch requests of the address `git`: an item with no paths,
+  # a resource with no path or a path the templates refuse covers the whole host
+  # (`covered_paths/2`).
+  defp fetchable?([], _path, _git), do: false
+  defp fetchable?(_items, nil, _git), do: true
+
+  defp fetchable?(items, path, git) do
+    written = "/" <> String.trim(URI.parse(git).path || "", "/")
+
+    case covered_paths(items, path) do
+      nil ->
+        true
+
+      {patterns, _templates} ->
+        covers?(patterns, [written <> "/info/refs", written <> "/git-upload-pack"], & &1)
+    end
   end
 
   # The document of the choice's row that `resolution` has.
@@ -969,8 +1028,8 @@ defmodule Apiary.Harnesses.Walk do
   # A linked source whose address qory could not fetch with the run's token fails. The
   # walk counts the paths of every credential item of the adapter for the address's host,
   # each `{target.path}` filled with `path`, the resource's path as the adapter resolved
-  # it, current at the call; a run's harness entry keeps only the items whose hosts the
-  # run's stack lists (`Apiary.Runs.RunCredentials`). The run's proxy matches the paths
+  # it, current at the call; a run's walk then checks the items a run's harness entry
+  # keeps (`kept_items!/0`). The run's proxy matches the paths
   # with case, and qory fetches the address as written, at `<path>/info/refs` and
   # `<path>/git-upload-pack`. Where the paths cover both requests only with another
   # letter case, `source_case`, with the address in the case of the path that covers

@@ -7693,6 +7693,11 @@ defmodule ApiaryWeb.WorkItemComponents do
             )
         end
 
+      "integration_hosts" ->
+        failure.rule
+        |> Apiary.Stages.StopCause.integration_host()
+        |> Apiary.Stages.StopCause.integration_words(:explore)
+
       "harness_entries" ->
         Apiary.Stages.StopCause.harness_entries_words(
           failure.rule,

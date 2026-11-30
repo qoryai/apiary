@@ -301,19 +301,22 @@ defmodule Apiary.Harnesses.WalkTest do
 
   defp resolves(calls), do: for({_host, "resolve", call} <- calls, do: call["addresses"])
 
-  # The run's adapter covering the target and `more` addresses under `G_run`.
   # The run's adapter has one credential item for code.example.com, with `paths`.
-  defp templates!(ctx, paths) do
+  defp templates!(ctx, paths),
+    do:
+      source_apply!(ctx, [
+        %{"hosts" => ["code.example.com"], "scheme" => "basic", "paths" => paths}
+      ])
+
+  # The run's adapter has the credential items `items`.
+  defp source_apply!(ctx, items) do
     {1, _rows} =
       Repo.update_all(from(n in Node, where: n.id == ^ctx.run.adapter.id),
-        set: [
-          source_apply: [
-            %{"hosts" => ["code.example.com"], "scheme" => "basic", "paths" => paths}
-          ]
-        ]
+        set: [source_apply: items]
       )
   end
 
+  # The run's adapter covering the target and `more` addresses under `G_run`.
   defp covering(ctx, more \\ %{}) do
     %{
       ctx.run.adapter.id =>
@@ -4285,6 +4288,90 @@ defmodule Apiary.Harnesses.WalkTest do
                 rule: %{
                   "values" => %{"canonical" => "https://code.example.com:8443/acme/harness"}
                 }
+              }} = Walk.run(ctx.input)
+    end
+
+    test "a source that only an item the run's harness entry drops covers fails integration_hosts",
+         ctx do
+      paths = ["/{target.path}.git/*", "/{target.path}/*"]
+      # lfs.example.com is the host of no pin: the run's harness entry drops the item.
+      dropped = %{
+        "hosts" => ["code.example.com", "lfs.example.com"],
+        "scheme" => "basic",
+        "paths" => paths
+      }
+
+      kept = %{"hosts" => ["code.example.com"], "scheme" => "basic", "paths" => paths}
+
+      assert Apiary.Runs.RunCredentials.harness_items([dropped, kept], ["code.example.com"]) == [
+               kept
+             ]
+
+      source_apply!(ctx, [dropped])
+      setting(ctx.scope, @setting)
+
+      covered =
+        covering(ctx, %{
+          @harness => {"G_run", "R_harness", "acme/harness"},
+          @tools => {"G_run", "R_tools", "acme/tools"}
+        })
+
+      serve([ctx.run], covered: covered, files: @base_files)
+
+      assert {:failed,
+              %{
+                failure: :integration_hosts,
+                rule: %{
+                  "rule" => "integration_hosts",
+                  "values" => %{"host" => "code.example.com"}
+                }
+              }} = Walk.run(ctx.input)
+
+      # A save's walk has no run's stack hosts: the check is the run's alone.
+      base = %{"git" => @harness, "ref" => "v1", "stack" => "web"}
+
+      refute match?(
+               {:failed, %{failure: :integration_hosts}},
+               Walk.pin_base(ctx.scope.organisation, base)
+             )
+
+      # With an item the entry keeps for the host, the source passes.
+      source_apply!(ctx, [dropped, kept])
+      serve([ctx.run], covered: covered, files: @base_files)
+      assert {:ok, _walked} = Walk.run(ctx.input)
+    end
+
+    test "a hidden harness's integration_hosts rule has no host", ctx do
+      source_apply!(ctx, [
+        %{
+          "hosts" => ["code.example.com", "lfs.example.com"],
+          "scheme" => "basic",
+          "paths" => ["/{target.path}.git/*", "/{target.path}/*"]
+        }
+      ])
+
+      admin = %{
+        instance_admin_scope()
+        | organisation: ctx.scope.organisation,
+          workspace: ctx.scope.workspace
+      }
+
+      setting(admin, @setting)
+
+      serve([ctx.run],
+        covered:
+          covering(ctx, %{
+            @harness => {"G_run", "R_harness", "acme/harness"},
+            @tools => {"G_run", "R_tools", "acme/tools"}
+          }),
+        files: @base_files
+      )
+
+      assert {:failed,
+              %{
+                failure: :integration_hosts,
+                source: nil,
+                rule: %{"rule" => "integration_hosts", "values" => %{}}
               }} = Walk.run(ctx.input)
     end
 
