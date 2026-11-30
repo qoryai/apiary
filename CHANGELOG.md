@@ -3272,6 +3272,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+<!-- feature: workflow_model -->
+- `GET work-item` of the run API has `stage.slug`: the stage's name as `POST findings`
+  takes it, null for a work item in no stage. A name that a run made from `stage.name`
+  was refused by `POST findings` when two stages' names gave the same name, or when a
+  name had letters outside a to z.
+<!-- /feature -->
 <!-- feature: factory -->
 - A claim that queues a build no longer fails when a member's Rebuild of the same target
   runs at the same time. The two waited on each other, and Postgres aborted the claim
