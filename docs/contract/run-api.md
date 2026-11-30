@@ -74,19 +74,24 @@ A run ends `harness_unresolved` before it fetches anything in these cases:
   and the instance's node pool. The claim checks this, the first point where the gateway
   is known, and each secrets request checks it again.
 - `source_case` and `source_moved`: a linked source whose address qory could not fetch
-  with the run's read token. The token covers the paths of the adapter's source items for
-  the address's host, filled with the `path` the adapter resolved, the resource's current
-  path, and the stack proxy matches them with case. qory fetches the address as written,
-  at `<path>/info/refs` and `<path>/git-upload-pack`. Where the paths cover those
-  requests only in another letter case, such as `Acme/Harness` for `acme/harness`, the
-  source fails `source_case`. Where they do not cover them at all, such as
+  with the run's read token. The walk counts the paths of every source item of the
+  adapter for the address's host, filled with the `path` the adapter resolved, the
+  resource's current path; a run's harness entry keeps only the items whose hosts the
+  run's `stack_hosts` list. The stack proxy matches the paths with case. qory fetches the
+  address as written, at `<path>/info/refs` and `<path>/git-upload-pack`. Where the paths
+  cover both requests only in another letter case, such as `Acme/Harness` for
+  `acme/harness`, the source fails `source_case`. Where they do not cover them, such as
   `acme/old-harness` for a repository now at `acme/harness`, it fails `source_moved`. A
   forge served under a path prefix passes where its templates have the prefix, such as
-  `/gitlab/{target.path}/*`. The rule's `canonical` is the address the token covers: for
-  `source_case` the written address in the case of the covering path, for `source_moved`
-  the one a template makes with the resource's path, each with the written scheme, host
-  and port, and none for a hidden harness. A source passes with no `path`, with no item
-  for its host, or with an item for its host that has no paths.
+  `/gitlab/{target.path}/*`. The rule's `canonical` is the address the token covers, with
+  the written scheme, host and port, and none for a hidden harness: for `source_case`,
+  the written address in the case of the path that covers `<path>/info/refs`; for
+  `source_moved`, a template up to the end of its `{target.path}` segment, filled with
+  the resource's path, such as `/acme/harness.git` from `/{target.path}.git/info/refs`,
+  whose two requests the paths cover, with `.git` as the written address has it where a
+  template allows. A source passes with no `path`, with no item for its host, with an
+  item for its host that has no paths, and where no template makes an address the paths
+  cover.
 - `harness_entries`: entries the run configuration cannot take, with the reason in the
   rule's values: `path_refused`, a path the templates refuse, with the source as the
   failed source unless the harness is hidden; `too_many_paths`, an item with more than 32

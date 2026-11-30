@@ -4217,6 +4217,77 @@ defmodule Apiary.Harnesses.WalkTest do
                })
     end
 
+    test "the reason and the address follow the templates, whatever their form", ctx do
+      host = "https://code.example.com"
+      per_request = ["/{target.path}.git/info/refs", "/{target.path}.git/git-upload-pack"]
+      github = ["/{target.path}.git/*", "/{target.path}/*"]
+
+      for {templates, written, expected} <- [
+            # Templates that name each request: a case-only difference, a moved source,
+            # and the address they cover.
+            {per_request, "/Acme/Harness.git", {:source_case, "#{host}/acme/harness.git"}},
+            {per_request, "/acme/old.git", {:source_moved, "#{host}/acme/harness.git"}},
+            {per_request, "/acme/harness.git", :ok},
+            # Templates with .git only, and an address without it.
+            {["/{target.path}.git/*"], "/acme/harness",
+             {:source_moved, "#{host}/acme/harness.git"}},
+            # A moved source written with .git keeps it.
+            {github, "/acme/old-harness.git", {:source_moved, "#{host}/acme/harness.git"}},
+            # A deeper template makes no address of its own: not an lfs one.
+            {["/{target.path}.git/info/lfs/*", "/{target.path}.git/*"], "/acme/old",
+             {:source_moved, "#{host}/acme/harness.git"}}
+          ] do
+        templates!(ctx, templates)
+        git = host <> written
+        setting(ctx.scope, "extends: {git: \"#{git}\", ref: v1, stack: web}\n")
+
+        serve([ctx.run],
+          covered:
+            covering(ctx, %{
+              git => {"G_run", "R_harness", "acme/harness"},
+              @tools => {"G_run", "R_tools"}
+            }),
+          files: @base_files
+        )
+
+        case expected do
+          :ok ->
+            assert {:ok, _walked} = Walk.run(ctx.input), written
+
+          {code, canonical} ->
+            assert {:failed,
+                    %{
+                      failure: ^code,
+                      rule: %{"values" => %{"canonical" => ^canonical}}
+                    }} = Walk.run(ctx.input),
+                   written
+        end
+      end
+    end
+
+    test "a moved source's current address keeps the written port", ctx do
+      templates!(ctx, ["/{target.path}.git/*", "/{target.path}/*"])
+      old = "https://code.example.com:8443/acme/old-harness"
+      setting(ctx.scope, "extends: {git: \"#{old}\", ref: v1, stack: web}\n")
+
+      serve([ctx.run],
+        covered:
+          covering(ctx, %{
+            old => {"G_run", "R_harness", "acme/harness"},
+            @tools => {"G_run", "R_tools"}
+          }),
+        files: @base_files
+      )
+
+      assert {:failed,
+              %{
+                failure: :source_moved,
+                rule: %{
+                  "values" => %{"canonical" => "https://code.example.com:8443/acme/harness"}
+                }
+              }} = Walk.run(ctx.input)
+    end
+
     test "with no credential item for its host, a source's path is not compared", ctx do
       old = "https://code.example.com/acme/old-harness"
       setting(ctx.scope, "extends: {git: \"#{old}\", ref: v1, stack: web}\n")

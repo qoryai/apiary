@@ -442,9 +442,13 @@ account linked to it, such as `example-org/harness` through a GitHub account. Th
 gateway uses the token only while it fetches the harness, before the first session, and
 the Activity page shows each token sent or refused. Write the repository's address in the
 letter case of the forge, such as `https://github.com/example-org/harness`: **Save**
-refuses `https://github.com/Example-Org/Harness`, and a run of it ends, with "Write the
-harness source as https://github.com/example-org/harness: the forge names it in that
-case." A harness source that an instance admin assigned to Acme gets its token only where
+refuses `https://github.com/Example-Org/Harness` with "Write the harness source as
+https://github.com/example-org/harness, the case the forge names it in.", and a run of it
+ends with "Write the harness source as https://github.com/example-org/harness, the case
+the forge names it in, then take the work item in again." **Save** also refuses the old
+address of a renamed repository, such as `https://github.com/example-org/old-harness`,
+with "Write the harness source as https://github.com/example-org/harness, its current
+address on the forge." A harness source that an instance admin assigned to Acme gets its token only where
 Qory provides both the run's gateway and its node pool. On a gateway or a node pool of
 Acme, the run ends with "Connect an account that can read … to this organisation, then
 take the work item in again."; connect such an account to Acme.
