@@ -11,10 +11,10 @@ defmodule Apiary.Stages.SharedRunTest do
   import Apiary.WorkItemsFixtures
   import Apiary.StagesFixtures
 
-  alias Apiary.{Processes, Repo, Stages, WorkItems}
+  alias Apiary.{Findings, Processes, Repo, Stages, WorkItems}
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Harnesses.RunHarness
-  alias Apiary.Runs.Run
+  alias Apiary.Runs.{Run, Target}
   alias Apiary.Stages.{Escalation, GateDecision, Session, Withdrawals}
   alias Apiary.WorkItems.WorkItem
 
@@ -1306,6 +1306,65 @@ defmodule Apiary.Stages.SharedRunTest do
     assert escalations(work_item) == []
     assert runs(work_item) |> Enum.map(& &1.id) == [run.id]
     assert length(sessions(run)) == 2
+  end
+
+  test "at a gate none, a run that closes the last open blocking finding after its last " <>
+         "session lets the stage go on",
+       %{scope: scope} do
+    save!(scope, [
+      build(workflows(~w(implement-changes review-changes)), %{"gate" => %{"kind" => "none"}}),
+      stage(@verify, "Verify", workflows(["verify-a-ticket"]))
+    ])
+
+    {work_item, run} = taken_in!(scope)
+    registered = registered!(scope, run)
+    run |> Ecto.Changeset.change(state: :handed_over) |> Repo.update!()
+
+    :ok =
+      Target.insert_new(work_item.organisation_id, work_item.workspace_id, [
+        WorkItem.target(work_item)
+      ])
+
+    target_id = Target.dispatched_id(run.workspace_id, run.id)
+
+    post = fn event ->
+      Findings.post(
+        reload(work_item),
+        %{run_id: registered.id, dispatch_run_id: run.id},
+        %{bases: [], events: [Map.merge(%{by: "code-reviewer", target_id: target_id}, event)]}
+      )
+    end
+
+    :ok = verdict!(run, "passed")
+    assert {:session, %{workflow: "review-changes"}} = report(run, 1)
+
+    # review-changes raises a blocking finding: the run's last session ends at the gate.
+    {:ok, _answer} =
+      post.(%{
+        kind: "raise",
+        ref: "r1",
+        stage_id: @build,
+        source_kind: "reviewer",
+        source_name: "code-reviewer",
+        severity: "blocking",
+        place: %{"quote" => "total = price + tax - discount"},
+        point: "The total is wrong",
+        problem: "The tax is charged on the full price.",
+        fix: "Subtract the discount first.",
+        proof: "An order of 100.00 totals 110.00."
+      })
+
+    :ok = verdict!(run, "changes-requested")
+    assert report(run, 2) == :end
+    assert %WorkItem{stage_id: @build, stage_state: :at_gate} = reload(work_item)
+    assert approvals(work_item, @build) == 0
+
+    # The run, still open, closes the finding: the gate none passes, with no member.
+    {:ok, _answer} = post.(%{kind: "close_fixed", number: 1, reason: "Fixed."})
+
+    assert %WorkItem{stage_id: @verify, stage_state: :running} = reload(work_item)
+    assert approvals(work_item, @build) == 1
+    assert %DispatchRun{workflow: "verify-a-ticket"} = newest_run(work_item)
   end
 
   describe "loops, reruns and feedback in a shared run" do

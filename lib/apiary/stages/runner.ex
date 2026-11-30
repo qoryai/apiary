@@ -62,7 +62,9 @@ defmodule Apiary.Stages.Runner do
   #   * A stage passes only while it owns no open blocking finding (`facts.open_blocking`,
   #     `Apiary.Findings`). `Apiary.Artifacts` refuses a run's `passed` verdict and
   #     `Apiary.Stages` a member's approval, accept and move forward; a stage whose sequence
-  #     ends with one open waits at its gate, a gate `none` too.
+  #     ends with one open waits at its gate, a gate `none` too. When a run closes the last
+  #     one while the stage waits at its gate (`:findings_closed`), the gate is checked
+  #     again: a gate `none` passes once every required output passes its check.
   #   * A stage with no workflow is worked by people (§ 4): with a required output
   #     missing, it waits at its gate, a gate `none` too, and escalates nothing.
   #   * Request changes runs the sequence again from its first loop, round 1, or from its
@@ -172,6 +174,7 @@ defmodule Apiary.Stages.Runner do
           | :request_changes
           | {:accept, cause}
           | {:another_round, cause}
+          | :findings_closed
 
   @typedoc """
   What the caller read: the stage's required input types with no version
@@ -356,6 +359,15 @@ defmodule Apiary.Stages.Runner do
       {:gate, at} -> gate(stage, at, facts)
       {:start, next} -> start(stage, next, facts)
     end
+  end
+
+  # A run closed the stage's last open blocking finding while the stage waits at its gate.
+  # A required output that fails its check keeps the stage at its gate, as at the end of a
+  # sequence of a stage with no workflow: Approve needs it.
+  def step(stage, position, :findings_closed, facts) do
+    if Map.get(facts, :failed_checks, []) == [],
+      do: gate(stage, position, facts),
+      else: %{state: :at_gate, position: position, actions: []}
   end
 
   def step(stage, position, {:another_round, cause} = event, facts) do
@@ -934,10 +946,8 @@ defmodule Apiary.Stages.Runner do
   end
 
   # A stage with an open blocking finding waits at its gate, a gate `none` too: it passes
-  # once a run closes its findings and a member approves.
-  # shortcut: a gate `none` with an open blocking finding stays at its gate after a run
-  # closes the finding, until a member approves; step the stage on the close when qory
-  # closes findings outside a round.
+  # once its findings are closed and a member approves. A gate `none` also passes once a
+  # run closes the last one (`:findings_closed`).
   defp gate(stage, position, facts) do
     if get_in(stage, ["gate", "kind"]) == "none" and Map.get(facts, :open_blocking, []) == [],
       do: %{state: :done, position: position, actions: [:approve, :advance]},

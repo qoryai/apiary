@@ -325,6 +325,31 @@ defmodule Apiary.Stages do
   # runs another round too.
   defp next_event(%WorkItem{}), do: {{:another_round, :run_stopped}, nil}
 
+  # findings_closed/1 checks the gate again of the stage of the work item `id`, inside the
+  # caller's transaction (`Apiary.Findings.post/3`), once a run closed a finding: a stage
+  # that waits at its gate `none` and owns no open blocking finding passes it, as at the end
+  # of its sequence (`Runner.step/4` with `:findings_closed`). The work items to tell once
+  # the transaction commits (`Apiary.Dispatches.broadcast/1`); none for a stage in any
+  # other state, at a person's gate, or with an open blocking finding.
+  @doc false
+  @spec findings_closed(Ecto.UUID.t()) :: [Apiary.Dispatches.Settle.told()]
+  def findings_closed(id) when is_binary(id) do
+    in_transaction!()
+    work_item = lock!(id)
+
+    with :ok <- live(work_item),
+         :at_gate <- work_item.stage_state,
+         {:ok, version, stage} <- placed(work_item),
+         "none" <- get_in(stage, ["gate", "kind"]),
+         [] <- Findings.open_blocking(work_item, stage["id"]) do
+      {work_item, _run} = apply_event(work_item, version, stage, :findings_closed)
+      tell_now(work_item)
+      told(work_item)
+    else
+      _other -> []
+    end
+  end
+
   # hold_work_item/1 locks the work item of the run of the queue `dispatch_run_id`
   # `FOR UPDATE`, before the run is locked, in the order every path keeps.
   @doc false
