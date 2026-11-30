@@ -37,7 +37,10 @@ defmodule Apiary.Adapters.RunCredential do
     %__MODULE__{document: read(document), expires_at: expires_at}
   end
 
-  # The document with only the members Qory Apiary reads, at each level.
+  # The document with only the members Qory Apiary reads, at each level. Today the reader
+  # of the answer (`credential?/2` in `Apiary.Adapters.CallWire`) refuses any other member,
+  # so this takes nothing away. A reader that opens it must check `must_understand` before
+  # this strip, as a listed member taken away here would never be refused.
   defp read(document) do
     case Map.take(document, @document_keys) do
       %{"apply" => items} = read when is_list(items) ->
