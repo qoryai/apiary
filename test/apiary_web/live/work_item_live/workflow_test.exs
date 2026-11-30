@@ -8049,6 +8049,27 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert is_reference(list_assigns(view).quiet_timer)
     end
 
+    test "a run that starts running after the list loaded gets its dot on a tick", %{
+      conn: conn,
+      scope: scope
+    } do
+      {work_item, run} = running_row!(scope, 0)
+      run = run |> Ecto.Changeset.change(state: "pending") |> Repo.update!()
+
+      {:ok, view, _html} = live(conn, list(scope))
+      assert row_dot(view, work_item) == :still
+      assert list_assigns(view).liveness == %{}
+      assert is_reference(list_assigns(view).quiet_timer)
+
+      run = run |> Ecto.Changeset.change(state: "running") |> Repo.update!()
+      send(view.pid, :quiet_tick)
+      assert row_dot(view, work_item) == :alive
+
+      heard!(run, 62)
+      send(view.pid, :quiet_tick)
+      assert row_dot(view, work_item) == :quiet
+    end
+
     test "a row whose later stage runs has the dot too", %{conn: conn, scope: scope} do
       work_item =
         scope

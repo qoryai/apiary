@@ -1956,8 +1956,9 @@ inverted.
   same words for any other run are `accent`. On the Work items list, each row whose mark
   is running has the same dot, for a run of the workspace the list shows
   (`ApiaryWeb.WorkItemLive.Workflow.row_liveness/2`). The list listens on no run: while a
-  row's run is running, it reads the runs' heartbeats again every 5 seconds, in one
-  query. On a work item's page, the dot of a later stage's run is blue and still.
+  row's mark is running, it reads the runs' heartbeats again every 5 seconds, in one
+  query, so a run that starts running after the list loaded gets its dot. On a work
+  item's page, the dot of a later stage's run is blue and still.
 - **Borders on the page, shadows in the air.** What rests on the page has a 1 px border
   and at most `shadow-xs`; only what floats (menus, toasts, tooltips, the palette, the
   drawer) has a real shadow.

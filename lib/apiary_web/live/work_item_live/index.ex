@@ -35,8 +35,8 @@ defmodule ApiaryWeb.WorkItemLive.Index do
   # by its stage's (`ApiaryWeb.WorkItemLive.Workflow.row_statuses/3`), has the dot of the
   # work item page: it pulses while the run is alive, and it is amber and still once the
   # run is quiet (`ApiaryWeb.WorkItemLive.Workflow.row_liveness/2`). The page listens on no
-  # run, so while a row's run is running it reads the runs' heartbeats again every
-  # 5 seconds, in one query.
+  # run, so while a row's mark is running it reads the runs' heartbeats again every
+  # 5 seconds, in one query, also while that run is not registered or not yet running.
   #
   # **The board.** Where the reader is shown the feature `workflow_model`
   # (`ApiaryWeb.WorkItemLive.Workflow`), every view shows the board in place of the stages
@@ -523,14 +523,14 @@ defmodule ApiaryWeb.WorkItemLive.Index do
     assign(socket, :liveness, Workflow.row_liveness(socket.assigns.current_scope, ids))
   end
 
-  # One timer at most, and none unless a row's run is running, as the work item page
-  # times its dot: a tick reads the runs again, and the dot of a run that went quiet
-  # turns amber.
+  # One timer at most, and none unless a row's mark is running, as the work item page
+  # times its dot: a tick reads the runs again, so a run that starts running after the
+  # list loaded gets its dot, and the dot of a run that went quiet turns amber.
   defp quiet_timer(socket) do
     if timer = socket.assigns.quiet_timer, do: Process.cancel_timer(timer)
 
     timer =
-      if connected?(socket) and socket.assigns.liveness != %{},
+      if connected?(socket) and socket.assigns.running_ids != [],
         do: Process.send_after(self(), :quiet_tick, @quiet_tick_ms)
 
     assign(socket, :quiet_timer, timer)
