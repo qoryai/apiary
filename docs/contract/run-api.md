@@ -151,7 +151,9 @@ Returns `200` with the work item snapshot:
 ```
 
 - `stage.slug` is the name that `GET findings` and `POST findings` use for the stage, made
-  as `GET findings` describes.
+  as `GET findings` describes. `stage` is the work item's stage, which can differ from the
+  run's stage after a member moved the work item; a raise of `POST findings` takes the
+  run's stage.
 - `inputs` contains each input of the current stage with the version that the gate of
   the stage that made it approved; `version` is null when there is none. A person's
   change to an approved output comes first. A change is a version that has a `decision`
@@ -786,9 +788,9 @@ The body, at most 64 KiB:
   one sentence on one line of 1 to 300 characters. Both are required when `track` is
   present. When a person approves the gate with no track chosen, the approval records
   this track, if the gate offers it and the track skips no stage that the work item
-  already entered in its current take in, as after a move back. Such a track is stored
-  with the verdict, and the approval records another track. A verdict with no `track`
-  proposes none.
+  already entered in its current take in, as after a move back. A proposed track that
+  skips such a stage is stored with the verdict, and the approval records another track.
+  A verdict with no `track` proposes none.
 - `full_suite`: optional, for any verdict. The result of the run of the full test suite, as
   the run reports it. `state` is required and is `passed`, `failed` or `not_run`.
   - With `passed` or `failed`, `minutes` is required: how long the run took, a number from 0
