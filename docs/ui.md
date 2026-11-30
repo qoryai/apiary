@@ -568,6 +568,25 @@ replaces the navigation it is in.
   such a secret has no Add value and no Rename value. Change value with New value empty,
   or of only spaces, tabs or newlines, saves the settings and keeps the key's value.
   Another secret's value is saved as typed, its last newline included.
+- **Workspace settings › Secrets and variables › Secrets**
+  (`ApiaryWeb.SecretLive.Index`): with the features `factory` and `secrets`, **New secret**
+  and **Edit name and note** have the part **Package source for checks**, a checkbox with
+  "Verify's checks can install packages from these hosts. Use a token that can only read
+  packages." under it. While it is ticked, the part shows **Hosts** ("One host per line,
+  such as npm.example.com. At most 16."), **Paths** ("The package paths on these hosts,
+  one per line, such as /npm/*. Leave out the sign-in and token paths.") and **Sign-in**,
+  with Bearer token, User name and password, and Header; then **User name** for User name
+  and password, and **Header name** ("Such as X-Api-Key.") for Header. The browser shows
+  and hides these fields with no event, and the page reads them only when the checkbox is
+  ticked. A refused save shows its message under the field and keeps what was typed: "Add
+  at least one host.", "Write a host name, such as npm.example.com, with no https:// or
+  path.", "Add at least one path.", "Write each path from /, such as /npm/*.", "Write the
+  user name.", "Write the header name." and, under the checkbox, for a secret with
+  several values, "A package source takes one value. Remove the others.". The list marks
+  the secret "Package source · One value", and its menu has no Add value. Edit name and
+  note with the checkbox off removes the package source and keeps the secret. The line "A
+  run receives only its security policy." stays: a package source goes to the run's
+  gateway, as a model provider's keys do.
 - **Workspace settings › Model** (`/settings/model`, `ApiaryWeb.ModelChoiceLive`) has
   Provider, one entry for each key group of the model providers that serve the workspace
   (the providers of one kind and one address), whose keys runs take: labelled by its

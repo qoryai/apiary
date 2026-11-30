@@ -163,6 +163,19 @@ repository override. Every member reads both views; owners and admins change the
 beginning `QORY_` is reserved for Forager and is refused.
 <!-- /feature -->
 
+<!-- feature: factory, secrets -->
+A secret with one value can be a **package source**: a token for a private package
+registry, such as one for npm or PyPI packages. On **New secret** or **Edit name and
+note**, tick **Package source for checks**, then enter the registry's hosts, the package
+paths on them, and how the registry takes the token: as a bearer token, as the password of
+a user name, or in a header. From the next run on, the run's gateway sets the token on the
+requests that the run's checks send to those hosts and paths to read packages, so an
+install from the registry works. The checks never hold the token. Use a token that can
+only read packages, and leave the registry's sign-in and token paths out of **Paths**. The
+gateway's access keys must allow stored secrets ([Machines,
+pools and their keys](nodes.md)).
+<!-- /feature -->
+
 Your preferences are under **Your settings › Preferences**, in the menu of your account: the
 time zone the pages show times in (UTC until you choose one; every time is stored in UTC)
 and, once the instance has more than one, the language. They are yours, not the

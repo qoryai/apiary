@@ -1016,6 +1016,41 @@ the request, and one failure fails the whole request. A run claimed before runs 
 keys in `run_model_keys` has no key rows: its run configuration no longer has its model
 keys, and its gateway's secrets request is refused `410` `run_configuration_superseded`.
 
+**Package sources.** With the features `factory` and `secrets`, a workspace's secret with
+one value and no value id can be marked as a package source
+(`Apiary.Secrets.PackageSource`): 1 to 16 exact hosts, 1 to 32 paths on them, and how the
+value is set, `bearer`, `basic` with a `username`, or `header` with a `header`. The claim
+of a run stores one row in `run_package_sources` for each marked secret of the run's
+workspace, in the order of the secrets' names, compared in lower case: the entry's name,
+`package-1` to `package-N`, the secret, the apply item, and the fingerprint of the value,
+the SHA-256 of the value's nonce and ciphertext. No row has a value. A mark, a change of
+the hosts, paths or sign-in, or an unmark after the claim changes no run that is already
+claimed. The run configuration lists each row after the push entry in `credentials`, as a
+host credential with `steps` `read`, no `purpose`, and one `apply` item with `paths`:
+
+```json
+{"name":"package-1","steps":"read","apply":[{"hosts":["npm.example.com"],"scheme":"bearer","paths":["/npm/*"]}]}
+```
+
+The gateway sets the value for the run's sessions as it sets a work credential's, and on
+a GET or HEAD from a step's container to those hosts and paths. No session and no step
+holds the value. The entries count among the 16 that `credentials` takes, and a run with
+more composes no document. Their hosts go into `egress.allow_first`, and into
+`egress.allow` only when `egress.mode` is `enforce`, as the work entry's hosts do. A
+claim ends the run `secrets_not_allowed` when its workspace has a package source and one
+of the gateway's keys that the run key lists was made without stored secrets, as for a
+run with a work entry.
+
+A secrets request that names `package-N` is answered the value of that row's secret,
+sealed with the other values, with no `apply` and no `expires_at`. It is refused `409`
+`secrets_not_allowed` for a key not allowed stored secrets, and `409`
+`credential_unavailable` when the secret is gone, is not a secret of the run's workspace,
+has a value that fails its integrity check, or has a value written after the claim: the
+request compares the fingerprint of the value it reads with the one the claim stored. It
+is refused `credential_unavailable` too for a gateway that may not receive the run's work
+credential (`Apiary.Runs.WorkCredential.sealable_to?/2`). The seal of a package source
+writes no Activity entry.
+
 **A run that continues a paused run.** The end of a run of a workspace's queue whose exit
 paused it (How a run ends) queues, in the same transaction, the run that continues it
 (`Apiary.Dispatches.requeue_for_pause/3`): of the same work item, take in and stage, at
