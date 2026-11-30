@@ -3283,11 +3283,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   for changes reads "did not pass" in the run's rows, in place of what it recorded. A
   process version that moves such a workflow to another place in the sequence keeps its
   count, and another workflow put at its old place counts from 0.
-- After a move back, a gate refuses a track that skips a stage the work item already
-  went through in its take in, with the line "Choose another track. Fast track skips
-  Shape, which this work item already went through." The track picker leaves such a
-  track out and says why, and an approval with no track chosen does not take it from the
-  run's verdict. A work item taken in again chooses its track afresh.
+- A track that skips a stage the work item already went through in its take in is no
+  longer offered. After a move back, a gate refuses it with the line "Choose another
+  track. Fast track skips Shape, which this work item already went through." The track
+  picker leaves such a track out and says why, and an approval with no track chosen does
+  not take it from the run's verdict. An escalation offers no switch to it. A work item
+  taken in again chooses its track afresh.
 <!-- /feature -->
 <!-- feature: factory -->
 - A claim that queues a build no longer fails when a member's Rebuild of the same target

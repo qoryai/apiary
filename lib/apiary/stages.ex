@@ -2099,6 +2099,8 @@ defmodule Apiary.Stages do
   # switch it to another track of the gate that recorded its track (`{:switch, track}`,
   # `switch_tracks/1`), or close it. A work item that is offered a switch (`switch_tracks/1`
   # is not empty) is offered no accept and no move back: both are refused with `:invalid`.
+  # A switch to a track that skips a stage the work item already entered in its take in is
+  # refused with `{:track_skips_entered, track_name, stage_name}`.
   # An accept that would take the stage to its gate returns `{:error, :invalid}` too while
   # a required output of the stage is missing (`accept_needs/4`). An accept also accepts,
   # as the person, every open finding the stage owns (`Apiary.Findings.accept_open/3`), in
@@ -2230,16 +2232,26 @@ defmodule Apiary.Stages do
   defp no_move_on_switch(_work_item, _version, _stage), do: :ok
 
   # The gate that recorded the work item's track, and the stage that a switch enters, the
-  # stage after that gate, for `track`: `{:error, {:track_not_offered, track, gate_name}}` for
-  # a track the gate does not offer, `{:error, {:already_on, track_name}}` for the one the
-  # work item is on, `{:error, :invalid}` where no switch is offered.
+  # stage after that gate, for `track`: `{:error, {:track_skips_entered, track_name,
+  # stage_name}}` for a track that skips a stage the work item already entered in its take
+  # in (`skipping/4`), `{:error, {:track_not_offered, track, gate_name}}` for a track the gate
+  # does not offer, `{:error, {:already_on, track_name}}` for the one the work item is on,
+  # `{:error, :invalid}` where the gate offers no switch.
   defp switch_target(work_item, version, stage, track) do
-    case switch_offers(work_item, version, stage) do
-      {gate, others} ->
+    case switch_gate(work_item, version, stage) do
+      {gate, others, skipping} ->
         cond do
-          Enum.any?(others, &(&1.id == track)) -> {:ok, gate, next_stage(version, gate)}
-          track(work_item) == track -> {:error, {:already_on, track_name(version, track)}}
-          true -> {:error, {:track_not_offered, track, gate["name"]}}
+          Map.has_key?(skipping, track) ->
+            {:error, {:track_skips_entered, track_name(version, track), skipping[track]}}
+
+          Enum.any?(others, &(&1.id == track)) ->
+            {:ok, gate, next_stage(version, gate)}
+
+          track(work_item) == track ->
+            {:error, {:already_on, track_name(version, track)}}
+
+          true ->
+            {:error, {:track_not_offered, track, gate["name"]}}
         end
 
       nil ->
@@ -2247,13 +2259,27 @@ defmodule Apiary.Stages do
     end
   end
 
-  # `{gate, tracks}`: the gate that recorded the work item's current track (`track/1`) and
-  # the other tracks it offers, where the gate offers tracks, the work item is not on the
-  # gate's first track, and the gate is before `stage`; nil otherwise. The gate is the stage
-  # of the newest decision with a track whose gate offers the current track, not `stage`,
-  # whose gate may offer none: a switch is a move out of the stage it resolves in, so its
-  # decision is not at a gate that offers tracks, and the gate is the one before it.
+  # `{gate, tracks}`: the gate that recorded the work item's track (`switch_gate/3`) and the
+  # other tracks it offers that skip no stage the work item already entered in its take in;
+  # nil where it offers none.
   defp switch_offers(work_item, version, stage) do
+    with {gate, others, skipping} <- switch_gate(work_item, version, stage),
+         [_ | _] = allowed <- Enum.reject(others, &Map.has_key?(skipping, &1.id)) do
+      {gate, allowed}
+    else
+      _none -> nil
+    end
+  end
+
+  # `{gate, tracks, skipping}`: the gate that recorded the work item's current track
+  # (`track/1`), the other tracks it offers, and those of them that skip a stage the work
+  # item already entered in its take in (`skipping/4`), where the gate offers tracks, the
+  # work item is not on the gate's first track, and the gate is before `stage`; nil
+  # otherwise. The gate is the stage of the newest decision with a track whose gate offers
+  # the current track, not `stage`, whose gate may offer none: a switch is a move out of the
+  # stage it resolves in, so its decision is not at a gate that offers tracks, and the gate
+  # is the one before it.
+  defp switch_gate(work_item, version, stage) do
     ids = Enum.map(version.document["stages"], & &1["id"])
 
     with [%{track: current} | _older] = decisions <- track_decisions(work_item),
@@ -2263,7 +2289,7 @@ defmodule Apiary.Stages do
          stage_at when is_integer(stage_at) <- Enum.find_index(ids, &(&1 == stage["id"])),
          true <- gate_at < stage_at,
          [_ | _] = others <- Enum.reject(offered, &(&1.id == current)) do
-      {gate, others}
+      {gate, others, skipping(work_item, version, gate, Enum.map(others, & &1.id))}
     else
       _none -> nil
     end
@@ -3818,7 +3844,8 @@ defmodule Apiary.Stages do
   switch_tracks/1 is the tracks that an escalation of `work_item` offers a switch to, each
   `%{id, name, description, gate, first, later}`: the other tracks of the gate that recorded
   the track the work item is on (`track/1`), where that gate offers tracks, the work item is
-  not on its first track, and the gate is before the work item's stage. `gate` is the name
+  not on its first track, and the gate is before the work item's stage, less each track that
+  skips a stage the work item already entered in its take in. `gate` is the name
   of that gate's stage, `first` the name of the stage a switch to the track starts and
   `later` the names of the stages after it that run on the track (`nil` and `[]` where none
   runs). `[]` otherwise, and where the work item is in no stage. A work item offered a switch
@@ -3949,13 +3976,14 @@ defmodule Apiary.Stages do
   defp track_condition(%{"track" => id} = condition) when is_binary(id), do: condition
   defp track_condition(_condition), do: nil
 
-  # The ids of the stages the work item entered in its current take in: its stage, the
-  # stage of each run and of each decision of the take in, and the stage each move of the
-  # take in went to. The stage that an automatic move left is not read: a take in again
-  # writes one out of the stage of the take in before, and a run's return or a return of
-  # Request changes leaves a run or a request for changes in the stage it left. A decision
-  # that a move back withdrew still counts (`Apiary.Stages.Withdrawals` is not read): the
-  # work item went through its stage all the same.
+  # The ids of the stages the work item entered in its current take in: its stage, and the
+  # stage of each run and of each decision of the take in. A move's target is not read: the
+  # runner may pass it over, and a stage that a move enters is the work item's stage until a
+  # run or a decision leaves it. The stage that an automatic move left is not read: a take
+  # in again writes one out of the stage of the take in before, and a run's return or a
+  # return of Request changes leaves a run or a request for changes in the stage it left. A
+  # decision that a move back withdrew still counts (`Apiary.Stages.Withdrawals` is not
+  # read): the work item went through its stage all the same.
   defp entered_stage_ids(%WorkItem{id: id, take_in: take_in, stage_id: current})
        when is_binary(id) and is_integer(take_in) do
     runs =
@@ -3970,15 +3998,12 @@ defmodule Apiary.Stages do
       Repo.all(
         from d in GateDecision,
           where: d.work_item_id == ^id and d.take_in == ^take_in,
-          select: {d.kind, d.automatic, d.stage_id, d.to_stage_id}
+          select: {d.kind, d.automatic, d.stage_id}
       )
 
-    left = for {kind, automatic, from, _to} <- decisions, kind != :move or not automatic, do: from
-    went = for {:move, _automatic, _from, to} <- decisions, do: to
+    left = for {kind, automatic, from} <- decisions, kind != :move or not automatic, do: from
 
-    MapSet.new(
-      for(stage_id <- [current | runs ++ left ++ went], is_binary(stage_id), do: stage_id)
-    )
+    MapSet.new(for(stage_id <- [current | runs ++ left], is_binary(stage_id), do: stage_id))
   end
 
   defp entered_stage_ids(%WorkItem{stage_id: current}),
