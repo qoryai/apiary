@@ -2164,9 +2164,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 <!-- feature: workflow_model -->
 - A run outside a loop that ends with no verdict, or such a session of a run of a stage
-  with `shared_run: true`, goes on to the stage's next entry when its workflow sets
-  `judges: false` in the stack of the run's harness and a later entry runs: in the stack
-  file at the run's harness commit, or in a harness section without `extends`.
+  with `shared_run: true`, goes on to the stage's next entry when a later entry runs and
+  its workflow sets `judges: false` in the stack of the run's harness: in the stack file
+  at the run's harness commit, or in a harness section without `extends`.
   Before, it stopped the stage with “The run stopped before its verdict.” Otherwise, as
   before, such a run stops the stage: when no later entry runs, or when its workflow has no
   `judges` or sets `judges: true`. A harness document without `extends` may set `judges`
