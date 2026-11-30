@@ -293,7 +293,9 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       for criteria <- [["ac-1", "ac-1"], ["ac-9"], "ac-1", %{"0" => "ac-1"}] do
-        view |> element("#work-item-stage-gate-ask-changes") |> render_click()
+        # The form stays open after a refusal.
+        unless has_element?(view, "#work-item-stage-gate-changes"),
+          do: view |> element("#work-item-stage-gate-ask-changes") |> render_click()
 
         view
         |> form("#work-item-stage-gate-changes", %{"note" => "Name the price rule."})
