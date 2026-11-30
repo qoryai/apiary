@@ -486,36 +486,13 @@ defmodule Apiary.Stacks.Document do
     end
   end
 
-  # The kinds of a `bind` in the run contract's harness section, and the kinds whose
-  # roles take one name only: an agents role takes one name or a list of 1 or more.
-  @bind_kinds ~w(agents commands skills)
+  # The kinds of a `bind` whose roles take one name only: an agents role takes one name or
+  # a list of 1 or more.
   @single_name_kinds ~w(commands skills)
 
-  # A schema refusal under `bind` in words that start with the fix: a flat key such as
-  # `agents/developer`, a kind the contract does not define, a list of names for a
+  # A schema refusal under `bind` in words that start with the fix: a list of names for a
   # commands or skills role, or an empty list for an agents role. Any other refusal, such
   # as a name's pattern, keeps the schema's words.
-  defp bind_refusal(_section, ["bind", key]) when key not in @bind_kinds do
-    if String.contains?(key, "/"),
-      do:
-        refuse(
-          dgettext_noop(
-            "errors",
-            "Write bind by kind, then by role, such as " <>
-              "bind: {agents: {developer: web-developer}}: %{key} is a flat key."
-          ),
-          key: key
-        ),
-      else:
-        refuse(
-          dgettext_noop(
-            "errors",
-            "Use agents, commands or skills under bind: %{key} is not a kind."
-          ),
-          key: key
-        )
-  end
-
   defp bind_refusal(%{"bind" => bind}, ["bind", kind, role]) when kind in @single_name_kinds do
     case bind do
       %{^kind => %{^role => names}} when is_list(names) ->
@@ -543,9 +520,8 @@ defmodule Apiary.Stacks.Document do
   defp bind_refusal(_section, _pointer), do: :ok
 
   # A schema refusal of a workflow of a stack the document defines, in words that start
-  # with the fix: a plan on a workflow without `access: write`, and a `time_limit`, which
-  # a workflow of the run contract does not take. Any other refusal keeps the schema's
-  # words.
+  # with the fix: a plan on a workflow without `access: write`. Any other refusal keeps
+  # the schema's words.
   defp workflow_refusal(%{"workflows" => workflows}, ["workflows", name]) do
     case workflows do
       %{^name => %{"plan" => _plan} = workflow} when not is_map_key(workflow, "access") ->
@@ -553,23 +529,6 @@ defmodule Apiary.Stacks.Document do
 
       %{^name => %{"plan" => _plan, "access" => access}} when access != "write" ->
         plan_refusal(name)
-
-      _other ->
-        :ok
-    end
-  end
-
-  defp workflow_refusal(%{"workflows" => workflows}, ["workflows", name, "time_limit"]) do
-    case workflows do
-      %{^name => %{"time_limit" => _minutes}} ->
-        refuse(
-          dgettext_noop(
-            "errors",
-            "Remove time_limit from workflow %{workflow}: " <>
-              "a harness document takes no time limit for a workflow."
-          ),
-          workflow: name
-        )
 
       _other ->
         :ok
