@@ -3436,10 +3436,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Security
 
 <!-- feature: workflow_model -->
-- The next run may change only the acceptance criteria that a person ticks under the note
-  of Request changes, Move back or an escalation: the run API sends their ids in
-  `criteria` on those notes. Up to this change, such a note let the run change every
-  criterion.
+- A person ticks the acceptance criteria that the note of Request changes, Move back or
+  an escalation changes, and the run API sends their ids in `criteria` on those notes,
+  until a run of the stage ends with a result and within the take in, so that a harness
+  lets the next run change only those criteria. Up to this change, such a note let the
+  run change every criterion.
 <!-- /feature -->
 <!-- feature: factory, secrets -->
 - A gateway made in a workspace receives a run's work credential, or a model key of

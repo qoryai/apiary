@@ -2,8 +2,10 @@ defmodule Apiary.Stages.NoteCriteria do
   # The acceptance criteria that a person's note changes: a request for changes or a move
   # (`Apiary.Stages.GateDecision`, `gd_…`) and an escalation's note
   # (`Apiary.Stages.Escalation`, `es_…`) keep, in `criteria`, the ids of the criteria the
-  # person ticked. The run API sends them with the note, and the next run may change only
-  # those criteria.
+  # person ticked. The run API sends them with the note, until a run of the stage ends
+  # with a result and within the take in the note was written in
+  # (`Apiary.Stages.notes/1`), and a consumer lets the next run change only those
+  # criteria.
   #
   # The criteria a person can tick are the live ones, those with no `removed`, of the
   # newest acceptance criteria of the work item: the newest version of

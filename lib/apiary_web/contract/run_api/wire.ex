@@ -278,8 +278,9 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   # answer to a question (`an_…`) and of the comment of Run another round that is not
   # an escalation's note (`rc_…`), which a run sends as `decision` in a push; null for the
   # others. A request for changes, a move and an escalation have `criteria`, the ids of
-  # the acceptance criteria the note changes, in the order of the criteria, [] for none;
-  # the other kinds have no `criteria`.
+  # the acceptance criteria the note changes, in the order of the criteria, [] for none
+  # and once the ticks are spent (`Apiary.Stages.notes/1`); the other kinds have no
+  # `criteria`.
   @spec notes([map]) :: [Jason.OrderedObject.t()]
   def notes(notes) do
     context = %{names: names(Enum.map(notes, &get(&1, :user_id)))}

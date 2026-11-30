@@ -8,8 +8,9 @@ defmodule Apiary.Stages.NoteCriteriaTest do
   import Ecto.Query, only: [from: 2]
   import Apiary.OrganisationsFixtures
   import Apiary.StagesFixtures
+  import Apiary.WorkItemsFixtures, only: [backlog_ticket_fixture: 1]
 
-  alias Apiary.{Processes, Repo, Stages}
+  alias Apiary.{Processes, Repo, Stages, WorkItems}
   alias Apiary.Stages.{Escalation, GateDecision, NoteCriteria}
   alias Apiary.WorkItems.WorkItem
 
@@ -227,7 +228,8 @@ defmodule Apiary.Stages.NoteCriteriaTest do
     defp escalation(work_item),
       do: Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
 
-    test "keeps the ticked criteria with every resolution that has a note", %{scope: scope} do
+    test "keeps the ticked criteria with Run another round, a move back, an accept and a close",
+         %{scope: scope} do
       work_item = escalated!(scope)
 
       assert {:ok, _work_item} =
@@ -257,6 +259,19 @@ defmodule Apiary.Stages.NoteCriteriaTest do
 
       assert %Escalation{criteria: ["ac-3"]} = escalation(work_item)
       assert [%GateDecision{criteria: [], note: nil}] = decisions(work_item, :move)
+
+      # An accept and a close.
+      for resolution <- [:accept, :close] do
+        work_item = escalated!(scope)
+
+        assert {:ok, _work_item} =
+                 Stages.resolve_escalation(scope, work_item, resolution, "Keep the coupon.",
+                   expect_stage: @build,
+                   criteria: ["ac-1"]
+                 )
+
+        assert %Escalation{resolution: ^resolution, criteria: ["ac-1"]} = escalation(work_item)
+      end
     end
 
     test "refuses a removed id and resolves nothing", %{scope: scope} do
@@ -281,6 +296,142 @@ defmodule Apiary.Stages.NoteCriteriaTest do
                )
 
       assert %Escalation{note: nil, criteria: []} = escalation(work_item)
+    end
+  end
+
+  test "a store that cannot read the acceptance criteria refuses ticks and writes nothing",
+       %{scope: scope} do
+    work_item = at_gate!(scope)
+
+    [artifact] =
+      Enum.filter(Apiary.Artifacts.list(work_item), &(&1.type == "acceptance-criteria"))
+
+    [file] = Apiary.Artifacts.newest_counted(artifact).files
+    {:ok, path} = Apiary.Artifacts.open_file(file)
+    File.rename!(path, path <> ".away")
+    on_exit(fn -> File.rename(path <> ".away", path) end)
+
+    assert NoteCriteria.checked(work_item, ["ac-1"]) == {:error, :store_unavailable}
+    assert request(scope, work_item, ["ac-1"]) == {:error, :store_unavailable}
+    assert decisions(work_item, :request_changes) == []
+
+    # No tick reads no file.
+    assert NoteCriteria.checked(work_item, []) == {:ok, []}
+  end
+
+  describe "how long the ticks last" do
+    # What the next run of the work item reads in its notes (`GET work-item`): each note's
+    # kind, text and criteria.
+    defp sent(work_item) do
+      for note <- ApiaryWeb.Contract.RunApi.Boundary.notes(reload(work_item)),
+          do: {note.kind, note.note, note[:criteria]}
+    end
+
+    @passed %{"verdict" => "passed"}
+    @escalate %{
+      "verdict" => "escalate",
+      "points" => [%{"text" => "The ticket names two prices.", "action" => "run_again"}]
+    }
+
+    defp resolve!(scope, work_item, note, criteria) do
+      {:ok, _work_item} =
+        Stages.resolve_escalation(scope, reload(work_item), :another_round, note,
+          expect_stage: @build,
+          criteria: criteria
+        )
+    end
+
+    test "until a run delivers on them: round 2 reads the ticks, round 3 does not",
+         %{scope: scope} do
+      work_item = at_gate!(scope)
+      {:ok, _work_item} = request(scope, work_item, ["ac-3"])
+      assert sent(work_item) == [{:request_changes, "Name the price rule.", ["ac-3"]}]
+
+      # Round 2 ends with a result: the ticks are spent.
+      work_item = end_run!(reload(work_item), build_run(nil, @passed))
+      assert %WorkItem{stage_state: :at_gate} = work_item
+
+      {:ok, _work_item} =
+        Stages.request_changes(scope, work_item, "Keep the coupon.", nil, expect_stage: @build)
+
+      # Round 3: both requests stay open with their text, and neither has criteria.
+      assert sent(work_item) == [
+               {:request_changes, "Name the price rule.", []},
+               {:request_changes, "Keep the coupon.", []}
+             ]
+
+      assert [%GateDecision{criteria: ["ac-3"]}, %GateDecision{criteria: []}] =
+               decisions(work_item, :request_changes)
+    end
+
+    test "a run that failed or was cancelled delivered nothing: the run started again reads the ticks",
+         %{scope: scope} do
+      # A run that failed before it gave a verdict; a run that a member cancelled after it
+      # gave `passed`, which counts for nothing.
+      for {result, run_changes} <- [
+            {nil, %{exit_state: "failed", outcome_state: "failed"}},
+            {build_run(nil, @passed), %{cancel_requested_at: DateTime.utc_now()}}
+          ] do
+        work_item = at_gate!(scope)
+        {:ok, _work_item} = request(scope, work_item, ["ac-3"])
+
+        work_item = end_run!(reload(work_item), result, run_changes)
+        assert %WorkItem{stage_state: :escalated} = work_item, inspect(run_changes)
+
+        resolve!(scope, work_item, nil, [])
+
+        assert sent(work_item) == [{:request_changes, "Name the price rule.", ["ac-3"]}],
+               inspect(run_changes)
+      end
+    end
+
+    test "a run that escalated delivered nothing: the request's and the escalation note's ticks both reach the next run",
+         %{scope: scope} do
+      work_item = at_gate!(scope)
+      {:ok, _work_item} = request(scope, work_item, ["ac-1"])
+
+      work_item = end_run!(reload(work_item), build_run(nil, @escalate))
+      assert %WorkItem{stage_state: :escalated} = work_item
+      resolve!(scope, work_item, "Use the sale price.", ["ac-3"])
+
+      assert sent(work_item) == [
+               {:request_changes, "Name the price rule.", ["ac-1"]},
+               {:escalation, "Use the sale price.", ["ac-3"]}
+             ]
+    end
+
+    test "never beyond the take in: after Take in again, the notes of the earlier take in have none",
+         %{scope: scope} do
+      ticket = backlog_ticket_fixture(scope)
+      {:ok, work_item} = WorkItems.take_in(scope, ticket.public_id)
+
+      work_item =
+        work_item |> reload() |> end_run!(build_run(criteria_document(), @passed))
+
+      {:ok, _work_item} = request(scope, work_item, ["ac-1"])
+      work_item = end_run!(reload(work_item), build_run(nil, @escalate))
+      resolve!(scope, work_item, "Use the sale price.", ["ac-3"])
+
+      assert sent(work_item) == [
+               {:request_changes, "Name the price rule.", ["ac-1"]},
+               {:escalation, "Use the sale price.", ["ac-3"]}
+             ]
+
+      {:ok, _closed} = WorkItems.close(scope, reload(work_item))
+
+      {:ok, _again} =
+        WorkItems.take_in_again(scope, ticket.public_id, %{owner_id: scope.user.id})
+
+      assert %WorkItem{take_in: 2} = reload(work_item)
+
+      # The notes of take in 1 stay open, with their text, and with no criteria.
+      assert sent(work_item) == [
+               {:request_changes, "Name the price rule.", []},
+               {:escalation, "Use the sale price.", []}
+             ]
+
+      assert %Escalation{criteria: ["ac-3"]} =
+               Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
     end
   end
 

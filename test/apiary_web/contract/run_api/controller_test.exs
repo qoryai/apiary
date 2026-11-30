@@ -780,10 +780,12 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
              ]
     end
 
-    test "has the criteria of a request for changes, a move and an escalation, and none on a check",
+    test "has the criteria of a request for changes, a move and an escalation, and none on a check or an answer",
          ctx do
       place!(ctx)
-      time = fn seconds -> DateTime.add(DateTime.utc_now(), seconds - 60, :second) end
+      # After the work item was taken in: an escalation with no run belongs to the take in
+      # it was resolved in.
+      time = fn seconds -> DateTime.add(DateTime.utc_now(), seconds, :second) end
 
       request =
         decide!(ctx, :request_changes,
@@ -834,6 +836,14 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
 
       assert [request.public_id, move.public_id] == notes |> Enum.take(2) |> Enum.map(& &1["id"])
       refute Map.has_key?(List.last(notes), "criteria")
+
+      # An answer and a review comment have no `criteria` either.
+      {_questions, _review_comments, answer, comment} = given!(ctx)
+      notes = json_response(read(ctx, "/work-item"), 200)["notes"]
+      answers = Enum.filter(notes, &(&1["kind"] == "answer"))
+
+      assert MapSet.new(answers, & &1["id"]) == MapSet.new([answer, comment])
+      refute Enum.any?(answers, &Map.has_key?(&1, "criteria"))
     end
 
     test "has only the open notes: a later approval of the stage closes them", ctx do

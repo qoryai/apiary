@@ -217,11 +217,18 @@ Returns `200` with the work item snapshot:
   text; `at` is the time it was written, or for an escalation the time it was resolved.
   `criteria` is present on every `request_changes`, `move` and `escalation` note, and on
   no other kind: the ids of the acceptance criteria that the note changes, as the person
-  ticked them under the note, in the order of the criteria, `[]` when they ticked none.
-  Each id was a criterion with no `removed` in the newest version of
-  `acceptance-criteria` `main` when the person wrote the note; a note with no text has
-  `[]`. A run may change only the criteria listed in `criteria` of its open notes; `[]`
-  lists none.
+  ticked them under the note, in the order of the criteria. Each id was a criterion with
+  no `removed` in the acceptance criteria of the work item when the person wrote the
+  note: the newest version of `acceptance-criteria` `main` that no cancelled run wrote,
+  none when that version is a withdrawal. `criteria` comes only on notes written since
+  the stage's newest run that ended with a result, in the work item's current take in,
+  and is `[]` on older open notes; it is also `[]` when the person ticked none, and on a
+  note with no text. A run that ended with a result is a run of the stage the work item
+  is in whose verdict is `passed` or `changes-requested`; a run that failed, was
+  cancelled, escalated, asked questions or gave no verdict delivered nothing, so the
+  next run gets the same ticks. A consumer lets a run change only the criteria named in
+  the `criteria` of the notes it gets: it takes their union, and none when the union is
+  empty.
   `id` is the note's id: `gd_` and 16 characters for a request for changes or a move, a
   decision at a gate; `es_` and 16 characters for an escalation; `an_` and 16
   characters for an `answer` to a run's question; `rc_` and 16 characters for the

@@ -3355,7 +3355,8 @@ defmodule Apiary.Stages do
   # sends it as `decision` in a push (`Apiary.Stages.Notes`). Every other review comment,
   # a reply and a check have `id` nil. A request for changes, a move and an escalation
   # have `criteria`, the ids of the acceptance criteria the note changes, in the order of
-  # the criteria (`Apiary.Stages.NoteCriteria`).
+  # the criteria (`Apiary.Stages.NoteCriteria`), as long as the ticks last
+  # (`current_criteria/2`); [] after that.
   #
   # Only open notes are listed. A note closes once its stage has an approval after it,
   # and a move once the stage it went to has one: a person's, or the automatic approval
@@ -3364,8 +3365,52 @@ defmodule Apiary.Stages do
   # `decision`: `Apiary.Stages.Notes.find/2` reads every note, open or closed.
   @doc false
   @spec notes(WorkItem.t()) :: [map]
-  def notes(%WorkItem{} = work_item),
-    do: work_item |> open_notes() |> Enum.map(&Map.delete(&1, :resolution))
+  def notes(%WorkItem{} = work_item) do
+    work_item
+    |> open_notes()
+    |> current_criteria(work_item)
+    |> Enum.map(&Map.drop(&1, [:resolution, :take_in]))
+  end
+
+  # A note's ticks last until a run delivers on them, and never beyond the take in they
+  # were written in. A note keeps its `criteria` only where it was written in the work
+  # item's current take in and after the newest run of the work item's current stage that
+  # ended with a result started (`handled_at/5`: a verdict `passed` or
+  # `changes-requested`; a run that stopped, escalated, asked questions or gave no
+  # verdict delivered nothing). Every other note keeps its text and gets `criteria` [].
+  # A note written at the same time as that run's start was the one that started it, so
+  # it gets [] too. A verdict whose file cannot be read counts as no result. The rows
+  # stay as they are: this is a rule of the read.
+  defp current_criteria(notes, work_item) do
+    if Enum.any?(notes, &(Map.get(&1, :criteria, []) != [])) do
+      delivered =
+        case placed(work_item) do
+          {:ok, _version, stage} -> handled_at(work_item, stage, false, nil, nil)
+          :not_placed -> nil
+        end
+
+      Enum.map(notes, fn
+        %{criteria: [_ | _]} = note ->
+          if this_take_in?(note, work_item) and after?(note, delivered),
+            do: note,
+            else: %{note | criteria: []}
+
+        note ->
+          note
+      end)
+    else
+      notes
+    end
+  end
+
+  # A gate decision keeps its take in. An escalation has the take in of the run it came
+  # from; one with no run (an output check's) belongs to the current take in where it was
+  # resolved after the work item was last taken in.
+  defp this_take_in?(%{kind: :escalation, take_in: nil} = note, %WorkItem{taken_in_at: at}),
+    do: is_nil(at) or not DateTime.before?(note.inserted_at, at)
+
+  defp this_take_in?(%{take_in: take_in}, %WorkItem{take_in: current}),
+    do: is_integer(take_in) and take_in == current
 
   # open_notes/1 is `notes/1` with the `resolution` of each escalation's note, which
   # `feedback_facts/3` reads.
@@ -3384,13 +3429,16 @@ defmodule Apiary.Stages do
             note: d.note,
             criteria: d.criteria,
             artifact_version_id: d.artifact_version_id,
-            inserted_at: d.inserted_at
+            inserted_at: d.inserted_at,
+            take_in: d.take_in
           }
       )
 
     escalations =
       Repo.all(
         from e in Notes.escalations(id),
+          left_join: r in DispatchRun,
+          on: r.id == e.run_id,
           select: %{
             id: e.public_id,
             kind: :escalation,
@@ -3400,7 +3448,8 @@ defmodule Apiary.Stages do
             criteria: e.criteria,
             artifact_version_id: nil,
             inserted_at: e.resolved_at,
-            resolution: e.resolution
+            resolution: e.resolution,
+            take_in: r.take_in
           }
       )
 

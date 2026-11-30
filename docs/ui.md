@@ -2823,12 +2823,14 @@ from you" while a stage waits for a person. Under **Note**, each of these forms 
 group "Criteria this note changes" where the work item has acceptance criteria: a
 `<fieldset>` with that `<legend>`, the hint "The next run can change only the criteria you
 tick. Tick none if your note changes no criterion.", and one checkbox per criterion with
-no `removed` in the newest version of `acceptance-criteria` `main`, in their order,
-labelled "AC-3 · " and the criterion's text
-(`ApiaryWeb.WorkItemLive.StageComponents.note_criteria/1`). With no such criteria the
-group is not shown. Where the act opens the spend dialog, the dialog shows the group again
-under its note, with the boxes ticked as on the page, and its ticks are the ones the act
-keeps. The ticks go to the next run with the note (`criteria` in the run API's `notes`).
+no `removed`, in their order, labelled "AC-3 · " and the criterion's text
+(`ApiaryWeb.WorkItemLive.StageComponents.note_criteria/1`). The criteria are those of the
+newest version of `acceptance-criteria` `main` that no cancelled run wrote, and there are
+none when that version is a withdrawal. With no such criteria the group is not shown.
+Where the act opens the spend dialog, the dialog shows the group again under its note,
+with the boxes ticked as on the page, and its ticks are the ones the act keeps. The ticks
+go to the next run with the note (`criteria` in the run API's `notes`), until a run of the
+stage ends with a result, and never beyond the take in they were written in.
 
 ## Words
 
