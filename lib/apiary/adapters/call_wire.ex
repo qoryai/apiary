@@ -105,14 +105,12 @@ defmodule Apiary.Adapters.CallWire do
 
   defp time?(value), do: match?({:ok, _time}, Apiary.Adapters.Wire.time(value))
 
-  # The members of the answer to `resolve` that `answer/4` reads: every member its schema
-  # defines.
-  @resolve_reads [["results"], ["results", :index]] ++
-                   Enum.map(
-                     ~w(address covered grant_ref public public_ref resource_ref),
-                     &["results", :index, &1]
-                   ) ++ [["revision"], ["version"]]
+  # The members of a result of the answer to `resolve`, and the members of the answer that
+  # `answer/4` reads: every member its schema defines.
   @result_keys ~w(address covered grant_ref public public_ref resource_ref)
+  @resolve_reads [["results"], ["results", :index]] ++
+                   Enum.map(@result_keys, &["results", :index, &1]) ++
+                   [["revision"], ["version"]]
 
   @doc false
   # resolve_reads/0 is the members of the answer to `resolve` that `answer/4` reads.
