@@ -95,8 +95,8 @@ A run ends `harness_unresolved` before it fetches anything in these cases:
   save's. A run's harness entry keeps only the source items of the adapter whose hosts
   are all in the run's `stack_hosts`, the hosts of its pins. A linked source that the
   items for its host cover, as for `source_moved`, but that the kept items do not, gets
-  no token, so it fails here. The rule's `host` is the source's host, and none for a
-  hidden harness.
+  no token, so it fails here, with the source as the failed source unless the harness is
+  hidden. The rule's `host` is the source's host, and none for a hidden harness.
 - `harness_entries`: entries the run configuration cannot take, with the reason in the
   rule's values: `path_refused`, a path the templates refuse, with the source as the
   failed source unless the harness is hidden; `too_many_paths`, an item with more than 32

@@ -822,11 +822,11 @@ defmodule Apiary.Stages.StopCause do
   defp harness_reason("source_moved", _walk, n),
     do: {:whole, hidden_address_words(n.workspace)}
 
-  # Entries the run configuration cannot take: by the reason, or with the code for a
-  # reason with no words.
   defp harness_reason("integration_hosts", walk, _n),
     do: {:whole, integration_words(integration_host(walk.failure_rule))}
 
+  # Entries the run configuration cannot take: by the reason, or with the code for a
+  # reason with no words.
   defp harness_reason("harness_entries" = code, walk, n) do
     case harness_entries_words(walk.failure_rule, walk.failed_source, n.workspace) do
       nil -> unknown_reason(code, n)

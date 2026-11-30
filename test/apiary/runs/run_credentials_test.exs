@@ -1328,6 +1328,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
              ]
     end
 
+    @tag needs: [:factory, :registry]
     test "a prebuild has no push_ref and no push entry", ctx do
       collection = collection_fixture(ctx.scope, target_path: "acme/app")
       set!(Node, collection.adapter_id, source_apply: @apply)
