@@ -203,7 +203,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       earlier: earlier,
       # The tracks an escalation offers a switch to (`Apiary.Stages.switch_tracks/1`), each
       # with its `id`, `name`, `gate`, `first` and `later`; with any, the card shows no
-      # Accept as it is and no Move back.
+      # Accept as it is.
       switch: switch,
       missing_workflows: List.wrap(get(status, :waiting_workflow)),
       missing_outputs: List.wrap(get(status, :missing_outputs)),
@@ -681,26 +681,36 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   @spec accept?(boolean, list) :: boolean
   def accept?(result, switch), do: result == true and switch == []
 
-  # move_back?/2 is whether the escalation card shows Move back: where it shows no switch
-  # (`switch`) and the stage has an earlier stage (`earlier`).
+  # move_back?/1 is whether the escalation card shows Move back: where the stage has an
+  # earlier stage (`earlier`), also beside a switch.
   @doc false
-  @spec move_back?(list, list) :: boolean
-  def move_back?(switch, earlier), do: switch == [] and earlier != []
+  @spec move_back?(list) :: boolean
+  def move_back?(earlier), do: earlier != []
+
+  # offers_tracks?/2 is whether the gate of `stage`, a stage of the process version's
+  # `document`, offers tracks: one of its tracks is declared in the document.
+  @doc false
+  @spec offers_tracks?(map, map) :: boolean
+  def offers_tracks?(stage, document) do
+    declared = for track <- get(document, :tracks) || [], do: get(track, :id)
+    Enum.any?(get(get(stage, :gate) || %{}, :tracks) || [], &(&1 in declared))
+  end
 
   # The action of a return limit's point to the stage `to` (`Apiary.Stages.Points`), for
-  # the controls the card shows: the switch buttons by their labels, else Move back with
-  # the accept button where the card shows both, Start and the entry (`start`) or Accept as
-  # it is, else Move back alone. nil where the card shows neither a switch nor Move back.
+  # the controls the card shows: the switch buttons by their labels and Move back, else
+  # Move back with the accept button where the card shows both, Start and the entry
+  # (`start`) or Accept as it is, else Move back alone. nil where the card shows neither a
+  # switch nor Move back.
   defp return_action(to, %{switch: [_ | _] = switch}) do
     labels = switch |> Enum.map(&StageComponents.switch_label/1) |> SourceComponents.joined(:or)
     Points.return_action(to, {:switch, labels})
   end
 
-  defp return_action(to, %{accept: accept, switch: switch, earlier: earlier} = controls) do
+  defp return_action(to, %{accept: accept, earlier: earlier} = controls) do
     start = Map.get(controls, :start)
 
     cond do
-      not move_back?(switch, earlier) -> nil
+      not move_back?(earlier) -> nil
       accept and is_binary(start) -> Points.return_action(to, {:start, start})
       accept -> Points.return_action(to, :accept)
       true -> Points.return_action(to, :move_back)
@@ -1065,10 +1075,6 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   defp checked({:resolve, :accept, _note}, %{escalation: %{accept: false}}),
     do: {:error, :invalid}
 
-  # Move back, where the card shows a switch: it shows no Move back then.
-  defp checked({:resolve, {:move_back, _id}, _note}, %{switch: [_ | _]}),
-    do: {:error, :invalid}
-
   # A switch to a track the card offers; `Apiary.Stages` refuses any other, with the reason.
   defp checked({:resolve, {:switch, _track}, _note} = action, %{switch: [_ | _]}),
     do: {:ok, action}
@@ -1077,8 +1083,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   defp checked({:resolve, {:move_back, id}, _note} = action, page), do: back(action, id, page)
 
-  # A person's move resolves the escalation as a move back: refused where it offers a switch.
-  defp checked({:move, _id, _note}, %{switch: [_ | _]}), do: {:error, :invalid}
+  # A person's move resolves the escalation as a move back.
   defp checked({:move, id, _note} = action, page), do: back(action, id, page)
 
   defp checked({:request_changes, _note, nil} = action, _page), do: {:ok, action}
