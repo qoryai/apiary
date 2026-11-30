@@ -1239,15 +1239,13 @@ defmodule Apiary.Adapters.WireTest do
     defp read_body(:secrets_upload, body), do: Wire.secrets_upload(Jason.encode!(body))
     defp read_body(kind, body), do: apply(Wire, kind, [body])
 
-    test "each reader's members are members its schema defines" do
+    test "each reader reads every member its schema defines" do
+      # Below `/description`, the description reader decides (`Description.reads?/1`).
       for {kind, name} <- @schemas do
-        schema = Pointers.schema(Path.join(@contract, name <> ".schema.json"))
-        assert Pointers.subset?(Wire.reads(kind), schema), name
+        assert Pointers.reads(Wire.reads(kind)) ==
+                 Pointers.schema(Path.join(@contract, name <> ".schema.json")),
+               name
       end
-
-      # The declaration reads every member its schema defines.
-      assert Pointers.reads(Wire.reads(:declaration)) ==
-               Pointers.schema(Path.join(@contract, "adapter.schema.json"))
     end
 
     test "a body whose list has only the reader's members is read as without the list" do
