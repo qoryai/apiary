@@ -242,6 +242,62 @@ defmodule Apiary.Harnesses.WalkJobQueueTest do
     )
   end
 
+  # Taken in again, a work item in no stage enters the first stage of the workspace's
+  # process, as a new take in enters it, and its run has the workflow of that stage's
+  # entry: no stack needs a workflow.
+  @tag with_features: Apiary.Features.all()
+  test "with the workflow model, a work item in no stage, taken in again, enters the first stage and runs",
+       %{scope: scope} do
+    ticket = backlog_ticket_fixture(scope)
+    {:ok, work_item} = WorkItems.take_in(scope, ticket.public_id)
+
+    # The work item and its run as the workflow model being off left them: in no stage.
+    Repo.update_all(from(r in DispatchRun, where: r.work_item_id == ^work_item.id),
+      set: [
+        state: :ended,
+        end_cause: :lost,
+        process_version_id: nil,
+        stage_id: nil,
+        round: nil,
+        stage_entry: nil,
+        loop_entry: nil,
+        workflow: nil
+      ]
+    )
+
+    Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
+      set: [process_version_id: nil, stage_id: nil, stage_state: nil]
+    )
+
+    Repo.delete_all(
+      from s in Stacks.Stack,
+        where: s.workspace_id == ^scope.workspace.id and not is_nil(s.workflow)
+    )
+
+    {:ok, _closed} = WorkItems.close(scope, Repo.get!(WorkItem, work_item.id))
+
+    {:ok, _again} =
+      WorkItems.take_in_again(scope, ticket.public_id, %{owner_id: scope.user.id})
+
+    version = Apiary.Processes.current(scope.workspace)
+    [%{"id" => first} | _rest] = version.document["stages"]
+    workflow = Apiary.Stages.first_workflow(version)
+    assert is_binary(workflow)
+
+    assert %WorkItem{stage_id: ^first, stage_state: :running, take_in: 2} =
+             Repo.get!(WorkItem, work_item.id)
+
+    run =
+      Repo.one!(from r in DispatchRun, where: r.work_item_id == ^work_item.id and r.take_in == 2)
+
+    assert %DispatchRun{stage_id: ^first, workflow: ^workflow} = run
+
+    assert %RunHarness{state: :pending, workflow: ^workflow} =
+             Repo.get_by!(RunHarness, dispatch_run_id: run.id)
+
+    assert_enqueued(worker: WalkJob, args: %{"dispatch_run_id" => run.id})
+  end
+
   @tag with_features: Apiary.Features.all() -- [:workflow_model]
   test "no process version: no_process", %{scope: scope} do
     Repo.delete_all(
