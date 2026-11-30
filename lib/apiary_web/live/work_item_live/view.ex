@@ -417,12 +417,11 @@ defmodule ApiaryWeb.WorkItemLive.View do
     })
   end
 
-  # The fields to follow of a registered run of Explore that is running or about to run;
-  # nil for any other run.
+  # The fields to follow of a registered run, of any stage, that is running or about to
+  # run; nil for any other run.
   @doc false
-  def live_heard(%{heard: %{state: state} = heard, other_stage: false})
-      when state in ["pending", "running"],
-      do: heard
+  def live_heard(%{heard: %{state: state} = heard}) when state in ["pending", "running"],
+    do: heard
 
   def live_heard(_run), do: nil
 

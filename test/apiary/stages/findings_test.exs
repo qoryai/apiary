@@ -295,7 +295,8 @@ defmodule Apiary.Stages.FindingsTest do
   end
 
   describe "the escalation at a limit" do
-    test "lists the open findings of the stage in place of the verdict's points", %{scope: scope} do
+    test "lists the open findings of the stage, each with its fix, in place of the verdict's points",
+         %{scope: scope} do
       work_item =
         at_limit!(scope, [
           {@build, "non-blocking", "A name is too long"},
@@ -307,7 +308,8 @@ defmodule Apiary.Stages.FindingsTest do
                %{
                  "text" =>
                    "2 of 2 rounds ran, and 2 review findings are still open. " <>
-                     "f2: The total is wrong. f1: A name is too long.",
+                     "f2: The total is wrong. Subtract the discount first. " <>
+                     "f1: A name is too long. Subtract the discount first.",
                  "open_findings" => 2,
                  "fix" =>
                    "Read the 2 open findings, then pick Accept as it is or Run another round."

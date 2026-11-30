@@ -547,6 +547,11 @@ defmodule ApiaryWeb.WorkItemListComponents do
     doc:
       "`:mark`, with `:words` for a live work item, in place of the status, under the feature `workflow_model`"
 
+  attr :liveness, :atom,
+    default: nil,
+    doc:
+      "the running run's `:alive` or `:quiet` (`ApiaryWeb.WorkItemLive.View.liveness_of/1`), for a running mark; nil draws it blue and still"
+
   def work_item_row(assigns) do
     work_item = assigns.work_item
     owner = work_item.owner
@@ -565,7 +570,7 @@ defmodule ApiaryWeb.WorkItemListComponents do
     ~H"""
     <li id={@id}>
       <.link navigate={@navigate} class={["q-wl-row", @hot && "q-wl-row-hot"]}>
-        <.work_item_mark kind={@mark} />
+        <.work_item_mark kind={@mark} liveness={@liveness} />
         <span class="q-wl-no">#{@work_item.number}</span>
         <span class="q-wl-ttl">
           <b>

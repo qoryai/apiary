@@ -12,7 +12,8 @@ defmodule Apiary.Stages.Points do
   # run's point has `fix`, the stop cause's fix line, where the cause has one, and the
   # point of a return limit has `fix` with the count of returns. The text of a
   # `round_limit` point with open findings is its sentence followed by the text of each
-  # finding, up to 20, so it is longer than one sentence. A point of
+  # finding, up to 20, each followed by its fix where it has one, so it is longer than one
+  # sentence. A point of
   # a failed check opens with its action, "Run another round:", and has `action_in_text`
   # set to true, so the page adds no action sentence after it, and `missing_type`, the
   # output type that the run stored no version of. A round limit's point with
@@ -47,7 +48,8 @@ defmodule Apiary.Stages.Points do
 
   # round_limit/3 is the point of a loop that ran `ran` of its `rounds` rounds, with
   # `findings`, the text of each finding still open: the work item's findings
-  # (`Apiary.Findings.texts/1`), else a verdict's points, in their order. The point's text
+  # (`Apiary.Findings.texts/2`), else a verdict's points, each followed by its fix line
+  # where it has one (`Apiary.Stages.Runner`), in their order. The point's text
   # has their number, then each text, of at most @max_findings. Its `fix` is to read them and pick
   # Accept as it is or Run another round; its `without_accept` fix is to read them and
   # pick Run another round; `open_findings` is their number. With no open finding, the
@@ -178,7 +180,7 @@ defmodule Apiary.Stages.Points do
   end
 
   # findings/1 is one point for each of the first @max_findings of `texts`, the open findings
-  # of a stage at its return limit (`Apiary.Findings.texts/1`).
+  # of a stage at its return limit (`Apiary.Findings.texts/2`).
   @doc false
   @spec findings([String.t()]) :: [t]
   def findings(texts), do: texts |> Enum.take(@max_findings) |> Enum.map(&run_again/1)
@@ -186,8 +188,8 @@ defmodule Apiary.Stages.Points do
   # return_action/2 is the member's action at a return limit to the stage `to`, for the
   # controls the escalation card shows: Move back and Accept as it is (`:accept`), Move
   # back and Start with the entry `workflow` (`{:start, workflow}`), Move back alone
-  # (`:move_back`), or the switch buttons, whose labels `labels` lists in one string
-  # (`{:switch, labels}`), in the calling process's locale.
+  # (`:move_back`), or the switch buttons, whose labels `labels` lists in one string, and
+  # Move back (`{:switch, labels}`), in the calling process's locale.
   @doc false
   @spec return_action(
           String.t(),
@@ -211,7 +213,13 @@ defmodule Apiary.Stages.Points do
   def return_action(to, :move_back),
     do: gettext("Pick Move back to return the work item to %{to} once more.", to: to)
 
-  def return_action(_to, {:switch, labels}), do: gettext("Pick %{switches}.", switches: labels)
+  def return_action(to, {:switch, labels}),
+    do:
+      gettext(
+        "Pick %{switches}, or pick Move back to return the work item to %{to} once more.",
+        switches: labels,
+        to: to
+      )
 
   # no_verdict/0 is the point of a run outside a loop that ended with no verdict
   # (`Apiary.Stages.Runner`).

@@ -2203,6 +2203,26 @@ defmodule Apiary.StagesTest do
       assert [%{kind: :check}, %{kind: :check}] = Stages.notes(work_item)
     end
 
+    test "at the round limit, a verdict point's fix line stays in the point", %{scope: scope} do
+      save!(scope, [
+        passed_explore(),
+        stage(@build, "Build", [
+          %{"loop" => %{"rounds" => 1, "body" => [%{"workflow" => "capture-demo"}]}}
+        ])
+      ])
+
+      fix = "Move the work item back to Shape and agree the API first."
+      point = Map.put(again("The plan and the code use two APIs."), "fix", fix)
+      work_item = take_in!(scope) |> end_run!(verdict("changes-requested", [point]))
+
+      assert %Escalation{cause: :round_limit, points: [%{"text" => text}]} =
+               escalation(work_item)
+
+      assert text ==
+               "1 of 1 round ran, and 1 review finding is still open. " <>
+                 "The plan and the code use two APIs. " <> fix
+    end
+
     test "a workflow's report reads the questions named main alone", %{scope: scope} do
       save!(scope, [
         passed_explore(),
@@ -2552,62 +2572,65 @@ defmodule Apiary.StagesTest do
       work_item
     end
 
-    test "a withdrawal of a covered name reopens the gate, another name of the type left",
-         %{scope: scope} do
-      # The gate reopened here before `withdrawn_since?/2` existed: name a's version is not
-      # among the covered ones.
+    test "a run does not withdraw a covered name, and the gate stays done", %{scope: scope} do
       work_item = done_with_walkthroughs!(scope, ["a", "b"])
 
-      {:ok, _withdrawal} =
-        Artifacts.withdraw({:run, live_run!(work_item)}, work_item, "walkthrough",
-          name: "b",
-          stage_id: @explore
-        )
+      for name <- ["a", "b"] do
+        assert {:error, {:withdraw, {:approved, 1}}} =
+                 Artifacts.withdraw({:run, live_run!(work_item)}, work_item, "walkthrough",
+                   name: name,
+                   stage_id: @explore
+                 )
+      end
 
-      assert Stages.status(work_item).state == :at_gate
-    end
-
-    test "a withdrawal of the only name of a covered output reopens the gate", %{scope: scope} do
-      work_item = done_with_walkthroughs!(scope, ["main"])
-
-      {:ok, _withdrawal} =
-        Artifacts.withdraw({:run, live_run!(work_item)}, work_item, "walkthrough",
-          stage_id: @explore
-        )
-
-      assert Stages.status(work_item).state == :at_gate
+      assert Stages.status(work_item).state == :done
     end
 
     test "a withdrawal by a run a member cancelled leaves the name and the gate as they were",
          %{scope: scope} do
+      # scenario-2 comes after the approval, so no approval covers it. A run of Explore's
+      # workflow pushes it, so the gate none's newest outputs take it in.
       work_item = done_with_walkthroughs!(scope, ["main"])
+      explore = %{live_run!(work_item) | workflow: "explore-a-ticket"}
+      {:ok, %{number: 1}} = push_walkthrough(explore, "scenario-2")
+      assert Stages.status(work_item).state == :at_gate
       run = live_run!(work_item)
 
       {:ok, _withdrawal} =
-        Artifacts.withdraw({:run, run}, work_item, "walkthrough", stage_id: @explore)
-
-      assert Stages.status(work_item).state == :at_gate
-      cancel_run!(scope, run)
+        Artifacts.withdraw({:run, run}, work_item, "walkthrough",
+          name: "scenario-2",
+          stage_id: @explore
+        )
 
       assert Stages.status(work_item).state == :done
-      assert [walkthrough] = Enum.filter(Artifacts.list(work_item), &(&1.type == "walkthrough"))
+      cancel_run!(scope, run)
+
+      assert Stages.status(work_item).state == :at_gate
+
+      assert %{} =
+               walkthrough =
+               Enum.find(Artifacts.list(work_item), &(&1.name == "scenario-2"))
+
       refute Artifacts.withdrawn?(walkthrough)
-      assert Artifacts.exists?(work_item, @explore, "walkthrough")
-      assert MapSet.member?(Explore.versions(work_item.id, work_item.take_in), {"walkthrough", 1})
     end
 
     test "a run withdraws a name again after a withdrawal by a run a member cancelled",
          %{scope: scope} do
       work_item = done_with_walkthroughs!(scope, ["main"])
+      {:ok, %{number: 1}} = push_walkthrough(live_run!(work_item), "scenario-2")
       cancelled = live_run!(work_item)
 
       {:ok, _withdrawal} =
-        Artifacts.withdraw({:run, cancelled}, work_item, "walkthrough", stage_id: @explore)
+        Artifacts.withdraw({:run, cancelled}, work_item, "walkthrough",
+          name: "scenario-2",
+          stage_id: @explore
+        )
 
       cancel_run!(scope, cancelled)
 
       assert {:ok, %{number: 3, withdrawn: true}} =
                Artifacts.withdraw({:run, live_run!(work_item)}, work_item, "walkthrough",
+                 name: "scenario-2",
                  stage_id: @explore
                )
     end
@@ -2712,23 +2735,28 @@ defmodule Apiary.StagesTest do
                )
     end
 
-    test "a run withdraws a name whose approval is automatic", %{scope: scope} do
+    test "a run does not withdraw a name whose approval is automatic", %{scope: scope} do
       work_item = done_with_walkthroughs!(scope, ["main"], :automatic)
 
-      assert {:ok, %{number: 2, withdrawn: true}} =
+      assert {:error, {:withdraw, {:approved, 1}}} =
                Artifacts.withdraw({:run, live_run!(work_item)}, work_item, "walkthrough",
                  stage_id: @explore
                )
+
+      assert [%{number: 1}] = versions(work_item, "walkthrough")
     end
 
-    test "a run withdraws a name whose newer version no person approved", %{scope: scope} do
+    test "a run does not withdraw a name whose older version a person approved",
+         %{scope: scope} do
       work_item = done_with_walkthroughs!(scope, ["main"], :person)
       {:ok, %{number: 2}} = push_walkthrough(live_run!(work_item), "main")
 
-      assert {:ok, %{number: 3, withdrawn: true}} =
+      assert {:error, {:withdraw, {:approved, 1}}} =
                Artifacts.withdraw({:run, live_run!(work_item)}, work_item, "walkthrough",
                  stage_id: @explore
                )
+
+      assert [%{number: 2}, %{number: 1}] = versions(work_item, "walkthrough")
     end
   end
 
@@ -5492,6 +5520,67 @@ defmodule Apiary.StagesTest do
     defp version_id(work_item, type, number),
       do: Enum.find(versions(work_item, type), &(&1.number == number)).public_id
 
+    # Build, whose plan-the-build makes the build plan, with a gate none, then Verify, which
+    # reads the build plan.
+    defp plan_then_verify!(scope) do
+      {:ok, _type} =
+        Artifacts.create_type(scope, scope.workspace, %{
+          "name" => "build-plan",
+          "base_view" => "document"
+        })
+
+      save!(scope, [
+        stage(@explore, "Build", [%{"workflow" => "plan-the-build"}], %{
+          "outputs" => [%{"type" => "build-plan", "required" => true}],
+          "gate" => %{"kind" => "none"}
+        }),
+        stage(@shape, "Verify", [%{"workflow" => "verify-a-ticket"}], %{
+          "inputs" => [%{"type" => "build-plan", "required" => true}]
+        })
+      ])
+    end
+
+    test "a Verify run does not withdraw the approved build plan", %{scope: scope} do
+      plan_then_verify!(scope)
+      work_item = take_in!(scope) |> end_run!(pushes(["build-plan"], 1, "passed"))
+      assert %WorkItem{stage_id: @shape} = work_item
+
+      verify = live_stage_run!(work_item, @shape)
+      assert %DispatchRun{workflow: "verify-a-ticket"} = verify
+
+      assert {:error, {:withdraw, {:approved, 1}}} =
+               Artifacts.withdraw({:run, verify}, work_item, "build-plan", stage_id: @shape)
+
+      assert [%{number: 1, withdrawn: false}] = versions(work_item, "build-plan")
+    end
+
+    test "approves the stage workflow's build plan, not a newer one of another workflow",
+         %{scope: scope} do
+      plan_then_verify!(scope)
+
+      work_item =
+        take_in!(scope)
+        |> end_run!(fn run, registered ->
+          pushes(["build-plan"], 1).(run, registered)
+          # A session of Verify's workflow, which Build does not run, pushes a newer build plan.
+          pushes(["build-plan"], 2).(%{run | workflow: "verify-a-ticket"}, registered)
+          verdict("passed").(run, registered)
+        end)
+
+      assert [
+               %{number: 2, workflow: "verify-a-ticket"},
+               %{number: 1, workflow: "plan-the-build"}
+             ] = versions(work_item, "build-plan")
+
+      plan = version_id(work_item, "build-plan", 1)
+
+      assert [%GateDecision{kind: :approve, automatic: true, versions: [^plan]}] =
+               decisions(work_item)
+
+      assert %WorkItem{stage_id: @shape} = work_item
+      assert [%{type: "build-plan", version: %{id: ^plan}}] = Stages.inputs(work_item)
+    end
+
     test "a passed run records an approval of the newest outputs, and Verify's run reads them",
          %{scope: scope} do
       build_then_verify!(scope)
@@ -5737,9 +5826,7 @@ defmodule Apiary.StagesTest do
              ] = index.()
     end
 
-    test "an input leaves out a withdrawn name; a push of files lists it again", %{
-      scope: scope
-    } do
+    test "an input keeps an approved name, as a run cannot withdraw it", %{scope: scope} do
       save!(scope, [
         explore_stage(%{
           "outputs" => [
@@ -5765,57 +5852,16 @@ defmodule Apiary.StagesTest do
       assert [%{version: %{id: id}}] = Stages.inputs(work_item)
       assert id == walkthrough.public_id
 
-      # A run of the work item that has not ended withdraws the walkthrough.
-      run = live_run!(work_item)
-
-      {:ok, withdrawal} =
-        Artifacts.withdraw({:run, run}, work_item, "walkthrough", stage_id: @explore)
-
-      assert %{number: 2, withdrawn: true, files: []} = withdrawal
-      assert [%{type: "walkthrough", version: nil}] = Stages.inputs(work_item)
-
-      # The index has the name, its newest version marked.
-      assert [%{versions: [%{number: 2, withdrawn: true}, %{number: 1, withdrawn: false}]}] =
-               Enum.filter(Stages.artifact_index(work_item), &(&1.type == "walkthrough"))
-
-      {:ok, _version} = push_walkthrough(run, "main")
+      # A run of the work item that has not ended cannot withdraw the walkthrough.
+      assert {:error, {:withdraw, {:approved, 1}}} =
+               Artifacts.withdraw({:run, live_run!(work_item)}, work_item, "walkthrough",
+                 stage_id: @explore
+               )
 
       assert [%{version: %{id: ^id}}] = Stages.inputs(work_item)
-    end
 
-    test "an input keeps a name a run a member cancelled withdrew", %{scope: scope} do
-      save!(scope, [
-        explore_stage(%{
-          "outputs" => [
-            %{"type" => "proposal", "required" => true},
-            %{"type" => "walkthrough", "required" => false}
-          ]
-        }),
-        stage(@shape, "Shape", [], %{"inputs" => [%{"type" => "walkthrough", "required" => true}]})
-      ])
-
-      work_item =
-        take_in!(scope)
-        |> end_run!(fn run, registered ->
-          Apiary.WorkItemsFixtures.push_result!(run, registered, understood_result())
-          {:ok, _version} = push_walkthrough(run, "main")
-        end)
-
-      {:ok, work_item} =
-        Stages.approve(scope, work_item, nil, expect_stage: reload(work_item).stage_id)
-
-      automatic_approval!(work_item)
-      [walkthrough] = versions(work_item, "walkthrough")
-      run = live_run!(work_item)
-
-      {:ok, _withdrawal} =
-        Artifacts.withdraw({:run, run}, work_item, "walkthrough", stage_id: @explore)
-
-      assert [%{type: "walkthrough", version: nil}] = Stages.inputs(work_item)
-      cancel_run!(scope, run)
-
-      assert [%{version: %{id: id}}] = Stages.inputs(work_item)
-      assert id == walkthrough.public_id
+      assert [%{versions: [%{number: 1, withdrawn: false}]}] =
+               Enum.filter(Stages.artifact_index(work_item), &(&1.type == "walkthrough"))
     end
   end
 
@@ -8170,7 +8216,7 @@ defmodule Apiary.StagesTest do
     @on_standard %{"track" => "standard"}
 
     # Explore offers both tracks, Shape runs on Standard only, Build offers no track.
-    defp switch_process!(scope, offered \\ ["standard", "fast-track"]) do
+    defp switch_process!(scope, offered \\ ["standard", "fast-track"], more \\ []) do
       {:ok, _type} =
         Artifacts.create_type(scope, scope.workspace, %{
           "name" => "build-report",
@@ -8187,6 +8233,7 @@ defmodule Apiary.StagesTest do
           stage(@build, "Build", [%{"workflow" => "make-a-small-change"}], %{
             "outputs" => [%{"type" => "build-report", "required" => false}]
           })
+          | more
         ]
       }
 
@@ -8195,8 +8242,8 @@ defmodule Apiary.StagesTest do
 
     # The work item escalated in its stage, on the track `track` that Explore's gate
     # recorded: Build on Fast track, which passes Shape over, else Shape.
-    defp escalated!(scope, track, stage_id) do
-      switch_process!(scope)
+    defp escalated!(scope, track, stage_id, more \\ []) do
+      switch_process!(scope, ["standard", "fast-track"], more)
       work_item = take_in!(scope) |> end_run!(understood_result())
       {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: track)
 
@@ -8360,17 +8407,43 @@ defmodule Apiary.StagesTest do
       assert {:ok, %WorkItem{stage_id: @shape}} = switch(scope, work_item, "standard")
     end
 
-    test "a person's move is refused where the escalation is offered a switch, and not otherwise",
-         %{scope: scope} do
+    test "a person's move resolves an escalation that is offered a switch", %{scope: scope} do
       work_item = escalated_in_build!(scope, "fast-track")
-      before = decisions(work_item)
 
-      assert Stages.move(scope, work_item, @explore, nil, expect_stage: @build) ==
+      assert {:ok, %WorkItem{stage_id: @explore}} =
+               Stages.move(scope, work_item, @explore, nil, expect_stage: @build)
+
+      assert %Escalation{resolution: :move_back} =
+               Repo.get_by(Escalation, work_item_id: work_item.id)
+    end
+
+    test "a forward move is refused while the escalation is offered a switch", %{scope: scope} do
+      verify = [stage(@verify, "Verify", [%{"workflow" => "verify-a-ticket"}], %{})]
+      work_item = escalated!(scope, "fast-track", @build, verify)
+
+      assert Stages.move(scope, work_item, @verify, nil, expect_stage: @build) ==
                {:error, :invalid}
 
       assert %WorkItem{stage_id: @build, stage_state: :escalated} = reload(work_item)
       assert %Escalation{resolution: nil} = escalation(work_item)
-      assert decisions(work_item) == before
+    end
+
+    test "a move to the same stage is refused while the escalation is offered a switch",
+         %{scope: scope} do
+      work_item = escalated_in_build!(scope, "fast-track")
+
+      assert Stages.move(scope, work_item, @build, nil, expect_stage: @build) ==
+               {:error, :invalid}
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = reload(work_item)
+      assert %Escalation{} = escalation(work_item)
+    end
+
+    test "a forward move is allowed where the escalation is offered no switch", %{scope: scope} do
+      work_item = escalated!(scope, "standard", @shape)
+
+      assert {:ok, %WorkItem{stage_id: @build}} =
+               Stages.move(scope, work_item, @build, nil, expect_stage: @shape)
     end
 
     test "a person's move of a work item on the gate's first track still resolves the escalation",
@@ -8499,15 +8572,12 @@ defmodule Apiary.StagesTest do
                Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @shape)
     end
 
-    test "an escalation that is offered a switch refuses Accept as it is and Move back",
-         %{scope: scope} do
+    test "an escalation that is offered a switch refuses Accept as it is", %{scope: scope} do
       work_item = escalated_in_build!(scope, "fast-track")
       before = decisions(work_item)
 
-      for resolution <- [:accept, {:move_back, @explore}, {:move_back, @shape}] do
-        assert Stages.resolve_escalation(scope, work_item, resolution, nil, expect_stage: @build) ==
-                 {:error, :invalid}
-      end
+      assert Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @build) ==
+               {:error, :invalid}
 
       assert %WorkItem{stage_id: @build, stage_state: :escalated} = reload(work_item)
       assert %Escalation{resolution: nil} = escalation(work_item)
@@ -8516,6 +8586,40 @@ defmodule Apiary.StagesTest do
       # Run another round and Close are kept.
       assert {:ok, %WorkItem{state: :closed}} =
                Stages.resolve_escalation(scope, work_item, :close, nil, expect_stage: @build)
+    end
+
+    test "Move back beside a switch starts the stage picked again, with the note",
+         %{scope: scope} do
+      work_item = escalated_in_build!(scope, "fast-track")
+      note = "Agree the API first."
+
+      assert {:ok, %WorkItem{stage_id: @shape, stage_state: :running} = moved} =
+               Stages.resolve_escalation(scope, work_item, {:move_back, @shape}, note,
+                 expect_stage: @build
+               )
+
+      assert %Escalation{resolution: :move_back, note: ^note} =
+               Repo.get_by(Escalation, work_item_id: work_item.id)
+
+      assert %DispatchRun{workflow: "shape-a-ticket", stage_id: @shape} = newest_run(moved)
+    end
+
+    test "Move back to Explore beside a switch lets the person pick the track again at its gate",
+         %{scope: scope} do
+      work_item = escalated_in_build!(scope, "fast-track")
+
+      assert {:ok, %WorkItem{stage_id: @explore}} =
+               Stages.resolve_escalation(scope, work_item, {:move_back, @explore}, nil,
+                 expect_stage: @build
+               )
+
+      work_item = reload(work_item)
+      %DispatchRun{workflow: "explore-a-ticket", attempt: attempt} = newest_run(work_item)
+      work_item = end_run!(work_item, understood_result())
+      assert {:ok, _moved} = WorkItems.confirm(scope, work_item, attempt, track: "standard")
+
+      assert %WorkItem{stage_id: @shape} = work_item = reload(work_item)
+      assert Stages.track(work_item) == "standard"
     end
 
     test "a work item with no track, or at a stage before the gate's, is offered no switch",
@@ -10174,6 +10278,48 @@ defmodule Apiary.StagesTest do
       assert %{delivery: :sent} = Repo.get!(Artifacts.Version, pushed.id)
       assert [%{"change_request_id" => id}] = changes(adapter)
       assert id == pushed.public_id
+    end
+
+    test "a gate none's approval sends no newer version that another workflow pushed",
+         %{scope: scope} do
+      {work_item, adapter, content} =
+        delivered_after_gate!(scope, %{"gate" => %{"kind" => "none"}})
+
+      other = Map.put(content, "title", "Change the sale price")
+
+      work_item =
+        end_run!(
+          work_item,
+          fn run, registered ->
+            push_change(content).(run, registered)
+
+            {:ok, _version} =
+              Stages.Artifacts.push(
+                {:run, %{run | workflow: "verify-a-ticket"}},
+                Repo.get!(WorkItem, run.work_item_id),
+                "pull-request",
+                [
+                  %{
+                    filename: "pull-request.json",
+                    content_type: "application/json",
+                    binary: Jason.encode!(other)
+                  }
+                ],
+                stage_id: @explore
+              )
+          end,
+          @write
+        )
+
+      [foreign, own] = versions(work_item, "pull-request")
+      assert %{number: 2, workflow: "verify-a-ticket"} = foreign
+      assert [%GateDecision{automatic: true, versions: covered}] = decisions(work_item)
+      assert own.public_id in covered
+      refute foreign.public_id in covered
+      assert %{delivery: :sent} = Repo.get!(Artifacts.Version, own.id)
+      assert Repo.get!(Artifacts.Version, foreign.id).delivery == nil
+      assert [%{"change_request_id" => id}] = changes(adapter)
+      assert id == own.public_id
     end
 
     test "a gate none's approval raises when the version's file cannot be read, and writes nothing",

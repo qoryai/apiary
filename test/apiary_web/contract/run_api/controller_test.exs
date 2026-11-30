@@ -3040,18 +3040,21 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert RunApiStubs.pushed() == []
     end
 
-    test "withdraws a name whose approval is automatic or of an older version", ctx do
+    test "refuses a name whose approval is automatic or of an older version", ctx do
       automatic = store!(ctx, "screenshot", [file("a.png", "image/png", @png)], name: "auto")
       decide!(ctx, :approve, versions: [automatic.public_id], user_id: nil, automatic: true)
 
-      assert write(ctx, "/artifacts", withdrawal("screenshot", "auto")).status == 201
+      conn = write(ctx, "/artifacts", withdrawal("screenshot", "auto"))
+      assert json_response(conn, 422)["error"] == "type_not_withdrawable"
 
       older = store!(ctx, "screenshot", [file("b.png", "image/png", @png)], name: "older")
       decide!(ctx, :approve, versions: [older.public_id])
       store!(ctx, "screenshot", [file("b.png", "image/png", @png <> "b")], name: "older")
 
       conn = write(ctx, "/artifacts", withdrawal("screenshot", "older"))
-      assert %{"artifact" => %{"version" => %{"number" => 3}}} = json_response(conn, 201)
+      assert json_response(conn, 422)["error"] == "type_not_withdrawable"
+      assert json_response(conn, 422)["message"] =~ "v1"
+      assert RunApiStubs.pushed() == []
     end
 
     test "withdraws a name when a person only requested changes", ctx do
