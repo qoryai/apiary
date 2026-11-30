@@ -1629,7 +1629,6 @@ defmodule Apiary.Stages.RunnerTest do
   describe "a restart of a loop" do
     @criteria_changed %{"when" => %{"input" => "acceptance-criteria", "changed" => true}}
     @implement {0, 0, "implement"}
-    @check {1, 0, "check-criteria"}
 
     # A loop of implement, then a loop of check-criteria that runs while the criteria
     # changed since its last passed run. The output check fails at every end.
