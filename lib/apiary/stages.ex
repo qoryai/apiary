@@ -169,7 +169,8 @@ defmodule Apiary.Stages do
   alias Apiary.Organisations.{Organisation, Workspace}
   alias Apiary.Runs.{Cancel, Run, SessionRecord}
   alias Apiary.Stacks.Sources
-  alias Apiary.Stages.{Approvers, Artifacts, Check, Escalation, GateDecision, Notes, Points}
+  alias Apiary.Stages.{Approvers, Artifacts, Check, Escalation, GateDecision, NoteCriteria}
+  alias Apiary.Stages.{Notes, Points}
   alias Apiary.Stages.{Runner, Session, Skip, Withdrawals}
   alias Apiary.Stages.StopCause
   alias Apiary.WorkItems
@@ -218,7 +219,7 @@ defmodule Apiary.Stages do
   track an approval chooses (`approve/4`, `confirmed/3`); nil, or no `track`, for the
   default.
   """
-  @type expect :: [expect_stage: String.t(), track: String.t() | nil]
+  @type expect :: [expect_stage: String.t(), track: String.t() | nil, criteria: [String.t()]]
 
   # on?/0 is whether the workflow model is on for the instance.
   @doc false
@@ -2051,6 +2052,8 @@ defmodule Apiary.Stages do
   # item enters that key's earlier stage at its first entry instead, and no return is
   # counted (`Apiary.Stages.Runner`). A note that is missing or blank returns
   # `{:error, :note_missing}` and changes nothing: the note is what the next run reads.
+  # `criteria` in `opts` is the ids of the acceptance criteria the note changes
+  # (`note_criteria/3`).
   @doc false
   @spec request_changes(Scope.t(), WorkItem.t(), String.t() | nil, String.t() | nil, expect) ::
           {:ok, WorkItem.t()} | {:error, refusal}
@@ -2067,6 +2070,7 @@ defmodule Apiary.Stages do
            {:ok, work_item, version, stage} <- hold(scope, work_item, opts),
            :ok <- at_gate(work_item, stage),
            :ok <- version_of(work_item, artifact_version_id),
+           {:ok, criteria} <- note_criteria(work_item, note, opts),
            {:ok, _decision} <-
              decide(
                scope,
@@ -2076,7 +2080,8 @@ defmodule Apiary.Stages do
                :request_changes,
                [],
                artifact_version_id,
-               note
+               note,
+               criteria: criteria
              ),
            {:ok, _entry} <-
              audit(scope, work_item, "request_changes", %{
@@ -2099,7 +2104,9 @@ defmodule Apiary.Stages do
   # An accept that would take the stage to its gate returns `{:error, :invalid}` too while
   # a required output of the stage is missing (`accept_needs/4`). An accept also accepts,
   # as the person, every open finding the stage owns (`Apiary.Findings.accept_open/3`), in
-  # the same transaction, before the gate reads them.
+  # the same transaction, before the gate reads them. `criteria` in `opts` is the ids of
+  # the acceptance criteria the note changes (`note_criteria/3`), which the escalation
+  # keeps.
   @doc false
   @spec resolve_escalation(Scope.t(), WorkItem.t(), resolution, String.t() | nil, expect) ::
           {:ok, WorkItem.t()} | {:error, refusal}
@@ -2108,6 +2115,8 @@ defmodule Apiary.Stages do
       with {:ok, note} <- note(note),
            {:ok, work_item, version, stage} <- hold(scope, work_item, opts),
            %Escalation{} = escalation <- escalation!(work_item, version, stage),
+           {:ok, criteria} <- note_criteria(work_item, note, opts),
+           escalation = %{escalation | criteria: criteria},
            :ok <- switch_only(work_item, version, stage, resolution),
            :ok <- accept_outputs(work_item, version, stage, resolution),
            :ok <- accept_findings(scope, work_item, stage, resolution),
@@ -2297,7 +2306,9 @@ defmodule Apiary.Stages do
   # track that an approval at the gate it passes would record with none chosen
   # (`moved_track/4`), on the move's gate decision, so `track/1` reads it as it reads an
   # approval's. A move resolves an open escalation of the stage as `:move_back` with no
-  # note: the move's decision keeps the note, so the next run reads it once (`notes/1`).
+  # note: the move's decision keeps the note, so the next run reads it once (`notes/1`),
+  # with `criteria` in `opts`, the ids of the acceptance criteria it changes
+  # (`note_criteria/3`).
   @doc false
   @spec move(Scope.t(), WorkItem.t(), String.t(), String.t() | nil, expect) ::
           {:ok, WorkItem.t()} | {:error, refusal}
@@ -2310,10 +2321,12 @@ defmodule Apiary.Stages do
              Processes.stage(version, stage_id) || {:error, :unknown_stage},
            :ok <- moved_forward(work_item, version, stage, target),
            {:ok, track} <- moved_track(work_item, version, stage, target),
+           {:ok, criteria} <- note_criteria(work_item, note, opts),
            {:ok, _decision} <-
              decide(scope, work_item, version, stage, :move, [], nil, note,
                track: track,
-               to_stage_id: target["id"]
+               to_stage_id: target["id"],
+               criteria: criteria
              ),
            {:ok, _entry} <-
              audit(scope, work_item, "move", %{
@@ -3340,7 +3353,9 @@ defmodule Apiary.Stages do
   # request for changes, a move, an escalation, an answer to a question and the comment of
   # Run another round have `id`, their public id (`gd_…`, `es_…`, `an_…`, `rc_…`); a run
   # sends it as `decision` in a push (`Apiary.Stages.Notes`). Every other review comment,
-  # a reply and a check have `id` nil.
+  # a reply and a check have `id` nil. A request for changes, a move and an escalation
+  # have `criteria`, the ids of the acceptance criteria the note changes, in the order of
+  # the criteria (`Apiary.Stages.NoteCriteria`).
   #
   # Only open notes are listed. A note closes once its stage has an approval after it,
   # and a move once the stage it went to has one: a person's, or the automatic approval
@@ -3367,6 +3382,7 @@ defmodule Apiary.Stages do
             to_stage_id: d.to_stage_id,
             user_id: d.user_id,
             note: d.note,
+            criteria: d.criteria,
             artifact_version_id: d.artifact_version_id,
             inserted_at: d.inserted_at
           }
@@ -3381,6 +3397,7 @@ defmodule Apiary.Stages do
             stage_id: e.stage_id,
             user_id: e.resolved_by_id,
             note: e.note,
+            criteria: e.criteria,
             artifact_version_id: nil,
             inserted_at: e.resolved_at,
             resolution: e.resolution
@@ -4871,7 +4888,8 @@ defmodule Apiary.Stages do
   end
 
   # `track` is the track an approval or a move forward records, nil for the other kinds.
-  # `to_stage_id` is the stage a move goes to, nil for the other kinds.
+  # `to_stage_id` is the stage a move goes to, nil for the other kinds. `criteria` is the
+  # checked ids of the acceptance criteria a note changes (`note_criteria/3`), [] for none.
   defp decide(
          scope,
          work_item,
@@ -4881,7 +4899,7 @@ defmodule Apiary.Stages do
          covered,
          artifact_version_id,
          note,
-         fields \\ []
+         fields
        ) do
     %GateDecision{
       public_id: PublicId.generate(GateDecision.prefix()),
@@ -4896,6 +4914,7 @@ defmodule Apiary.Stages do
       versions: covered,
       artifact_version_id: artifact_version_id,
       note: note,
+      criteria: Keyword.get(fields, :criteria, []),
       track: fields[:track],
       left_stage_entered_at: if(kind == :move, do: work_item.stage_entered_at),
       to_stage_id: fields[:to_stage_id],
@@ -4904,6 +4923,16 @@ defmodule Apiary.Stages do
     }
     |> PublicId.Insert.insert()
   end
+
+  # The ids of the acceptance criteria that a person's note changes, `criteria` in
+  # `opts`, checked and put in the order of the criteria (`NoteCriteria.checked/2`): an
+  # id that is not one of the live criteria of the work item's newest acceptance criteria
+  # is `{:error, {:invalid, :criteria}}`. With no note there is none to change, so the
+  # record keeps no criteria.
+  defp note_criteria(_work_item, nil, _opts), do: {:ok, []}
+
+  defp note_criteria(work_item, _note, opts),
+    do: NoteCriteria.checked(work_item, Keyword.get(opts, :criteria, []))
 
   defp version_of(_work_item, nil), do: :ok
 
@@ -5078,7 +5107,8 @@ defmodule Apiary.Stages do
           resolution: resolution,
           resolved_by_id: scope && scope.user && scope.user.id,
           resolved_at: DateTime.utc_now(),
-          note: note
+          note: note,
+          criteria: escalation.criteria
         ]
       )
 
