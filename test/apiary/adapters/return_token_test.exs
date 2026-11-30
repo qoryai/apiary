@@ -167,7 +167,6 @@ defmodule Apiary.Adapters.ReturnTokenTest do
       map = members()
 
       changed = [
-        Jason.encode!(Map.put(map, "extra", 1)),
         Jason.encode!(Map.delete(map, "nonce")),
         Jason.encode!(Map.delete(map, "connection_id")),
         Jason.encode!(Map.delete(map, "outcome")),
@@ -210,6 +209,65 @@ defmodule Apiary.Adapters.ReturnTokenTest do
       end
 
       assert {:ok, _} = ReturnToken.verify(token(Jason.encode!(map), secret), [public])
+    end
+  end
+
+  describe "must_understand" do
+    @schema Path.expand(
+              "../../fixtures/integration-contract/schema/connect-return.schema.json",
+              __DIR__
+            )
+
+    test "the reader reads every member the contract defines" do
+      assert Apiary.MustUnderstandPointers.reads(ReturnToken.reads()) ==
+               Apiary.MustUnderstandPointers.schema(@schema)
+    end
+
+    test "a member the contract does not define is ignored, at any depth" do
+      %{public: public, secret: secret} = pair()
+      map = members()
+      assert {:ok, read} = ReturnToken.verify(token(Jason.encode!(map), secret), [public])
+
+      refused = members(%{"outcome" => "refused", "reason" => "connection_held"})
+
+      assert {:ok, read_refused} =
+               ReturnToken.verify(token(Jason.encode!(refused), secret), [public])
+
+      assert read_refused.reason == :connection_held
+
+      for {body, expected} <- [
+            {Map.put(map, "extra", 1), read},
+            {Map.put(map, "extra", %{"a" => [1, %{"b" => nil}]}), read},
+            {Map.put(map, "Must_Understand", ["/zz"]), read},
+            {Map.put(map, "must_understand", []), read},
+            {Map.put(map, "must_understand", ["/outcome", "/nonce", "/expires_at"]), read},
+            {Map.put(refused, "must_understand", ["/reason"]), read_refused}
+          ] do
+        assert ReturnToken.verify(token(Jason.encode!(body), secret), [public]) ==
+                 {:ok, expected},
+               inspect(body)
+      end
+    end
+
+    test "a payload whose must_understand lists a member the reader does not read is refused" do
+      %{public: public, secret: secret} = pair()
+
+      for list <- [
+            ["/extra"],
+            ["/must_understand"],
+            ["/Outcome"],
+            ["/outcome/0"],
+            ["/outcome", "/outcome"],
+            ["/outcome~2"],
+            ["/outcome\n"],
+            nil,
+            "/outcome"
+          ] do
+        body = Map.merge(members(), %{"extra" => 1, "must_understand" => list})
+
+        assert ReturnToken.verify(token(Jason.encode!(body), secret), [public]) == :error,
+               inspect(list)
+      end
     end
   end
 

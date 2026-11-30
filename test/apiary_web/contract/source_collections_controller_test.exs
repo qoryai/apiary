@@ -142,7 +142,7 @@ defmodule ApiaryWeb.Contract.SourceCollectionsControllerTest do
         Map.put(body, "version", 2),
         Map.put(body, "connection_id", "ac_short"),
         Map.put(body, "connection_id", "na_0000000000000000"),
-        Map.put(body, "extra", true),
+        Map.merge(body, %{"extra" => true, "must_understand" => ["/extra"]}),
         Map.put(body, "collections", List.duplicate(collection, 101)),
         collection_with.(%{"ref" => ""}),
         collection_with.(%{"ref" => String.duplicate("é", 201)}),
@@ -159,7 +159,6 @@ defmodule ApiaryWeb.Contract.SourceCollectionsControllerTest do
         collection_with.(%{"target" => %{"collection" => ""}}),
         collection_with.(%{"target" => %{"address" => %{"system" => "github.com"}}}),
         collection_with.(%{"target" => nil}),
-        collection_with.(%{"name" => "x"}),
         Map.put(body, "collections", [Map.delete(collection, "title")]),
         listing_with.(%{"id" => ""}),
         listing_with.(%{"id" => String.duplicate("i", 201)}),
@@ -356,7 +355,9 @@ defmodule ApiaryWeb.Contract.SourceCollectionsControllerTest do
       body = fresh("sources-disconnect/code-host.json", ctx)
 
       for bad <- [
-            fresh("closed/sources-disconnect-with-reason.json", ctx),
+            Map.put(fresh("closed/sources-disconnect-with-reason.json", ctx), "must_understand", [
+              "/reason"
+            ]),
             fresh("invalid/sources-disconnect-without-connection-id.json", ctx),
             Map.delete(body, "connection_id"),
             Map.put(body, "connection_id", nil),
