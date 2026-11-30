@@ -3558,9 +3558,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - `run_pushed_commits` (20261117150000, 20261128093700): a new table, one row for each
   commit and place that a run reported it pushed, with the column `collection`
   (`NOT NULL`): the collection of the target of the run that reported the commit, as it
-  was when the run reported it. The second migration adds `collection` to the table that the first
-  one creates. Nothing exists to fill. Rolling back the second drops the column, and
-  rolling back the first drops the table.
+  was when the run reported it. The second migration adds `collection` to the table that
+  the first one creates. Nothing exists to fill. Rolling back the second drops the
+  column, and rolling back the first drops the table.
 <!-- /feature -->
 <!-- feature: factory -->
 - `dispatches` (20261127140000): Adds `dispatches.machine_lifetime_minutes`.

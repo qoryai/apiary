@@ -6,9 +6,10 @@ defmodule Apiary.Runs.PushedCommit do
   #
   # `collection` is the collection of the run's target when the run reported the commit
   # (`Apiary.Runs.Target.dispatched/1`). `system` and `path` are the place the commit went
-  # to, labels as the run sent them (`Apiary.Runs.Target.label/1`). `commit` is the full commit id, 40 or 64 lowercase hex
-  # characters: Qory Apiary reads no git, so it checks only that form. `sequence` is the
-  # position in the run's list, from 1; `at` is when Qory Apiary stored the row.
+  # to, labels as the run sent them (`Apiary.Runs.Target.label/1`). `commit` is the full
+  # commit id, 40 or 64 lowercase hex characters: Qory Apiary reads no git, so it checks
+  # only that form. `sequence` is the position in the run's list, from 1; `at` is when
+  # Qory Apiary stored the row.
   #
   # Not an event projection: the rows are kept when a run's events are pruned
   # (`Apiary.Retention`) and go with the run.

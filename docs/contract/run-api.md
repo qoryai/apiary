@@ -869,8 +869,8 @@ of the work item can continue from them. The body, at most 64 KiB:
 - Qory Apiary appends one entry for each commit and place, in the order of `repositories`,
   to the run's list, with the collection of the run's target. A commit that the run
   reported before for the same `system` and `path`, or twice in one body, is stored once
-  and takes no position: the run may send a report again. Entries of one run are in the order Apiary recorded them, and two posts
-  in the same second keep that order.
+  and takes no position: the run may send a report again. Entries of one run are in the
+  order Qory Apiary recorded them, and two posts in the same second keep that order.
 - Returns `204`, signed, with no body.
 - The report is stored under the lock of the work item that a push, a verdict, the end of a
   run and a cancel also take. A cancel that a member requested does not refuse it: the

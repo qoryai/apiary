@@ -45,11 +45,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # While the latest run waits in the queue and no pool can take it (`no_pool/2`), the
   # header shows that at any stage, and so do Explore's tab and, where the page has it,
   # the step card for a run of Explore. A later stage's run has no block that shows a
-  # queued run, so it has the header's words alone. While pools serve the workspace's runs and none can start the queued run's
-  # machine type (`no_fit/3`), the header has the type's name, or the run's key where no
-  # type has that key. The page reads everything again when a machine enrols a key on a
-  # pool that serves the workspace's runs, or on the gateway such a pool's choice leads to
-  # (`listen_to_pools/1`).
+  # queued run, so it has the header's words alone. While pools serve the workspace's runs
+  # and none can start the queued run's machine type (`no_fit/3`), the header has the
+  # type's name, or the run's key where no type has that key. The page reads everything
+  # again when a machine enrols a key on a pool that serves the workspace's runs, or on the
+  # gateway such a pool's choice leads to (`listen_to_pools/1`).
   #
   # **What a reader does.** Undo, Close, Run Explore again, Run another round, Confirm,
   # and a reply to a review comment on its form page (`?reply=<id>`), each
