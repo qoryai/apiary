@@ -350,8 +350,7 @@ has `revision` 1. Qory Apiary ignores a member of a request that the contract do
 define, at any depth, and keeps nothing of it: an offer is kept with its five members
 alone. Qory Apiary reads every member that the contract defines. A request whose
 `must_understand` lists any other member gets `400` `invalid_request`, and so does a list
-that breaks the contract's bounds (at most 32 pointers, none twice, each at most 256
-bytes). A claim answer is a request for a machine: `version`, `revision`,
+that breaks the contract's bounds (Members a reader does not define). A claim answer is a request for a machine: `version`, `revision`,
 `dispatch_id`, `pool_id` (the claiming key's node pool), `lease_until`, `run_code`,
 `gateway_url` and `max_lifetime_minutes`, sent with `Cache-Control: no-store`, and nothing of the run, neither its `run_id`, its
 `step`, its `access`, its `target`, its `subject` nor its `trigger`. The machine lifetime,
@@ -1804,6 +1803,22 @@ recorded contract version as it is. The Forager version never decides the answer
 - if recording the use fails, the request still succeeds.
 
 No header value makes the endpoint answer `500`.
+
+## Members a reader does not define
+
+These readers of Qory Apiary ignore a member that their schema does not define, at any
+depth: a node pool's requests (A run of the queue), the next-session request
+([run-api.md](contract/run-api.md)), an adapter's declaration, listing of collections,
+sources disconnect, grant report, grant end and secrets upload, the plaintext of its
+sealed secrets, its connect return token and its answer to `resolve`, and a source's
+items, comments and failure reports. A sender that needs a member acted on lists the
+member's JSON Pointer in the document's `must_understand`, above all a member that
+narrows something, such as an expiry, a limit or a restriction, since a reader that
+ignored it would allow more than the sender meant. The reader refuses a document whose
+`must_understand` lists a member that the reader does not read, with the refusal it gives
+a document of the wrong form, `400` `invalid_request` for a request. It refuses a list that
+breaks the bounds too: at most 32 pointers, none twice, each at most 256 characters (and
+1,024 bytes), with no line feed, and with `~` only as `~0` or `~1`.
 
 ## Assumed
 
