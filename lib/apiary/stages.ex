@@ -2298,6 +2298,7 @@ defmodule Apiary.Stages do
            {:ok, work_item, version, stage} <- hold(scope, work_item, opts),
            target when is_map(target) <-
              Processes.stage(version, stage_id) || {:error, :unknown_stage},
+           :ok <- back_on_switch(work_item, version, stage, target),
            :ok <- moved_forward(work_item, version, stage, target),
            {:ok, track} <- moved_track(work_item, version, stage, target),
            {:ok, _decision} <-
@@ -2327,27 +2328,32 @@ defmodule Apiary.Stages do
       else: {:ok, nil}
   end
 
-  # A move forward passes the stage, so it is refused while the stage owns an open blocking
-  # finding, and while its open escalation is offered a switch, which leaves only the switch
-  # and Move back; a move back is not.
-  defp moved_forward(work_item, version, stage, target) do
-    if forward?(version, stage, target) do
-      with :ok <- no_forward_on_switch(work_item, version, stage),
-           do: Findings.gate(work_item, stage)
-    else
-      :ok
+  # An open escalation that is offered a switch leaves the switch and Move back, so every
+  # other move, forward or to the same stage, is refused there.
+  defp back_on_switch(%WorkItem{stage_state: :escalated} = work_item, version, stage, target) do
+    cond do
+      back?(version, stage, target) -> :ok
+      switch_offers(work_item, version, stage) -> {:error, :invalid}
+      true -> :ok
     end
   end
 
-  defp no_forward_on_switch(%WorkItem{stage_state: :escalated} = work_item, version, stage) do
-    if switch_offers(work_item, version, stage), do: {:error, :invalid}, else: :ok
-  end
+  defp back_on_switch(_work_item, _version, _stage, _target), do: :ok
 
-  defp no_forward_on_switch(_work_item, _version, _stage), do: :ok
+  # A move forward passes the stage, so it is refused while the stage owns an open blocking
+  # finding; a move back is not.
+  defp moved_forward(work_item, version, stage, target) do
+    if forward?(version, stage, target), do: Findings.gate(work_item, stage), else: :ok
+  end
 
   defp forward?(version, stage, target) do
     ids = Enum.map(version.document["stages"], & &1["id"])
     Enum.find_index(ids, &(&1 == target["id"])) > Enum.find_index(ids, &(&1 == stage["id"]))
+  end
+
+  defp back?(version, stage, target) do
+    ids = Enum.map(version.document["stages"], & &1["id"])
+    Enum.find_index(ids, &(&1 == target["id"])) < Enum.find_index(ids, &(&1 == stage["id"]))
   end
 
   ## What an act would start

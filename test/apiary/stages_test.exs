@@ -8402,6 +8402,17 @@ defmodule Apiary.StagesTest do
       assert %Escalation{resolution: nil} = escalation(work_item)
     end
 
+    test "a move to the same stage is refused while the escalation is offered a switch",
+         %{scope: scope} do
+      work_item = escalated_in_build!(scope, "fast-track")
+
+      assert Stages.move(scope, work_item, @build, nil, expect_stage: @build) ==
+               {:error, :invalid}
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = reload(work_item)
+      assert %Escalation{} = escalation(work_item)
+    end
+
     test "a forward move is allowed where the escalation is offered no switch", %{scope: scope} do
       work_item = escalated!(scope, "standard", @shape)
 
