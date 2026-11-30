@@ -590,6 +590,45 @@ defmodule Apiary.Stages.FindingsTest do
       assert [{"accepted", ^user_id, 1}] = person_events(work_item, 1)
     end
 
+    test "an Approve refused for an open blocking finding leaves it open", %{scope: scope} do
+      entry_process!(scope, "person")
+
+      work_item =
+        take_in!(scope)
+        |> end_run!(
+          raising([{@build, "blocking", "The total is wrong"}, @approval], "changes-requested")
+        )
+
+      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
+
+      assert {:error, {:open_blocking_findings, %{findings: ["f1"]}}} = approve(scope, work_item)
+      assert %Finding{state: "open"} = finding(work_item, 2)
+      assert person_events(work_item, 2) == []
+    end
+
+    test "an Approve refused for a missing output leaves it open", %{scope: scope} do
+      work_item = needs_approval!(scope, "person")
+
+      # A version whose Build also requires a walkthrough, which no run of Build wrote; the
+      # work item keeps its gate when it moves to it.
+      version =
+        save!(scope, [
+          explore_stage(),
+          stage(@build, "Build", [%{"workflow" => "implement-changes"}], %{
+            "gate" => gate("person"),
+            "outputs" => [%{"type" => "walkthrough", "required" => true}]
+          }),
+          stage(@release, "Release", [%{"workflow" => "release-a-change"}], %{})
+        ])
+
+      {:ok, _work_item} = Processes.assign(scope, work_item, version)
+      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = reload(work_item)
+
+      assert {:error, {:outputs_not_written, ["walkthrough"]}} = approve(scope, work_item)
+      assert %Finding{state: "open"} = finding(work_item, 1)
+      assert person_events(work_item, 1) == []
+    end
+
     test "Request changes leaves it open", %{scope: scope} do
       work_item = needs_approval!(scope, "person")
 
