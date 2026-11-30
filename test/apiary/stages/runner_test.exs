@@ -26,7 +26,8 @@ defmodule Apiary.Stages.RunnerTest do
   # Build (§ 4 Figure 2): implement, then a loop of capture-demo and fix-demo-findings.
   defp build, do: stage([wf("implement"), loop([wf("capture-demo"), wf("fix-demo-findings")])])
 
-  defp pos(entry, loop_entry, round), do: %{entry: entry, loop_entry: loop_entry, round: round}
+  defp pos(entry, loop_entry, round, loop_rounds \\ %{}),
+    do: %{entry: entry, loop_entry: loop_entry, round: round, loop_rounds: loop_rounds}
 
   defp queued(%{actions: [{:queue, spec}]}),
     do: {spec.workflow, spec.entry, spec.loop_entry, spec.round}
@@ -1100,7 +1101,7 @@ defmodule Apiary.Stages.RunnerTest do
       outcome = Runner.step(seq, nil, :enter, %{})
       capture = skip("capture-demos", 0, 0, 1)
 
-      assert outcome.position == pos(1, nil, 1)
+      assert outcome.position == pos(1, nil, 1, %{0 => 1})
 
       assert [
                ^capture,
@@ -1201,7 +1202,7 @@ defmodule Apiary.Stages.RunnerTest do
       seq = stage([loop([wf("capture-demos", @demos)], 2), wf("verify-a-ticket")])
       outcome = Runner.step(seq, pos(2, nil, 1), :request_changes, %{counted: []})
 
-      assert outcome.position == pos(1, nil, 1)
+      assert outcome.position == pos(1, nil, 1, %{0 => 1})
 
       assert [
                {:skip, %{workflow: "capture-demos", round: 1}},
@@ -1359,7 +1360,7 @@ defmodule Apiary.Stages.RunnerTest do
       seq = stage([Map.put(loop([wf("fix")], 2), "when", @fast), wf("verify")])
       outcome = Runner.step(seq, pos(1, nil, 1), :request_changes, %{track: "standard"})
 
-      assert outcome.position == pos(1, nil, 1)
+      assert outcome.position == pos(1, nil, 1, %{0 => 1})
       assert [{:skip, %{workflow: "fix"}}, {:queue, %{workflow: "verify"}}] = outcome.actions
     end
 
@@ -1625,6 +1626,109 @@ defmodule Apiary.Stages.RunnerTest do
         loop([wf("implement-changes"), wf("review-changes")])
       ])
     end
+  describe "a restart of a loop" do
+    @criteria_changed %{"when" => %{"input" => "acceptance-criteria", "changed" => true}}
+    @implement {0, 0, "implement"}
+    @check {1, 0, "check-criteria"}
+
+    # A loop of implement, then a loop of check-criteria that runs while the criteria
+    # changed since its last passed run. The output check fails at every end.
+    defp restarting do
+      stage([
+        loop([wf("implement")], 3),
+        loop([wf("check-criteria", @criteria_changed)], 3)
+      ])
+    end
+
+    # The facts once implement stored the criteria at `stored` and check-criteria last
+    # passed on a run queued at `checked` (nil for none).
+    defp criteria_facts(stored, checked) do
+      passed =
+        if checked,
+          do: [%{entry: 1, loop_entry: 0, workflow: "check-criteria", queued_at: checked}],
+          else: []
+
+      %{
+        stored: %{"acceptance-criteria" => [%{at: stored, by: @implement}]},
+        passed: passed,
+        failed_checks: ["walkthrough"]
+      }
+    end
+
+    defp at_minute(minute), do: DateTime.add(~U[2026-11-28 10:00:00.000000Z], minute, :minute)
+
+    defp pass(outcome, facts),
+      do: Runner.step(restarting(), outcome.position, {:run, {:verdict, :passed, nil}}, facts)
+
+    test "a later loop that runs again on a new version does not reset the round of the loop that restarts" do
+      outcome = Runner.step(restarting(), nil, :enter, criteria_facts(at_minute(0), nil))
+      assert queued(outcome) == {"implement", 0, 0, 1}
+
+      # Each round: implement stores new criteria, check-criteria runs on them and passes,
+      # then the failed check starts implement again.
+      {outcome, runs} =
+        Enum.reduce(1..3, {outcome, [queued(outcome)]}, fn round, {outcome, runs} ->
+          stored = at_minute(round * 10)
+          checking = pass(outcome, criteria_facts(stored, at_minute(round * 10 - 5)))
+          assert queued(checking) == {"check-criteria", 1, 0, 1}
+
+          ended = pass(checking, criteria_facts(stored, at_minute(round * 10 + 1)))
+          restart = for {:queue, spec} <- ended.actions, do: {spec.workflow, spec.round}
+          {ended, runs ++ [queued(checking) | restart]}
+        end)
+
+      assert runs == [
+               {"implement", 0, 0, 1},
+               {"check-criteria", 1, 0, 1},
+               {"implement", 2},
+               {"check-criteria", 1, 0, 1},
+               {"implement", 3},
+               {"check-criteria", 1, 0, 1}
+             ]
+
+      assert %{state: :escalated, position: %{entry: 2, round: 3}} = outcome
+
+      assert [{:escalate, :round_limit, [%{"text" => "3 of 3 rounds ran."}, _check]}] =
+               outcome.actions
+    end
+
+    test "a restart records the round each loop left with" do
+      facts = criteria_facts(at_minute(10), at_minute(5))
+      checking = Runner.step(restarting(), pos(0, 0, 2), {:run, {:verdict, :passed, nil}}, facts)
+
+      assert checking.position == pos(1, 0, 1, %{0 => 2})
+
+      ended = pass(checking, criteria_facts(at_minute(10), at_minute(11)))
+
+      assert [{:checks_failed, 3, _gaps}, {:queue, %{workflow: "implement", round: 3}}] =
+               ended.actions
+
+      assert ended.position == pos(0, 0, 3, %{0 => 2, 1 => 1})
+    end
+
+    test "Run another round at the end restarts the loop at its next round" do
+      facts = criteria_facts(at_minute(10), at_minute(11))
+      at_end = pos(2, nil, 1, %{0 => 2, 1 => 1})
+      outcome = Runner.step(restarting(), at_end, {:another_round, :round_limit}, facts)
+
+      assert [{:queue, %{workflow: "implement", entry: 0, round: 3}}] = outcome.actions
+    end
+
+    test "a position with no loop rounds restarts from its round, as before" do
+      facts = criteria_facts(at_minute(10), at_minute(11))
+      checking = Map.delete(pos(1, 0, 1), :loop_rounds)
+
+      outcome = Runner.step(restarting(), checking, {:run, {:verdict, :passed, nil}}, facts)
+
+      assert [{:checks_failed, 2, _gaps}, {:queue, %{workflow: "implement", round: 2}}] =
+               outcome.actions
+
+      at_end = Map.delete(pos(2, nil, 1), :loop_rounds)
+      outcome = Runner.step(restarting(), at_end, {:another_round, :round_limit}, facts)
+      assert [{:queue, %{workflow: "implement", round: 2}}] = outcome.actions
+    end
+  end
+
 
     defp feedback_skip(negated) do
       {:skip,
@@ -1822,7 +1926,7 @@ defmodule Apiary.Stages.RunnerTest do
 
       assert outcome == %{
                state: :waiting_workflow,
-               position: %{entry: 0, loop_entry: nil, round: 1},
+               position: pos(0, nil, 1),
                actions: []
              }
     end

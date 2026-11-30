@@ -3278,6 +3278,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   (`deadlock_detected`). Both now lock the workspace's run counter before they write an
   environment record or a waiting prebuild, so the second waits for the first. Run
   numbers stay in order, without gaps.
+<!-- feature: workflow_model -->
+- A failed output check or Run another round that starts a loop again counts as that loop's
+  next round, so two loops that start each other again stop at the loop's round limit.
+<!-- /feature -->
 - A claim that frees a lapsed prebuild no longer fails when a listing of the prebuild's
   connection, an assign, an unlink, a disconnect, a Backlog switch, a choice or an
   adapter's start writes the same collections at the same time. Those changes now lock

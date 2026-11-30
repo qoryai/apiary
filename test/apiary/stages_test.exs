@@ -3406,6 +3406,73 @@ defmodule Apiary.StagesTest do
       other = in_verify!(scope, nil)
       assert %DispatchRun{workflow: "capture-demos"} = newest_run(other)
     end
+
+    test "a failed check's restart counts as a round of the loop it restarts, after a later loop ran again",
+         %{scope: scope} do
+      {:ok, _type} =
+        Artifacts.create_type(scope, scope.workspace, %{
+          "name" => "demo-scenarios",
+          "base_view" => "document"
+        })
+
+      # Explore lists the scenarios as an output, so a condition of Build may read them.
+      explore =
+        Map.put(passed_explore(), "outputs", [%{"type" => "demo-scenarios", "required" => false}])
+
+      save!(scope, [
+        explore,
+        stage(
+          @build,
+          "Build",
+          [
+            %{"loop" => %{"rounds" => 3, "body" => [%{"workflow" => "write-scenarios"}]}},
+            %{
+              "loop" => %{
+                "rounds" => 3,
+                "body" => [%{"workflow" => "capture-demos", "when" => @new_scenarios}]
+              }
+            }
+          ],
+          %{"outputs" => [%{"type" => "mockup", "required" => true}]}
+        )
+      ])
+
+      # Each round, write-scenarios stores new scenarios and capture-demos runs on them;
+      # the mockup is missing, so write-scenarios starts again at its next round.
+      work_item = take_in!(scope)
+
+      work_item =
+        Enum.reduce(1..2, work_item, fn round, work_item ->
+          assert %DispatchRun{workflow: "write-scenarios", round: ^round} = newest_run(work_item)
+          work_item = end_run!(work_item, passed_with("# Scenario #{round}"))
+          assert %DispatchRun{workflow: "capture-demos", round: 1} = newest_run(work_item)
+          end_run!(work_item, verdict("passed"))
+        end)
+
+      assert %WorkItem{
+               stage_state: :running,
+               stage_round: 3,
+               stage_loop_rounds: %{"0" => 2, "1" => 1}
+             } = work_item
+
+      assert %DispatchRun{workflow: "write-scenarios", round: 3} = newest_run(work_item)
+
+      work_item =
+        work_item |> end_run!(passed_with("# Scenario 3")) |> end_run!(verdict("passed"))
+
+      points = [
+        %{"text" => "3 of 3 rounds ran.", "action" => "run_again"},
+        stored_no("mockup")
+      ]
+
+      assert %WorkItem{stage_state: :escalated, stage_round: 3} = work_item
+      assert %Escalation{cause: :round_limit, round: 3, points: ^points} = escalation(work_item)
+      assert %{round: 3, rounds: 3} = Stages.status(work_item)
+
+      assert workflows_run(work_item) ==
+               ~w(write-scenarios capture-demos write-scenarios capture-demos write-scenarios
+                  capture-demos)
+    end
   end
 
   describe "feedback and the changed key in Build" do

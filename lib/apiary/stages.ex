@@ -10,7 +10,9 @@ defmodule Apiary.Stages do
   #
   # A work item keeps its process version, its stage, the stage's state, the round and
   # its position in the stage's sequence (`work_items.process_version_id`, `stage_id`,
-  # `stage_state`, `stage_round`, `stage_entry`, `loop_entry`). Each run the runner starts
+  # `stage_state`, `stage_round`, `stage_entry`, `loop_entry`), with the round that each
+  # loop it left in this pass of the sequence ended with (`stage_loop_rounds`, the
+  # runner's `loop_rounds`). Each run the runner starts
   # keeps the same, with its workflow and machine type (`dispatch_runs`). Every run is
   # queued through today's dispatch, for the step `workflow`
   # (`Apiary.Dispatches.queue_stage/3`).
@@ -1091,7 +1093,7 @@ defmodule Apiary.Stages do
   # The session the report ends, recorded by the claim or by the step before, while the
   # work item is at its position.
   defp pending_session(%Session{} = pending, work_item) do
-    if position(work_item) ==
+    if Map.take(position(work_item) || %{}, [:entry, :loop_entry, :round]) ==
          %{entry: pending.stage_entry, loop_entry: pending.loop_entry, round: pending.round},
        do: {:ok, pending},
        else: {:error, :run_ended}
@@ -4289,9 +4291,15 @@ defmodule Apiary.Stages do
     end
   end
 
-  defp position(%WorkItem{stage_entry: entry, loop_entry: loop_entry, stage_round: round})
-       when is_integer(entry),
-       do: %{entry: entry, loop_entry: loop_entry, round: max(round || 1, 1)}
+  defp position(%WorkItem{stage_entry: entry, loop_entry: loop_entry, stage_round: round} = w)
+       when is_integer(entry) do
+    %{
+      entry: entry,
+      loop_entry: loop_entry,
+      round: max(round || 1, 1),
+      loop_rounds: loop_rounds(w.stage_loop_rounds)
+    }
+  end
 
   defp position(%WorkItem{}), do: nil
 
@@ -4302,11 +4310,22 @@ defmodule Apiary.Stages do
       stage_state: state,
       stage_round: position.round,
       stage_entry: position.entry,
-      loop_entry: position.loop_entry
+      loop_entry: position.loop_entry,
+      stage_loop_rounds: Map.get(position, :loop_rounds, %{})
     ]
 
     {1, _rows} = Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id), set: fields)
     struct!(work_item, fields)
+  # The stored `stage_loop_rounds`, whose keys the database returns as strings.
+  defp loop_rounds(%{} = rounds) do
+    Map.new(rounds, fn
+      {index, round} when is_integer(index) -> {index, round}
+      {index, round} when is_binary(index) -> {String.to_integer(index), round}
+    end)
+  end
+
+  defp loop_rounds(_none), do: %{}
+
   end
 
   # A run's `of`: in a loop, the attempt plus the rounds left; outside a loop, the runs
