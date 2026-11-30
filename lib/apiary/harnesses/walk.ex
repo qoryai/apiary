@@ -160,11 +160,12 @@ defmodule Apiary.Harnesses.Walk do
   #
   # ## The workflows that do not judge
   #
-  # The names of the workflows whose entry in the same stack file has `judges: false`,
-  # `non_judging` (`Apiary.Harnesses.Reader.non_judging/1`): `[]` for a stack file that
-  # sets none, nil for a section whose base is not read. A run or session of such a
-  # workflow outside a loop that records no verdict goes on to the stage's next entry,
-  # where a later entry runs (`Apiary.Stages.Runner`).
+  # The names of the workflows whose entry has `judges: false` in the same `workflows`,
+  # of the base's `qory-stack.yaml` or of a section without `extends`, `non_judging`
+  # (`Apiary.Harnesses.Reader.non_judging/1`): `[]` where none sets it, nil for a section
+  # whose base is not read. A run or session of such a workflow outside a loop that
+  # records no verdict goes on to the stage's next entry, where a later entry runs
+  # (`Apiary.Stages.Runner`).
   #
   # ## The plan type
   #

@@ -1067,6 +1067,31 @@ defmodule Apiary.Harnesses.WalkTest do
       assert {:ok, %{origin: :setting, non_judging: nil}} = Walk.run(ctx.input)
     end
 
+    test "records the workflows of a setting without extends that set judges: false", ctx do
+      document = fn workflows ->
+        "modules:\n  - source: {git: \"#{@harness}\", ref: v1, module: web}\n" <>
+          "workflows:\n" <> workflows
+      end
+
+      serve([ctx.run], covered: covering(ctx), files: @base_files)
+
+      setting(ctx.scope, document.(@judging_table))
+      assert {:ok, %{origin: :setting, non_judging: ["verify"]}} = Walk.run(ctx.input)
+
+      setting(ctx.scope, document.(@table))
+      assert {:ok, %{origin: :setting, non_judging: []}} = Walk.run(ctx.input)
+
+      assert {:error, %Ecto.Changeset{errors: [harness: {_message, values}]}} =
+               Stacks.put_stack(
+                 ctx.scope,
+                 {:workspace, ctx.scope.workspace},
+                 document.("  verify: {judges: \"false\"}\n"),
+                 choice: :repository
+               )
+
+      assert values[:place] == "#/workflows/verify/judges"
+    end
+
     test "a run whose workflow no row has any longer gets read", ctx do
       {:ok, _stack} =
         Stacks.put_stack(ctx.scope, {:workspace, ctx.scope.workspace}, @setting,

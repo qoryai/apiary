@@ -2168,7 +2168,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `judges: false` in the stack file at the run's harness commit and a later entry runs.
   Before, it stopped the stage with “The run stopped before its verdict.” Otherwise, as
   before, such a run stops the stage: when no later entry runs, or when its workflow has no
-  `judges` or sets `judges: true`.
+  `judges` or sets `judges: true`. A harness document without `extends` may set `judges`
+  on a workflow too, as in `qory-stack.yaml`; a save with a value other than `true` or
+  `false` fails.
 - A stage with `shared_run: true` may have `read` workflows beside `write-no-push`
   workflows, as it may beside `write` workflows. `write-no-push` beside `write` is still
   refused. The save refusal reads “Give the workflows in Build one access level, or read

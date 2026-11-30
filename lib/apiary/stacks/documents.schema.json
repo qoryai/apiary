@@ -614,7 +614,7 @@
       }
     },
     "harness_workflow": {
-      "description": "The settings of one workflow of a stack that a harness section defines: access, plan and tier, each optional, with the keys and values of workflows in qory-stack.yaml. A workflow with plan has access write.",
+      "description": "The settings of one workflow of a stack that a harness section defines: access, plan, tier and judges, each optional, with the keys and values of workflows in qory-stack.yaml. A workflow with plan has access write.",
       "type": "object",
       "additionalProperties": false,
       "if": {
@@ -656,6 +656,10 @@
             "balanced",
             "thinking"
           ]
+        },
+        "judges": {
+          "description": "Whether a run of the workflow records a verdict. With false, a run of it outside a loop that ends with no verdict goes on to the stage's next entry, where a later entry runs. Left out, it is true.",
+          "type": "boolean"
         }
       }
     },

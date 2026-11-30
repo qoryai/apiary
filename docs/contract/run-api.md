@@ -810,8 +810,9 @@ next round. Returns `201` with the version, as `POST artifacts` does.
 
 A run of a workflow entry outside a loop must push a verdict. Make `qory run verdict
 passed` the last step of the workflow, on a first run and on a rerun. The exception is a
-workflow that sets `judges: false` in the stack, read at the run's harness commit: where a
-later entry of the stage's sequence runs, such a run, or a session of a run of a stage
+workflow that sets `judges: false` in the stack: in its `qory-stack.yaml`, read at the
+run's harness commit, or in the `workflows` of a harness document without `extends`. Where
+a later entry of the stage's sequence runs, such a run, or a session of a run of a stage
 with `shared_run: true`, that ends with no verdict goes on to the next entry, as `passed`
 does. Otherwise, as before, a run that ends with no verdict and no open question stops
 the stage: when no later entry runs, or when its workflow has no `judges` or sets
