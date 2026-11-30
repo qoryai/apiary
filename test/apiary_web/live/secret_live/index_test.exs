@@ -752,7 +752,7 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
       assert page_title(lv) =~ "Edit the name and note of FORGE_TOKEN · Workspace settings"
       assert has_element?(lv, "#secret-save button[type=submit]", "Save")
       refute has_element?(lv, "#secret-save button[type=submit]", "Save secret")
-      refute has_element?(lv, "#secret-form textarea")
+      refute has_element?(lv, "#secret-form textarea[name='secret[value]']")
 
       assert lv |> element("#secret-form input[name='secret[name]']") |> render() =~
                ~s(value="FORGE_TOKEN")
@@ -945,6 +945,252 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
 
       lv |> element("#secrets-tabs-variables") |> render_click()
       assert_patch(lv, variables_path(scope, "?q=bot"))
+    end
+  end
+
+  describe "a package source" do
+    @describetag needs: [:secrets, :factory]
+
+    @source %{hosts: ["npm.example.com"], paths: ["/npm/*"], scheme: "bearer"}
+
+    test "New secret has the part, saves it with the secret, and the list marks the row",
+         %{conn: conn, scope: scope} do
+      {:ok, lv, _html} = live(conn, secrets_path(scope, "/new"))
+
+      # The checkbox, off to start, and its hint.
+      assert has_element?(lv, "#secret_package_source[type=checkbox]:not([checked])")
+      assert has_element?(lv, "label[for=secret_package_source]", "Package source for checks")
+
+      assert has_element?(
+               lv,
+               "#secret_package_source-hint",
+               "Verify's checks can install packages from these hosts. Use a token that can only read packages."
+             )
+
+      # Its fields, which the browser shows once the checkbox is ticked.
+      assert has_element?(lv, "label[for=secret_hosts]", "Hosts")
+
+      assert has_element?(
+               lv,
+               "#secret_hosts-hint",
+               "One host per line, such as npm.example.com. At most 16."
+             )
+
+      assert has_element?(lv, "label[for=secret_paths]", "Paths")
+
+      assert has_element?(
+               lv,
+               "#secret_paths-hint",
+               "The package paths on these hosts, one per line, such as /npm/*. Leave out the sign-in and token paths."
+             )
+
+      assert has_element?(lv, "label[for=secret_scheme]", "Sign-in")
+      assert has_element?(lv, "#secret_scheme option[value=bearer][selected]", "Bearer token")
+      assert has_element?(lv, "#secret_scheme option[value=basic]", "User name and password")
+      assert has_element?(lv, "#secret_scheme option[value=header]", "Header")
+      assert has_element?(lv, "#secret-package-username label[for=secret_username]", "User name")
+      assert has_element?(lv, "#secret-package-header label[for=secret_header]", "Header name")
+      assert has_element?(lv, "#secret_header-hint", "Such as X-Api-Key.")
+
+      # The classes the browser shows and hides the fields by.
+      assert has_element?(lv, "input#secret_package_source.package-source-toggle")
+      assert has_element?(lv, "#secret_scheme option.sign-in-basic[value=basic]")
+      assert has_element?(lv, "#secret_scheme option.sign-in-header[value=header]")
+
+      # No event before Save: the browser alone shows and hides the fields.
+      refute lv |> element("#secret-form") |> render() =~ "phx-change"
+
+      # The line of what a run receives stays.
+      assert has_element?(
+               lv,
+               "#secret-page #not-on-runs",
+               "A run receives only its security policy."
+             )
+
+      html =
+        lv
+        |> form("#secret-form",
+          secret: %{
+            name: "NPM_TOKEN",
+            value: @value,
+            package_source: "true",
+            hosts: "npm.example.com\r\nNPM-CDN.example.com\n",
+            paths: "/npm/*\n/tarballs/*",
+            scheme: "basic",
+            username: "reader",
+            header: "left-over"
+          }
+        )
+        |> render_submit()
+
+      refute_value(html)
+      assert_patch(lv, secrets_path(scope))
+      assert render(lv) =~ "NPM_TOKEN is saved."
+
+      [secret] = secrets(scope)
+
+      assert %{
+               hosts: ["npm.example.com", "npm-cdn.example.com"],
+               paths: ["/npm/*", "/tarballs/*"],
+               scheme: :basic,
+               username: "reader",
+               header: nil
+             } = secret.package_source
+
+      assert reveal(scope, secret) == {:ok, @value}
+
+      # The list marks the row, and a package source's menu has no Add value.
+      assert has_element?(lv, "#secret-#{secret.public_id}", "Package source · One value")
+      refute has_element?(lv, "#secret-#{secret.public_id}-add")
+      assert has_element?(lv, "#secret-#{secret.public_id}-edit")
+    end
+
+    test "a secret saved with the checkbox off is no package source, whatever its fields say",
+         %{conn: conn, scope: scope} do
+      {:ok, lv, _html} = live(conn, secrets_path(scope, "/new"))
+
+      lv
+      |> form("#secret-form",
+        secret: %{name: "PLAIN_TOKEN", value: @value, hosts: "not a host", paths: "npm"}
+      )
+      |> render_submit()
+
+      assert_patch(lv, secrets_path(scope))
+      [secret] = secrets(scope)
+      assert secret.package_source == nil
+      assert has_element?(lv, "#secret-#{secret.public_id}", "One value")
+      refute has_element?(lv, "#secret-#{secret.public_id}", "Package source")
+      assert has_element?(lv, "#secret-#{secret.public_id}-add")
+    end
+
+    test "a refused save says why under each field, keeps what was typed and no value",
+         %{conn: conn, scope: scope} do
+      {:ok, lv, _html} = live(conn, secrets_path(scope, "/new"))
+
+      save = fn fields ->
+        html =
+          lv
+          |> form("#secret-form",
+            secret: Map.merge(%{name: "NPM_TOKEN", value: @value, package_source: "true"}, fields)
+          )
+          |> render_submit()
+
+        refute_value(html)
+        assert has_element?(lv, "#secret-form")
+        assert has_element?(lv, "#secret_package_source[checked]")
+        html
+      end
+
+      save.(%{hosts: "", paths: ""})
+      assert has_element?(lv, "#secret_hosts-error", "Add at least one host.")
+      assert has_element?(lv, "#secret_paths-error", "Add at least one path.")
+
+      save.(%{hosts: "https://npm.example.com/npm", paths: "npm/*"})
+
+      assert has_element?(
+               lv,
+               "#secret_hosts-error",
+               "Write a host name, such as npm.example.com, with no https:// or path."
+             )
+
+      assert has_element?(lv, "#secret_paths-error", "Write each path from /, such as /npm/*.")
+
+      # What was typed is there to correct.
+      assert lv |> element("#secret_hosts") |> render() =~ "https://npm.example.com/npm"
+      assert lv |> element("#secret_paths") |> render() =~ "npm/*"
+
+      save.(%{hosts: "npm.example.com", paths: "/npm/*", scheme: "basic", username: ""})
+      assert has_element?(lv, "#secret_username-error", "Write the user name.")
+      assert has_element?(lv, "#secret_scheme option[value=basic][selected]")
+      refute has_element?(lv, "#secret_hosts-error")
+
+      save.(%{hosts: "npm.example.com", paths: "/npm/*", scheme: "header", header: "Host"})
+      assert has_element?(lv, "#secret_header-error", "Write the header name.")
+      assert lv |> element("#secret_header") |> render() =~ ~s(value="Host")
+
+      # Several values and a package source: the checkbox says what to do.
+      html =
+        lv
+        |> form("#secret-form",
+          secret: %{
+            name: "NPM_TOKEN",
+            values_kind: "several",
+            package_source: "true",
+            hosts: "npm.example.com",
+            paths: "/npm/*",
+            scheme: "bearer"
+          }
+        )
+        |> render_submit(%{
+          secret: %{
+            values: %{
+              "0" => %{value_id: "one", value: @value},
+              "1" => %{value_id: "two", value: "two-#{@value}"}
+            }
+          }
+        })
+
+      refute_value(html)
+
+      assert has_element?(
+               lv,
+               "#secret_package_source-error",
+               "A package source takes one value. Remove the others."
+             )
+
+      assert secrets(scope) == []
+    end
+
+    test "Edit name and note shows the package source, changes it and removes it",
+         %{conn: conn, scope: scope} do
+      secret = secret!(scope, %{name: "NPM_TOKEN", package_source: @source})
+      plain = secret!(scope, %{name: "FORGE_TOKEN"})
+
+      {:ok, lv, _html} = live(conn, secrets_path(scope, "/#{plain.public_id}/edit"))
+      assert has_element?(lv, "#secret_package_source:not([checked])")
+      assert has_element?(lv, "#secret_scheme option[value=bearer][selected]")
+
+      {:ok, lv, _html} = live(conn, secrets_path(scope, "/#{secret.public_id}/edit"))
+      assert has_element?(lv, "#secret_package_source[checked]")
+      assert lv |> element("#secret_hosts") |> render() =~ "npm.example.com"
+      assert lv |> element("#secret_paths") |> render() =~ "/npm/*"
+      assert has_element?(lv, "#secret_scheme option[value=bearer][selected]")
+
+      # A refused change keeps the page and says why.
+      lv
+      |> form("#secret-form", secret: %{name: "NPM_TOKEN", scheme: "header", header: ""})
+      |> render_submit()
+
+      assert has_element?(lv, "#secret_header-error", "Write the header name.")
+
+      lv
+      |> form("#secret-form",
+        secret: %{name: "NPM_TOKEN", scheme: "header", header: "X-Api-Key", paths: "/npm/*\n/-/*"}
+      )
+      |> render_submit()
+
+      assert_patch(lv, secrets_path(scope))
+      assert render(lv) =~ "NPM_TOKEN is saved."
+
+      assert {:ok, %{package_source: %{scheme: :header, header: "X-Api-Key", paths: paths}}} =
+               Secrets.get_secret(scope, secret.public_id)
+
+      assert paths == ["/npm/*", "/-/*"]
+      assert has_element?(lv, "#secret-#{secret.public_id}", "Package source · One value")
+
+      # The checkbox off removes it; the secret and its value stay.
+      {:ok, lv, _html} = live(conn, secrets_path(scope, "/#{secret.public_id}/edit"))
+
+      lv
+      |> form("#secret-form", secret: %{name: "NPM_TOKEN", package_source: "false"})
+      |> render_submit()
+
+      assert_patch(lv, secrets_path(scope))
+      assert {:ok, %{package_source: nil}} = Secrets.get_secret(scope, secret.public_id)
+      refute has_element?(lv, "#secret-#{secret.public_id}", "Package source")
+      assert has_element?(lv, "#secret-#{secret.public_id}-add")
+      assert reveal(scope, secret) == {:ok, @value}
+      refute_value(render(lv))
     end
   end
 
