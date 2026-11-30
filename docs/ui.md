@@ -2616,7 +2616,16 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   reached" on its run page; the work item shows "Attempt 3 reached its time limit, so
   Build has no result." ("Attempt" stays capitalised after "The run stopped:"; "Build" is
   the stage's name, and "the stage" stands for a run with no stage), with no fix: another
-  round is the next step. A lost run and a run with another end keep their lines. Any
+  round is the next step. A run that qory closes with `next_session_failed`,
+  `outputs_invalid` or `run_api_failed` reads "next session failed", "outputs invalid"
+  or "run api failed" on its run page. The work item shows, after "The run stopped:"
+  and with no fix, "after session 2, Qory Apiary refused or did not answer the request
+  to start session 3." (2 is the last session the run reported; a run with no session
+  number shows "it ended without a result."), "before sending its work, because the
+  output walkthrough is missing or does not match its type." ("one of its outputs
+  (walkthrough, decision-record)" for a stage with several outputs, "an output" when
+  none is known), or "it lost contact with Qory Apiary.". A lost run and a run with
+  another end keep their lines. Any
   other code is the run's starter's, shown as given with spaces for underscores: "no
   longer needed".
   A run a pool's claim registered whose machine never started it reads its cause in
