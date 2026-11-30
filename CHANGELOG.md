@@ -19,6 +19,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   While one is open, a move forward is refused and a gate `none` waits.
 <!-- /feature -->
 <!-- feature: factory -->
+- A run that composes a harness from private sources gets a read-only token for each linked
+  account, from that account's integration. The run's gateway sets the token only while it
+  fetches the harness, before the first session. Each token sent or refused has an Activity
+  entry. A private harness source assigned to an organisation gives a run a read token only
+  when Qory Apiary provides both the run's gateway and its machine.
+<!-- /feature -->
+<!-- feature: factory -->
 - An organisation's connection to an adapter has one external account. The server returns
   409 `connection_held` for a grant report with another ref than the connection's grant
   that has not ended, and nothing changes: no grant, no pass spent, no feed entry. A report
@@ -570,14 +577,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   of `{"repositories": [{"system", "path", "commit"}]}` with 1 to 64 repositories and a
   full 40 or 64 character commit id each. Qory Apiary keeps them in the order it recorded
   them, stores a repeated commit once, and answers `204`. A run that ended gets `409`
-  `run_ended`, a run that has no write access `409` `not_writable`, a body over 64 KiB
-  `413` `payload_too_large`, and a body outside the contract `400` `invalid_request`. A cancel that a member requested does not refuse a
-  report; the report is refused once the run has ended. `GET work-item` has a new member,
-  `pushed_commits`: the commits that the work item's earlier runs reported, from every
-  stage, ordered by run number and then by when they were recorded, each with `run_id`,
-  `cancelled` and `at`. `cancelled` is true only when a member cancelled that run, not when
-  it ended at its time limit, was released or lost its machine. The migration adds the table
-  `run_pushed_commits`.
+  `run_ended`, a run that has no write access or no target `409` `not_writable`, a body
+  over 64 KiB `413` `payload_too_large`, and a body outside the contract `400`
+  `invalid_request`. A cancel that a member requested does not refuse a report; the report
+  is refused once the run has ended. `GET work-item` has a new member, `pushed_commits`:
+  the commits that the work item's earlier runs reported, from every stage, ordered by run
+  number and then by when they were recorded, each with `collection`, `run_id`,
+  `cancelled` and `at`. `collection` is the collection of the target of the run that
+  reported the commit, as it was when the run reported it. `cancelled` is true only when a
+  member cancelled that run, not when it ended at its time limit, was released or lost its
+  machine. The migration adds the table `run_pushed_commits`.
 - A run of any stage but Explore's has the work item's track in its inputs, such as
   `standard` or `fast-track`, at the claim and in each later session of a shared run. A
   work item with no track gets no `track` member, and a run of Explore's stage has none.
@@ -1564,8 +1573,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   Explore tab, those of a running Explore run are amber once the heartbeat is late, and
   so is the word of a later stage's run in the fold at the foot. The dot changes with the
   page open, as on the run's page: on each heartbeat, and within 5 seconds once the
-  heartbeat is late. On the Work items list, a running row and the stages strip's “N
-  exploring” have the same blue dot, still.
+  heartbeat is late. On the Work items list, the stages strip's “N exploring” has the
+  same blue dot, still.
 - The **Document** view of an artifact draws Mermaid diagrams as the **Explore** tab
   does: the same five types in the same looks, each with its source in the fold “Diagram
   source”, and any other diagram as written, under the same lines. On that view, a table
@@ -2168,6 +2177,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+<!-- feature: workflow_model -->
+- An escalation that offers **Switch to `<track>`** also offers the list of earlier stages
+  and **Move back**, between the switches and **Close**. The line under **Move back**
+  follows the stage picked: “Shape runs again with your note. You pick the track again at
+  its gate.”, or “Explore runs again with your note.” where that stage's gate offers no
+  tracks. The return limit's point there reads “Pick Switch to Full, or pick Move back to
+  return the work item to Shape once more.” Before, the card had no **Move back** beside a
+  switch, and the server refused a move back. Every other move there is still refused.
+<!-- /feature -->
 <!-- feature: factory -->
 - A run's deadline follows its session time limits: the first session's limit plus 2 hours
   from the attach, then each later session's limit plus 2 hours from the end of the session
@@ -3237,10 +3255,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   plane writes no `watch` entry; the kind stays defined. The reply to a change request
   is checked against its `applied` list, and a source description against its
   `applied_titles`: a reply or a description whose list breaks the contract is refused,
-  where before the member was not read. A resolve answer whose results have a `path`,
-  which the contract now allows, is still refused. The run contract, with its findings
-  records and the check fixtures of `DocumentsCheck`, and the integration definitions
-  that it refers to are at `18b28a2`. The explore contract and the run
+  where before the member was not read. The run contract, with its findings records and
+  the check fixtures of `DocumentsCheck`, and the integration definitions that it refers
+  to are at `18b28a2`. The explore contract and the run
   documents schema that the harness save reads are at `4ad23d9`. The diagnostics contract
   stays at `e0d7be1` and the provisioner contract at `8d859a1`.
 - The reply to a change request (`changes-submitted.schema.json`) and the reports of a
@@ -3285,6 +3302,27 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- feature: workflow_model -->
 - A failed output check or Run another round that starts a loop again counts as that loop's
   next round, so two loops that start each other again stop at the loop's round limit.
+<!-- /feature -->
+<!-- feature: factory, workflow_model -->
+- An exported `process.yaml` lists the standard artifact types every workspace has
+  (`proposal`, `questions`, `review-comments` and `verdict`), so qory accepts a file whose
+  stages output them.
+<!-- /feature -->
+<!-- feature: factory -->
+- On a work item's page, the status words and the links to a running run are blue, and
+  amber with the dot once the run is quiet. The dot under the title pulses for a running
+  run of any stage, not only of Explore, and is amber once that run is quiet. On the Work
+  items list, a running row's dot pulses while the run is alive and is amber and still
+  once it is quiet.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- At a loop's round limit, each point of the run's verdict, and each open review finding
+  that takes its place, keeps its fix after its text. Before, the round limit's point
+  showed the text alone.
+- At a gate, a demo script that a run changed after a person's answer, comment or request
+  shows its title and steps under its line, as a changed acceptance criterion shows its
+  texts. Before, the line showed only the mark, so the person approved a scenario they
+  could not see.
 <!-- /feature -->
 <!-- feature: factory -->
 - A claim that queues a build no longer fails when a member's Rebuild of the same target
@@ -3393,6 +3431,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   no result.” on its work item, after “The run stopped:”. Before, it read “The run ended
   without a result.”
 <!-- /feature -->
+<!-- feature: factory -->
+- A run that qory closes with `next_session_failed`, `outputs_invalid` or `run_api_failed`
+  shows its cause on its work item, such as “The run stopped: it lost contact with Qory
+  Apiary.” Before, it read “The run stopped: it ended without a result.”
+<!-- /feature -->
 <!-- feature: workflow_model -->
 - Explore starts on a work item of a software workspace made before the upgrade that
   added `workspaces.qory_stack`. This covers a work item taken in after this upgrade, and
@@ -3468,6 +3511,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   any other time, every member answers them.
 - Run another round on Explore's proposal starts no round of a later stage that waits for
   its inputs or its workflow.
+- A run cannot withdraw an artifact name when an approval at a gate covers any version of
+  it, a member's approval or the automatic approval of a gate `none`. Before, only a
+  member's approval of the newest version stopped the withdrawal.
+- A gate `none` approves and delivers only versions that a workflow of the stage pushed:
+  of each name, the newest such version. Before, it took the newest version whoever
+  pushed it, so a session of another stage's workflow could replace an approved build
+  plan. Another workflow of the same stage can still push one: in the software factory,
+  the harness's push check of `build-plan` refuses a build plan from any workflow but
+  plan-the-build before the push reaches Qory Apiary.
 <!-- /feature -->
 - By default the release starts no Erlang distribution: before, every instance listened for
   other nodes with a cookie that every copy of the image holds, so anything that could reach
@@ -3566,6 +3618,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   stage's sequence. It changes no row: a work item placed before this change has `{}`, and
   a restart of its loop counts from `stage_round`, as before. Rolling back drops the
   column.
+- `run_pushed_commits` (20261117150000, 20261128093700): a new table, one row for each
+  commit and place that a run reported it pushed, with the column `collection`
+  (`NOT NULL`): the collection of the target of the run that reported the commit, as it
+  was when the run reported it. The second migration adds `collection` to the table that
+  the first one creates. Nothing exists to fill. Rolling back the second drops the
+  column, and rolling back the first drops the table.
 <!-- /feature -->
 <!-- feature: factory -->
 - `dispatches` (20261127140000): Adds `dispatches.machine_lifetime_minutes`.

@@ -40,16 +40,17 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # **Live.** The page listens on its workspace's work items
   # (`Apiary.WorkItems.subscribe/1`) and reads everything again when a message names its
   # work item; a work item that moved to another workspace is then not found here. While
-  # Explore's run is running, it also listens on that run (`Apiary.Runs.subscribe/2`), and
-  # only the dot of that run changes (`follow_run/1`). While the latest run waits in the
-  # queue and no pool can take it (`no_pool/2`), the header shows that at any stage, and
-  # so do Explore's tab and, where the page has it, the step card for a run of Explore. A
-  # later stage's run has no block that shows a queued run, so it has the header's words
-  # alone. While pools serve the workspace's runs and none can start the queued run's
-  # machine type (`no_fit/3`), the header has the type's name, or the run's key where no
-  # type has that key. The page reads everything again when a machine enrols a key on a
-  # pool that serves the workspace's runs, or on the gateway such a pool's choice leads to
-  # (`listen_to_pools/1`).
+  # the latest run, of any stage, is running, it also listens on that run
+  # (`Apiary.Runs.subscribe/2`), and only the dot of that run and the colour of the links
+  # to it change (`follow_run/1`).
+  # While the latest run waits in the queue and no pool can take it (`no_pool/2`), the
+  # header shows that at any stage, and so do Explore's tab and, where the page has it,
+  # the step card for a run of Explore. A later stage's run has no block that shows a
+  # queued run, so it has the header's words alone. While pools serve the workspace's runs
+  # and none can start the queued run's machine type (`no_fit/3`), the header has the
+  # type's name, or the run's key where no type has that key. The page reads everything
+  # again when a machine enrols a key on a pool that serves the workspace's runs, or on the
+  # gateway such a pool's choice leads to (`listen_to_pools/1`).
   #
   # **What a reader does.** Undo, Close, Run Explore again, Run another round, Confirm,
   # and a reply to a review comment on its form page (`?reply=<id>`), each
@@ -273,6 +274,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             check={@stage_check}
             notice={@stage_notice}
             needs_path={needs_path(@flow, @tab, @current_scope, @number)}
+            pick={@stage_pick}
           />
           <.step_card
             :if={step_card?(@flow, @item)}
@@ -749,6 +751,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            stage_error: nil,
            stage_check: nil,
            stage_notice: nil,
+           stage_pick: nil,
            move_error: nil,
            followed_run: nil,
            quiet_timer: nil,
@@ -991,6 +994,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   def handle_event("spend_cancel", _params, socket), do: {:noreply, assign(socket, :spend, nil)}
+
+  # The stage picked in Move back's list beside a switch: the line under Move back follows it.
+  def handle_event("stage_move_pick", %{"stage" => stage}, socket) when is_binary(stage),
+    do: {:noreply, assign(socket, :stage_pick, stage)}
 
   # The note typed in the spend's dialog, where it changes the run that starts.
   def handle_event("spend_note", params, %{assigns: %{spend: %{} = spend}} = socket),
@@ -2396,6 +2403,15 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           do: socket,
           else: assign(socket, stage_asking: nil, stage_error: nil, stage_check: nil)
 
+      # The stage picked in Move back's list lasts while the stage stays escalated: Run
+      # another round and every resolution end it, so a later escalation opens on the
+      # nearest stage, or the return stage.
+      socket =
+        if stage_key(socket.assigns[:flow]) == stage_key(flow) and
+             match?(%{state: :escalated}, flow),
+           do: socket,
+           else: assign(socket, :stage_pick, nil)
+
       # The track picked at a gate ends with the stage and with the take in.
       socket =
         if stage_key(socket.assigns[:flow]) == stage_key(flow) and
@@ -2828,8 +2844,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # The flow at a gate with each changed version of the acceptance criteria that has a
   # version approved before it (`flow.changes`, `earlier`) compared with that version
-  # (`GateChanges.compare/2`), as its `criteria`. Each JSON document is read
-  # once per version (`VerifyTab.stored_json/3`). Returns the flow and `reads`.
+  # (`GateChanges.compare/2`), as its `criteria`, and each changed demo script with its
+  # title and steps (`VerifyTab.script_scenario/2`), as its `scenario`, nil where its document
+  # could not be read. Each JSON document is read once per version
+  # (`VerifyTab.stored_json/3`). Returns the flow and `reads`.
   defp with_criteria(%{state: :at_gate, changes: changes} = flow, reads) when changes != %{} do
     {changes, reads} =
       Enum.map_reduce(changes, reads, fn
@@ -2847,6 +2865,17 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             )
 
           {{id, Map.put(change, :criteria, compared)}, reads}
+
+        {id, %{type: "demo-script"} = change}, reads ->
+          reads = VerifyTab.stored_json(reads, id, change.version)
+
+          scenario =
+            case reads[{:json, id}] do
+              %{} = data -> VerifyTab.script_scenario(change.name, data)
+              nil -> nil
+            end
+
+          {{id, Map.put(change, :scenario, scenario)}, reads}
 
         entry, reads ->
           {entry, reads}
@@ -3037,11 +3066,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       explore.earlier_runs ++ Enum.flat_map(explore.earlier_take_ins, & &1.runs)
   end
 
-  # The dot of the page's Explore run, by the way of the run's page: its row arrives with
-  # each message of the run's topic, heartbeats included, and quiet is recomputed from that
-  # row on a timer. A tick runs no query. A run with a `pending` row is followed for the
-  # message that it started, with no timer and no read. Any other run is not followed, and
-  # neither is a run of another workspace, because the scope has no topic for it.
+  # The dot of the page's latest run, of any stage, by the way of the run's page: its row
+  # arrives with each message of the run's topic, heartbeats included, and quiet is
+  # recomputed from that row on a timer. A tick runs no query. A run with a `pending` row
+  # is followed for the message that it started, with no timer and no read. Any other run
+  # is not followed, and neither is a run of another workspace, because the scope has no
+  # topic for it.
   defp follow_run(socket) do
     old = socket.assigns.followed_run
     new = if connected?(socket), do: followable(socket)
@@ -3078,7 +3108,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     |> quiet_timer()
   end
 
-  # The item changes only when the dot does, so a heartbeat or a tick draws nothing else.
+  # The item changes only when the dot does, so a heartbeat or a tick draws nothing else
+  # than the dot and the colour of the links to the run.
   defp show_liveness(%{assigns: %{followed_run: %{} = heard, item: %{run: run} = item}} = socket) do
     liveness = View.liveness_of(heard)
 
@@ -3258,18 +3289,24 @@ defmodule ApiaryWeb.WorkItemLive.Show do
        when state in [:running, :waiting_answers, :at_gate] and status in @explore_statuses,
        do: nil
 
-  defp head_status(flow, _item, nil, nil),
-    do: flow |> StageComponents.head_status() |> head_run_link(flow)
+  defp head_status(flow, item, nil, nil),
+    do: flow |> StageComponents.head_status() |> head_run_link(flow, item[:run])
 
   # While the stage runs, the header's status links the run it is about, where that run
   # has a path: only Explore's runs do, at Explore (`Workflow.page/2`). The Work items list
-  # uses the same words with no link, because its whole row is a link.
-  defp head_run_link(status, %{state: :running, runs: runs, stage: %{id: stage_id}}) do
+  # uses the same words with no link, because its whole row is a link. Where that run is
+  # the page's run, the link has the colours of the dot beside it (`head_ref/2`).
+  defp head_run_link(status, %{state: :running, runs: runs, stage: %{id: stage_id}}, page_run) do
     run = Enum.find(runs, &(&1.shows in [:running, :queued] and &1.stage_id == stage_id))
-    %{status | words: head_ref(run, status.words)}
+    %{status | words: head_ref(with_liveness(run, page_run), status.words)}
   end
 
-  defp head_run_link(status, _flow), do: status
+  defp head_run_link(status, _flow, _page_run), do: status
+
+  defp with_liveness(%{id: id} = run, %{id: id} = page_run) when is_binary(id),
+    do: Map.merge(run, Map.take(page_run, [:state, :liveness]))
+
+  defp with_liveness(run, _page_run), do: run
 
   defp can(scope, row, status, flow) do
     live? = status not in [:closed, :undone]

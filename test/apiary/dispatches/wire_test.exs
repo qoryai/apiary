@@ -108,7 +108,7 @@ defmodule Apiary.Dispatches.WireTest do
     "time" => "2026-10-15T12:02:00Z",
     "reason" => "The job could not start."
   }
-  # The vendored contracts are at five integrations commits. The provisioner contract
+  # The vendored contracts are at four integrations commits. The provisioner contract
   # is at 4761b92c, which allows a claim answer's max_lifetime_minutes up to 10080, after
   # 699a22cf, which opens its schemas: a reader ignores a member that a schema does not
   # define unless must_understand lists it, and the fixtures with such a member move from
@@ -135,9 +135,9 @@ defmodule Apiary.Dispatches.WireTest do
   # the tier balanced in place of fast, the outcome of a run with its end codes, a later
   # session's runtime, run_settings on every explore run, and
   # model_provider_credential_name in place of model_credential in the next-session
-  # answer. The integration contract is at 18b28a28 too:
-  # test/apiary/contract_copies_test.exs checks its copies, and the run schemas read its
-  # definitions.
+  # answer. The integration contract is at 18b28a28 too, after 6f810d29, which adds `path`
+  # to a resolve result: test/apiary/contract_copies_test.exs checks its copies, and the run
+  # schemas read its definitions.
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", "4761b92ce5fa22a5e95659bf8a00936b437ea225"},
