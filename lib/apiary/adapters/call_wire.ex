@@ -110,7 +110,7 @@ defmodule Apiary.Adapters.CallWire do
 
   # The members of a result of the answer to `resolve`, and the members of the answer that
   # `answer/4` reads: every member its schema defines.
-  @result_keys ~w(address covered grant_ref public public_ref resource_ref)
+  @result_keys ~w(address covered grant_ref path public public_ref resource_ref)
   @resolve_reads [["results"], ["results", :index]] ++
                    Enum.map(@result_keys, &["results", :index, &1]) ++
                    [["revision"], ["version"]]
