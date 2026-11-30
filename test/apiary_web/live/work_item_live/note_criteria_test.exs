@@ -259,6 +259,56 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert %GateDecision{criteria: ["ac-3"]} = decision(work_item, :request_changes)
     end
 
+    test "the boxes ticked in the dialog stay ticked while the note changes, and Confirm keeps them",
+         %{conn: conn, scope: scope} do
+      work_item = at_gate!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
+
+      view
+      |> form("#work-item-stage-gate-changes", %{
+        "note" => "Name the price rule.",
+        "criteria" => ["ac-1"]
+      })
+      |> render_submit()
+
+      assert boxes(view, "spend-dialog-criteria") == {@labels, ["ac-1"]}
+
+      view
+      |> element("#spend-dialog-form")
+      |> render_change(%{"note" => "Name the price rule and the coupon.", "criteria" => ["ac-3"]})
+
+      assert boxes(view, "spend-dialog-criteria") == {@labels, ["ac-3"]}
+
+      view |> form("#spend-dialog-form") |> render_submit()
+
+      assert %GateDecision{note: "Name the price rule and the coupon.", criteria: ["ac-3"]} =
+               decision(work_item, :request_changes)
+    end
+
+    test "refuses ticks that are not the live criteria, shows the notice and stores nothing",
+         %{conn: conn, scope: scope} do
+      work_item = at_gate!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      for criteria <- [["ac-1", "ac-1"], ["ac-9"], "ac-1", %{"0" => "ac-1"}] do
+        view |> element("#work-item-stage-gate-ask-changes") |> render_click()
+
+        view
+        |> form("#work-item-stage-gate-changes", %{"note" => "Name the price rule."})
+        |> render_submit()
+
+        view
+        |> element("#spend-dialog-form")
+        |> render_submit(%{"note" => "Name the price rule.", "criteria" => criteria})
+
+        assert render(view) =~ "Reload the page and act again", inspect(criteria)
+        assert Repo.all(from d in GateDecision, where: d.work_item_id == ^work_item.id) == []
+        assert %WorkItem{stage_id: @build, stage_state: :at_gate} = reload(work_item)
+      end
+    end
+
     test "with no box ticked keeps an empty list", %{conn: conn, scope: scope} do
       work_item = at_gate!(scope)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))

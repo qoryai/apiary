@@ -155,7 +155,8 @@ defmodule ApiaryWeb.SpendDialog do
 
   # take/2 is the open confirmation's event and the params to act with: the click's,
   # with the dialog's note over them where the dialog has a note field, and the
-  # criteria ticked in the dialog where it shows them; nil while no confirmation is open.
+  # criteria ticked in the dialog where it shows them, [] for none, any other value as it
+  # came, for the act to refuse; nil while no confirmation is open.
   @doc false
   @spec take(t | nil, map) :: {String.t(), map} | nil
   def take(nil, _params), do: nil
@@ -166,7 +167,7 @@ defmodule ApiaryWeb.SpendDialog do
     params = Map.put(params, "note", note_value(dialog["note"]))
 
     case spend do
-      %{criteria: %{}} -> {event, Map.put(params, "criteria", ids(dialog["criteria"]))}
+      %{criteria: %{}} -> {event, Map.put(params, "criteria", dialog["criteria"] || [])}
       _none -> {event, params}
     end
   end

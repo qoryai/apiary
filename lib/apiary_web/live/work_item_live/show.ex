@@ -1879,8 +1879,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # A note as the Stages functions take it: its text, or nil where it is blank.
   defp note(params), do: text(params["note"])
 
-  # The ids of the acceptance criteria ticked under a note (`StageComponents.note_criteria/1`).
-  defp criteria(params), do: for(id <- List.wrap(params["criteria"]), is_binary(id), do: id)
+  # The ids of the acceptance criteria ticked under a note (`StageComponents.note_criteria/1`),
+  # [] for none. Any other value than a list goes on as it came, and the act refuses it
+  # (`Apiary.Stages.NoteCriteria.checked/2`).
+  defp criteria(params), do: params["criteria"] || []
 
   # The live criteria of the work item's newest acceptance criteria, which a note to the
   # next run can tick (`Apiary.Stages.NoteCriteria`), read once per version in `reads`;
