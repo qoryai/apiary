@@ -191,14 +191,16 @@ defmodule Apiary.Kinds.ServicesTest do
 
       # `oauth` marks a model key, which comes from a model provider; a service's value
       # is never one, and `account_header` and `account_claim` go only with `oauth`.
-      oauth = ~w(oauth account_header account_claim)
+      # `must_understand` lists the members a reader must understand: a definition's auth
+      # has only members Qory Apiary reads, so it takes no such list.
+      left_out = ~w(oauth account_header account_claim must_understand)
 
-      for member <- oauth do
+      for member <- left_out do
         assert Map.has_key?(contract["properties"], member), member
         refute Map.has_key?(own["properties"], member), member
       end
 
-      for member <- Map.keys(contract["properties"]) -- oauth do
+      for member <- Map.keys(contract["properties"]) -- left_out do
         assert own["properties"][member]["$ref"] ==
                  contract["$id"] <> "#/properties/" <> member,
                member
