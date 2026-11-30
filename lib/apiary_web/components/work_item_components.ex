@@ -2351,7 +2351,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :track_offer, :map,
     default: nil,
     doc:
-      "the tracks Explore's gate offers, `%{tracks:, selected:, picked:, proposed:, reason:, stage:}`: each track `%{id:, name:, description:}`, the id selected, the id the reader chose (nil for none), the id the runs proposed, why they proposed it (nil for none), and the stage's name; nil where the gate offers none"
+      "the tracks Explore's gate offers, `%{tracks:, skipped:, selected:, picked:, proposed:, reason:, stage:}`: each track `%{id:, name:, description:}`, the tracks left out because they skip a stage the work item went through, each `%{id:, name:, stage:}`, the id selected, the id the reader chose (nil for none), the id the runs proposed, why they proposed it (nil for none), and the stage's name; nil where the gate offers none"
 
   slot :artifacts, doc: "the work item's artifacts, in the fold of its runs"
 
@@ -4300,7 +4300,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :track_offer, :map,
     default: nil,
     doc:
-      "the tracks the gate offers, `%{tracks:, selected:, picked:, proposed:, reason:, stage:}` (`explore_tab/1`); nil for none"
+      "the tracks the gate offers, `%{tracks:, skipped:, selected:, picked:, proposed:, reason:, stage:}` (`explore_tab/1`); nil for none"
 
   # The gate under the proposal: for a reader who may send review comments, the comment on
   # the whole proposal; for a reader who may send them or change the decisions above the
@@ -4419,12 +4419,14 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   attr :offer, :map,
     required: true,
-    doc: "`%{tracks:, selected:, picked:, proposed:, reason:, stage:}` (`explore_tab/1`)"
+    doc:
+      "`%{tracks:, skipped:, selected:, picked:, proposed:, reason:, stage:}` (`explore_tab/1`)"
 
   # The tracks the gate offers, one radio each in the gate's order with the track's
   # description, the selected one marked; the track the runs proposed has the badge
-  # "Proposed by <stage>". The radios are fields of the gate's form, so a change reaches
-  # the page as the comment does (`"answer_draft"`).
+  # "Proposed by <stage>". Under them, one line for each track left out because it skips a
+  # stage the work item went through. The radios are fields of the gate's form, so a change
+  # reaches the page as the comment does (`"answer_draft"`).
   defp track_picker(assigns) do
     ~H"""
     <fieldset id={@id} class="q-xp-tracks">
@@ -4457,6 +4459,12 @@ defmodule ApiaryWeb.WorkItemComponents do
           </span>
         </span>
       </label>
+      <p :for={skip <- @offer.skipped} id={"#{@id}-#{skip.id}-skipped"} class="q-xp-track-skip">
+        {gettext("%{track} is not offered, because this work item already went through %{stage}.",
+          track: skip.name,
+          stage: skip.stage
+        )}
+      </p>
     </fieldset>
     """
   end

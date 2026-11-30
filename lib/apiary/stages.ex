@@ -204,6 +204,7 @@ defmodule Apiary.Stages do
           | {:outputs_not_written, [String.t()], String.t()}
           | {:track_not_offered, String.t()}
           | {:track_not_offered, String.t(), String.t()}
+          | {:track_skips_entered, String.t(), String.t()}
           | {:already_on, String.t()}
           | Findings.refusal()
           | :store_unavailable
@@ -1683,7 +1684,7 @@ defmodule Apiary.Stages do
          :ok <- expected(work_item, opts),
          :at_gate <- work_item.stage_state do
       with :ok <- Access.authorize(scope, :"work_item.confirm", work_item),
-           {:ok, track} <- chosen_track(work_item, stage, opts),
+           {:ok, track} <- chosen_track(work_item, version, stage, opts),
            {:ok, work_item} <- approve_locked(scope, work_item, version, stage, nil, false, track) do
         tell_now(work_item)
         {:ok, work_item}
@@ -1978,11 +1979,13 @@ defmodule Apiary.Stages do
   # not write them, with the name of the stage that Request changes returns the work item
   # to as a third element where it returns it (`Runner.gate_return/2`).
   #
-  # The decision records a track (`chosen_track/3`): the `track` of `opts` where the gate
-  # offers it, else `{:error, {:track_not_offered, track}}`; with none, the track the stage's
-  # runs proposed (`proposed_track/1`) where the gate offers it, else the track the work
-  # item is on (`track/1`) where the gate offers it, else the gate's first track, else none.
-  # A missing track never refuses an approval.
+  # The decision records a track (`chosen_track/4`): the `track` of `opts` where the gate
+  # offers it, else `{:error, {:track_not_offered, track}}`, and not where it skips a stage
+  # the work item already entered in its take in, `{:error, {:track_skips_entered,
+  # track_name, stage_name}}`; with none, the track the stage's runs proposed
+  # (`proposed_track/1`) where the gate offers it, else the track the work item is on
+  # (`track/1`) where the gate offers it, else the gate's first track, else none, each
+  # leaving out such a track. A missing track never refuses an approval.
   @doc false
   @spec approve(Scope.t(), WorkItem.t(), String.t() | nil, expect) ::
           {:ok, WorkItem.t()} | {:error, refusal}
@@ -1992,7 +1995,7 @@ defmodule Apiary.Stages do
            {:ok, work_item, version, stage} <- hold(scope, work_item, opts),
            :ok <- at_gate(work_item, stage),
            :ok <- outputs_exist(work_item, version, stage),
-           {:ok, track} <- chosen_track(work_item, stage, opts),
+           {:ok, track} <- chosen_track(work_item, version, stage, opts),
            {:ok, confirmed?} <- confirm_explore(scope, work_item, version, stage) do
         # A confirmation already wrote the act's entry in the audit trail.
         approve_locked(scope, lock!(work_item.id), version, stage, note, not confirmed?, track)
@@ -2329,11 +2332,11 @@ defmodule Apiary.Stages do
   end
 
   # The track a move records: forward past the gate of `stage`, the track an approval there
-  # would record with none chosen (`chosen_track/3`); nil for a move back or to the same
+  # would record with none chosen (`chosen_track/4`); nil for a move back or to the same
   # stage, which passes no gate.
   defp moved_track(work_item, version, stage, target) do
     if forward?(version, stage, target),
-      do: chosen_track(work_item, stage, []),
+      do: chosen_track(work_item, version, stage, []),
       else: {:ok, nil}
   end
 
@@ -3797,15 +3800,16 @@ defmodule Apiary.Stages do
   @doc """
   offered_tracks/1 is the tracks the gate of `work_item`'s stage offers, in the gate's
   order, each `%{id, name, description}` as the process declares it (`description` nil for
-  none). `[]` where the gate offers none, the process declares no tracks, or the work item
-  is in no stage.
+  none). A track that skips a stage the work item already entered in its current take in is
+  left out (`track_offers/2`). `[]` where the gate offers none, the process declares no
+  tracks, or the work item is in no stage.
   """
   @spec offered_tracks(WorkItem.t()) :: [
           %{id: String.t(), name: String.t(), description: String.t() | nil}
         ]
   def offered_tracks(%WorkItem{} = work_item) do
     case placed(work_item) do
-      {:ok, version, stage} -> gate_tracks(version, stage)
+      {:ok, version, stage} -> track_offers(work_item, version, stage).offered
       :not_placed -> []
     end
   end
@@ -3867,18 +3871,118 @@ defmodule Apiary.Stages do
 
   @doc false
   # offered_tracks/2 is `offered_tracks/1` for a caller that has read the work item's
-  # process version (`Apiary.Processes.version_for/1`): it reads nothing.
+  # process version (`Apiary.Processes.version_for/1`): it reads no version.
   @spec offered_tracks(WorkItem.t(), Processes.Version.t()) :: [
           %{id: String.t(), name: String.t(), description: String.t() | nil}
         ]
-  def offered_tracks(%WorkItem{stage_id: stage_id}, version) when is_binary(stage_id) do
+  def offered_tracks(%WorkItem{} = work_item, version),
+    do: track_offers(work_item, version).offered
+
+  @doc false
+  # track_offers/2 is the tracks the gate of `work_item`'s stage in `version` offers, in the
+  # gate's order: `offered`, those the work item may take (`offered_tracks/2`), and
+  # `skipped`, each `%{id, name, stage}` that skips a stage the work item already entered in
+  # its current take in, with the name of the first such stage. Both are `[]` where the
+  # gate offers none or the work item is in no stage.
+  @spec track_offers(WorkItem.t(), Processes.Version.t()) :: %{
+          offered: [%{id: String.t(), name: String.t(), description: String.t() | nil}],
+          skipped: [%{id: String.t(), name: String.t(), stage: String.t()}]
+        }
+  def track_offers(%WorkItem{stage_id: stage_id} = work_item, version)
+      when is_binary(stage_id) do
     case Processes.stage(version, stage_id) do
-      nil -> []
-      stage -> gate_tracks(version, stage)
+      nil -> %{offered: [], skipped: []}
+      stage -> track_offers(work_item, version, stage)
     end
   end
 
-  def offered_tracks(%WorkItem{}, _version), do: []
+  def track_offers(%WorkItem{}, _version), do: %{offered: [], skipped: []}
+
+  defp track_offers(work_item, version, stage) do
+    tracks = gate_tracks(version, stage)
+    skipping = skipping(work_item, version, stage, Enum.map(tracks, & &1.id))
+
+    %{
+      offered: Enum.reject(tracks, &Map.has_key?(skipping, &1.id)),
+      skipped:
+        for(
+          %{id: id, name: name} <- tracks,
+          stage_name = skipping[id],
+          do: %{id: id, name: name, stage: stage_name}
+        )
+    }
+  end
+
+  # The tracks among `ids`, offered at the gate of `stage`, that skip a stage the work item
+  # entered in its current take in, each with the name of the first such stage after
+  # `stage` in `version`. A take in again chooses afresh: the stages of an earlier take in
+  # do not count. The entered stages are read only where `ids` has a track.
+  defp skipping(_work_item, _version, _stage, []), do: %{}
+
+  defp skipping(work_item, version, stage, ids) do
+    entered = entered_stage_ids(work_item)
+
+    later =
+      (version.document["stages"] || [])
+      |> Enum.drop_while(&(&1["id"] != stage["id"]))
+      |> Enum.drop(1)
+      |> Enum.filter(&MapSet.member?(entered, &1["id"]))
+
+    for id <- ids,
+        name = Enum.find_value(later, &(skips?(&1, id) && &1["name"])),
+        into: %{},
+        do: {id, name}
+  end
+
+  # Whether the stage's track condition passes the stage over on the track `track`
+  # (`Runner.unmet/2` on its `when` and `unless` with a track). A condition on an input is
+  # not read: the track does not decide it.
+  defp skips?(stage, track) do
+    conditions = %{
+      "when" => track_condition(stage["when"]),
+      "unless" => track_condition(stage["unless"])
+    }
+
+    Runner.unmet(conditions, %{track: track}) != nil
+  end
+
+  defp track_condition(%{"track" => id} = condition) when is_binary(id), do: condition
+  defp track_condition(_condition), do: nil
+
+  # The ids of the stages the work item entered in its current take in: its stage, the
+  # stage of each run and of each decision of the take in, and the stage each move of the
+  # take in went to. The stage that an automatic move left is not read: a take in again
+  # writes one out of the stage of the take in before, and a run's return or a return of
+  # Request changes leaves a run or a request for changes in the stage it left. A decision
+  # that a move back withdrew still counts (`Apiary.Stages.Withdrawals` is not read): the
+  # work item went through its stage all the same.
+  defp entered_stage_ids(%WorkItem{id: id, take_in: take_in, stage_id: current})
+       when is_binary(id) and is_integer(take_in) do
+    runs =
+      Repo.all(
+        from d in DispatchRun,
+          where: d.work_item_id == ^id and d.take_in == ^take_in and not is_nil(d.stage_id),
+          distinct: true,
+          select: d.stage_id
+      )
+
+    decisions =
+      Repo.all(
+        from d in GateDecision,
+          where: d.work_item_id == ^id and d.take_in == ^take_in,
+          select: {d.kind, d.automatic, d.stage_id, d.to_stage_id}
+      )
+
+    left = for {kind, automatic, from, _to} <- decisions, kind != :move or not automatic, do: from
+    went = for {:move, _automatic, _from, to} <- decisions, do: to
+
+    MapSet.new(
+      for(stage_id <- [current | runs ++ left ++ went], is_binary(stage_id), do: stage_id)
+    )
+  end
+
+  defp entered_stage_ids(%WorkItem{stage_id: current}),
+    do: MapSet.new(for(stage_id <- [current], is_binary(stage_id), do: stage_id))
 
   defp gate_tracks(version, stage) do
     declared = Map.new(version.document["tracks"] || [], &{&1["id"], &1})
@@ -4127,14 +4231,19 @@ defmodule Apiary.Stages do
   defp track_reason(_reason), do: nil
 
   # The track an approval at `stage`'s gate records: the `track` of `opts` where the gate
-  # offers it, else `{:error, {:track_not_offered, track}}`. With no `track`: the track the
-  # stage's runs proposed (`proposed_track/1`) where the gate offers it, else the track the
-  # work item is on (`track/1`) where the gate offers it, else the gate's first track, else
-  # nil. A gate that offers none refuses a track that `opts` names and records none
-  # otherwise. Where a verdict of the stage cannot be read from the artifact store, the
-  # choice is `{:error, :store_unavailable}`: no track is guessed.
-  defp chosen_track(work_item, stage, opts) do
+  # offers it, else `{:error, {:track_not_offered, track}}`; a track that skips a stage the
+  # work item already entered in its current take in (`skipping/4`) is
+  # `{:error, {:track_skips_entered, track_name, stage_name}}`. With no `track`: the track
+  # the stage's runs proposed (`proposed_track/1`) where the gate offers it, else the track
+  # the work item is on (`track/1`) where the gate offers it, else the gate's first track,
+  # else nil, each leaving out a track that skips such a stage. A gate that offers none
+  # refuses a track that `opts` names and records none otherwise. Where a verdict of the
+  # stage cannot be read from the artifact store, the choice is
+  # `{:error, :store_unavailable}`: no track is guessed.
+  defp chosen_track(work_item, version, stage, opts) do
     offered = for id <- stage["gate"]["tracks"] || [], do: id
+    skipping = skipping(work_item, version, stage, offered)
+    allowed = Enum.reject(offered, &Map.has_key?(skipping, &1))
 
     case Keyword.get(opts, :track) do
       nil ->
@@ -4144,14 +4253,23 @@ defmodule Apiary.Stages do
 
           {:ok,
            cond do
-             proposed in offered -> proposed
-             current in offered -> current
-             true -> List.first(offered)
+             proposed in allowed -> proposed
+             current in allowed -> current
+             true -> List.first(allowed)
            end}
         end
 
       track when is_binary(track) ->
-        if track in offered, do: {:ok, track}, else: {:error, {:track_not_offered, track}}
+        cond do
+          track not in offered ->
+            {:error, {:track_not_offered, track}}
+
+          stage_name = skipping[track] ->
+            {:error, {:track_skips_entered, track_name(version, track), stage_name}}
+
+          true ->
+            {:ok, track}
+        end
 
       _other ->
         {:error, :invalid}

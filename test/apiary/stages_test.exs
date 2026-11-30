@@ -5104,6 +5104,95 @@ defmodule Apiary.StagesTest do
       assert Enum.map(decisions(back), & &1.track) == ["standard", nil]
     end
 
+    test "after a move back, a track that skips a stage the work item went through is refused",
+         %{scope: scope} do
+      version =
+        process_of!(
+          scope,
+          ["standard", "fast-track"],
+          people_stage(@shape, "Shape", %{"when" => @standard_track}),
+          people_stage(@build, "Build")
+        )
+
+      work_item = take_in!(scope) |> end_run!(understood_result())
+
+      # Before Shape, both tracks are offered.
+      assert [%{id: "standard"}, %{id: "fast-track"}] = Stages.offered_tracks(work_item)
+      assert Stages.track_offers(work_item, version).skipped == []
+
+      {:ok, moved} = WorkItems.confirm(scope, work_item, 1, track: "standard")
+      assert %WorkItem{stage_id: @shape} = reload(moved)
+      {:ok, back} = Stages.move(scope, reload(moved), @explore, nil, expect_stage: @shape)
+      back = end_run!(back, understood_result())
+      written = decisions(back)
+
+      assert [%{id: "standard"}] = Stages.offered_tracks(back)
+
+      assert Stages.track_offers(reload(back), version).skipped == [
+               %{id: "fast-track", name: "Fast track", stage: "Shape"}
+             ]
+
+      refusal = {:error, {:track_skips_entered, "Fast track", "Shape"}}
+
+      assert Stages.approve(scope, back, nil, expect_stage: @explore, track: "fast-track") ==
+               refusal
+
+      assert WorkItems.confirm(scope, back, newest_run(back).attempt, track: "fast-track") ==
+               refusal
+
+      assert %WorkItem{stage_id: @explore, stage_state: :at_gate} = reload(back)
+      assert decisions(back) == written
+    end
+
+    test "after a move back, a proposed track that skips a stage the work item went through is not recorded",
+         %{scope: scope} do
+      process_of!(
+        scope,
+        ["standard", "fast-track"],
+        people_stage(@shape, "Shape", %{"unless" => @fast_track}),
+        people_stage(@build, "Build")
+      )
+
+      work_item = take_in!(scope) |> end_run!(understood_result())
+      {:ok, moved} = WorkItems.confirm(scope, work_item, 1, track: "standard")
+      {:ok, back} = Stages.move(scope, reload(moved), @explore, nil, expect_stage: @shape)
+
+      # The run's verdict proposes Fast track, and it is stored.
+      back = end_run!(back, proposing("fast-track"))
+      assert Stages.proposed_track(back) == "fast-track"
+
+      assert {:ok, again} = Stages.approve(scope, back, nil, expect_stage: @explore)
+      assert tracks_of(again) == ["standard", nil, "standard"]
+      assert %WorkItem{stage_id: @shape} = reload(again)
+    end
+
+    test "a work item taken in again chooses its track afresh", %{scope: scope} do
+      process_of!(
+        scope,
+        ["standard", "fast-track"],
+        people_stage(@shape, "Shape", %{"when" => @standard_track}),
+        people_stage(@build, "Build")
+      )
+
+      ticket = backlog_ticket_fixture(scope)
+      {:ok, work_item} = WorkItems.take_in(scope, ticket.public_id)
+      work_item = work_item |> reload() |> end_run!(understood_result())
+      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "standard")
+      assert %WorkItem{stage_id: @shape} = reload(work_item)
+
+      {:ok, _closed} = WorkItems.close(scope, reload(work_item))
+      {:ok, _again} = WorkItems.take_in_again(scope, ticket.public_id, %{owner_id: scope.user.id})
+      again = work_item |> reload() |> end_run!(understood_result())
+
+      # The take in again left Shape, which the take in before entered: that counts for none.
+      assert [%{id: "standard"}, %{id: "fast-track"}] = Stages.offered_tracks(again)
+
+      assert {:ok, approved} =
+               Stages.approve(scope, again, nil, expect_stage: @explore, track: "fast-track")
+
+      assert %WorkItem{stage_id: @build} = reload(approved)
+    end
+
     test "a stage with a track condition reached before any approval recorded a track is passed over",
          %{scope: scope} do
       process_of!(

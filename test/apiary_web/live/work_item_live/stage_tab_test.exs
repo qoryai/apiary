@@ -4094,6 +4094,16 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
                "Choose a track that the gate of Shape offers. It does not offer express."
     end
 
+    test "a track that skips a stage the work item went through is refused with that stage" do
+      flow = %{stage: %{name: "Explore"}}
+
+      assert ApiaryWeb.WorkItemLive.Show.refused(
+               {:track_skips_entered, "Fast track", "Shape"},
+               flow
+             ) ==
+               "Choose another track. Fast track skips Shape, which this work item already went through."
+    end
+
     test "an approval refused for the artifact store says to try again" do
       flow = %{stage: %{name: "Shape"}}
 
@@ -5256,6 +5266,47 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       assert track_draft(view) == "standard"
       assert has_element?(view, "#work-item-explore-gate-track-standard input[checked]")
+    end
+
+    # Explore's gate approved with Standard, Shape entered, then a move back to Explore whose
+    # run proposes Fast track again.
+    defp back_from_shape!(scope) do
+      work_item = at_explore_gate!(scope)
+      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "standard")
+      assert %WorkItem{stage_id: @shape} = reload(work_item)
+      {:ok, _back} = Stages.move(scope, reload(work_item), @explore, nil, expect_stage: @shape)
+      work_item |> reload() |> end_run!(proposing("fast-track"))
+    end
+
+    test "after a move back from Shape, Explore's gate has no Fast track radio, and says why", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = back_from_shape!(scope)
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
+
+      refute has_element?(view, "#work-item-explore-gate-track-fast-track")
+      refute has_element?(view, "#work-item-explore-gate-track input[value=fast-track]")
+      assert has_element?(view, "#work-item-explore-gate-track-standard input[checked]")
+
+      assert has_element?(
+               view,
+               "#work-item-explore-gate-track-fast-track-skipped",
+               "Fast track is not offered, because this work item already went through Shape."
+             )
+    end
+
+    test "Explore's gate before Shape has no line about a track left out", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = at_explore_gate!(scope)
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
+
+      assert has_element?(view, "#work-item-explore-gate-track-fast-track")
+      refute has_element?(view, "#work-item-explore-gate-track-fast-track-skipped")
     end
 
     test "typing a comment is no pick of the selected track", %{conn: conn, scope: scope} do

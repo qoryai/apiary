@@ -3751,6 +3751,11 @@ msgstr ""
 msgid "%{tool} failed: %{summary}"
 msgstr ""
 
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{track} is not offered, because this work item already went through %{stage}."
+msgstr ""
+
 #: lib/apiary_web/components/artifact_components.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #: lib/apiary_web/live/work_item_live/verify_tab.ex
@@ -7941,6 +7946,11 @@ msgstr ""
 #: lib/apiary_web/components/set_up_components.ex
 #, elixir-autogen, elixir-format
 msgid "Choose another template, or save the shared harness again in a workspace's Harness step. The organisation that saved it no longer exists."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "Choose another track. %{track} skips %{stage}, which this work item already went through."
 msgstr ""
 
 #: lib/apiary_web/live/stages_live/words.ex

@@ -785,7 +785,10 @@ The body, at most 64 KiB:
   `id`, the id of a track that the gate of the run's stage offers, and `reason`, why, in
   one sentence on one line of 1 to 300 characters. Both are required when `track` is
   present. When a person approves the gate with no track chosen, the approval records
-  this track, if the gate offers it. A verdict with no `track` proposes none.
+  this track, if the gate offers it and the track skips no stage that the work item
+  already entered in its current take in, as after a move back. Such a track is stored
+  with the verdict, and the approval records another track. A verdict with no `track`
+  proposes none.
 - `full_suite`: optional, for any verdict. The result of the run of the full test suite, as
   the run reports it. `state` is required and is `passed`, `failed` or `not_run`.
   - With `passed` or `failed`, `minutes` is required: how long the run took, a number from 0
