@@ -2168,6 +2168,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `qory-stack.yaml`. Below the top level, the schema leaves a member that it does not
   define open, so the save no longer refuses one, such as a flat key or another kind
   under `bind`, a module's `link` or a workflow's `time_limit`.
+<!-- feature: workflow_model -->
+- An escalation that offers **Switch to `<track>`** also offers the list of earlier stages
+  and **Move back**, between the switches and **Close**. The line under **Move back**
+  follows the stage picked: “Shape runs again with your note. You pick the track again at
+  its gate.”, or “Explore runs again with your note.” where that stage's gate offers no
+  tracks. The return limit's point there reads “Pick Switch to Full, or pick Move back to
+  return the work item to Shape once more.” Before, the card had no **Move back** beside a
+  switch, and the server refused a move back. Every other move there is still refused.
+<!-- /feature -->
 <!-- feature: factory -->
 - A run's deadline follows its session time limits: the first session's limit plus 2 hours
   from the attach, then each later session's limit plus 2 hours from the end of the session
@@ -3274,6 +3283,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+<!-- feature: workflow_model -->
+- At a loop's round limit, each point of the run's verdict, and each open review finding
+  that takes its place, keeps its fix after its text. Before, the round limit's point
+  showed the text alone.
+- At a gate, a demo script that a run changed after a person's answer, comment or request
+  shows its title and steps under its line, as a changed acceptance criterion shows its
+  texts. Before, the line showed only the mark, so the person approved a scenario they
+  could not see.
+<!-- /feature -->
 <!-- feature: factory -->
 - A claim that queues a build no longer fails when a member's Rebuild of the same target
   runs at the same time. The two waited on each other, and Postgres aborted the claim

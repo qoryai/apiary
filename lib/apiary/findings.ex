@@ -120,7 +120,7 @@ defmodule Apiary.Findings do
 
   @doc """
   The open findings that the stage `stage_id` owns in the current take in of `work_item`,
-  on every target, blocking ones first, then by number: `%{number, severity, point}`.
+  on every target, blocking ones first, then by number: `%{number, severity, point, fix}`.
   """
   @spec open(WorkItem.t(), String.t() | nil) :: [map]
   def open(%WorkItem{}, nil), do: []
@@ -133,21 +133,41 @@ defmodule Apiary.Findings do
         where: f.work_item_id == ^id and f.take_in == ^take_in,
         where: f.stage_id == ^stage_id and f.state == "open",
         order_by: [desc: f.severity == "blocking", asc: f.number],
-        select: %{number: f.number, severity: f.severity, point: f.point}
+        select: %{number: f.number, severity: f.severity, point: f.point, fix: f.fix}
     )
   end
 
   @doc """
   The text of each of `open` (`open/2`) for a person who reads them in one line each: the
-  finding's id and its point, as a sentence.
+  finding's id and its point, as a sentence. With `fixes` true, the finding's fix follows
+  its point where it has one, as at a loop's round limit (`Apiary.Stages.Runner`): on the
+  same line, each run of white space in it one space, as a sentence.
   """
-  @spec texts([map]) :: [String.t()]
-  def texts(open) do
-    for %{number: number, point: point} <- open do
-      point = if String.ends_with?(point, [".", "!", "?"]), do: point, else: point <> "."
-      "#{Finding.id(number)}: #{point}"
+  @spec texts([map], boolean) :: [String.t()]
+  def texts(open, fixes \\ false) do
+    for %{number: number, point: point} = finding <- open do
+      text = "#{Finding.id(number)}: #{sentence(point)}"
+
+      case finding do
+        %{fix: fix} when fixes and is_binary(fix) ->
+          case fix |> String.split() |> Enum.join(" ") do
+            "" -> text
+            fix -> text <> " " <> sentence(fix)
+          end
+
+        _other ->
+          text
+      end
     end
   end
+
+  @doc """
+  `text` as a sentence: as it is where it ends with a full stop, a question mark or an
+  exclamation mark, else with a full stop after it.
+  """
+  @spec sentence(String.t()) :: String.t()
+  def sentence(text),
+    do: if(String.ends_with?(text, [".", "!", "?"]), do: text, else: text <> ".")
 
   @doc "The numbers of the open blocking findings that the stage `stage_id` owns (`open/2`)."
   @spec open_blocking(WorkItem.t(), String.t() | nil) :: [pos_integer]
