@@ -1285,7 +1285,14 @@ defmodule Apiary.Adapters.WireTest do
     test "a pointer below /description counts only where the description reader reads it" do
       assert {:ok, read} = declaration(valid())
 
-      for pointer <- ["/description/name", "/description/roles/source", "/description/settings/a"] do
+      for pointer <- Description.read_pointers() do
+        pointer =
+          "/description" <>
+            (pointer
+             |> String.replace("/**", "/a/b")
+             |> String.replace("#", "0")
+             |> String.replace("*", "a"))
+
         assert declaration(Map.put(valid(), "must_understand", [pointer])) == {:ok, read},
                pointer
       end
@@ -1293,6 +1300,19 @@ defmodule Apiary.Adapters.WireTest do
       for pointer <- [
             "/description/links",
             "/description/links/0/template",
+            "/description/roles/model_provider/key_lifetime_days",
+            "/description/roles/model_provider/apis/0/oauth_refresh/scope",
+            "/description/roles/source/connect",
+            "/description/roles/source/credential_scope",
+            "/description/roles/source/description",
+            "/description/roles/source/disconnect",
+            "/description/roles/source/program",
+            "/description/roles/source/setup",
+            "/description/roles/source/setup/command",
+            "/description/roles/source/setup/help",
+            "/description/roles/source/start",
+            "/description/settings/zz",
+            "/description/settings/required",
             "/description/zz",
             "/description/"
           ] do
