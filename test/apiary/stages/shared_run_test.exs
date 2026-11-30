@@ -82,14 +82,20 @@ defmodule Apiary.Stages.SharedRunTest do
   defp escalations(work_item),
     do: Repo.all(from e in Escalation, where: e.work_item_id == ^work_item.id)
 
-  # The run stores the verdict `verdict` during its session, as a run does through the run API.
-  defp verdict!(run, verdict) do
+  # The run stores the verdict `verdict` during its session, as a run does through the run
+  # API; with `track`, a verdict that proposes that track.
+  defp verdict!(run, verdict, track \\ nil) do
+    document =
+      if track,
+        do: %{"verdict" => verdict, "track" => %{"id" => track, "reason" => "A small change."}},
+        else: %{"verdict" => verdict}
+
     {:ok, _version} =
       Stages.Artifacts.push_json(
         {:run, run},
         Repo.get!(WorkItem, run.work_item_id),
         "verdict",
-        %{"verdict" => verdict},
+        document,
         stage_id: run.stage_id
       )
 
@@ -283,6 +289,55 @@ defmodule Apiary.Stages.SharedRunTest do
       assert report(run, 3) == :end
       assert %WorkItem{stage_state: :at_gate} = reload(work_item)
       assert runs(work_item) |> Enum.map(& &1.id) == [run.id]
+    end
+
+    test "the gate's track is the one a session of a judging workflow proposed, not a later non-judging one",
+         %{scope: scope} do
+      tracks = [
+        %{"id" => "standard", "name" => "Standard"},
+        %{"id" => "fast-track", "name" => "Fast track"}
+      ]
+
+      gate = %{"kind" => "person", "approvers" => "members", "tracks" => ~w(standard fast-track)}
+
+      document = %{
+        "schema" => "qory.process/v1",
+        "machine" => "default",
+        "tracks" => tracks,
+        "stages" => [
+          build(workflows(~w(plan-the-build write-acceptance-checks)), %{"gate" => gate})
+        ]
+      }
+
+      {:ok, _version} = Processes.save(scope, scope.workspace, document)
+
+      {work_item, run} = taken_in!(scope)
+      non_judging!(run, ["write-acceptance-checks"])
+
+      :ok = verdict!(run, "passed", "standard")
+      assert {:session, %{workflow: "write-acceptance-checks"}} = report(run, 1)
+
+      # The session that does not judge pushes a newer verdict with another track.
+      :ok = verdict!(run, "passed", "fast-track")
+      assert report(run, 2) == :end
+
+      work_item = reload(work_item)
+      assert %WorkItem{stage_state: :at_gate} = work_item
+      assert Stages.proposed_track(work_item) == "standard"
+
+      # With a walk that lists no workflow, both sessions judge: the newest track counts.
+      non_judging!(run, [])
+      assert Stages.proposed_track(work_item) == "fast-track"
+
+      # An approval with no track chosen records the track of the judging session.
+      non_judging!(run, ["write-acceptance-checks"])
+      assert {:ok, _done} = Stages.approve(scope, work_item, nil, expect_stage: @build)
+
+      assert [%GateDecision{track: "standard"}] =
+               Repo.all(
+                 from d in GateDecision,
+                   where: d.work_item_id == ^work_item.id and d.kind == :approve
+               )
     end
 
     test "a session of a workflow that does not judge, as the last entry, escalates with no verdict",

@@ -2171,6 +2171,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `judges` or sets `judges: true`. A harness document without `extends` may set `judges`
   on a workflow too, as in `qory-stack.yaml`; a save with a value other than `true` or
   `false` fails.
+- A verdict that a workflow with `judges: false` pushes proposes no track, also with a
+  `track`. When a person approves the gate with no track chosen, the approval records the
+  track of the newest verdict that a judging workflow pushed. Before, it recorded the
+  track of the newest verdict of any workflow.
 - A stage with `shared_run: true` may have `read` workflows beside `write-no-push`
   workflows, as it may beside `write` workflows. `write-no-push` beside `write` is still
   refused. The save refusal reads “Give the workflows in Build one access level, or read
