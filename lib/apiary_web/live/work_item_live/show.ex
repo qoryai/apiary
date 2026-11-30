@@ -134,6 +134,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   alias Apiary.{Access, AccessKeys, Artifacts, Edition, Findings, Gateways, Processes, Runs}
   alias Apiary.{Stages, Submissions, WorkItems, WorkspaceSetup}
   alias Apiary.Runs.Run
+  alias Apiary.Stages.NoteCriteria
   alias Apiary.WorkItems.{ExploreView, Proposal}
 
   alias ApiaryWeb.{
@@ -273,6 +274,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             check={@stage_check}
             notice={@stage_notice}
             needs_path={needs_path(@flow, @tab, @current_scope, @number)}
+            note_criteria={@note_criteria}
           />
           <.step_card
             :if={step_card?(@flow, @item)}
@@ -345,6 +347,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               number={@number}
               questions={@questions}
               question_path={if @tab != :questions, do: tab_path(@current_scope, @number, :questions)}
+              note_criteria={@note_criteria}
               class="mb-3"
             />
             <StageComponents.stage_runs
@@ -444,6 +447,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 number={@number}
                 questions={@questions}
                 question_path={tab_path(@current_scope, @number, :questions)}
+                note_criteria={@note_criteria}
               />
             </:needs>
             <:artifacts :if={@flow && (@flow.explore or !@flow.at_explore)}>
@@ -743,6 +747,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            submission_reads: %{},
            frame_texts: %{},
            stored_reads: %{},
+           note_criteria: [],
            opened_frames: MapSet.new(),
            linked_frame: nil,
            stage_asking: nil,
@@ -993,8 +998,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   def handle_event("spend_cancel", _params, socket), do: {:noreply, assign(socket, :spend, nil)}
 
   # The note typed in the spend's dialog, where it changes the run that starts.
-  def handle_event("spend_note", params, %{assigns: %{spend: %{} = spend}} = socket),
-    do: {:noreply, assign(socket, :spend, SpendDialog.noted(spend, params["note"]))}
+  def handle_event("spend_note", params, %{assigns: %{spend: %{} = spend}} = socket) do
+    spend = spend |> SpendDialog.noted(params["note"]) |> SpendDialog.ticked(params["criteria"])
+    {:noreply, assign(socket, :spend, spend)}
+  end
 
   def handle_event("spend_note", _params, socket), do: {:noreply, socket}
 
@@ -1197,7 +1204,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         title: gettext("Request changes?"),
         action: gettext("Request changes"),
         return_to: "work-item-stage-gate-changes-go",
-        note: [optional: false]
+        note: [optional: false],
+        criteria: socket.assigns.note_criteria
       )
     end
   end
@@ -1217,7 +1225,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           line: line,
           noted_line: line,
           return_to: "work-item-stage-escalation-accept",
-          note: escalation_note()
+          note: escalation_note(),
+          criteria: socket.assigns.note_criteria
         )
 
       %{run: :none} ->
@@ -1232,7 +1241,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       line: run_line(socket, :another_round),
       noted_line: run_line(socket, :another_round, true),
       return_to: "work-item-stage-escalation-another",
-      note: escalation_note()
+      note: escalation_note(),
+      criteria: socket.assigns.note_criteria
     )
   end
 
@@ -1242,7 +1252,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       title: gettext("Switch to %{track}?", track: switch_name(socket, track)),
       action: gettext("Switch to %{track}", track: switch_name(socket, track)),
       return_to: "work-item-stage-escalation-switch-#{track}",
-      note: escalation_note()
+      note: escalation_note(),
+      criteria: socket.assigns.note_criteria
     )
   end
 
@@ -1252,7 +1263,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       title: gettext("Move back?"),
       action: gettext("Move back"),
       return_to: "work-item-stage-escalation-move",
-      note: escalation_note()
+      note: escalation_note(),
+      criteria: socket.assigns.note_criteria
     )
   end
 
@@ -1261,7 +1273,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       title: gettext("Move back?"),
       action: gettext("Move back"),
       return_to: "work-item-stage-move-go",
-      note: []
+      note: [],
+      criteria: socket.assigns.note_criteria
     )
   end
 
@@ -1560,7 +1573,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         {:noreply, assign(socket, stage_asking: :changes, stage_error: :note)}
 
       note ->
-        fresh(socket, params, &decided(&1, &2, {:request_changes, note, text(params["version"])}))
+        fresh(
+          socket,
+          params,
+          &decided(&1, &2, {:request_changes, note, text(params["version"])}, criteria(params))
+        )
     end
   end
 
@@ -1570,26 +1587,40 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         {:noreply, socket}
 
       stage ->
-        fresh(socket, params, &decided(&1, &2, {:resolve, {:move_back, stage}, note(params)}))
+        fresh(
+          socket,
+          params,
+          &decided(&1, &2, {:resolve, {:move_back, stage}, note(params)}, criteria(params))
+        )
     end
   end
 
   defp stage_act("stage_resolve", %{"switch" => track} = params, socket)
        when is_binary(track) do
-    fresh(socket, params, &decided(&1, &2, {:resolve, {:switch, track}, note(params)}))
+    fresh(
+      socket,
+      params,
+      &decided(&1, &2, {:resolve, {:switch, track}, note(params)}, criteria(params))
+    )
   end
 
   defp stage_act("stage_resolve", params, socket) do
     case Map.fetch(@resolutions, params["how"]) do
-      {:ok, how} -> fresh(socket, params, &decided(&1, &2, {:resolve, how, note(params)}))
-      :error -> {:noreply, socket}
+      {:ok, how} ->
+        fresh(socket, params, &decided(&1, &2, {:resolve, how, note(params)}, criteria(params)))
+
+      :error ->
+        {:noreply, socket}
     end
   end
 
   defp stage_act("stage_move", params, socket) do
     case text(params["stage"]) do
-      nil -> {:noreply, socket}
-      stage -> fresh(socket, params, &decided(&1, &2, {:move, stage, note(params)}))
+      nil ->
+        {:noreply, socket}
+
+      stage ->
+        fresh(socket, params, &decided(&1, &2, {:move, stage, note(params)}, criteria(params)))
     end
   end
 
@@ -1635,10 +1666,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp current_stage(%{assigns: %{flow: %{stage: %{id: id}}}}), do: id
   defp current_stage(_socket), do: nil
 
-  defp decided(socket, seen, action) do
+  # `criteria` is the ids of the acceptance criteria the reader ticked under the note.
+  defp decided(socket, seen, action, criteria \\ []) do
     %{row: row, flow: flow} = socket.assigns
 
-    case Workflow.decide(scope(socket), row, flow, action) do
+    case Workflow.decide(scope(socket), row, flow, action, criteria) do
       {:ok, _result} ->
         {:noreply, socket |> assign(stage_asking: nil, stage_error: nil) |> load()}
 
@@ -1846,6 +1878,22 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # A note as the Stages functions take it: its text, or nil where it is blank.
   defp note(params), do: text(params["note"])
+
+  # The ids of the acceptance criteria ticked under a note (`StageComponents.note_criteria/1`).
+  defp criteria(params), do: for(id <- List.wrap(params["criteria"]), is_binary(id), do: id)
+
+  # The live criteria of the work item's newest acceptance criteria, which a note to the
+  # next run can tick (`Apiary.Stages.NoteCriteria`), read once per version in `reads`;
+  # [] where the stage has no form with a note, or the reader may not decide on it.
+  defp note_criteria(%{can_decide: true, state: state}, artifacts, reads)
+       when state in [:at_gate, :escalated, :waiting_inputs] do
+    case VerifyTab.newest_criteria(artifacts, reads) do
+      {_criteria, %{public_id: id}, reads} -> {NoteCriteria.live(reads[{:json, id}]), reads}
+      {_criteria, nil, reads} -> {[], reads}
+    end
+  end
+
+  defp note_criteria(_flow, _artifacts, reads), do: {[], reads}
 
   defp text(value) when is_binary(value),
     do: if(String.trim(value) == "", do: nil, else: value)
@@ -2411,6 +2459,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       {questions, reads} =
         with_abouts(page.questions, artifacts, words(row, source), scope, row, flow, reads)
 
+      {note_criteria, reads} = note_criteria(flow, artifacts, reads)
+
       assign(socket,
         row: row,
         home: home(row, explore.status, flow, page.questions),
@@ -2451,6 +2501,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         flow: flow,
         gate_recorded: gate_recorded(row, flow),
         stored_reads: reads,
+        note_criteria: note_criteria,
         artifacts: artifacts,
         no_pool: no_pool(scope, page.work_item),
         no_fit: no_fit(scope, row, page.work_item)
