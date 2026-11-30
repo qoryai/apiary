@@ -2100,7 +2100,7 @@ defmodule Apiary.Stages do
   # another round with the person's note, move the work item back to an earlier stage,
   # switch it to another track of the gate that recorded its track (`{:switch, track}`,
   # `switch_tracks/1`), or close it. A work item that is offered a switch (`switch_tracks/1`
-  # is not empty) is offered no accept and no move back: both are refused with `:invalid`.
+  # is not empty) is offered no accept: it is refused with `:invalid`.
   # An accept that would take the stage to its gate returns `{:error, :invalid}` too while
   # a required output of the stage is missing (`accept_needs/4`). An accept also accepts,
   # as the person, every open finding the stage owns (`Apiary.Findings.accept_open/3`), in
@@ -2206,10 +2206,8 @@ defmodule Apiary.Stages do
   defp switched({:switch, track}), do: %{"track" => track}
   defp switched(_resolution), do: %{}
 
-  # A work item that is offered a switch has no accept and no move back.
-  defp switch_only(work_item, version, stage, resolution)
-       when resolution == :accept or
-              (is_tuple(resolution) and elem(resolution, 0) == :move_back) do
+  # A work item that is offered a switch has no accept.
+  defp switch_only(work_item, version, stage, :accept) do
     if switch_offers(work_item, version, stage), do: {:error, :invalid}, else: :ok
   end
 
@@ -2227,13 +2225,6 @@ defmodule Apiary.Stages do
   end
 
   defp accept_outputs(_work_item, _version, _stage, _resolution), do: :ok
-
-  # A move of a person (`move/5`) resolves the open escalation as a move back, so it is
-  # refused where the escalation is offered a switch, as that resolution is.
-  defp no_move_on_switch(%WorkItem{stage_state: :escalated} = work_item, version, stage),
-    do: switch_only(work_item, version, stage, {:move_back, nil})
-
-  defp no_move_on_switch(_work_item, _version, _stage), do: :ok
 
   # The gate that recorded the work item's track, and the stage that a switch enters, the
   # stage after that gate, for `track`: `{:error, {:track_not_offered, track, gate_name}}` for
@@ -2316,9 +2307,9 @@ defmodule Apiary.Stages do
     transact(fn ->
       with {:ok, note} <- note(note),
            {:ok, work_item, version, stage} <- hold(scope, work_item, opts),
-           :ok <- no_move_on_switch(work_item, version, stage),
            target when is_map(target) <-
              Processes.stage(version, stage_id) || {:error, :unknown_stage},
+           :ok <- back_on_switch(work_item, version, stage, target),
            :ok <- moved_forward(work_item, version, stage, target),
            {:ok, track} <- moved_track(work_item, version, stage, target),
            {:ok, criteria} <- note_criteria(work_item, note, opts),
@@ -2350,6 +2341,18 @@ defmodule Apiary.Stages do
       else: {:ok, nil}
   end
 
+  # An open escalation that is offered a switch leaves the switch and Move back, so every
+  # other move, forward or to the same stage, is refused there.
+  defp back_on_switch(%WorkItem{stage_state: :escalated} = work_item, version, stage, target) do
+    cond do
+      back?(version, stage, target) -> :ok
+      switch_offers(work_item, version, stage) -> {:error, :invalid}
+      true -> :ok
+    end
+  end
+
+  defp back_on_switch(_work_item, _version, _stage, _target), do: :ok
+
   # A move forward passes the stage, so it is refused while the stage owns an open blocking
   # finding; a move back is not.
   defp moved_forward(work_item, version, stage, target) do
@@ -2359,6 +2362,11 @@ defmodule Apiary.Stages do
   defp forward?(version, stage, target) do
     ids = Enum.map(version.document["stages"], & &1["id"])
     Enum.find_index(ids, &(&1 == target["id"])) > Enum.find_index(ids, &(&1 == stage["id"]))
+  end
+
+  defp back?(version, stage, target) do
+    ids = Enum.map(version.document["stages"], & &1["id"])
+    Enum.find_index(ids, &(&1 == target["id"])) < Enum.find_index(ids, &(&1 == stage["id"]))
   end
 
   ## What an act would start
@@ -2531,7 +2539,8 @@ defmodule Apiary.Stages do
     do: facts |> Map.merge(%{feedback: true, feedback_noted: true}) |> Map.merge(extra)
 
   # The facts once the stage's open findings are accepted.
-  defp findings_accepted(facts), do: Map.merge(facts, %{open_blocking: [], open_findings: []})
+  defp findings_accepted(facts),
+    do: Map.merge(facts, %{open_blocking: [], open_findings: [], limit_findings: []})
 
   # The versions that a condition `{input: T, changed: true}` reads (`stored`), with the
   # versions of the stage's outputs that an approval covers, `approved_at`, a list of
@@ -3882,7 +3891,7 @@ defmodule Apiary.Stages do
   of that gate's stage, `first` the name of the stage a switch to the track starts and
   `later` the names of the stages after it that run on the track (`nil` and `[]` where none
   runs). `[]` otherwise, and where the work item is in no stage. A work item offered a switch
-  is offered no accept and no move back (`resolve_escalation/5`, `move/5`).
+  is offered no accept (`resolve_escalation/5`).
   """
   @spec switch_tracks(WorkItem.t()) :: [
           %{
@@ -4295,6 +4304,7 @@ defmodule Apiary.Stages do
       returns: returns(work_item, stage),
       open_blocking: for(%{severity: "blocking", number: number} <- findings, do: number),
       open_findings: Findings.texts(findings),
+      limit_findings: Findings.texts(findings, true),
       shared_run: newest_run_shared?(work_item, stage)
     })
   end

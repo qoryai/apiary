@@ -275,6 +275,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             notice={@stage_notice}
             needs_path={needs_path(@flow, @tab, @current_scope, @number)}
             note_criteria={@note_criteria}
+            pick={@stage_pick}
           />
           <.step_card
             :if={step_card?(@flow, @item)}
@@ -754,6 +755,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            stage_error: nil,
            stage_check: nil,
            stage_notice: nil,
+           stage_pick: nil,
            move_error: nil,
            followed_run: nil,
            quiet_timer: nil,
@@ -996,6 +998,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   def handle_event("spend_cancel", _params, socket), do: {:noreply, assign(socket, :spend, nil)}
+
+  # The stage picked in Move back's list beside a switch: the line under Move back follows it.
+  def handle_event("stage_move_pick", %{"stage" => stage}, socket) when is_binary(stage),
+    do: {:noreply, assign(socket, :stage_pick, stage)}
 
   # The note typed in the spend's dialog, where it changes the run that starts.
   def handle_event("spend_note", params, %{assigns: %{spend: %{} = spend}} = socket) do
@@ -2443,6 +2449,15 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           do: socket,
           else: assign(socket, stage_asking: nil, stage_error: nil, stage_check: nil)
 
+      # The stage picked in Move back's list lasts while the stage stays escalated: Run
+      # another round and every resolution end it, so a later escalation opens on the
+      # nearest stage, or the return stage.
+      socket =
+        if stage_key(socket.assigns[:flow]) == stage_key(flow) and
+             match?(%{state: :escalated}, flow),
+           do: socket,
+           else: assign(socket, :stage_pick, nil)
+
       # The track picked at a gate ends with the stage and with the take in.
       socket =
         if stage_key(socket.assigns[:flow]) == stage_key(flow) and
@@ -2878,8 +2893,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # The flow at a gate with each changed version of the acceptance criteria that has a
   # version approved before it (`flow.changes`, `earlier`) compared with that version
-  # (`GateChanges.compare/2`), as its `criteria`. Each JSON document is read
-  # once per version (`VerifyTab.stored_json/3`). Returns the flow and `reads`.
+  # (`GateChanges.compare/2`), as its `criteria`, and each changed demo script with its
+  # title and steps (`VerifyTab.script_scenario/2`), as its `scenario`, nil where its document
+  # could not be read. Each JSON document is read once per version
+  # (`VerifyTab.stored_json/3`). Returns the flow and `reads`.
   defp with_criteria(%{state: :at_gate, changes: changes} = flow, reads) when changes != %{} do
     {changes, reads} =
       Enum.map_reduce(changes, reads, fn
@@ -2897,6 +2914,17 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             )
 
           {{id, Map.put(change, :criteria, compared)}, reads}
+
+        {id, %{type: "demo-script"} = change}, reads ->
+          reads = VerifyTab.stored_json(reads, id, change.version)
+
+          scenario =
+            case reads[{:json, id}] do
+              %{} = data -> VerifyTab.script_scenario(change.name, data)
+              nil -> nil
+            end
+
+          {{id, Map.put(change, :scenario, scenario)}, reads}
 
         entry, reads ->
           {entry, reads}

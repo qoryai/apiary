@@ -766,8 +766,9 @@ The body, at most 64 KiB:
   them as it shows every other member of the file. If a `changes-requested` verdict with
   points ends the last round of a loop, the stage escalates at its round limit with one
   point. Its text is "3 of 3 rounds ran, and 2 review findings are still open." followed
-  by the `text` of each point, and its fix is "Read the 2 open findings, then pick Accept
-  as it is or Run another round." Where the accept starts a run of the stage, or an
+  by the `text` of each point, each followed by the point's `fix` where it has one, with a
+  full stop added where the `fix` has no sentence end, and the round limit's point has the
+  fix "Read the 2 open findings, then pick Accept as it is or Run another round." Where the accept starts a run of the stage, or an
   entry whose workflow the stage then waits for, the page shows **Start** and the name of
   that entry in place of **Accept as it is** (the accept button, in the paragraph on a
   run that ends with no verdict in [POST verdict](#post-verdict)), and the fix is "Read
@@ -776,12 +777,13 @@ The body, at most 64 KiB:
   With no points, the text is "3 of 3 rounds ran." Where the stage owns open findings
   ([GET findings](#get-findings)), the point has those in place of the verdict's points,
   whatever the verdict: their number, then the id and the `point` of each, such as "f3: The
-  total is wrong.", blocking ones first, of at most 20. At the limit of a `return`, the
-  escalation has one point with such a text for each of them, in place of the verdict's
-  points. The stage runner writes these points,
-  and the limit of one sentence and 500 characters below does not apply to them: with
-  findings, the text of a round limit's point is more than one sentence and can be longer
-  than 500 characters. With `passed`, a verdict has none.
+  total is wrong.", followed by the finding's `fix` where it has one, on the same line,
+  each run of white space in it one space and a full stop added where it has no sentence
+  end, blocking ones first, of at most 20. At the limit of a `return`, the escalation has
+  one point with the id and the `point` of each of them, in place of the verdict's points.
+  The stage runner writes these points, and the limit of one sentence and 500 characters
+  below does not apply to them: with findings, the text of a round limit's point is more
+  than one sentence and can be longer than 500 characters. With `passed`, a verdict has none.
   Each point has `text`, one plain sentence on one line of 1 to 500 characters that
   states what is wrong, with no action, and `action`: `answer`, with `question`, the id of
   an open question, or `run_again`, without `question`. A `run_again` point may also have
