@@ -219,6 +219,7 @@ defmodule ApiaryWeb.WorkItemLive.Index do
                   now={@now}
                   statuses={@stage_statuses}
                   confirmers={@confirmers}
+                  liveness={@liveness}
                 />
               </.stage_band>
             <% true -> %>
@@ -237,6 +238,7 @@ defmodule ApiaryWeb.WorkItemLive.Index do
                     now={@now}
                     statuses={@stage_statuses}
                     confirmers={@confirmers}
+                    liveness={@liveness}
                   />
                 </.stage_group>
               </div>
@@ -254,6 +256,7 @@ defmodule ApiaryWeb.WorkItemLive.Index do
                   now={@now}
                   statuses={@stage_statuses}
                   confirmers={@confirmers}
+                  liveness={@liveness}
                 />
               </.stage_group>
               <.stage_band
@@ -276,6 +279,7 @@ defmodule ApiaryWeb.WorkItemLive.Index do
                   now={@now}
                   statuses={@stage_statuses}
                   confirmers={@confirmers}
+                  liveness={@liveness}
                 />
               </.stage_band>
               <ul
@@ -291,6 +295,7 @@ defmodule ApiaryWeb.WorkItemLive.Index do
                   now={@now}
                   statuses={@stage_statuses}
                   confirmers={@confirmers}
+                  liveness={@liveness}
                 />
               </ul>
               <.work_items_pager

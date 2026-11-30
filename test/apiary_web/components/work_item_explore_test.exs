@@ -376,8 +376,10 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         assert count(badge, ".bg-success-soft") == 0
 
         html = tab(item.(liveness), earlier_runs: [earlier])
-        assert texts(html, "#work-item-explore-run .#{word}") == ["Running"]
-        assert texts(html, "#work-item-record-43 .#{word}") == ["Running"]
+
+        # The link to the running run has the word's colours too.
+        assert texts(html, "#work-item-explore-run .#{word}") == ["Attempt 3 (Run 43)", "Running"]
+        assert texts(html, "#work-item-record-43 .#{word}") == ["Attempt 3 (Run 43)", "Running"]
         assert count(html, "#work-item-record-40 .#{word}") == 0
 
         assert items(html, "work-item-explore-run") ==
@@ -392,8 +394,13 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       # With no stage run, Cancelling is in place of the state.
       html = tab(item)
-      assert texts(html, "#work-item-explore-run .#{word}") == ["Cancelling"]
-      assert texts(html, "#work-item-record-43 .#{word}") == ["Cancelling"]
+
+      assert texts(html, "#work-item-explore-run .#{word}") == [
+               "Attempt 3 (Run 43)",
+               "Cancelling"
+             ]
+
+      assert texts(html, "#work-item-record-43 .#{word}") == ["Attempt 3 (Run 43)", "Cancelling"]
       refute text(html, "#work-item-record-43") =~ "Running"
 
       # With its stage run, Cancelling is in place of running, after the workflow and round.
@@ -407,7 +414,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       }
 
       html = tab(item, verdicts: [stage_run])
-      assert texts(html, "#work-item-record-43 .#{word}") == ["Cancelling"]
+      assert texts(html, "#work-item-record-43 .#{word}") == ["Attempt 3 (Run 43)", "Cancelling"]
       assert text(html, "#work-item-record-43") =~ "capture-demo round 1 Cancelling"
       refute text(html, "#work-item-record-43") =~ "running"
 
