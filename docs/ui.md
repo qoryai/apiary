@@ -553,10 +553,12 @@ replaces the navigation it is in.
   were changed outside Qory Apiary shows "Ask the administrator of this Qory Apiary to
   check Northwind Claude: its settings were changed outside Qory Apiary, so its keys
   cannot move.". A move that the settings of the provider it goes to refuse saves
-  nothing and shows that refusal under New value, such as "Start the address with
-  https://, such as https://models.example.com.". Only these workspaces with none ticked
-  shows "Choose at least one workspace."; a Name that the keys of those workspaces have shows "is already the name
-  of another key" under Name; and Only these workspaces for a key of every workspace,
+  nothing. A setting that the provider's form checks, such as the address, shows its
+  refusal under New value, such as "Start the address with https://, such as
+  https://models.example.com."; other refusals show above the form. Only these
+  workspaces with none ticked shows "Choose at least one workspace."; a Name that the
+  keys of those workspaces have shows "is already the name of another key" under Name;
+  and Only these workspaces for a key of every workspace,
   from a person who does not reach every workspace, shows "Only owners and admins change
   the integrations of the organisation.". Save goes back to the list with "… is saved."
   and the key's identity line, read from the provider the key moved to. Edit key removes
