@@ -205,12 +205,12 @@ defmodule Apiary.Artifacts do
   # run a member cancelled, is read, and the withdrawal is refused, as
   # `{:error, {:withdraw, reason}}`, when it is:
   #
-  #   - approved by a person: `{:approved, number}`, when a decision of the work item at a
-  #     gate, of kind `:approve` and not `automatic`, covers the version (`versions` has its
-  #     public id; a member whose account is gone has no `user_id`, and counts) and counts
-  #     (`Apiary.Stages.Withdrawals`): with only an approval of an earlier take in, or one
-  #     a later move back withdrew, the withdrawal goes ahead. The check comes before the
-  #     two below;
+  #   - approved: `{:approved, number}`, when a decision of the work item at a gate, of
+  #     kind `:approve`, a person's or automatic, covers any version of the name
+  #     (`versions` has its public id) and counts (`Apiary.Stages.Withdrawals`), with
+  #     `number` the highest-numbered version it covers: with only an approval of an
+  #     earlier take in, or one a later move back withdrew, the withdrawal goes ahead. The
+  #     check comes before the two below;
   #   - none, as the name has no version outside cancelled runs: `:no_version`;
   #   - a withdrawal: `{:withdrawn, number}`.
   #
@@ -834,8 +834,9 @@ defmodule Apiary.Artifacts do
     end)
   end
 
-  # The artifact of the held work item, `type` and the name, when its newest version that
-  # no cancelled run wrote (`withdrawn?/1`) has files.
+  # The artifact of the held work item, `type` and the name, when no approval covers a
+  # version of it (`approved_number/2`) and its newest version that no cancelled run wrote
+  # (`withdrawn?/1`) has files.
   defp withdrawable(held, type, fields) do
     newest =
       Repo.one(
@@ -853,10 +854,11 @@ defmodule Apiary.Artifacts do
       nil ->
         {:error, {:withdraw, :no_version}}
 
-      %Version{} = version ->
-        if person_approved?(held, version),
-          do: {:error, {:withdraw, {:approved, version.number}}},
-          else: with_files(version)
+      %Version{artifact: artifact} = version ->
+        case approved_number(held, artifact) do
+          nil -> with_files(version)
+          number -> {:error, {:withdraw, {:approved, number}}}
+        end
     end
   end
 
@@ -865,19 +867,21 @@ defmodule Apiary.Artifacts do
 
   defp with_files(%Version{artifact: artifact}), do: {:ok, artifact}
 
-  # Whether a person approved `version` at a gate of the work item: a decision of kind
-  # `:approve` that is not `automatic`, covers the version's public id and counts: made in
-  # the work item's take in and withdrawn by no later move (`Apiary.Stages.Withdrawals`).
-  # A nil `user_id` is a member whose account is gone (`Apiary.Stages.GateDecision`), and
-  # counts.
-  defp person_approved?(held, %Version{public_id: public_id}) do
+  # The number of the highest-numbered version of `artifact` that an approval at a gate of
+  # the work item covers, or nil for none. The approval is a decision of kind `:approve`,
+  # a person's or automatic, that lists the version's public id and counts: made in the
+  # work item's take in and withdrawn by no later move (`Apiary.Stages.Withdrawals`).
+  defp approved_number(held, %Artifact{id: artifact_id}) do
     from(d in GateDecision,
       as: :decision,
-      where: d.work_item_id == ^held.id and d.kind == :approve and d.automatic == false,
-      where: fragment("? @> to_jsonb(?::text)", d.versions, ^public_id)
+      join: v in Version,
+      on: v.artifact_id == ^artifact_id,
+      where: d.work_item_id == ^held.id and d.kind == :approve,
+      where: fragment("? @> to_jsonb(?::text)", d.versions, v.public_id),
+      select: max(v.number)
     )
     |> Withdrawals.counted(held)
-    |> Repo.exists?()
+    |> Repo.one()
   end
 
   # The shape of a refusal for the server log, with nothing of a file, a filename or a
