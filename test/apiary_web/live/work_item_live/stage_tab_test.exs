@@ -3924,17 +3924,17 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
                "#{ApiaryWeb.People.short(scope.user.email)} moved the work item past Explore's gate on 14 Nov 2025, so it runs Fast track. Fast track skips Build."
     end
 
-    # Explore's gate offers Fast track first, Standard second; Shape runs on Standard only.
-    # The work item is on Standard, escalated in Build, and a switch puts it on Fast track,
-    # which passes Shape over. The decisions are dated before the switch, the switch and
-    # the pass-over as `moved!/1` dates them.
+    # Explore's gate offers Fast track first, then Standard and Express; Shape runs on
+    # Standard only. The work item is on Express, which passed Shape over, escalated in
+    # Build, and a switch puts it on Fast track, which passes Shape over too. The decisions
+    # are dated before the switch, the switch and the pass-over as `moved!/1` dates them.
     defp switched!(scope) do
       document = Processes.default_document("software")
 
       stages =
         Enum.map(document["stages"], fn
           %{"id" => @explore, "gate" => gate} = stage ->
-            %{stage | "gate" => Map.put(gate, "tracks", ["fast-track", "standard"])}
+            %{stage | "gate" => Map.put(gate, "tracks", ["fast-track", "standard", "express"])}
 
           %{"id" => @shape} = stage ->
             Map.merge(stage, %{
@@ -3955,14 +3955,14 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         |> Map.put("stages", stages)
         |> Map.put("tracks", [
           %{"id" => "standard", "name" => "Standard"},
-          %{"id" => "fast-track", "name" => "Fast track"}
+          %{"id" => "fast-track", "name" => "Fast track"},
+          %{"id" => "express", "name" => "Express"}
         ])
 
       {:ok, version} = Processes.save(scope, scope.workspace, document)
       work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
-      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "standard")
-      {:ok, at_build} = Stages.approve(scope, reload(work_item), nil, expect_stage: @shape)
-      assert %WorkItem{stage_id: @build} = at_build
+      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "express")
+      assert %WorkItem{stage_id: @build} = reload(work_item)
 
       {1, _rows} =
         Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),

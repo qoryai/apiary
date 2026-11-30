@@ -9635,7 +9635,7 @@ defmodule Apiary.StagesTest do
 
       report = [%{"type" => "build-report", "required" => false}]
 
-      # Explore offers Fast track first; Shape runs on Standard only and makes a report.
+      # Explore offers Fast track first; Shape runs on both tracks and makes a report.
       {:ok, _version} =
         Processes.save(scope, scope.workspace, %{
           "schema" => "qory.process/v1",
@@ -9643,10 +9643,7 @@ defmodule Apiary.StagesTest do
           "tracks" => @switch_tracks,
           "stages" => [
             explore_stage(offering(["fast-track", "standard"])),
-            stage(@shape, "Shape", [%{"workflow" => "shape-a-ticket"}], %{
-              "when" => @on_standard,
-              "outputs" => report
-            }),
+            stage(@shape, "Shape", [%{"workflow" => "shape-a-ticket"}], %{"outputs" => report}),
             stage(@build, "Build", [%{"workflow" => "make-a-small-change"}])
           ]
         })
@@ -9667,9 +9664,9 @@ defmodule Apiary.StagesTest do
       work_item = end_run!(work_item, verdict("escalate", [again("A server check reads it.")]))
       assert %Escalation{} = escalation(work_item)
 
-      # The switch lands on Shape, the stage after Explore's gate, which Fast track passes
-      # over: Shape's approval no longer counts, and the switch's track does.
-      assert {:ok, %WorkItem{stage_id: @build}} =
+      # The switch lands on Shape, the stage after Explore's gate, which runs again on Fast
+      # track: Shape's approval no longer counts, and the switch's track does.
+      assert {:ok, %WorkItem{stage_id: @shape, stage_state: :running}} =
                Stages.resolve_escalation(scope, reload(work_item), {:switch, "fast-track"}, nil,
                  expect_stage: @build
                )
