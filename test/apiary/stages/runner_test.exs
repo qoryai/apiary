@@ -1886,6 +1886,23 @@ defmodule Apiary.Stages.RunnerTest do
              ]
     end
 
+    test "a fix with no sentence end ends with a full stop in the round limit's point" do
+      points = [
+        Map.put(again("The plan and the code use two APIs."), "fix", "Move it back to Shape"),
+        Map.put(again("The export has no title."), "fix", "Is the title needed?")
+      ]
+
+      ended = {:run, {:verdict, :changes_requested, points}}
+
+      assert [{:escalate, :round_limit, [point]}] =
+               Runner.step(with_feedback(), pos(2, 1, 3), ended).actions
+
+      assert point["text"] ==
+               "3 of 3 rounds ran, and 2 review findings are still open. " <>
+                 "The plan and the code use two APIs. Move it back to Shape. " <>
+                 "The export has no title. Is the title needed?"
+    end
+
     test "a verdict point's fix line follows its text in the round limit's point" do
       points = [
         Map.put(again("The plan and the code use two APIs."), "fix", "Move it back to Shape."),

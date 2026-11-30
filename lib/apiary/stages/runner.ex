@@ -126,6 +126,7 @@ defmodule Apiary.Stages.Runner do
   #     of its entries with that reason.
   @moduledoc false
 
+  alias Apiary.Findings
   alias Apiary.Stages.Points
 
   @default_rounds 3
@@ -822,7 +823,11 @@ defmodule Apiary.Stages.Runner do
     end
   end
 
-  defp with_fix(text, %{"fix" => fix}) when is_binary(fix) and fix != "", do: text <> " " <> fix
+  # A point's fix ends as a sentence (`Apiary.Findings.sentence/1`), so it never runs into
+  # the next point.
+  defp with_fix(text, %{"fix" => fix}) when is_binary(fix) and fix != "",
+    do: text <> " " <> Findings.sentence(fix)
+
   defp with_fix(text, _point), do: text
 
   defp open_findings(facts), do: Map.get(facts, :open_findings, [])

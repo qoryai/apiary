@@ -140,20 +140,34 @@ defmodule Apiary.Findings do
   @doc """
   The text of each of `open` (`open/2`) for a person who reads them in one line each: the
   finding's id and its point, as a sentence. With `fixes` true, the finding's fix follows
-  its point where it has one, as at a loop's round limit (`Apiary.Stages.Runner`).
+  its point where it has one, as at a loop's round limit (`Apiary.Stages.Runner`): on the
+  same line, each run of white space in it one space, as a sentence.
   """
   @spec texts([map], boolean) :: [String.t()]
   def texts(open, fixes \\ false) do
     for %{number: number, point: point} = finding <- open do
-      point = if String.ends_with?(point, [".", "!", "?"]), do: point, else: point <> "."
-      text = "#{Finding.id(number)}: #{point}"
+      text = "#{Finding.id(number)}: #{sentence(point)}"
 
       case finding do
-        %{fix: fix} when fixes and is_binary(fix) and fix != "" -> text <> " " <> fix
-        _other -> text
+        %{fix: fix} when fixes and is_binary(fix) ->
+          case fix |> String.split() |> Enum.join(" ") do
+            "" -> text
+            fix -> text <> " " <> sentence(fix)
+          end
+
+        _other ->
+          text
       end
     end
   end
+
+  @doc """
+  `text` as a sentence: as it is where it ends with a full stop, a question mark or an
+  exclamation mark, else with a full stop after it.
+  """
+  @spec sentence(String.t()) :: String.t()
+  def sentence(text),
+    do: if(String.ends_with?(text, [".", "!", "?"]), do: text, else: text <> ".")
 
   @doc "The numbers of the open blocking findings that the stage `stage_id` owns (`open/2`)."
   @spec open_blocking(WorkItem.t(), String.t() | nil) :: [pos_integer]

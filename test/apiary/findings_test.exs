@@ -316,6 +316,22 @@ defmodule Apiary.FindingsTest do
                "#{Finding.id(2)}: No fix."
              ]
     end
+
+    test "a fix on several lines is one line, and ends as a sentence" do
+      open = [
+        %{
+          number: 1,
+          point: "The total is wrong",
+          fix: "Subtract the discount\n\n  first,\tthen add the tax"
+        },
+        %{number: 2, point: "The name is long", fix: " \n "}
+      ]
+
+      assert Findings.texts(open, true) == [
+               "#{Finding.id(1)}: The total is wrong. Subtract the discount first, then add the tax.",
+               "#{Finding.id(2)}: The name is long."
+             ]
+    end
   end
 
   describe "the gate and Accept as it is" do
