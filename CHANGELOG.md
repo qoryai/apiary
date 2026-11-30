@@ -3277,6 +3277,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   takes it, null for a work item in no stage. A name that a run made from `stage.name`
   was refused by `POST findings` when two stages' names gave the same name, or when a
   name had letters outside a to z.
+- A stage with two workflows that each return the work item to an earlier stage counts the
+  return limit of each workflow apart. Before, a return of one counted against the limit of
+  the other, so the stage escalated too early. A capture-demos session whose verdict asks
+  for changes reads "did not pass" in the run's rows, in place of what it recorded. A
+  process version that moves such a workflow to another place in the sequence counts its
+  returns from 0 again.
 <!-- /feature -->
 <!-- feature: factory -->
 - A claim that queues a build no longer fails when a member's Rebuild of the same target
@@ -3552,6 +3558,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - `dispatches` (20261127140000): Adds `dispatches.machine_lifetime_minutes`.
 <!-- /feature -->
 <!-- feature: workflow_model -->
+- `dispatch_runs` (20261128153100): a nullable column `returned_entry`, the place in the
+  stage's sequence of the workflow whose run returned the work item to an earlier stage.
+  It changes no row. Rolling back drops the column.
 - `artifact_versions` (20261126120000): a nullable column `workflow`, the workflow of the
   run's session that pushed the version. It changes no row: a version stored before this
   change has none, and `GET artifacts` returns `workflow: null` for such a version that a

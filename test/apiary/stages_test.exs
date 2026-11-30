@@ -7053,6 +7053,49 @@ defmodule Apiary.StagesTest do
                Stages.status(reload(work_item), scope)
     end
 
+    test "each entry with a return key counts its returns apart from the other entry's", %{
+      scope: scope
+    } do
+      key = %{"stage" => @build, "limit" => 1}
+
+      save!(scope, [
+        passed_explore(),
+        stage(@build, "Build", [%{"workflow" => "implement-changes"}], %{
+          "gate" => %{"kind" => "none"}
+        }),
+        stage(@verify, "Verify", [
+          %{"workflow" => "capture-demos", "return" => key},
+          %{"workflow" => "verify-a-ticket", "return" => key}
+        ])
+      ])
+
+      work_item = take_in!(scope) |> end_run!(verdict("passed"))
+      assert %DispatchRun{workflow: "capture-demos"} = newest_run(work_item)
+
+      # capture-demos asks for changes: the work item returns to Build, whose inputs end
+      # with capture-demos' verdict, marked from return.
+      work_item = end_run!(work_item, verdict("changes-requested", @findings))
+      assert %WorkItem{stage_id: @build, stage_state: :running} = work_item
+      assert %{type: "verdict", from: :return} = List.last(Stages.inputs(work_item))
+
+      # verify-a-ticket's first return is under its limit of 1, though capture-demos
+      # returned once.
+      work_item = end_run!(work_item, verdict("passed"))
+      work_item = end_run!(work_item, verdict("passed"))
+      assert %DispatchRun{workflow: "verify-a-ticket"} = newest_run(work_item)
+      work_item = end_run!(work_item, verdict("changes-requested", @findings))
+      assert %WorkItem{stage_id: @build, stage_state: :running} = work_item
+      refute escalation(work_item)
+      assert returned(work_item) == [@build, @build]
+
+      # A second return of capture-demos is at its limit, and the stage escalates.
+      work_item = end_run!(work_item, verdict("passed"))
+      assert %DispatchRun{workflow: "capture-demos"} = newest_run(work_item)
+      work_item = end_run!(work_item, verdict("changes-requested", @findings))
+      assert %WorkItem{stage_id: @verify, stage_state: :escalated} = work_item
+      assert %Escalation{cause: :return_limit} = escalation(work_item)
+    end
+
     test "a return from Verify's run with no member's note starts Build at triage-review", %{
       scope: scope
     } do
@@ -7208,7 +7251,9 @@ defmodule Apiary.StagesTest do
       assert length(returned(work_item)) == 3
     end
 
-    test "the returns count by stage, after a version that moves the entry", %{scope: scope} do
+    test "the returns count by entry: a version that moves the entry counts again from 0", %{
+      scope: scope
+    } do
       returning!(scope)
       work_item = take_in!(scope) |> through_build!()
 
@@ -7243,9 +7288,11 @@ defmodule Apiary.StagesTest do
       work_item = end_run!(work_item, verdict("passed"))
       assert %DispatchRun{workflow: "verify-a-ticket"} = newest_run(work_item)
 
+      # The two returns were of entry 0. verify-a-ticket is entry 1 now, with none.
       work_item = end_run!(work_item, verdict("changes-requested", @findings))
-      assert %WorkItem{stage_id: @verify, stage_state: :escalated, stage_entry: 1} = work_item
-      assert %Escalation{cause: :return_limit} = escalation(work_item)
+      assert %WorkItem{stage_id: @build, stage_state: :running} = work_item
+      refute escalation(work_item)
+      assert returned(work_item) == [@build, @build, @build]
     end
 
     test "a cancelled run with changes requested returns nothing and counts no return", %{

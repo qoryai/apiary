@@ -6668,7 +6668,8 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   # A session's row: workflow, round inside a loop, verdict and end. With no report, it
   # reads running while its run runs, the run's state once it stopped, else as ended.
-  # capture-demos reads what it recorded (`recorded_words/1`) in place of a verdict.
+  # capture-demos reads what it recorded (`recorded_words/1`) in place of a verdict that
+  # passed.
   defp session_parts(session, run, recorded, now) do
     round =
       if is_integer(session.loop_entry),
@@ -6704,14 +6705,15 @@ defmodule ApiaryWeb.WorkItemComponents do
   end
 
   # A session that reported failed or cancelled with no verdict reads that state, in lower
-  # case as the verdict words beside it (`session_state_word/1`).
+  # case as the verdict words beside it (`session_state_word/1`). A capture-demos session
+  # whose verdict did not pass reads that verdict in place of what it recorded.
   defp ended_parts(session, ended_at, recorded, now) do
     words =
       cond do
         is_nil(session.verdict) and session.state in ["failed", "cancelled"] ->
           session_state_word(session.state)
 
-        session.workflow == @capture ->
+        session.workflow == @capture and session.verdict != :failed ->
           recorded_words(recorded_in(session, recorded)) || session_verdict(session)
 
         true ->

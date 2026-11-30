@@ -3638,7 +3638,7 @@ defmodule Apiary.Stages do
         {work_item, run}
 
       {:return, stage_id}, {work_item, _run} ->
-        returned!(run_id, stage_id)
+        returned!(run_id, stage_id, position.entry)
         :ok = runner_move!(work_item, version, stage["id"], stage_id)
         enter_locked(work_item, version, Processes.stage(version, stage_id))
 
@@ -3682,15 +3682,17 @@ defmodule Apiary.Stages do
     end
   end
 
-  # The run whose end returned the work item to the stage `stage_id` keeps it, so the
-  # stage runner counts its entry's returns (`returns/2`). A person's Request changes has
-  # no run, and counts none.
-  defp returned!(nil, _stage_id), do: :ok
+  # The run whose end returned the work item to the stage `stage_id` keeps it, with the
+  # sequence position `entry` of the workflow entry that returned it, so the stage runner
+  # counts each entry's returns (`returns/2`). A session of a shared run returns at its
+  # entry, which is not the run's `stage_entry`. A person's Request changes has no run,
+  # and counts none.
+  defp returned!(nil, _stage_id, _entry), do: :ok
 
-  defp returned!(run_id, stage_id) do
+  defp returned!(run_id, stage_id, entry) do
     {1, _rows} =
       Repo.update_all(from(d in DispatchRun, where: d.id == ^run_id),
-        set: [returned_to: stage_id, returned_at: DateTime.utc_now()]
+        set: [returned_to: stage_id, returned_entry: entry, returned_at: DateTime.utc_now()]
       )
 
     :ok
@@ -4259,9 +4261,10 @@ defmodule Apiary.Stages do
     Enum.take_while(stages, &(&1["id"] != stage["id"]))
   end
 
-  # The runs of `stage` in the work item's take in that returned the work item to an
-  # earlier stage (`returned!/2`), counted by stage id, so a version that keeps the stage
-  # under another index keeps the count; 0 at an entry with no return key.
+  # The runs of `stage` in the work item's take in that the workflow entry at the work
+  # item's position returned to an earlier stage (`returned!/3`), counted by stage id and
+  # entry, so each entry with a return key counts its returns apart from the others; 0 at
+  # an entry with no return key.
   defp returns(work_item, stage) do
     with %{entry: entry, loop_entry: nil} <- position(work_item),
          true <- work_item.stage_id == stage["id"],
@@ -4269,7 +4272,7 @@ defmodule Apiary.Stages do
       Repo.aggregate(
         from(d in DispatchRun,
           where: d.work_item_id == ^work_item.id and d.take_in == ^work_item.take_in,
-          where: d.stage_id == ^stage["id"] and not is_nil(d.returned_to)
+          where: d.stage_id == ^stage["id"] and d.returned_entry == ^entry
         ),
         :count
       )

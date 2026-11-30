@@ -1273,6 +1273,66 @@ defmodule Apiary.Stages.SharedRunTest do
     assert approvals(work_item, @build) == 0
   end
 
+  test "a return in a shared run counts for the entry of the session that asked for changes",
+       %{scope: scope} do
+    plan = Processes.new_stage_id()
+    none = %{"gate" => %{"kind" => "none"}}
+
+    save!(scope, [
+      stage(plan, "Plan", workflows(["plan-the-build"]), none),
+      stage(@build, "Build", workflows(["implement-changes"]), none),
+      stage(
+        @verify,
+        "Verify",
+        [
+          %{"workflow" => "capture-demos", "return" => %{"stage" => @build, "limit" => 2}},
+          %{"workflow" => "verify-a-ticket", "return" => %{"stage" => @build, "limit" => 1}}
+        ],
+        %{"shared_run" => true}
+      )
+    ])
+
+    passed = fn run, _registered -> verdict!(run, "passed") end
+    work_item = scope |> taken_in_fixture() |> end_run!(passed) |> end_run!(passed)
+
+    # Verify's next shared run, claimed.
+    verify_run = fn ->
+      assert %WorkItem{stage_id: @verify, stage_state: :running} = reload(work_item)
+      run = newest_run(work_item)
+      walk!(run, :read)
+      claim!(run)
+    end
+
+    back_in_build = fn run ->
+      assert %WorkItem{stage_id: @build} = reload(work_item)
+      assert escalations(work_item) == []
+      Repo.get!(DispatchRun, run.id)
+    end
+
+    # The first session, capture-demos, returns the work item.
+    run = verify_run.()
+    :ok = verdict!(run, "changes-requested")
+    report(run, 1)
+    assert %DispatchRun{returned_to: @build, returned_entry: 0} = back_in_build.(run)
+    end_run!(reload(work_item), passed)
+
+    # The second session, verify-a-ticket, returns it: its first return, under its limit.
+    run = verify_run.()
+    :ok = verdict!(run, "passed")
+    assert {:session, %{workflow: "verify-a-ticket"}} = report(run, 1)
+    :ok = verdict!(run, "changes-requested")
+    report(run, 2)
+    assert %DispatchRun{stage_entry: 0, returned_entry: 1} = back_in_build.(run)
+    end_run!(reload(work_item), passed)
+
+    # capture-demos' second return is under its limit of 2: the run of verify-a-ticket's
+    # return, whose first session was capture-demos, does not count for it.
+    run = verify_run.()
+    :ok = verdict!(run, "changes-requested")
+    report(run, 1)
+    assert %DispatchRun{returned_entry: 0} = back_in_build.(run)
+  end
+
   test "a last stage with gate none closes the work item at the end of the run's last session",
        %{scope: scope} do
     save!(scope, [

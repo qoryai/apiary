@@ -33,8 +33,9 @@ defmodule Apiary.Stages.Runner do
   #     `changes-requested`, except on an entry with a return key (`return`, choice 10):
   #     its `changes-requested` returns the work item to the key's stage, an earlier stage
   #     (`facts.earlier`), which it enters at its first entry (`{:return, stage_id}`).
-  #     The stage's runs of this take in that returned it before count
-  #     (`facts.returns`); at the key's `limit`, 2 by default, the stage escalates,
+  #     The earlier returns of the same entry in this take in count (`facts.returns`);
+  #     another entry with a return key counts its returns apart. At the key's `limit`,
+  #     2 by default, the stage escalates,
   #     `return_limit`, with a point with the member's action and the count of returns,
   #     then a point for each open finding of the stage, else the verdict's points.
   #     A run with no verdict escalates, `run_stopped`, with a point
@@ -182,8 +183,9 @@ defmodule Apiary.Stages.Runner do
   end, whether the run is a run of Explore whose take in has a proposal, or that left open
   questions (`explore_result`), and whether it is a run of Explore that pushed `passed` or
   `changes-requested` (`explore_verdict`); the stages before this one in the document, by
-  id with their names (`earlier`), the count of the stage's runs in the work item's take
-  in that returned the work item to an earlier stage (`returns`), the numbers of the open
+  id with their names (`earlier`), the count of the earlier returns to an earlier stage of
+  the workflow entry at the position, in the work item's take in (`returns`), the numbers
+  of the open
   blocking findings the stage owns (`open_blocking`) and the text of each of its open
   findings (`open_findings`), whether the stage's newest run ran its workflows as sessions
   of one run (`shared_run`), and the input types of

@@ -2227,6 +2227,30 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       end
     end
 
+    test "a session whose verdict asks for changes reads did not pass, not what it recorded", %{
+      conn: conn,
+      scope: scope
+    } do
+      capture_sequence!(scope, [
+        %{"workflow" => "capture-demos"},
+        %{"workflow" => "verify-a-ticket"}
+      ])
+
+      {work_item, run, registered} = in_build!(scope)
+
+      :ok = media!(run, work_item, "demo-video", "scenario-1")
+      :ok = verdict!(run, "changes-requested")
+      {:session, %{workflow: "verify-a-ticket"}} = report!(run, 1)
+      :ok = verdict!(run, "passed")
+      assert report!(run, 2) == :end
+      :ok = exited!(run, registered)
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
+
+      assert [capture, _verify] = run_rows(view, registered.number)
+      assert untimed(capture) == "capture-demos · did not pass"
+    end
+
     test "leaves out a withdrawn version", %{conn: conn, scope: scope} do
       capture_sequence!(scope, [
         %{"workflow" => "capture-demos"},

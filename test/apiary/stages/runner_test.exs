@@ -760,6 +760,32 @@ defmodule Apiary.Stages.RunnerTest do
       end
     end
 
+    test "with two entries that have a return key, each reads the count of its entry" do
+      key = %{"stage" => @build_id, "limit" => 1}
+
+      stage = %{
+        stage([
+          wf("capture-demos", %{"return" => key}),
+          wf("verify-a-ticket", %{"return" => key})
+        ])
+        | "name" => "Verify"
+      }
+
+      for entry <- [0, 1] do
+        assert %{actions: [{:return, @build_id}]} =
+                 Runner.step(stage, pos(entry, nil, 1), changes(), %{
+                   earlier: @earlier,
+                   returns: 0
+                 })
+
+        assert %{actions: [{:escalate, :return_limit, _points}]} =
+                 Runner.step(stage, pos(entry, nil, 1), changes(), %{
+                   earlier: @earlier,
+                   returns: 1
+                 })
+      end
+    end
+
     test "at the limit escalates return_limit: the action, the count, then the findings" do
       findings = [again("Criterion 2 is not met: the export has no PDF option.")]
 
