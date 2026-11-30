@@ -3454,6 +3454,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   any other time, every member answers them.
 - Run another round on Explore's proposal starts no round of a later stage that waits for
   its inputs or its workflow.
+- A run cannot withdraw an artifact name when an approval at a gate covers any version of
+  it, a member's approval or the automatic approval of a gate `none`. Before, only a
+  member's approval of the newest version stopped the withdrawal.
 <!-- /feature -->
 - By default the release starts no Erlang distribution: before, every instance listened for
   other nodes with a cookie that every copy of the image holds, so anything that could reach

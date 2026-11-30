@@ -2552,62 +2552,63 @@ defmodule Apiary.StagesTest do
       work_item
     end
 
-    test "a withdrawal of a covered name reopens the gate, another name of the type left",
-         %{scope: scope} do
-      # The gate reopened here before `withdrawn_since?/2` existed: name a's version is not
-      # among the covered ones.
+    test "a run does not withdraw a covered name, and the gate stays done", %{scope: scope} do
       work_item = done_with_walkthroughs!(scope, ["a", "b"])
 
-      {:ok, _withdrawal} =
-        Artifacts.withdraw({:run, live_run!(work_item)}, work_item, "walkthrough",
-          name: "b",
-          stage_id: @explore
-        )
+      for name <- ["a", "b"] do
+        assert {:error, {:withdraw, {:approved, 1}}} =
+                 Artifacts.withdraw({:run, live_run!(work_item)}, work_item, "walkthrough",
+                   name: name,
+                   stage_id: @explore
+                 )
+      end
 
-      assert Stages.status(work_item).state == :at_gate
-    end
-
-    test "a withdrawal of the only name of a covered output reopens the gate", %{scope: scope} do
-      work_item = done_with_walkthroughs!(scope, ["main"])
-
-      {:ok, _withdrawal} =
-        Artifacts.withdraw({:run, live_run!(work_item)}, work_item, "walkthrough",
-          stage_id: @explore
-        )
-
-      assert Stages.status(work_item).state == :at_gate
+      assert Stages.status(work_item).state == :done
     end
 
     test "a withdrawal by a run a member cancelled leaves the name and the gate as they were",
          %{scope: scope} do
+      # scenario-2 comes after the approval, so no approval covers it.
       work_item = done_with_walkthroughs!(scope, ["main"])
+      {:ok, %{number: 1}} = push_walkthrough(live_run!(work_item), "scenario-2")
+      assert Stages.status(work_item).state == :at_gate
       run = live_run!(work_item)
 
       {:ok, _withdrawal} =
-        Artifacts.withdraw({:run, run}, work_item, "walkthrough", stage_id: @explore)
-
-      assert Stages.status(work_item).state == :at_gate
-      cancel_run!(scope, run)
+        Artifacts.withdraw({:run, run}, work_item, "walkthrough",
+          name: "scenario-2",
+          stage_id: @explore
+        )
 
       assert Stages.status(work_item).state == :done
-      assert [walkthrough] = Enum.filter(Artifacts.list(work_item), &(&1.type == "walkthrough"))
+      cancel_run!(scope, run)
+
+      assert Stages.status(work_item).state == :at_gate
+
+      assert %{} =
+               walkthrough =
+               Enum.find(Artifacts.list(work_item), &(&1.name == "scenario-2"))
+
       refute Artifacts.withdrawn?(walkthrough)
-      assert Artifacts.exists?(work_item, @explore, "walkthrough")
-      assert MapSet.member?(Explore.versions(work_item.id, work_item.take_in), {"walkthrough", 1})
     end
 
     test "a run withdraws a name again after a withdrawal by a run a member cancelled",
          %{scope: scope} do
       work_item = done_with_walkthroughs!(scope, ["main"])
+      {:ok, %{number: 1}} = push_walkthrough(live_run!(work_item), "scenario-2")
       cancelled = live_run!(work_item)
 
       {:ok, _withdrawal} =
-        Artifacts.withdraw({:run, cancelled}, work_item, "walkthrough", stage_id: @explore)
+        Artifacts.withdraw({:run, cancelled}, work_item, "walkthrough",
+          name: "scenario-2",
+          stage_id: @explore
+        )
 
       cancel_run!(scope, cancelled)
 
       assert {:ok, %{number: 3, withdrawn: true}} =
                Artifacts.withdraw({:run, live_run!(work_item)}, work_item, "walkthrough",
+                 name: "scenario-2",
                  stage_id: @explore
                )
     end
@@ -2712,23 +2713,28 @@ defmodule Apiary.StagesTest do
                )
     end
 
-    test "a run withdraws a name whose approval is automatic", %{scope: scope} do
+    test "a run does not withdraw a name whose approval is automatic", %{scope: scope} do
       work_item = done_with_walkthroughs!(scope, ["main"], :automatic)
 
-      assert {:ok, %{number: 2, withdrawn: true}} =
+      assert {:error, {:withdraw, {:approved, 1}}} =
                Artifacts.withdraw({:run, live_run!(work_item)}, work_item, "walkthrough",
                  stage_id: @explore
                )
+
+      assert [%{number: 1}] = versions(work_item, "walkthrough")
     end
 
-    test "a run withdraws a name whose newer version no person approved", %{scope: scope} do
+    test "a run does not withdraw a name whose older version a person approved",
+         %{scope: scope} do
       work_item = done_with_walkthroughs!(scope, ["main"], :person)
       {:ok, %{number: 2}} = push_walkthrough(live_run!(work_item), "main")
 
-      assert {:ok, %{number: 3, withdrawn: true}} =
+      assert {:error, {:withdraw, {:approved, 1}}} =
                Artifacts.withdraw({:run, live_run!(work_item)}, work_item, "walkthrough",
                  stage_id: @explore
                )
+
+      assert [%{number: 2}, %{number: 1}] = versions(work_item, "walkthrough")
     end
   end
 
@@ -5737,9 +5743,7 @@ defmodule Apiary.StagesTest do
              ] = index.()
     end
 
-    test "an input leaves out a withdrawn name; a push of files lists it again", %{
-      scope: scope
-    } do
+    test "an input keeps an approved name, as a run cannot withdraw it", %{scope: scope} do
       save!(scope, [
         explore_stage(%{
           "outputs" => [
@@ -5765,57 +5769,16 @@ defmodule Apiary.StagesTest do
       assert [%{version: %{id: id}}] = Stages.inputs(work_item)
       assert id == walkthrough.public_id
 
-      # A run of the work item that has not ended withdraws the walkthrough.
-      run = live_run!(work_item)
-
-      {:ok, withdrawal} =
-        Artifacts.withdraw({:run, run}, work_item, "walkthrough", stage_id: @explore)
-
-      assert %{number: 2, withdrawn: true, files: []} = withdrawal
-      assert [%{type: "walkthrough", version: nil}] = Stages.inputs(work_item)
-
-      # The index has the name, its newest version marked.
-      assert [%{versions: [%{number: 2, withdrawn: true}, %{number: 1, withdrawn: false}]}] =
-               Enum.filter(Stages.artifact_index(work_item), &(&1.type == "walkthrough"))
-
-      {:ok, _version} = push_walkthrough(run, "main")
+      # A run of the work item that has not ended cannot withdraw the walkthrough.
+      assert {:error, {:withdraw, {:approved, 1}}} =
+               Artifacts.withdraw({:run, live_run!(work_item)}, work_item, "walkthrough",
+                 stage_id: @explore
+               )
 
       assert [%{version: %{id: ^id}}] = Stages.inputs(work_item)
-    end
 
-    test "an input keeps a name a run a member cancelled withdrew", %{scope: scope} do
-      save!(scope, [
-        explore_stage(%{
-          "outputs" => [
-            %{"type" => "proposal", "required" => true},
-            %{"type" => "walkthrough", "required" => false}
-          ]
-        }),
-        stage(@shape, "Shape", [], %{"inputs" => [%{"type" => "walkthrough", "required" => true}]})
-      ])
-
-      work_item =
-        take_in!(scope)
-        |> end_run!(fn run, registered ->
-          Apiary.WorkItemsFixtures.push_result!(run, registered, understood_result())
-          {:ok, _version} = push_walkthrough(run, "main")
-        end)
-
-      {:ok, work_item} =
-        Stages.approve(scope, work_item, nil, expect_stage: reload(work_item).stage_id)
-
-      automatic_approval!(work_item)
-      [walkthrough] = versions(work_item, "walkthrough")
-      run = live_run!(work_item)
-
-      {:ok, _withdrawal} =
-        Artifacts.withdraw({:run, run}, work_item, "walkthrough", stage_id: @explore)
-
-      assert [%{type: "walkthrough", version: nil}] = Stages.inputs(work_item)
-      cancel_run!(scope, run)
-
-      assert [%{version: %{id: id}}] = Stages.inputs(work_item)
-      assert id == walkthrough.public_id
+      assert [%{versions: [%{number: 1, withdrawn: false}]}] =
+               Enum.filter(Stages.artifact_index(work_item), &(&1.type == "walkthrough"))
     end
   end
 

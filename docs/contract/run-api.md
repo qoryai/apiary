@@ -655,9 +655,10 @@ of a type that its process version or its work item's process version marks `del
 (the type's entry in the template's `artifact_types` has `deliver: {send: end_of_run}`
 or `deliver: {send: after_gate}`): the process marks the type for delivery of its newest
 version. Versions stored earlier stay listed. It cannot withdraw a name
-whose newest version a member approved at a gate, and pushes a new version instead. An
-approval that the runner recorded for a gate `none` does not count, and neither does an
-approval of an older version.
+with a version that an approval at a gate covers, and pushes a new version instead. Both
+a member's approval and the approval that the runner records for a gate `none` count, for
+any version of the name. An approval of an earlier take in does not count, and neither
+does one that a later move back withdrew.
 
 Checks, in order, after the checks of every request:
 
@@ -669,9 +670,9 @@ Checks, in order, after the checks of every request:
    marks `deliver`: `422` `type_not_withdrawable`.
 4. A `files` list with one file or more: `422` `withdrawal_with_files`.
 5. Under the work item's lock, with the check of a run that ended, by the newest version
-   of the name, leaving out versions by a run a member cancelled: one that a member
-   approved at a gate, `422` `type_not_withdrawable`, checked before the rest; none, `409`
-   `no_version`; a withdrawal, `409` `already_withdrawn`.
+   of the name, leaving out versions by a run a member cancelled: a name with a version
+   that an approval at a gate covers, `422` `type_not_withdrawable`, checked before the
+   rest; none, `409` `no_version`; a withdrawal, `409` `already_withdrawn`.
 6. A `decision`, as check 8 of a push: `422` `unknown_decision`.
 
 No version is stored for a refused withdrawal.
@@ -1160,7 +1161,7 @@ chunks are sent ends the answer there. No byte of a transcript is logged.
 | `422` | `unknown_type` | `type`, `message` | The workspace has no such artifact type, or hides the standard type |
 | `422` | `too_many_files` | `type`, `limit`, `message` | More files than the type's maximum |
 | `422` | `too_large` | `type`, `limit`, `message` | Files over the type's size limit together, in bytes; for `questions` and `review-comments`, as stored, with each number that is an integer in value written as an integer |
-| `422` | `type_not_withdrawable` | `type`, `message` | A withdrawal of `questions`, `review-comments`, `verdict` or `proposal`, of a name of a type with `withdrawable: false`, of a name of a type that the run's process version or the work item's marks `deliver`, or of a name whose newest version a member approved at a gate |
+| `422` | `type_not_withdrawable` | `type`, `message` | A withdrawal of `questions`, `review-comments`, `verdict` or `proposal`, of a name of a type with `withdrawable: false`, of a name of a type that the run's process version or the work item's marks `deliver`, or of a name with a version that an approval at a gate covers |
 | `422` | `withdrawal_with_files` | `type`, `message` | A withdrawal with one file or more |
 | `422` | `unknown_decision` | `message` | A push's `decision` is not the id of a person's note on the run's work item |
 | `422` | `invalid_artifact` | `names`, `message` | A file does not match the type's format, a video version has no video, a `proposal` version has no Markdown file or more than one, a run's version of `questions` or `review-comments` breaks a rule of check 7, such as a change to what members wrote or to a `decision`, a verdict's `answer` point is about a question that is not open, a verdict's `track.id` is a track the gate of the run's stage does not offer (`names` is `["track"]`), or a version of `acceptance-criteria` has a name other than `main` (`names` is `["name"]`) |
@@ -1210,7 +1211,7 @@ The messages:
   marks `deliver`:
   "Push a new version of submission instead. The process marks submission for delivery,
   so a run cannot withdraw it."
-- `type_not_withdrawable`, for a name whose newest version a member approved: "Push a new
+- `type_not_withdrawable`, for a name with a version that an approval covers: "Push a new
   version of demo-script/scenario-2 instead. A member approved its newest version, v3, so
   a run cannot withdraw the name."
 - `withdrawal_with_files`: "Push either files or a withdrawal. A withdrawal of
