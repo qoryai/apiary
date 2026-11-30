@@ -11,9 +11,9 @@ defmodule Apiary.Registry.Grant do
   # parameters in one request is `{:error, {:too_many_scopes, count}}`.
   #
   # The run's rights (`t:rights/0`) are exact names of the instance with their actions.
-  # Every run may pull any name under `shared/` and under `upstream/` for one of the 4
-  # upstream hosts (`Apiary.Registry.Names`), and push on none of them: no run of a
-  # workspace pushes there, and no build that Qory Apiary starts pushes there either.
+  # Every run may pull any name under `shared/` (`Apiary.Registry.Names`), and push on
+  # none of them: no run of a workspace pushes there, and no build that Qory Apiary
+  # starts pushes there either.
   # Each requested name gets the actions it asks for that the run has on it, of `pull`
   # and `push` alone: a scope of another type,
   # a name outside the run, another action, and a name that is not of the layout
@@ -97,7 +97,7 @@ defmodule Apiary.Registry.Grant do
   defp allowed(rights, name) do
     cond do
       not Names.layout?(name) -> []
-      Names.shared?(name) or Names.upstream?(name) -> ["pull"]
+      Names.shared?(name) -> ["pull"]
       true -> Enum.filter(@actions, &(&1 in Map.get(rights, name, [])))
     end
   end
