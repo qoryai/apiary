@@ -1687,7 +1687,10 @@ defmodule Apiary.Stages.SharedRunTest do
       refute Enum.any?(runs(work_item), &(&1.workflow == "triage-review"))
     end
 
-    test "a shared run whose second session passed counts for changed: true", %{scope: scope} do
+    # Shape, whose run stores the acceptance criteria, then Build, shared: triage-review on
+    # new feedback, plan-the-build and write-acceptance-checks when the criteria changed,
+    # then a loop of implement-changes and review-changes. The work item in Build.
+    defp changed_build!(scope) do
       shape = Processes.new_stage_id()
       changed = %{"input" => "acceptance-criteria", "changed" => true}
 
@@ -1704,7 +1707,6 @@ defmodule Apiary.Stages.SharedRunTest do
         ])
       ])
 
-      # Shape's run stores the criteria, which Build's two entries read.
       shaped = fn run, _registered ->
         {:ok, _version} =
           Stages.Artifacts.push(
@@ -1720,6 +1722,29 @@ defmodule Apiary.Stages.SharedRunTest do
 
       work_item = scope |> taken_in_fixture() |> end_run!(shaped)
       assert %WorkItem{stage_id: @build, stage_state: :running} = work_item
+      work_item
+    end
+
+    # Another round with a note, after the round limit, starts Build again at
+    # triage-review. The criteria did not change since plan-the-build and
+    # write-acceptance-checks passed, so the loop runs after triage-review.
+    defp passed_over_after_feedback!(scope, work_item) do
+      work_item = another_round!(scope, work_item, "Keep the title short.")
+      run = claimed_newest!(work_item)
+      assert %DispatchRun{workflow: "triage-review", stage_entry: 0} = run
+
+      :ok = verdict!(run, "passed")
+      assert {:session, %{session: 2, workflow: "implement-changes"}} = report(run, 1)
+
+      assert [
+               %{workflow: "triage-review", reason: "feedback"},
+               %{workflow: "plan-the-build", input: "acceptance-criteria", changed: true},
+               %{workflow: "write-acceptance-checks", input: "acceptance-criteria", changed: true}
+             ] = Stages.skips(work_item)
+    end
+
+    test "a shared run whose second session passed counts for changed: true", %{scope: scope} do
+      work_item = changed_build!(scope)
 
       # plan-the-build runs as the run's first session, write-acceptance-checks as its
       # second; both pass.
@@ -1731,20 +1756,32 @@ defmodule Apiary.Stages.SharedRunTest do
       assert {:session, %{session: 3, workflow: "implement-changes"}} = report(run, 2)
       :ok = to_round_limit!(run, 3, %{"verdict" => "changes-requested"})
 
-      # The note is feedback: Build starts again at triage-review.
-      work_item = another_round!(scope, work_item, "Keep the title short.")
-      second = claimed_newest!(work_item)
-      assert %DispatchRun{workflow: "triage-review", stage_entry: 0} = second
+      passed_over_after_feedback!(scope, work_item)
+    end
 
-      # The criteria did not change since the two sessions passed: the loop runs next.
-      :ok = verdict!(second, "passed")
-      assert {:session, %{session: 2, workflow: "implement-changes"}} = report(second, 1)
+    test "a session that no report ended counts as passed when the run's end reads its passed verdict",
+         %{scope: scope} do
+      work_item = changed_build!(scope)
+      run = newest_run(work_item)
+      walk!(run, :read)
+      registered = registered!(scope, run)
 
-      assert [
-               %{workflow: "triage-review", reason: "feedback"},
-               %{workflow: "plan-the-build", input: "acceptance-criteria", changed: true},
-               %{workflow: "write-acceptance-checks", input: "acceptance-criteria", changed: true}
-             ] = Stages.skips(work_item)
+      :ok = verdict!(run, "passed")
+      assert {:session, %{session: 2, workflow: "write-acceptance-checks"}} = report(run, 1)
+
+      # write-acceptance-checks stores passed, and qory closes the run with no report of
+      # its session: the run's end steps on that verdict.
+      :ok = verdict!(run, "passed")
+      exited!(run, registered)
+
+      assert [_shape, _shared, %DispatchRun{workflow: "implement-changes"} = loop_run] =
+               runs(work_item)
+
+      walk!(loop_run, :read)
+      claim!(loop_run)
+      :ok = to_round_limit!(loop_run, 1, %{"verdict" => "changes-requested"})
+
+      passed_over_after_feedback!(scope, work_item)
     end
   end
 
