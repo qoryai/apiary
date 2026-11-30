@@ -1627,6 +1627,66 @@ defmodule Apiary.Stages.SharedRunTest do
 
       refute Enum.any?(runs(work_item), &(&1.workflow == "triage-review"))
     end
+
+    test "a shared run whose second session passed counts for changed: true", %{scope: scope} do
+      shape = Processes.new_stage_id()
+      changed = %{"input" => "acceptance-criteria", "changed" => true}
+
+      save!(scope, [
+        stage(shape, "Shape", workflows(["shape-a-ticket"]), %{
+          "outputs" => [%{"type" => "acceptance-criteria", "required" => false}],
+          "gate" => %{"kind" => "none"}
+        }),
+        build([
+          %{"workflow" => "triage-review", "when" => %{"feedback" => "new"}},
+          %{"workflow" => "plan-the-build", "when" => changed},
+          %{"workflow" => "write-acceptance-checks", "when" => changed},
+          loop(workflows(~w(implement-changes review-changes)))
+        ])
+      ])
+
+      # Shape's run stores the criteria, which Build's two entries read.
+      shaped = fn run, _registered ->
+        {:ok, _version} =
+          Stages.Artifacts.push(
+            {:run, run},
+            Repo.get!(WorkItem, run.work_item_id),
+            "acceptance-criteria",
+            [json_file("acceptance-criteria", criteria_document())],
+            stage_id: run.stage_id
+          )
+
+        verdict!(run, "passed")
+      end
+
+      work_item = scope |> taken_in_fixture() |> end_run!(shaped)
+      assert %WorkItem{stage_id: @build, stage_state: :running} = work_item
+
+      # plan-the-build runs as the run's first session, write-acceptance-checks as its
+      # second; both pass.
+      run = claimed_newest!(work_item)
+      assert %DispatchRun{workflow: "plan-the-build", stage_entry: 1} = run
+      :ok = verdict!(run, "passed")
+      assert {:session, %{session: 2, workflow: "write-acceptance-checks"}} = report(run, 1)
+      :ok = verdict!(run, "passed")
+      assert {:session, %{session: 3, workflow: "implement-changes"}} = report(run, 2)
+      :ok = to_round_limit!(run, 3, %{"verdict" => "changes-requested"})
+
+      # The note is feedback: Build starts again at triage-review.
+      work_item = another_round!(scope, work_item, "Keep the title short.")
+      second = claimed_newest!(work_item)
+      assert %DispatchRun{workflow: "triage-review", stage_entry: 0} = second
+
+      # The criteria did not change since the two sessions passed: the loop runs next.
+      :ok = verdict!(second, "passed")
+      assert {:session, %{session: 2, workflow: "implement-changes"}} = report(second, 1)
+
+      assert [
+               %{workflow: "triage-review", reason: "feedback"},
+               %{workflow: "plan-the-build", input: "acceptance-criteria", changed: true},
+               %{workflow: "write-acceptance-checks", input: "acceptance-criteria", changed: true}
+             ] = Stages.skips(work_item)
+    end
   end
 
   test "a member's answer to a question that Verify asked starts verify-a-ticket alone", %{

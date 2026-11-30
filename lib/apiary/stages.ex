@@ -6075,31 +6075,108 @@ defmodule Apiary.Stages do
   # `passed` (`reported_verdict/1`); a verdict whose file the store cannot read raises, as
   # `verdict!/1` does, with `strict?`, and is no pass without it. Only the runs of the
   # workflows of the entries that have a changed condition are read
-  # (`Runner.changed_workflows/1`), each at its position in the stage.
+  # (`Runner.changed_workflows/1`), each at its position in the stage. In a run of a stage
+  # with `shared_run: true`, each session counts at its place, from when it started
+  # (`passed_sessions/3`), as the run's columns keep only its first session's place.
   defp passed_runs(work_item, stage, strict?) do
     workflows = Runner.changed_workflows(stage)
 
-    for run <-
-          Repo.all(
-            from d in DispatchRun,
-              where:
-                d.work_item_id == ^work_item.id and d.stage_id == ^stage["id"] and
-                  d.state == :ended and d.end_cause == :run_ended and
-                  not is_nil(d.stage_entry) and d.workflow in ^workflows,
-              order_by: [d.queued_at, d.id]
-          ),
-        passed?(run, strict?) do
-      %{
-        entry: run.stage_entry,
-        loop_entry: run.loop_entry,
-        workflow: run.workflow,
-        queued_at: run.queued_at
-      }
-    end
+    sessions =
+      Repo.all(
+        from s in Session,
+          join: d in DispatchRun,
+          on: d.id == s.dispatch_run_id,
+          where: d.work_item_id == ^work_item.id and d.stage_id == ^stage["id"],
+          order_by: [s.dispatch_run_id, s.sequence],
+          select: {d, s}
+      )
+
+    shared = MapSet.new(sessions, fn {run, _session} -> run.id end)
+
+    runs =
+      for run <-
+            Repo.all(
+              from d in DispatchRun,
+                where:
+                  d.work_item_id == ^work_item.id and d.stage_id == ^stage["id"] and
+                    d.state == :ended and d.end_cause == :run_ended and
+                    not is_nil(d.stage_entry) and d.workflow in ^workflows,
+                order_by: [d.queued_at, d.id]
+            ),
+          not MapSet.member?(shared, run.id),
+          passed?(run, strict?) do
+        %{
+          entry: run.stage_entry,
+          loop_entry: run.loop_entry,
+          workflow: run.workflow,
+          queued_at: run.queued_at
+        }
+      end
+
+    runs ++ passed_sessions(sessions, workflows, strict?)
   end
 
   defp passed?(run, true), do: match?({:verdict, :passed, _points}, verdict!(run))
   defp passed?(run, false), do: match?({:verdict, :passed, _points}, reported_verdict(run))
+
+  # The sessions of shared runs, `{run, session}` by run and sequence, of `workflows`,
+  # whose verdict says `passed`: a session whose step read a verdict newer than the one
+  # the session before it saw (`session_verdict_at/3`), and the session no report ended in
+  # a run that ended by its exit, whose end read a newer verdict (`ended_verdict!/1`). The
+  # sessions of a run that a member cancelled do not count, as `reported_verdict/1` reads
+  # such a run.
+  defp passed_sessions(sessions, workflows, strict?) do
+    sessions
+    |> Enum.chunk_by(fn {run, _session} -> run.id end)
+    |> Enum.reject(fn [{run, _session} | _rest] -> Cancel.dispatch_run_cancelled?(run) end)
+    |> Enum.flat_map(fn [{run, _first} | _rest] = chunk ->
+      {passed, seen} =
+        Enum.reduce(chunk, {[], nil}, fn {_run, session}, {passed, seen} ->
+          number = session.verdict_number
+
+          passed =
+            if not is_nil(session.response) and is_integer(number) and number != seen and
+                 session.workflow in workflows and
+                 session_passed?(run, number, strict?),
+               do: [session_pass(session) | passed],
+               else: passed
+
+          {passed, number || seen}
+        end)
+
+      unreported_pass(run, List.last(chunk), seen, workflows, strict?) ++ passed
+    end)
+  end
+
+  defp unreported_pass(
+         %DispatchRun{state: :ended, end_cause: :run_ended} = run,
+         {_run, %Session{response: nil} = session},
+         seen,
+         workflows,
+         strict?
+       ) do
+    with true <- session.workflow in workflows,
+         %{number: number} when is_nil(seen) or number > seen <-
+           Artifacts.newest_of_run(run, "verdict", "main"),
+         true <- session_passed?(run, number, strict?) do
+      [session_pass(session)]
+    else
+      _other -> []
+    end
+  end
+
+  defp unreported_pass(_run, _last, _seen, _workflows, _strict?), do: []
+
+  defp session_passed?(run, number, strict?),
+    do: match?({:verdict, :passed, _points}, session_verdict_at(run, number, strict?))
+
+  defp session_pass(session),
+    do: %{
+      entry: session.stage_entry,
+      loop_entry: session.loop_entry,
+      workflow: session.workflow,
+      queued_at: session.inserted_at
+    }
 
   # The ids of the stages before `stage`, nearest first.
   defp earlier_stage_ids(version, stage) do

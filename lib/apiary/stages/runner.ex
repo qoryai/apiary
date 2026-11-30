@@ -203,7 +203,8 @@ defmodule Apiary.Stages.Runner do
   the versions of each such `T` as `%{at:, by:}`, when each was stored and the entry key
   `{entry, loop_entry, workflow}` of the run that stored it, nil for a version that no
   run of the stage stored; and `passed`, the runs of those entries' workflows on the
-  work item that ended `passed`, as `%{entry:, loop_entry:, workflow:, queued_at:}`.
+  work item that ended `passed`, each session of a shared run as a run, as
+  `%{entry:, loop_entry:, workflow:, queued_at:}`.
   """
   @type facts :: %{
           optional(:missing_inputs) => [String.t()],
