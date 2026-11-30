@@ -140,7 +140,8 @@ Returns `200` with the work item snapshot:
   "comments_omitted": 0,
   "notes": [
     {"id": "gd_...", "kind": "request_changes", "stage_id": "st_...", "by": {"name": "dana"},
-     "note": "Add the empty cart.", "artifact_version_id": "av_...", "at": "..."}
+     "note": "Add the empty cart.", "criteria": ["ac-3"], "artifact_version_id": "av_...",
+     "at": "..."}
   ],
   "pushed_commits": [
     {"system": "forge", "path": "acme/shop", "commit": "0123456789abcdef0123456789abcdef01234567",
@@ -214,6 +215,13 @@ Returns `200` with the work item snapshot:
   checks of the stage `stage_id` that failed and started another round, with one line
   per missing output type in `note`. `by` is the person, null for `check`; `note` is the
   text; `at` is the time it was written, or for an escalation the time it was resolved.
+  `criteria` is present on every `request_changes`, `move` and `escalation` note, and on
+  no other kind: the ids of the acceptance criteria that the note changes, as the person
+  ticked them under the note, in the order of the criteria, `[]` when they ticked none.
+  Each id was a criterion with no `removed` in the newest version of
+  `acceptance-criteria` `main` when the person wrote the note; a note with no text has
+  `[]`. A run may change only the criteria listed in `criteria` of its open notes; `[]`
+  lists none.
   `id` is the note's id: `gd_` and 16 characters for a request for changes or a move, a
   decision at a gate; `es_` and 16 characters for an escalation; `an_` and 16
   characters for an `answer` to a run's question; `rc_` and 16 characters for the
