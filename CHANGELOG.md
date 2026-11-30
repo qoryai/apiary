@@ -2162,6 +2162,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+<!-- feature: workflow_model -->
+- Each entry of `pushed_commits` in `GET work-item` has `collection`: the collection of the
+  target of the run that reported the commit, as it was when the run reported it.
+  `POST pushed-commits` from a run with no target returns `409` `not_writable`.
+<!-- /feature -->
 <!-- feature: factory -->
 - A run's deadline follows its session time limits: the first session's limit plus 2 hours
   from the attach, then each later session's limit plus 2 hours from the end of the session
@@ -3272,6 +3277,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+<!-- feature: factory, workflow_model -->
+- An exported `process.yaml` lists the standard artifact types every workspace has
+  (`proposal`, `questions`, `review-comments` and `verdict`), so qory accepts a file whose
+  stages output them.
+<!-- /feature -->
+<!-- feature: factory -->
+- On a work item's page, the status words and the links to a running run are blue, and
+  amber with the dot once the run is quiet. On the Work items list, a running row's dot
+  pulses while the run is alive and is amber and still once it is quiet.
+<!-- /feature -->
 <!-- feature: factory -->
 - A claim that queues a build no longer fails when a member's Rebuild of the same target
   runs at the same time. The two waited on each other, and Postgres aborted the claim
@@ -3542,6 +3557,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+<!-- feature: workflow_model -->
+- `run_pushed_commits` (20261128093700): a column `collection`, `NOT NULL`, the
+  collection of the target of the run that reported the commit, as it was when the run
+  reported it. It changes no row. It needs an empty `run_pushed_commits` table, which every
+  install has: no released version has the table. Rolling back drops the column.
+<!-- /feature -->
 <!-- feature: factory -->
 - `dispatches` (20261127140000): Adds `dispatches.machine_lifetime_minutes`.
 <!-- /feature -->
