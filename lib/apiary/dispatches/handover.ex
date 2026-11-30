@@ -102,7 +102,9 @@ defmodule Apiary.Dispatches.Handover do
   #      as it has no branch to limit its push credential to. A run
   #      with a work credential entry also ends `secrets_not_allowed` when one of those
   #      keys was made without `allow_secrets`, whatever the features and its model
-  #      choice;
+  #      choice, and so does a run whose workspace has a secret marked as a package
+  #      source (`Apiary.Runs.RunPackageSources.form/1`), with the features `factory` and
+  #      `secrets` on;
   #   2. the run key cannot be made for the gateway's address
   #      (`Apiary.Runs.Registration.issue_grant/3`), the run settings take more than 64
   #      KiB, the input does not fit 1 MiB with every comment left out, the run's model
@@ -133,8 +135,10 @@ defmodule Apiary.Dispatches.Handover do
   # grant is made all the same, and given to nobody, so a grant no run key can be made for
   # refuses the claim as step 2 says. The run key's instance id is the run's id. A run
   # with a work credential entry has it stored with the run
-  # (`Apiary.Runs.RunCredentials.insert!/2`). The dispatch stays claimed, and so does the
-  # run of the queue.
+  # (`Apiary.Runs.RunCredentials.insert!/2`). With the features `factory` and `secrets`
+  # on, a run has one package source stored with it for each secret its workspace has
+  # marked as one (`Apiary.Runs.RunPackageSources.insert_all!/2`), a prebuild too. The
+  # dispatch stays claimed, and so does the run of the queue.
   #
   # A prebuild's documents have its destinations in the registry: `image_destination`,
   # and `environment_destination` or `environment_image`
@@ -211,9 +215,14 @@ defmodule Apiary.Dispatches.Handover do
   # row, the gateway's row `FOR SHARE`, the records a lapse needs, the run of the queue it
   # took, and the dispatch it wrote): the rows of the model providers an explore run's
   # choices name `FOR SHARE`, then the rows of their keys' secrets `FOR SHARE`
-  # (`Apiary.Dispatches.RunSettings`), then the run record `FOR UPDATE`, updated, then
-  # the run's key rows inserted (`run_model_keys`), whose foreign keys take the provider
-  # and secret rows `FOR KEY SHARE`, already held. A change of a provider or of its keys
+  # (`Apiary.Dispatches.RunSettings`), then the rows of the secrets the run's workspace has
+  # marked as a package source `FOR SHARE`, by id
+  # (`Apiary.Secrets.claim_package_sources/1`), then the run record `FOR UPDATE`, updated,
+  # then the run's key rows inserted (`run_model_keys`), whose foreign keys take the
+  # provider and secret rows `FOR KEY SHARE`, already held, and its package sources
+  # (`run_package_sources`), whose foreign keys take those secrets' rows `FOR KEY SHARE`,
+  # already held. A write of a secret takes the secret's row alone of all these rows, so
+  # it and a claim take turns at that row. A change of a provider or of its keys
   # locks nothing of the queue, so it and a claim take turns at the provider's row alone.
   # A provider's deletion (`Apiary.Connections.delete_provider/2`) takes the organisation
   # `FOR SHARE` and the integrations lock, neither of which a claim takes, then the
@@ -271,6 +280,7 @@ defmodule Apiary.Dispatches.Handover do
     RunCode,
     RunCredential,
     RunCredentials,
+    RunPackageSources,
     RunVariables,
     Target
   }
@@ -415,7 +425,11 @@ defmodule Apiary.Dispatches.Handover do
     issued = Registration.issue_grant(grant, locked.now, @attach_seconds)
     locked = Map.put(locked, :documents_limit, documents_limit(locked.run, issued))
 
-    case locked |> formed(workspace) |> with_work() |> sealable(gateway, locked.run, keys) do
+    case locked
+         |> formed(workspace)
+         |> with_work()
+         |> with_packages(locked.run)
+         |> sealable(gateway, locked.run, keys) do
       {:end, cause} ->
         {:ended, end_claimed(locked.run, cause, locked.now)}
 
@@ -470,6 +484,7 @@ defmodule Apiary.Dispatches.Handover do
 
           if formed.work, do: RunCredentials.insert!(formed.work, run)
           if formed.push, do: RunCredentials.insert!(formed.push, run)
+          :ok = RunPackageSources.insert_all!(formed.packages, run)
 
           :ok =
             Apiary.Stages.claim_sessions!(
@@ -840,18 +855,21 @@ defmodule Apiary.Dispatches.Handover do
   @spec serves?(Node.t(), Workspace.t() | nil) :: boolean
   def serves?(gateway, workspace), do: Access.may_serve?(gateway, workspace)
 
-  # A run formed with a work credential entry ends `secrets_not_allowed` when one of
-  # `keys`, the gateway's keys its run key lists, was made without `allow_secrets`, as
-  # either key may attach the run and ask for the entry's value. A run formed with a model
+  # A run formed with a work credential entry or a package source ends
+  # `secrets_not_allowed` when one of `keys`, the gateway's keys its run key lists, was
+  # made without `allow_secrets`, as either key may attach the run and ask for the entry's
+  # value, and a key without it never receives a stored secret. A run formed with a model
   # provider, with the features under which it is given its credential
   # (`Apiary.Runs.ProviderCredential.applies?/0`), ends `secrets_not_allowed` on the same
   # keys, or when the key of one of its providers may not be sealed for the gateway
   # (`Apiary.Runs.ProviderCredential.sealable_to?/3`). `run` is the run of the queue, read
   # under lock at the claim.
-  defp sealable({:ok, %{work: %RunCredential{}}} = ok, gateway, run, keys) do
-    if Enum.all?(keys, & &1.allow_secrets),
-      do: model_sealable(ok, gateway, run, keys),
-      else: {:end, :secrets_not_allowed}
+  defp sealable({:ok, formed} = ok, gateway, run, keys) do
+    stored? = match?(%{work: %RunCredential{}}, formed) or Map.get(formed, :packages, []) != []
+
+    if stored? and not Enum.all?(keys, & &1.allow_secrets),
+      do: {:end, :secrets_not_allowed},
+      else: model_sealable(ok, gateway, run, keys)
   end
 
   defp sealable(formed, gateway, run, keys), do: model_sealable(formed, gateway, run, keys)
@@ -929,6 +947,19 @@ defmodule Apiary.Dispatches.Handover do
   end
 
   defp with_work(not_formed), do: not_formed
+
+  # The run's package sources, one per secret the workspace of its run of the queue has
+  # marked as one, with the features under which a run is given a stored secret
+  # (`Apiary.Runs.ProviderCredential.applies?/0`); none without them. The secrets' rows
+  # stay locked until the claim's transaction ends.
+  defp with_packages({:ok, formed}, %DispatchRun{} = dispatch_run) do
+    packages =
+      if ProviderCredential.applies?(), do: RunPackageSources.form(dispatch_run), else: []
+
+    {:ok, Map.put(formed, :packages, packages)}
+  end
+
+  defp with_packages(not_formed, _dispatch_run), do: not_formed
 
   # What the run is formed from, or the cause its run of the queue ends for. A prebuild
   # has its destinations in the registry (`destinations/3`).
