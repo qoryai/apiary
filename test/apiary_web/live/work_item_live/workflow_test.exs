@@ -5455,6 +5455,54 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
              )
     end
 
+    test "the line under Move back says a stage the track passed over runs, not runs again",
+         %{conn: conn, scope: scope} do
+      work_item = on_track!(scope, "fast-track")
+
+      # Fast track passed Shape over whole after Explore's gate.
+      passed_over! = fn stage_id ->
+        Repo.insert!(%Stages.Skip{
+          organisation_id: work_item.organisation_id,
+          workspace_id: work_item.workspace_id,
+          work_item_id: work_item.id,
+          process_version_id: work_item.process_version_id,
+          stage_id: stage_id,
+          take_in: work_item.take_in,
+          round: 1,
+          track: "fast-track",
+          after_attempt: 0,
+          inserted_at: DateTime.utc_now()
+        })
+      end
+
+      passed_over!.(@shape)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert texts(view, "#work-item-stage-escalation-move-line") == [
+               "Shape runs with your note."
+             ]
+
+      view
+      |> element("#work-item-stage-escalation-stage")
+      |> render_change(%{"stage" => @explore})
+
+      assert texts(view, "#work-item-stage-escalation-move-line") == [
+               "Explore runs again with your note. You pick the track again at its gate."
+             ]
+
+      # A stage passed over whose gate offers tracks: Explore here, to read the sentence.
+      passed_over!.(@explore)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      view
+      |> element("#work-item-stage-escalation-stage")
+      |> render_change(%{"stage" => @explore})
+
+      assert texts(view, "#work-item-stage-escalation-move-line") == [
+               "Explore runs with your note. You pick the track again at its gate."
+             ]
+    end
+
     test "the stage picked in Move back's list ends with its escalation", %{
       conn: conn,
       scope: scope

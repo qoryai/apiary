@@ -881,7 +881,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
             {gettext("Move back")}
           </.button>
           <p :if={@switch != []} id={"#{@id}-move-line"} class="basis-full text-xs opacity-70">
-            {move_back_line(@move_to, @page.document)}
+            {move_back_line(@move_to, @page)}
           </p>
         </div>
         <div class="q-wi-acts flex-wrap">
@@ -910,15 +910,29 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   def accept_title(nil), do: gettext("Accept as it is?")
   def accept_title(start), do: gettext("Start %{workflow}?", workflow: start)
 
-  # What Move back to `stage` runs, beside a switch: the stage again, and at its gate, where
-  # it offers tracks, a track picked again.
-  defp move_back_line(stage, document) do
-    if Workflow.offers_tracks?(stage, document),
-      do:
+  # What Move back to `stage` runs, beside a switch: the stage again, or for the first time
+  # in the take in where the work item's track passed it over (`page.stage_skips`), and at
+  # its gate, where it offers tracks, a track picked again.
+  defp move_back_line(stage, page) do
+    passed_over = Enum.any?(Map.get(page, :stage_skips, []), &(&1.stage_id == stage.id))
+
+    case {passed_over, Workflow.offers_tracks?(stage, page.document)} do
+      {false, true} ->
         gettext("%{stage} runs again with your note. You pick the track again at its gate.",
           stage: stage.name
-        ),
-      else: gettext("%{stage} runs again with your note.", stage: stage.name)
+        )
+
+      {false, false} ->
+        gettext("%{stage} runs again with your note.", stage: stage.name)
+
+      {true, true} ->
+        gettext("%{stage} runs with your note. You pick the track again at its gate.",
+          stage: stage.name
+        )
+
+      {true, false} ->
+        gettext("%{stage} runs with your note.", stage: stage.name)
+    end
   end
 
   # switch_label/1 is the label of the button that switches to `track`; a return limit's
