@@ -6361,43 +6361,43 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Ask an owner or admin of %{workspace} to take fewer private harness sources from one forge, then run Explore again."
-msgstr ""
+msgid "Ask an owner or admin of %{workspace} to take fewer private harness sources from one system, then run Explore again."
+msgstr "Ask an owner or admin of %{workspace} to take fewer private harness sources from one forge, then run Explore again."
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Ask an owner or admin of %{workspace} to take fewer private harness sources from one forge, then take the work item in again."
-msgstr ""
+msgid "Ask an owner or admin of %{workspace} to take fewer private harness sources from one system, then take the work item in again."
+msgstr "Ask an owner or admin of %{workspace} to take fewer private harness sources from one forge, then take the work item in again."
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Ask an owner or admin of %{workspace} to take only one of the nested private harness sources on each forge, then run Explore again."
-msgstr ""
+msgid "Ask an owner or admin of %{workspace} to take only one of the nested private harness sources on each system, then run Explore again."
+msgstr "Ask an owner or admin of %{workspace} to take only one of the nested private harness sources on each forge, then run Explore again."
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Ask an owner or admin of %{workspace} to take only one of the nested private harness sources on each forge, then take the work item in again."
-msgstr ""
+msgid "Ask an owner or admin of %{workspace} to take only one of the nested private harness sources on each system, then take the work item in again."
+msgstr "Ask an owner or admin of %{workspace} to take only one of the nested private harness sources on each forge, then take the work item in again."
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Ask an owner or admin of %{workspace} to take the private harness sources on each forge through one account, then run Explore again."
-msgstr ""
+msgid "Ask an owner or admin of %{workspace} to take the private harness sources on each system through one account, then run Explore again."
+msgstr "Ask an owner or admin of %{workspace} to take the private harness sources on each forge through one account, then run Explore again."
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Ask an owner or admin of %{workspace} to take the private harness sources on each forge through one account, then take the work item in again."
-msgstr ""
+msgid "Ask an owner or admin of %{workspace} to take the private harness sources on each system through one account, then take the work item in again."
+msgstr "Ask an owner or admin of %{workspace} to take the private harness sources on each forge through one account, then take the work item in again."
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Ask an owner or admin of %{workspace} to write the harness sources in the case the forge names them, then run Explore again."
-msgstr ""
+msgid "Ask an owner or admin of %{workspace} to write the harness sources in the case the system names them, then run Explore again."
+msgstr "Ask an owner or admin of %{workspace} to write the harness sources in the case the forge names them, then run Explore again."
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Ask an owner or admin of %{workspace} to write the harness sources in the case the forge names them, then take the work item in again."
-msgstr ""
+msgid "Ask an owner or admin of %{workspace} to write the harness sources in the case the system names them, then take the work item in again."
+msgstr "Ask an owner or admin of %{workspace} to write the harness sources in the case the forge names them, then take the work item in again."
 
 #: lib/apiary_web/live/node_live/index.ex
 #, elixir-autogen, elixir-format
@@ -8866,8 +8866,8 @@ msgstr ""
 
 #: lib/apiary_web/components/harness_components.ex
 #, elixir-autogen, elixir-format
-msgid "Correct the harness in %{source}: take its private harness sources from at most %{n} accounts and assigned repositories."
-msgstr ""
+msgid "Correct the harness in %{source}: take its private harness sources from at most %{n} accounts and assigned targets."
+msgstr "Correct the harness in %{source}: take its private harness sources from at most %{n} accounts and assigned repositories."
 
 #: lib/apiary_web/components/harness_update_components.ex
 #, elixir-autogen, elixir-format
@@ -21583,23 +21583,23 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Take the private harness sources from at most %{n} accounts and assigned repositories, then run Explore again."
-msgstr ""
+msgid "Take the private harness sources from at most %{n} accounts and assigned targets, then run Explore again."
+msgstr "Take the private harness sources from at most %{n} accounts and assigned repositories, then run Explore again."
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Take the private harness sources from at most %{n} accounts and assigned repositories, then take the work item in again."
-msgstr ""
+msgid "Take the private harness sources from at most %{n} accounts and assigned targets, then take the work item in again."
+msgstr "Take the private harness sources from at most %{n} accounts and assigned repositories, then take the work item in again."
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Take the private harness sources on %{host} through one account, then run Explore again. A run reads each forge through one account."
-msgstr ""
+msgid "Take the private harness sources on %{host} through one account, then run Explore again. A run reads each system through one account."
+msgstr "Take the private harness sources on %{host} through one account, then run Explore again. A run reads each forge through one account."
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Take the private harness sources on %{host} through one account, then take the work item in again. A run reads each forge through one account."
-msgstr ""
+msgid "Take the private harness sources on %{host} through one account, then take the work item in again. A run reads each system through one account."
+msgstr "Take the private harness sources on %{host} through one account, then take the work item in again. A run reads each forge through one account."
 
 #: lib/apiary_web/components/backlog_components.ex
 #: lib/apiary_web/components/work_item_components.ex
@@ -26169,33 +26169,33 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Write the harness source as %{canonical}, its current address on the forge, then run Explore again."
-msgstr ""
+msgid "Write the harness source as %{canonical}, its current address on the system, then run Explore again."
+msgstr "Write the harness source as %{canonical}, its current address on the forge, then run Explore again."
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Write the harness source as %{canonical}, its current address on the forge, then take the work item in again."
-msgstr ""
+msgid "Write the harness source as %{canonical}, its current address on the system, then take the work item in again."
+msgstr "Write the harness source as %{canonical}, its current address on the forge, then take the work item in again."
 
 #: lib/apiary_web/components/harness_components.ex
 #, elixir-autogen, elixir-format
-msgid "Write the harness source as %{canonical}, its current address on the forge."
-msgstr ""
+msgid "Write the harness source as %{canonical}, its current address on the system."
+msgstr "Write the harness source as %{canonical}, its current address on the forge."
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Write the harness source as %{canonical}, the case the forge names it in, then run Explore again."
-msgstr ""
+msgid "Write the harness source as %{canonical}, the case the system names it in, then run Explore again."
+msgstr "Write the harness source as %{canonical}, the case the forge names it in, then run Explore again."
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Write the harness source as %{canonical}, the case the forge names it in, then take the work item in again."
-msgstr ""
+msgid "Write the harness source as %{canonical}, the case the system names it in, then take the work item in again."
+msgstr "Write the harness source as %{canonical}, the case the forge names it in, then take the work item in again."
 
 #: lib/apiary_web/components/harness_components.ex
 #, elixir-autogen, elixir-format
-msgid "Write the harness source as %{canonical}, the case the forge names it in."
-msgstr ""
+msgid "Write the harness source as %{canonical}, the case the system names it in."
+msgstr "Write the harness source as %{canonical}, the case the forge names it in."
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format

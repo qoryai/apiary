@@ -959,14 +959,14 @@ defmodule Apiary.Stages.StopCause do
   def hidden_source_case_words(workspace, :take_in),
     do:
       gettext(
-        "Ask an owner or admin of %{workspace} to write the harness sources in the case the forge names them, then take the work item in again.",
+        "Ask an owner or admin of %{workspace} to write the harness sources in the case the system names them, then take the work item in again.",
         workspace: workspace
       )
 
   def hidden_source_case_words(workspace, :explore),
     do:
       gettext(
-        "Ask an owner or admin of %{workspace} to write the harness sources in the case the forge names them, then run Explore again.",
+        "Ask an owner or admin of %{workspace} to write the harness sources in the case the system names them, then run Explore again.",
         workspace: workspace
       )
 
@@ -979,14 +979,14 @@ defmodule Apiary.Stages.StopCause do
   def too_many_words(:take_in),
     do:
       gettext(
-        "Take the private harness sources from at most %{n} accounts and assigned repositories, then take the work item in again.",
+        "Take the private harness sources from at most %{n} accounts and assigned targets, then take the work item in again.",
         n: Walk.max_links()
       )
 
   def too_many_words(:explore),
     do:
       gettext(
-        "Take the private harness sources from at most %{n} accounts and assigned repositories, then run Explore again.",
+        "Take the private harness sources from at most %{n} accounts and assigned targets, then run Explore again.",
         n: Walk.max_links()
       )
 
@@ -1028,28 +1028,28 @@ defmodule Apiary.Stages.StopCause do
   defp entries_words("overlap", host, _source, _ws, :take_in) when is_binary(host),
     do:
       gettext(
-        "Take the private harness sources on %{host} through one account, then take the work item in again. A run reads each forge through one account.",
+        "Take the private harness sources on %{host} through one account, then take the work item in again. A run reads each system through one account.",
         host: host
       )
 
   defp entries_words("overlap", host, _source, _ws, :explore) when is_binary(host),
     do:
       gettext(
-        "Take the private harness sources on %{host} through one account, then run Explore again. A run reads each forge through one account.",
+        "Take the private harness sources on %{host} through one account, then run Explore again. A run reads each system through one account.",
         host: host
       )
 
   defp entries_words("overlap", nil, _source, ws, :take_in),
     do:
       gettext(
-        "Ask an owner or admin of %{workspace} to take the private harness sources on each forge through one account, then take the work item in again.",
+        "Ask an owner or admin of %{workspace} to take the private harness sources on each system through one account, then take the work item in again.",
         workspace: ws
       )
 
   defp entries_words("overlap", nil, _source, ws, :explore),
     do:
       gettext(
-        "Ask an owner or admin of %{workspace} to take the private harness sources on each forge through one account, then run Explore again.",
+        "Ask an owner or admin of %{workspace} to take the private harness sources on each system through one account, then run Explore again.",
         workspace: ws
       )
 
@@ -1069,14 +1069,14 @@ defmodule Apiary.Stages.StopCause do
   defp entries_words("too_many_paths", nil, _source, ws, :take_in),
     do:
       gettext(
-        "Ask an owner or admin of %{workspace} to take fewer private harness sources from one forge, then take the work item in again.",
+        "Ask an owner or admin of %{workspace} to take fewer private harness sources from one system, then take the work item in again.",
         workspace: ws
       )
 
   defp entries_words("too_many_paths", nil, _source, ws, :explore),
     do:
       gettext(
-        "Ask an owner or admin of %{workspace} to take fewer private harness sources from one forge, then run Explore again.",
+        "Ask an owner or admin of %{workspace} to take fewer private harness sources from one system, then run Explore again.",
         workspace: ws
       )
 
@@ -1103,14 +1103,14 @@ defmodule Apiary.Stages.StopCause do
   defp entries_words("nested_sources", _host, _source, ws, :take_in),
     do:
       gettext(
-        "Ask an owner or admin of %{workspace} to take only one of the nested private harness sources on each forge, then take the work item in again.",
+        "Ask an owner or admin of %{workspace} to take only one of the nested private harness sources on each system, then take the work item in again.",
         workspace: ws
       )
 
   defp entries_words("nested_sources", _host, _source, ws, :explore),
     do:
       gettext(
-        "Ask an owner or admin of %{workspace} to take only one of the nested private harness sources on each forge, then run Explore again.",
+        "Ask an owner or admin of %{workspace} to take only one of the nested private harness sources on each system, then run Explore again.",
         workspace: ws
       )
 
@@ -1206,14 +1206,14 @@ defmodule Apiary.Stages.StopCause do
   def source_moved_words(canonical, :take_in),
     do:
       gettext(
-        "Write the harness source as %{canonical}, its current address on the forge, then take the work item in again.",
+        "Write the harness source as %{canonical}, its current address on the system, then take the work item in again.",
         canonical: canonical
       )
 
   def source_moved_words(canonical, :explore),
     do:
       gettext(
-        "Write the harness source as %{canonical}, its current address on the forge, then run Explore again.",
+        "Write the harness source as %{canonical}, its current address on the system, then run Explore again.",
         canonical: canonical
       )
 
@@ -1227,14 +1227,14 @@ defmodule Apiary.Stages.StopCause do
   def source_case_words(canonical, :take_in),
     do:
       gettext(
-        "Write the harness source as %{canonical}, the case the forge names it in, then take the work item in again.",
+        "Write the harness source as %{canonical}, the case the system names it in, then take the work item in again.",
         canonical: canonical
       )
 
   def source_case_words(canonical, :explore),
     do:
       gettext(
-        "Write the harness source as %{canonical}, the case the forge names it in, then run Explore again.",
+        "Write the harness source as %{canonical}, the case the system names it in, then run Explore again.",
         canonical: canonical
       )
 

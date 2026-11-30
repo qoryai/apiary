@@ -1536,7 +1536,7 @@ defmodule ApiaryWeb.HarnessComponents do
        )
        when is_binary(canonical),
        do:
-         gettext("Write the harness source as %{canonical}, the case the forge names it in.",
+         gettext("Write the harness source as %{canonical}, the case the system names it in.",
            canonical: canonical
          )
 
@@ -1546,14 +1546,14 @@ defmodule ApiaryWeb.HarnessComponents do
        )
        when is_binary(canonical),
        do:
-         gettext("Write the harness source as %{canonical}, its current address on the forge.",
+         gettext("Write the harness source as %{canonical}, its current address on the system.",
            canonical: canonical
          )
 
   defp walk_words(%{failure: :too_many}, source),
     do:
       gettext(
-        "Correct the harness in %{source}: take its private harness sources from at most %{n} accounts and assigned repositories.",
+        "Correct the harness in %{source}: take its private harness sources from at most %{n} accounts and assigned targets.",
         source: label(source),
         n: Apiary.Harnesses.Walk.max_links()
       )
