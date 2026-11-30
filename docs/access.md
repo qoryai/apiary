@@ -590,6 +590,8 @@ key for every workspace gets chosen workspaces only from a person who reaches ev
 workspace; for anyone else the save returns `:forbidden` and changes nothing. A move
 leaves a `provider_key_moved` entry on the provider the key moved to, with the public
 ids of both providers and of their workspaces, the key's name and its identity line.
+Where the keys of that provider already use the key's name, the key gets the next free
+name `key-<n>` first, in the same transaction, and the entry has that name.
 The rest is by case: `provider_created` for a new provider; the old provider's
 `provider_default_key_changed` when the key was its default and it keeps other keys;
 the old provider's `provider_keys_changed` when it keeps other keys, or its

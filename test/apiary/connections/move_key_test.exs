@@ -3,7 +3,8 @@ defmodule Apiary.Connections.MoveKeyTest do
   # (`Apiary.Connections.update_provider_key/4` with `applies_to`): it moves to the provider
   # of its group that serves those workspaces, or to a new one, with its value id, value,
   # settings and state, and leaves its provider as `remove_key/3` removes a key, in one
-  # transaction. A move that Remove's rules stop changes nothing.
+  # transaction. Where that provider's keys have its value id, it moves under the next
+  # `key-<n>`. A move that Remove's rules stop changes nothing.
   use Apiary.DataCase, async: true
 
   import Apiary.OrganisationsFixtures
@@ -17,6 +18,7 @@ defmodule Apiary.Connections.MoveKeyTest do
   @moduletag needs: :factory
 
   @key "sk-ant-move-key-0123456789abcdef"
+  @other_key "sk-ant-other-key-0123456789abcdef"
 
   # A stub of `Apiary.Edition` where admins reach only the workspaces in `:admins_reach`;
   # owners reach every workspace.
@@ -87,7 +89,7 @@ defmodule Apiary.Connections.MoveKeyTest do
     {checkout, "key-2"} = add!(ctx.scope, only([ctx.checkout]))
     {_checkout, "key-3"} = add!(ctx.scope, only([ctx.checkout]))
 
-    assert {:ok, moved_to} = move(ctx.scope, checkout, "key-3", every())
+    assert {:ok, moved_to, "key-3"} = move(ctx.scope, checkout, "key-3", every())
 
     assert moved_to.id == every.id
     assert value_ids(every) == ["key-1", "key-3"]
@@ -103,54 +105,144 @@ defmodule Apiary.Connections.MoveKeyTest do
     {checkout, "key-3"} = add!(ctx.scope, only([ctx.checkout]))
     assert Repo.get!(Secret, checkout.secret_id).workspace_id == ctx.checkout.id
 
-    assert {:ok, moved_to} = move(ctx.scope, every, "key-2", only([ctx.checkout]))
+    assert {:ok, moved_to, "key-2"} = move(ctx.scope, every, "key-2", only([ctx.checkout]))
 
     assert moved_to.id == checkout.id
     assert value!(checkout, "key-2").workspace_id == ctx.checkout.id
     assert revealed(checkout, "key-2") == {:ok, @key}
   end
 
-  test "a key whose name the provider of those workspaces has moves only after a rename",
-       ctx do
-    # Two providers made before keys were numbered across the kind, each with a key-1.
+  # Two providers made before keys were numbered across the kind, each with a key-1: one
+  # for every workspace, one for Checkout with `checkout_keys`, its first key the default.
+  defp same_names!(scope, checkout_keys) do
     {:ok, every} =
-      Connections.create_provider(ctx.scope, %{
+      Connections.create_provider(scope, %{
         provider: "anthropic",
         applies_to: "all",
-        keys: [%{value: @key}]
+        keys: [%{value: @other_key}]
+      })
+
+    {:ok, checkout} =
+      Connections.create_provider(
+        scope,
+        %{provider: "anthropic", keys: Enum.map(checkout_keys, &%{value: &1})},
+        :workspace
+      )
+
+    {every, checkout}
+  end
+
+  test "a key whose value id the provider of those workspaces has moves under the next key-<n>",
+       ctx do
+    {every, checkout} = same_names!(ctx.scope, [@key])
+    settings = %{"pause_seconds" => 7200}
+
+    {:ok, _every} =
+      Connections.update_provider_key(ctx.scope, every, "key-1", %{"settings" => settings})
+
+    {:ok, _checkout} =
+      Connections.update_provider_key(ctx.scope, checkout, "key-1", %{
+        "settings" => %{"pause_seconds" => 600}
+      })
+
+    Apiary.ModelKeysFixtures.key_state!(checkout, "key-1",
+      until: DateTime.add(DateTime.utc_now(), 3600)
+    )
+
+    old = value!(checkout, "key-1")
+    other = value!(every, "key-1")
+
+    assert {:ok, moved_to, "key-2"} = move(ctx.scope, checkout, "key-1", every())
+
+    assert moved_to.id == every.id
+    assert value_ids(every) == ["key-1", "key-2"]
+    refute Repo.get(Connection, checkout.id)
+
+    # The moved key: its value, settings and states under its new value id.
+    new = value!(every, "key-2")
+    assert revealed(every, "key-2") == {:ok, @key}
+    assert new.value_set_at == old.value_set_at
+    assert %Setting{pause_seconds: 600} = ModelKeys.setting(new.id)
+    assert [%State{}] = Repo.all(from s in State, where: s.secret_value_id == ^new.id)
+
+    # The key that had the value id: its row, value, settings and the default stay.
+    assert value!(every, "key-1").id == other.id
+    assert revealed(every, "key-1") == {:ok, @other_key}
+    assert %Setting{pause_seconds: 7200} = ModelKeys.setting(other.id)
+    assert Repo.all(from s in State, where: s.secret_value_id == ^other.id) == []
+    assert Repo.get!(Connection, every.id).default_value_id == "key-1"
+    assert Apiary.Secrets.next_key_id(Repo.get!(Secret, every.secret_id)) == "key-3"
+
+    assert [entry] =
+             Repo.all(from e in Audit.Entry, where: e.details["change"] == "provider_key_moved")
+
+    assert entry.details["value_id"] == "key-2"
+  end
+
+  test "the default key moves under the next key-<n>, and its provider keeps another default",
+       ctx do
+    {every, checkout} = same_names!(ctx.scope, [@key, "#{@key}-second"])
+    assert value_ids(checkout) == ["key-1", "key-2"]
+    assert Repo.get!(Connection, checkout.id).default_value_id == "key-1"
+
+    assert {:ok, moved_to, "key-3"} = move(ctx.scope, checkout, "key-1", every())
+
+    assert moved_to.id == every.id
+    assert value_ids(every) == ["key-1", "key-3"]
+    assert value_ids(checkout) == ["key-2"]
+    assert Repo.get!(Connection, checkout.id).default_value_id == "key-2"
+    assert Repo.get!(Connection, every.id).default_value_id == "key-1"
+    assert revealed(every, "key-3") == {:ok, @key}
+    assert revealed(every, "key-1") == {:ok, @other_key}
+  end
+
+  test "a sign-in whose value id the provider of those workspaces has moves under the next key-<n>, and the other keeps its sign-in",
+       ctx do
+    login = fn tag ->
+      %{value_id: "main", value: Apiary.ModelKeysFixtures.device_login(tag: tag)}
+    end
+
+    {:ok, every} =
+      Connections.create_provider(ctx.scope, %{
+        provider: "openai-subscription",
+        applies_to: "all",
+        keys: [login.("a")]
       })
 
     {:ok, checkout} =
       Connections.create_provider(
         ctx.scope,
-        %{provider: "anthropic", keys: [%{value: @key}]},
+        %{provider: "openai-subscription", keys: [login.("b")]},
         :workspace
       )
 
-    assert {:error,
-            %Ecto.Changeset{errors: [value_id: {"is already the name of another key", _}]}} =
-             move(ctx.scope, checkout, "key-1", every())
+    other = value!(every, "main")
+    before = Repo.get_by!(Login, secret_value_id: other.id)
 
-    assert value_ids(checkout) == ["key-1"]
-    assert value_ids(every) == ["key-1"]
-
-    assert {:ok, moved_to} =
-             Connections.update_provider_key(
-               ctx.scope,
-               checkout,
-               "key-1",
-               Map.merge(%{"value_id" => "spare"}, every())
-             )
+    assert {:ok, moved_to, value_id} = move(ctx.scope, checkout, "main", every())
 
     assert moved_to.id == every.id
-    assert value_ids(every) == ["key-1", "spare"]
+    assert value_ids(every) == ["main", value_id]
+    assert value_id =~ ~r/^key-\d+$/
+
+    # The key that had the value id keeps its sign-in.
+    assert value!(every, "main").id == other.id
+    assert Repo.get_by!(Login, secret_value_id: other.id).account_id == before.account_id
+    {:ok, document} = Apiary.Secrets.reveal_login(Repo.get!(Connection, every.id), other.id)
+    assert document =~ "rt-fixture-refresh-token-a-"
+
+    # The moved key has its sign-in under the new value id.
+    new = value!(every, value_id)
+    assert Repo.get_by!(Login, secret_value_id: new.id)
+    {:ok, document} = Apiary.Secrets.reveal_login(Repo.get!(Connection, every.id), new.id)
+    assert document =~ "rt-fixture-refresh-token-b-"
   end
 
   test "a key for workspaces no provider of its group serves makes a new provider", ctx do
     {every, "key-1"} = add!(ctx.scope, every())
     {_every, "key-2"} = add!(ctx.scope, every())
 
-    assert {:ok, moved_to} = move(ctx.scope, every, "key-2", only([ctx.checkout]))
+    assert {:ok, moved_to, "key-2"} = move(ctx.scope, every, "key-2", only([ctx.checkout]))
 
     refute moved_to.id == every.id
     assert moved_to.applies_to == "selected"
@@ -169,7 +261,8 @@ defmodule Apiary.Connections.MoveKeyTest do
     {every, "key-1"} = add!(ctx.scope, every())
     {_every, "key-2"} = add!(ctx.scope, every())
 
-    assert {:ok, moved_to} = move(ctx.scope, every, "key-2", only([ctx.checkout, ctx.storefront]))
+    assert {:ok, moved_to, "key-2"} =
+             move(ctx.scope, every, "key-2", only([ctx.checkout, ctx.storefront]))
 
     assert Enum.sort(Connections.workspace_ids_of(moved_to)) ==
              Enum.sort([ctx.checkout.id, ctx.storefront.id])
@@ -183,7 +276,7 @@ defmodule Apiary.Connections.MoveKeyTest do
     {_every, "key-2"} = add!(ctx.scope, every())
     assert Repo.get!(Connection, every.id).default_value_id == "key-1"
 
-    assert {:ok, _moved_to} = move(ctx.scope, every, "key-1", only([ctx.checkout]))
+    assert {:ok, _moved_to, "key-1"} = move(ctx.scope, every, "key-1", only([ctx.checkout]))
     assert Repo.get!(Connection, every.id).default_value_id == "key-2"
   end
 
@@ -194,7 +287,7 @@ defmodule Apiary.Connections.MoveKeyTest do
     {:ok, choice} =
       ModelChoicesFixtures.put_choice(ctx.scope, :workspace, %{provider: checkout.public_id})
 
-    assert {:ok, moved_to} = move(ctx.scope, checkout, "key-1", every())
+    assert {:ok, moved_to, "key-1"} = move(ctx.scope, checkout, "key-1", every())
 
     refute Repo.get(Connection, checkout.id)
     refute Repo.get(Secret, checkout.secret_id)
@@ -218,7 +311,7 @@ defmodule Apiary.Connections.MoveKeyTest do
     waiting = from(r in Apiary.Dispatches.DispatchRun, where: r.id == ^queued.id)
     {1, _rows} = Repo.update_all(waiting, set: [model_provider_ids: []])
 
-    assert {:ok, moved_to} = move(ctx.scope, checkout, "key-2", every())
+    assert {:ok, moved_to, "key-2"} = move(ctx.scope, checkout, "key-2", every())
     assert moved_to.id == every.id
     assert Repo.one!(from r in waiting, select: r.model_provider_ids) == [every.id]
   end
@@ -234,7 +327,7 @@ defmodule Apiary.Connections.MoveKeyTest do
     {checkout, value_id} = add!(ctx.scope, only([ctx.checkout]))
     {_checkout, _second} = add!(ctx.scope, only([ctx.checkout]))
 
-    assert {:ok, moved_to} = move(ctx.scope, checkout, value_id, every())
+    assert {:ok, moved_to, ^value_id} = move(ctx.scope, checkout, value_id, every())
 
     refute moved_to.id == full.id
     assert moved_to.applies_to == "all"
@@ -354,7 +447,7 @@ defmodule Apiary.Connections.MoveKeyTest do
     old = value!(every, "key-2")
     key = Apiary.ModelKeysFixtures.run_key!(ctx.scope, old)
 
-    assert {:ok, moved_to} = move(ctx.scope, every, "key-2", only([ctx.checkout]))
+    assert {:ok, moved_to, "key-2"} = move(ctx.scope, every, "key-2", only([ctx.checkout]))
 
     # The run's key row points at a value that is gone, and the run has no copy of the
     # moved key: a secrets request that lists it returns `credential_unavailable`, and a
@@ -395,7 +488,7 @@ defmodule Apiary.Connections.MoveKeyTest do
       }
     ])
 
-    assert {:ok, moved_to} = move(ctx.scope, every, "key-2", only([ctx.checkout]))
+    assert {:ok, moved_to, "key-2"} = move(ctx.scope, every, "key-2", only([ctx.checkout]))
     new = value!(moved_to, "key-2")
 
     refute new.id == old.id
@@ -437,7 +530,7 @@ defmodule Apiary.Connections.MoveKeyTest do
 
     before = Repo.get_by!(Login, secret_value_id: old.id)
 
-    assert {:ok, moved_to} = move(ctx.scope, provider, "key-2", only([ctx.checkout]))
+    assert {:ok, moved_to, "key-2"} = move(ctx.scope, provider, "key-2", only([ctx.checkout]))
     new = value!(moved_to, "key-2")
     login = Repo.get_by!(Login, secret_value_id: new.id)
 
@@ -453,7 +546,7 @@ defmodule Apiary.Connections.MoveKeyTest do
 
   test "a save with the provider's workspaces moves nothing", ctx do
     {every, "key-1"} = add!(ctx.scope, every())
-    assert {:ok, saved} = move(ctx.scope, every, "key-1", every())
+    assert {:ok, saved, "key-1"} = move(ctx.scope, every, "key-1", every())
     assert saved.id == every.id
     assert value_ids(every) == ["key-1"]
   end
@@ -462,7 +555,7 @@ defmodule Apiary.Connections.MoveKeyTest do
     {every, "key-1"} = add!(ctx.scope, every())
     {_every, "key-2"} = add!(ctx.scope, every())
 
-    assert {:ok, moved_to} =
+    assert {:ok, moved_to, "spare"} =
              Connections.update_provider_key(
                ctx.scope,
                every,
@@ -519,7 +612,7 @@ defmodule Apiary.Connections.MoveKeyTest do
     old = value!(checkout, "key-3")
     before = Repo.get_by!(Login, secret_value_id: old.id)
 
-    assert {:ok, moved_to} = move(ctx.scope, checkout, "key-3", every())
+    assert {:ok, moved_to, "key-3"} = move(ctx.scope, checkout, "key-3", every())
     assert moved_to.id == every.id
 
     new = value!(every, "key-3")
@@ -535,7 +628,7 @@ defmodule Apiary.Connections.MoveKeyTest do
     {every, "key-1"} = add!(ctx.scope, every())
     {_every, "key-2"} = add!(ctx.scope, every())
 
-    assert {:ok, moved_to} = move(ctx.scope, every, "key-2", only([ctx.checkout]))
+    assert {:ok, moved_to, "key-2"} = move(ctx.scope, every, "key-2", only([ctx.checkout]))
 
     assert [entry] =
              Repo.all(from e in Audit.Entry, where: e.details["change"] == "provider_key_moved")
@@ -585,7 +678,8 @@ defmodule Apiary.Connections.MoveKeyTest do
       billing = workspace_fixture(ctx.scope.organisation, "Billing")
       mark!(ctx.scope, ctx.storefront)
 
-      assert {:ok, moved_to} = move(ctx.scope, both, "key-2", only([ctx.checkout, billing]))
+      assert {:ok, moved_to, "key-2"} =
+               move(ctx.scope, both, "key-2", only([ctx.checkout, billing]))
 
       assert Enum.sort(Connections.workspace_ids_of(moved_to)) ==
                Enum.sort([ctx.checkout.id, billing.id])
@@ -597,7 +691,7 @@ defmodule Apiary.Connections.MoveKeyTest do
       {both, "key-1"} = add!(ctx.scope, only([ctx.checkout, ctx.storefront]))
       mark!(ctx.scope, ctx.storefront)
 
-      assert {:ok, saved} = move(ctx.scope, both, "key-1", only([ctx.checkout]))
+      assert {:ok, saved, "key-1"} = move(ctx.scope, both, "key-1", only([ctx.checkout]))
       assert saved.id == both.id
       assert value_ids(both) == ["key-1"]
     end
@@ -614,7 +708,7 @@ defmodule Apiary.Connections.MoveKeyTest do
       admin = %{admin | workspace: ctx.checkout}
 
       # Storefront, which the admin does not reach, stays; Billing joins it.
-      assert {:ok, moved_to} = move(admin, both, "key-2", only([billing]))
+      assert {:ok, moved_to, "key-2"} = move(admin, both, "key-2", only([billing]))
 
       assert Enum.sort(Connections.workspace_ids_of(moved_to)) ==
                Enum.sort([ctx.storefront.id, billing.id])
@@ -622,7 +716,7 @@ defmodule Apiary.Connections.MoveKeyTest do
       # A key for every workspace keeps it for that person.
       {every, value_id} = add!(ctx.scope, every())
       assert move(admin, every, value_id, only([billing])) == {:error, :forbidden}
-      assert {:ok, saved} = move(admin, every, value_id, every())
+      assert {:ok, saved, ^value_id} = move(admin, every, value_id, every())
       assert saved.id == every.id
     end
   end

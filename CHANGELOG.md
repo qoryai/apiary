@@ -2200,12 +2200,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   only some workspaces adds a key for those, and for every workspace only when they have
   access to all of them. A save returns to the list with “key-3 is added.”
 - A new key is named `key-<n>`, the number after the highest among the organisation's keys
-  of that provider kind. **Edit key** has **Name**. A new name of that form shows “Choose
-  another name: Qory Apiary gives names like key-3 to new keys.”, and a name that another
-  key of the kind has shows “is already the name of another key”. **Edit key** has
-  **Workspaces** as **New model provider key** has. A save with other workspaces moves the
-  key, with its name, value, settings and state, to a provider of its key group that
-  serves them, or to a new one, under the rules of **Remove** for a provider's last key.
+  of that provider kind. **Edit key** has no **Name**: a key keeps the name it was given.
+  **Edit key** has **Workspaces** as **New model provider key** has. A save with other
+  workspaces moves the key, with its name, value, settings and state, to a provider of its
+  key group that serves them, or to a new one, under the rules of **Remove** for a
+  provider's last key. Where the keys of that provider already use the key's name, the key
+  gets the next free name, such as `key-3`, and “… is saved.” shows the key under it.
   The message “Northwind Claude has 32 keys, the most it can have. Delete a key to add
   another.” is gone: a 33rd key is added like the others.
 - A run uses every key of its key group: the keys of the organisation's model providers

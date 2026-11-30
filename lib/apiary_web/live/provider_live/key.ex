@@ -2,15 +2,15 @@ defmodule ApiaryWeb.ProviderLive.Key do
   # A model provider key's Edit key (`:edit`), a separate page of Organisation settings ›
   # Model provider keys, with the features `factory` and `secrets`, of a key by its
   # provider's public id and its row id, which the address has. It shows the key's identity
-  # line (`Apiary.ModelKeys.Identity`) as its title, and takes its Name (the value id, which
-  # no other key of the provider's kind in the organisation may have), a New value, which
-  # keeps the key's value when it is left empty, where New model provider key shows it,
+  # line (`Apiary.ModelKeys.Identity`) as its title, and takes a New value, which keeps
+  # the key's value when it is left empty, where New model provider key shows it,
   # Workspaces (`ApiaryWeb.ModelKeyComponents.workspaces_field/1`), and its settings,
   # Resets, Pause for and, for a provider with limit windows, Use up to
   # (`ApiaryWeb.ModelKeyComponents`), written in one transaction
   # (`Apiary.Connections.update_provider_key/4`). Elsewhere the workspaces the key serves
-  # show as text, in the same place. A change of the workspaces moves the key to the provider of those
-  # workspaces; a move that Remove's rules stop, `{:last_key, place}` or
+  # show as text, in the same place. A change of the workspaces moves the key to the
+  # provider of those workspaces, under the next free name where that provider's keys have
+  # the key's name; a move that Remove's rules stop, `{:last_key, place}` or
   # `{:provider_in_use, uses}`, or of a key of a provider that fails its integrity code,
   # shows a sentence above the form on what to do first. Save goes back to the list,
   # which shows that the key is saved.
@@ -39,7 +39,6 @@ defmodule ApiaryWeb.ProviderLive.Key do
   on_mount {ApiaryWeb.Access, :"connection.read"}
 
   alias Apiary.{Access, Connections, ModelKeys, Organisations}
-  alias Apiary.Connections.Connection
   alias Apiary.ModelKeys.{Identity, Login, Setting}
   alias Apiary.Secrets.Value
   alias ApiaryWeb.IntegrationLive.Common
@@ -47,7 +46,7 @@ defmodule ApiaryWeb.ProviderLive.Key do
   alias ApiaryWeb.{ModelKeyComponents, ModelKeyDevice, SettingsComponents, UserAuth}
 
   # The fields the form sends, each a string, and the workspace ids a list of strings.
-  @fields ["name", "key", "reach", "workspace_ids" | ModelKeyComponents.fields()]
+  @fields ["key", "reach", "workspace_ids" | ModelKeyComponents.fields()]
 
   @impl true
   def mount(%{"provider_id" => public_id} = params, _session, socket) do
@@ -90,7 +89,6 @@ defmodule ApiaryWeb.ProviderLive.Key do
          setting
          |> ModelKeyComponents.params(scope, subscription)
          |> Map.merge(%{
-           "name" => key.value_id,
            "reach" => if(provider.applies_to == "all", do: "all", else: "selected"),
            "workspace_ids" => Connections.workspace_ids_of(provider)
          }),
@@ -204,31 +202,22 @@ defmodule ApiaryWeb.ProviderLive.Key do
     end
   end
 
-  # Name, which a save needs, and the New value as `Apiary.Connections` checks it: without
-  # the whitespace at its ends. An empty New value keeps the key's value. For a provider
-  # whose keys are logins, the value is the sign-in, once the person has signed in
-  # (`signed_in`).
+  # The New value as `Apiary.Connections` checks it: without the whitespace at its ends. An
+  # empty New value keeps the key's value. For a provider whose keys are logins, the value
+  # is the sign-in, once the person has signed in (`signed_in`).
   defp input_errors(params, login, signed_in) do
-    name =
-      if blank?(params["name"]),
-        do: [name: {"can't be blank", [validation: :required]}],
-        else: []
+    cond do
+      login and signed_in ->
+        []
 
-    value =
-      cond do
-        login and signed_in ->
-          []
+      blank?(params["key"]) ->
+        []
 
-        blank?(params["key"]) ->
-          []
-
-        true ->
-          %Value{}
-          |> Value.changeset(%{"value" => Connections.trim_key(params["key"])})
-          |> key_errors()
-      end
-
-    name ++ value
+      true ->
+        %Value{}
+        |> Value.changeset(%{"value" => Connections.trim_key(params["key"])})
+        |> key_errors()
+    end
   end
 
   # A New value that is empty or only whitespace keeps the key's value; an event without
@@ -242,24 +231,28 @@ defmodule ApiaryWeb.ProviderLive.Key do
 
     attrs =
       Map.merge(reach(socket.assigns, params), %{
-        "value_id" => params["name"],
         "value" => ModelKeyDevice.value(socket, socket.assigns.login, params["key"]),
         "settings" => settings
       })
 
     case Connections.update_provider_key(scope, provider, key.value_id, attrs) do
-      {:ok, saved} ->
-        {:noreply,
-         socket
-         |> put_flash(
-           :info,
-           gettext("%{identity} is saved.", identity: saved_line(socket.assigns, saved, params))
-         )
-         |> push_navigate(to: list_path(scope))}
+      {:ok, _saved} ->
+        saved(socket, Identity.for_key(provider, key.id))
+
+      # With Workspaces: the provider that has the key, and its value id there.
+      {:ok, saved, value_id} ->
+        saved(socket, Identity.for_value_id(saved, value_id))
 
       {:error, reason} ->
         refused(socket, params, reason)
     end
+  end
+
+  defp saved(socket, line) do
+    {:noreply,
+     socket
+     |> put_flash(:info, gettext("%{identity} is saved.", identity: line))
+     |> push_navigate(to: list_path(socket.assigns.current_scope))}
   end
 
   # The workspaces the form chose, where it shows Workspaces; else none, and the key stays
@@ -272,14 +265,6 @@ defmodule ApiaryWeb.ProviderLive.Key do
   end
 
   defp reach(_assigns, _params), do: %{}
-
-  # The identity line of the saved key: by its row id where it stayed, by its value id in
-  # the provider it moved to.
-  defp saved_line(%{provider: %{id: id} = provider, key: key}, %Connection{id: id}, _params),
-    do: Identity.for_key(provider, key.id)
-
-  defp saved_line(%{key: key}, %Connection{} = saved, params),
-    do: Identity.for_value_id(saved, Value.normalise_value_id(params["name"]) || key.value_id)
 
   defp refused(socket, params, %Ecto.Changeset{data: %Setting{}} = changeset),
     do: {:noreply, assign_form(socket, params, [], ModelKeyComponents.errors(changeset))}
@@ -359,13 +344,9 @@ defmodule ApiaryWeb.ProviderLive.Key do
      |> assign_form(params, [], %{})}
   end
 
-  # The errors of a refused key: those of its value id on Name, the others on New value.
+  # The errors of a refused key, each on New value.
   defp key_errors(%Ecto.Changeset{errors: errors}),
-    do:
-      for(
-        {field, {message, opts}} <- errors,
-        do: {if(field == :value_id, do: :name, else: :key), {message, opts}}
-      )
+    do: for({_field, {message, opts}} <- errors, do: {:key, {message, opts}})
 
   @impl true
   def render(assigns) do
@@ -395,13 +376,6 @@ defmodule ApiaryWeb.ProviderLive.Key do
           class="grid gap-4"
           novalidate
         >
-          <.input
-            field={@form[:name]}
-            id="key-name"
-            label={gettext("Name")}
-            autocomplete="off"
-            spellcheck="false"
-          />
           <ModelKeyComponents.sign_in_with_chatgpt
             :if={@login}
             id="key-sign-in"

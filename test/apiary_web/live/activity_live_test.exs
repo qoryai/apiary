@@ -155,7 +155,7 @@ defmodule ApiaryWeb.ActivityLiveTest do
       {:ok, _every, "key-2"} =
         Apiary.Connections.add_key(scope, Map.put(key, "applies_to", "all"))
 
-      {:ok, _moved_to} =
+      {:ok, _moved_to, "key-2"} =
         Apiary.Connections.update_provider_key(scope, every, "key-2", %{
           "value_id" => "key-2",
           "applies_to" => "selected",

@@ -58,7 +58,7 @@ defmodule Apiary.Connections.AddKeyAddressTest do
     {every, "key-1"} = add!(scope, "https://litellm.example.com")
     {_every, "key-2"} = add!(scope, "https://litellm.example.com")
 
-    assert {:ok, moved_to} =
+    assert {:ok, moved_to, "key-2"} =
              Connections.update_provider_key(scope, every, "key-2", %{
                "value_id" => "key-2",
                "applies_to" => "selected",
