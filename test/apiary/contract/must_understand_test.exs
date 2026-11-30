@@ -62,12 +62,13 @@ defmodule Apiary.Contract.MustUnderstandTest do
     assert MustUnderstand.check(["/" <> long], [[long]]) == :ok
     assert MustUnderstand.check(["/" <> long <> "é"], [[long <> "é"]]) == :error
 
-    # Past 1,024 bytes, whatever its characters: 255 four-byte letters.
+    # 256 characters of four bytes each but the slash are read; past 1,024 bytes, a
+    # pointer is refused before its characters are counted.
     wide = String.duplicate("😀", 255)
     assert byte_size("/" <> wide) == 1021
     assert MustUnderstand.check(["/" <> wide], [[wide]]) == :ok
-    assert MustUnderstand.check(["/" <> wide <> "a"], [[wide <> "a"]]) == :ok
     assert MustUnderstand.check(["/" <> wide <> "😀"], [[wide <> "😀"]]) == :error
+    assert MustUnderstand.check(["/" <> String.duplicate("a", 1024)], [["a"]]) == :error
     assert MustUnderstand.check([<<"/", 0xFF>>], [["x"]]) == :error
   end
 
