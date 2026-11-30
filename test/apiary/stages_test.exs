@@ -5498,6 +5498,40 @@ defmodule Apiary.StagesTest do
     defp version_id(work_item, type, number),
       do: Enum.find(versions(work_item, type), &(&1.number == number)).public_id
 
+    # Build, whose plan-the-build makes the build plan, with a gate none, then Verify, which
+    # reads the build plan.
+    defp plan_then_verify!(scope) do
+      {:ok, _type} =
+        Artifacts.create_type(scope, scope.workspace, %{
+          "name" => "build-plan",
+          "base_view" => "document"
+        })
+
+      save!(scope, [
+        stage(@explore, "Build", [%{"workflow" => "plan-the-build"}], %{
+          "outputs" => [%{"type" => "build-plan", "required" => true}],
+          "gate" => %{"kind" => "none"}
+        }),
+        stage(@shape, "Verify", [%{"workflow" => "verify-a-ticket"}], %{
+          "inputs" => [%{"type" => "build-plan", "required" => true}]
+        })
+      ])
+    end
+
+    test "a Verify run does not withdraw the approved build plan", %{scope: scope} do
+      plan_then_verify!(scope)
+      work_item = take_in!(scope) |> end_run!(pushes(["build-plan"], 1, "passed"))
+      assert %WorkItem{stage_id: @shape} = work_item
+
+      verify = live_stage_run!(work_item, @shape)
+      assert %DispatchRun{workflow: "verify-a-ticket"} = verify
+
+      assert {:error, {:withdraw, {:approved, 1}}} =
+               Artifacts.withdraw({:run, verify}, work_item, "build-plan", stage_id: @shape)
+
+      assert [%{number: 1, withdrawn: false}] = versions(work_item, "build-plan")
+    end
+
     test "a passed run records an approval of the newest outputs, and Verify's run reads them",
          %{scope: scope} do
       build_then_verify!(scope)
