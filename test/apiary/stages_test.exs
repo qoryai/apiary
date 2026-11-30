@@ -2568,9 +2568,11 @@ defmodule Apiary.StagesTest do
 
     test "a withdrawal by a run a member cancelled leaves the name and the gate as they were",
          %{scope: scope} do
-      # scenario-2 comes after the approval, so no approval covers it.
+      # scenario-2 comes after the approval, so no approval covers it. A run of Explore's
+      # workflow pushes it, so the gate none's newest outputs take it in.
       work_item = done_with_walkthroughs!(scope, ["main"])
-      {:ok, %{number: 1}} = push_walkthrough(live_run!(work_item), "scenario-2")
+      explore = %{live_run!(work_item) | workflow: "explore-a-ticket"}
+      {:ok, %{number: 1}} = push_walkthrough(explore, "scenario-2")
       assert Stages.status(work_item).state == :at_gate
       run = live_run!(work_item)
 
