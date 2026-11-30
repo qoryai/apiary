@@ -2230,6 +2230,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   (“LiteLLM at https://litellm.example.com”). A fallback in the choice's key group, or in
   the key group of an earlier fallback, shows “Choose another provider:
   Checkout subscription uses the keys of Northwind subscription, which is chosen already.”
+- A save on **Workspace settings › Model** that drops a fallback, because the model now uses
+  the fallback's keys, says so: “Model saved. Northwind Claude is no longer a fallback,
+  because it uses the same keys as the model.”, and for two or more, “Model saved.
+  Northwind Claude and Checkout Claude are no longer fallbacks, because they use the same
+  keys as the model.” Before, the page showed “Model saved.” and one fallback fewer.
 - **Remove** on a row asks inline, “Remove key-2? Runs in Checkout stop using it.” (“Runs in
   every workspace stop using it.” for a key of every workspace), with **Remove key** and
   **Cancel**, and removes the key. When the key is its provider's default, the key added

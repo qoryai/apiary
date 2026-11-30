@@ -14038,6 +14038,16 @@ msgstr ""
 msgid "Model saved."
 msgstr ""
 
+#: lib/apiary_web/live/model_choice_live.ex
+#, elixir-autogen, elixir-format
+msgid "Model saved. %{providers} are no longer fallbacks, because they use the same keys as the model."
+msgstr ""
+
+#: lib/apiary_web/live/model_choice_live.ex
+#, elixir-autogen, elixir-format
+msgid "Model saved. %{provider} is no longer a fallback, because it uses the same keys as the model."
+msgstr ""
+
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "More"
