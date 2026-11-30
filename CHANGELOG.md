@@ -14,9 +14,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 <!-- feature: workflow_model -->
 - A finding can have the severity `needs-approval`. It never refuses a run's `passed`
-  verdict; the gate card lists the open ones above Approve, and Approve or Confirm accepts
-  them as the member. A run cannot close one (400 `invalid_request`). While one is open, a
-  move forward is refused and a gate `none` waits.
+  verdict; the gate card lists the open ones above Approve, and Approve, Confirm or Accept
+  as it is accepts them as the member. A run cannot close one (400 `invalid_request`).
+  While one is open, a move forward is refused and a gate `none` waits.
 <!-- /feature -->
 <!-- feature: factory -->
 - An organisation's connection to an adapter has one external account. The server returns
@@ -3552,6 +3552,17 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+<!-- feature: workflow_model -->
+- `findings` (20261128163800): the check `findings_severity_check` also takes the severity
+  `needs-approval`. The new check scans the table as it is added, under a lock that blocks
+  reads and writes. It changes no row. Rolling back turns each `needs-approval` finding
+  into a `blocking` one, so its stage still waits for a person.
+- `work_items` (20261128163700): a column `stage_loop_rounds`, jsonb, `NOT NULL` with the
+  default `{}`, the round that each loop of the stage ended with in this pass of the
+  stage's sequence. It changes no row: a work item placed before this change has `{}`, and
+  a restart of its loop counts from `stage_round`, as before. Rolling back drops the
+  column.
+<!-- /feature -->
 <!-- feature: factory -->
 - `dispatches` (20261127140000): Adds `dispatches.machine_lifetime_minutes`.
 <!-- /feature -->
