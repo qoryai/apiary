@@ -2075,6 +2075,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   paused, also when transcript chunks of an earlier session were sent later. If the
   session that paused sent no transcript, the run that continues it starts that
   session's workflow in a new agent session.
+- The page of a run that continues a paused run reads "This run started again without its
+  earlier conversation." in its header when the run's last `dev.qory.session.resume` has
+  the state `not_restored` or `not_asked`. The line never shows the event's `fix` or
+  `cause`.
 - **Use up to**, optional, on **Add key** and **Edit key** of a Claude subscription's key,
   and on **Add value** and **Change value** of such a key on **Workspace settings ›
   Secrets and variables**: a whole percentage from 1 to 99, else “Enter a percentage from
