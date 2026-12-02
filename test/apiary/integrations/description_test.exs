@@ -516,7 +516,6 @@ defmodule Apiary.Integrations.DescriptionTest do
     @not_read ~w(
       /links /links/# /links/#/system /links/#/template
       /roles/model_provider/key_lifetime_days /roles/model_provider/apis/#/oauth_refresh/scope
-      /roles/source/applied_titles /roles/source/applied_titles/*
       /roles/source/connect /roles/source/credential_scope /roles/source/description
       /roles/source/disconnect /roles/source/program /roles/source/setup
       /roles/source/setup/command /roles/source/setup/help /roles/source/start
