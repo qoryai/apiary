@@ -768,6 +768,7 @@ defmodule Apiary.DispatchesRacesTest do
 
     # A Rebuild that holds an earlier batch's record and then locks a later one's never
     # waits on the sweep for good.
+    @tag needs: [:factory, :registry]
     test "a sweep of more than one batch locks the records of every batch before its first",
          ctx do
       pool = pool_fixture(ctx.scope)
@@ -852,6 +853,7 @@ defmodule Apiary.DispatchesRacesTest do
              ) == 501
     end
 
+    @tag needs: [:factory, :registry]
     test "key changes of two collections, a Rebuild, sweeps, lapses and claims of held runs together: no error, one prebuild waits per ref at most",
          ctx do
       pool = pool_fixture(ctx.scope)
@@ -962,6 +964,7 @@ defmodule Apiary.DispatchesRacesTest do
       )
     end
 
+    @tag needs: [:factory, :registry]
     test "and a Rebuild at once, with lapsed prebuilds to free: no deadlock, one record, one build per ref",
          ctx do
       pool = pool_fixture(ctx.scope)
@@ -1017,6 +1020,7 @@ defmodule Apiary.DispatchesRacesTest do
       assert raised == []
     end
 
+    @tag needs: [:factory, :registry]
     test "and a Rebuild that holds the run counter: no deadlock, one record, one build per ref, numbers without gaps",
          ctx do
       pool = pool_fixture(ctx.scope)
@@ -1167,6 +1171,7 @@ defmodule Apiary.DispatchesRacesTest do
       key
     end
 
+    @tag needs: [:factory, :registry]
     test "of the instance's pool and a sweep, with lapsed runs in two workspaces on other pools: no deadlock, numbers without gaps",
          ctx do
       # The instance's pool and gateway outlive the organisation: they go with the adapters.
@@ -1328,6 +1333,7 @@ defmodule Apiary.DispatchesRacesTest do
     end
 
     for {change, name} <- [switch: "a Backlog switch", assign: "an assign"] do
+      @tag needs: [:factory, :registry]
       test "and takes it again while #{name} holds that collection: no deadlock, both written",
            ctx do
         %{organisation: %{id: organisation_id}, workspace: %{id: workspace_id}} = ctx.scope
@@ -1408,6 +1414,7 @@ defmodule Apiary.DispatchesRacesTest do
           {:part, "a listing's part", {:ok, :accepted}},
           {:disconnect, "a disconnect", {:ok, :disconnected}}
         ] do
+      @tag needs: [:factory, :registry]
       test "and takes it again while #{name} holds that collection: the claim does not wait for it",
            ctx do
         %{organisation: %{id: organisation_id}, workspace: %{id: workspace_id}} = ctx.scope
@@ -1643,6 +1650,8 @@ defmodule Apiary.DispatchesRacesTest do
   end
 
   describe "a sweep that ends a deleted pool's waiting prebuild" do
+    @describetag needs: [:factory, :registry]
+
     # The sweep at `now`, its changes, or `{:failed, line}` for the log line of a
     # prebuild whose end raised (a deadlock among them), or what it raised.
     defp sweep_answer do
