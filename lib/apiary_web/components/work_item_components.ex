@@ -5869,11 +5869,11 @@ defmodule ApiaryWeb.WorkItemComponents do
   def answer_error(_error), do: nil
 
   @doc false
-  # wording_error/1 is the message under the field of the criterion's new wording
+  # wording_error/1 is the message under the field of the proposed wording
   # (`change_option/1`) for a question's error, nil for an error of another field:
   # `{:wording, {:too_long, count}}`, the wording longer than the `count` characters its
   # note leaves, `{:wording, :characters}`, or `{:wording, {:blank, criterion}}`, the field
-  # empty, `criterion` such as "AC-4".
+  # empty, `criterion` such as "AC-4", or nil for the wording of a new entry.
   @spec wording_error(term) :: String.t() | nil
   def wording_error({:wording, {:too_long, count}}),
     do:
@@ -5882,6 +5882,9 @@ defmodule ApiaryWeb.WorkItemComponents do
       )
 
   def wording_error({:wording, :characters}), do: answer_error(:characters)
+
+  def wording_error({:wording, {:blank, nil}}),
+    do: gettext("Write the wording to add, or pick another option.")
 
   def wording_error({:wording, {:blank, criterion}}),
     do:

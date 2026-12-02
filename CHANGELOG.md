@@ -2450,10 +2450,17 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   **Change AC-4:**. A question about an output with no `item` may propose the wording of
   a new entry of that output, such as a new criterion: its field is labelled **Add:**,
   and an answer with another wording keeps the option, with a note that starts with
-  "Add: " and that wording. A `proposal` on a question about the work item is still
-  `422` `invalid_artifact`. The copy of qory's questions format also has two other rules
-  of qory's: the `type` in `about` starts with a letter, and a text has no format
-  character (Unicode category Cf) other than U+200C and U+200D.
+  "Add: " and that wording. Where that option is picked with the field empty, the field
+  shows "Write the wording to add, or pick another option.", and the round does not
+  start. A `proposal` on a question about the work item is still `422`
+  `invalid_artifact`. The copy of qory's questions format also has two other rules of
+  qory's: the `type` in `about` starts with a letter, and a text has no format character
+  (Unicode category Cf) other than U+200C and U+200D. A member's answer, note and edited
+  wording, and a review comment or a reply, are held to the same rule, so one with such a
+  character, such as the tag characters in the flag of England, is not sent: an answer
+  shows "Remove the control or invisible characters.", a comment "Remove the invisible or
+  control characters from the comment." and a reply "Remove the invisible or control
+  characters from the reply.".
 - Acceptance criteria show as a table: the summary, then **Id**, **Criterion** and
   **Check**, the ids in upper case. A removed criterion is struck through, with the badge
   **Removed** and its reason.

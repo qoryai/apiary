@@ -2270,8 +2270,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # and nil; or the note as given and the wording's error: `{:too_long, count}` where the
   # note would pass `Proposal.max_answer/0` characters, `count` what the wording may take
   # beside the label and the note, `:characters` for a character the note refuses, or
-  # `{:blank, criterion}` for an empty field, `criterion` such as "AC-4": the answer then
-  # sends nothing, not the agent's wording.
+  # `{:blank, criterion}` for an empty field, `criterion` such as "AC-4", nil for the
+  # wording of a new entry: the answer then sends nothing, not the agent's wording.
   defp with_wording(note, %{"option" => option, "wording" => wording}, %{} = change)
        when is_binary(wording) do
     edited = line_feeds(wording)

@@ -642,30 +642,31 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       assert note == "Change AC-2: #{edited}\n\nAsk design."
     end
 
+    @proposal_ac3 "AC-3 Demo: on a phone, the voucher line shows the code in full."
+
+    # A question about the acceptance criteria with no item: its first option proposes the
+    # wording of a new criterion.
+    @add_question @ac_question
+                  |> Map.put("about", %{"type" => "acceptance-criteria", "name" => "main"})
+                  |> Map.put("options", [
+                    %{
+                      "title" => "Add AC-3",
+                      "explanation" => "A new criterion with the wording below.",
+                      "proposal" => @proposal_ac3
+                    },
+                    %{"title" => "Leave the criteria", "explanation" => "AC-2 covers it."}
+                  ])
+
     test "the member edits the wording of a new criterion under Add: the answer stores it", %{
       conn: conn,
       scope: scope
     } do
-      proposed = "AC-3 Demo: on a phone, the voucher line shows the code in full."
-
-      question =
-        @ac_question
-        |> Map.put("about", %{"type" => "acceptance-criteria", "name" => "main"})
-        |> Map.put("options", [
-          %{
-            "title" => "Add AC-3",
-            "explanation" => "A new criterion with the wording below.",
-            "proposal" => proposed
-          },
-          %{"title" => "Leave the criteria", "explanation" => "AC-2 covers it."}
-        ])
-
-      work_item = waiting_at_verify!(scope, [question])
+      work_item = waiting_at_verify!(scope, [@add_question])
       view = tab(conn, scope, work_item)
       field = "work-item-tab-questions-open-answer-1-1"
 
       assert has_element?(view, "label##{field}-label[for=#{field}]", "Add:")
-      assert has_element?(view, "##{field}-box ##{field}-wording", proposed)
+      assert has_element?(view, "##{field}-box ##{field}-wording", @proposal_ac3)
 
       edited = "AC-3 Demo: on a phone, the voucher line shows the first 8 characters."
 
@@ -761,6 +762,27 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
         focus = view |> element("#work-item-tab-questions-open-focus-1-1[hidden]") |> render()
         assert focus =~ "##{field}"
       end
+    end
+
+    test "Add: with the field cleared shows its line on the field, and sends nothing", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = waiting_at_verify!(scope, [@add_question])
+      view = tab(conn, scope, work_item)
+      field = "work-item-tab-questions-open-answer-1-1-wording"
+
+      send_answers(view, work_item, %{"q1" => %{"option" => "1", "wording" => " \n "}})
+
+      assert has_element?(
+               view,
+               "##{field}-error",
+               "Write the wording to add, or pick another option."
+             )
+
+      assert has_element?(view, "##{field}[aria-invalid=true][aria-describedby=#{field}-error]")
+      refute has_element?(view, "#spend-dialog")
+      assert answer_of(work_item, "q1") == nil
     end
 
     test "a wording with an invisible character shows the error on its field", %{

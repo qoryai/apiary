@@ -26262,6 +26262,11 @@ msgstr ""
 msgid "Write the path of %{source} without spaces or any of * ? # { } // .., then take the work item in again."
 msgstr ""
 
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "Write the wording to add, or pick another option."
+msgstr ""
+
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Write what needs to change."
