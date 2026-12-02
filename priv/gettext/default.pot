@@ -11782,11 +11782,6 @@ msgstr ""
 msgid "Harness fetches of this workspace"
 msgstr ""
 
-#: lib/apiary_web/live/artifact_live/types.ex
-#, elixir-autogen, elixir-format
-msgid "Harness settings"
-msgstr ""
-
 #: lib/apiary_web/components/host_components.ex
 #, elixir-autogen, elixir-format
 msgid "Harness sources"
@@ -20462,7 +20457,7 @@ msgstr ""
 
 #: lib/apiary_web/live/artifact_live/types.ex
 #, elixir-autogen, elixir-format
-msgid "Set by the harness. To change it, change the harness, then use Update from harness."
+msgid "Set by the harness. To change it, change the harness, then use %{update}."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/features.ex
@@ -24452,11 +24447,6 @@ msgstr ""
 msgid "To change a value without a field, whoever runs Qory Apiary changes the setting named beside it and starts it again."
 msgstr ""
 
-#: lib/apiary_web/live/artifact_live/types.ex
-#, elixir-autogen, elixir-format
-msgid "To change the schema, change it in the harness, then choose Update from harness in %{harness}."
-msgstr ""
-
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "To explore again, close the work item and use Take in again in the Backlog: the run count starts again, without this take in's answers."
@@ -24969,6 +24959,7 @@ msgid "Update from %{branch} at %{commit}"
 msgstr ""
 
 #: lib/apiary_web/components/harness_update_components.ex
+#: lib/apiary_web/live/artifact_live/types.ex
 #: lib/apiary_web/live/harness_live.ex
 #, elixir-autogen, elixir-format
 msgid "Update from harness"

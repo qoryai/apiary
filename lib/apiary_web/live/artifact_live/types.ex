@@ -14,11 +14,10 @@ defmodule ApiaryWeb.ArtifactLive.Types do
   # A type that the current process version, or a version in use, marks `deliver`, or
   # defines as a structured type with a JSON Schema (`Apiary.Artifacts.submit_types/1`),
   # shows the mark Set by the harness and has no Edit and no Delete: a run's version of it
-  # is checked against the schema in the harness record of the run's process version. The page shows a line under the table with the
-  # reason and one of two endings. The step in Harness settings, as a link, is the usual
-  # one. In a workspace that an operator operates, the organisation's owners and admins
-  # read to ask the operator. The edit and delete routes and events of such a type go back
-  # to the list.
+  # is checked against the schema in the harness record of the run's process version.
+  # Where the table has such a type, one line under it says that the harness sets it, with
+  # Update from harness as a link to Harness settings. The edit and delete routes and
+  # events of such a type go back to the list.
   #
   # A custom type's workflows, the ones that write or read it, come from the harness's
   # declarations, which have none yet, so the list shows no workflows.
@@ -152,11 +151,11 @@ defmodule ApiaryWeb.ArtifactLive.Types do
               </:confirm>
             </.table>
             <p
-              :for={name <- @set_by_harness}
-              id={"artifact-type-#{name}-set-by-harness"}
+              :if={@set_by_harness != []}
+              id="artifact-types-set-by-harness"
               class="text-[13px]/5 text-muted"
             >
-              <.rich text={harness_line(@schema_step)} />
+              <.rich text={harness_line(@current_scope)} />
             </p>
             <p :if={@in_use} id="artifact-type-in-use" class="text-[13px]/5 text-error" role="alert">
               {gettext(
@@ -336,37 +335,20 @@ defmodule ApiaryWeb.ArtifactLive.Types do
       standard: standard,
       custom: custom,
       set_by_harness:
-        Enum.filter(set_by_harness, fn name -> Enum.any?(custom, &(&1.name == name)) end),
-      schema_step: schema_step(scope)
+        Enum.filter(set_by_harness, fn name -> Enum.any?(custom, &(&1.name == name)) end)
     )
   end
 
-  # The last sentence of the line under the table for a type that the harness sets: the
-  # edition's sentence, if any, else the step in Harness settings, as a link.
-  defp schema_step(scope) do
-    case Apiary.Edition.schema_change_line(scope) do
-      nil ->
-        rich_gettext(
-          "To change the schema, change it in the harness, then choose Update from harness in %{harness}.",
-          harness:
-            {:link, ~p"/#{scope.organisation}/#{scope.workspace}/settings/harness",
-             gettext("Harness settings")}
-        )
-
-      line ->
-        line
-    end
-  end
-
-  # The line under the table for a type that the harness sets: the reason, then the step.
-  defp harness_line(step),
-    do: [
-      gettext(
-        "Set by the harness. To change it, change the harness, then use Update from harness."
-      ),
-      " ",
-      step
-    ]
+  # The line under the table where the harness sets a type: Update from harness links to
+  # Harness settings.
+  defp harness_line(scope),
+    do:
+      rich_gettext(
+        "Set by the harness. To change it, change the harness, then use %{update}.",
+        update:
+          {:link, ~p"/#{scope.organisation}/#{scope.workspace}/settings/harness",
+           gettext("Update from harness")}
+      )
 
   @impl true
   def handle_params(params, _uri, socket),
