@@ -3,7 +3,9 @@ defmodule Apiary.Adapters.CallWire do
   # integration contract has them, decoded as `Apiary.Adapters.Wire.decode/1` decodes
   # them: `call?/2` holds a call's body to its schema before it is sent, and `answer/3`
   # reads an answer, `version` 1 and `revision` 1, to its schema. A member a schema does
-  # not define is refused.
+  # not define is refused, but in the answer to `resolve`: there it is ignored, at any
+  # depth, and an answer whose `must_understand` lists a member that `resolve_reads/0`
+  # does not have is refused (`Apiary.Contract.MustUnderstand`).
   #
   #   * `run-credential` (`run-credential.schema.json`): `resources`, refs, each once,
   #     `access` (`read` or `write`) and `purpose`: for `harness`, 1 to 64 resources,
@@ -106,11 +108,33 @@ defmodule Apiary.Adapters.CallWire do
 
   defp time?(value), do: match?({:ok, _time}, Apiary.Adapters.Wire.time(value))
 
+  # The members of a result of the answer to `resolve`, and the members of the answer that
+  # `answer/4` reads: every member its schema defines.
+  @result_keys ~w(address covered grant_ref path public public_ref resource_ref)
+  @resolve_reads [["results"], ["results", :index]] ++
+                   Enum.map(@result_keys, &["results", :index, &1]) ++
+                   [["revision"], ["version"]]
+
+  @doc false
+  # resolve_reads/0 is the members of the answer to `resolve` that `answer/4` reads.
+  @spec resolve_reads() :: [Apiary.Contract.MustUnderstand.pointer()]
+  def resolve_reads, do: @resolve_reads
+
   @doc false
   # answer/3 reads `body`, the answer as decoded, to the call `path` whose body was
   # `call`, the call's members as decoded, at `now`. `{:ok, value}` or `:error`.
   @spec answer(String.t(), map, map, DateTime.t()) :: {:ok, term} | :error
   def answer(path, body, call, now \\ DateTime.utc_now())
+
+  def answer("resolve", %{"version" => 1, "revision" => @revision} = body, call, now) do
+    case Apiary.Contract.MustUnderstand.check(
+           Map.get(body, "must_understand", :absent),
+           @resolve_reads
+         ) do
+      :ok -> read("resolve", Map.take(body, ["results"]), call, now)
+      :error -> :error
+    end
+  end
 
   def answer(path, %{"version" => 1, "revision" => @revision} = body, call, now) do
     read(path, Map.drop(body, ["version", "revision"]), call, now)
@@ -198,9 +222,14 @@ defmodule Apiary.Adapters.CallWire do
     end
   end
 
-  # One result for each address, in the call's order.
+  # One result for each address, in the call's order. A member a result's schema does not
+  # define is dropped before the result is read.
   defp results(results, addresses) do
     results
+    |> Enum.map(fn
+      %{} = result -> Map.take(result, @result_keys)
+      other -> other
+    end)
     |> Enum.zip(addresses)
     |> Enum.reduce_while([], fn
       {%{"address" => address, "covered" => false} = result, address}, read ->

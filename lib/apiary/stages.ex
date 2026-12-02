@@ -10,7 +10,9 @@ defmodule Apiary.Stages do
   #
   # A work item keeps its process version, its stage, the stage's state, the round and
   # its position in the stage's sequence (`work_items.process_version_id`, `stage_id`,
-  # `stage_state`, `stage_round`, `stage_entry`, `loop_entry`). Each run the runner starts
+  # `stage_state`, `stage_round`, `stage_entry`, `loop_entry`), with the round that each
+  # loop it left in this pass of the sequence ended with (`stage_loop_rounds`, the
+  # runner's `loop_rounds`). Each run the runner starts
   # keeps the same, with its workflow and machine type (`dispatch_runs`). Every run is
   # queued through today's dispatch, for the step `workflow`
   # (`Apiary.Dispatches.queue_stage/3`).
@@ -330,9 +332,10 @@ defmodule Apiary.Stages do
   # findings_closed/1 checks the gate again of the stage of the work item `id`, inside the
   # caller's transaction (`Apiary.Findings.post/3`), once a run closed a finding: a stage
   # that waits at its gate `none` and owns no open blocking finding passes it, as at the end
-  # of its sequence (`Runner.step/4` with `:findings_closed`). The work items to tell once
-  # the transaction commits (`Apiary.Dispatches.broadcast/1`); none for a stage in any
-  # other state, at a person's gate, or with an open blocking finding.
+  # of its sequence (`Runner.step/4` with `:findings_closed`), unless it owns an open
+  # finding that needs approval, which only a member's approval accepts. The work items to
+  # tell once the transaction commits (`Apiary.Dispatches.broadcast/1`); none for a stage in
+  # any other state, at a person's gate, or with an open blocking finding.
   @doc false
   @spec findings_closed(Ecto.UUID.t()) :: [Apiary.Dispatches.Settle.told()]
   def findings_closed(id) when is_binary(id) do
@@ -1145,7 +1148,7 @@ defmodule Apiary.Stages do
   # The session the report ends, recorded by the claim or by the step before, while the
   # work item is at its position.
   defp pending_session(%Session{} = pending, work_item) do
-    if position(work_item) ==
+    if Map.take(position(work_item) || %{}, [:entry, :loop_entry, :round]) ==
          %{entry: pending.stage_entry, loop_entry: pending.loop_entry, round: pending.round},
        do: {:ok, pending},
        else: {:error, :run_ended}
@@ -2083,7 +2086,8 @@ defmodule Apiary.Stages do
   # work item page frames (`gate_frames/3`), and sends those of a type delivered after the
   # gate (`Apiary.Artifacts.Delivery.approved/2`): a file of one that cannot be read is
   # `{:error, :store_unavailable}`, and nothing is written. It is refused while the stage
-  # owns an open blocking finding (`Apiary.Findings.gate/2`).
+  # owns an open blocking finding (`Apiary.Findings.gate/2`). It accepts the stage's open
+  # findings that need approval as the member (`Apiary.Findings.accept_approval/3`).
   defp approve_locked(scope, work_item, version, stage, note, audit?, track) do
     artifacts = Artifacts.list(work_item)
     approvals = approvals_by_version(work_item)
@@ -2091,6 +2095,7 @@ defmodule Apiary.Stages do
     details = %{"stage_id" => stage["id"], "versions" => covered}
 
     with :ok <- Findings.gate(work_item, stage),
+         :ok <- Findings.accept_approval(work_item, stage["id"], scope.user.id),
          {:ok, _decision} <-
            decide(scope, work_item, version, stage, :approve, covered, nil, note, track: track),
          {:ok, _entry} <-
@@ -2435,9 +2440,14 @@ defmodule Apiary.Stages do
   defp back_on_switch(_work_item, _version, _stage, _target), do: :ok
 
   # A move forward passes the stage, so it is refused while the stage owns an open blocking
-  # finding; a move back is not.
+  # finding, or one that needs approval: a move skips the gate card, so no member sees it.
+  # A move back is not refused.
   defp moved_forward(work_item, version, stage, target) do
-    if forward?(version, stage, target), do: Findings.gate(work_item, stage), else: :ok
+    if forward?(version, stage, target) do
+      with :ok <- Findings.gate(work_item, stage), do: Findings.approval_refusal(work_item, stage)
+    else
+      :ok
+    end
   end
 
   defp forward?(version, stage, target) do
@@ -2621,7 +2631,13 @@ defmodule Apiary.Stages do
 
   # The facts once the stage's open findings are accepted.
   defp findings_accepted(facts),
-    do: Map.merge(facts, %{open_blocking: [], open_findings: [], limit_findings: []})
+    do:
+      Map.merge(facts, %{
+        open_blocking: [],
+        open_approval: [],
+        open_findings: [],
+        limit_findings: []
+      })
 
   # The versions that a condition `{input: T, changed: true}` reads (`stored`), with the
   # versions of the stage's outputs that an approval covers, `approved_at`, a list of
@@ -2778,7 +2794,10 @@ defmodule Apiary.Stages do
           kind: get_in(stage, ["gate", "kind"]) || "person",
           approvers: Approvers.listed(stage),
           approvable?: state == :at_gate and Approvers.listed?(scope, stage) and missing == [],
-          approvals: approvals(work_item, stage, artifacts)
+          approvals: approvals(work_item, stage, artifacts),
+          # The open findings that Approve accepts (`Apiary.Findings.open_approval/2`).
+          approval:
+            if(state == :at_gate, do: Findings.open_approval(work_item, stage["id"]), else: [])
         }
       }
     else
@@ -4501,6 +4520,7 @@ defmodule Apiary.Stages do
       earlier: Map.new(earlier_stages(version, stage), &{&1["id"], &1["name"]}),
       returns: returns(work_item, version, stage),
       open_blocking: for(%{severity: "blocking", number: number} <- findings, do: number),
+      open_approval: for(%{severity: "needs-approval", number: number} <- findings, do: number),
       open_findings: Findings.texts(findings),
       limit_findings: Findings.texts(findings, true),
       shared_run: newest_run_shared?(work_item, stage)
@@ -4579,11 +4599,27 @@ defmodule Apiary.Stages do
     end
   end
 
-  defp position(%WorkItem{stage_entry: entry, loop_entry: loop_entry, stage_round: round})
-       when is_integer(entry),
-       do: %{entry: entry, loop_entry: loop_entry, round: max(round || 1, 1)}
+  defp position(%WorkItem{stage_entry: entry, loop_entry: loop_entry, stage_round: round} = w)
+       when is_integer(entry) do
+    %{
+      entry: entry,
+      loop_entry: loop_entry,
+      round: max(round || 1, 1),
+      loop_rounds: loop_rounds(w.stage_loop_rounds)
+    }
+  end
 
   defp position(%WorkItem{}), do: nil
+
+  # The stored `stage_loop_rounds`, whose keys the database returns as strings.
+  defp loop_rounds(%{} = rounds) do
+    Map.new(rounds, fn
+      {index, round} when is_integer(index) -> {index, round}
+      {index, round} when is_binary(index) -> {String.to_integer(index), round}
+    end)
+  end
+
+  defp loop_rounds(_none), do: %{}
 
   defp place!(work_item, version, stage_id, state, position) do
     fields = [
@@ -4592,7 +4628,8 @@ defmodule Apiary.Stages do
       stage_state: state,
       stage_round: position.round,
       stage_entry: position.entry,
-      loop_entry: position.loop_entry
+      loop_entry: position.loop_entry,
+      stage_loop_rounds: Map.get(position, :loop_rounds, %{})
     ]
 
     {1, _rows} = Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id), set: fields)

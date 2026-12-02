@@ -67,16 +67,32 @@ defmodule Apiary.Kinds.ServiceDefinition do
   @doc false
   def root, do: Schema.file!(@schema)
 
+  @auth "https://qory.dev/contracts/forager/v1/auth.schema.json"
+
   # The limits the schema gives every list and object (`Apiary.Kinds.Bounds.from_schema/2`),
   # with the Forager contract's `auth.schema.json` its `auth` refers to: lists of at most
   # 32 entries and objects of at most 8 members. A definition over them is refused before
-  # the schema is applied.
+  # the schema is applied. The contract's auth takes any member at its root, which Bounds
+  # cannot bound; the definition's `auth` takes only the members it names, so the root is
+  # read closed. Read once and kept in `:persistent_term`.
   @doc false
   def bounds do
-    Bounds.file!(@schema, %{
-      "https://qory.dev/contracts/forager/v1/auth.schema.json" => ["contract", "auth.schema.json"]
-    })
+    key = {__MODULE__, :bounds}
+
+    case :persistent_term.get(key, nil) do
+      nil ->
+        auth = Map.put(read!(["contract", "auth.schema.json"]), "additionalProperties", false)
+        limits = Bounds.from_schema(read!(@schema), %{@auth => auth})
+        :persistent_term.put(key, limits)
+        limits
+
+      limits ->
+        limits
+    end
   end
+
+  defp read!(path),
+    do: Application.app_dir(:apiary, ["priv" | path]) |> File.read!() |> Jason.decode!()
 
   defp problems(%{"declares" => declares, "auth" => auth, "hosts" => hosts}) do
     ids = Enum.map(declares, & &1["id"])

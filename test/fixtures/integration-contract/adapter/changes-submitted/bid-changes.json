@@ -13,9 +13,39 @@
     "bids": [
       {
         "campaign": "spring-sale",
-        "bid": 1.25,
-        "was": 1.5
+        "bid": 1.25
       }
     ]
-  }
+  },
+  "applied": [
+    {
+      "item": {
+        "collection": "CAMPAIGNS",
+        "address": {
+          "system": "ads.example.org",
+          "path": "spring-sale/garden-chairs"
+        }
+      },
+      "before": {
+        "value": "1.50",
+        "currency": "EUR"
+      },
+      "now": {
+        "value": "1.25",
+        "currency": "EUR"
+      },
+      "url": "https://ads.example.org/campaigns/spring-sale/garden-chairs"
+    },
+    {
+      "item": {
+        "collection": "CAMPAIGNS",
+        "address": {
+          "system": "ads.example.org",
+          "path": "spring-sale/outdoor-tables"
+        }
+      },
+      "before": "active",
+      "now": "paused"
+    }
+  ]
 }

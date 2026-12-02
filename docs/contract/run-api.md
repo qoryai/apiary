@@ -542,10 +542,12 @@ Checks, in order, after the checks of every request:
    1 to 9999 with no leading zero, such as `ac-3`; another value, such as `AC-3`, is
    refused as "at #/questions/0/about/item, value does not conform to pattern
    /^ac-[1-9][0-9]{0,3}\z/". Qory Apiary stores `about` as the run pushed
-   it. An option of a question whose `about` has an `item` may have a `proposal`, the
-   new wording of that entry that the run proposes, 1 to 2,000 characters with line
-   breaks allowed; the page shows it in a field that a member may edit before answering.
-   For a `proposal` on a question whose `about` has no `item`, the push fails with `422`
+   it. An option of a question whose `about` is an output may have a `proposal`, the
+   wording that the run proposes, 1 to 2,000 characters with line breaks allowed: with an
+   `item`, the new wording of that entry; with no `item`, the wording of a new entry of
+   the output. The page shows it in a field that a member may edit before answering,
+   labelled **Change AC-4:** for the entry `ac-4` or **Add:** for a new entry. For a
+   `proposal` on a question about the work item, the push fails with `422`
    `invalid_artifact`. A version of `acceptance-criteria` or `verification` is one JSON
    file, checked against qory's acceptance criteria or verification format
    (`contracts/harness/v1/acceptance-criteria.schema.json` and
@@ -851,7 +853,7 @@ The body, at most 64 KiB:
 
 - `verdict`: `passed`, `changes-requested` or `escalate`. `passed` is refused while the stage
   of the run owns an open blocking finding ([GET findings](#get-findings)), on any target of
-  the work item.
+  the work item. An open finding with `severity` `needs-approval` never refuses it.
 - `points`: what is wrong or missing, 1 to 20 points. With `escalate`, points are
   required, and a person reads them when the stage escalates. With `changes-requested`,
   points are optional, and each point's `action` is `run_again`; the verdict's page shows
@@ -1061,6 +1063,13 @@ A batch of events about the findings of the run's work item, as
   `reply_disputed`, `close_fixed` and `close_dismissed`. `by` is the role or the check that
   the event comes from. The body's members that the schema does not define are ignored,
   unless `must_understand` lists them.
+- `severity` of a raise: `blocking`, `non-blocking` or `needs-approval`. A `needs-approval`
+  finding is a change that a member accepts. It never refuses a `passed` verdict. The stage's
+  gate card lists the open ones above **Approve**, and a member's **Approve**, **Confirm** or
+  **Accept as it is** accepts them as the member, with the event `accepted`. While one is
+  open, a move forward past the stage is refused, and a stage with gate `none` waits at its
+  gate for a member's approval. A run cannot close a finding of this severity: only a
+  person's approval closes it. A run's repeat and reply are kept as for any finding.
 - `bases`: the base of the run's target, written once for each take in of the work item and
   each target. The same base again writes nothing.
 - A repeat of an open finding adds the event `repeated`. A repeat of a finding that a run
@@ -1089,7 +1098,9 @@ current take in does not have on the run's target is `404` `not_found`, and a re
 `close_fixed` or `close_dismissed` of a finding that another stage owns is `400`
 `invalid_request` with `events[<i>].id` in `names` and the `message` "Close or repeat only
 a finding of the run's stage. Another stage owns this finding, and its re-check closes
-it." A reply, `reply_fixed` or `reply_disputed`, may be about a finding of any stage.
+it." A reply, `reply_fixed` or `reply_disputed`, may be about a finding of any stage. A
+`close_fixed` or `close_dismissed` of a finding with `severity` `needs-approval` is `400`
+`invalid_request` with `events[<i>].kind` in `names`.
 
 ## POST next-session
 
@@ -1210,8 +1221,10 @@ the run's checks before the request's.
    answer instead.
 5. A body over 4 KiB is `413` `payload_too_large`.
 6. A body outside the request's schema is `400` `invalid_request`. `names` contains the
-   first member that failed, at any length of its name. It contains `body` for a body
-   that is not a JSON object, or for a member with an empty name.
+   first member that failed, or `body` for a body that is not a JSON object. A member the
+   schema does not define is ignored, unless `must_understand` lists it. A
+   `must_understand` that lists a member other than `session`, `state` and `reason` is
+   `400` `invalid_request` with `must_understand` in `names`.
 7. A request for an older session than the newest one the run reported is `409`
    `session_mismatch`.
 8. A store that cannot read the run's newest verdict or questions is `503`

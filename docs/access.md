@@ -874,6 +874,12 @@ for each other and never on each other at once:
    (`Apiary.Dispatches.Slots`), then reads the choices and their fallbacks without a lock,
    then takes the rows of the providers they name, as a provider or a fallback,
    `FOR SHARE`, by id, then the rows of those providers' keys' secrets `FOR SHARE`, by id.
+   With the features `factory` and `secrets`, the claim of any run then takes the rows of
+   the secrets its workspace has marked as a package source `FOR SHARE`, by id
+   (`Apiary.Secrets.claim_package_sources/1`): a write of such a secret waits for the
+   claim to commit, and takes no other row the claim holds. A secrets request for a
+   package source reads the run's row in `run_package_sources` and the secret's value
+   without a lock, and writes nothing.
    It reads the keys' settings and states without a lock. A change to a provider or to its
    keys locks nothing of the queue while it runs; once it has committed, a change of a
    model provider or of a model choice writes the model providers of the queue's waiting

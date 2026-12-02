@@ -103,8 +103,11 @@ their ids. qory reads them with `GET /v1/runs/<id>/findings` and writes them wit
 `POST /v1/runs/<id>/findings`.
 
 - A finding has a `state`: `open`, `fixed`, `dismissed` or `accepted`. Its `stage` is the
-  stage that owns it. Only an open finding with `severity` `blocking` keeps its stage from
-  passing. A finding of another stage, and a `non-blocking` finding, never does.
+  stage that owns it. Only an open finding with `severity` `blocking` refuses the verdict
+  `passed` of its stage. A finding of another stage, and a `non-blocking` finding, never
+  does. A `needs-approval` finding never refuses the verdict `passed`: a person accepts it
+  when they approve the stage, and the stage waits for that approval while the finding is
+  open.
 - An event is one line of the history of a finding. Events are only added. The `round` of
   an event is the `stage_round` of the work item when the event was written, and the
   `stage` is the stage that counts the round.

@@ -682,6 +682,45 @@ defmodule Apiary.WorkItems.ReviewCommentsTest do
                Apiary.Explore.Questions.newest(reload(work_item))
     end
 
+    test "has no tag character in an answer; the joiners of emoji stay", %{scope: scope} do
+      work_item = scope |> taken_in_fixture() |> end_run!(questions_result(["Which basket?"]))
+
+      # U+E0067 and U+E007F, tag characters of the flag of England; U+200D joins a family.
+      {1, _rows} =
+        Repo.update_all(from(u in Apiary.Accounts.User, where: u.id == ^scope.user.id),
+          set: [email: "Ann\u{E0067}\u{E007F}Lee\u{1F468}\u{200D}\u{1F469}@example.com"]
+        )
+
+      assert {:ok, _} = WorkItems.answer(scope, work_item, 1, %{"1" => "The small one."})
+      name = "Ann Lee\u{1F468}\u{200D}\u{1F469}"
+
+      assert {_version, %{"questions" => [%{"answer" => %{"by" => %{"name" => ^name}}}]}} =
+               Apiary.Explore.Questions.newest(reload(work_item))
+    end
+
+    # Every code point but the surrogates, between two letters: it stays where the pattern of
+    # `$defs/line` in the copied questions format takes it and it is no white space, else it
+    # is one space.
+    test "keeps exactly the code points that the questions format's line pattern takes" do
+      pattern =
+        "../../../priv/schemas/artifacts/questions.schema.json"
+        |> Path.expand(__DIR__)
+        |> File.read!()
+        |> Jason.decode!()
+        |> get_in(["$defs", "line", "pattern"])
+        |> Regex.compile!("u")
+
+      differ =
+        for point <- Enum.concat(0..0xD7FF, 0xE000..0x10FFFF),
+            character = <<point::utf8>>,
+            kept? = Regex.match?(pattern, character) and not Regex.match?(~r/\s/u, character),
+            want = if(kept?, do: "a" <> character <> "b", else: "a b"),
+            Apiary.WorkItems.Moves.line_name("a" <> character <> "b") != want,
+            do: Integer.to_string(point, 16)
+
+      assert differ == []
+    end
+
     test "is unnamed member when nothing of it is left for one line", %{scope: scope} do
       work_item = scope |> taken_in_fixture() |> end_run!(questions_result(["Which basket?"]))
 

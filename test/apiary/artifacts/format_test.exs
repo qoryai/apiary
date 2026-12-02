@@ -380,7 +380,7 @@ defmodule Apiary.Artifacts.FormatTest do
       end
     end
 
-    test "an option's proposal is optional text, only on a question about an item",
+    test "an option's proposal is optional text, only on a question about an output",
          context do
       option = %{
         "title" => "Change AC-3",
@@ -393,11 +393,17 @@ defmodule Apiary.Artifacts.FormatTest do
       assert {:ok, "application/json"} =
                questions(context, [question(%{"about" => about, "options" => [option]})])
 
-      # The run reads what to fix: the question's about needs its item.
-      assert {:error,
-              {:schema, %{path: "#/questions/0/about", error: "property 'item' is required"}}} =
+      # With no item, the proposal is the wording of a new entry of the output.
+      assert {:ok, "application/json"} =
                questions(context, [
                  question(%{"about" => Map.delete(about, "item"), "options" => [option]})
+               ])
+
+      # The run reads what to fix: a proposal needs an output, not the work item.
+      assert {:error,
+              {:schema, %{path: "#/questions/0/about", error: "property 'type' is required"}}} =
+               questions(context, [
+                 question(%{"about" => %{"work_item" => true}, "options" => [option]})
                ])
 
       for value <- [3, nil, ["AC-3"]] do
