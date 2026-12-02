@@ -402,7 +402,7 @@ Returns `200` with the index:
         {
           "id": "av_...",
           "number": 2,
-          "writer": {"kind": "run", "run_id": "...", "workflow": "capture-demo"},
+          "writer": {"kind": "run", "run_id": "...", "workflow": "capture-demo", "target_version": "4e1c9b0..."},
           "cancelled": false,
           "withdrawn": false,
           "stage_id": "st_...",
@@ -431,8 +431,15 @@ workflow of the run's session that pushed the version, so two sessions of a shar
 have their two workflows, also for a push that arrives after the run's next session
 started (`session` in [Requests](#requests)). It is null for a run with no workflow, and
 for a version
-pushed before Qory Apiary stored the workflow. A version written by a person has
-`"writer": {"kind": "person", "name": "dana"}`, with no `workflow`.
+pushed before Qory Apiary stored the workflow. `target_version` is the target version of
+the run that wrote the version: `target_version` of that run's documents, the commit for a
+target that is a repository. A run that continues a paused run has the target version of
+its documents, which can differ from the paused run's. A later run with another target
+version does not change it. The member is absent when that run's documents have no
+`target_version`, as for a run with no target, and for a run queued before Qory Apiary
+kept each run's harness walk. A version written by a person has
+`"writer": {"kind": "person", "name": "dana"}`, with no `workflow` and no
+`target_version`.
 `cancelled` is true when a member cancelled the run that wrote the version, and false
 for a version of any other run or of a person. `withdrawn` is true for a withdrawal, a
 version a run stored with no files (`files` is `[]`), and false for every other version.
