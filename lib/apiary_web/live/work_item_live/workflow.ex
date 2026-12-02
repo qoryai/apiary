@@ -114,7 +114,13 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     runs = scope |> with_paths(runs, current_id, explore_id) |> with_pauses(scope)
     records = Stages.skip_records(row)
     gate_kind = get(get(status, :gate) || %{}, :kind)
-    offers = if state == :at_gate, do: Stages.offered_tracks(row, version), else: []
+
+    track_offers =
+      if state == :at_gate,
+        do: Stages.track_offers(row, version),
+        else: %{offered: [], skipped: []}
+
+    offers = track_offers.offered
     at_explore = stage.id == explore_id
 
     proposal =
@@ -136,6 +142,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       # The tracks the stage's gate offers, each `%{id:, name:, description:}`, with the one
       # its runs proposed (`proposed`, an id, nil for none).
       offers: offers,
+      # The tracks the gate offers that skip a stage the work item already went through in
+      # its take in, each `%{id:, name:, stage:}`, which the picker leaves out.
+      skipped_offers: track_offers.skipped,
       proposed: proposal && proposal.id,
       # Why the runs proposed it (`track.reason` of the verdict), nil for none.
       proposed_reason: proposal && proposal.reason,
@@ -1063,9 +1072,11 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # (`Apiary.Access`), which only the stage's listed approvers have where it lists them;
   # `{:error, :forbidden}` or `{:error, :not_approver}` otherwise.
   # `page` is the page as the reader saw it, for the stage and the earlier stages.
-  @spec decide(Scope.t(), struct, map, tuple) :: {:ok, term} | {:error, term}
-  def decide(scope, row, page, action) do
-    expect = [expect_stage: page.stage.id]
+  # `criteria` is the ids of the acceptance criteria that the note of a request for
+  # changes, a move or an escalation changes, as the reader ticked them.
+  @spec decide(Scope.t(), struct, map, tuple, [String.t()]) :: {:ok, term} | {:error, term}
+  def decide(scope, row, page, action, criteria \\ []) do
+    expect = [expect_stage: page.stage.id, criteria: criteria]
 
     with :ok <- Access.authorize(scope, :"gate.approve", row),
          {:ok, action} <- checked(action, page) do

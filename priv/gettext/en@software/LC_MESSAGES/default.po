@@ -3771,6 +3771,11 @@ msgstr ""
 msgid "%{tool} failed: %{summary}"
 msgstr ""
 
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{track} is not offered, because this work item already went through %{stage}."
+msgstr ""
+
 #: lib/apiary_web/components/artifact_components.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #: lib/apiary_web/live/work_item_live/verify_tab.ex
@@ -8047,6 +8052,11 @@ msgstr ""
 msgid "Choose another template, or save the shared harness again in a workspace's Harness step. The organisation that saved it no longer exists."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "Choose another track. %{track} skips %{stage}, which this work item already went through."
+msgstr ""
+
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
 msgid "Choose another workflow for %{stage}, or list %{workflow} in the harness of each workspace of this type. The Qory harness does not list %{workflow}. A workspace on the Qory harness waits at %{stage} once an owner or admin opens its Workflows page, or someone uses Check again on a work item."
@@ -9051,6 +9061,11 @@ msgstr ""
 msgid "Creating…"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "Criteria this note changes"
+msgstr ""
+
 #: lib/apiary_web/live/work_item_live/verify_tab.ex
 #, elixir-autogen, elixir-format
 msgid "Criterion"
@@ -9769,11 +9784,6 @@ msgstr "Disables the workspace's allow rule there. Other repositories keep it."
 #: lib/apiary_web/live/stages_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Discard changes"
-msgstr ""
-
-#: lib/apiary_web/controllers/adapter_redirect_controller.ex
-#, elixir-autogen, elixir-format
-msgid "Disconnect the account that is connected to %{integration} first, then install again. An organisation connects one account of each integration."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/machine_types.ex
@@ -22928,6 +22938,11 @@ msgstr ""
 msgid "The next page shows the secret once, with everything else the machine needs, for you to set where %{name} runs."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "The next run can change only the criteria you tick. Tick none if your note changes no criterion."
+msgstr ""
+
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
 msgid "The observe override of 1 of %{number} targets"
@@ -24793,6 +24808,11 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Undone by you %{when}"
+msgstr ""
+
+#: lib/apiary_web/controllers/adapter_redirect_controller.ex
+#, elixir-autogen, elixir-format
+msgid "Uninstall the app from the account you just chose, in that account's %{integration} settings. To use that account here, disconnect the connected account first, then install again."
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex

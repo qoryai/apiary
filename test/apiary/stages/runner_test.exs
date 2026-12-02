@@ -572,6 +572,26 @@ defmodule Apiary.Stages.RunnerTest do
                  })
       end
     end
+
+    test "checks the gate again once a run closes the last one" do
+      at_gate = pos(1, nil, 1)
+
+      assert %{state: :done, position: ^at_gate, actions: [:approve, :advance]} =
+               Runner.step(stage([wf("a")], gate: @none), at_gate, :findings_closed, %{
+                 open_blocking: []
+               })
+
+      # A person's gate waits for a member's approval.
+      assert %{state: :at_gate, actions: []} =
+               Runner.step(stage([wf("a")]), at_gate, :findings_closed, %{open_blocking: []})
+
+      # A required output that fails its check keeps a gate none at its gate.
+      assert %{state: :at_gate, position: ^at_gate, actions: []} =
+               Runner.step(stage([wf("a")], gate: @none), at_gate, :findings_closed, %{
+                 open_blocking: [],
+                 failed_checks: ["spec"]
+               })
+    end
   end
 
   describe "a run's end in a loop" do

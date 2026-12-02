@@ -19,6 +19,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   #     of the track to switch to, with no `how`;
   #   * `"stage_move"` - Move back while the stage waits for inputs: `stage` and `note`.
   #
+  # Each form with a note also sends `criteria`, the ids of the acceptance criteria ticked
+  # under it (`note_criteria/1`), absent where none is ticked.
+  #
   # The module reference leaves out this module of the `factory` feature.
   @moduledoc false
 
@@ -133,6 +136,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     default: "#work-item-needs",
     doc: "where the block \"What the run needs from you\" is (`needs_block/1`)"
 
+  attr :note_criteria, :list,
+    default: [],
+    doc: "the criteria a note to the next run can tick (`note_criteria/1`)"
+
   attr :pick, :string,
     default: nil,
     doc: "the stage picked in Move back's list of an escalation, nil for none"
@@ -171,6 +178,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         error={@error}
         check={@check}
         needs_path={@needs_path}
+        note_criteria={@note_criteria}
         pick={@pick}
       />
     </section>
@@ -263,6 +271,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :error, :atom, default: nil
   attr :check, :any, default: nil
   attr :needs_path, :string, default: "#work-item-needs"
+  attr :note_criteria, :list, default: []
   attr :pick, :string, default: nil
 
   defp stage_body(%{page: %{state: :running}} = assigns) do
@@ -294,6 +303,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       event="stage_move"
       page={@page}
       number={@number}
+      note_criteria={@note_criteria}
     />
     """
   end
@@ -367,6 +377,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       recorded={@recorded}
       asking={@asking}
       error={@error}
+      note_criteria={@note_criteria}
     />
     """
   end
@@ -407,6 +418,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :recorded, :list, default: []
   attr :asking, :atom, default: nil
   attr :error, :atom, default: nil
+  attr :note_criteria, :list, default: []
 
   defp gate_card(assigns) do
     shown = assigns.page |> shown_outputs() |> Enum.flat_map(&named_rows/1) |> by_scenario()
@@ -586,6 +598,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           id={"#{@id}-changes-note"}
           error={@error == :note && gettext("Write what needs to change.")}
         />
+        <.note_criteria id={"#{@id}-changes-criteria"} criteria={@note_criteria} />
         <div class="q-wi-acts">
           <.button id={"#{@id}-changes-go"} type="submit" variant="primary">
             {gettext("Request changes")}
@@ -1022,6 +1035,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   attr :number, :integer, default: nil, doc: "the work item's number"
 
+  attr :note_criteria, :list,
+    default: [],
+    doc: "the criteria a note to the next run can tick (`note_criteria/1`)"
+
   attr :class, :string, default: nil
 
   def needs_block(assigns) do
@@ -1104,6 +1121,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       <p class="text-xs opacity-70">
         {gettext("A note you add goes to the next run as work item data.")}
       </p>
+      <.note_criteria id={"#{@field}-criteria"} criteria={@note_criteria} form={@form_id} />
       <div class="q-wi-acts flex-wrap">
         <.button
           id={"#{@field}-another"}
@@ -1189,6 +1207,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :event, :string, required: true
   attr :page, :map, required: true
   attr :number, :integer, required: true
+  attr :note_criteria, :list, default: []
 
   defp move_back(assigns) do
     ~H"""
@@ -1200,6 +1219,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         <option :for={stage <- Enum.reverse(@page.earlier)} value={stage.id}>{stage.name}</option>
       </select>
       <.note id={"#{@id}-note"} />
+      <.note_criteria id={"#{@id}-criteria"} criteria={@note_criteria} />
       <div class="q-wi-acts">
         <.button id={"#{@id}-go"} type="submit">{gettext("Move back")}</.button>
       </div>
@@ -1226,6 +1246,50 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     <p :if={@error} id={"#{@id}-error"} class="q-xp-err">
       <.icon name="hero-exclamation-triangle-micro" class="size-3.5" />{@error}
     </p>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :criteria, :list, required: true, doc: "the live criteria, each `%{id:, text:}`"
+  attr :ticked, :list, default: [], doc: "the ids of the criteria ticked"
+  attr :form, :string, default: nil, doc: "the id of the form the boxes belong to, if not theirs"
+
+  @doc false
+  # note_criteria/1 is the group under a note to the next run: one checkbox for each live
+  # criterion of the work item's newest acceptance criteria (`Apiary.Stages.NoteCriteria`),
+  # in their order, labelled with the criterion's id as the page shows it and its text. A
+  # box sends the criterion's id in `criteria`. With no criteria there is no group.
+  def note_criteria(assigns) do
+    ~H"""
+    <fieldset
+      :if={@criteria != []}
+      id={@id}
+      class="flex flex-col gap-1"
+      aria-describedby={"#{@id}-hint"}
+    >
+      <legend class="text-sm">{gettext("Criteria this note changes")}</legend>
+      <p id={"#{@id}-hint"} class="text-xs opacity-70">
+        {gettext(
+          "The next run can change only the criteria you tick. Tick none if your note changes no criterion."
+        )}
+      </p>
+      <label
+        :for={criterion <- @criteria}
+        for={"#{@id}-#{criterion.id}"}
+        class="flex cursor-pointer items-start gap-2 text-[13.5px]/5 max-md:min-h-10"
+      >
+        <input
+          type="checkbox"
+          id={"#{@id}-#{criterion.id}"}
+          name="criteria[]"
+          value={criterion.id}
+          checked={criterion.id in @ticked}
+          form={@form}
+          class="checkbox checkbox-sm checkbox-primary mt-0.5"
+        />
+        <span>{VerifyTab.shown_id(criterion.id)} · {criterion.text}</span>
+      </label>
+    </fieldset>
     """
   end
 
