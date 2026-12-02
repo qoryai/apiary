@@ -471,6 +471,61 @@ defmodule Apiary.Integrations.DescriptionTest do
     end
   end
 
+  # The auth of a model provider's API is the Forager contract's `auth.schema.json`, open
+  # at its root: a reader ignores a member that it does not define, unless the auth's
+  # `must_understand` lists it. A run's configuration takes only the members that
+  # `Apiary.Runs.ProviderCredential.auth_members/0` lists.
+  describe "an API's auth" do
+    defp with_auth(auth) do
+      "anthropic"
+      |> vendored_description()
+      |> update_in(["roles", "model_provider", "apis"], fn [api | rest] ->
+        [Map.update!(api, "auth", &Map.merge(&1, auth)) | rest]
+      end)
+    end
+
+    test "is read with a member the contract does not define" do
+      assert {:ok, %Description{}} = parse(with_auth(%{"zz" => 1}))
+    end
+
+    test "is read with Must_Understand, a member the contract does not define either" do
+      assert {:ok, %Description{}} = parse(with_auth(%{"zz" => 1, "Must_Understand" => ["/zz"]}))
+    end
+
+    test "is read when its must_understand lists members the contract defines" do
+      for member <- Apiary.Runs.ProviderCredential.auth_members() do
+        assert {:ok, %Description{}} = parse(with_auth(%{"must_understand" => ["/" <> member]})),
+               member
+      end
+
+      assert {:ok, %Description{}} =
+               parse(with_auth(%{"must_understand" => ["/scheme", "/header"]}))
+    end
+
+    test "is refused when its must_understand lists a member the contract does not define" do
+      for list <- [["/zz"], ["/must_understand"], ["/scheme", "/zz"]] do
+        assert {:error, {:description_invalid, [{:schema, _}]}} =
+                 parse(with_auth(%{"zz" => 1, "must_understand" => list})),
+               inspect(list)
+      end
+    end
+
+    test "is read when the top-level must_understand lists it, and refused below it" do
+      assert Description.reads?("/roles/model_provider/apis/0/auth")
+
+      assert {:ok, %Description{}} =
+               "anthropic"
+               |> vendored_description()
+               |> Map.put("must_understand", ["/roles/model_provider/apis/0/auth"])
+               |> parse()
+
+      assert {:error, {:description_invalid, _}} =
+               with_auth(%{"zz" => 1})
+               |> Map.put("must_understand", ["/roles/model_provider/apis/0/auth/zz"])
+               |> parse()
+    end
+  end
+
   describe "a description" do
     test "is read: its name, roles, secrets and plain settings" do
       assert {:ok, description} = parse(github_description())

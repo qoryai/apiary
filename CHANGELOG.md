@@ -2213,7 +2213,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- feature: secrets -->
 - The Forager contract is vendored at a later commit. `NODE_USE_ENV_PROXY` is on Forager's
   deny list of variables: a run receives no variable of that name, and the form and the
-  list say so.
+  list say so. The contract also has `dev.qory.session.resume`, whether a session restored
+  the conversation of the paused run that its run continues, and `with_prefix` on a
+  variable that `dev.qory.run.policy_applied` lists as lost. Qory Apiary reads neither, so
+  no run changes.
 <!-- /feature -->
 <!-- feature: workflow_model -->
 - An escalation that offers **Switch to `<track>`** also offers the list of earlier stages
@@ -2241,12 +2244,27 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   credential, Qory Apiary keeps and passes on to the run only the members it reads.
 - A description whose top-level `must_understand` lists a member Qory Apiary does not
   read, such as `/links`, is refused.
+- An API's `auth` in an integration's description may have a member that the contract
+  does not define. Qory Apiary reads the description and leaves the member out of the
+  run's configuration. A description whose `auth` lists such a member in
+  `must_understand` is refused, and Qory Apiary sends no key for it.
 <!-- /feature -->
 <!-- feature: factory -->
 - A run's deadline follows its session time limits: the first session's limit plus 2 hours
   from the attach, then each later session's limit plus 2 hours from the end of the session
   before. Before, every run had 24 hours and 15 minutes. The machine lifetime in the claim
   answer is the most the run's sessions can take, at most 7 days.
+<!-- /feature -->
+<!-- feature: secrets -->
+- In a walled run, the agent reads only the variables whose names start with `AGENT_`,
+  without the prefix: it reads `AGENT_TEST_USER` as `TEST_USER`. To give the agent a
+  variable it read before, add it again with `AGENT_` in front. The run's setup receives
+  every variable, with `AGENT_` removed from the names. A save refuses `AGENT_` alone,
+  `AGENT_` followed by a digit, and names beginning `AGENT_QORY_`. Both Variables pages
+  say which variables the agent reads. A name that no run receives now says “No run
+  receives it”, in place of “On Forager's deny list”, and a save of a name beginning
+  `QORY_` says “names beginning QORY_ are reserved for Qory”, in place of “… reserved for
+  Forager”.
 <!-- /feature -->
 <!-- feature: factory, secrets -->
 - **Organisation settings › Model providers** is now **Model provider keys**, a list with

@@ -177,13 +177,13 @@ defmodule Apiary.Kinds.ServicesTest do
       end
     end
 
-    test "builds its auth on the schemes and members of the contract's auth, but those of oauth" do
+    test "copies the schemes and members of the contract's auth, but those of oauth" do
       contract =
         Application.app_dir(:apiary, ["priv", "contract", "auth.schema.json"])
         |> File.read!()
         |> Jason.decode!()
 
-      own =
+      auth =
         Application.app_dir(:apiary, ["priv", "schemas", "service-definition.schema.json"])
         |> File.read!()
         |> Jason.decode!()
@@ -191,24 +191,31 @@ defmodule Apiary.Kinds.ServicesTest do
 
       # `oauth` marks a model key, which comes from a model provider; a service's value
       # is never one, and `account_header` and `account_claim` go only with `oauth`.
-      # `must_understand` lists the members a reader must understand: a definition's auth
-      # has only members Qory Apiary reads, so it takes no such list.
+      # `must_understand` lists the members a reader must understand. Only Qory Apiary
+      # reads a service definition, and the definition's auth takes no member that Qory
+      # Apiary does not read, so it stays closed and takes no such list.
       left_out = ~w(oauth account_header account_claim must_understand)
 
       for member <- left_out do
         assert Map.has_key?(contract["properties"], member), member
-        refute Map.has_key?(own["properties"], member), member
+        refute Map.has_key?(auth["properties"], member), member
       end
 
-      for member <- Map.keys(contract["properties"]) -- left_out do
-        assert own["properties"][member]["$ref"] ==
-                 contract["$id"] <> "#/properties/" <> member,
-               member
+      for member <- Map.keys(contract["properties"]) -- ["username" | left_out] do
+        assert auth["properties"][member] == contract["properties"][member], member
       end
 
+      # The username is the contract's, with a maxLength of 128 added: a maxLength that the
+      # contract gains, below 128 or not, fails the comparison.
+      assert Map.delete(auth["properties"]["username"], "maxLength") ==
+               contract["properties"]["username"]
+
+      assert auth["properties"]["username"]["maxLength"] == 128
+
+      assert auth["additionalProperties"] == false
       assert Enum.at(contract["allOf"], 0)["then"] == %{"required" => ["header"]}
-      assert %{"$ref" => ref} = Enum.at(own["allOf"], 0)
-      assert ref == contract["$id"] <> "#/allOf/0"
+      assert Enum.at(auth["allOf"], 0) == Enum.at(contract["allOf"], 0)
+      refute Jason.encode!(auth) =~ contract["$id"]
     end
 
     test "has one canonical encoding, whatever the order of its members" do
@@ -377,7 +384,19 @@ defmodule Apiary.Kinds.ServicesTest do
                                   invalid/run-configuration-beyond-schema-credentials-push-steps.json
                                   invalid/run-configuration-credentials-api-steps.json
                                   invalid/run-configuration-credentials-steps-no-paths.json
-                                  invalid/run-configuration-credentials-steps-write.json),
+                                  invalid/run-configuration-credentials-steps-write.json
+                                  batch/policy-applied-with-prefix-applies.json
+                                  batch/policy-applied-with-prefix-denied.json
+                                  batch/policy-applied-with-prefix-endpoint.json
+                                  batch/policy-applied-with-prefix-fixed.json
+                                  batch/policy-applied-with-prefix-overridden.json
+                                  invalid/event-session-resume-cause-too-long.json
+                                  invalid/event-session-resume-not-restored-no-fix.json
+                                  invalid/event-session-resume-restored-cause.json
+                                  invalid/event-session-resume-state-outside.json
+                                  link/link-batch-session-resume-not-asked.json
+                                  link/link-batch-session-resume-not-restored.json
+                                  link/link-batch-session-resume-restored.json),
                        do: "test/fixtures/forager-contract/" <> file
                  )
                )

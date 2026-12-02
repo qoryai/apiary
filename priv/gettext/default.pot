@@ -1677,7 +1677,7 @@ msgstr ""
 
 #: lib/apiary_web/live/secret_live/index.ex
 #, elixir-autogen, elixir-format
-msgid "%{name} is on Forager's deny list."
+msgid "%{name} is on the list of names that no run receives."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/adapter.ex
@@ -3651,6 +3651,11 @@ msgstr ""
 #: lib/apiary/runs/preparation.ex
 #, elixir-autogen, elixir-format
 msgid "%{step} failed."
+msgstr ""
+
+#: lib/apiary_web/live/secret_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "%{stripped} is on the list of names that no run receives, so no run receives %{name}."
 msgstr ""
 
 #: lib/apiary_web/live/policy_live/reading.ex
@@ -13327,6 +13332,11 @@ msgstr ""
 msgid "Letters, digits and _, starting with a letter or _."
 msgstr ""
 
+#: lib/apiary_web/live/secret_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "Letters, digits and _, starting with a letter or _. If the agent needs the value, start the name with %{prefix}."
+msgstr ""
+
 #: lib/apiary_web/live/member_live/index.ex
 #: lib/apiary_web/live/member_live/workspace.ex
 #: lib/apiary_web/live/user_live/organisations.ex
@@ -15229,6 +15239,11 @@ msgstr ""
 msgid "No run of this target was denied anything in the last 14 days."
 msgstr ""
 
+#: lib/apiary_web/live/secret_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "No run receives it"
+msgstr ""
+
 #: lib/apiary_web/live/node_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "No run through this gateway is in the record yet."
@@ -16140,11 +16155,6 @@ msgstr ""
 #: lib/apiary_web/components/node_components.ex
 #, elixir-autogen, elixir-format
 msgid "On Default gateway, runs go through %{name}, this workspace's default. On Direct, they go through no gateway."
-msgstr ""
-
-#: lib/apiary_web/live/secret_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "On Forager's deny list"
 msgstr ""
 
 #: lib/apiary_web/live/stages_live/inspector.ex
@@ -22267,6 +22277,11 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "The agent is writing a reply to the line."
+msgstr ""
+
+#: lib/apiary_web/live/secret_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "The agent reads only variables whose names start with %{prefix}, without the prefix. For example, it reads %{example} as %{stripped}."
 msgstr ""
 
 #: lib/apiary_web/components/run_cancel_components.ex

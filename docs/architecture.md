@@ -1058,7 +1058,18 @@ refuses below it what the level refuses; the edition keeps the rows and makes th
 A run receives what its workspace and target inherit: the core resolves the chain, this
 level first (`Apiary.Variables.for_run/2`, with the `secrets` feature), when the claim
 registers the run, and the run configuration carries the result in its `variables`
-(`runs.registration_variables`, kept with the run). A later change reaches the next run.
+(`runs.registration_variables`, kept with the run), each name as typed. A later change
+reaches the next run. In a walled run, Forager gives the agent only the variables whose
+names begin with `AGENT_`, with the prefix removed once: the agent reads `AGENT_TEST_USER`
+as `TEST_USER` (`Apiary.Variables.Agent`). A run without a wall receives none of these
+variables, unless its machine accepts them; then it receives every variable under the name
+as typed. The setup container receives every variable, with `AGENT_` removed from the
+names that begin with it; where a variable without the prefix has the same name, the setup
+container receives that variable's value. A setup inside the agent's container receives
+only the agent's variables. `QORY_RUN_SYSTEM` and `QORY_RUN_REPOSITORIES` reach both,
+unprefixed, as before. A value that a setup command writes into the working folder is
+readable by the agent. A save at any level refuses `AGENT_` alone, `AGENT_` followed by a
+digit, and `AGENT_` followed by `QORY_`, whatever its case.
 A prebuild's image is shared by the organisation's workspaces and keyed by commit and
 environment only, so a prebuild gets none of the workspace's variables.
 

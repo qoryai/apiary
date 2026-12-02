@@ -84,6 +84,13 @@ defmodule Apiary.Runs.ProviderCredential do
   @key_members ~w(resets_at schedule_resets_at pause_for_s cooldown_until use_up_to_percent)
 
   @doc false
+  # auth_members/0 is the members of an API's `auth` that entry/4 writes into a run's
+  # configuration. It writes no other member of the description's `auth`, neither one the
+  # contract does not define nor `must_understand`.
+  @spec auth_members() :: [String.t()]
+  def auth_members, do: @auth_members
+
+  @doc false
   # for_run/1 is the model keys of `run` (`t/0`): nil for a run with none. The run's key
   # rows are read by its id, unless `run` has them loaded (`Apiary.Runs.Run`,
   # `model_keys`).

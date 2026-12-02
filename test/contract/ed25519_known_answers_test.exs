@@ -143,7 +143,7 @@ defmodule Apiary.Contract.Ed25519KnownAnswersTest do
     test "each is built line by line, and its signature is the access key's" do
       %{"requests" => requests} = known_answers!("signatures")
       access_key = fixture_key!("access_key")
-      assert length(requests) == 3
+      assert length(requests) == 4
 
       for %{"lines" => lines, "length" => length, "signature" => signature} <- requests do
         ["qory-request-ed25519-v1", key_id, instance_id, method, target, last] = lines
@@ -158,7 +158,7 @@ defmodule Apiary.Contract.Ed25519KnownAnswersTest do
     end
 
     test "the registration's last line is the raw body of known-answers/registration.json" do
-      %{"requests" => [_discovery, _query, registration]} = known_answers!("signatures")
+      %{"requests" => [_discovery, _query, registration, _verdict]} = known_answers!("signatures")
 
       assert ["qory-request-ed25519-v1", _key_id, _instance_id, "POST", "/v1/runs", body] =
                registration["lines"]
@@ -264,7 +264,7 @@ defmodule Apiary.Contract.Ed25519KnownAnswersTest do
     end
 
     test "the registration answer carries the body's digest as X-Qory-Run-Configuration, bound to the registration" do
-      %{"requests" => [_discovery, _query, registration], "answers" => answers} =
+      %{"requests" => [_discovery, _query, registration, _verdict], "answers" => answers} =
         known_answers!("signatures")
 
       answer =
@@ -386,7 +386,7 @@ defmodule Apiary.Contract.Ed25519KnownAnswersTest do
 
     test "the registration's signature is the published known answer, and its repeat's" do
       fixtures = Map.new(signed_fixtures())
-      %{"requests" => [_discovery, _query, registration]} = known_answers!("signatures")
+      %{"requests" => [_discovery, _query, registration, _verdict]} = known_answers!("signatures")
 
       for name <- ~w(register-valid.json register-replayed.json) do
         assert header(fixtures[name]["headers"], "X-Qory-Signature-Ed25519") ==
