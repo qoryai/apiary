@@ -288,22 +288,39 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   # started a round. `id` is the public id of the first three (`gd_…`, `es_…`), of an
   # answer to a question (`an_…`) and of the comment of Run another round that is not
   # an escalation's note (`rc_…`), which a run sends as `decision` in a push; null for the
-  # others.
+  # others. A request for changes, a move and an escalation have `criteria`, the ids of
+  # the acceptance criteria the note changes, in the order of the criteria, [] for none
+  # and once the ticks are spent (`Apiary.Stages.notes/1`); the other kinds have no
+  # `criteria`.
   @spec notes([map]) :: [Jason.OrderedObject.t()]
   def notes(notes) do
     context = %{names: names(Enum.map(notes, &get(&1, :user_id)))}
 
     for note <- notes do
-      object([
-        {"id", get(note, :id)},
-        {"kind", text(get(note, :kind))},
-        {"stage_id", get(note, :stage_id)},
-        {"by", by(note, context)},
-        {"note", get(note, :note)},
-        {"artifact_version_id", get(note, :artifact_version_id)},
-        {"at", time(get(note, :inserted_at))}
-      ])
+      object(
+        [
+          {"id", get(note, :id)},
+          {"kind", text(get(note, :kind))},
+          {"stage_id", get(note, :stage_id)},
+          {"by", by(note, context)},
+          {"note", get(note, :note)}
+        ] ++
+          criteria(note) ++
+          [
+            {"artifact_version_id", get(note, :artifact_version_id)},
+            {"at", time(get(note, :inserted_at))}
+          ]
+      )
     end
+  end
+
+  @criteria_kinds ~w(request_changes move escalation)
+
+  # The criteria of a note of a kind that has them (`notes/1`).
+  defp criteria(note) do
+    if text(get(note, :kind)) in @criteria_kinds,
+      do: [{"criteria", get(note, :criteria) || []}],
+      else: []
   end
 
   # A failed check has no person.

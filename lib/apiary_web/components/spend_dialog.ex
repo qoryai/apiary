@@ -35,6 +35,7 @@ defmodule ApiaryWeb.SpendDialog do
 
   alias Apiary.Organisations.Workspace
   alias Apiary.WorkspaceSetup
+  alias ApiaryWeb.WorkItemLive.StageComponents
 
   @note_units 2 * 2_000
 
@@ -48,7 +49,8 @@ defmodule ApiaryWeb.SpendDialog do
   or nil for none, and the box's distance from the top of the page in px (`top`).
   `lines` is nil, or the line with no note (`plain`) and the line with a note (`noted`),
   where the note changes what starts: the dialog then shows the one for the note typed
-  (`noted/2`).
+  (`noted/2`). `criteria` is nil, or the acceptance criteria a note can tick
+  (`options`, each `%{id:, text:}`) with the ids ticked (`ticked`).
   """
   @type t :: %{
           event: String.t(),
@@ -59,7 +61,8 @@ defmodule ApiaryWeb.SpendDialog do
           return_to: String.t() | nil,
           top: pos_integer,
           note: nil | %{value: String.t(), optional: boolean, hint: String.t() | nil},
-          lines: nil | %{plain: term, noted: term}
+          lines: nil | %{plain: term, noted: term},
+          criteria: nil | %{options: [map], ticked: [String.t()]}
         }
 
   # ask/3 is the confirmation of `event`, sent with `params`; `opts` has `:title`,
@@ -68,7 +71,9 @@ defmodule ApiaryWeb.SpendDialog do
   # as set in `:note`; `:top` for a box at another distance from the top than 170 px;
   # `:noted_line`, with `:note`, for the line where the note is not blank, `:line` then
   # being the line with no note; either is nil where that act starts no run, and the
-  # dialog then shows no line.
+  # dialog then shows no line. `:criteria`, with `:note`, is the acceptance criteria the
+  # note can tick (`ApiaryWeb.WorkItemLive.StageComponents.note_criteria/1`), shown under
+  # the note with the ids of `params["criteria"]` ticked; none for [].
   @doc false
   @spec ask(String.t(), map, keyword) :: t
   def ask(event, params, opts) do
@@ -83,6 +88,12 @@ defmodule ApiaryWeb.SpendDialog do
             optional: Keyword.get(note, :optional, true),
             hint: Keyword.get(note, :hint)
           }
+      end
+
+    criteria =
+      case {note, Keyword.get(opts, :criteria, [])} do
+        {%{}, [_ | _] = options} -> %{options: options, ticked: ids(params["criteria"])}
+        _none -> nil
       end
 
     lines =
@@ -100,7 +111,8 @@ defmodule ApiaryWeb.SpendDialog do
         return_to: Keyword.get(opts, :return_to),
         top: top(Keyword.get(opts, :top, @top)),
         note: note,
-        lines: lines
+        lines: lines,
+        criteria: criteria
       },
       note && note.value
     )
@@ -122,6 +134,16 @@ defmodule ApiaryWeb.SpendDialog do
     %{spend | note: %{spend.note | value: value}, line: line}
   end
 
+  # ticked/2 is the confirmation with the criteria ticked in the dialog, `ids`.
+  @doc false
+  @spec ticked(t, term) :: t
+  def ticked(%{criteria: %{} = criteria} = spend, ids),
+    do: %{spend | criteria: %{criteria | ticked: ids(ids)}}
+
+  def ticked(spend, _ids), do: spend
+
+  defp ids(ids), do: for(id <- List.wrap(ids), is_binary(id), do: id)
+
   # `:top` of `ask/3`: an integer of px; any other value raises.
   defp top(top) when is_integer(top), do: top
 
@@ -132,16 +154,23 @@ defmodule ApiaryWeb.SpendDialog do
   defp note_value(_value), do: ""
 
   # take/2 is the open confirmation's event and the params to act with: the click's,
-  # with the dialog's note over them where the dialog has a note field; nil while no
-  # confirmation is open.
+  # with the dialog's note over them where the dialog has a note field, and the
+  # criteria ticked in the dialog where it shows them, [] for none, any other value as it
+  # came, for the act to refuse; nil while no confirmation is open.
   @doc false
   @spec take(t | nil, map) :: {String.t(), map} | nil
   def take(nil, _params), do: nil
 
   def take(%{event: event, params: params, note: nil}, _dialog), do: {event, params}
 
-  def take(%{event: event, params: params}, dialog),
-    do: {event, Map.put(params, "note", note_value(dialog["note"]))}
+  def take(%{event: event, params: params} = spend, dialog) do
+    params = Map.put(params, "note", note_value(dialog["note"]))
+
+    case spend do
+      %{criteria: %{}} -> {event, Map.put(params, "criteria", dialog["criteria"] || [])}
+      _none -> {event, params}
+    end
+  end
 
   ## The lines
 
@@ -249,6 +278,12 @@ defmodule ApiaryWeb.SpendDialog do
         hint={@spend.note.hint}
         rows="3"
         maxlength={note_units()}
+      />
+      <StageComponents.note_criteria
+        :if={@spend[:criteria]}
+        id={"#{@id}-criteria"}
+        criteria={@spend.criteria.options}
+        ticked={@spend.criteria.ticked}
       />
     </.frame>
     """

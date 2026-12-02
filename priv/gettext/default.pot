@@ -9040,6 +9040,11 @@ msgstr ""
 msgid "Creating…"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "Criteria this note changes"
+msgstr ""
+
 #: lib/apiary_web/live/work_item_live/verify_tab.ex
 #, elixir-autogen, elixir-format
 msgid "Criterion"
@@ -22915,6 +22920,11 @@ msgstr ""
 #: lib/apiary_web/live/node_live/access_key.ex
 #, elixir-autogen, elixir-format
 msgid "The next page shows the secret once, with everything else the machine needs, for you to set where %{name} runs."
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "The next run can change only the criteria you tick. Tick none if your note changes no criterion."
 msgstr ""
 
 #: lib/apiary_web/components/policy_components.ex

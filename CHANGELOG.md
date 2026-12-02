@@ -3497,6 +3497,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Security
 
+<!-- feature: workflow_model -->
+- A person ticks the acceptance criteria that the note of Request changes, Move back or
+  an escalation changes, and the run API sends their ids in `criteria` on those notes,
+  until a run of the stage ends with a result and within the take in, so that a harness
+  lets the next run change only those criteria. Up to this change, such a note let the
+  run change every criterion.
+<!-- /feature -->
 <!-- feature: factory, secrets -->
 - A gateway made in a workspace receives a run's work credential, or a model key of
   either chain, only for runs of that workspace. Up to this change, a gateway made in one
@@ -3614,6 +3621,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Migrations
 
 <!-- feature: workflow_model -->
+- `gate_decisions`, `escalations` (20261128120000): a column `criteria`, an array of
+  text, `NOT NULL` with the default `{}`, which fills every existing row. Rolling back
+  drops the columns.
 - `run_pushed_commits` (20261117150000, 20261128093700): a new table, one row for each
   commit and place that a run reported it pushed, with the column `collection`
   (`NOT NULL`): the collection of the target of the run that reported the commit, as it

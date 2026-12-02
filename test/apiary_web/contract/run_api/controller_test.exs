@@ -805,6 +805,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                  "stage_id" => @explore,
                  "by" => %{"name" => name},
                  "note" => "Add the empty cart.",
+                 "criteria" => [],
                  "artifact_version_id" => version.public_id,
                  "at" => at(first.inserted_at)
                },
@@ -814,6 +815,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                  "stage_id" => @explore,
                  "by" => %{"name" => name},
                  "note" => "Back to Explore.",
+                 "criteria" => [],
                  "artifact_version_id" => nil,
                  "at" => at(second.inserted_at)
                },
@@ -827,6 +829,72 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                  "at" => at(check.inserted_at)
                }
              ]
+    end
+
+    test "has the criteria of a request for changes, a move and an escalation, and none on a check or an answer",
+         ctx do
+      place!(ctx)
+      # After the work item was taken in: an escalation with no run belongs to the take in
+      # it was resolved in.
+      time = fn seconds -> DateTime.add(DateTime.utc_now(), seconds, :second) end
+
+      request =
+        decide!(ctx, :request_changes,
+          note: "Add the empty cart.",
+          criteria: ["ac-1", "ac-3"],
+          inserted_at: time.(1)
+        )
+
+      move = decide!(ctx, :move, note: "Back to Explore.", inserted_at: time.(2))
+      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+
+      Repo.insert!(%Apiary.Stages.Escalation{
+        organisation_id: work_item.organisation_id,
+        workspace_id: work_item.workspace_id,
+        work_item_id: work_item.id,
+        process_version_id: Apiary.Processes.version_for(work_item).id,
+        stage_id: @explore,
+        round: 1,
+        cause: :escalate,
+        points: [],
+        resolution: :another_round,
+        note: "Keep the coupon.",
+        criteria: ["ac-2"],
+        resolved_by_id: ctx.scope.user.id,
+        resolved_at: time.(3),
+        inserted_at: time.(3)
+      })
+
+      Repo.insert!(%Check{
+        organisation_id: work_item.organisation_id,
+        workspace_id: work_item.workspace_id,
+        work_item_id: work_item.id,
+        process_version_id: Apiary.Processes.version_for(work_item).id,
+        stage_id: @explore,
+        round: 2,
+        gaps: "proposal: no version of this stage.",
+        inserted_at: time.(4)
+      })
+
+      notes = json_response(read(ctx, "/work-item"), 200)["notes"]
+
+      assert Enum.map(notes, &{&1["kind"], &1["criteria"]}) == [
+               {"request_changes", ["ac-1", "ac-3"]},
+               {"move", []},
+               {"escalation", ["ac-2"]},
+               {"check", nil}
+             ]
+
+      assert [request.public_id, move.public_id] == notes |> Enum.take(2) |> Enum.map(& &1["id"])
+      refute Map.has_key?(List.last(notes), "criteria")
+
+      # An answer and a review comment have no `criteria` either.
+      {_questions, _review_comments, answer, comment} = given!(ctx)
+      notes = json_response(read(ctx, "/work-item"), 200)["notes"]
+      answers = Enum.filter(notes, &(&1["kind"] == "answer"))
+
+      assert MapSet.new(answers, & &1["id"]) == MapSet.new([answer, comment])
+      refute Enum.any?(answers, &Map.has_key?(&1, "criteria"))
     end
 
     test "has only the open notes: a later approval of the stage closes them", ctx do
@@ -881,6 +949,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                  "stage_id" => shape,
                  "by" => %{"name" => name},
                  "note" => "Back to Explore.",
+                 "criteria" => [],
                  "artifact_version_id" => nil,
                  "at" => at(move.inserted_at)
                },
@@ -890,6 +959,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                  "stage_id" => @explore,
                  "by" => %{"name" => name},
                  "note" => "Keep the coupon.",
+                 "criteria" => [],
                  "artifact_version_id" => nil,
                  "at" => at(open.inserted_at)
                }
