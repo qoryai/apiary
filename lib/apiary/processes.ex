@@ -1473,8 +1473,7 @@ defmodule Apiary.Processes do
   @doc false
   # delivered_entries/1 is the entries of `artifact_types` in `record` (`with_type_entries/2`)
   # of the types the process delivers: a structured type whose `deliver` has `send`
-  # `end_of_run` or `after_gate`, the rule that `Apiary.Outputs.delivered_types/1`
-  # applies to a template. [] for a record with none, and for nil.
+  # `end_of_run` or `after_gate`. [] for a record with none, and for nil.
   @spec delivered_entries(map | nil) :: [map]
   def delivered_entries(%{"artifact_types" => listed}) when is_list(listed) do
     for %{"name" => name, "base_view" => "structured", "deliver" => %{"send" => send}} = entry
