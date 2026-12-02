@@ -1813,8 +1813,8 @@ These readers of Qory Apiary ignore a member that their schema does not define, 
 depth: a node pool's requests (A run of the queue), the next-session request
 ([run-api.md](contract/run-api.md)), an adapter's declaration, listing of collections,
 sources disconnect, grant report, grant end and secrets upload, the plaintext of its
-sealed secrets, its connect return token and its answer to `resolve`, and a source's
-items, comments and failure reports. A sender that needs a member acted on lists the
+sealed secrets, its connect return token, its answer to `resolve` and its reply to a
+change request, and a source's items, comments and failure reports. A sender that needs a member acted on lists the
 member's JSON Pointer in the document's `must_understand`, above all a member that
 narrows something, such as an expiry, a limit or a restriction, since a reader that
 ignored it would allow more than the sender meant. The reader refuses a document whose

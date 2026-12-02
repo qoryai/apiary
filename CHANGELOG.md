@@ -2144,6 +2144,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   adapter's version, a version not sent or one with a result already changes nothing.
 - `change_request.report`, an action of an adapter's key, covers the adapter's report of
   what became of a change request: its reply and its failure.
+- An adapter's reply to a change request may have `applied`, the things the adapter
+  changed at the target, each with its value before and now. Qory Apiary stores it with
+  the version as sent, beside `action`, `address` and `data`, and accepts a reply whose
+  `must_understand` lists a member of `applied`. No page shows it yet.
 <!-- feature: workflow_model -->
 - Qory Apiary writes a version of a delivered type, pushed by a run whose access level is
   `write`, as a `change_request` entry to the change feed of the adapter of the work
