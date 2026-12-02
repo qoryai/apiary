@@ -719,7 +719,7 @@ defmodule Apiary.Artifacts do
              | :collection_clash}
   def push(actor, %WorkItem{} = work_item, type_name, files, opts \\ []) do
     with {:ok, work_item} <- current(work_item),
-         {:ok, writer} <- writer(actor, work_item, type_name),
+         {:ok, writer} <- writer(actor, work_item, type_name, opts),
          {:ok, type} <- push_type(work_item, type_name),
          :ok <- actor_type(writer, type),
          {:ok, fields} <- fields(opts),
@@ -758,7 +758,7 @@ defmodule Apiary.Artifacts do
         opts
       ) do
     with {:ok, work_item} <- current(work_item),
-         {:ok, writer} <- writer(actor, work_item, type_name),
+         {:ok, writer} <- writer(actor, work_item, type_name, opts),
          {:ok, type} <- push_type(work_item, type_name),
          :ok <- actor_type(writer, type),
          :ok <- withdrawable_type(type),
@@ -955,7 +955,7 @@ defmodule Apiary.Artifacts do
   # it pushes; `artifact.write` is only the audit action of its entry. The action asked is
   # the one of the type: the review comments' for them, the answer's for the questions and
   # any other type, for which `actor_type/2` returns `{:error, :forbidden}`.
-  defp writer({:member_action, %Scope{user: %{id: user_id}} = scope}, work_item, type_name)
+  defp writer({:member_action, %Scope{user: %{id: user_id}} = scope}, work_item, type_name, _opts)
        when is_binary(user_id) do
     with :ok <- authorize(scope, member_action(type_name), work_item),
          do:
@@ -969,7 +969,7 @@ defmodule Apiary.Artifacts do
             }}
   end
 
-  defp writer({:run, %DispatchRun{id: run_id} = run}, %WorkItem{} = work_item, _type_name)
+  defp writer({:run, %DispatchRun{id: run_id} = run}, %WorkItem{} = work_item, _type_name, opts)
        when is_binary(run_id) do
     if run.work_item_id == work_item.id and run.organisation_id == work_item.organisation_id,
       do:
@@ -979,18 +979,15 @@ defmodule Apiary.Artifacts do
            writer: :run,
            user_id: nil,
            run_id: run_id,
-           # shortcut: the workflow is the session open when Qory Apiary handles the push,
-           # so a push still in flight when the run moves to its next session is stored
-           # with the next session's workflow; replace it when each run API request has
-           # its session.
-           workflow: Apiary.Stages.session_workflow(run),
+           # `:session` is the number in the query of the run API request, nil for none.
+           workflow: Apiary.Stages.session_workflow(run, Keyword.get(opts, :session)),
            scope: nil,
            run: run
          }},
       else: {:error, :not_found}
   end
 
-  defp writer(_actor, _work_item, _type_name), do: {:error, :not_found}
+  defp writer(_actor, _work_item, _type_name, _opts), do: {:error, :not_found}
 
   defp member_action("review-comments"), do: :"work_item.review_comment"
   defp member_action(_type_name), do: :"work_item.answer"

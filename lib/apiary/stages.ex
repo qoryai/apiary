@@ -949,12 +949,45 @@ defmodule Apiary.Stages do
 
   def newest_session(%DispatchRun{}), do: nil
 
+  # request_session/2 is the session of `run` that sent a run API request with the query
+  # `session=number`, Forager's number of the session; nil for a run with no sessions.
+  # The row with that `forager_session`; for a number above every reported one, the open
+  # row (`forager_session` nil), as Forager's number is stored only when the session
+  # ends. Any other number, nil and 0 are the newest session. `sequence` is never
+  # compared with `number`.
+  @doc false
+  @spec request_session(DispatchRun.t(), non_neg_integer | nil) :: Session.t() | nil
+  def request_session(%DispatchRun{id: id} = run, number)
+      when is_binary(id) and is_integer(number) and number > 0 do
+    sessions = sessions(run)
+    reported = Enum.filter(sessions, & &1.forager_session)
+
+    sent = Enum.find(reported, &(&1.forager_session == number))
+    later? = Enum.all?(reported, &(&1.forager_session < number))
+    open = later? && sessions |> Enum.reverse() |> Enum.find(&is_nil(&1.forager_session))
+
+    sent || open || List.last(sessions)
+  end
+
+  def request_session(%DispatchRun{} = run, _number), do: newest_session(run)
+
   # session_workflow/1 is the workflow of `run` now: for a run of a stage with
   # `shared_run: true`, that of its newest session (`newest_session/1`), else the run's.
   @doc false
   @spec session_workflow(DispatchRun.t()) :: String.t() | nil
   def session_workflow(%DispatchRun{} = run) do
     case newest_session(run) do
+      nil -> run.workflow
+      session -> session.workflow
+    end
+  end
+
+  # session_workflow/2 is the workflow of the session of `run` that sent a run API request
+  # with the query `session=number` (`request_session/2`), else the run's.
+  @doc false
+  @spec session_workflow(DispatchRun.t(), non_neg_integer | nil) :: String.t() | nil
+  def session_workflow(%DispatchRun{} = run, number) do
+    case request_session(run, number) do
       nil -> run.workflow
       session -> session.workflow
     end

@@ -12,9 +12,10 @@ defmodule Apiary.Artifacts.Version do
   # withdraws its artifact's name (`Apiary.Artifacts.withdraw/4`), false for every other.
   # `decision_id` is the id of the person's note that asked for the version, `gd_…` or
   # `es_…` (`Apiary.Stages.Notes`), nil for none. `workflow` is the workflow of the run's
-  # session that stored the version, at the push (`Apiary.Artifacts.push/5`) or the
-  # withdrawal (`Apiary.Artifacts.withdraw/4`); nil for a person's version, for a run with
-  # no workflow, and for a version stored before the column.
+  # session that sent the push (`Apiary.Artifacts.push/5`) or the withdrawal
+  # (`Apiary.Artifacts.withdraw/4`), found by the option `:session`
+  # (`Apiary.Stages.session_workflow/2`); nil for a person's version, for a run with no
+  # workflow, and for a version stored before the column.
   #
   # `delivery`, `delivery_reply`, `delivery_failure` and `delivery_at` store where the
   # delivery of the version to an adapter stands (`Apiary.Artifacts.Delivery`): `delivery`

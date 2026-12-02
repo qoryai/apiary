@@ -170,7 +170,7 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
     with {:ok, run} <- run(conn, run_id),
          :ok <- live(run),
          {:ok, push} <- Body.push(conn.assigns.raw_body),
-         {:ok, version} <- store(run, push) do
+         {:ok, version} <- store(run, push, session(conn)) do
       answer(conn, 201, Wire.version(version, push.type, push.name))
     else
       error -> write_error(conn, error)
@@ -181,7 +181,7 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
 
   # A withdrawal: the type, whether a run may withdraw it, then no files, then what
   # `Apiary.Artifacts.withdraw/4` returns.
-  defp store(run, %{withdraw: true} = push) do
+  defp store(run, %{withdraw: true} = push, session) do
     with {:ok, type} <- known_type(run.work_item.workspace, push.type),
          :ok <- withdrawable_type(type, run, push),
          :ok <- no_files(push) do
@@ -189,13 +189,14 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
         name: push.name,
         stage_id: Boundary.push_stage_id(run.dispatch_run, run.work_item),
         note: push.note,
-        decision: push.decision
+        decision: push.decision,
+        session: session
       )
       |> withdrawn(push)
     end
   end
 
-  defp store(run, push) do
+  defp store(run, push, session) do
     with {:ok, type} <- known_type(run.work_item.workspace, push.type),
          :ok <- within(type, push),
          {:ok, files} <- Body.decode_files(push.files) do
@@ -203,7 +204,8 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
         name: push.name,
         stage_id: Boundary.push_stage_id(run.dispatch_run, run.work_item),
         note: push.note,
-        decision: push.decision
+        decision: push.decision,
+        session: session
       )
       |> pushed(%{
         name: push.type,
@@ -224,7 +226,8 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
            Boundary.push({:run, run.dispatch_run}, run.work_item, "verdict", [file],
              name: "main",
              stage_id: Boundary.push_stage_id(run.dispatch_run, run.work_item),
-             note: nil
+             note: nil,
+             session: session(conn)
            )
            |> pushed(%{
              name: "verdict",
@@ -598,6 +601,16 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   end
 
   ## The run
+
+  # session/1 is the number in the query `session` of the request, Forager's number of the
+  # session that sent it, which the gateway adds before it signs: 0 for host work before
+  # the first session, and for a request with no `session` or one that is not a decimal
+  # number of at most 9 digits with no leading zero.
+  defp session(%Plug.Conn{query_params: %{"session" => value}}) when is_binary(value) do
+    if value =~ ~r/\A[1-9][0-9]{0,8}\z/, do: String.to_integer(value), else: 0
+  end
+
+  defp session(_conn), do: 0
 
   defp run(conn, run_id),
     do: Run.fetch(conn.assigns.access_key, run_id, conn.assigns[:instance_id])
