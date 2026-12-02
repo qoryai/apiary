@@ -16,8 +16,9 @@ defmodule ApiaryWeb.ArtifactLive.Types do
   # shows the mark Set by the harness and has no Edit and no Delete: a run's version of it
   # is checked against the schema in the harness record of the run's process version.
   # Where the table has such a type, one line under it says that the harness sets it, with
-  # Update from harness as a link to Harness settings. The edit and delete routes and
-  # events of such a type go back to the list.
+  # Update from harness as a link to Harness settings. In a workspace that an operator
+  # operates, the organisation's owners and admins read to ask the operator instead, with
+  # no link. The edit and delete routes and events of such a type go back to the list.
   #
   # A custom type's workflows, the ones that write or read it, come from the harness's
   # declarations, which have none yet, so the list shows no workflows.
@@ -339,16 +340,22 @@ defmodule ApiaryWeb.ArtifactLive.Types do
     )
   end
 
-  # The line under the table where the harness sets a type: Update from harness links to
-  # Harness settings.
-  defp harness_line(scope),
-    do:
-      rich_gettext(
-        "Set by the harness. To change it, change the harness, then use %{update}.",
-        update:
-          {:link, ~p"/#{scope.organisation}/#{scope.workspace}/settings/harness",
-           gettext("Update from harness")}
-      )
+  # The line under the table where the harness sets a type: the edition's line, if any,
+  # else the core's, with Update from harness as a link to Harness settings.
+  defp harness_line(scope) do
+    case Apiary.Edition.schema_change_line(scope) do
+      nil ->
+        rich_gettext(
+          "Set by the harness. To change it, change the harness, then use %{update}.",
+          update:
+            {:link, ~p"/#{scope.organisation}/#{scope.workspace}/settings/harness",
+             gettext("Update from harness")}
+        )
+
+      line ->
+        line
+    end
+  end
 
   @impl true
   def handle_params(params, _uri, socket),

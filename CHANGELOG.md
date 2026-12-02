@@ -2787,9 +2787,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- /feature -->
 <!-- feature: managed_organisations, workflow_model -->
 - On the Artifact types page of a workspace an operator operates, the organisation's
-  owners and admins no longer read "To change the schema, ask the operator of this
-  workspace." under the table. They see the same line as everyone else, with the link to
-  Harness settings.
+  owners and admins read one line under the table for the types the harness sets: "Set by
+  the harness. To change it, ask the operator of this workspace." Before, they read "To
+  change the schema, ask the operator of this workspace." under the line of each such
+  type.
 <!-- /feature -->
 
 <!-- feature: factory, secrets -->

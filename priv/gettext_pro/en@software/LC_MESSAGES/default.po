@@ -2106,6 +2106,11 @@ msgstr ""
 msgid "Set a variable of the organisation, for every workspace"
 msgstr ""
 
+#: lib/apiary_pro/workspace_operators.ex
+#, elixir-autogen, elixir-format
+msgid "Set by the harness. To change it, ask the operator of this workspace."
+msgstr ""
+
 #: lib/apiary_pro_web/edition.ex
 #, elixir-autogen, elixir-format
 msgid "Set by your operator, %{operator}. Ask them to change it."
