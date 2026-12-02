@@ -563,9 +563,10 @@ contract's `harness_section` has it: `agents`, `commands` or `skills`, each with
 set to the name of one entry of that kind, such as
 `bind: {agents: {developer: web-developer}}`. An `agents` role may be set instead to a
 list of 1 or more agents, for a group role, such as
-`reviewers: [copy-reviewer, legal-reviewer]`. The save fails for a flat key such as
-`agents/developer`, for another kind, for a list on a `commands` or `skills` role, and
-for an empty list. A list on an `agents` role that is not a group passes the save and
+`reviewers: [copy-reviewer, legal-reviewer]`. The save fails for a list on a `commands`
+or `skills` role, and for an empty list. A flat key such as `agents/developer`, and
+another kind, pass the save: the run contract's schema does not refuse a member that it
+does not define. A list on an `agents` role that is not a group passes the save and
 fails when the machine composes the harness: only the module manifests define which
 roles are groups.
 
