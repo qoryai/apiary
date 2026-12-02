@@ -854,79 +854,23 @@ defmodule ApiaryWeb.ProviderLiveTest do
   end
 
   describe "Edit key, Name" do
-    test "has the key's name, and a new name renames it; the default key stays the default",
-         ctx do
+    test "Edit key has no Name, and a name sent with a save renames nothing", ctx do
       %{conn: conn, scope: scope} = ctx
       provider = keys!(scope, "anthropic", ~w(main spare))
-      assert provider.default_value_id == "main"
 
       {:ok, lv, _html} = live(conn, edit_path(scope, provider, "main"))
-      assert has_element?(lv, ~s{#key-form label[for="key-name"]}, "Name")
-      assert has_element?(lv, ~s{#key-name[value="main"]})
+      refute has_element?(lv, "#key-name")
+      refute has_element?(lv, "#key-form label", "Name")
 
       {:ok, _list, html} =
         lv
-        |> form("#key-form", key: %{name: "primary"})
-        |> render_submit()
+        |> element("#key-form")
+        |> render_submit(%{"key" => %{"name" => "primary"}})
         |> follow_redirect(conn, list_path(scope))
 
       assert html =~ "#{line(provider)} is saved."
-      assert values(provider) |> Map.keys() |> Enum.sort() == ["primary", "spare"]
-      assert Repo.get!(Connections.Connection, provider.id).default_value_id == "primary"
-    end
-
-    test "two providers' keys both named key-1 keep their names, and one can be renamed",
-         ctx do
-      %{conn: conn, scope: scope} = ctx
-      storefront = workspace_fixture(scope.organisation, "Storefront")
-
-      create = fn reach ->
-        {:ok, provider} =
-          Connections.create_provider(
-            scope,
-            Map.merge(%{provider: "anthropic", keys: [%{value: @key}]}, reach)
-          )
-
-        provider
-      end
-
-      every = create.(%{applies_to: "all"})
-      only = create.(%{applies_to: "selected", workspace_ids: [storefront.id]})
-
-      # Both providers have a key-1; one is renamed storefront.
-      {:ok, lv, _html} = live(conn, edit_path(scope, only, "key-1"))
-      assert has_element?(lv, ~s{#key-name[value="key-1"]})
-
-      lv |> form("#key-form", key: %{name: "storefront"}) |> render_submit()
-      {:ok, lv, _html} = live(conn, edit_path(scope, every, "key-1"))
-
-      # Another key of the kind has storefront now: the name is refused, under Name.
-      lv |> form("#key-form", key: %{name: "storefront"}) |> render_submit()
-      assert has_element?(lv, "#key-form", "is already the name of another key")
-
-      # A name key-<n> is refused too, under Name.
-      lv |> form("#key-form", key: %{name: "key-7"}) |> render_submit()
-
-      assert has_element?(
-               lv,
-               "#key-form",
-               "Choose another name: Qory Apiary gives names like key-3 to new keys."
-             )
-
-      assert Map.keys(values(every)) == ["key-1"]
-      assert Map.keys(values(only)) == ["storefront"]
-    end
-
-    test "an empty Name is refused, and saves nothing", ctx do
-      %{conn: conn, scope: scope} = ctx
-      provider = keys!(scope, "anthropic", ~w(main))
-      {:ok, lv, _html} = live(conn, edit_path(scope, provider, "main"))
-
-      lv |> form("#key-form", key: %{name: " ", pause_number: "5"}) |> render_submit()
-
-      assert has_element?(lv, "#key-form", "can't be blank")
-      assert Map.keys(values(provider)) == ["main"]
-      assert ModelKeys.setting(values(provider)["main"].id) == nil
+      assert values(provider) |> Map.keys() |> Enum.sort() == ["main", "spare"]
+      assert Repo.get!(Connections.Connection, provider.id).default_value_id == "main"
     end
   end
 
