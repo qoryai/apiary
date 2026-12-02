@@ -642,6 +642,43 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       assert note == "Change AC-2: #{edited}\n\nAsk design."
     end
 
+    test "the member edits the wording of a new criterion under Add: the answer stores it", %{
+      conn: conn,
+      scope: scope
+    } do
+      proposed = "AC-3 Demo: on a phone, the voucher line shows the code in full."
+
+      question =
+        @ac_question
+        |> Map.put("about", %{"type" => "acceptance-criteria", "name" => "main"})
+        |> Map.put("options", [
+          %{
+            "title" => "Add AC-3",
+            "explanation" => "A new criterion with the wording below.",
+            "proposal" => proposed
+          },
+          %{"title" => "Leave the criteria", "explanation" => "AC-2 covers it."}
+        ])
+
+      work_item = waiting_at_verify!(scope, [question])
+      view = tab(conn, scope, work_item)
+      field = "work-item-tab-questions-open-answer-1-1"
+
+      assert has_element?(view, "label##{field}-label[for=#{field}]", "Add:")
+      assert has_element?(view, "##{field}-box ##{field}-wording", proposed)
+
+      edited = "AC-3 Demo: on a phone, the voucher line shows the first 8 characters."
+
+      send_answers(view, work_item, %{
+        "q1" => %{"option" => "1", "wording" => edited, "note" => "Ask design."}
+      })
+
+      confirm_spend(view)
+
+      assert %{"option" => "Add AC-3", "note" => note} = answer_of(work_item, "q1")
+      assert note == "Add: #{edited}\n\nAsk design."
+    end
+
     test "the agent's wording, its line breaks given as CR LF or CR, is the option alone", %{
       conn: conn,
       scope: scope

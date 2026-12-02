@@ -5593,11 +5593,11 @@ defmodule ApiaryWeb.WorkItemComponents do
   # An open question: the question it follows, its question in bold, its context, its
   # earlier answer where a run reopened it; then its options, Give your own option and one
   # field without a visible label, whose placeholder shows what it takes; a question with
-  # no options has the field alone. The option with the criterion's new wording that the
-  # run proposes (`change_option/1`) shows "Change AC-4:" and that wording in a field the
-  # reader may edit, in place of its explanation; the field sits in the option's box,
-  # outside the radio's label, with the error of the wording under it. As text: its
-  # options only.
+  # no options has the field alone. The option with the wording that the run proposes
+  # (`change_option/1`) shows its label, "Change AC-4:" for a criterion's new wording or
+  # "Add:" for a new entry, and that wording in a field the reader may edit, in place of
+  # its explanation; the field sits in the option's box, outside the radio's label, with
+  # the error of the wording under it. As text: its options only.
   defp open_question(assigns) do
     question = assigns.question
     n = question.number
@@ -5767,20 +5767,36 @@ defmodule ApiaryWeb.WorkItemComponents do
   end
 
   @doc false
-  # change_option/1 is the option of a question about an item of an output
-  # (`about.item`, such as `ac-4`) with the item's new wording that the run proposes
-  # (`proposal`): `%{place:, criterion:, label:, proposal:}`, its place from 1, the item in
-  # upper case ("AC-4"), "Change AC-4:", which Qory Apiary builds from `about.item` and not
-  # from the option's title, and that wording. Nil for a question with no `about.item` or
-  # no option with a proposal; with several, the first.
+  # change_option/1 is the option of a question about an output with the wording that the
+  # run proposes (`proposal`): `%{place:, criterion:, label:, proposal:}`, its place from
+  # 1, the item, the label, and that wording. For a question about an item of the output
+  # (`about.item`, such as `ac-4`) the wording is the item's new wording: the item is in
+  # upper case ("AC-4") and the label is "Change AC-4:". For a question about the output
+  # with no `about.item` (`about.type` and `about.name`) the wording is a new entry of the
+  # output: the item is nil and the label is "Add:". Qory Apiary builds the label from
+  # `about` and not from the option's title. Nil for a question about the work item or
+  # with no option with a proposal; with several, the first.
   @spec change_option(map) ::
-          %{place: pos_integer, criterion: String.t(), label: String.t(), proposal: String.t()}
+          %{
+            place: pos_integer,
+            criterion: String.t() | nil,
+            label: String.t(),
+            proposal: String.t()
+          }
           | nil
   def change_option(%{about: %{"item" => item}, options: options})
       when is_binary(item) and is_list(options) do
     criterion = String.upcase(item)
-    label = gettext("Change %{criterion}:", criterion: criterion)
+    proposed(options, criterion, gettext("Change %{criterion}:", criterion: criterion))
+  end
 
+  def change_option(%{about: %{"type" => type} = about, options: options})
+      when is_binary(type) and is_list(options) and not is_map_key(about, "item"),
+      do: proposed(options, nil, gettext("Add:"))
+
+  def change_option(_question), do: nil
+
+  defp proposed(options, criterion, label) do
     options
     |> Enum.with_index(1)
     |> Enum.find_value(fn
@@ -5791,8 +5807,6 @@ defmodule ApiaryWeb.WorkItemComponents do
         nil
     end)
   end
-
-  def change_option(_question), do: nil
 
   attr :option, :map, required: true
 

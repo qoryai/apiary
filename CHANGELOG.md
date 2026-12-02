@@ -2447,7 +2447,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   question shows an About line under its asked line: "About the ticket", "About
   screenshot scenario-1", or "About acceptance criteria, AC-4" with the criterion's text
   as a quote. The field of a proposed wording is labelled from `about.item`, such as
-  **Change AC-4:**.
+  **Change AC-4:**. A question about an output with no `item` may propose the wording of
+  a new entry of that output, such as a new criterion: its field is labelled **Add:**,
+  and an answer with another wording keeps the option, with a note that starts with
+  "Add: " and that wording. A `proposal` on a question about the work item is still
+  `422` `invalid_artifact`. The copy of qory's questions format also has two other rules
+  of qory's: the `type` in `about` starts with a letter, and a text has no format
+  character (Unicode category Cf) other than U+200C and U+200D.
 - Acceptance criteria show as a table: the summary, then **Id**, **Criterion** and
   **Check**, the ids in upper case. A removed criterion is struck through, with the badge
   **Removed** and its reason.
