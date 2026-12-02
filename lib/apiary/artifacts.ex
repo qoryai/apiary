@@ -59,7 +59,9 @@ defmodule Apiary.Artifacts do
   # `opts[:stage_id]`, with the writer's `opts[:note]` and `opts[:decision]`, the public id
   # of the person's note on the work item that asked for the version (`gd_…` or `es_…`,
   # `Apiary.Stages.Notes`), nil for none. `opts[:expect_stage]`, where given,
-  # is the stage the caller read, nil for no stage. `actor` is `{:run, run}`, a run of
+  # is the stage the caller read, nil for no stage. `opts[:session]`, for a run, is the
+  # number in the query `session` of the run API request, nil for none
+  # (`Apiary.Stages.request_session/2`). `actor` is `{:run, run}`, a run of
   # the queue (`Apiary.Dispatches.DispatchRun`) of that work item; or
   # `{:member_action, scope}`, a member's answer, review comment or reply, which only
   # `Apiary.WorkItems.Moves` passes, for a person who may `work_item.review_comment` the

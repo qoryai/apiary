@@ -3358,8 +3358,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 <!-- feature: workflow_model -->
 - A version or a verdict that a session of a shared run sent, and that arrived after the
-  run's next session started, has the workflow of the session that sent it. Before, it had
-  the workflow of the next session.
+  run's next session started, has the workflow of the session that sent it.
 - A failed output check or Run another round that starts a loop again counts as that loop's
   next round, so two loops that start each other again stop at the loop's round limit.
 <!-- /feature -->

@@ -149,11 +149,22 @@ serves, and a request for a run the key does not serve gets `404` `not_found`.
 The gateway adds the query `session=<n>` to every request before it signs the request.
 `<n>` is Forager's number of the session that sent the request, from 1, the number that
 `POST next-session` reports. A request that no session sent has the number of the last
-session the gateway accepted, and 0 before the first one. `POST artifacts` and
-`POST verdict` read `session`, to store the version with the workflow of the session
-that sent it ([POST artifacts](#post-artifacts)); no other request reads it. A request
-with no `session`, or with a value that is not a decimal number of 1 to 9 digits with no
-leading zero, is handled as `session=0`. No value of `session` is refused.
+session the gateway accepted, and 0 before the first one. A request with no `session`,
+or with a value that is not a decimal number of 1 to 9 digits with no leading zero, is
+handled as `session=0`. No value of `session` is refused.
+
+`POST artifacts` and `POST verdict` read `session`; no other request reads it. They
+store the version of a shared run with the workflow of the session that sent the
+request (`writer.workflow` in [GET artifacts](#get-artifacts)), which Qory Apiary finds
+by the number:
+
+- the session that `POST next-session` reported with that number;
+- for a number above every reported one, the open session, because Qory Apiary stores a
+  session's number when `POST next-session` reports its end; with no open session, the
+  newest session;
+- for 0 and for any other number, the newest session.
+
+A version of any other run is stored with the run's workflow.
 
 ### Signing and the order of checks
 
@@ -517,19 +528,9 @@ version cannot be pushed through the run API, whatever the type's size limit:
 
 The version is stored for the run's work item, by the run, in the run's stage; for a
 run of Explore with no stage, one queued before the instance had `workflow_model`, in
-the stage of the work item's process that runs Explore. A version of a shared run is
-stored with the workflow of the session that sent the request (`writer.workflow` in
-[GET artifacts](#get-artifacts)), which Qory Apiary finds by the query `session`
-([Requests](#requests)):
-
-- the session that `POST next-session` reported with that number;
-- for a number above every reported one, the open session, because Qory Apiary stores a
-  session's number when `POST next-session` reports its end; with no open session, the
-  newest session;
-- for 0 and for any other number, the newest session.
-
-A version of any other run is stored with the run's workflow. A withdrawal follows the
-same rule. Returns `201`:
+the stage of the work item's process that runs Explore. A version or a withdrawal of a
+shared run is stored with the workflow of the session that sent the request, found by
+the query `session` ([Requests](#requests)). Returns `201`:
 
 ```json
 {"version": 1, "artifact": {"type": "screenshot", "name": "checkout", "version": {"id": "av_...", "number": 3}}}
@@ -943,7 +944,7 @@ as without them. For a run of Explore, only
 `passed` and `changes-requested` as no verdict. A run that leaves questions open and
 gives `escalate` waits for answers first: its escalation is kept, and the answers run the
 next round. The version has the workflow of the session that sent the verdict, found by
-the query `session` as for [POST artifacts](#post-artifacts). Returns `201` with the
+the query `session` ([Requests](#requests)). Returns `201` with the
 version, as `POST artifacts` does.
 
 A run of a workflow entry outside a loop must push a verdict. Make `qory run verdict
