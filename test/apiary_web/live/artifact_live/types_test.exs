@@ -387,7 +387,7 @@ defmodule ApiaryWeb.ArtifactLive.TypesTest do
   end
 
   describe "the type that the process marks deliver" do
-    @line_start "Runs of this workspace store their result as a submission version, checked against the schema in the harness version that each run uses. So submission cannot be edited or deleted here."
+    @line_start "Set by the harness. To change it, change the harness, then use Update from harness."
 
     # The current process version marks `submission` `deliver`.
     setup ctx do

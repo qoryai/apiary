@@ -19754,11 +19754,6 @@ msgstr ""
 msgid "Runs of this target start in the pool's default image."
 msgstr ""
 
-#: lib/apiary_web/live/artifact_live/types.ex
-#, elixir-autogen, elixir-format
-msgid "Runs of this workspace store their result as a %{name} version, checked against the schema in the harness version that each run uses. So %{name} cannot be edited or deleted here."
-msgstr ""
-
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
 msgid "Runs on %{tracks} only."
@@ -20463,6 +20458,11 @@ msgstr ""
 #: lib/apiary_web/live/artifact_live/types.ex
 #, elixir-autogen, elixir-format
 msgid "Set by the harness"
+msgstr ""
+
+#: lib/apiary_web/live/artifact_live/types.ex
+#, elixir-autogen, elixir-format
+msgid "Set by the harness. To change it, change the harness, then use Update from harness."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/features.ex

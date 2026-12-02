@@ -156,7 +156,7 @@ defmodule ApiaryWeb.ArtifactLive.Types do
               id={"artifact-type-#{name}-set-by-harness"}
               class="text-[13px]/5 text-muted"
             >
-              <.rich text={harness_line(name, @schema_step)} />
+              <.rich text={harness_line(@schema_step)} />
             </p>
             <p :if={@in_use} id="artifact-type-in-use" class="text-[13px]/5 text-error" role="alert">
               {gettext(
@@ -358,18 +358,15 @@ defmodule ApiaryWeb.ArtifactLive.Types do
     end
   end
 
-  # The line under the table for the type `name` that the harness sets: the reason, then
-  # the step.
-  defp harness_line(name, step) do
-    [
-      rich_gettext(
-        "Runs of this workspace store their result as a %{name} version, checked against the schema in the harness version that each run uses. So %{name} cannot be edited or deleted here.",
-        name: name
+  # The line under the table for a type that the harness sets: the reason, then the step.
+  defp harness_line(step),
+    do: [
+      gettext(
+        "Set by the harness. To change it, change the harness, then use Update from harness."
       ),
       " ",
       step
     ]
-  end
 
   @impl true
   def handle_params(params, _uri, socket),
