@@ -22,7 +22,10 @@ defmodule Apiary.Integrations.Description do
     * the credential role's `argument` compiles;
     * each host of the source role's `apply` items has an equal entry in
       `egress_hosts`, and each path template of them stays in Forager's path grammar
-      whatever target path fills it.
+      whatever target path fills it;
+    * the top-level `must_understand` lists no pointer that Qory Apiary does not read
+      (`reads?/1`), such as `/links`, which Qory Apiary keeps and does not read, or
+      `/roles/source/program`, which only the program's host reads.
 
   A role other than `credential` is read as it is: the `source` and `model_provider`
   roles once the schema has checked their shapes, and, in the program form, a role the
@@ -127,6 +130,75 @@ defmodule Apiary.Integrations.Description do
   # A source's words for one collection and for many, as its description gives them.
   @typedoc false
   @type collection_noun :: %{one: String.t(), other: String.t()}
+
+  # The pointers that the schema's top-level `must_understand` allows, and those of them
+  # that Qory Apiary reads (`reads?/1`): `#` stands for an index of a list, `*` for a member
+  # name, and `/**` for any pointer below. Below `settings`, Qory Apiary reads each
+  # property's schema, which validates a connection's settings, and what the properties
+  # refer to; not the top level's `type`, `required` or any rule across settings. The
+  # pointers the schema allows and Qory Apiary does not read: `/links` and below it,
+  # `/roles/model_provider/key_lifetime_days`,
+  # `/roles/model_provider/apis/#/oauth_refresh/scope`, and of the source role `connect`,
+  # `credential_scope`, `description`, `disconnect`, `program`, `setup` and below it, and
+  # `start`.
+  @schema_file Path.expand("../../../priv/contract/integration/description.schema.json", __DIR__)
+  @external_resource @schema_file
+  @pointer @schema_file
+           |> File.read!()
+           |> Jason.decode!()
+           |> get_in(["$defs", "must_understand", "items", "pattern"])
+           |> Regex.compile!()
+
+  @read_pointers ~w(
+    /description /domains /domains/# /egress_hosts /egress_hosts/# /egress_hosts/#/setting
+    /name /program_version /title /vendor /version /roles
+    /roles/credential /roles/credential/argument /roles/credential/hosts
+    /roles/credential/hosts/#
+    /roles/model_provider /roles/model_provider/apis /roles/model_provider/apis/#
+    /roles/model_provider/apis/#/auth /roles/model_provider/apis/#/endpoint
+    /roles/model_provider/apis/#/endpoint/setting /roles/model_provider/apis/#/format
+    /roles/model_provider/apis/#/key_prefixes /roles/model_provider/apis/#/key_prefixes/#
+    /roles/model_provider/apis/#/oauth_device
+    /roles/model_provider/apis/#/oauth_device/poll_url
+    /roles/model_provider/apis/#/oauth_device/redirect_uri
+    /roles/model_provider/apis/#/oauth_device/usercode_url
+    /roles/model_provider/apis/#/oauth_device/verification_url
+    /roles/model_provider/apis/#/oauth_refresh
+    /roles/model_provider/apis/#/oauth_refresh/client_id
+    /roles/model_provider/apis/#/oauth_refresh/url
+    /roles/model_provider/apis/#/paths /roles/model_provider/apis/#/paths/#
+    /roles/model_provider/apis/#/runtimes /roles/model_provider/apis/#/runtimes/#
+    /roles/model_provider/limit_windows /roles/model_provider/limit_windows/#
+    /roles/model_provider/models /roles/model_provider/models/#
+    /roles/model_provider/models/#/effort /roles/model_provider/models/#/effort/#
+    /roles/model_provider/models/#/id /roles/model_provider/models/#/title
+    /roles/source /roles/source/access /roles/source/apply /roles/source/apply/#
+    /roles/source/apply/#/header /roles/source/apply/#/hosts /roles/source/apply/#/hosts/#
+    /roles/source/apply/#/paths /roles/source/apply/#/paths/# /roles/source/apply/#/scheme
+    /roles/source/apply/#/username /roles/source/change_kinds /roles/source/change_kinds/#
+    /roles/source/collection_noun /roles/source/collection_noun/one
+    /roles/source/collection_noun/other /roles/source/comments /roles/source/guide
+    /roles/source/guide/connect /roles/source/guide/connect/after
+    /roles/source/guide/connect/before /roles/source/guide/connect/steps
+    /roles/source/guide/connect/steps/# /roles/source/guide/setup
+    /roles/source/guide/setup/after /roles/source/guide/setup/before
+    /roles/source/guide/setup/steps /roles/source/guide/setup/steps/#
+    /roles/source/item_noun /roles/source/item_noun/one /roles/source/item_noun/other
+    /roles/source/items /roles/source/secrets /roles/source/secrets/# /roles/source/targets
+    /settings /settings/properties /settings/properties/* /settings/properties/*/**
+    /settings/$schema /settings/$id /settings/$defs /settings/$defs/** /settings/definitions
+    /settings/definitions/**
+  )
+  @read Regex.compile!(
+          "\\A(?:" <>
+            Enum.map_join(@read_pointers, "|", fn pointer ->
+              pointer
+              |> Regex.escape()
+              |> String.replace("\\#", "(?:0|[1-9][0-9]*)")
+              |> String.replace("/\\*\\*", "(?:/(?:[^/~]|~[01])*)+")
+              |> String.replace("\\*", "(?:[^/~]|~[01])+")
+            end) <> ")\\z"
+        )
 
   @settings_max 65_536
   @max_bytes 262_144
@@ -274,8 +346,31 @@ defmodule Apiary.Integrations.Description do
       |> get_in(["roles", "source", "apply"])
       |> ApplyTemplates.problems(egress_host_entries(document))
 
-    without_file ++ nested ++ argument ++ apply
+    not_read =
+      for pointer <- List.wrap(document["must_understand"]),
+          not reads?(pointer),
+          do: {:must_understand, pointer}
+
+    without_file ++ nested ++ argument ++ apply ++ not_read
   end
+
+  @doc """
+  reads?/1 is whether Qory Apiary reads the member of a description at `pointer`, a JSON
+  Pointer counted from the description: one that the schema's `must_understand` allows
+  and that Qory Apiary reads. Below `settings`, those are each property's schema and what
+  it refers to.
+  """
+  @spec reads?(term) :: boolean
+  def reads?(pointer) when is_binary(pointer),
+    do: Regex.match?(@pointer, pointer) and Regex.match?(@read, pointer)
+
+  def reads?(_pointer), do: false
+
+  @doc false
+  # read_pointers/0 is the pointers of a description that Qory Apiary reads, written as
+  # `reads?/1` takes them.
+  @spec read_pointers() :: [String.t()]
+  def read_pointers, do: @read_pointers
 
   defp nested_secret?(%{} = schema) do
     Enum.any?(schema, fn
@@ -405,6 +500,19 @@ defmodule Apiary.Integrations.Description do
   @spec source_apply(t) :: [map] | nil
   def source_apply(%__MODULE__{document: document}),
     do: get_in(document, ["roles", "source", "apply"])
+
+  @doc false
+  # credential_scope/1 is how far one credential the adapter answers to a run-credential
+  # call reaches, the source role's `credential_scope`: `:grant`, every resource of the
+  # grant, where it says `grant`; else `:resource`, only the resources of the call, also
+  # where it says nothing and for a description with no source role.
+  @spec credential_scope(t) :: :resource | :grant
+  def credential_scope(%__MODULE__{document: document}) do
+    case get_in(document, ["roles", "source", "credential_scope"]) do
+      "grant" -> :grant
+      _resource -> :resource
+    end
+  end
 
   @doc false
   # exact_egress_hosts/1 is the entries of `egress_hosts` that are hosts, each exact, in

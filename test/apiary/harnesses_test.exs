@@ -159,7 +159,6 @@ defmodule Apiary.HarnessesTest do
       for source <- [
             Map.merge(@root, %{"path" => "stacks/web", "stack" => "web"}),
             Map.merge(@root, %{"path" => "modules/lint", "module" => "lint"}),
-            Map.merge(@root, %{"stack" => "web", "module" => "lint"}),
             Map.delete(@root, "ref"),
             Map.delete(@root, "git"),
             Map.put(@root, "stack", "../web")

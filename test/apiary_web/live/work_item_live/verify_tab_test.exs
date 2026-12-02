@@ -642,6 +642,44 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       assert note == "Change AC-2: #{edited}\n\nAsk design."
     end
 
+    @proposal_ac3 "AC-3 Demo: on a phone, the voucher line shows the code in full."
+
+    # A question about the acceptance criteria with no item: its first option proposes the
+    # wording of a new criterion.
+    @add_question @ac_question
+                  |> Map.put("about", %{"type" => "acceptance-criteria", "name" => "main"})
+                  |> Map.put("options", [
+                    %{
+                      "title" => "Add AC-3",
+                      "explanation" => "A new criterion with the wording below.",
+                      "proposal" => @proposal_ac3
+                    },
+                    %{"title" => "Leave the criteria", "explanation" => "AC-2 covers it."}
+                  ])
+
+    test "the member edits the wording of a new criterion under Add: the answer stores it", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = waiting_at_verify!(scope, [@add_question])
+      view = tab(conn, scope, work_item)
+      field = "work-item-tab-questions-open-answer-1-1"
+
+      assert has_element?(view, "label##{field}-label[for=#{field}]", "Add:")
+      assert has_element?(view, "##{field}-box ##{field}-wording", @proposal_ac3)
+
+      edited = "AC-3 Demo: on a phone, the voucher line shows the first 8 characters."
+
+      send_answers(view, work_item, %{
+        "q1" => %{"option" => "1", "wording" => edited, "note" => "Ask design."}
+      })
+
+      confirm_spend(view)
+
+      assert %{"option" => "Add AC-3", "note" => note} = answer_of(work_item, "q1")
+      assert note == "Add: #{edited}\n\nAsk design."
+    end
+
     test "the agent's wording, its line breaks given as CR LF or CR, is the option alone", %{
       conn: conn,
       scope: scope
@@ -724,6 +762,27 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
         focus = view |> element("#work-item-tab-questions-open-focus-1-1[hidden]") |> render()
         assert focus =~ "##{field}"
       end
+    end
+
+    test "Add: with the field cleared shows its line on the field, and sends nothing", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = waiting_at_verify!(scope, [@add_question])
+      view = tab(conn, scope, work_item)
+      field = "work-item-tab-questions-open-answer-1-1-wording"
+
+      send_answers(view, work_item, %{"q1" => %{"option" => "1", "wording" => " \n "}})
+
+      assert has_element?(
+               view,
+               "##{field}-error",
+               "Write the wording to add, or pick another option."
+             )
+
+      assert has_element?(view, "##{field}[aria-invalid=true][aria-describedby=#{field}-error]")
+      refute has_element?(view, "#spend-dialog")
+      assert answer_of(work_item, "q1") == nil
     end
 
     test "a wording with an invisible character shows the error on its field", %{
@@ -1071,6 +1130,35 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
       assert has_element?(view, "#work-item-tab-output-verification")
       refute has_element?(view, "#work-item-tab-output-demo-video")
+    end
+  end
+
+  describe "script_scenario/2" do
+    test "a script with no title, and steps that are not a list: no title and no steps" do
+      assert VerifyTab.script_scenario("scenario-2", %{"steps" => "Pick Cancel booking"}) == %{
+               number: 2,
+               title: nil,
+               steps: [],
+               artifact: %{name: "scenario-2"}
+             }
+
+      assert %{title: nil, steps: []} =
+               VerifyTab.script_scenario("scenario-3", %{"title" => 3, "steps" => %{"a" => 1}})
+    end
+
+    test "only steps with a title count, and the number is the script's" do
+      data = %{
+        "scenario" => "scenario-4",
+        "title" => "Cancel",
+        "steps" => [%{"title" => "Pick Cancel booking", "expected" => 1}, %{"expected" => "No."}]
+      }
+
+      assert VerifyTab.script_scenario("other", data) == %{
+               number: 4,
+               title: "Cancel",
+               steps: [%{title: "Pick Cancel booking", expected: nil}],
+               artifact: %{name: "other"}
+             }
     end
   end
 

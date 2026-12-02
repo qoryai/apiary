@@ -7,6 +7,11 @@ defmodule Apiary.Adapters.Wire do
   # in an error. Every function answers `:error` for anything it does not accept, never
   # raises on input.
   #
+  # Each body reader below ignores a member that its schema does not define, at any
+  # depth, and returns nothing of it. It refuses a body whose `must_understand` lists a
+  # member that it does not read (`Apiary.Contract.MustUnderstand`); `reads/1` is each
+  # reader's members.
+  #
   # `decode/1` reads a raw body strictly: a JSON object, with no member twice in it or in
   # any object inside it, which a parser that keeps the last of them cannot tell
   # (`definitions.schema.json`: "no object repeats a member, at any depth"). A number
@@ -27,8 +32,8 @@ defmodule Apiary.Adapters.Wire do
   # 5 digits whose value is from 1 to 65,535. Every `%` starts a percent-encoding.
   #
   # `declaration/1` reads the raw body of `POST /v1/adapter` (`adapter.schema.json`),
-  # decoded as `decode/1` decodes it: exactly `version` (1), `time`, `connect_url`, `sync`,
-  # which holds exactly `default_interval` and `minimum_interval`, integers from 60 to
+  # decoded as `decode/1` decodes it: `version` (1), `time`, `connect_url`, `sync`,
+  # which has `default_interval` and `minimum_interval`, integers from 60 to
   # 86,400, the minimum at most the default, and `sends_changes`, a boolean, `setup_url`
   # when given (`setup_url?/1`; nil when absent: the adapter has nothing to set up),
   # `call_url` when given (`call_url?/1`; nil when absent: Qory Apiary does not call it), and
@@ -38,7 +43,8 @@ defmodule Apiary.Adapters.Wire do
   # the last, found by a scan of the raw body (`member_value/2`), so the description's
   # limit on its raw bytes, 256 KiB, is measured on what the adapter sent: an encoding of
   # the decoded value would write its numbers and its whitespace otherwise, `1e5` as
-  # `1.0e5`.
+  # `1.0e5`. A pointer below `/description` in the body's `must_understand` is read when
+  # `Apiary.Integrations.Description.reads?/1` holds for the rest of it.
   #
   # `call_url?/1` holds the address at which Qory Apiary calls the adapter
   # (`Apiary.Adapters.Calls`) to what `adapter.schema.json` allows of `call_url`: a URL as
@@ -52,30 +58,30 @@ defmodule Apiary.Adapters.Wire do
   # goes there as `state` (`Apiary.Adapters.SetupPass`). Any other query is allowed.
   #
   # `listing/1` reads the body of `POST /v1/source-collections`
-  # (`source-collections.schema.json`): exactly `version` (1), `time`, `connection_id`
-  # (`ac_` and sixteen characters), `collections`, at most 100, each exactly `ref`,
+  # (`source-collections.schema.json`): `version` (1), `time`, `connection_id`
+  # (`ac_` and sixteen characters), `collections`, at most 100, each with `ref`,
   # `url`, `title` and `grant_ref`, a ref, the grant of the same connection that covers
   # it, `target` when given (`target/1`), and
   # `items` when given, which is `false` (`items: true` when it is not given), and
   # `environment_ref` when given, 1 to 200 characters like a ref (nil when absent: the
-  # collection has no environment definition); and `listing`, exactly `id`, `part`,
+  # collection has no environment definition); and `listing`, with `id`, `part`,
   # `started_at` and `complete`. A ref named twice in one part is taken as the last time
   # it is named.
   #
   # `secrets_upload/1` reads the body of `POST /v1/adapter/secrets`
-  # (`adapter-secrets.schema.json`): exactly `version` (1), `time` and `sealed`, an object;
+  # (`adapter-secrets.schema.json`): `version` (1), `time` and `sealed`, an object;
   # `Apiary.Secrets.AdapterSealing` reads what `sealed` holds.
   #
   # `source_disconnect/1` reads the body of `POST /v1/sources/disconnect`
-  # (`sources-disconnect.schema.json`): exactly `version` (1), `time`, `connection_id`
+  # (`sources-disconnect.schema.json`): `version` (1), `time`, `connection_id`
   # (`ac_` and sixteen characters, as a listing names it) and `collection_ref`.
   #
-  # `grant_report/1` reads the body of `POST /v1/grants` (`grant.schema.json`): exactly
-  # `version` (1), `time`, `connection_id`, `grant_ref`, `account` (an object of exactly
+  # `grant_report/1` reads the body of `POST /v1/grants` (`grant.schema.json`):
+  # `version` (1), `time`, `connection_id`, `grant_ref`, `account` (an object with
   # `ref` and `title`) and `pass_nonce`.
   #
   # `grant_end/1` reads the body of `POST /v1/grants/end` (`grant-end.schema.json`):
-  # exactly `version` (1), `time`, `connection_id` and `grant_ref`.
+  # `version` (1), `time`, `connection_id` and `grant_ref`.
   #
   # Their text is counted in code points, as the contract's lengths are, and none of it
   # may hold U+0000, which the database cannot keep. A part numbered past `max_part/0`,
@@ -116,13 +122,48 @@ defmodule Apiary.Adapters.Wire do
   @listing_body_keys ~w(collections connection_id listing time version)
   @listing_keys ~w(complete id part started_at)
   @collection_keys ~w(grant_ref ref title url)
-  @target_keys ~w(address collection)
   @address_keys ~w(path system)
   @disconnect_keys ~w(collection_ref connection_id time version)
   @grant_report_keys ~w(account connection_id grant_ref pass_nonce time version)
   @account_keys ~w(ref title)
   @grant_end_keys ~w(connection_id grant_ref time version)
   @secrets_upload_keys ~w(sealed time version)
+  @sealed_keys ~w(ct enc server_key suite)
+
+  # A target's pointers below the member that has it (`target/1`).
+  @target_reads [
+    ["target"],
+    ["target", "address"],
+    ["target", "address", "path"],
+    ["target", "address", "system"],
+    ["target", "collection"]
+  ]
+
+  # The members each body reader reads, as `Apiary.Contract.MustUnderstand.check/2` takes
+  # them.
+  @reads %{
+    declaration:
+      Enum.map(~w(call_url connect_url description setup_url sync), &[&1]) ++
+        [["description", {:below, &Apiary.Integrations.Description.reads?/1}]] ++
+        Enum.map(@sync_keys, &["sync", &1]) ++ [["time"], ["version"]],
+    listing:
+      [["collections"], ["collections", :index]] ++
+        Enum.map(
+          ~w(environment_ref grant_ref items ref title url),
+          &["collections", :index, &1]
+        ) ++
+        Enum.map(@target_reads, &["collections", :index | &1]) ++
+        [["connection_id"], ["listing"]] ++
+        Enum.map(@listing_keys, &["listing", &1]) ++ [["time"], ["version"]],
+    source_disconnect: Enum.map(@disconnect_keys, &[&1]),
+    grant_report:
+      [["account"]] ++
+        Enum.map(@account_keys, &["account", &1]) ++
+        Enum.map(~w(connection_id grant_ref pass_nonce time version), &[&1]),
+    grant_end: Enum.map(@grant_end_keys, &[&1]),
+    secrets_upload:
+      [["sealed"]] ++ Enum.map(@sealed_keys, &["sealed", &1]) ++ [["time"], ["version"]]
+  }
   @max_collections 100
   @max_part 10_000
   @max_title 1024
@@ -195,6 +236,17 @@ defmodule Apiary.Adapters.Wire do
           connection_id: String.t(),
           collection_ref: String.t()
         }
+
+  # The members the body reader `kind` reads, each a list of member names with `:index`
+  # for an index of a list (`Apiary.Contract.MustUnderstand`).
+  @doc false
+  @spec reads(atom) :: [Apiary.Contract.MustUnderstand.pointer()]
+  def reads(kind), do: Map.fetch!(@reads, kind)
+
+  # The pointers of a target below the member that has it, for a reader of items.
+  @doc false
+  @spec target_reads() :: [Apiary.Contract.MustUnderstand.pointer()]
+  def target_reads, do: @target_reads
 
   # The shortest and the longest interval the contract allows, in seconds.
   @doc false
@@ -300,16 +352,15 @@ defmodule Apiary.Adapters.Wire do
   @spec declaration(term) :: {:ok, declaration} | :error
   def declaration(raw) when is_binary(raw) do
     with {:ok, body} <- decode(raw),
-         true <-
-           Enum.sort(Map.keys(Map.drop(body, ["setup_url", "call_url"]))) ==
-             @declaration_keys,
+         true <- has?(body, @declaration_keys),
+         :ok <- understood(body, :declaration),
          true <- body["version"] === 1,
          {:ok, time} <- time(body["time"]),
          true <- url?(body["connect_url"]),
          {:ok, setup_url} <- setup_url(body),
          {:ok, call_url} <- call_url(body),
          %{} = sync <- body["sync"],
-         true <- Enum.sort(Map.keys(sync)) == @sync_keys,
+         true <- has?(sync, @sync_keys),
          default when is_integer(default) <- sync["default_interval"],
          minimum when is_integer(minimum) <- sync["minimum_interval"],
          true <- default in @min_interval..@max_interval,
@@ -490,7 +541,8 @@ defmodule Apiary.Adapters.Wire do
   @doc false
   @spec listing(term) :: {:ok, listing} | :error
   def listing(%{} = body) do
-    with true <- Enum.sort(Map.keys(body)) == @listing_body_keys,
+    with true <- has?(body, @listing_body_keys),
+         :ok <- understood(body, :listing),
          true <- body["version"] === 1,
          {:ok, time} <- time(body["time"]),
          true <- Apiary.Adapters.Connection.public_id?(body["connection_id"]),
@@ -531,9 +583,7 @@ defmodule Apiary.Adapters.Wire do
     with {:ok, target} <- target(item),
          {:ok, items} <- items(item),
          {:ok, environment_ref} <- environment_ref(item),
-         true <-
-           Enum.sort(Map.keys(Map.drop(item, ["target", "items", "environment_ref"]))) ==
-             @collection_keys,
+         true <- has?(item, @collection_keys),
          true <- text?(item["ref"], 1, @max_ref),
          true <- url?(item["url"]),
          true <- text?(item["title"], 1, @max_title),
@@ -569,15 +619,15 @@ defmodule Apiary.Adapters.Wire do
   defp environment_ref(%{}), do: {:ok, nil}
 
   # The `target` of `item`, a collection or an item (`$defs/target`): `{:ok, target}`,
-  # `{:ok, nil}` when `item` has none, or `:error`. A target has exactly `collection`, a
-  # ref, and `address` when given, which has exactly `system`, a host name, and `path`, 1
-  # to 200 characters with no control character. The collection need not be the one the
-  # target is of: a ticket's changes can go to another collection of the adapter.
+  # `{:ok, nil}` when `item` has none, or `:error`. A target has `collection`, a ref, and
+  # `address` when given, which has `system`, a host name, and `path`, 1 to 200
+  # characters with no control character; any other member of either is ignored. The
+  # collection need not be the one the target is of: a ticket's changes can go to another
+  # collection of the adapter.
   @doc false
   @spec target(map) :: {:ok, target | nil} | :error
-  def target(%{"target" => %{} = target}) when map_size(target) <= 2 do
-    with true <- Map.keys(target) -- @target_keys == [],
-         true <- text?(target["collection"], 1, @max_ref),
+  def target(%{"target" => %{} = target}) do
+    with true <- text?(target["collection"], 1, @max_ref),
          {:ok, address} <- address(target) do
       {:ok, Map.put(address, :collection, target["collection"])}
     else
@@ -590,8 +640,8 @@ defmodule Apiary.Adapters.Wire do
 
   # A target's `address`: `{:ok, %{system:, path:}}`, both nil when the target has none,
   # or `:error`.
-  defp address(%{"address" => %{} = address}) when map_size(address) == 2 do
-    with true <- Enum.sort(Map.keys(address)) == @address_keys,
+  defp address(%{"address" => %{} = address}) do
+    with true <- has?(address, @address_keys),
          system when is_binary(system) <- address["system"],
          true <- Regex.match?(@system, system),
          path when is_binary(path) <- address["path"],
@@ -610,7 +660,7 @@ defmodule Apiary.Adapters.Wire do
   @doc false
   @spec listing_part(term) :: {:ok, map} | :error
   def listing_part(%{} = listing) do
-    with true <- Enum.sort(Map.keys(listing)) == @listing_keys,
+    with true <- has?(listing, @listing_keys),
          true <- text?(listing["id"], 1, @max_ref),
          part when is_integer(part) and part in 1..@max_part <- listing["part"],
          {:ok, started_at} <- time(listing["started_at"]),
@@ -628,7 +678,8 @@ defmodule Apiary.Adapters.Wire do
   @doc false
   @spec source_disconnect(term) :: {:ok, source_disconnect} | :error
   def source_disconnect(%{} = body) do
-    with true <- Enum.sort(Map.keys(body)) == @disconnect_keys,
+    with true <- has?(body, @disconnect_keys),
+         :ok <- understood(body, :source_disconnect),
          true <- body["version"] === 1,
          {:ok, time} <- time(body["time"]),
          true <- Apiary.Adapters.Connection.public_id?(body["connection_id"]),
@@ -646,14 +697,15 @@ defmodule Apiary.Adapters.Wire do
 
   def source_disconnect(_body), do: :error
 
-  # The body of `POST /v1/grants` (`grant.schema.json`), decoded (`decode/1`): exactly
-  # `version` (1), `time`, `connection_id`, `grant_ref`, a ref, `account`, exactly `ref`,
+  # The body of `POST /v1/grants` (`grant.schema.json`), decoded (`decode/1`):
+  # `version` (1), `time`, `connection_id`, `grant_ref`, a ref, `account`, with `ref`,
   # a ref, and `title`, 1 to 1,024 code points in one line (`line?/1`), and `pass_nonce`,
   # 16 bytes in base64url without padding, decoded strictly. `{:ok, report}` or `:error`.
   @doc false
   @spec grant_report(term) :: {:ok, grant_report} | :error
   def grant_report(%{} = body) do
-    with true <- Enum.sort(Map.keys(body)) == @grant_report_keys,
+    with true <- has?(body, @grant_report_keys),
+         :ok <- understood(body, :grant_report),
          true <- body["version"] === 1,
          {:ok, time} <- time(body["time"]),
          true <- Apiary.Adapters.Connection.public_id?(body["connection_id"]),
@@ -677,7 +729,7 @@ defmodule Apiary.Adapters.Wire do
 
   # A grant report's `account`: `{:ok, %{ref: ref, title: title}}` or `:error`.
   defp account(%{} = account) do
-    with true <- Enum.sort(Map.keys(account)) == @account_keys,
+    with true <- has?(account, @account_keys),
          true <- text?(account["ref"], 1, @max_ref),
          true <- text?(account["title"], 1, @max_title),
          true <- line?(account["title"]) do
@@ -690,12 +742,13 @@ defmodule Apiary.Adapters.Wire do
   defp account(_account), do: :error
 
   # The body of `POST /v1/grants/end` (`grant-end.schema.json`), decoded (`decode/1`):
-  # exactly `version` (1), `time`, `connection_id` and `grant_ref`, a ref.
+  # `version` (1), `time`, `connection_id` and `grant_ref`, a ref.
   # `{:ok, grant_end}` or `:error`.
   @doc false
   @spec grant_end(term) :: {:ok, grant_end} | :error
   def grant_end(%{} = body) do
-    with true <- Enum.sort(Map.keys(body)) == @grant_end_keys,
+    with true <- has?(body, @grant_end_keys),
+         :ok <- understood(body, :grant_end),
          true <- body["version"] === 1,
          {:ok, time} <- time(body["time"]),
          true <- Apiary.Adapters.Connection.public_id?(body["connection_id"]),
@@ -709,24 +762,38 @@ defmodule Apiary.Adapters.Wire do
   def grant_end(_body), do: :error
 
   # The raw body of `POST /v1/adapter/secrets` (`adapter-secrets.schema.json`), decoded as
-  # `decode/1` decodes it: exactly `version` (1), `time` and `sealed`, an object, whose
-  # members `Apiary.Secrets.AdapterSealing.open_upload/4` reads. `{:ok, upload}` or
-  # `:error`.
+  # `decode/1` decodes it: `version` (1), `time` and `sealed`, an object without `values`,
+  # the secrets in clear, which the schema refuses. Of `sealed`, only `suite`,
+  # `server_key`, `enc` and `ct` are returned, the members
+  # `Apiary.Secrets.AdapterSealing.open_upload/4` reads. `{:ok, upload}` or `:error`.
   @doc false
   @spec secrets_upload(term) :: {:ok, %{time: DateTime.t(), sealed: map}} | :error
   def secrets_upload(raw) when is_binary(raw) do
     with {:ok, body} <- decode(raw),
-         true <- Enum.sort(Map.keys(body)) == @secrets_upload_keys,
+         true <- has?(body, @secrets_upload_keys),
+         :ok <- understood(body, :secrets_upload),
          true <- body["version"] === 1,
          {:ok, time} <- time(body["time"]),
-         %{} = sealed <- body["sealed"] do
-      {:ok, %{time: time, sealed: sealed}}
+         %{} = sealed <- body["sealed"],
+         false <- Map.has_key?(sealed, "values") do
+      {:ok, %{time: time, sealed: Map.take(sealed, @sealed_keys)}}
     else
       _ -> :error
     end
   end
 
   def secrets_upload(_raw), do: :error
+
+  # Whether `map` has every member of `required`. A member it has besides is ignored.
+  defp has?(map, required), do: Enum.all?(required, &Map.has_key?(map, &1))
+
+  # The body's `must_understand`, held to the members the reader `kind` reads.
+  defp understood(body, kind) do
+    Apiary.Contract.MustUnderstand.check(
+      Map.get(body, "must_understand", :absent),
+      Map.fetch!(@reads, kind)
+    )
+  end
 
   # Whether `value` is a string of `min` to `max` code points, with no U+0000.
   @doc false

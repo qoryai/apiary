@@ -31,6 +31,14 @@ defmodule ApiaryWeb.SecretLive.Index do
     once: the page never renders it, nor keeps it in an assign, so the field is empty
     after a save and after a refused one, and the form the context hands back holds none
     (`Apiary.Secrets.change_secret/2`).
+  - **Package sources** (`Apiary.Secrets.PackageSource`, with the features `factory` and
+    `secrets`): New secret and Edit name and note have the part "Package source for
+    checks", a checkbox and, once it is ticked, the hosts, the paths and the sign-in, with
+    a user name or a header name as the sign-in takes one. The part's fields show and hide
+    in the browser alone, by the checkbox and the choice (`package_part/1`); the page
+    reads them only when the checkbox is ticked, and saves them with the secret
+    (`Apiary.Secrets.create_secret/2`, `Apiary.Secrets.update_secret/3`). The list marks
+    such a secret "Package source", and its menu has no Add value, as it takes one value.
   - **Model provider keys** (`Apiary.Secrets.list_provider_keys/2`, with the features
     `factory` and `secrets`): the secrets whose values are the keys of a model provider
     added for this workspace alone, in the Secrets tab among the others, each with its
@@ -70,7 +78,7 @@ defmodule ApiaryWeb.SecretLive.Index do
   alias Apiary.{Access, Connections, ModelKeys, Secrets, Variables}
   alias Apiary.Connections.Connection
   alias Apiary.ModelKeys.{Identity, Login, Setting}
-  alias Apiary.Secrets.{Secret, Value}
+  alias Apiary.Secrets.{PackageSource, Secret, Value}
   alias Apiary.Variables.{Agent, Denied, Variable}
   alias ApiaryWeb.{ModelKeyComponents, ModelKeyDevice, People, SettingsComponents, UserAuth}
   alias ApiaryWeb.SecretLive.Query
@@ -421,7 +429,7 @@ defmodule ApiaryWeb.SecretLive.Index do
       <:col :let={row} label={gettext("Values")}>
         <%= case row do %>
           <% {:secret, secret} -> %>
-            {values_words(secret, @keys)}
+            {values_words(secret, @keys, @package_shown)}
           <% {:value, _secret, _value} -> %>
         <% end %>
       </:col>
@@ -470,10 +478,15 @@ defmodule ApiaryWeb.SecretLive.Index do
     """
   end
 
-  # How many values a secret has; for a model provider's keys, after "Model provider key".
-  defp values_words(%Secret{values: [%Value{value_id: nil}]}, _keys), do: gettext("One value")
+  # How many values a secret has; for a model provider's keys, after "Model provider key",
+  # and for a package source, where the part is shown, after "Package source".
+  defp values_words(%Secret{values: [%Value{value_id: nil}]} = secret, _keys, package_shown) do
+    if package_shown and package_source?(secret),
+      do: Enum.join([gettext("Package source"), gettext("One value")], " · "),
+      else: gettext("One value")
+  end
 
-  defp values_words(%Secret{} = secret, keys) do
+  defp values_words(%Secret{} = secret, keys, _package_shown) do
     count =
       ngettext("%{number} value", "%{number} values", length(secret.values),
         number: Format.number(length(secret.values))
@@ -483,6 +496,9 @@ defmodule ApiaryWeb.SecretLive.Index do
       do: Enum.join([gettext("Model provider key"), count], " · "),
       else: count
   end
+
+  defp package_source?(%Secret{package_source: %PackageSource{}}), do: true
+  defp package_source?(%Secret{}), do: false
 
   # A secret is one row; a secret with several values, or one value with a value id, has
   # a line under it for each value, with the value's own acts.
@@ -575,7 +591,7 @@ defmodule ApiaryWeb.SecretLive.Index do
         {gettext("Change value…")}
       </.menu_item>
       <.menu_item
-        :if={!@key}
+        :if={!@key and not package_source?(@secret)}
         id={"secret-#{@secret.public_id}-add"}
         patch={secret_path(@scope, @secret, :add_value)}
         aria-label={gettext("Add value to %{name}", name: @secret.name)}
@@ -1029,6 +1045,7 @@ defmodule ApiaryWeb.SecretLive.Index do
         </div>
       </div>
       <.input field={@form[:note]} label={gettext("What it is for")} optional autocomplete="off" />
+      <.package_part :if={@package_shown} package={@package} errors={@package_errors} />
       <.page_form_foot
         id="secret-save"
         cancel={list_path(@current_scope, :secrets, @query)}
@@ -1042,7 +1059,7 @@ defmodule ApiaryWeb.SecretLive.Index do
     """
   end
 
-  # A secret's name and what it is for: its values stay as they are.
+  # A secret's name, what it is for and its package source: its values stay as they are.
   defp form_page(%{act: :edit_secret} = assigns) do
     ~H"""
     <.form for={@form} id="secret-form" phx-submit="update_secret" class="grid gap-4" novalidate>
@@ -1056,6 +1073,7 @@ defmodule ApiaryWeb.SecretLive.Index do
         phx-mounted={JS.focus()}
       />
       <.input field={@form[:note]} label={gettext("What it is for")} optional autocomplete="off" />
+      <.package_part :if={@package_shown} package={@package} errors={@package_errors} />
       <.page_form_foot
         id="secret-save"
         cancel={list_path(@current_scope, :secrets, @query)}
@@ -1597,6 +1615,118 @@ defmodule ApiaryWeb.SecretLive.Index do
     """
   end
 
+  attr :package, :map, required: true, doc: "the part's fields as the person left them"
+  attr :errors, :map, required: true, doc: "the messages of a refused save, by field"
+
+  # The part of New secret and Edit name and note that marks the secret as a package
+  # source: the checkbox, then its fields. The browser alone shows and hides them, with no
+  # event: the fields while the checkbox is ticked, User name while the sign-in is User
+  # name and password, Header name while it is Header (the `group-has-*` classes read the
+  # checkbox and the chosen option). A field out of sight is sent all the same, and the
+  # page reads the part only when the checkbox is ticked (`package_attrs/1`).
+  defp package_part(assigns) do
+    ~H"""
+    <div id="secret-package-source" class="group/package grid gap-4">
+      <div class="grid gap-1.5">
+        <.input
+          type="checkbox"
+          id="secret_package_source"
+          name="secret[package_source]"
+          checked={@package.on}
+          label={gettext("Package source for checks")}
+          errors={Map.get(@errors, :package_source, [])}
+          class="package-source-toggle"
+          aria-describedby="secret_package_source-hint"
+        />
+        <p id="secret_package_source-hint" class="text-[12.5px]/[18px] text-muted">
+          {gettext(
+            "Verify's checks can install packages from these hosts. Use a token that can only read packages."
+          )}
+        </p>
+      </div>
+      <div
+        id="secret-package-fields"
+        class="hidden gap-4 group-has-[.package-source-toggle:checked]/package:grid"
+      >
+        <.input
+          type="textarea"
+          id="secret_hosts"
+          name="secret[hosts]"
+          value={@package.hosts}
+          label={gettext("Hosts")}
+          hint={gettext("One host per line, such as npm.example.com. At most 16.")}
+          errors={Map.get(@errors, :hosts, [])}
+          rows="3"
+          autocomplete="off"
+          spellcheck="false"
+          class="font-mono"
+        />
+        <.input
+          type="textarea"
+          id="secret_paths"
+          name="secret[paths]"
+          value={@package.paths}
+          label={gettext("Paths")}
+          hint={
+            gettext(
+              "The package paths on these hosts, one per line, such as /npm/*. Leave out the sign-in and token paths."
+            )
+          }
+          errors={Map.get(@errors, :paths, [])}
+          rows="3"
+          autocomplete="off"
+          spellcheck="false"
+          class="font-mono"
+        />
+        <.input
+          type="select"
+          id="secret_scheme"
+          name="secret[scheme]"
+          value={@package.scheme}
+          label={gettext("Sign-in")}
+          options={[
+            [key: gettext("Bearer token"), value: "bearer"],
+            [key: gettext("User name and password"), value: "basic", class: "sign-in-basic"],
+            [key: gettext("Header"), value: "header", class: "sign-in-header"]
+          ]}
+          errors={Map.get(@errors, :scheme, [])}
+        />
+        <div
+          id="secret-package-username"
+          class="hidden group-has-[.sign-in-basic:checked]/package:block"
+        >
+          <.input
+            id="secret_username"
+            name="secret[username]"
+            value={@package.username}
+            label={gettext("User name")}
+            errors={Map.get(@errors, :username, [])}
+            autocomplete="off"
+            spellcheck="false"
+            class="font-mono"
+          />
+        </div>
+        <div
+          id="secret-package-header"
+          class="hidden group-has-[.sign-in-header:checked]/package:block"
+        >
+          <.input
+            id="secret_header"
+            name="secret[header]"
+            value={@package.header}
+            label={gettext("Header name")}
+            hint={gettext("Such as X-Api-Key.")}
+            errors={Map.get(@errors, :header, [])}
+            autocomplete="off"
+            spellcheck="false"
+            class="font-mono"
+          />
+        </div>
+      </div>
+    </div>
+    """
+  end
+
   attr :form, Phoenix.HTML.Form, required: true
   attr :label, :string, default: nil
   attr :focus, :boolean, default: false, doc: "whether the field takes the focus as it mounts"
@@ -1877,7 +2007,9 @@ defmodule ApiaryWeb.SecretLive.Index do
         limit_windows: [],
         warning: nil,
         refusal: nil,
-        target_q: ""
+        target_q: "",
+        package: package_fields(nil),
+        package_errors: %{}
       )
       |> mays()
 
@@ -1893,7 +2025,10 @@ defmodule ApiaryWeb.SecretLive.Index do
     assign(socket,
       may_write: Access.can?(scope, :"secret.write", scope.workspace),
       may_write_keys: Access.can?(scope, :"provider.write", scope.organisation),
-      may_edit: Access.can?(scope, :"variable.edit", scope.workspace)
+      may_edit: Access.can?(scope, :"variable.edit", scope.workspace),
+      # The Package source part and its mark: with the `factory` feature, beside the
+      # page's `secrets`.
+      package_shown: Apiary.Features.visible?(scope, :factory)
     )
   end
 
@@ -1976,7 +2111,9 @@ defmodule ApiaryWeb.SecretLive.Index do
         key_errors: %{},
         limit_windows: [],
         warning: nil,
-        refusal: nil
+        refusal: nil,
+        package: package_fields(nil),
+        package_errors: %{}
       )
 
     socket =
@@ -2035,7 +2172,8 @@ defmodule ApiaryWeb.SecretLive.Index do
         assign(socket,
           act: :edit_secret,
           secret: secret,
-          form: secret_form(fresh(Secrets.change_secret(secret)))
+          form: secret_form(fresh(Secrets.change_secret(secret))),
+          package: package_fields(secret.package_source)
         )
       end,
       false
@@ -2331,13 +2469,21 @@ defmodule ApiaryWeb.SecretLive.Index do
         do: params |> Map.take(~w(name note)) |> Map.put("values", params["values"] || %{}),
         else: Map.take(params, ~w(name note value))
 
+    # A new secret is marked only when the checkbox is ticked.
+    attrs =
+      if ticked?(socket, params),
+        do: Map.put(attrs, "package_source", package_attrs(params)),
+        else: attrs
+
     case Secrets.create_secret(scope, attrs) do
       {:ok, secret} ->
         {:noreply, saved(socket, gettext("%{name} is saved.", name: secret.name))}
 
       {:error, %Ecto.Changeset{} = changeset} ->
         {:noreply,
-         assign(socket,
+         socket
+         |> package_refused(params, changeset)
+         |> assign(
            form: secret_form(changeset),
            values_kind: kind,
            value_rows: if(kind == "several", do: value_rows(changeset), else: value_rows()),
@@ -2357,13 +2503,27 @@ defmodule ApiaryWeb.SecretLive.Index do
        )
        when is_map(params) do
     %{current_scope: scope, secret: secret} = socket.assigns
+    attrs = Map.take(params, ~w(name note))
 
-    case Secrets.update_secret(scope, secret, Map.take(params, ~w(name note))) do
+    # Where the part is shown, the checkbox says what the secret is after the save: a
+    # package source with the part's fields, or none.
+    attrs =
+      if socket.assigns.package_shown,
+        do:
+          Map.put(
+            attrs,
+            "package_source",
+            if(ticked?(socket, params), do: package_attrs(params))
+          ),
+        else: attrs
+
+    case Secrets.update_secret(scope, secret, attrs) do
       {:ok, secret} ->
         {:noreply, saved(socket, gettext("%{name} is saved.", name: secret.name))}
 
       {:error, %Ecto.Changeset{} = changeset} ->
-        {:noreply, assign(socket, :form, secret_form(changeset))}
+        {:noreply,
+         socket |> package_refused(params, changeset) |> assign(:form, secret_form(changeset))}
 
       {:error, reason} ->
         {:noreply, refusal(socket, reason)}
@@ -2621,6 +2781,63 @@ defmodule ApiaryWeb.SecretLive.Index do
     if socket.assigns.may_edit,
       do: {:noreply, reload(socket)},
       else: {:noreply, refused(socket, :"variable.edit")}
+  end
+
+  # Whether the Package source part is shown and its checkbox ticked.
+  defp ticked?(socket, params),
+    do: socket.assigns.package_shown and params["package_source"] == "true"
+
+  # The part's fields as `Apiary.Secrets` takes a package source: the hosts and the paths
+  # one per line.
+  defp package_attrs(params) do
+    %{
+      "hosts" => lines(params["hosts"]),
+      "paths" => lines(params["paths"]),
+      "scheme" => params["scheme"],
+      "username" => params["username"],
+      "header" => params["header"]
+    }
+  end
+
+  defp lines(text) when is_binary(text), do: String.split(text, ["\r\n", "\n", "\r"], trim: true)
+  defp lines(_text), do: []
+
+  # The part as the form shows it: of a secret's package source, or empty, with the first
+  # sign-in chosen.
+  defp package_fields(%PackageSource{} = source) do
+    %{
+      on: true,
+      hosts: Enum.join(source.hosts, "\n"),
+      paths: Enum.join(source.paths, "\n"),
+      scheme: Atom.to_string(source.scheme),
+      username: source.username || "",
+      header: source.header || ""
+    }
+  end
+
+  defp package_fields(_none),
+    do: %{on: false, hosts: "", paths: "", scheme: "bearer", username: "", header: ""}
+
+  # A refused save shows the part again as the person left it, none of it a secret, with
+  # the messages under their fields.
+  defp package_refused(socket, params, changeset) do
+    text = fn name -> if is_binary(params[name]), do: params[name], else: "" end
+
+    assign(socket,
+      package: %{
+        on: params["package_source"] == "true",
+        hosts: text.("hosts"),
+        paths: text.("paths"),
+        scheme: if(params["scheme"] in ~w(basic header), do: params["scheme"], else: "bearer"),
+        username: text.("username"),
+        header: text.("header")
+      },
+      package_errors:
+        Map.new(
+          [:package_source | PackageSource.fields()],
+          &{&1, translate_errors(changeset.errors, &1)}
+        )
+    )
   end
 
   defp delete_secret(socket, scope, secret) do

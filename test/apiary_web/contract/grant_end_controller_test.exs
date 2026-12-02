@@ -127,11 +127,11 @@ defmodule ApiaryWeb.Contract.GrantEndControllerTest do
     assert signed_answer?(conn)
   end
 
-  test "the contract's invalid grant ends, and a member it does not define, are 400", ctx do
+  test "the contract's invalid grant end, and a must_understand of a member it does not define, are 400",
+       ctx do
     before = state(ctx)
 
-    for path <-
-          ~w(invalid/grant-end-without-grant-ref.json closed/grant-end-with-pass-nonce.json) do
+    for path <- ~w(invalid/grant-end-without-grant-ref.json) do
       written = fixture(path)
 
       body =
@@ -142,7 +142,11 @@ defmodule ApiaryWeb.Contract.GrantEndControllerTest do
       assert signed_answer?(conn)
     end
 
-    for overrides <- [%{"grant_ref" => ""}, %{"connection_id" => "ac_x"}, %{"reason" => "gone"}] do
+    for overrides <- [
+          %{"grant_ref" => ""},
+          %{"connection_id" => "ac_x"},
+          %{"reason" => "gone", "must_understand" => ["/reason"]}
+        ] do
       conn = send_end(ctx, body(ctx.connection, overrides))
       assert json_response(conn, 400) == @invalid, inspect(overrides)
     end

@@ -253,8 +253,9 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   # `names`), where a raise and a base are of the run's target and a raise's stage is the
   # run's stage (with `message`); then, under the lock, another base than the one stored
   # `409` `base_changed`, an id the work item does not have on that target `404`
-  # `not_found`, and a repeat or a close of a finding that another stage owns `400`
-  # `invalid_request` with `message`.
+  # `not_found`, a repeat or a close of a finding that another stage owns `400`
+  # `invalid_request` with `message`, and a close of a finding that needs approval `400`
+  # `invalid_request` with the event's `kind` in `names`.
   def post_findings(conn, %{"run_id" => run_id}) do
     with {:ok, run} <- run(conn, run_id),
          :ok <- reporting(run),
@@ -279,6 +280,9 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
 
       {:error, {:other_stage, index}} ->
         write_error(conn, {:error, :invalid_request, "events[#{index}].id", @finding_other_stage})
+
+      {:error, {:needs_approval, index}} ->
+        write_error(conn, {:error, :invalid_request, "events[#{index}].kind"})
 
       {:error, :base_changed} ->
         error(conn, 409, "base_changed")
@@ -378,7 +382,8 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   # ended is `409` `run_ended`, a run whose access is not `write` `409` `not_writable`
   # (`Apiary.Runs.Cancel.write_run?/2`), then the body (`400` `invalid_request`), then
   # `Apiary.Runs.PushedCommit.record/3`, which reads the run of the queue again under the
-  # work item's lock. A cancel that a member requested does not refuse the report.
+  # work item's lock and refuses a run with no target with `409` `not_writable`. A cancel
+  # that a member requested does not refuse the report.
   def pushed_commits(conn, %{"run_id" => run_id}) do
     with {:ok, run} <- run(conn, run_id),
          :ok <- reporting(run),

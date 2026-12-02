@@ -1,6 +1,7 @@
 defmodule Apiary.Stages.RunnerTest do
   use ExUnit.Case, async: true
 
+  alias Apiary.Dispatches.{DispatchRun, RunEnd}
   alias Apiary.Stages.Runner
 
   @person %{"kind" => "person", "approvers" => "members"}
@@ -25,7 +26,8 @@ defmodule Apiary.Stages.RunnerTest do
   # Build (§ 4 Figure 2): implement, then a loop of capture-demo and fix-demo-findings.
   defp build, do: stage([wf("implement"), loop([wf("capture-demo"), wf("fix-demo-findings")])])
 
-  defp pos(entry, loop_entry, round), do: %{entry: entry, loop_entry: loop_entry, round: round}
+  defp pos(entry, loop_entry, round, loop_rounds \\ %{}),
+    do: %{entry: entry, loop_entry: loop_entry, round: round, loop_rounds: loop_rounds}
 
   defp queued(%{actions: [{:queue, spec}]}),
     do: {spec.workflow, spec.entry, spec.loop_entry, spec.round}
@@ -47,6 +49,116 @@ defmodule Apiary.Stages.RunnerTest do
     }
 
   defp answer(text, question), do: %{"text" => text, "action" => "answer", "question" => question}
+
+  describe "the most sessions of one pass" do
+    @cap DispatchRun.max_machine_lifetime_minutes() * 60
+
+    # Each session weighs 1: the heaviest count is the count of the most sessions.
+    defp count(stage), do: Runner.heaviest(stage, fn _workflow -> 1 end, @cap)
+
+    # Each session weighs the seconds of a session of `minutes`; the machine's lifetime.
+    defp lifetime(stage, minutes) do
+      seconds = Runner.heaviest(stage, fn _workflow -> RunEnd.session_seconds(minutes) end, @cap)
+      RunEnd.lifetime_minutes("workflow", seconds)
+    end
+
+    test "a stage with no loop runs each workflow once" do
+      assert count(stage([wf("plan"), wf("implement")])) == 2
+      assert count(stage([])) == 0
+      # 25 + 2 × (30 + 15 + 90).
+      assert lifetime(stage([wf("plan"), wf("implement")]), 15) == 295
+    end
+
+    test "the last loop runs its body and the entries after it once per round" do
+      # plan-the-build, then three rounds of implement-changes and review-changes: 7.
+      build =
+        stage([
+          wf("plan-the-build"),
+          loop([wf("implement-changes"), wf("review-changes")])
+        ])
+
+      assert count(build) == 7
+      # 25 + 7 × (30 + 30 + 90).
+      assert lifetime(build, 30) == 1075
+
+      # The entries after the last loop run again with each round a failed check starts:
+      # a b a b.
+      assert count(stage([loop([wf("a")], 2), wf("b")])) == 4
+      assert count(explore()) == 3
+    end
+
+    test "an earlier loop that restarts runs the heaviest count of the entries after it in each round; a loop with no rounds runs 3" do
+      sequence = [
+        wf("plan"),
+        loop([wf("a"), wf("b")], 2),
+        %{"loop" => %{"body" => [wf("c")]}},
+        wf("d")
+      ]
+
+      # The first loop as the one that restarts runs the second loop's three rounds, each
+      # with d, in each of its own two: plan, then 2 × (a b, then 3 × c d), 17. The second
+      # loop as the one that restarts runs after the first's two rounds: plan a b a b,
+      # then 3 × c d, 11.
+      assert count(stage(sequence)) == 17
+    end
+
+    test "an earlier loop restarts with every entry after it when a condition passes over the last" do
+      # On a work item that is not on the track `t`, B is passed over, and a failed check
+      # restarts A: a c d three times, 9 sessions. A as the loop that restarts counts B in
+      # each round: 3 × (a b c d), 12.
+      sequence = [
+        loop([wf("a")], 3),
+        Map.put(loop([wf("b")], 1), "when", %{"track" => "t"}),
+        wf("c"),
+        wf("d")
+      ]
+
+      assert count(stage(sequence)) == 12
+    end
+
+    test "a later loop whose condition a session meets restarts in a round of the earlier one" do
+      # L restarts once with M passed over (a, x..v); in L's round 2, a stores `design`, M
+      # starts at round 1, and a failed check restarts M twice: (m, x..v) three times, 25
+      # sessions in all.
+      after_m = Enum.map(~w(x y z w v), &wf/1)
+
+      sequence =
+        [
+          loop([wf("a")], 2),
+          Map.put(loop([wf("m")], 3), "when", %{"input" => "design"})
+        ] ++ after_m
+
+      # L's two rounds, each a then M's three rounds with x..v: 2 × (1 + 3 × 6).
+      assert count(stage(sequence)) == 38
+
+      # Sessions of 30 minutes: the lifetime covers the 25 sessions the run can reach.
+      assert lifetime(stage(sequence), 30) >= 25 + 25 * (30 + 30 + 90)
+    end
+
+    test "each session weighs its workflow's weight, and the count stops at the cap" do
+      sequence = [loop([wf("long")], 2), loop([wf("short")], 3)]
+
+      weight = fn
+        "long" -> 1000
+        "short" -> 1
+      end
+
+      # long restarting: 2 × (long, 3 × short), 2006; short restarting after long's two
+      # rounds: 2000 + 3, 2003.
+      assert Runner.heaviest(stage(sequence), weight, @cap) == 2006
+      assert Runner.heaviest(stage(sequence), weight, 2001) == 2001
+    end
+
+    test "a stage of 20 loops of 10 rounds stops at the contract's most lifetime at once" do
+      sequence = for n <- 1..20, do: loop(Enum.map(1..10, &wf("w#{n}-#{&1}")), 10)
+
+      {micros, minutes} = :timer.tc(fn -> lifetime(stage(sequence), 1440) end)
+
+      assert minutes == DispatchRun.max_machine_lifetime_minutes()
+      assert count(stage(sequence)) == @cap
+      assert micros < 1_000_000
+    end
+  end
 
   describe "entering" do
     test "starts the sequence at once, a loop at its round 1" do
@@ -446,6 +558,46 @@ defmodule Apiary.Stages.RunnerTest do
                Runner.step(stage([wf("a")], gate: @none), pos(0, nil, 0), @passed, %{
                  open_blocking: [],
                  open_findings: ["f1: A name is too long."]
+               })
+    end
+
+    test "with an open finding that needs approval, a gate none waits for a member" do
+      for gate <- [@none, @person] do
+        seq = stage([wf("a")], gate: gate)
+
+        assert %{state: :at_gate, actions: []} =
+                 Runner.step(seq, pos(0, nil, 0), @passed, %{
+                   open_blocking: [],
+                   open_approval: [2]
+                 })
+      end
+    end
+
+    test "checks the gate again once a run closes the last one" do
+      at_gate = pos(1, nil, 1)
+
+      assert %{state: :done, position: ^at_gate, actions: [:approve, :advance]} =
+               Runner.step(stage([wf("a")], gate: @none), at_gate, :findings_closed, %{
+                 open_blocking: []
+               })
+
+      # A person's gate waits for a member's approval.
+      assert %{state: :at_gate, actions: []} =
+               Runner.step(stage([wf("a")]), at_gate, :findings_closed, %{open_blocking: []})
+
+      # A required output that fails its check keeps a gate none at its gate.
+      assert %{state: :at_gate, position: ^at_gate, actions: []} =
+               Runner.step(stage([wf("a")], gate: @none), at_gate, :findings_closed, %{
+                 open_blocking: [],
+                 failed_checks: ["spec"]
+               })
+
+      # An open finding that needs approval keeps a gate none at its gate: a run cannot
+      # close it.
+      assert %{state: :at_gate, position: ^at_gate, actions: []} =
+               Runner.step(stage([wf("a")], gate: @none), at_gate, :findings_closed, %{
+                 open_blocking: [],
+                 open_approval: [2]
                })
     end
   end
@@ -989,7 +1141,7 @@ defmodule Apiary.Stages.RunnerTest do
       outcome = Runner.step(seq, nil, :enter, %{})
       capture = skip("capture-demos", 0, 0, 1)
 
-      assert outcome.position == pos(1, nil, 1)
+      assert outcome.position == pos(1, nil, 1, %{0 => 1})
 
       assert [
                ^capture,
@@ -1090,7 +1242,7 @@ defmodule Apiary.Stages.RunnerTest do
       seq = stage([loop([wf("capture-demos", @demos)], 2), wf("verify-a-ticket")])
       outcome = Runner.step(seq, pos(2, nil, 1), :request_changes, %{counted: []})
 
-      assert outcome.position == pos(1, nil, 1)
+      assert outcome.position == pos(1, nil, 1, %{0 => 1})
 
       assert [
                {:skip, %{workflow: "capture-demos", round: 1}},
@@ -1248,7 +1400,7 @@ defmodule Apiary.Stages.RunnerTest do
       seq = stage([Map.put(loop([wf("fix")], 2), "when", @fast), wf("verify")])
       outcome = Runner.step(seq, pos(1, nil, 1), :request_changes, %{track: "standard"})
 
-      assert outcome.position == pos(1, nil, 1)
+      assert outcome.position == pos(1, nil, 1, %{0 => 1})
       assert [{:skip, %{workflow: "fix"}}, {:queue, %{workflow: "verify"}}] = outcome.actions
     end
 
@@ -1502,6 +1654,108 @@ defmodule Apiary.Stages.RunnerTest do
     end
   end
 
+  describe "a restart of a loop" do
+    @criteria_changed %{"when" => %{"input" => "acceptance-criteria", "changed" => true}}
+    @implement {0, 0, "implement"}
+
+    # A loop of implement, then a loop of check-criteria that runs while the criteria
+    # changed since its last passed run. The output check fails at every end.
+    defp restarting do
+      stage([
+        loop([wf("implement")], 3),
+        loop([wf("check-criteria", @criteria_changed)], 3)
+      ])
+    end
+
+    # The facts once implement stored the criteria at `stored` and check-criteria last
+    # passed on a run queued at `checked` (nil for none).
+    defp criteria_facts(stored, checked) do
+      passed =
+        if checked,
+          do: [%{entry: 1, loop_entry: 0, workflow: "check-criteria", queued_at: checked}],
+          else: []
+
+      %{
+        stored: %{"acceptance-criteria" => [%{at: stored, by: @implement}]},
+        passed: passed,
+        failed_checks: ["walkthrough"]
+      }
+    end
+
+    defp at_minute(minute), do: DateTime.add(~U[2026-11-28 10:00:00.000000Z], minute, :minute)
+
+    defp pass(outcome, facts),
+      do: Runner.step(restarting(), outcome.position, {:run, {:verdict, :passed, nil}}, facts)
+
+    test "a later loop that runs again on a new version does not reset the round of the loop that restarts" do
+      outcome = Runner.step(restarting(), nil, :enter, criteria_facts(at_minute(0), nil))
+      assert queued(outcome) == {"implement", 0, 0, 1}
+
+      # Each round: implement stores new criteria, check-criteria runs on them and passes,
+      # then the failed check starts implement again.
+      {outcome, runs} =
+        Enum.reduce(1..3, {outcome, [queued(outcome)]}, fn round, {outcome, runs} ->
+          stored = at_minute(round * 10)
+          checking = pass(outcome, criteria_facts(stored, at_minute(round * 10 - 5)))
+          assert queued(checking) == {"check-criteria", 1, 0, 1}
+
+          ended = pass(checking, criteria_facts(stored, at_minute(round * 10 + 1)))
+          restart = for {:queue, spec} <- ended.actions, do: {spec.workflow, spec.round}
+          {ended, runs ++ [queued(checking) | restart]}
+        end)
+
+      assert runs == [
+               {"implement", 0, 0, 1},
+               {"check-criteria", 1, 0, 1},
+               {"implement", 2},
+               {"check-criteria", 1, 0, 1},
+               {"implement", 3},
+               {"check-criteria", 1, 0, 1}
+             ]
+
+      assert %{state: :escalated, position: %{entry: 2, round: 3}} = outcome
+
+      assert [{:escalate, :round_limit, [%{"text" => "3 of 3 rounds ran."}, _check]}] =
+               outcome.actions
+    end
+
+    test "a restart records the round each loop left with" do
+      facts = criteria_facts(at_minute(10), at_minute(5))
+      checking = Runner.step(restarting(), pos(0, 0, 2), {:run, {:verdict, :passed, nil}}, facts)
+
+      assert checking.position == pos(1, 0, 1, %{0 => 2})
+
+      ended = pass(checking, criteria_facts(at_minute(10), at_minute(11)))
+
+      assert [{:checks_failed, 3, _gaps}, {:queue, %{workflow: "implement", round: 3}}] =
+               ended.actions
+
+      assert ended.position == pos(0, 0, 3, %{0 => 2, 1 => 1})
+    end
+
+    test "Run another round at the end restarts the loop at its next round" do
+      facts = criteria_facts(at_minute(10), at_minute(11))
+      at_end = pos(2, nil, 1, %{0 => 2, 1 => 1})
+      outcome = Runner.step(restarting(), at_end, {:another_round, :round_limit}, facts)
+
+      assert [{:queue, %{workflow: "implement", entry: 0, round: 3}}] = outcome.actions
+    end
+
+    test "a position with no loop rounds restarts from its round, as before" do
+      facts = criteria_facts(at_minute(10), at_minute(11))
+      checking = Map.delete(pos(1, 0, 1), :loop_rounds)
+
+      outcome = Runner.step(restarting(), checking, {:run, {:verdict, :passed, nil}}, facts)
+
+      assert [{:checks_failed, 2, _gaps}, {:queue, %{workflow: "implement", round: 2}}] =
+               outcome.actions
+
+      at_end = Map.delete(pos(2, nil, 1), :loop_rounds)
+      outcome = Runner.step(restarting(), at_end, {:another_round, :round_limit}, facts)
+      assert [{:queue, %{workflow: "implement", round: 2}}] = outcome.actions
+    end
+  end
+
   describe "feedback and the open findings" do
     @feedback %{"feedback" => "new"}
 
@@ -1711,7 +1965,7 @@ defmodule Apiary.Stages.RunnerTest do
 
       assert outcome == %{
                state: :waiting_workflow,
-               position: %{entry: 0, loop_entry: nil, round: 1},
+               position: pos(0, nil, 1),
                actions: []
              }
     end
@@ -1775,6 +2029,42 @@ defmodule Apiary.Stages.RunnerTest do
              ]
     end
 
+    test "a fix with no sentence end ends with a full stop in the round limit's point" do
+      points = [
+        Map.put(again("The plan and the code use two APIs."), "fix", "Move it back to Shape"),
+        Map.put(again("The export has no title."), "fix", "Is the title needed?")
+      ]
+
+      ended = {:run, {:verdict, :changes_requested, points}}
+
+      assert [{:escalate, :round_limit, [point]}] =
+               Runner.step(with_feedback(), pos(2, 1, 3), ended).actions
+
+      assert point["text"] ==
+               "3 of 3 rounds ran, and 2 review findings are still open. " <>
+                 "The plan and the code use two APIs. Move it back to Shape. " <>
+                 "The export has no title. Is the title needed?"
+    end
+
+    test "a verdict point's fix line follows its text in the round limit's point" do
+      points = [
+        Map.put(again("The plan and the code use two APIs."), "fix", "Move it back to Shape."),
+        again("The export has no title.")
+      ]
+
+      ended = {:run, {:verdict, :changes_requested, points}}
+
+      assert [{:escalate, :round_limit, [point]}] =
+               Runner.step(with_feedback(), pos(2, 1, 3), ended).actions
+
+      assert point["text"] ==
+               "3 of 3 rounds ran, and 2 review findings are still open. " <>
+                 "The plan and the code use two APIs. Move it back to Shape. " <>
+                 "The export has no title."
+
+      assert point["open_findings"] == 2
+    end
+
     test "the stage's open findings take the place of the verdict's points at a limit" do
       points = [again("The export has no title.")]
       open = %{open_findings: ["f2: The total is wrong.", "f1: A name is too long."]}
@@ -1798,6 +2088,33 @@ defmodule Apiary.Stages.RunnerTest do
       assert point["open_findings"] == 25
       assert point["text"] =~ "25 review findings are still open."
       assert String.ends_with?(point["text"], "f20: Point.")
+    end
+
+    test "at the round limit the stage's open findings keep their fixes" do
+      facts = %{
+        open_findings: ["f1: The total is wrong."],
+        limit_findings: ["f1: The total is wrong. Subtract the discount first."]
+      }
+
+      ended = {:run, {:verdict, :changes_requested, [again("Of the verdict.")]}}
+
+      assert [{:escalate, :round_limit, [point]}] =
+               Runner.step(with_feedback(), pos(2, 1, 3), ended, facts).actions
+
+      assert point["text"] ==
+               "3 of 3 rounds ran, and 1 review finding is still open. " <>
+                 "f1: The total is wrong. Subtract the discount first."
+
+      # After failed checks at the round limit too.
+      checks = Map.put(facts, :failed_checks, ["criteria"])
+
+      assert [{:escalate, :round_limit, [point | _checks]}] =
+               Runner.step(build(), pos(1, 1, 3), {:run, {:verdict, :passed, nil}}, checks).actions
+
+      assert String.ends_with?(
+               point["text"],
+               "f1: The total is wrong. Subtract the discount first."
+             )
     end
 
     test "the stage's open findings are in the point of a failed check at the round limit" do

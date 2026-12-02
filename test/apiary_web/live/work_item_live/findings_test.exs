@@ -58,8 +58,8 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
   end
 
   # A taken in work item whose first run does `first`, raises `count` blocking findings that
-  # the stage `stage_id` owns, and ends.
-  defp raised!(scope, stage_id, count, first) do
+  # the stage `stage_id` owns, each with `attrs` too, and ends.
+  defp raised!(scope, stage_id, count, first, attrs \\ %{}) do
     work_item = taken_in_fixture(scope)
 
     :ok =
@@ -87,6 +87,7 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
             fix: "Subtract the discount first.",
             proof: "An order of 100.00 totals 110.00."
           }
+          |> Map.merge(attrs)
         end
 
       {:ok, _answer} =
@@ -197,5 +198,63 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
     assert has_element?(view, "#work-item-explore-gate-error")
     assert has_element?(view, "#work-item-explore-gate button", "Run another round")
     assert Repo.reload!(work_item).stage_id == @explore
+  end
+
+  describe "findings that need approval" do
+    @approval %{severity: "needs-approval", place: %{"quote" => "x", "file" => "CLAUDE.md"}}
+
+    test "the gate card lists them above Approve, and Approve accepts them", ctx do
+      process!(ctx.scope, %{"kind" => "person", "approvers" => "members"})
+      work_item = raised!(ctx.scope, @build, 2, verdict("passed"), @approval)
+      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
+
+      view = open!(ctx.conn, ctx.scope, work_item)
+
+      assert line(view, "#work-item-stage-gate-approval h3") ==
+               "2 findings need your approval"
+
+      assert line(view, "#work-item-stage-gate-approval-f1") ==
+               "f1: The total is wrong. CLAUDE.md"
+
+      assert has_element?(view, "#work-item-stage-gate-approval-f2 code", "CLAUDE.md")
+
+      assert line(view, "#work-item-stage-gate-approval-rule") ==
+               "Approve accepts these findings. If you do not accept them, click Request changes."
+
+      view |> element("#work-item-stage-gate-approve") |> render_submit()
+
+      refute has_element?(view, "#work-item-stage-notice")
+      assert Repo.reload!(work_item).stage_id == "st_k9kpv17xmy"
+      assert Findings.open_approval(Repo.reload!(work_item), @build) == []
+    end
+
+    test "one finding reads in the singular", ctx do
+      process!(ctx.scope, %{"kind" => "person", "approvers" => "members"})
+      work_item = raised!(ctx.scope, @build, 1, verdict("passed"), @approval)
+
+      view = open!(ctx.conn, ctx.scope, work_item)
+      assert line(view, "#work-item-stage-gate-approval h3") == "1 finding needs your approval"
+
+      assert line(view, "#work-item-stage-gate-approval-rule") ==
+               "Approve accepts this finding. If you do not accept it, click Request changes."
+    end
+
+    test "a gate none lists them with no line about Request changes", ctx do
+      process!(ctx.scope, %{"kind" => "none"})
+      work_item = raised!(ctx.scope, @build, 1, verdict("passed"), @approval)
+      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
+
+      view = open!(ctx.conn, ctx.scope, work_item)
+      assert line(view, "#work-item-stage-gate-approval h3") == "1 finding needs your approval"
+      refute has_element?(view, "#work-item-stage-gate-approval-rule")
+      assert has_element?(view, "#work-item-stage-gate-approve")
+    end
+
+    test "a refused move forward reads the action, then the rule" do
+      refusal = %{stage_id: @build, stage: "Build", findings: ["f1", "f2"], count: 2}
+
+      assert ApiaryWeb.WorkItemLive.Show.refused({:open_approval_findings, refusal}, %{}) ==
+               "Click Approve. 2 findings need your approval. Build passes only when none is open."
+    end
   end
 end

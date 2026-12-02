@@ -10,7 +10,9 @@ defmodule Apiary.Stages do
   #
   # A work item keeps its process version, its stage, the stage's state, the round and
   # its position in the stage's sequence (`work_items.process_version_id`, `stage_id`,
-  # `stage_state`, `stage_round`, `stage_entry`, `loop_entry`). Each run the runner starts
+  # `stage_state`, `stage_round`, `stage_entry`, `loop_entry`), with the round that each
+  # loop it left in this pass of the sequence ended with (`stage_loop_rounds`, the
+  # runner's `loop_rounds`). Each run the runner starts
   # keeps the same, with its workflow and machine type (`dispatch_runs`). Every run is
   # queued through today's dispatch, for the step `workflow`
   # (`Apiary.Dispatches.queue_stage/3`).
@@ -169,7 +171,8 @@ defmodule Apiary.Stages do
   alias Apiary.Organisations.{Organisation, Workspace}
   alias Apiary.Runs.{Cancel, Run, SessionRecord}
   alias Apiary.Stacks.Sources
-  alias Apiary.Stages.{Approvers, Artifacts, Check, Escalation, GateDecision, Notes, Points}
+  alias Apiary.Stages.{Approvers, Artifacts, Check, Escalation, GateDecision, NoteCriteria}
+  alias Apiary.Stages.{Notes, Points}
   alias Apiary.Stages.{Runner, Session, Skip, Withdrawals}
   alias Apiary.Stages.StopCause
   alias Apiary.WorkItems
@@ -204,6 +207,7 @@ defmodule Apiary.Stages do
           | {:outputs_not_written, [String.t()], String.t()}
           | {:track_not_offered, String.t()}
           | {:track_not_offered, String.t(), String.t()}
+          | {:track_skips_entered, String.t(), String.t()}
           | {:already_on, String.t()}
           | Findings.refusal()
           | :store_unavailable
@@ -218,7 +222,7 @@ defmodule Apiary.Stages do
   track an approval chooses (`approve/4`, `confirmed/3`); nil, or no `track`, for the
   default.
   """
-  @type expect :: [expect_stage: String.t(), track: String.t() | nil]
+  @type expect :: [expect_stage: String.t(), track: String.t() | nil, criteria: [String.t()]]
 
   # on?/0 is whether the workflow model is on for the instance.
   @doc false
@@ -324,6 +328,32 @@ defmodule Apiary.Stages do
   # runs it again, its last loop for a stage with one, else from its start. A run that stopped
   # runs another round too.
   defp next_event(%WorkItem{}), do: {{:another_round, :run_stopped}, nil}
+
+  # findings_closed/1 checks the gate again of the stage of the work item `id`, inside the
+  # caller's transaction (`Apiary.Findings.post/3`), once a run closed a finding: a stage
+  # that waits at its gate `none` and owns no open blocking finding passes it, as at the end
+  # of its sequence (`Runner.step/4` with `:findings_closed`), unless it owns an open
+  # finding that needs approval, which only a member's approval accepts. The work items to
+  # tell once the transaction commits (`Apiary.Dispatches.broadcast/1`); none for a stage in
+  # any other state, at a person's gate, or with an open blocking finding.
+  @doc false
+  @spec findings_closed(Ecto.UUID.t()) :: [Apiary.Dispatches.Settle.told()]
+  def findings_closed(id) when is_binary(id) do
+    in_transaction!()
+    work_item = lock!(id)
+
+    with :ok <- live(work_item),
+         :at_gate <- work_item.stage_state,
+         {:ok, version, stage} <- placed(work_item),
+         "none" <- get_in(stage, ["gate", "kind"]),
+         [] <- Findings.open_blocking(work_item, stage["id"]) do
+      {work_item, _run} = apply_event(work_item, version, stage, :findings_closed)
+      tell_now(work_item)
+      told(work_item)
+    else
+      _other -> []
+    end
+  end
 
   # hold_work_item/1 locks the work item of the run of the queue `dispatch_run_id`
   # `FOR UPDATE`, before the run is locked, in the order every path keeps.
@@ -483,11 +513,7 @@ defmodule Apiary.Stages do
         settings =
           Map.new(workflow_entries(stage), fn {place, entry, loop_entry} ->
             workflow = entry["workflow"]
-
-            minutes =
-              Map.get_lazy(limits, workflow, fn ->
-                Apiary.Dispatches.RunSettings.time_limit_minutes(run, workflow)
-              end)
+            minutes = session_minutes(run, limits, workflow)
 
             {place,
              Map.merge(
@@ -530,6 +556,45 @@ defmodule Apiary.Stages do
 
         :ok
     end
+  end
+
+  # session_seconds/3 is the seconds of the most sessions that `run`, a run of the queue,
+  # can run, each session's setup, limit and margin
+  # (`Apiary.Dispatches.RunEnd.session_seconds/1`), from the limits its claim reads: for a
+  # run of a stage with `shared_run: true`, the sessions of the stage's heaviest count
+  # (`Apiary.Stages.Runner.heaviest/3`), each limit as `claim_sessions!/3` keeps it from
+  # `limits`; for any other run, the one session of `limit`. At most the seconds of the
+  # contract's most lifetime
+  # (`Apiary.Dispatches.DispatchRun.max_machine_lifetime_minutes/0`). Nil when a limit is
+  # missing, as with `factory` off, or the stage has no workflow.
+  @doc false
+  @spec session_seconds(DispatchRun.t(), pos_integer | nil, %{
+          optional(String.t()) => pos_integer
+        }) :: pos_integer | nil
+  def session_seconds(%DispatchRun{} = run, limit, limits) when is_map(limits) do
+    cap = DispatchRun.max_machine_lifetime_minutes() * 60
+
+    case shared_stage(run) do
+      nil ->
+        if is_integer(limit), do: min(weight(limit), cap)
+
+      stage ->
+        minutes = Map.new(Runner.workflows(stage), &{&1, session_minutes(run, limits, &1)})
+
+        if minutes != %{} and Enum.all?(Map.values(minutes), &is_integer/1),
+          do: Runner.heaviest(stage, &weight(Map.fetch!(minutes, &1)), cap)
+    end
+  end
+
+  # The weight of a session whose limit is `minutes`: the seconds it may take.
+  defp weight(minutes), do: Apiary.Dispatches.RunEnd.session_seconds(minutes)
+
+  # The minutes of a session of `workflow` of `run`: its limit in `limits`, as the claim
+  # read them, else read now.
+  defp session_minutes(run, limits, workflow) do
+    Map.get_lazy(limits, workflow, fn ->
+      Apiary.Dispatches.RunSettings.time_limit_minutes(run, workflow)
+    end)
   end
 
   # The workflow entries of `stage`, those in a loop's body included, in the sequence's
@@ -688,7 +753,10 @@ defmodule Apiary.Stages do
   # session joins with the group of the run's default model provider credential.
   #
   # The step is recorded with its result, and a repeat for the same `session` returns
-  # that result and steps nothing. Errors, with nothing written:
+  # that result and steps nothing. A step that queues the next session moves the run's
+  # backstop to the time the result was recorded and the next session's setup, time limit
+  # and margin, under the work item's lock (`Apiary.Dispatches.RunEnd.extend/3`).
+  # Errors, with nothing written:
   # `{:error, :not_found}` for an unknown run, a run of Explore, a run of a stage
   # without `shared_run`, and a run that no claim of a shared stage registered
   # (`claim_sessions!/3`); `{:error, :invalid_request}` for a report of another form;
@@ -805,18 +873,27 @@ defmodule Apiary.Stages do
         apply_outcome(work_item, version, stage, outcome, run.id, nil, :session)
 
       with {:ok, stored} <- session_response(next, work_item, run, settings, pending) do
-        pending
-        |> Ecto.Changeset.change(
-          forager_session: number,
-          state: state,
-          reason: reason,
-          verdict_number: seen,
-          response: stored
-        )
-        |> Repo.update!()
+        answered =
+          pending
+          |> Ecto.Changeset.change(
+            forager_session: number,
+            state: state,
+            reason: reason,
+            verdict_number: seen,
+            response: stored
+          )
+          |> Repo.update!()
 
-        if next_session = session_spec(next),
-          do: insert_session!(run, pending.sequence + 1, next_session)
+        if next_session = session_spec(next) do
+          insert_session!(run, pending.sequence + 1, next_session)
+
+          :ok =
+            Apiary.Dispatches.RunEnd.extend(
+              run.id,
+              stored["time_limit_minutes"],
+              answered.updated_at
+            )
+        end
 
         {:ok, %{result: response(stored), told: told(work_item)}}
       end
@@ -951,7 +1028,11 @@ defmodule Apiary.Stages do
   # ended_after_session/1 is the number of the session after which `run` ended, for a run
   # that ran a session: one whose dispatch was handed over or whose run record registered
   # a start, and that has a session (`newest_session/1`). Nil for any other run, such as
-  # one a claim ended, whose sessions an earlier claim that lapsed kept.
+  # one a claim ended, whose sessions an earlier claim that lapsed kept. The number is the
+  # run's, as the next-session request and the run page have it: the newest agent session
+  # the run's events started, else the newest session record once retention deleted the
+  # events, else Qory Apiary's `sequence` for a run with neither. An agent hook's session
+  # takes a number with no request, so the numbers and `sequence` can differ.
   @doc false
   @spec ended_after_session(DispatchRun.t()) :: pos_integer | nil
   def ended_after_session(%DispatchRun{id: id} = run) when is_binary(id) do
@@ -964,13 +1045,36 @@ defmodule Apiary.Stages do
 
     if ran? do
       case newest_session(run) do
-        %Session{sequence: sequence} -> sequence
+        %Session{sequence: sequence} -> started_session(id) || recorded_session(id) || sequence
         nil -> nil
       end
     end
   end
 
   def ended_after_session(%DispatchRun{}), do: nil
+
+  # The number of the newest agent session that the events of the run of the queue `id`
+  # started (`dev.qory.session.started` with no `bare: true`); nil for none.
+  defp started_session(id) do
+    from(e in Apiary.Runs.Event,
+      join: r in Run,
+      on: r.id == e.run_id,
+      where: r.dispatch_run_id == ^id and e.type == "dev.qory.session.started",
+      select: e.data
+    )
+    |> Repo.all()
+    |> Enum.reject(&(&1["bare"] == true))
+    |> Enum.map(& &1["session"])
+    |> Enum.filter(&(is_integer(&1) and &1 >= 1))
+    |> Enum.max(fn -> nil end)
+  end
+
+  # The newest session number of the records of the run of the queue `id`; nil for none.
+  defp recorded_session(id),
+    do:
+      Repo.one(
+        from r in SessionRecord, where: r.dispatch_run_id == ^id, select: max(r.session_number)
+      )
 
   # What a report of the session `number` does: a repeat of the newest session the run
   # reported returns that step's result; an older one is a mismatch; a newer one steps on
@@ -1044,7 +1148,7 @@ defmodule Apiary.Stages do
   # The session the report ends, recorded by the claim or by the step before, while the
   # work item is at its position.
   defp pending_session(%Session{} = pending, work_item) do
-    if position(work_item) ==
+    if Map.take(position(work_item) || %{}, [:entry, :loop_entry, :round]) ==
          %{entry: pending.stage_entry, loop_entry: pending.loop_entry, round: pending.round},
        do: {:ok, pending},
        else: {:error, :run_ended}
@@ -1636,7 +1740,7 @@ defmodule Apiary.Stages do
          :ok <- expected(work_item, opts),
          :at_gate <- work_item.stage_state do
       with :ok <- Access.authorize(scope, :"work_item.confirm", work_item),
-           {:ok, track} <- chosen_track(work_item, stage, opts),
+           {:ok, track} <- chosen_track(work_item, version, stage, opts),
            {:ok, work_item} <- approve_locked(scope, work_item, version, stage, nil, false, track) do
         tell_now(work_item)
         {:ok, work_item}
@@ -1931,11 +2035,13 @@ defmodule Apiary.Stages do
   # not write them, with the name of the stage that Request changes returns the work item
   # to as a third element where it returns it (`Runner.gate_return/2`).
   #
-  # The decision records a track (`chosen_track/3`): the `track` of `opts` where the gate
-  # offers it, else `{:error, {:track_not_offered, track}}`; with none, the track the stage's
-  # runs proposed (`proposed_track/1`) where the gate offers it, else the track the work
-  # item is on (`track/1`) where the gate offers it, else the gate's first track, else none.
-  # A missing track never refuses an approval.
+  # The decision records a track (`chosen_track/4`): the `track` of `opts` where the gate
+  # offers it, else `{:error, {:track_not_offered, track}}`, and not where it skips a stage
+  # the work item already entered in its take in, `{:error, {:track_skips_entered,
+  # track_name, stage_name}}`; with none, the track the stage's runs proposed
+  # (`proposed_track/1`) where the gate offers it, else the track the work item is on
+  # (`track/1`) where the gate offers it, else the gate's first track, else none, each
+  # leaving out such a track. A missing track never refuses an approval.
   @doc false
   @spec approve(Scope.t(), WorkItem.t(), String.t() | nil, expect) ::
           {:ok, WorkItem.t()} | {:error, refusal}
@@ -1945,7 +2051,7 @@ defmodule Apiary.Stages do
            {:ok, work_item, version, stage} <- hold(scope, work_item, opts),
            :ok <- at_gate(work_item, stage),
            :ok <- outputs_exist(work_item, version, stage),
-           {:ok, track} <- chosen_track(work_item, stage, opts),
+           {:ok, track} <- chosen_track(work_item, version, stage, opts),
            {:ok, confirmed?} <- confirm_explore(scope, work_item, version, stage) do
         # A confirmation already wrote the act's entry in the audit trail.
         approve_locked(scope, lock!(work_item.id), version, stage, note, not confirmed?, track)
@@ -1980,7 +2086,8 @@ defmodule Apiary.Stages do
   # work item page frames (`gate_frames/3`), and sends those of a type delivered after the
   # gate (`Apiary.Artifacts.Delivery.approved/2`): a file of one that cannot be read is
   # `{:error, :store_unavailable}`, and nothing is written. It is refused while the stage
-  # owns an open blocking finding (`Apiary.Findings.gate/2`).
+  # owns an open blocking finding (`Apiary.Findings.gate/2`). It accepts the stage's open
+  # findings that need approval as the member (`Apiary.Findings.accept_approval/3`).
   defp approve_locked(scope, work_item, version, stage, note, audit?, track) do
     artifacts = Artifacts.list(work_item)
     approvals = approvals_by_version(work_item)
@@ -1988,6 +2095,7 @@ defmodule Apiary.Stages do
     details = %{"stage_id" => stage["id"], "versions" => covered}
 
     with :ok <- Findings.gate(work_item, stage),
+         :ok <- Findings.accept_approval(work_item, stage["id"], scope.user.id),
          {:ok, _decision} <-
            decide(scope, work_item, version, stage, :approve, covered, nil, note, track: track),
          {:ok, _entry} <-
@@ -2004,6 +2112,8 @@ defmodule Apiary.Stages do
   # item enters that key's earlier stage at its first entry instead, and no return is
   # counted (`Apiary.Stages.Runner`). A note that is missing or blank returns
   # `{:error, :note_missing}` and changes nothing: the note is what the next run reads.
+  # `criteria` in `opts` is the ids of the acceptance criteria the note changes
+  # (`note_criteria/3`).
   @doc false
   @spec request_changes(Scope.t(), WorkItem.t(), String.t() | nil, String.t() | nil, expect) ::
           {:ok, WorkItem.t()} | {:error, refusal}
@@ -2020,6 +2130,7 @@ defmodule Apiary.Stages do
            {:ok, work_item, version, stage} <- hold(scope, work_item, opts),
            :ok <- at_gate(work_item, stage),
            :ok <- version_of(work_item, artifact_version_id),
+           {:ok, criteria} <- note_criteria(work_item, note, opts),
            {:ok, _decision} <-
              decide(
                scope,
@@ -2029,7 +2140,8 @@ defmodule Apiary.Stages do
                :request_changes,
                [],
                artifact_version_id,
-               note
+               note,
+               criteria: criteria
              ),
            {:ok, _entry} <-
              audit(scope, work_item, "request_changes", %{
@@ -2048,11 +2160,15 @@ defmodule Apiary.Stages do
   # another round with the person's note, move the work item back to an earlier stage,
   # switch it to another track of the gate that recorded its track (`{:switch, track}`,
   # `switch_tracks/1`), or close it. A work item that is offered a switch (`switch_tracks/1`
-  # is not empty) is offered no accept and no move back: both are refused with `:invalid`.
+  # is not empty) is offered no accept: it is refused with `:invalid`.
+  # A switch to a track that skips a stage the work item already entered in its take in is
+  # refused with `{:track_skips_entered, track_name, stage_name}`.
   # An accept that would take the stage to its gate returns `{:error, :invalid}` too while
   # a required output of the stage is missing (`accept_needs/4`). An accept also accepts,
   # as the person, every open finding the stage owns (`Apiary.Findings.accept_open/3`), in
-  # the same transaction, before the gate reads them.
+  # the same transaction, before the gate reads them. `criteria` in `opts` is the ids of
+  # the acceptance criteria the note changes (`note_criteria/3`), which the escalation
+  # keeps.
   @doc false
   @spec resolve_escalation(Scope.t(), WorkItem.t(), resolution, String.t() | nil, expect) ::
           {:ok, WorkItem.t()} | {:error, refusal}
@@ -2061,6 +2177,8 @@ defmodule Apiary.Stages do
       with {:ok, note} <- note(note),
            {:ok, work_item, version, stage} <- hold(scope, work_item, opts),
            %Escalation{} = escalation <- escalation!(work_item, version, stage),
+           {:ok, criteria} <- note_criteria(work_item, note, opts),
+           escalation = %{escalation | criteria: criteria},
            :ok <- switch_only(work_item, version, stage, resolution),
            :ok <- accept_outputs(work_item, version, stage, resolution),
            :ok <- accept_findings(scope, work_item, stage, resolution),
@@ -2150,10 +2268,8 @@ defmodule Apiary.Stages do
   defp switched({:switch, track}), do: %{"track" => track}
   defp switched(_resolution), do: %{}
 
-  # A work item that is offered a switch has no accept and no move back.
-  defp switch_only(work_item, version, stage, resolution)
-       when resolution == :accept or
-              (is_tuple(resolution) and elem(resolution, 0) == :move_back) do
+  # A work item that is offered a switch has no accept.
+  defp switch_only(work_item, version, stage, :accept) do
     if switch_offers(work_item, version, stage), do: {:error, :invalid}, else: :ok
   end
 
@@ -2172,24 +2288,27 @@ defmodule Apiary.Stages do
 
   defp accept_outputs(_work_item, _version, _stage, _resolution), do: :ok
 
-  # A move of a person (`move/5`) resolves the open escalation as a move back, so it is
-  # refused where the escalation is offered a switch, as that resolution is.
-  defp no_move_on_switch(%WorkItem{stage_state: :escalated} = work_item, version, stage),
-    do: switch_only(work_item, version, stage, {:move_back, nil})
-
-  defp no_move_on_switch(_work_item, _version, _stage), do: :ok
-
   # The gate that recorded the work item's track, and the stage that a switch enters, the
-  # stage after that gate, for `track`: `{:error, {:track_not_offered, track, gate_name}}` for
-  # a track the gate does not offer, `{:error, {:already_on, track_name}}` for the one the
-  # work item is on, `{:error, :invalid}` where no switch is offered.
+  # stage after that gate, for `track`: `{:error, {:track_skips_entered, track_name,
+  # stage_name}}` for a track that skips a stage the work item already entered in its take
+  # in (`skipping/4`), `{:error, {:track_not_offered, track, gate_name}}` for a track the gate
+  # does not offer, `{:error, {:already_on, track_name}}` for the one the work item is on,
+  # `{:error, :invalid}` where the gate offers no switch.
   defp switch_target(work_item, version, stage, track) do
-    case switch_offers(work_item, version, stage) do
-      {gate, others} ->
+    case switch_gate(work_item, version, stage) do
+      {gate, others, skipping} ->
         cond do
-          Enum.any?(others, &(&1.id == track)) -> {:ok, gate, next_stage(version, gate)}
-          track(work_item) == track -> {:error, {:already_on, track_name(version, track)}}
-          true -> {:error, {:track_not_offered, track, gate["name"]}}
+          Map.has_key?(skipping, track) ->
+            {:error, {:track_skips_entered, track_name(version, track), skipping[track]}}
+
+          Enum.any?(others, &(&1.id == track)) ->
+            {:ok, gate, next_stage(version, gate)}
+
+          track(work_item) == track ->
+            {:error, {:already_on, track_name(version, track)}}
+
+          true ->
+            {:error, {:track_not_offered, track, gate["name"]}}
         end
 
       nil ->
@@ -2197,13 +2316,27 @@ defmodule Apiary.Stages do
     end
   end
 
-  # `{gate, tracks}`: the gate that recorded the work item's current track (`track/1`) and
-  # the other tracks it offers, where the gate offers tracks, the work item is not on the
-  # gate's first track, and the gate is before `stage`; nil otherwise. The gate is the stage
-  # of the newest decision with a track whose gate offers the current track, not `stage`,
-  # whose gate may offer none: a switch is a move out of the stage it resolves in, so its
-  # decision is not at a gate that offers tracks, and the gate is the one before it.
+  # `{gate, tracks}`: the gate that recorded the work item's track (`switch_gate/3`) and the
+  # other tracks it offers that skip no stage the work item already entered in its take in;
+  # nil where it offers none.
   defp switch_offers(work_item, version, stage) do
+    with {gate, others, skipping} <- switch_gate(work_item, version, stage),
+         [_ | _] = allowed <- Enum.reject(others, &Map.has_key?(skipping, &1.id)) do
+      {gate, allowed}
+    else
+      _none -> nil
+    end
+  end
+
+  # `{gate, tracks, skipping}`: the gate that recorded the work item's current track
+  # (`track/1`), the other tracks it offers, and those of them that skip a stage the work
+  # item already entered in its take in (`skipping/4`), where the gate offers tracks, the
+  # work item is not on the gate's first track, and the gate is before `stage`; nil
+  # otherwise. The gate is the stage of the newest decision with a track whose gate offers
+  # the current track, not `stage`, whose gate may offer none: a switch is a move out of the
+  # stage it resolves in, so its decision is not at a gate that offers tracks, and the gate
+  # is the one before it.
+  defp switch_gate(work_item, version, stage) do
     ids = Enum.map(version.document["stages"], & &1["id"])
 
     with [%{track: current} | _older] = decisions <- track_decisions(work_item),
@@ -2213,7 +2346,7 @@ defmodule Apiary.Stages do
          stage_at when is_integer(stage_at) <- Enum.find_index(ids, &(&1 == stage["id"])),
          true <- gate_at < stage_at,
          [_ | _] = others <- Enum.reject(offered, &(&1.id == current)) do
-      {gate, others}
+      {gate, others, skipping(work_item, version, gate, Enum.map(others, & &1.id))}
     else
       _none -> nil
     end
@@ -2250,7 +2383,9 @@ defmodule Apiary.Stages do
   # track that an approval at the gate it passes would record with none chosen
   # (`moved_track/4`), on the move's gate decision, so `track/1` reads it as it reads an
   # approval's. A move resolves an open escalation of the stage as `:move_back` with no
-  # note: the move's decision keeps the note, so the next run reads it once (`notes/1`).
+  # note: the move's decision keeps the note, so the next run reads it once (`notes/1`),
+  # with `criteria` in `opts`, the ids of the acceptance criteria it changes
+  # (`note_criteria/3`).
   @doc false
   @spec move(Scope.t(), WorkItem.t(), String.t(), String.t() | nil, expect) ::
           {:ok, WorkItem.t()} | {:error, refusal}
@@ -2258,15 +2393,17 @@ defmodule Apiary.Stages do
     transact(fn ->
       with {:ok, note} <- note(note),
            {:ok, work_item, version, stage} <- hold(scope, work_item, opts),
-           :ok <- no_move_on_switch(work_item, version, stage),
            target when is_map(target) <-
              Processes.stage(version, stage_id) || {:error, :unknown_stage},
+           :ok <- back_on_switch(work_item, version, stage, target),
            :ok <- moved_forward(work_item, version, stage, target),
            {:ok, track} <- moved_track(work_item, version, stage, target),
+           {:ok, criteria} <- note_criteria(work_item, note, opts),
            {:ok, _decision} <-
              decide(scope, work_item, version, stage, :move, [], nil, note,
                track: track,
-               to_stage_id: target["id"]
+               to_stage_id: target["id"],
+               criteria: criteria
              ),
            {:ok, _entry} <-
              audit(scope, work_item, "move", %{
@@ -2282,23 +2419,45 @@ defmodule Apiary.Stages do
   end
 
   # The track a move records: forward past the gate of `stage`, the track an approval there
-  # would record with none chosen (`chosen_track/3`); nil for a move back or to the same
+  # would record with none chosen (`chosen_track/4`); nil for a move back or to the same
   # stage, which passes no gate.
   defp moved_track(work_item, version, stage, target) do
     if forward?(version, stage, target),
-      do: chosen_track(work_item, stage, []),
+      do: chosen_track(work_item, version, stage, []),
       else: {:ok, nil}
   end
 
+  # An open escalation that is offered a switch leaves the switch and Move back, so every
+  # other move, forward or to the same stage, is refused there.
+  defp back_on_switch(%WorkItem{stage_state: :escalated} = work_item, version, stage, target) do
+    cond do
+      back?(version, stage, target) -> :ok
+      switch_offers(work_item, version, stage) -> {:error, :invalid}
+      true -> :ok
+    end
+  end
+
+  defp back_on_switch(_work_item, _version, _stage, _target), do: :ok
+
   # A move forward passes the stage, so it is refused while the stage owns an open blocking
-  # finding; a move back is not.
+  # finding, or one that needs approval: a move skips the gate card, so no member sees it.
+  # A move back is not refused.
   defp moved_forward(work_item, version, stage, target) do
-    if forward?(version, stage, target), do: Findings.gate(work_item, stage), else: :ok
+    if forward?(version, stage, target) do
+      with :ok <- Findings.gate(work_item, stage), do: Findings.approval_refusal(work_item, stage)
+    else
+      :ok
+    end
   end
 
   defp forward?(version, stage, target) do
     ids = Enum.map(version.document["stages"], & &1["id"])
     Enum.find_index(ids, &(&1 == target["id"])) > Enum.find_index(ids, &(&1 == stage["id"]))
+  end
+
+  defp back?(version, stage, target) do
+    ids = Enum.map(version.document["stages"], & &1["id"])
+    Enum.find_index(ids, &(&1 == target["id"])) < Enum.find_index(ids, &(&1 == stage["id"]))
   end
 
   ## What an act would start
@@ -2471,7 +2630,14 @@ defmodule Apiary.Stages do
     do: facts |> Map.merge(%{feedback: true, feedback_noted: true}) |> Map.merge(extra)
 
   # The facts once the stage's open findings are accepted.
-  defp findings_accepted(facts), do: Map.merge(facts, %{open_blocking: [], open_findings: []})
+  defp findings_accepted(facts),
+    do:
+      Map.merge(facts, %{
+        open_blocking: [],
+        open_approval: [],
+        open_findings: [],
+        limit_findings: []
+      })
 
   # The versions that a condition `{input: T, changed: true}` reads (`stored`), with the
   # versions of the stage's outputs that an approval covers, `approved_at`, a list of
@@ -2628,7 +2794,10 @@ defmodule Apiary.Stages do
           kind: get_in(stage, ["gate", "kind"]) || "person",
           approvers: Approvers.listed(stage),
           approvable?: state == :at_gate and Approvers.listed?(scope, stage) and missing == [],
-          approvals: approvals(work_item, stage, artifacts)
+          approvals: approvals(work_item, stage, artifacts),
+          # The open findings that Approve accepts (`Apiary.Findings.open_approval/2`).
+          approval:
+            if(state == :at_gate, do: Findings.open_approval(work_item, stage["id"]), else: [])
         }
       }
     else
@@ -3293,7 +3462,10 @@ defmodule Apiary.Stages do
   # request for changes, a move, an escalation, an answer to a question and the comment of
   # Run another round have `id`, their public id (`gd_…`, `es_…`, `an_…`, `rc_…`); a run
   # sends it as `decision` in a push (`Apiary.Stages.Notes`). Every other review comment,
-  # a reply and a check have `id` nil.
+  # a reply and a check have `id` nil. A request for changes, a move and an escalation
+  # have `criteria`, the ids of the acceptance criteria the note changes, in the order of
+  # the criteria (`Apiary.Stages.NoteCriteria`), as long as the ticks last
+  # (`current_criteria/2`); [] after that.
   #
   # Only open notes are listed. A note closes once its stage has an approval after it,
   # and a move once the stage it went to has one: a person's, or the automatic approval
@@ -3302,8 +3474,52 @@ defmodule Apiary.Stages do
   # `decision`: `Apiary.Stages.Notes.find/2` reads every note, open or closed.
   @doc false
   @spec notes(WorkItem.t()) :: [map]
-  def notes(%WorkItem{} = work_item),
-    do: work_item |> open_notes() |> Enum.map(&Map.delete(&1, :resolution))
+  def notes(%WorkItem{} = work_item) do
+    work_item
+    |> open_notes()
+    |> current_criteria(work_item)
+    |> Enum.map(&Map.drop(&1, [:resolution, :take_in]))
+  end
+
+  # A note's ticks last until a run delivers on them, and never beyond the take in they
+  # were written in. A note keeps its `criteria` only where it was written in the work
+  # item's current take in and after the newest run of the work item's current stage that
+  # ended with a result started (`handled_at/5`: a verdict `passed` or
+  # `changes-requested`; a run that stopped, escalated, asked questions or gave no
+  # verdict delivered nothing). Every other note keeps its text and gets `criteria` [].
+  # A note written at the same time as that run's start was the one that started it, so
+  # it gets [] too. A verdict whose file cannot be read counts as no result. The rows
+  # stay as they are: this is a rule of the read.
+  defp current_criteria(notes, work_item) do
+    if Enum.any?(notes, &(Map.get(&1, :criteria, []) != [])) do
+      delivered =
+        case placed(work_item) do
+          {:ok, _version, stage} -> handled_at(work_item, stage, false, nil, nil)
+          :not_placed -> nil
+        end
+
+      Enum.map(notes, fn
+        %{criteria: [_ | _]} = note ->
+          if this_take_in?(note, work_item) and after?(note, delivered),
+            do: note,
+            else: %{note | criteria: []}
+
+        note ->
+          note
+      end)
+    else
+      notes
+    end
+  end
+
+  # A gate decision keeps its take in. An escalation has the take in of the run it came
+  # from; one with no run (an output check's) belongs to the current take in where it was
+  # resolved after the work item was last taken in.
+  defp this_take_in?(%{kind: :escalation, take_in: nil} = note, %WorkItem{taken_in_at: at}),
+    do: is_nil(at) or not DateTime.before?(note.inserted_at, at)
+
+  defp this_take_in?(%{take_in: take_in}, %WorkItem{take_in: current}),
+    do: is_integer(take_in) and take_in == current
 
   # open_notes/1 is `notes/1` with the `resolution` of each escalation's note, which
   # `feedback_facts/3` reads.
@@ -3320,23 +3536,29 @@ defmodule Apiary.Stages do
             to_stage_id: d.to_stage_id,
             user_id: d.user_id,
             note: d.note,
+            criteria: d.criteria,
             artifact_version_id: d.artifact_version_id,
-            inserted_at: d.inserted_at
+            inserted_at: d.inserted_at,
+            take_in: d.take_in
           }
       )
 
     escalations =
       Repo.all(
         from e in Notes.escalations(id),
+          left_join: r in DispatchRun,
+          on: r.id == e.run_id,
           select: %{
             id: e.public_id,
             kind: :escalation,
             stage_id: e.stage_id,
             user_id: e.resolved_by_id,
             note: e.note,
+            criteria: e.criteria,
             artifact_version_id: nil,
             inserted_at: e.resolved_at,
-            resolution: e.resolution
+            resolution: e.resolution,
+            take_in: r.take_in
           }
       )
 
@@ -3591,7 +3813,7 @@ defmodule Apiary.Stages do
         {work_item, run}
 
       {:return, stage_id}, {work_item, _run} ->
-        returned!(run_id, stage_id)
+        returned!(run_id, stage_id, position.entry)
         :ok = runner_move!(work_item, version, stage["id"], stage_id)
         enter_locked(work_item, version, Processes.stage(version, stage_id))
 
@@ -3600,13 +3822,14 @@ defmodule Apiary.Stages do
     end)
   end
 
-  # A gate `none` records the approval of the stage's newest outputs: with no member,
-  # `automatic`, when the stage passed its gate; with the member `by` who accepted the
-  # escalation that ended the stage. The accept approves the newest versions that exist,
-  # as the stage's checks did not run. A version with a `decision` is left out: only a
-  # person's approval at a gate lists it. The versions of a type delivered after the gate
-  # are sent (`Apiary.Artifacts.Delivery.approved/2`); a file of one that cannot be read
-  # raises `Apiary.Stages.DeliveryUnreadable`, and the caller's transaction rolls back.
+  # A gate `none` records the approval of the stage's newest outputs that a workflow of the
+  # stage wrote (`newest_outputs/2`): with no member, `automatic`, when the stage passed its
+  # gate; with the member `by` who accepted the escalation that ended the stage. The accept
+  # approves the newest such versions that exist, as the stage's checks did not run. A
+  # version with a `decision` is left out: only a person's approval at a gate lists it. The
+  # versions of a type delivered after the gate are sent
+  # (`Apiary.Artifacts.Delivery.approved/2`); a file of one that cannot be read raises
+  # `Apiary.Stages.DeliveryUnreadable`, and the caller's transaction rolls back.
   defp approve_none!(work_item, version, stage, by) do
     versions =
       for v <- newest_outputs(stage, Artifacts.list(work_item)),
@@ -3635,15 +3858,17 @@ defmodule Apiary.Stages do
     end
   end
 
-  # The run whose end returned the work item to the stage `stage_id` keeps it, so the
-  # stage runner counts its entry's returns (`returns/2`). A person's Request changes has
-  # no run, and counts none.
-  defp returned!(nil, _stage_id), do: :ok
+  # The run whose end returned the work item to the stage `stage_id` keeps it, with the
+  # sequence position `entry` of the workflow entry that returned it, so the stage runner
+  # counts each entry's returns (`returns/2`). A session of a shared run returns at its
+  # entry, which is not the run's `stage_entry`. A person's Request changes has no run,
+  # and counts none.
+  defp returned!(nil, _stage_id, _entry), do: :ok
 
-  defp returned!(run_id, stage_id) do
+  defp returned!(run_id, stage_id, entry) do
     {1, _rows} =
       Repo.update_all(from(d in DispatchRun, where: d.id == ^run_id),
-        set: [returned_to: stage_id, returned_at: DateTime.utc_now()]
+        set: [returned_to: stage_id, returned_entry: entry, returned_at: DateTime.utc_now()]
       )
 
     :ok
@@ -3748,15 +3973,16 @@ defmodule Apiary.Stages do
   @doc """
   offered_tracks/1 is the tracks the gate of `work_item`'s stage offers, in the gate's
   order, each `%{id, name, description}` as the process declares it (`description` nil for
-  none). `[]` where the gate offers none, the process declares no tracks, or the work item
-  is in no stage.
+  none). A track that skips a stage the work item already entered in its current take in is
+  left out (`track_offers/2`). `[]` where the gate offers none, the process declares no
+  tracks, or the work item is in no stage.
   """
   @spec offered_tracks(WorkItem.t()) :: [
           %{id: String.t(), name: String.t(), description: String.t() | nil}
         ]
   def offered_tracks(%WorkItem{} = work_item) do
     case placed(work_item) do
-      {:ok, version, stage} -> gate_tracks(version, stage)
+      {:ok, version, stage} -> track_offers(work_item, version, stage).offered
       :not_placed -> []
     end
   end
@@ -3765,11 +3991,12 @@ defmodule Apiary.Stages do
   switch_tracks/1 is the tracks that an escalation of `work_item` offers a switch to, each
   `%{id, name, description, gate, first, later}`: the other tracks of the gate that recorded
   the track the work item is on (`track/1`), where that gate offers tracks, the work item is
-  not on its first track, and the gate is before the work item's stage. `gate` is the name
+  not on its first track, and the gate is before the work item's stage, less each track that
+  skips a stage the work item already entered in its take in. `gate` is the name
   of that gate's stage, `first` the name of the stage a switch to the track starts and
   `later` the names of the stages after it that run on the track (`nil` and `[]` where none
   runs). `[]` otherwise, and where the work item is in no stage. A work item offered a switch
-  is offered no accept and no move back (`resolve_escalation/5`, `move/5`).
+  is offered no accept (`resolve_escalation/5`).
   """
   @spec switch_tracks(WorkItem.t()) :: [
           %{
@@ -3818,18 +4045,116 @@ defmodule Apiary.Stages do
 
   @doc false
   # offered_tracks/2 is `offered_tracks/1` for a caller that has read the work item's
-  # process version (`Apiary.Processes.version_for/1`): it reads nothing.
+  # process version (`Apiary.Processes.version_for/1`): it reads no version.
   @spec offered_tracks(WorkItem.t(), Processes.Version.t()) :: [
           %{id: String.t(), name: String.t(), description: String.t() | nil}
         ]
-  def offered_tracks(%WorkItem{stage_id: stage_id}, version) when is_binary(stage_id) do
+  def offered_tracks(%WorkItem{} = work_item, version),
+    do: track_offers(work_item, version).offered
+
+  @doc false
+  # track_offers/2 is the tracks the gate of `work_item`'s stage in `version` offers, in the
+  # gate's order: `offered`, those the work item may take (`offered_tracks/2`), and
+  # `skipped`, each `%{id, name, stage}` that skips a stage the work item already entered in
+  # its current take in, with the name of the first such stage. Both are `[]` where the
+  # gate offers none or the work item is in no stage.
+  @spec track_offers(WorkItem.t(), Processes.Version.t()) :: %{
+          offered: [%{id: String.t(), name: String.t(), description: String.t() | nil}],
+          skipped: [%{id: String.t(), name: String.t(), stage: String.t()}]
+        }
+  def track_offers(%WorkItem{stage_id: stage_id} = work_item, version)
+      when is_binary(stage_id) do
     case Processes.stage(version, stage_id) do
-      nil -> []
-      stage -> gate_tracks(version, stage)
+      nil -> %{offered: [], skipped: []}
+      stage -> track_offers(work_item, version, stage)
     end
   end
 
-  def offered_tracks(%WorkItem{}, _version), do: []
+  def track_offers(%WorkItem{}, _version), do: %{offered: [], skipped: []}
+
+  defp track_offers(work_item, version, stage) do
+    tracks = gate_tracks(version, stage)
+    skipping = skipping(work_item, version, stage, Enum.map(tracks, & &1.id))
+
+    %{
+      offered: Enum.reject(tracks, &Map.has_key?(skipping, &1.id)),
+      skipped:
+        for(
+          %{id: id, name: name} <- tracks,
+          stage_name = skipping[id],
+          do: %{id: id, name: name, stage: stage_name}
+        )
+    }
+  end
+
+  # The tracks among `ids`, offered at the gate of `stage`, that skip a stage the work item
+  # entered in its current take in, each with the name of the first such stage after
+  # `stage` in `version`. A take in again chooses afresh: the stages of an earlier take in
+  # do not count. The entered stages are read only where `ids` has a track.
+  defp skipping(_work_item, _version, _stage, []), do: %{}
+
+  defp skipping(work_item, version, stage, ids) do
+    entered = entered_stage_ids(work_item)
+
+    later =
+      (version.document["stages"] || [])
+      |> Enum.drop_while(&(&1["id"] != stage["id"]))
+      |> Enum.drop(1)
+      |> Enum.filter(&MapSet.member?(entered, &1["id"]))
+
+    for id <- ids,
+        name = Enum.find_value(later, &(skips?(&1, id) && &1["name"])),
+        into: %{},
+        do: {id, name}
+  end
+
+  # Whether the stage's track condition passes the stage over on the track `track`
+  # (`Runner.unmet/2` on its `when` and `unless` with a track). A condition on an input is
+  # not read: the track does not decide it.
+  defp skips?(stage, track) do
+    conditions = %{
+      "when" => track_condition(stage["when"]),
+      "unless" => track_condition(stage["unless"])
+    }
+
+    Runner.unmet(conditions, %{track: track}) != nil
+  end
+
+  defp track_condition(%{"track" => id} = condition) when is_binary(id), do: condition
+  defp track_condition(_condition), do: nil
+
+  # The ids of the stages the work item entered in its current take in: its stage, and the
+  # stage of each run and of each decision of the take in. A move's target is not read: the
+  # runner may pass it over, and a stage that a move enters is the work item's stage until a
+  # run or a decision leaves it. The stage that an automatic move left is not read: a take
+  # in again writes one out of the stage of the take in before, and a run's return or a
+  # return of Request changes leaves a run or a request for changes in the stage it left. A
+  # decision that a move back withdrew still counts (`Apiary.Stages.Withdrawals` is not
+  # read): the work item went through its stage all the same.
+  defp entered_stage_ids(%WorkItem{id: id, take_in: take_in, stage_id: current})
+       when is_binary(id) and is_integer(take_in) do
+    runs =
+      Repo.all(
+        from d in DispatchRun,
+          where: d.work_item_id == ^id and d.take_in == ^take_in and not is_nil(d.stage_id),
+          distinct: true,
+          select: d.stage_id
+      )
+
+    decisions =
+      Repo.all(
+        from d in GateDecision,
+          where: d.work_item_id == ^id and d.take_in == ^take_in,
+          select: {d.kind, d.automatic, d.stage_id}
+      )
+
+    left = for {kind, automatic, from} <- decisions, kind != :move or not automatic, do: from
+
+    MapSet.new(for(stage_id <- [current | runs ++ left], is_binary(stage_id), do: stage_id))
+  end
+
+  defp entered_stage_ids(%WorkItem{stage_id: current}),
+    do: MapSet.new(for(stage_id <- [current], is_binary(stage_id), do: stage_id))
 
   defp gate_tracks(version, stage) do
     declared = Map.new(version.document["tracks"] || [], &{&1["id"], &1})
@@ -4078,14 +4403,19 @@ defmodule Apiary.Stages do
   defp track_reason(_reason), do: nil
 
   # The track an approval at `stage`'s gate records: the `track` of `opts` where the gate
-  # offers it, else `{:error, {:track_not_offered, track}}`. With no `track`: the track the
-  # stage's runs proposed (`proposed_track/1`) where the gate offers it, else the track the
-  # work item is on (`track/1`) where the gate offers it, else the gate's first track, else
-  # nil. A gate that offers none refuses a track that `opts` names and records none
-  # otherwise. Where a verdict of the stage cannot be read from the artifact store, the
-  # choice is `{:error, :store_unavailable}`: no track is guessed.
-  defp chosen_track(work_item, stage, opts) do
+  # offers it, else `{:error, {:track_not_offered, track}}`; a track that skips a stage the
+  # work item already entered in its current take in (`skipping/4`) is
+  # `{:error, {:track_skips_entered, track_name, stage_name}}`. With no `track`: the track
+  # the stage's runs proposed (`proposed_track/1`) where the gate offers it, else the track
+  # the work item is on (`track/1`) where the gate offers it, else the gate's first track,
+  # else nil, each leaving out a track that skips such a stage. A gate that offers none
+  # refuses a track that `opts` names and records none otherwise. Where a verdict of the
+  # stage cannot be read from the artifact store, the choice is
+  # `{:error, :store_unavailable}`: no track is guessed.
+  defp chosen_track(work_item, version, stage, opts) do
     offered = for id <- stage["gate"]["tracks"] || [], do: id
+    skipping = skipping(work_item, version, stage, offered)
+    allowed = Enum.reject(offered, &Map.has_key?(skipping, &1))
 
     case Keyword.get(opts, :track) do
       nil ->
@@ -4095,14 +4425,23 @@ defmodule Apiary.Stages do
 
           {:ok,
            cond do
-             proposed in offered -> proposed
-             current in offered -> current
-             true -> List.first(offered)
+             proposed in allowed -> proposed
+             current in allowed -> current
+             true -> List.first(allowed)
            end}
         end
 
       track when is_binary(track) ->
-        if track in offered, do: {:ok, track}, else: {:error, {:track_not_offered, track}}
+        cond do
+          track not in offered ->
+            {:error, {:track_not_offered, track}}
+
+          stage_name = skipping[track] ->
+            {:error, {:track_skips_entered, track_name(version, track), stage_name}}
+
+          true ->
+            {:ok, track}
+        end
 
       _other ->
         {:error, :invalid}
@@ -4179,9 +4518,11 @@ defmodule Apiary.Stages do
       machine: version.document["machine"],
       test: work_item.test,
       earlier: Map.new(earlier_stages(version, stage), &{&1["id"], &1["name"]}),
-      returns: returns(work_item, stage),
+      returns: returns(work_item, version, stage),
       open_blocking: for(%{severity: "blocking", number: number} <- findings, do: number),
+      open_approval: for(%{severity: "needs-approval", number: number} <- findings, do: number),
       open_findings: Findings.texts(findings),
+      limit_findings: Findings.texts(findings, true),
       shared_run: newest_run_shared?(work_item, stage)
     })
   end
@@ -4212,24 +4553,40 @@ defmodule Apiary.Stages do
     Enum.take_while(stages, &(&1["id"] != stage["id"]))
   end
 
-  # The runs of `stage` in the work item's take in that returned the work item to an
-  # earlier stage (`returned!/2`), counted by stage id, so a version that keeps the stage
-  # under another index keeps the count; 0 at an entry with no return key.
-  defp returns(work_item, stage) do
+  # The runs of `stage` in the work item's take in that the workflow entry at the work
+  # item's position returned to an earlier stage (`returned!/3`); 0 at an entry with no
+  # return key. A run counts where its entry, in the process version it ran under, holds the
+  # workflow of the work item's entry: the same entry under `version`, and the same workflow
+  # under another version, so a workflow that a version moved keeps its count and another
+  # workflow at its old place starts from 0.
+  defp returns(work_item, version, stage) do
     with %{entry: entry, loop_entry: nil} <- position(work_item),
          true <- work_item.stage_id == stage["id"],
-         %{"return" => %{}} <- Enum.at(stage["sequence"] || [], entry) do
-      Repo.aggregate(
-        from(d in DispatchRun,
-          where: d.work_item_id == ^work_item.id and d.take_in == ^work_item.take_in,
-          where: d.stage_id == ^stage["id"] and not is_nil(d.returned_to)
-        ),
-        :count
+         %{"return" => %{}, "workflow" => workflow} <- Enum.at(stage["sequence"] || [], entry) do
+      from(d in DispatchRun,
+        where: d.work_item_id == ^work_item.id and d.take_in == ^work_item.take_in,
+        where: d.stage_id == ^stage["id"] and not is_nil(d.returned_entry),
+        select: {d.process_version_id, d.returned_entry}
       )
+      |> Repo.all()
+      |> Enum.frequencies()
+      |> Enum.sum_by(fn {{version_id, at}, count} ->
+        if returned_from?(version_id, at, version, stage, entry, workflow), do: count, else: 0
+      end)
     else
       _other -> 0
     end
   end
+
+  defp returned_from?(version_id, at, version, stage, entry, workflow) do
+    case recorded_version(version_id, version) do
+      %{id: id} when id == version.id -> at == entry
+      recorded -> match?(%{"workflow" => ^workflow}, entry_at(recorded, stage["id"], at))
+    end
+  end
+
+  defp entry_at(version, stage_id, at),
+    do: Enum.at((Processes.stage(version, stage_id) || %{})["sequence"] || [], at)
 
   # The stage's workflows that hold it back: with a snapshot of the names the workspace's
   # harness listed, each that is in neither it nor the declarations
@@ -4242,11 +4599,27 @@ defmodule Apiary.Stages do
     end
   end
 
-  defp position(%WorkItem{stage_entry: entry, loop_entry: loop_entry, stage_round: round})
-       when is_integer(entry),
-       do: %{entry: entry, loop_entry: loop_entry, round: max(round || 1, 1)}
+  defp position(%WorkItem{stage_entry: entry, loop_entry: loop_entry, stage_round: round} = w)
+       when is_integer(entry) do
+    %{
+      entry: entry,
+      loop_entry: loop_entry,
+      round: max(round || 1, 1),
+      loop_rounds: loop_rounds(w.stage_loop_rounds)
+    }
+  end
 
   defp position(%WorkItem{}), do: nil
+
+  # The stored `stage_loop_rounds`, whose keys the database returns as strings.
+  defp loop_rounds(%{} = rounds) do
+    Map.new(rounds, fn
+      {index, round} when is_integer(index) -> {index, round}
+      {index, round} when is_binary(index) -> {String.to_integer(index), round}
+    end)
+  end
+
+  defp loop_rounds(_none), do: %{}
 
   defp place!(work_item, version, stage_id, state, position) do
     fields = [
@@ -4255,7 +4628,8 @@ defmodule Apiary.Stages do
       stage_state: state,
       stage_round: position.round,
       stage_entry: position.entry,
-      loop_entry: position.loop_entry
+      loop_entry: position.loop_entry,
+      stage_loop_rounds: Map.get(position, :loop_rounds, %{})
     ]
 
     {1, _rows} = Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id), set: fields)
@@ -4824,7 +5198,8 @@ defmodule Apiary.Stages do
   end
 
   # `track` is the track an approval or a move forward records, nil for the other kinds.
-  # `to_stage_id` is the stage a move goes to, nil for the other kinds.
+  # `to_stage_id` is the stage a move goes to, nil for the other kinds. `criteria` is the
+  # checked ids of the acceptance criteria a note changes (`note_criteria/3`), [] for none.
   defp decide(
          scope,
          work_item,
@@ -4834,7 +5209,7 @@ defmodule Apiary.Stages do
          covered,
          artifact_version_id,
          note,
-         fields \\ []
+         fields
        ) do
     %GateDecision{
       public_id: PublicId.generate(GateDecision.prefix()),
@@ -4849,6 +5224,7 @@ defmodule Apiary.Stages do
       versions: covered,
       artifact_version_id: artifact_version_id,
       note: note,
+      criteria: Keyword.get(fields, :criteria, []),
       track: fields[:track],
       left_stage_entered_at: if(kind == :move, do: work_item.stage_entered_at),
       to_stage_id: fields[:to_stage_id],
@@ -4857,6 +5233,16 @@ defmodule Apiary.Stages do
     }
     |> PublicId.Insert.insert()
   end
+
+  # The ids of the acceptance criteria that a person's note changes, `criteria` in
+  # `opts`, checked and put in the order of the criteria (`NoteCriteria.checked/2`): an
+  # id that is not one of the live criteria of the work item's newest acceptance criteria
+  # is `{:error, {:invalid, :criteria}}`. With no note there is none to change, so the
+  # record keeps no criteria.
+  defp note_criteria(_work_item, nil, _opts), do: {:ok, []}
+
+  defp note_criteria(work_item, _note, opts),
+    do: NoteCriteria.checked(work_item, Keyword.get(opts, :criteria, []))
 
   defp version_of(_work_item, nil), do: :ok
 
@@ -5031,7 +5417,8 @@ defmodule Apiary.Stages do
           resolution: resolution,
           resolved_by_id: scope && scope.user && scope.user.id,
           resolved_at: DateTime.utc_now(),
-          note: note
+          note: note,
+          criteria: escalation.criteria
         ]
       )
 
@@ -5173,12 +5560,23 @@ defmodule Apiary.Stages do
 
   ## Outputs, inputs and approvals
 
-  # The newest version of each name of each output type made in the stage, in the
-  # stage's order of types and `Artifacts.name_order/1` within a type: what an approval
-  # at a gate `none` covers, so each scenario's film keeps its version beside the others.
+  # The newest version of each name of each output type made in the stage by a session of
+  # a workflow of the stage, in the stage's order of types and `Artifacts.name_order/1`
+  # within a type: what an approval at a gate `none` covers, so each scenario's film keeps
+  # its version beside the others. A version's `workflow` is that of the session that
+  # pushed it; the stage's workflows are those of its sequence (`Processes.workflows/1`),
+  # which its runs and sessions are queued with. A version of another workflow, of a
+  # person, or with no workflow is left out; a name with only such versions has none.
+  # A workflow of the stage may still write any of its output types: in the software
+  # factory, the harness's push check of `build-plan` refuses a build plan from any
+  # workflow but plan-the-build before the push reaches Qory Apiary, and qory reads the
+  # build plan by its writer's workflow.
   defp newest_outputs(stage, artifacts) do
+    workflows = Processes.workflows(stage)
+    by_stage? = &(is_binary(&1.workflow) and &1.workflow in workflows)
+
     for output <- Map.get(stage, "outputs", []),
-        {_name, version} <- newest_names(artifacts, output["type"], stage["id"]),
+        {_name, version} <- newest_names(artifacts, output["type"], stage["id"], by_stage?),
         do: version
   end
 
@@ -5336,12 +5734,12 @@ defmodule Apiary.Stages do
     |> Repo.one()
   end
 
-  # The newest version of each name of `type` made in `stage_id`, as `newest_made_in/3`
-  # takes one: `{name, version}`, in `Artifacts.name_order/1`.
-  defp newest_names(artifacts, type, stage_id) do
+  # The newest version of each name of `type` made in `stage_id` for which `keep` is true,
+  # as `newest_made_in/4` takes one: `{name, version}`, in `Artifacts.name_order/1`.
+  defp newest_names(artifacts, type, stage_id, keep \\ fn _version -> true end) do
     for artifact <- Enum.sort_by(artifacts, &Artifacts.name_order(&1.name)),
         artifact.type == type,
-        version = newest_made_in([artifact], type, stage_id),
+        version = newest_made_in([artifact], type, stage_id, keep),
         version != nil,
         do: {artifact.name, version}
   end
@@ -6028,31 +6426,108 @@ defmodule Apiary.Stages do
   # `passed` (`reported_verdict/1`); a verdict whose file the store cannot read raises, as
   # `verdict!/1` does, with `strict?`, and is no pass without it. Only the runs of the
   # workflows of the entries that have a changed condition are read
-  # (`Runner.changed_workflows/1`), each at its position in the stage.
+  # (`Runner.changed_workflows/1`), each at its position in the stage. In a run of a stage
+  # with `shared_run: true`, each session counts at its place, from when it started
+  # (`passed_sessions/3`), as the run's columns keep only its first session's place.
   defp passed_runs(work_item, stage, strict?) do
     workflows = Runner.changed_workflows(stage)
 
-    for run <-
-          Repo.all(
-            from d in DispatchRun,
-              where:
-                d.work_item_id == ^work_item.id and d.stage_id == ^stage["id"] and
-                  d.state == :ended and d.end_cause == :run_ended and
-                  not is_nil(d.stage_entry) and d.workflow in ^workflows,
-              order_by: [d.queued_at, d.id]
-          ),
-        passed?(run, strict?) do
-      %{
-        entry: run.stage_entry,
-        loop_entry: run.loop_entry,
-        workflow: run.workflow,
-        queued_at: run.queued_at
-      }
-    end
+    sessions =
+      Repo.all(
+        from s in Session,
+          join: d in DispatchRun,
+          on: d.id == s.dispatch_run_id,
+          where: d.work_item_id == ^work_item.id and d.stage_id == ^stage["id"],
+          order_by: [s.dispatch_run_id, s.sequence],
+          select: {d, s}
+      )
+
+    shared = MapSet.new(sessions, fn {run, _session} -> run.id end)
+
+    runs =
+      for run <-
+            Repo.all(
+              from d in DispatchRun,
+                where:
+                  d.work_item_id == ^work_item.id and d.stage_id == ^stage["id"] and
+                    d.state == :ended and d.end_cause == :run_ended and
+                    not is_nil(d.stage_entry) and d.workflow in ^workflows,
+                order_by: [d.queued_at, d.id]
+            ),
+          not MapSet.member?(shared, run.id),
+          passed?(run, strict?) do
+        %{
+          entry: run.stage_entry,
+          loop_entry: run.loop_entry,
+          workflow: run.workflow,
+          queued_at: run.queued_at
+        }
+      end
+
+    runs ++ passed_sessions(sessions, workflows, strict?)
   end
 
   defp passed?(run, true), do: match?({:verdict, :passed, _points}, verdict!(run))
   defp passed?(run, false), do: match?({:verdict, :passed, _points}, reported_verdict(run))
+
+  # The sessions of shared runs, `{run, session}` by run and sequence, of `workflows`,
+  # whose verdict says `passed`: a session whose step read a verdict newer than the one
+  # the session before it saw (`session_verdict_at/3`), and the session no report ended in
+  # a run that ended by its exit, whose end read a newer verdict (`ended_verdict!/1`). The
+  # sessions of a run that a member cancelled do not count, as `reported_verdict/1` reads
+  # such a run.
+  defp passed_sessions(sessions, workflows, strict?) do
+    sessions
+    |> Enum.chunk_by(fn {run, _session} -> run.id end)
+    |> Enum.reject(fn [{run, _session} | _rest] -> Cancel.dispatch_run_cancelled?(run) end)
+    |> Enum.flat_map(fn [{run, _first} | _rest] = chunk ->
+      {passed, seen} =
+        Enum.reduce(chunk, {[], nil}, fn {_run, session}, {passed, seen} ->
+          number = session.verdict_number
+
+          passed =
+            if not is_nil(session.response) and is_integer(number) and number != seen and
+                 session.workflow in workflows and
+                 session_passed?(run, number, strict?),
+               do: [session_pass(session) | passed],
+               else: passed
+
+          {passed, number || seen}
+        end)
+
+      unreported_pass(run, List.last(chunk), seen, workflows, strict?) ++ passed
+    end)
+  end
+
+  defp unreported_pass(
+         %DispatchRun{state: :ended, end_cause: :run_ended} = run,
+         {_run, %Session{response: nil} = session},
+         seen,
+         workflows,
+         strict?
+       ) do
+    with true <- session.workflow in workflows,
+         %{number: number} when is_nil(seen) or number > seen <-
+           Artifacts.newest_of_run(run, "verdict", "main"),
+         true <- session_passed?(run, number, strict?) do
+      [session_pass(session)]
+    else
+      _other -> []
+    end
+  end
+
+  defp unreported_pass(_run, _last, _seen, _workflows, _strict?), do: []
+
+  defp session_passed?(run, number, strict?),
+    do: match?({:verdict, :passed, _points}, session_verdict_at(run, number, strict?))
+
+  defp session_pass(session),
+    do: %{
+      entry: session.stage_entry,
+      loop_entry: session.loop_entry,
+      workflow: session.workflow,
+      queued_at: session.inserted_at
+    }
 
   # The ids of the stages before `stage`, nearest first.
   defp earlier_stage_ids(version, stage) do

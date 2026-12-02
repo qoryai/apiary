@@ -23,7 +23,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
   @moduletag needs: :registry
 
   @service "registry.test.example"
-  @base ["/v2/", "/v2/shared/*", "/v2/upstream/*"]
+  @base ["/v2/", "/v2/shared/*"]
 
   setup do
     %{scope: scope} = sign_up_fixture()
@@ -451,7 +451,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
       refute log =~ body["token"]
     end
 
-    test "gets pull alone under shared/ and upstream/, and never push", ctx do
+    test "gets pull alone under shared/, never push, and nothing under upstream/", ctx do
       assert access(
                token_for(
                  ctx,
@@ -460,14 +460,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
                    "repository:upstream/docker.io/library/alpine:pull,push"
                  ])
                )
-             ) == [
-               %{"type" => "repository", "name" => "shared/base", "actions" => ["pull"]},
-               %{
-                 "type" => "repository",
-                 "name" => "upstream/docker.io/library/alpine",
-                 "actions" => ["pull"]
-               }
-             ]
+             ) == [%{"type" => "repository", "name" => "shared/base", "actions" => ["pull"]}]
     end
 
     test "is refused with 401 when the request grants nothing, or has no scope", ctx do
@@ -676,7 +669,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
              ]
     end
 
-    test "never pushes under shared/ or upstream/", ctx do
+    test "never pushes under shared/, and gets nothing under upstream/", ctx do
       assert access(
                token_for(
                  ctx,
@@ -685,14 +678,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
                    "repository:upstream/quay.io/example/tool:push,pull"
                  ])
                )
-             ) == [
-               %{"type" => "repository", "name" => "shared/base", "actions" => ["pull"]},
-               %{
-                 "type" => "repository",
-                 "name" => "upstream/quay.io/example/tool",
-                 "actions" => ["pull"]
-               }
-             ]
+             ) == [%{"type" => "repository", "name" => "shared/base", "actions" => ["pull"]}]
 
       assert {401, "UNAUTHORIZED", _message} =
                error(token_for(ctx, scopes(["repository:shared/base:push"])))

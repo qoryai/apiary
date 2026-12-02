@@ -13,7 +13,8 @@ defmodule Apiary.Findings do
   # **Who writes.** A run writes through `post/3`, from the run API's
   # `POST /v1/runs/<id>/findings`: a raise, a repeat, a reply (`fixed` or `disputed`) and a
   # close (`fixed` or `dismissed`). A person's Accept as it is accepts the open findings of
-  # the escalated stage (`accept_open/3`, from `Apiary.Stages`). Every write locks the work
+  # the escalated stage (`accept_open/3`, from `Apiary.Stages`), and a person's Approve or
+  # Confirm those that need approval (`accept_approval/3`). Every write locks the work
   # item first, so two writes for one work item run one after the other. Events are only
   # added; the table's trigger refuses an update and a delete.
   #
@@ -25,7 +26,15 @@ defmodule Apiary.Findings do
   #
   # **The gate.** A stage passes only while it owns no open blocking finding of the work
   # item's current take in (`gate/2`, `open_blocking/2`). The findings that another stage
-  # owns, and the findings that are not blocking, never keep it from passing.
+  # owns, and the findings that are not blocking, never keep it from passing a run's
+  # verdict.
+  #
+  # **Needs approval.** A finding with the severity `needs-approval` is a change that a
+  # member accepts. It never refuses a run's `passed` verdict. A member's Approve or
+  # Confirm of the stage's gate accepts the stage's open ones as the member
+  # (`accept_approval/3`), and so does Accept as it is (`accept_open/3`). A run's close of
+  # one is refused (`post/3`). A pass that approves nothing, a move forward, is refused
+  # while one is open (`approval_refusal/2`).
 
   use Gettext, backend: ApiaryWeb.Gettext
 
@@ -50,7 +59,7 @@ defmodule Apiary.Findings do
   their count.
   """
   @type refusal ::
-          {:open_blocking_findings,
+          {:open_blocking_findings | :open_approval_findings,
            %{
              stage_id: String.t(),
              stage: String.t() | nil,
@@ -120,7 +129,7 @@ defmodule Apiary.Findings do
 
   @doc """
   The open findings that the stage `stage_id` owns in the current take in of `work_item`,
-  on every target, blocking ones first, then by number: `%{number, severity, point}`.
+  on every target, blocking ones first, then by number: `%{number, severity, point, fix}`.
   """
   @spec open(WorkItem.t(), String.t() | nil) :: [map]
   def open(%WorkItem{}, nil), do: []
@@ -133,21 +142,61 @@ defmodule Apiary.Findings do
         where: f.work_item_id == ^id and f.take_in == ^take_in,
         where: f.stage_id == ^stage_id and f.state == "open",
         order_by: [desc: f.severity == "blocking", asc: f.number],
-        select: %{number: f.number, severity: f.severity, point: f.point}
+        select: %{number: f.number, severity: f.severity, point: f.point, fix: f.fix}
     )
   end
 
   @doc """
   The text of each of `open` (`open/2`) for a person who reads them in one line each: the
-  finding's id and its point, as a sentence.
+  finding's id and its point, as a sentence. With `fixes` true, the finding's fix follows
+  its point where it has one, as at a loop's round limit (`Apiary.Stages.Runner`): on the
+  same line, each run of white space in it one space, as a sentence.
   """
-  @spec texts([map]) :: [String.t()]
-  def texts(open) do
-    for %{number: number, point: point} <- open do
-      point = if String.ends_with?(point, [".", "!", "?"]), do: point, else: point <> "."
-      "#{Finding.id(number)}: #{point}"
+  @spec texts([map], boolean) :: [String.t()]
+  def texts(open, fixes \\ false) do
+    for %{number: number, point: point} = finding <- open do
+      text = "#{Finding.id(number)}: #{sentence(point)}"
+
+      case finding do
+        %{fix: fix} when fixes and is_binary(fix) ->
+          case fix |> String.split() |> Enum.join(" ") do
+            "" -> text
+            fix -> text <> " " <> sentence(fix)
+          end
+
+        _other ->
+          text
+      end
     end
   end
+
+  @doc """
+  The open findings with the severity `needs-approval` that the stage `stage_id` owns in the
+  current take in of `work_item`, on every target, by number: `%{number, point, file}`,
+  `file` nil where the finding's place has none.
+  """
+  @spec open_approval(WorkItem.t(), String.t() | nil) :: [map]
+  def open_approval(%WorkItem{}, nil), do: []
+  def open_approval(%WorkItem{take_in: nil}, _stage_id), do: []
+
+  def open_approval(%WorkItem{id: id, take_in: take_in}, stage_id) do
+    Repo.all(
+      from f in Finding,
+        where: f.work_item_id == ^id and f.take_in == ^take_in,
+        where: f.stage_id == ^stage_id and f.state == "open",
+        where: f.severity == "needs-approval",
+        order_by: f.number,
+        select: %{number: f.number, point: f.point, file: fragment("?->>'file'", f.place)}
+    )
+  end
+
+  @doc """
+  `text` as a sentence: as it is where it ends with a full stop, a question mark or an
+  exclamation mark, else with a full stop after it.
+  """
+  @spec sentence(String.t()) :: String.t()
+  def sentence(text),
+    do: if(String.ends_with?(text, [".", "!", "?"]), do: text, else: text <> ".")
 
   @doc "The numbers of the open blocking findings that the stage `stage_id` owns (`open/2`)."
   @spec open_blocking(WorkItem.t(), String.t() | nil) :: [pos_integer]
@@ -202,6 +251,46 @@ defmodule Apiary.Findings do
             count: length(numbers)
           }}}
     end
+  end
+
+  @doc """
+  Whether `stage` may pass with no approval, as a move forward: `:ok` while it owns no open
+  finding with the severity `needs-approval` in the work item's current take in, else
+  `{:error, {:open_approval_findings, _}}` with the stage, the ids of up to #{@max_refused}
+  of those findings and their count. Call it with the work item locked.
+  """
+  @spec approval_refusal(WorkItem.t(), stage) :: :ok | {:error, refusal}
+  def approval_refusal(%WorkItem{} = work_item, %{"id" => stage_id} = stage) do
+    case open_approval(work_item, stage_id) do
+      [] ->
+        :ok
+
+      open ->
+        {:error,
+         {:open_approval_findings,
+          %{
+            stage_id: stage_id,
+            stage: stage["name"],
+            findings: open |> Enum.take(@max_refused) |> Enum.map(&Finding.id(&1.number)),
+            count: length(open)
+          }}}
+    end
+  end
+
+  @doc """
+  The two lines a person reads when a move forward of the stage `stage` is refused for its
+  `count` open findings that need approval: the action, then the rule.
+  """
+  @spec approval_lines(pos_integer, String.t()) :: [String.t()]
+  def approval_lines(count, stage) do
+    [
+      ngettext(
+        "Click Approve. 1 finding needs your approval.",
+        "Click Approve. %{count} findings need your approval.",
+        count
+      ),
+      gettext("%{stage} passes only when none is open.", stage: stage)
+    ]
   end
 
   @doc """
@@ -319,8 +408,17 @@ defmodule Apiary.Findings do
   finding the current take in of the work item does not have on that target;
   `{:error, {:other_stage, index}}` for the repeat or the close at `index` of a finding
   that a stage other than its `run_stage_id` owns, checked under the lock;
+  `{:error, {:needs_approval, index}}` for the close at `index` of a finding with the
+  severity `needs-approval`, which only a person's approval closes;
   `{:error, :base_changed}` for a base that differs from the one stored. An error writes
   nothing.
+
+  A batch with a close checks the gate of the work item's stage again, in the same
+  transaction (`Apiary.Stages.findings_closed/1`): a stage that waits at a gate `none`
+  and owns no open blocking finding and no open finding that needs approval passes it.
+  Where the store cannot read a file that the check reads or the pass sends,
+  `Apiary.Stages.VerdictUnreadable` or `Apiary.Stages.DeliveryUnreadable` raises and
+  nothing is written.
   """
   @spec post(WorkItem.t(), map, map) ::
           {:ok, %{created: [{String.t(), String.t()}], open_blocking: [{String.t(), integer}]}}
@@ -328,7 +426,8 @@ defmodule Apiary.Findings do
              :not_found
              | :base_changed
              | {:not_found, non_neg_integer}
-             | {:other_stage, non_neg_integer}}
+             | {:other_stage, non_neg_integer}
+             | {:needs_approval, non_neg_integer}}
   def post(%WorkItem{} = work_item, %{run_id: _, dispatch_run_id: dispatch_run_id} = run, batch) do
     Repo.transact(fn ->
       with %WorkItem{} = held <- held(work_item),
@@ -337,12 +436,33 @@ defmodule Apiary.Findings do
            nil <- Apiary.Runs.PushedCommit.refusal(queued),
            :ok <- write_bases(held, batch.bases),
            {:ok, created} <- write_events(held, run, batch.events) do
-        {:ok, %{created: created, open_blocking: open_blocking_counts(held)}}
+        {:ok,
+         %{
+           created: created,
+           open_blocking: open_blocking_counts(held),
+           told: gate_again(held, batch.events)
+         }}
       else
         {:error, _reason} = error -> error
         _gone -> {:error, :not_found}
       end
     end)
+    |> case do
+      {:ok, %{told: told} = posted} ->
+        Apiary.Dispatches.broadcast(told)
+        {:ok, Map.delete(posted, :told)}
+
+      error ->
+        error
+    end
+  end
+
+  # The work items to tell once the batch commits: those whose stage passed its gate after
+  # a close in the batch (`Apiary.Stages.findings_closed/1`).
+  defp gate_again(held, events) do
+    if Apiary.Stages.on?() and Enum.any?(events, &(&1.kind in ["close_fixed", "close_dismissed"])),
+      do: Apiary.Stages.findings_closed(held.id),
+      else: []
   end
 
   defp held(%WorkItem{id: id, workspace_id: workspace_id}) do
@@ -396,6 +516,7 @@ defmodule Apiary.Findings do
         {:ok, number} -> {:cont, {:ok, [{event.ref, Finding.id(number)} | created]}}
         :not_found -> {:halt, {:error, {:not_found, index}}}
         :other_stage -> {:halt, {:error, {:other_stage, index}}}
+        :needs_approval -> {:halt, {:error, {:needs_approval, index}}}
       end
     end)
     |> case do
@@ -440,6 +561,10 @@ defmodule Apiary.Findings do
       %Finding{stage_id: stage_id}
       when is_map_key(event, :run_stage_id) and stage_id != event.run_stage_id ->
         :other_stage
+
+      # Only a person's approval closes a finding that needs approval.
+      %Finding{severity: "needs-approval"} when kind in ["close_fixed", "close_dismissed"] ->
+        :needs_approval
 
       finding ->
         {event_kind, changes} = run_change(kind, finding)
@@ -531,16 +656,30 @@ defmodule Apiary.Findings do
   item locked.
   """
   @spec accept_open(WorkItem.t(), String.t(), Ecto.UUID.t()) :: :ok
-  def accept_open(%WorkItem{id: id, take_in: take_in} = work_item, stage_id, user_id) do
-    findings =
-      Repo.all(
-        from f in Finding,
-          where: f.work_item_id == ^id and f.take_in == ^take_in,
-          where: f.stage_id == ^stage_id and f.state == "open",
-          order_by: f.number
-      )
+  def accept_open(%WorkItem{} = work_item, stage_id, user_id),
+    do: accept(work_item, stage_id, user_id, nil)
 
-    Enum.each(findings, fn finding ->
+  @doc """
+  Accepts, as the user `user_id`, the open findings with the severity `needs-approval` that
+  the stage `stage_id` owns in the current take in of `work_item`, on each target: one
+  `accepted` event each, which closes the finding as the person's. A member's Approve and
+  Confirm call it, in their transaction, with the work item locked.
+  """
+  @spec accept_approval(WorkItem.t(), String.t(), Ecto.UUID.t()) :: :ok
+  def accept_approval(%WorkItem{} = work_item, stage_id, user_id),
+    do: accept(work_item, stage_id, user_id, "needs-approval")
+
+  # The open findings of the stage, of the severity `severity` (nil for any), accepted.
+  defp accept(%WorkItem{id: id, take_in: take_in} = work_item, stage_id, user_id, severity) do
+    query =
+      from f in Finding,
+        where: f.work_item_id == ^id and f.take_in == ^take_in,
+        where: f.stage_id == ^stage_id and f.state == "open",
+        order_by: f.number
+
+    query = if severity, do: from(f in query, where: f.severity == ^severity), else: query
+
+    Enum.each(Repo.all(query), fn finding ->
       insert_event!(work_item, finding, "accepted", %{actor_kind: "person", user_id: user_id})
       changed!(finding, %{state: "accepted", closed_by_person: true})
     end)

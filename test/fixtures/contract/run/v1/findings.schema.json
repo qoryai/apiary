@@ -113,11 +113,12 @@
       }
     },
     "severity": {
-      "description": "blocking, a finding that keeps its stage from passing while it is open, or non-blocking, a finding that stays visible in later rounds and never keeps a stage from passing.",
+      "description": "blocking, a finding that refuses the verdict passed of its stage while it is open; non-blocking, a finding that stays visible in later rounds and never refuses the verdict passed; or needs-approval, a finding that never refuses the verdict passed: a person accepts it when they approve its stage, and the stage waits for that approval while the finding is open.",
       "type": "string",
       "enum": [
         "blocking",
-        "non-blocking"
+        "non-blocking",
+        "needs-approval"
       ]
     },
     "place": {
@@ -360,7 +361,7 @@
           "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/target"
         },
         "stage": {
-          "description": "The stage that owns the finding: the stage whose checks raised it and whose re-check closes it. Only an open blocking finding of a stage keeps that stage from passing.",
+          "description": "The stage that owns the finding: the stage whose checks raised it and whose re-check closes it. Only an open blocking finding of a stage refuses the verdict passed of that stage.",
           "$ref": "#/$defs/stage"
         },
         "source": {
@@ -388,7 +389,7 @@
           "$ref": "#/$defs/report_text"
         },
         "state": {
-          "description": "open; fixed, closed after a re-check passed; dismissed, closed by a dismissal; or accepted, closed by a person who accepts the finding as it is. Only open keeps a stage from passing.",
+          "description": "open; fixed, closed after a re-check passed; dismissed, closed by a dismissal; or accepted, closed by a person who accepts the finding as it is. A finding that is not open never refuses the verdict passed and never holds its stage.",
           "type": "string",
           "enum": [
             "open",

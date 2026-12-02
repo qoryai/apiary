@@ -242,10 +242,13 @@ defmodule ApiaryWeb.Contract.MachineLogControllerTest do
 
       assert Enum.sort(refused) == [
                "invalid/machine-log-log-nul.json",
-               "invalid/machine-log-undefined-member.json",
                "invalid/machine-log-version-2.json",
                "invalid/machine-log-without-log.json"
              ]
+
+      # A member that the request's must_understand lists and Qory Apiary does not read.
+      listed = Map.put(body(), "must_understand", ["/gzip"])
+      assert refused?(upload(ctx, dispatch, listed), 400, "invalid_request")
 
       time = now_time()
 
@@ -258,6 +261,16 @@ defmodule ApiaryWeb.Contract.MachineLogControllerTest do
       end
 
       assert record(dispatch) == nil
+    end
+
+    test "a member the schema does not define is ignored: the contract's closed fixture is 204, the log kept",
+         ctx do
+      dispatch = dispatch!(ctx)
+      body = fixture_body("closed/machine-log-undefined-member.json")
+      assert {:ok, _} = JSV.validate(body, validator("provisioner/v1/machine-log.schema.json"))
+      assert stored?(upload(ctx, dispatch, body))
+      assert File.read!(Path.join(ctx.dir, dispatch.public_id)) == body["log"]
+      assert %MachineLog{truncated: false} = record(dispatch)
     end
 
     test "a log of 786,432 characters is taken, one of 786,433 is 400, and a body over 1 MiB is 413",

@@ -116,7 +116,7 @@ defmodule Apiary.Stages.PointsTest do
              "Pick Move back to return the work item to Build once more."
 
     assert Points.return_action("Build", {:switch, "Switch to Standard"}) ==
-             "Pick Switch to Standard."
+             "Pick Switch to Standard, or pick Move back to return the work item to Build once more."
   end
 
   test "failed checks are one point for each output type, with the type's words" do

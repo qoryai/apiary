@@ -9,10 +9,10 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   # - `work_item/2`: the work item as a run reads it: the ticket, the instruction and the
   #   comments as Explore's input has them
   #   (`Apiary.Dispatches.Inputs.explore/4`, within its 768 KiB with the oldest comments
-  #   left out), then the stage, its inputs, its outputs with each check result, the
-  #   newest verdict with its points, the stage's gaps (why it waits for a workflow, or
-  #   the failed checks that started its round), the work item's notes and the commits its
-  #   earlier runs pushed (`pushed_commits`).
+  #   left out), then the stage with its name in the run contract (`slug`), its inputs,
+  #   its outputs with each check result, the newest verdict with its points, the stage's
+  #   gaps (why it waits for a workflow, or the failed checks that started its round), the
+  #   work item's notes and the commits its earlier runs pushed (`pushed_commits`).
   # - `index/1`: every artifact of the work item with its versions, each version's files,
   #   writer, approvals (by a person, or `automatic` at a gate `none`), whether a run a
   #   member cancelled wrote it, whether it is a withdrawal, and the person's note that
@@ -38,6 +38,7 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
 
   alias Apiary.Repo
   alias Apiary.Dispatches.{DispatchRun, Inputs}
+  alias Apiary.Findings
   alias Apiary.Lingo.Domain
   alias ApiaryWeb.Contract.RunApi.Boundary
 
@@ -82,6 +83,7 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
             object([
               {"id", stage_value(stage, :id) || Boundary.stage_id(dispatch_run)},
               {"name", stage_value(stage, :name)},
+              {"slug", slug(work_item, stage_value(stage, :id))},
               {"round", get(status, :round)},
               {"rounds", get(status, :rounds)},
               {"state", text(get(status, :state))}
@@ -101,10 +103,12 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   end
 
   # The commits the work item's earlier runs reported pushing, in the order of the run's
-  # number and then the order the run reported them; `[]` for none.
+  # number and then the order the run reported them, each with the collection of the
+  # reporting run's target; `[]` for none.
   defp pushed_commits(entries) do
     Enum.map(entries, fn entry ->
       object([
+        {"collection", entry.collection},
         {"system", entry.system},
         {"path", entry.path},
         {"commit", entry.commit},
@@ -114,6 +118,13 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
       ])
     end)
   end
+
+  # The name of the work item's stage in the run contract, the one POST findings takes
+  # (`Apiary.Findings.stage_name/2`); nil for a work item in no stage.
+  defp slug(_work_item, nil), do: nil
+
+  defp slug(work_item, stage_id),
+    do: Findings.stage_name(Boundary.process_document(work_item), stage_id)
 
   # The stage as `Apiary.Stages.status/1` returns it: the stage of the process document,
   # a map with its `id` and `name`, or its name alone.
@@ -277,22 +288,39 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   # started a round. `id` is the public id of the first three (`gd_…`, `es_…`), of an
   # answer to a question (`an_…`) and of the comment of Run another round that is not
   # an escalation's note (`rc_…`), which a run sends as `decision` in a push; null for the
-  # others.
+  # others. A request for changes, a move and an escalation have `criteria`, the ids of
+  # the acceptance criteria the note changes, in the order of the criteria, [] for none
+  # and once the ticks are spent (`Apiary.Stages.notes/1`); the other kinds have no
+  # `criteria`.
   @spec notes([map]) :: [Jason.OrderedObject.t()]
   def notes(notes) do
     context = %{names: names(Enum.map(notes, &get(&1, :user_id)))}
 
     for note <- notes do
-      object([
-        {"id", get(note, :id)},
-        {"kind", text(get(note, :kind))},
-        {"stage_id", get(note, :stage_id)},
-        {"by", by(note, context)},
-        {"note", get(note, :note)},
-        {"artifact_version_id", get(note, :artifact_version_id)},
-        {"at", time(get(note, :inserted_at))}
-      ])
+      object(
+        [
+          {"id", get(note, :id)},
+          {"kind", text(get(note, :kind))},
+          {"stage_id", get(note, :stage_id)},
+          {"by", by(note, context)},
+          {"note", get(note, :note)}
+        ] ++
+          criteria(note) ++
+          [
+            {"artifact_version_id", get(note, :artifact_version_id)},
+            {"at", time(get(note, :inserted_at))}
+          ]
+      )
     end
+  end
+
+  @criteria_kinds ~w(request_changes move escalation)
+
+  # The criteria of a note of a kind that has them (`notes/1`).
+  defp criteria(note) do
+    if text(get(note, :kind)) in @criteria_kinds,
+      do: [{"criteria", get(note, :criteria) || []}],
+      else: []
   end
 
   # A failed check has no person.

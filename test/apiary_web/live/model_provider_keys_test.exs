@@ -713,6 +713,48 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
       assert Repo.get!(Value, nw.first).secret_id == nw.every.secret_id
     end
 
+    # LiteLLM is offered with model_proxies alone.
+    @tag needs: [:factory, :secrets, :model_proxies]
+    test "a move that the new provider's settings refuse shows the refusal under New value",
+         ctx do
+      %{conn: conn, scope: scope} = ctx
+      storefront = workspace_fixture(scope.organisation, "Storefront")
+
+      {:ok, litellm} =
+        Connections.create_provider(scope, %{
+          provider: "litellm",
+          applies_to: "all",
+          settings: %{"address" => "https://litellm.example.com"},
+          keys: [%{value_id: "main", value: @key}]
+        })
+
+      # An address saved before the endpoint rule refused it, coded again as a save codes
+      # it, so the provider still passes its integrity code: a new provider for Storefront
+      # cannot take it.
+      Connection
+      |> Repo.get!(litellm.id)
+      |> Ecto.Changeset.change(settings: ~s({"address":"http://litellm.example.com"}))
+      |> Apiary.Kinds.Coded.seal()
+      |> Repo.update!()
+
+      row_id = row(litellm, "main")
+      {:ok, lv, _html} = live(conn, edit_path(scope, litellm, row_id))
+
+      lv
+      |> element("#key-form")
+      |> render_change(%{"key" => %{"reach" => "selected", "workspace_ids" => [""]}})
+
+      lv
+      |> form("#key-form", key: %{reach: "selected", workspace_ids: [storefront.id]})
+      |> render_submit()
+
+      assert text(lv, "#key-value-1-error") ==
+               "Start the address with https://, such as https://models.example.com."
+
+      refute has_element?(lv, "#key-refusal")
+      assert Repo.get!(Value, row_id).secret_id == litellm.secret_id
+    end
+
     test "Only these workspaces with none ticked shows Choose at least one workspace", ctx do
       %{conn: conn, scope: scope} = ctx
       nw = northwind(scope)

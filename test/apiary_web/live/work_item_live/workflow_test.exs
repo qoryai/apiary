@@ -1583,7 +1583,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert tick_queries(view) == 0
     end
 
-    test "a run of a later stage has no timer, and its dot stays as it is", %{
+    test "a run of a later stage is followed: its dot pulses, then is amber on a tick", %{
       conn: conn,
       scope: scope
     } do
@@ -1593,21 +1593,81 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         |> end_run!(understood_result())
         |> place!(Processes.current(scope.workspace), @build, :running)
 
-      registered!(work_item, stage_run!(work_item, @build), :handed_over)
+      {run, _dispatch_run} =
+        registered!(work_item, stage_run!(work_item, @build), :handed_over)
+
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      assert page_assigns(view).followed_run == nil
-      assert page_assigns(view).quiet_timer == nil
-      assert tick_queries(view) == 0
+      assert page_assigns(view).followed_run.id == run.id
+      assert is_reference(page_assigns(view).quiet_timer)
+      assert has_element?(view, "#work-item-head-stage-status [data-liveness=alive] i.q-ripple")
       refute has_element?(view, ".q-dot.q-alive-amber")
-      refute has_element?(view, ".q-wi-meta .q-ripple")
-      assert has_element?(view, ".q-wi-meta .q-sdot-running > i")
       refute has_element?(view, ".q-wi-mk-run")
       assert has_element?(view, "#work-item-stage-state .q-wi-badge.bg-info-soft", "Running")
       refute has_element?(view, ".bg-success-soft")
       assert has_element?(view, "#work-item-record .text-info-soft-content", "running")
       # The stage that is done has the green mark.
       assert has_element?(view, ".q-wi-stage-done .q-wi-stage-n")
+
+      seconds_pass(view, 62)
+      assert tick_queries(view) == 0
+
+      assert has_element?(
+               view,
+               "#work-item-head-stage-status [data-liveness=quiet] .q-dot.q-alive-amber"
+             )
+
+      refute has_element?(view, ".q-wi-meta .q-ripple")
+    end
+
+    test "a later stage's quiet run has the same dot on its page and on the list", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item =
+        scope
+        |> taken_in_fixture()
+        |> end_run!(understood_result())
+        |> place!(Processes.current(scope.workspace), @build, :running)
+
+      {run, _dispatch_run} =
+        registered!(work_item, stage_run!(work_item, @build), :handed_over)
+
+      heard!(run, 62)
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      assert has_element?(view, "#work-item-head-stage-status [data-liveness=quiet]")
+      {:ok, list_view, _html} = live(conn, list(scope))
+      assert row_dot(list_view, work_item) == :quiet
+
+      heard!(run, 0)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      assert has_element?(view, "#work-item-head-stage-status [data-liveness=alive]")
+      {:ok, list_view, _html} = live(conn, list(scope))
+      assert row_dot(list_view, work_item) == :alive
+    end
+
+    test "the head's link to the run has the dot's colour: blue, then amber on a tick", %{
+      conn: conn,
+      scope: scope
+    } do
+      {view, _run} = running_explore(conn, scope)
+      assert dots(view) == [:alive, :alive]
+
+      assert has_element?(
+               view,
+               ".q-wi-meta .q-wi-st a.text-info-soft-content",
+               "Explore is running"
+             )
+
+      refute has_element?(view, ".q-wi-meta .q-wi-st a.text-accent")
+
+      seconds_pass(view, 62)
+      send(view.pid, :quiet_tick)
+
+      assert dots(view) == [:quiet, :quiet]
+      assert has_element?(view, ".q-wi-meta .q-wi-st a.text-primary-soft-content")
+      refute has_element?(view, ".q-wi-meta .q-wi-st a.text-info-soft-content")
     end
 
     test "a quiet run's badge is amber on the one card, and blue while it is alive", %{
@@ -5403,10 +5463,10 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       work_item
     end
 
-    test "Fast track: Switch to Standard, Run another round and Close, and no Accept, stage list or Move back",
+    test "Fast track: Switch to Standard, the stage list and Move back, Run another round and Close, and no Accept",
          %{conn: conn, scope: scope} do
       work_item = on_track!(scope, "fast-track")
-      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      {:ok, view, html} = live(conn, page(scope, work_item.number))
 
       assert has_element?(
                view,
@@ -5418,8 +5478,197 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#work-item-stage-escalation-close", "Close")
       assert has_element?(view, "#work-item-needs #work-item-stage-escalation-another")
       refute has_element?(view, "#work-item-stage-escalation-accept")
-      refute has_element?(view, "#work-item-stage-escalation-stage")
-      refute has_element?(view, "#work-item-stage-escalation-move")
+      assert has_element?(view, "#work-item-stage-escalation-move", "Move back")
+
+      # The earlier stages, nearest first: the list opens on the nearest.
+      assert texts(view, "#work-item-stage-escalation-stage option") == ["Shape", "Explore"]
+      refute has_element?(view, "#work-item-stage-escalation-stage option[selected]")
+
+      # One row between the switch with its line and Close.
+      at = fn id -> html |> :binary.match(~s|id="#{id}"|) |> elem(0) end
+
+      assert at.("work-item-stage-escalation-switch-standard-line") <
+               at.("work-item-stage-escalation-stage")
+
+      assert at.("work-item-stage-escalation-move") < at.("work-item-stage-escalation-close")
+    end
+
+    test "the line under Move back follows the stage picked", %{conn: conn, scope: scope} do
+      work_item = on_track!(scope, "fast-track")
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert texts(view, "#work-item-stage-escalation-move-line") == [
+               "Shape runs again with your note."
+             ]
+
+      view
+      |> element("#work-item-stage-escalation-stage")
+      |> render_change(%{"stage" => @explore})
+
+      assert texts(view, "#work-item-stage-escalation-move-line") == [
+               "Explore runs again with your note. You pick the track again at its gate."
+             ]
+
+      assert has_element?(
+               view,
+               ~s|#work-item-stage-escalation-stage option[value="#{@explore}"][selected]|
+             )
+    end
+
+    test "the line under Move back says a stage the track passed over runs, not runs again",
+         %{conn: conn, scope: scope} do
+      work_item = on_track!(scope, "fast-track")
+
+      # Fast track passed Shape over whole after Explore's gate.
+      passed_over! = fn stage_id ->
+        Repo.insert!(%Stages.Skip{
+          organisation_id: work_item.organisation_id,
+          workspace_id: work_item.workspace_id,
+          work_item_id: work_item.id,
+          process_version_id: work_item.process_version_id,
+          stage_id: stage_id,
+          take_in: work_item.take_in,
+          round: 1,
+          track: "fast-track",
+          after_attempt: 0,
+          inserted_at: DateTime.utc_now()
+        })
+      end
+
+      passed_over!.(@shape)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert texts(view, "#work-item-stage-escalation-move-line") == [
+               "Shape runs with your note."
+             ]
+
+      view
+      |> element("#work-item-stage-escalation-stage")
+      |> render_change(%{"stage" => @explore})
+
+      assert texts(view, "#work-item-stage-escalation-move-line") == [
+               "Explore runs again with your note. You pick the track again at its gate."
+             ]
+
+      # A stage passed over whose gate offers tracks: Explore here, to read the sentence.
+      passed_over!.(@explore)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      view
+      |> element("#work-item-stage-escalation-stage")
+      |> render_change(%{"stage" => @explore})
+
+      assert texts(view, "#work-item-stage-escalation-move-line") == [
+               "Explore runs with your note. You pick the track again at its gate."
+             ]
+    end
+
+    test "the stage picked in Move back's list ends with its escalation", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = on_track!(scope, "fast-track")
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      view
+      |> element("#work-item-stage-escalation-stage")
+      |> render_change(%{"stage" => @explore})
+
+      view
+      |> form("#work-item-stage-escalation-form", %{"note" => ""})
+      |> render_submit(%{"how" => "another_round"})
+
+      confirm_spend(view)
+      assert %WorkItem{stage_state: :running} = Repo.get!(WorkItem, work_item.id)
+
+      # The round escalates again: the list opens on the nearest stage, not on Explore.
+      escalate = fn run, _registered ->
+        {:ok, _version} =
+          Stages.Artifacts.push_json(
+            {:run, run},
+            Repo.get!(WorkItem, run.work_item_id),
+            "verdict",
+            %{
+              "verdict" => "escalate",
+              "points" => [%{"text" => "A server check still fails.", "action" => "run_again"}]
+            },
+            stage_id: run.stage_id
+          )
+      end
+
+      assert %WorkItem{stage_state: :escalated} =
+               WorkItem |> Repo.get!(work_item.id) |> end_run!(escalate)
+
+      send(view.pid, {:stage_changed, work_item.public_id})
+
+      assert texts(view, "#work-item-stage-escalation-move-line") == [
+               "Shape runs again with your note."
+             ]
+
+      refute has_element?(view, "#work-item-stage-escalation-stage option[selected]")
+    end
+
+    test "the stage picked in Move back's list ends when the stage changes, and when another member resolves the escalation",
+         %{conn: conn, scope: scope} do
+      work_item = on_track!(scope, "fast-track")
+      n = System.unique_integer([:positive])
+      %{token: token} = invitation_fixture(scope, %{"email" => "kim#{n}@example.com"})
+
+      %{user: kim} =
+        sign_up_fixture(%{email: "kim#{n}@example.com", invitation_token: token})
+
+      kim = workspace_scope(kim, scope.workspace)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      pick_explore = fn ->
+        view
+        |> element("#work-item-stage-escalation-stage")
+        |> render_change(%{"stage" => @explore})
+
+        assert texts(view, "#work-item-stage-escalation-move-line") == [
+                 "Explore runs again with your note. You pick the track again at its gate."
+               ]
+      end
+
+      # Build escalates again, and the page reads it.
+      escalate_again = fn ->
+        work_item
+        |> Repo.reload!()
+        |> place!(%{id: work_item.process_version_id}, @build, :escalated)
+        |> escalate!(:escalate, [
+          %{"text" => "A server check still fails.", "action" => "run_again"}
+        ])
+
+        send(view.pid, {:stage_changed, work_item.public_id})
+
+        assert texts(view, "#work-item-stage-escalation-move-line") == [
+                 "Shape runs again with your note."
+               ]
+
+        refute has_element?(view, "#work-item-stage-escalation-stage option[selected]")
+      end
+
+      # Kim moves the work item back to Shape: the stage changes.
+      pick_explore.()
+
+      {:ok, %WorkItem{stage_id: @shape}} =
+        Stages.move(kim, Repo.reload!(work_item), @shape, "Read it again.", expect_stage: @build)
+
+      send(view.pid, {:stage_changed, work_item.public_id})
+      refute has_element?(view, "#work-item-stage-escalation-move-line")
+      escalate_again.()
+
+      # Kim picks Run another round: the stage stays Build.
+      pick_explore.()
+
+      {:ok, _running} =
+        Stages.resolve_escalation(kim, Repo.reload!(work_item), :another_round, nil,
+          expect_stage: @build
+        )
+
+      send(view.pid, {:stage_changed, work_item.public_id})
+      refute has_element?(view, "#work-item-stage-escalation-move-line")
+      escalate_again.()
     end
 
     test "worded/2 gives a return limit's point no action where the card shows neither a switch nor Move back" do
@@ -5444,7 +5693,11 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       [point] = Apiary.Stages.Points.return_limit(2, "Verify", "Build")
       tracks = [%{id: "standard", name: "Standard"}, %{id: "hotfix", name: "Hotfix"}]
 
-      assert %{"text" => "Pick Switch to Standard or Switch to Hotfix."} =
+      assert %{
+               "text" =>
+                 "Pick Switch to Standard or Switch to Hotfix, or pick Move back to return " <>
+                   "the work item to Build once more."
+             } =
                ApiaryWeb.WorkItemLive.Workflow.worded(point, %{
                  accept: false,
                  switch: tracks,
@@ -5705,7 +5958,8 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert texts(view, "#work-item-needs-points li") == [
-               "Pick Switch to Standard. Verify's run asked for changes again after 2 returns " <>
+               "Pick Switch to Standard, or pick Move back to return the work item to Build " <>
+                 "once more. Verify's run asked for changes again after 2 returns " <>
                  "to Build, the most that Verify allows."
              ]
 
@@ -5715,7 +5969,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
                "Switch to Standard"
              )
 
-      refute has_element?(view, "#work-item-stage-escalation-move")
+      assert has_element?(view, "#work-item-stage-escalation-move", "Move back")
       refute has_element?(view, "#work-item-stage-escalation-accept")
     end
 
@@ -5903,18 +6157,13 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#work-item-notes", "Moved")
     end
 
-    test "a stale form that sends Accept as it is or Move back is refused", %{
-      conn: conn,
-      scope: scope
-    } do
+    test "a stale form that sends Accept as it is is refused", %{conn: conn, scope: scope} do
       work_item = on_track!(scope, "fast-track")
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      for params <- [%{"how" => "accept"}, %{"how" => "move_back", "stage" => @shape}] do
-        view
-        |> form("#work-item-stage-escalation-form", %{"note" => ""})
-        |> render_submit(params)
-      end
+      view
+      |> form("#work-item-stage-escalation-form", %{"note" => ""})
+      |> render_submit(%{"how" => "accept"})
 
       assert %Escalation{resolution: nil} = escalation(work_item)
 
@@ -5922,10 +6171,31 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
                Repo.get!(WorkItem, work_item.id)
     end
 
-    test "a person's move event is refused on an escalation that is offered a switch", %{
-      conn: conn,
-      scope: scope
-    } do
+    test "Move back beside a switch returns the work item to the stage picked, with the note",
+         %{conn: conn, scope: scope} do
+      work_item = on_track!(scope, "fast-track")
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      view
+      |> form("#work-item-stage-escalation-form", %{
+        "note" => "Agree the API first",
+        "stage" => @shape
+      })
+      |> put_submitter("#work-item-stage-escalation-move")
+      |> render_submit()
+
+      assert has_element?(view, "#spend-dialog-title", "Move back?")
+      confirm_spend(view)
+
+      assert %Escalation{resolution: :move_back, note: "Agree the API first"} =
+               escalation(work_item)
+
+      assert %WorkItem{stage_id: @shape, stage_state: :running} =
+               Repo.get!(WorkItem, work_item.id)
+    end
+
+    test "a person's move event on an escalation that is offered a switch resolves it as a move back",
+         %{conn: conn, scope: scope} do
       work_item = on_track!(scope, "fast-track")
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
@@ -5938,10 +6208,8 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       confirm_spend(view)
 
-      assert %Escalation{resolution: nil} = escalation(work_item)
-
-      assert %WorkItem{stage_id: @build, stage_state: :escalated} =
-               Repo.get!(WorkItem, work_item.id)
+      assert %Escalation{resolution: :move_back} = escalation(work_item)
+      assert Repo.get!(WorkItem, work_item.id).stage_id == @shape
     end
 
     test "the same move event on a Standard escalation resolves it as a move back", %{
@@ -7791,7 +8059,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
     test "a process whose Explore is Plan: a live run at Build is not Explore's on the tab or the page",
          %{conn: conn, scope: scope} do
-      {work_item, _failed, _running} = no_explore_at_build!(scope)
+      {work_item, _failed, running} = no_explore_at_build!(scope)
       to = page(scope, work_item.number)
 
       assert {:error, {:live_redirect, %{to: ^to}}} = live(conn, to <> "/explore")
@@ -7806,10 +8074,10 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         assert has_element?(view, "#work-item-head-stage-status", "Build · Running")
       end
 
-      # `live_heard/1`: the page does not follow the run, as at a later stage of a process
-      # with Explore.
+      # `live_heard/1`: the page follows the run for the header's dot, as at a later stage
+      # of a process with Explore.
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
-      assert page_assigns(view).followed_run == nil
+      assert page_assigns(view).followed_run.id == running.id
     end
   end
 
@@ -7956,6 +8224,144 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, ~s|#work-item-head-stages-#{@shape}[aria-current="step"]|)
       assert has_element?(view, "#work-item-stage-state", "At the gate")
       assert has_element?(view, "#work-item-stage-gate-approve-go", "Approve")
+    end
+  end
+
+  describe "the list's running dot" do
+    # The dot of the row of `work_item` on the list.
+    defp row_dot(view, work_item) do
+      row = "#work-item-#{work_item.public_id}"
+
+      cond do
+        has_element?(view, "#{row} [data-liveness=alive] .q-sdot-running > i.q-ripple") ->
+          :alive
+
+        has_element?(view, "#{row} [data-liveness=quiet] .q-sdot-running > .q-dot.q-alive-amber") ->
+          :quiet
+
+        has_element?(view, "#{row} .q-sdot-running > i[class~='after:hidden']") ->
+          :still
+      end
+    end
+
+    defp list_assigns(view), do: :sys.get_state(view.pid).socket.assigns
+
+    # A work item whose run of Explore runs, its row heard of `seconds` ago.
+    defp running_row!(scope, seconds) do
+      work_item = taken_in_fixture(scope)
+      {run, _dispatch_run} = registered!(work_item, newest_run(work_item), :handed_over)
+      heard!(run, seconds)
+      {work_item, run}
+    end
+
+    defp heard!(run, seconds) do
+      at = DateTime.add(DateTime.utc_now(), -seconds, :second)
+
+      run
+      |> Ecto.Changeset.change(inserted_at: at, last_heartbeat_at: at)
+      |> Repo.update!()
+    end
+
+    test "a row of a running Explore run pulses while alive, and is amber once quiet", %{
+      conn: conn,
+      scope: scope
+    } do
+      {alive, _run} = running_row!(scope, 0)
+      {quiet, _run} = running_row!(scope, 62)
+
+      {:ok, view, _html} = live(conn, list(scope))
+      assert row_dot(view, alive) == :alive
+      assert row_dot(view, quiet) == :quiet
+    end
+
+    test "a tick reads the heartbeats again: amber once late, and alive again", %{
+      conn: conn,
+      scope: scope
+    } do
+      {work_item, run} = running_row!(scope, 0)
+      {:ok, view, _html} = live(conn, list(scope))
+      assert row_dot(view, work_item) == :alive
+      assert is_reference(list_assigns(view).quiet_timer)
+
+      run = heard!(run, 62)
+      send(view.pid, :quiet_tick)
+      assert row_dot(view, work_item) == :quiet
+
+      # A heartbeat that arrived keeps the row alive across a tick.
+      heard!(run, 0)
+      send(view.pid, :quiet_tick)
+      assert row_dot(view, work_item) == :alive
+      assert is_reference(list_assigns(view).quiet_timer)
+    end
+
+    test "a run that starts running after the list loaded gets its dot on a tick", %{
+      conn: conn,
+      scope: scope
+    } do
+      {work_item, run} = running_row!(scope, 0)
+      run = run |> Ecto.Changeset.change(state: "pending") |> Repo.update!()
+
+      {:ok, view, _html} = live(conn, list(scope))
+      assert row_dot(view, work_item) == :still
+      assert list_assigns(view).liveness == %{}
+      assert is_reference(list_assigns(view).quiet_timer)
+
+      run = run |> Ecto.Changeset.change(state: "running") |> Repo.update!()
+      send(view.pid, :quiet_tick)
+      assert row_dot(view, work_item) == :alive
+
+      heard!(run, 62)
+      send(view.pid, :quiet_tick)
+      assert row_dot(view, work_item) == :quiet
+    end
+
+    test "a row whose later stage runs has the dot too", %{conn: conn, scope: scope} do
+      work_item =
+        scope
+        |> taken_in_fixture()
+        |> end_run!(understood_result())
+        |> place!(Processes.current(scope.workspace), @build, :running)
+
+      {run, _dispatch_run} = registered!(work_item, stage_run!(work_item, @build), :handed_over)
+      heard!(run, 0)
+
+      {:ok, view, _html} = live(conn, list(scope))
+      assert has_element?(view, "#work-item-#{work_item.public_id}", "Running")
+      assert row_dot(view, work_item) == :alive
+
+      heard!(run, 62)
+      send(view.pid, :quiet_tick)
+      assert row_dot(view, work_item) == :quiet
+    end
+
+    test "a list with no running run has no timer", %{conn: conn, scope: scope} do
+      work_item = taken_in_fixture(scope)
+      {:ok, view, _html} = live(conn, list(scope))
+
+      assert has_element?(view, "#work-item-#{work_item.public_id}")
+      assert list_assigns(view).liveness == %{}
+      assert list_assigns(view).quiet_timer == nil
+    end
+
+    test "reads a run of the scope's workspace alone, as the work item page follows one", %{
+      scope: scope
+    } do
+      {work_item, _run} = running_row!(scope, 0)
+      id = work_item.public_id
+
+      assert ApiaryWeb.WorkItemLive.Workflow.row_liveness(scope, [id]) == %{id => :alive}
+
+      # The work item moved to another workspace; its run stays where it ran.
+      there = workspace_fixture(scope.organisation, "There")
+
+      Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
+        set: [workspace_id: there.id]
+      )
+
+      assert ApiaryWeb.WorkItemLive.Workflow.row_liveness(%{scope | workspace: there}, [id]) ==
+               %{}
+
+      assert ApiaryWeb.WorkItemLive.Workflow.row_liveness(scope, [id]) == %{}
     end
   end
 

@@ -147,7 +147,7 @@ defmodule Apiary.Adapters.CallWireTest do
       |> Path.wildcard()
       |> Enum.map(&Path.basename/1)
 
-    assert length(names) == 48
+    assert length(names) == 52
 
     for name <- names do
       body = fixture("invalid/" <> name)
@@ -255,8 +255,6 @@ defmodule Apiary.Adapters.CallWireTest do
       assert answer("resolve", %{body | "results" => [first, %{second | "address" => "other"}]}) ==
                :error
 
-      assert answer("resolve", Map.put(body, "other", 1)) == :error
-
       assert answer("resolve", %{body | "results" => [Map.put(first, "covered", false), second]}) ==
                :error
 
@@ -282,11 +280,121 @@ defmodule Apiary.Adapters.CallWireTest do
             Map.delete(first, "public"),
             Map.delete(first, "resource_ref"),
             Map.put(first, "covered", false),
-            Map.put(first, "other", 1),
-            Map.put(both, "other", 1),
             %{both | "public" => false}
           ] do
         assert answer("resolve", %{body | "results" => [bad, second]}, call) == :error,
+               inspect(bad)
+      end
+    end
+  end
+
+  describe "a resolve answer's members" do
+    @schema Path.expand(
+              "../../fixtures/contract/integration/v1/resolve-answer.schema.json",
+              __DIR__
+            )
+
+    test "are every member its schema defines" do
+      assert Apiary.MustUnderstandPointers.reads(CallWire.resolve_reads()) ==
+               Apiary.MustUnderstandPointers.schema(@schema)
+    end
+
+    test "a member the schema does not define is ignored, at any depth, as the closed fixtures have it" do
+      {:ok, read} = answer("resolve", fixture("resolve-answer/one-covered.json"))
+
+      for name <-
+            ~w(resolve-answer-undefined-member.json resolve-answer-result-undefined-member.json) do
+        assert answer("resolve", fixture("closed/" <> name)) == {:ok, read}, name
+      end
+
+      public = fixture("resolve-answer/public.json")
+      [first, second] = public["results"]
+      call = %{"addresses" => [first["address"], second["address"]]}
+      {:ok, read_public} = answer("resolve", public, call)
+
+      assert answer(
+               "resolve",
+               %{public | "results" => [Map.put(first, "other", 1), second]},
+               call
+             ) ==
+               {:ok, read_public}
+    end
+
+    test "an answer whose must_understand lists only members it reads is read" do
+      body = fixture("resolve-answer/one-covered.json")
+      {:ok, read} = answer("resolve", body)
+
+      for list <- [
+            [],
+            ["/results"],
+            ["/results/0/grant_ref", "/results/1/covered", "/version", "/revision"]
+          ] do
+        assert answer("resolve", Map.put(body, "must_understand", list)) == {:ok, read},
+               inspect(list)
+      end
+    end
+
+    test "an answer whose must_understand lists a member it does not read, or breaks the bounds, is refused" do
+      body = Map.put(fixture("resolve-answer/one-covered.json"), "extra_member", "x")
+
+      for list <- [
+            ["/extra_member"],
+            ["/must_understand"],
+            ["/results/0/extra_member"],
+            ["/results/01"],
+            ["/results", "/results"],
+            ["/results~2"],
+            Enum.map(1..33, &"/results/#{&1}"),
+            nil,
+            "/results"
+          ] do
+        assert answer("resolve", Map.put(body, "must_understand", list)) == :error,
+               inspect(list)
+      end
+    end
+  end
+
+  describe "a resolve result's path" do
+    test "is read beside a covered result and a public one" do
+      body = fixture("resolve-answer/with-path.json")
+      call = %{"addresses" => for(%{"address" => a} <- body["results"], do: a)}
+
+      assert answer("resolve", body, call) ==
+               {:ok,
+                [
+                  %{
+                    address: "https://code.example.com/example-org/example-repo",
+                    grant_ref: "G_1",
+                    resource_ref: "R_1001",
+                    path: "example-org/example-repo"
+                  },
+                  %{
+                    address: "https://code.example.com/example-org/public-repo",
+                    resource_ref: "R_2001",
+                    path: "example-org/public-repo",
+                    public: true,
+                    public_ref: "code.example.com/example-org/public-repo"
+                  }
+                ]}
+    end
+
+    test "is 1 to 200 characters with no control character and no brace" do
+      body = fixture("resolve-answer/with-path.json")
+      [first, second] = body["results"]
+      call = %{"addresses" => [first["address"], second["address"]]}
+
+      assert {:ok, [%{path: path}, _]} =
+               answer(
+                 "resolve",
+                 %{body | "results" => [%{first | "path" => String.duplicate("é", 200)}, second]},
+                 call
+               )
+
+      assert String.length(path) == 200
+
+      for bad <- ["", String.duplicate("a", 201), "a{b", "a}b", "a\nb", "a\u007fb", 1] do
+        assert answer("resolve", %{body | "results" => [%{first | "path" => bad}, second]}, call) ==
+                 :error,
                inspect(bad)
       end
     end

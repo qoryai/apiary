@@ -552,9 +552,13 @@ replaces the navigation it is in.
   key-2 end, then change its workspaces.". A move of a key of a provider whose settings
   were changed outside Qory Apiary shows "Ask the administrator of this Qory Apiary to
   check Northwind Claude: its settings were changed outside Qory Apiary, so its keys
-  cannot move.". Only these workspaces with none ticked shows "Choose at least one
-  workspace."; a Name that the keys of those workspaces have shows "is already the name
-  of another key" under Name; and Only these workspaces for a key of every workspace,
+  cannot move.". A move that the settings of the provider it goes to refuse saves
+  nothing. A setting that the provider's form checks, such as the address, shows its
+  refusal under New value, such as "Start the address with https://, such as
+  https://models.example.com."; other refusals show above the form. Only these
+  workspaces with none ticked shows "Choose at least one workspace."; a Name that the
+  keys of those workspaces have shows "is already the name of another key" under Name;
+  and Only these workspaces for a key of every workspace,
   from a person who does not reach every workspace, shows "Only owners and admins change
   the integrations of the organisation.". Save goes back to the list with "… is saved."
   and the key's identity line, read from the provider the key moved to. Edit key removes
@@ -568,6 +572,25 @@ replaces the navigation it is in.
   such a secret has no Add value and no Rename value. Change value with New value empty,
   or of only spaces, tabs or newlines, saves the settings and keeps the key's value.
   Another secret's value is saved as typed, its last newline included.
+- **Workspace settings › Secrets and variables › Secrets**
+  (`ApiaryWeb.SecretLive.Index`): with the features `factory` and `secrets`, **New secret**
+  and **Edit name and note** have the part **Package source for checks**, a checkbox with
+  "Verify's checks can install packages from these hosts. Use a token that can only read
+  packages." under it. While it is ticked, the part shows **Hosts** ("One host per line,
+  such as npm.example.com. At most 16."), **Paths** ("The package paths on these hosts,
+  one per line, such as /npm/*. Leave out the sign-in and token paths.") and **Sign-in**,
+  with Bearer token, User name and password, and Header; then **User name** for User name
+  and password, and **Header name** ("Such as X-Api-Key.") for Header. The browser shows
+  and hides these fields with no event, and the page reads them only when the checkbox is
+  ticked. A refused save shows its message under the field and keeps what was typed: "Add
+  at least one host.", "Write a host name, such as npm.example.com, with no https:// or
+  path.", "Add at least one path.", "Write each path from /, such as /npm/*.", "Write the
+  user name.", "Write the header name." and, under the checkbox, for a secret with
+  several values, "A package source takes one value. Remove the others.". The list marks
+  the secret "Package source · One value", and its menu has no Add value. Edit name and
+  note with the checkbox off removes the package source and keeps the secret. The line "A
+  run receives only its security policy." stays: a package source goes to the run's
+  gateway, as a model provider's keys do.
 - **Workspace settings › Model** (`/settings/model`, `ApiaryWeb.ModelChoiceLive`) has
   Provider, one entry for each key group of the model providers that serve the workspace
   (the providers of one kind and one address), whose keys runs take: labelled by its
@@ -1957,6 +1980,17 @@ inverted.
 - **Colour marks a state, never a mood,** and is never the only carrier: a badge has its
   word, an error its icon and sentence, a connection in the timeline its glyph and word,
   a destination's denied number the words of its split.
+- **A running run's dot and its words agree.** A running run's dot pulses blue while the
+  run is alive, and is amber and still once it is quiet: no heartbeat for longer than its
+  interval (`ApiaryWeb.RunComponents.quiet_for/2`). On a work item's page, the status
+  words under the title and a block's words that link to a running run (`head_ref/2`,
+  `place_ref/2` of `ApiaryWeb.WorkItemComponents`) are blue, and amber with the dot; the
+  same words for any other run are `accent`. On the Work items list, each row whose mark
+  is running has the same dot, for a run of the workspace the list shows
+  (`ApiaryWeb.WorkItemLive.Workflow.row_liveness/2`). The list listens on no run: while a
+  row's mark is running, it reads the runs' heartbeats again every 5 seconds, in one
+  query, so a run that starts running after the list loaded gets its dot. On a work
+  item's page, the dot under the title follows the run of any stage, as on the list.
 - **Borders on the page, shadows in the air.** What rests on the page has a 1 px border
   and at most `shadow-xs`; only what floats (menus, toasts, tooltips, the palette, the
   drawer) has a real shadow.
@@ -2625,7 +2659,16 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   reached" on its run page; the work item shows "Attempt 3 reached its time limit, so
   Build has no result." ("Attempt" stays capitalised after "The run stopped:"; "Build" is
   the stage's name, and "the stage" stands for a run with no stage), with no fix: another
-  round is the next step. A lost run and a run with another end keep their lines. Any
+  round is the next step. A run that qory closes with `next_session_failed`,
+  `outputs_invalid` or `run_api_failed` reads "next session failed", "outputs invalid"
+  or "run api failed" on its run page. The work item shows, after "The run stopped:"
+  and with no fix, "after session 2, Qory Apiary refused or did not answer the request
+  to start session 3." (2 is the last session the run reported; a run with no session
+  number shows "it ended without a result."), "before sending its work, because the
+  output walkthrough is missing or does not match its type." ("one of its outputs
+  (walkthrough, decision-record)" for a stage with several outputs, "an output" when
+  none is known), or "it lost contact with Qory Apiary.". A lost run and a run with
+  another end keep their lines. Any
   other code is the run's starter's, shown as given with spaces for underscores: "no
   longer needed".
   A run a pool's claim registered whose machine never started it reads its cause in
@@ -2823,6 +2866,23 @@ Workflows, Instance settings › Workspace types and a workspace type's page use
   list has no Access line; its row has the mark "Not in the harness". A workflow the harness
   lists with no access level that Qory Apiary knows has no Access line either. The form
   writes no `access`, and a save keeps the entry's. Workspace types has no Access line.
+
+## Notes to a stage's next run
+
+A note that goes to a stage's next run is written in **Request changes** at the gate, in
+**Move back** while a stage waits for inputs, and under the points of "What the run needs
+from you" while a stage waits for a person. Under **Note**, each of these forms has the
+group "Criteria this note changes" where the work item has acceptance criteria: a
+`<fieldset>` with that `<legend>`, the hint "The next run can change only the criteria you
+tick. Tick none if your note changes no criterion.", and one checkbox per criterion with
+no `removed`, in their order, labelled "AC-3 · " and the criterion's text
+(`ApiaryWeb.WorkItemLive.StageComponents.note_criteria/1`). The criteria are those of the
+newest version of `acceptance-criteria` `main` that no cancelled run wrote, and there are
+none when that version is a withdrawal. With no such criteria the group is not shown.
+Where the act opens the spend dialog, the dialog shows the group again under its note,
+with the boxes ticked as on the page, and its ticks are the ones the act keeps. The ticks
+go to the next run with the note (`criteria` in the run API's `notes`), until a run of the
+stage ends with a result, and never beyond the take in they were written in.
 
 ## Words
 

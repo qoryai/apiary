@@ -174,6 +174,26 @@ defmodule Apiary.Kinds.BoundsTest do
       assert Apiary.Kinds.ServiceDefinition.bounds() == [list: 32, members: 8]
     end
 
+    # The contract's auth takes any member at its root. Bounds refuses it as it is, and
+    # the service definition reads it closed, so a definition validates.
+    test "the contract's auth, open at its root, raises; a service definition validates" do
+      read = fn path ->
+        Application.app_dir(:apiary, ["priv" | path]) |> File.read!() |> Jason.decode!()
+      end
+
+      auth = read.(["contract", "auth.schema.json"])
+      refute Map.has_key?(auth, "additionalProperties")
+      url = auth["$id"]
+      schema = %{"type" => "object", "additionalProperties" => false, "properties" => %{}}
+
+      assert_raise ArgumentError, ~r/an object that takes any member/, fn ->
+        Bounds.from_schema(schema, %{url => auth})
+      end
+
+      definition = read.(["services", "npm.json"])
+      assert Apiary.Kinds.ServiceDefinition.validate(definition) == {:ok, definition}
+    end
+
     test "a schema whose bounds cannot be told raises" do
       object = &%{"type" => "object", "additionalProperties" => false, "properties" => &1}
       url = "https://example.com/other.schema.json"
