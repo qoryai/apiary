@@ -2178,6 +2178,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   fail.
 - A work item keeps the findings of its reviews and checks, and a stage passes only when
   none of its blocking findings is open.
+- Each start of an adapter stores the `applied_titles` of its description's source role,
+  the title of the things it changes for each kind of change request, as the description
+  has them. Nothing shows them yet.
 <!-- /feature -->
 
 ### Changed
@@ -4337,6 +4340,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   it with a scan that does not block writes. They rewrite no row. Rolling back sets
   `decision_id` to null on each version that has such an id, then puts back the earlier
   check, NOT VALID, with no scan.
+- `nodes` (20261202120000 and 20261202120100): a nullable column, `applied_titles`, the
+  titles that an adapter's source role gives for each kind of change request, with a
+  check that only an adapter has it, as a JSON object. The first migration adds them
+  without a scan; the second validates the check with a scan that does not block writes.
+  Rolling back drops the column.
 <!-- /feature -->
 
 ## [0.1.0] - 2026-10-13

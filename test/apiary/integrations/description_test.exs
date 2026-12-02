@@ -178,6 +178,17 @@ defmodule Apiary.Integrations.DescriptionTest do
       end
     end
 
+    test "the applied titles of a source role: its map as sent, or nil where it has none" do
+      assert {:ok, applying} = parse_fixture("example-source-change-kinds.json")
+      assert Description.applied_titles(applying) == %{"reply" => "Case"}
+
+      for name <- ~w(example-source-targets.json example-source-comments.json
+                     acme-tracker.json unknown-role.json) do
+        assert {:ok, description} = parse_fixture(name)
+        assert Description.applied_titles(description) == nil, name
+      end
+    end
+
     test "the change kinds of a source role: its list, or nil where it lists none" do
       assert {:ok, applying} = parse_fixture("example-source-change-kinds.json")
       assert Description.change_kinds(applying) == ["pull-request", "reply"]

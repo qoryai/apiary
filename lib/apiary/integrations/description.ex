@@ -138,9 +138,10 @@ defmodule Apiary.Integrations.Description do
   # refer to; not the top level's `type`, `required` or any rule across settings. The
   # pointers the schema allows and Qory Apiary does not read: `/links` and below it,
   # `/roles/model_provider/key_lifetime_days`,
-  # `/roles/model_provider/apis/#/oauth_refresh/scope`, and of the source role `connect`,
-  # `credential_scope`, `description`, `disconnect`, `program`, `setup` and below it, and
-  # `start`.
+  # `/roles/model_provider/apis/#/oauth_refresh/scope`, and of the source role
+  # `applied_titles` and below it, which an adapter's node keeps and nothing reads yet,
+  # `connect`, `credential_scope`, `description`, `disconnect`, `program`, `setup` and
+  # below it, and `start`.
   @schema_file Path.expand("../../../priv/contract/integration/description.schema.json", __DIR__)
   @external_resource @schema_file
   @pointer @schema_file
@@ -492,6 +493,14 @@ defmodule Apiary.Integrations.Description do
   @spec change_kinds(t) :: [String.t()] | nil
   def change_kinds(%__MODULE__{document: document}),
     do: get_in(document, ["roles", "source", "change_kinds"])
+
+  @doc false
+  # applied_titles/1 is the source role's `applied_titles`, a map from a kind of change
+  # request to the title of the things the adapter changed for it, as the description has
+  # it, or nil for a description with none and for one with no source role.
+  @spec applied_titles(t) :: %{String.t() => String.t()} | nil
+  def applied_titles(%__MODULE__{document: document}),
+    do: get_in(document, ["roles", "source", "applied_titles"])
 
   @doc false
   # source_apply/1 is the source role's `apply` items, the templates of the run's work
