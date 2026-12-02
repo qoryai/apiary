@@ -39,6 +39,7 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   alias Apiary.Repo
   alias Apiary.Dispatches.{DispatchRun, Inputs}
   alias Apiary.Findings
+  alias Apiary.Harnesses.RunHarness
   alias Apiary.Lingo.Domain
   alias ApiaryWeb.Contract.RunApi.Boundary
 
@@ -240,16 +241,20 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   end
 
   # A version written by a run has the run's id, `run_id` of the answer to the redemption
-  # of the run code (`Apiary.Contract.Enrolment.run_answer_body/1`); one written by a
-  # person has the person's name.
+  # of the run code (`Apiary.Contract.Enrolment.run_answer_body/1`), and the run's
+  # `target_version` where it has one; one written by a person has the person's name.
   defp writer(version, context) do
     case text(get(version, :writer)) do
       "run" ->
-        object([
-          {"kind", "run"},
-          {"run_id", Map.get(context.runs, get(version, :run_id))},
-          {"workflow", get(version, :workflow)}
-        ])
+        run = Map.get(context.runs, get(version, :run_id), %{})
+
+        object(
+          [
+            {"kind", "run"},
+            {"run_id", run[:run_id]},
+            {"workflow", get(version, :workflow)}
+          ] ++ if(run[:target_version], do: [{"target_version", run.target_version}], else: [])
+        )
 
       "person" ->
         object([{"kind", "person"}, {"name", name(context, get(version, :user_id))}])
@@ -341,14 +346,23 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   defp name(context, user_id), do: Map.get(context.names, user_id, Inputs.former_member())
 
   # The run id of each run of the queue, as the answer to the redemption of the run code
-  # has it, by the row's id, which `Apiary.Artifacts` keeps on a version.
+  # has it, and the run's target version, `target_version` of its harness walk
+  # (`Apiary.Harnesses.RunHarness`), which the run's documents have: nil for a run with no
+  # walk, queued before walks were kept, and for a walk that read no target. Each by the
+  # row's id, which `Apiary.Artifacts` keeps on a version.
   defp run_ids(ids) do
     case ids |> Enum.filter(&is_binary/1) |> Enum.uniq() do
       [] ->
         %{}
 
       ids ->
-        Repo.all(from d in DispatchRun, where: d.id in ^ids, select: {d.id, d.run_id})
+        Repo.all(
+          from d in DispatchRun,
+            left_join: h in RunHarness,
+            on: h.dispatch_run_id == d.id,
+            where: d.id in ^ids,
+            select: {d.id, %{run_id: d.run_id, target_version: h.target_version}}
+        )
         |> Map.new()
     end
   end

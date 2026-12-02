@@ -1795,6 +1795,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   workflow of the run's session that pushed the version. It is null for a run with no
   workflow and for a version stored before this change. The `writer` of a person's version
   has no `workflow`.
+- In `GET artifacts`, the `writer` of a version that a run wrote has `target_version`: the
+  target version of that run's documents. A later run with another target version does not
+  change it. The member is absent for a run with no target version and for a person's
+  version.
 <!-- /feature -->
 - The **Run** list in a run's Timeline shows the run's `push` steps under **Save the
   outputs**, as they happen. A failed push opens its row with the step's output, and it does

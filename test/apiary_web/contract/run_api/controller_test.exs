@@ -19,6 +19,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
   alias Apiary.Repo
   alias Apiary.Artifacts.{ArtifactFile, Version}
   alias Apiary.Dispatches.{DispatchRun, Inputs}
+  alias Apiary.Harnesses.RunHarness
   alias Apiary.Runs.Run
   alias Apiary.Stages.{Check, GateDecision, Session}
   alias Apiary.WorkItems.WorkItem
@@ -1328,6 +1329,137 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert [%{"writer" => writer}] = artifact["versions"]
       assert writer == %{"kind" => "person", "name" => Inputs.person_name(ctx.scope.user.id)}
       refute Map.has_key?(writer, "workflow")
+    end
+
+    # A run of the work item after `ctx`'s that continues it, as a run that continues a
+    # paused run (`Apiary.Dispatches.requeue_for_pause/3`), with no harness walk.
+    defp continuing_run!(ctx) do
+      Repo.insert!(%DispatchRun{
+        organisation_id: ctx.dispatch_run.organisation_id,
+        workspace_id: ctx.dispatch_run.workspace_id,
+        work_item_id: ctx.work_item.id,
+        run_id: Ecto.UUID.generate(),
+        step: ctx.dispatch_run.step,
+        take_in: ctx.dispatch_run.take_in,
+        attempt: ctx.dispatch_run.attempt + 1,
+        of: ctx.dispatch_run.of + 1,
+        continues_id: ctx.dispatch_run.id,
+        queued_at: Apiary.Dispatches.now()
+      })
+    end
+
+    # Sets the target version of the harness walk of `dispatch_run`, as a walk that read
+    # the target's harness file records it.
+    defp walked_at!(dispatch_run, target_version) do
+      {1, _rows} =
+        Repo.update_all(from(h in RunHarness, where: h.dispatch_run_id == ^dispatch_run.id),
+          set: [origin: :file, target_version: target_version]
+        )
+    end
+
+    test "has the target version of the run that wrote each version, whatever a later run's",
+         ctx do
+      place!(ctx)
+      first = String.duplicate("a1", 20)
+      later = String.duplicate("b2", 20)
+
+      assert write(ctx, "/artifacts", shot("a")).status == 201
+      walked_at!(ctx.dispatch_run, first)
+
+      # The run that continues `ctx`'s run has another walk, at a later commit of the
+      # target.
+      continuing = continuing_run!(ctx)
+
+      Repo.insert!(%RunHarness{
+        dispatch_run_id: continuing.id,
+        state: :resolved,
+        origin: :file,
+        target_version: later
+      })
+
+      store!(%{ctx | dispatch_run: continuing}, "screenshot", [
+        file("one.png", "image/png", @png <> "b")
+      ])
+
+      conn = read(ctx, "/artifacts")
+      [artifact] = json_response(conn, 200)["artifacts"]
+
+      assert Enum.map(artifact["versions"], &{&1["number"], &1["writer"]}) == [
+               {2,
+                %{
+                  "kind" => "run",
+                  "run_id" => continuing.run_id,
+                  "workflow" => continuing.workflow,
+                  "target_version" => later
+                }},
+               {1,
+                %{
+                  "kind" => "run",
+                  "run_id" => ctx.dispatch_run.run_id,
+                  "workflow" => ctx.dispatch_run.workflow,
+                  "target_version" => first
+                }}
+             ]
+
+      # `target_version` comes after `workflow`.
+      ordered = Jason.decode!(conn.resp_body, objects: :ordered_objects)
+      [artifact] = ordered["artifacts"]
+      [version | _older] = artifact["versions"]
+
+      assert Enum.map(version["writer"].values, &elem(&1, 0)) ==
+               ~w(kind run_id workflow target_version)
+    end
+
+    test "has no target version for a person's version, a run with no walk, or a walk with none",
+         ctx do
+      place!(ctx)
+      target_version = String.duplicate("c3", 20)
+
+      # A run whose walk has a target version, so the index serves the member.
+      assert write(ctx, "/artifacts", shot("a")).status == 201
+      walked_at!(ctx.dispatch_run, target_version)
+
+      # A run queued before walks were kept: no walk.
+      no_walk = continuing_run!(ctx)
+
+      store!(%{ctx | dispatch_run: no_walk}, "screenshot", [
+        file("one.png", "image/png", @png <> "b")
+      ])
+
+      # A run whose walk read no target.
+      no_target = continuing_run!(%{ctx | dispatch_run: no_walk})
+
+      Repo.insert!(%RunHarness{
+        dispatch_run_id: no_target.id,
+        state: :resolved,
+        origin: :setting,
+        document: %{"extends" => %{"git" => "https://example.com/acme/harness"}}
+      })
+
+      store!(%{ctx | dispatch_run: no_target}, "screenshot", [
+        file("one.png", "image/png", @png <> "c")
+      ])
+
+      {:ok, _version} =
+        Apiary.Artifacts.push({:member_action, ctx.scope}, ctx.work_item, "questions", [
+          %{
+            filename: "questions.json",
+            content_type: "application/json",
+            binary: Jason.encode!(%{"questions" => []})
+          }
+        ])
+
+      index = json_response(read(ctx, "/artifacts"), 200)["artifacts"]
+      by_type = Map.new(index, &{&1["type"], &1["versions"]})
+
+      assert Enum.map(by_type["screenshot"], &{&1["number"], &1["writer"]["target_version"]}) ==
+               [{3, nil}, {2, nil}, {1, target_version}]
+
+      for %{"number" => number, "writer" => writer} <-
+            by_type["screenshot"] ++ by_type["questions"],
+          number > 1 or writer["kind"] == "person" do
+        refute Map.has_key?(writer, "target_version")
+      end
     end
 
     test "has the approved version by its id, and who approved it", ctx do
