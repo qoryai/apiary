@@ -5132,6 +5132,120 @@ defmodule Apiary.StagesTest do
       assert Enum.map(decisions(back), & &1.track) == ["standard", nil]
     end
 
+    test "after a move back, a track that skips a stage the work item went through is refused",
+         %{scope: scope} do
+      version =
+        process_of!(
+          scope,
+          ["standard", "fast-track"],
+          people_stage(@shape, "Shape", %{"when" => @standard_track}),
+          people_stage(@build, "Build")
+        )
+
+      work_item = take_in!(scope) |> end_run!(understood_result())
+
+      # Before Shape, both tracks are offered.
+      assert [%{id: "standard"}, %{id: "fast-track"}] = Stages.offered_tracks(work_item)
+      assert Stages.track_offers(work_item, version).skipped == []
+
+      {:ok, moved} = WorkItems.confirm(scope, work_item, 1, track: "standard")
+      assert %WorkItem{stage_id: @shape} = reload(moved)
+      {:ok, back} = Stages.move(scope, reload(moved), @explore, nil, expect_stage: @shape)
+      back = end_run!(back, understood_result())
+      written = decisions(back)
+
+      assert [%{id: "standard"}] = Stages.offered_tracks(back)
+
+      assert Stages.track_offers(reload(back), version).skipped == [
+               %{id: "fast-track", name: "Fast track", stage: "Shape"}
+             ]
+
+      refusal = {:error, {:track_skips_entered, "Fast track", "Shape"}}
+
+      assert Stages.approve(scope, back, nil, expect_stage: @explore, track: "fast-track") ==
+               refusal
+
+      assert WorkItems.confirm(scope, back, newest_run(back).attempt, track: "fast-track") ==
+               refusal
+
+      assert %WorkItem{stage_id: @explore, stage_state: :at_gate} = reload(back)
+      assert decisions(back) == written
+    end
+
+    test "after a move back, a proposed track that skips a stage the work item went through is not recorded",
+         %{scope: scope} do
+      process_of!(
+        scope,
+        ["standard", "fast-track"],
+        people_stage(@shape, "Shape", %{"unless" => @fast_track}),
+        people_stage(@build, "Build")
+      )
+
+      work_item = take_in!(scope) |> end_run!(understood_result())
+      {:ok, moved} = WorkItems.confirm(scope, work_item, 1, track: "standard")
+      {:ok, back} = Stages.move(scope, reload(moved), @explore, nil, expect_stage: @shape)
+
+      # The run's verdict proposes Fast track, and it is stored.
+      back = end_run!(back, proposing("fast-track"))
+      assert Stages.proposed_track(back) == "fast-track"
+
+      assert {:ok, again} = Stages.approve(scope, back, nil, expect_stage: @explore)
+      assert tracks_of(again) == ["standard", nil, "standard"]
+      assert %WorkItem{stage_id: @shape} = reload(again)
+    end
+
+    test "a work item taken in again chooses its track afresh", %{scope: scope} do
+      process_of!(
+        scope,
+        ["standard", "fast-track"],
+        people_stage(@shape, "Shape", %{"when" => @standard_track}),
+        people_stage(@build, "Build")
+      )
+
+      ticket = backlog_ticket_fixture(scope)
+      {:ok, work_item} = WorkItems.take_in(scope, ticket.public_id)
+      work_item = work_item |> reload() |> end_run!(understood_result())
+      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "standard")
+      assert %WorkItem{stage_id: @shape} = reload(work_item)
+
+      {:ok, _closed} = WorkItems.close(scope, reload(work_item))
+      {:ok, _again} = WorkItems.take_in_again(scope, ticket.public_id, %{owner_id: scope.user.id})
+      again = work_item |> reload() |> end_run!(understood_result())
+
+      # The take in again left Shape, which the take in before entered: that counts for none.
+      assert [%{id: "standard"}, %{id: "fast-track"}] = Stages.offered_tracks(again)
+
+      assert {:ok, approved} =
+               Stages.approve(scope, again, nil, expect_stage: @explore, track: "fast-track")
+
+      assert %WorkItem{stage_id: @build} = reload(approved)
+    end
+
+    test "a stage that a track passed over does not count: after a move back that track is still offered",
+         %{scope: scope} do
+      process_of!(
+        scope,
+        ["standard", "fast-track"],
+        people_stage(@shape, "Shape", %{"when" => @standard_track}),
+        people_stage(@build, "Build")
+      )
+
+      work_item = take_in!(scope) |> end_run!(understood_result())
+      {:ok, moved} = WorkItems.confirm(scope, work_item, 1, track: "fast-track")
+
+      # Fast track passes Shape over: the work item goes on to Build.
+      assert %WorkItem{stage_id: @build} = reload(moved)
+      {:ok, back} = Stages.move(scope, reload(moved), @explore, nil, expect_stage: @build)
+      back = end_run!(back, understood_result())
+
+      assert [%{id: "standard"}, %{id: "fast-track"}] = Stages.offered_tracks(back)
+
+      assert {:ok, approved} =
+               Stages.approve(scope, back, nil, expect_stage: @explore, track: "fast-track")
+
+      assert %WorkItem{stage_id: @build} = reload(approved)
+    end
+
     test "a stage with a track condition reached before any approval recorded a track is passed over",
          %{scope: scope} do
       process_of!(
@@ -7099,6 +7213,49 @@ defmodule Apiary.StagesTest do
                Stages.status(reload(work_item), scope)
     end
 
+    test "each entry with a return key counts its returns apart from the other entry's", %{
+      scope: scope
+    } do
+      key = %{"stage" => @build, "limit" => 1}
+
+      save!(scope, [
+        passed_explore(),
+        stage(@build, "Build", [%{"workflow" => "implement-changes"}], %{
+          "gate" => %{"kind" => "none"}
+        }),
+        stage(@verify, "Verify", [
+          %{"workflow" => "capture-demos", "return" => key},
+          %{"workflow" => "verify-a-ticket", "return" => key}
+        ])
+      ])
+
+      work_item = take_in!(scope) |> end_run!(verdict("passed"))
+      assert %DispatchRun{workflow: "capture-demos"} = newest_run(work_item)
+
+      # capture-demos asks for changes: the work item returns to Build, whose inputs end
+      # with capture-demos' verdict, marked from return.
+      work_item = end_run!(work_item, verdict("changes-requested", @findings))
+      assert %WorkItem{stage_id: @build, stage_state: :running} = work_item
+      assert %{type: "verdict", from: :return} = List.last(Stages.inputs(work_item))
+
+      # verify-a-ticket's first return is under its limit of 1, though capture-demos
+      # returned once.
+      work_item = end_run!(work_item, verdict("passed"))
+      work_item = end_run!(work_item, verdict("passed"))
+      assert %DispatchRun{workflow: "verify-a-ticket"} = newest_run(work_item)
+      work_item = end_run!(work_item, verdict("changes-requested", @findings))
+      assert %WorkItem{stage_id: @build, stage_state: :running} = work_item
+      refute escalation(work_item)
+      assert returned(work_item) == [@build, @build]
+
+      # A second return of capture-demos is at its limit, and the stage escalates.
+      work_item = end_run!(work_item, verdict("passed"))
+      assert %DispatchRun{workflow: "capture-demos"} = newest_run(work_item)
+      work_item = end_run!(work_item, verdict("changes-requested", @findings))
+      assert %WorkItem{stage_id: @verify, stage_state: :escalated} = work_item
+      assert %Escalation{cause: :return_limit} = escalation(work_item)
+    end
+
     test "a return from Verify's run with no member's note starts Build at triage-review", %{
       scope: scope
     } do
@@ -7254,7 +7411,8 @@ defmodule Apiary.StagesTest do
       assert length(returned(work_item)) == 3
     end
 
-    test "the returns count by stage, after a version that moves the entry", %{scope: scope} do
+    test "the returns count by workflow: a moved workflow keeps its count, another at its place starts from 0",
+         %{scope: scope} do
       returning!(scope)
       work_item = take_in!(scope) |> through_build!()
 
@@ -7267,17 +7425,12 @@ defmodule Apiary.StagesTest do
       assert %WorkItem{stage_id: @build} = work_item
       assert returned(work_item) == [@build, @build]
 
-      # Version 2 keeps Build and puts check-a-ticket before verify-a-ticket, whose entry
-      # is then 1, not 0.
+      # Version 2 keeps Build and puts check-a-ticket, with a return key, at entry 0, where
+      # verify-a-ticket was; verify-a-ticket is entry 1.
       %{document: %{"stages" => [explore, build, verify]}} = Processes.current(scope.workspace)
       [entry] = verify["sequence"]
-
-      version =
-        save!(scope, [
-          explore,
-          build,
-          %{verify | "sequence" => [%{"workflow" => "check-a-ticket"}, entry]}
-        ])
+      check = %{"workflow" => "check-a-ticket", "return" => %{"stage" => @build, "limit" => 2}}
+      version = save!(scope, [explore, build, %{verify | "sequence" => [check, entry]}])
 
       {:ok, work_item} = Processes.assign(scope, work_item, version)
 
@@ -7286,9 +7439,18 @@ defmodule Apiary.StagesTest do
       assert version_id == version.id
       assert %DispatchRun{workflow: "check-a-ticket"} = newest_run(work_item)
 
+      # The two returns were verify-a-ticket's: check-a-ticket counts from 0 and returns.
+      work_item = end_run!(work_item, verdict("changes-requested", @findings))
+      assert %WorkItem{stage_id: @build, stage_state: :running} = work_item
+      refute escalation(work_item)
+      assert returned(work_item) == [@build, @build, @build]
+
+      work_item = end_run!(work_item, verdict("passed"))
+      assert %DispatchRun{workflow: "check-a-ticket"} = newest_run(work_item)
       work_item = end_run!(work_item, verdict("passed"))
       assert %DispatchRun{workflow: "verify-a-ticket"} = newest_run(work_item)
 
+      # verify-a-ticket, moved to entry 1, keeps its two returns and escalates at the limit.
       work_item = end_run!(work_item, verdict("changes-requested", @findings))
       assert %WorkItem{stage_id: @verify, stage_state: :escalated, stage_entry: 1} = work_item
       assert %Escalation{cause: :return_limit} = escalation(work_item)
@@ -8541,6 +8703,94 @@ defmodule Apiary.StagesTest do
                Stages.switch_tracks(again_escalated)
     end
 
+    test "a switch to a track that skips a stage the work item went through is not offered and is refused",
+         %{scope: scope} do
+      switch_process!(scope, ["fast-track", "standard"])
+      work_item = take_in!(scope) |> end_run!(understood_result())
+      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "standard")
+      shaped = end_run!(reload(work_item), verdict("passed"))
+      assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = shaped
+      {:ok, _approved} = Stages.approve(scope, shaped, nil, expect_stage: @shape)
+
+      escalated =
+        end_run!(reload(work_item), verdict("escalate", [again("A server check reads it.")]))
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = escalated
+      assert Stages.track(escalated) == "standard"
+
+      # Fast track would pass Shape over, which already ran: no switch is offered.
+      assert Stages.switch_tracks(escalated) == []
+      assert Stages.starts(escalated, {:switch, "fast-track"}) == :none
+
+      # A switch from a page that still shows it is refused and writes nothing.
+      before = decisions(escalated)
+
+      assert switch(scope, escalated, "fast-track") ==
+               {:error, {:track_skips_entered, "Fast track", "Shape"}}
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = reload(escalated)
+      assert %Escalation{resolution: nil} = escalation(escalated)
+      assert decisions(escalated) == before
+
+      # With no switch offered, Move back is kept.
+      assert {:ok, %WorkItem{stage_id: @explore}} =
+               Stages.resolve_escalation(scope, reload(escalated), {:move_back, @explore}, nil,
+                 expect_stage: @build
+               )
+    end
+
+    test "a stage that a switch only passed over does not count after a move back",
+         %{scope: scope} do
+      tracks = [
+        %{"id" => "standard", "name" => "Standard"},
+        %{"id" => "fast-track", "name" => "Fast track"},
+        %{"id" => "express", "name" => "Express"}
+      ]
+
+      document = %{
+        "schema" => "qory.process/v1",
+        "machine" => "default",
+        "tracks" => tracks,
+        "stages" => [
+          explore_stage(offering(["standard", "fast-track", "express"])),
+          stage(@shape, "Shape", [%{"workflow" => "shape-a-ticket"}], %{"when" => @on_standard}),
+          stage(
+            @build,
+            "Build",
+            [%{"workflow" => "make-a-small-change"}],
+            offering(["standard", "fast-track", "express"])
+          )
+        ]
+      }
+
+      {:ok, _version} = Processes.save(scope, scope.workspace, document)
+      work_item = take_in!(scope) |> end_run!(understood_result())
+      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "express")
+
+      escalated =
+        end_run!(reload(work_item), verdict("escalate", [again("A server check reads it.")]))
+
+      # The switch's move goes to Shape, which Fast track passes over: Build runs again.
+      assert {:ok, %WorkItem{stage_id: @build, stage_state: :running}} =
+               switch(scope, escalated, "fast-track")
+
+      assert %GateDecision{kind: :move, to_stage_id: @shape} = List.last(decisions(work_item))
+
+      built = end_run!(reload(work_item), verdict("passed"))
+      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = built
+      {:ok, back} = Stages.move(scope, built, @explore, nil, expect_stage: @build)
+      back = end_run!(back, understood_result())
+
+      # Shape never ran: no track is left out.
+      assert [%{id: "standard"}, %{id: "fast-track"}, %{id: "express"}] =
+               Stages.offered_tracks(back)
+
+      assert {:ok, approved} =
+               Stages.approve(scope, back, nil, expect_stage: @explore, track: "express")
+
+      assert %WorkItem{stage_id: @build} = reload(approved)
+    end
+
     test "after a switch to Standard the work item is offered no switch", %{scope: scope} do
       work_item = escalated_in_build!(scope, "fast-track")
       {:ok, _shape} = switch(scope, work_item, "standard")
@@ -9489,7 +9739,7 @@ defmodule Apiary.StagesTest do
 
       report = [%{"type" => "build-report", "required" => false}]
 
-      # Explore offers Fast track first; Shape runs on Standard only and makes a report.
+      # Explore offers Fast track first; Shape runs on both tracks and makes a report.
       {:ok, _version} =
         Processes.save(scope, scope.workspace, %{
           "schema" => "qory.process/v1",
@@ -9497,10 +9747,7 @@ defmodule Apiary.StagesTest do
           "tracks" => @switch_tracks,
           "stages" => [
             explore_stage(offering(["fast-track", "standard"])),
-            stage(@shape, "Shape", [%{"workflow" => "shape-a-ticket"}], %{
-              "when" => @on_standard,
-              "outputs" => report
-            }),
+            stage(@shape, "Shape", [%{"workflow" => "shape-a-ticket"}], %{"outputs" => report}),
             stage(@build, "Build", [%{"workflow" => "make-a-small-change"}])
           ]
         })
@@ -9521,9 +9768,9 @@ defmodule Apiary.StagesTest do
       work_item = end_run!(work_item, verdict("escalate", [again("A server check reads it.")]))
       assert %Escalation{} = escalation(work_item)
 
-      # The switch lands on Shape, the stage after Explore's gate, which Fast track passes
-      # over: Shape's approval no longer counts, and the switch's track does.
-      assert {:ok, %WorkItem{stage_id: @build}} =
+      # The switch lands on Shape, the stage after Explore's gate, which runs again on Fast
+      # track: Shape's approval no longer counts, and the switch's track does.
+      assert {:ok, %WorkItem{stage_id: @shape, stage_state: :running}} =
                Stages.resolve_escalation(scope, reload(work_item), {:switch, "fast-track"}, nil,
                  expect_stage: @build
                )

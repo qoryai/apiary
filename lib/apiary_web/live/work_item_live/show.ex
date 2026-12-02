@@ -1729,6 +1729,14 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     )
   end
 
+  def refused({:track_skips_entered, track, stage}, _flow) do
+    gettext(
+      "Choose another track. %{track} skips %{stage}, which this work item already went through.",
+      track: track,
+      stage: stage
+    )
+  end
+
   # A gate `none` has no Request changes.
   def refused({:open_blocking_findings, refusal}, %{gate_kind: "none"}),
     do: open_findings(refusal, :another_round)
@@ -2012,11 +2020,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   # The track picker of Explore's gate: the tracks the gate offers, the one selected and the
-  # one Explore proposed, `%{tracks:, selected:, proposed:, reason:, stage:}`; nil where the gate
-  # offers none or the work item is not at Confirm.
+  # one Explore proposed, `%{tracks:, skipped:, selected:, proposed:, reason:, stage:}`, with
+  # the tracks left out because they skip a stage the work item went through (`skipped`);
+  # nil where the gate offers none or the work item is not at Confirm.
   defp track_offer(%{confirm_gate: true, offers: [_ | _] = offers} = flow, draft) do
     %{
       tracks: offers,
+      skipped: flow.skipped_offers,
       selected: Workflow.picked(flow, draft),
       # What the reader chose, which Approve sends; with no choice Approve records the default.
       picked: if(draft in Enum.map(offers, & &1.id), do: draft),

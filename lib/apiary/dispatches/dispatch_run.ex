@@ -189,8 +189,13 @@ defmodule Apiary.Dispatches.DispatchRun do
     field :workflow, :string
     # The stage the run returned its work item to, at the end of a run of an entry with a
     # return key that asked for changes (`Apiary.Stages.Runner`); nil for every other run.
-    # The stage runner counts an entry's returns by it. No changeset casts it.
+    # No changeset casts it.
     field :returned_to, :string
+    # The sequence position of the workflow entry whose run asked for changes and returned
+    # the work item, written with `returned_to`; nil for every other run. A session of a
+    # shared run returns at its entry, which is not the run's `stage_entry`. The stage
+    # runner counts an entry's returns by it. No changeset casts it.
+    field :returned_entry, :integer
     # When the run returned its work item, written with `returned_to` and never again.
     field :returned_at, :utc_datetime_usec
     # The machine type the run is queued on, and its spec as the provisioner contract

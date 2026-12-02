@@ -202,7 +202,8 @@ Returns `200` with the work item snapshot:
   "version": 1,
   "work_item": {"id": "wi_...", "number": 12, "url": "https://..."},
   "run": {"id": "<run_id>", "number": 57, "workflow": "capture-demo", "round": 2},
-  "stage": {"id": "st_...", "name": "Build", "round": 2, "rounds": 3, "state": "running"},
+  "stage": {"id": "st_...", "name": "Build", "slug": "build", "round": 2, "rounds": 3,
+            "state": "running"},
   "inputs": [
     {"type": "acceptance-criteria", "required": true, "version": {"id": "av_...", "number": 2}}
   ],
@@ -230,6 +231,10 @@ Returns `200` with the work item snapshot:
 }
 ```
 
+- `stage.slug` is the name that `GET findings` and `POST findings` use for the stage, made
+  as `GET findings` describes. `stage` is the work item's stage, which can differ from the
+  run's stage after a member moved the work item; a raise of `POST findings` takes the
+  run's stage.
 - `inputs` contains each input of the current stage with the version that the gate of
   the stage that made it approved; `version` is null when there is none. A person's
   change to an approved output comes first. A change is a version that has a `decision`
@@ -327,9 +332,9 @@ Returns `200` with the work item snapshot:
   when the work item is read, so a cancel after the report marks the run's earlier commits
   too. `at` is when Qory Apiary recorded the commit. The list is `[]`, never null, when
   there is none.
-- For a work item that is in no stage, `stage` has all five members: `id` is the stage
-  id of the run, or null when the run has none, and `name`, `round`, `rounds` and
-  `state` are null; `inputs` and `outputs` are empty lists.
+- For a work item that is in no stage, `stage` has all six members: `id` is the stage
+  id of the run, or null when the run has none, and `name`, `slug`, `round`, `rounds`
+  and `state` are null; `inputs` and `outputs` are empty lists.
 - `run.number` is the run's number in its workspace, from 1, the number in the address of
   the run's page. A run takes its number when it is queued, before a machine takes it. No two runs of a workspace have the same number, and each workspace
   counts its runs apart from the others. A work item that moves into a workspace whose
@@ -871,7 +876,10 @@ The body, at most 64 KiB:
   `id`, the id of a track that the gate of the run's stage offers, and `reason`, why, in
   one sentence on one line of 1 to 300 characters. Both are required when `track` is
   present. When a person approves the gate with no track chosen, the approval records
-  this track, if the gate offers it. A verdict with no `track` proposes none.
+  this track, if the gate offers it and the track skips no stage that the work item
+  already entered in its current take in, as after a move back. A proposed track that
+  skips such a stage is stored with the verdict, and the approval records another track.
+  A verdict with no `track` proposes none.
 - `full_suite`: optional, for any verdict. The result of the run of the full test suite, as
   the run reports it. `state` is required and is `passed`, `failed` or `not_run`.
   - With `passed` or `failed`, `minutes` is required: how long the run took, a number from 0
@@ -1011,6 +1019,7 @@ The findings of the run's work item on the run's target, and the base of that ta
   `Code review` is `code-review`. A stage gets the characters of its id after `st_` in
   place of that name when its name has no letter or digit, when that name is also another
   stage's, or when that name equals the characters after `st_` of another stage's id.
+  `stage.slug` of `GET work-item` is this name.
 
 ## POST findings
 

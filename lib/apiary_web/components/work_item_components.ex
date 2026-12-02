@@ -2358,7 +2358,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :track_offer, :map,
     default: nil,
     doc:
-      "the tracks Explore's gate offers, `%{tracks:, selected:, picked:, proposed:, reason:, stage:}`: each track `%{id:, name:, description:}`, the id selected, the id the reader chose (nil for none), the id the runs proposed, why they proposed it (nil for none), and the stage's name; nil where the gate offers none"
+      "the tracks Explore's gate offers, `%{tracks:, skipped:, selected:, picked:, proposed:, reason:, stage:}`: each track `%{id:, name:, description:}`, the tracks left out because they skip a stage the work item went through, each `%{id:, name:, stage:}`, the id selected, the id the reader chose (nil for none), the id the runs proposed, why they proposed it (nil for none), and the stage's name; nil where the gate offers none"
 
   slot :artifacts, doc: "the work item's artifacts, in the fold of its runs"
 
@@ -4307,7 +4307,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :track_offer, :map,
     default: nil,
     doc:
-      "the tracks the gate offers, `%{tracks:, selected:, picked:, proposed:, reason:, stage:}` (`explore_tab/1`); nil for none"
+      "the tracks the gate offers, `%{tracks:, skipped:, selected:, picked:, proposed:, reason:, stage:}` (`explore_tab/1`); nil for none"
 
   # The gate under the proposal: for a reader who may send review comments, the comment on
   # the whole proposal; for a reader who may send them or change the decisions above the
@@ -4426,12 +4426,14 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   attr :offer, :map,
     required: true,
-    doc: "`%{tracks:, selected:, picked:, proposed:, reason:, stage:}` (`explore_tab/1`)"
+    doc:
+      "`%{tracks:, skipped:, selected:, picked:, proposed:, reason:, stage:}` (`explore_tab/1`)"
 
   # The tracks the gate offers, one radio each in the gate's order with the track's
   # description, the selected one marked; the track the runs proposed has the badge
-  # "Proposed by <stage>". The radios are fields of the gate's form, so a change reaches
-  # the page as the comment does (`"answer_draft"`).
+  # "Proposed by <stage>". Under them, one line for each track left out because it skips a
+  # stage the work item went through. The radios are fields of the gate's form, so a change
+  # reaches the page as the comment does (`"answer_draft"`).
   defp track_picker(assigns) do
     ~H"""
     <fieldset id={@id} class="q-xp-tracks">
@@ -4464,6 +4466,12 @@ defmodule ApiaryWeb.WorkItemComponents do
           </span>
         </span>
       </label>
+      <p :for={skip <- @offer.skipped} id={"#{@id}-#{skip.id}-skipped"} class="q-xp-track-skip">
+        {gettext("%{track} is not offered, because this work item already went through %{stage}.",
+          track: skip.name,
+          stage: skip.stage
+        )}
+      </p>
     </fieldset>
     """
   end
@@ -6675,7 +6683,8 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   # A session's row: workflow, round inside a loop, verdict and end. With no report, it
   # reads running while its run runs, the run's state once it stopped, else as ended.
-  # capture-demos reads what it recorded (`recorded_words/1`) in place of a verdict.
+  # capture-demos reads what it recorded (`recorded_words/1`) in place of a verdict that
+  # passed.
   defp session_parts(session, run, recorded, now) do
     round =
       if is_integer(session.loop_entry),
@@ -6711,14 +6720,15 @@ defmodule ApiaryWeb.WorkItemComponents do
   end
 
   # A session that reported failed or cancelled with no verdict reads that state, in lower
-  # case as the verdict words beside it (`session_state_word/1`).
+  # case as the verdict words beside it (`session_state_word/1`). A capture-demos session
+  # whose verdict did not pass reads that verdict in place of what it recorded.
   defp ended_parts(session, ended_at, recorded, now) do
     words =
       cond do
         is_nil(session.verdict) and session.state in ["failed", "cancelled"] ->
           session_state_word(session.state)
 
-        session.workflow == @capture ->
+        session.workflow == @capture and session.verdict != :failed ->
           recorded_words(recorded_in(session, recorded)) || session_verdict(session)
 
         true ->

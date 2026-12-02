@@ -364,6 +364,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert body["stage"] == %{
                "id" => @explore,
                "name" => "Explore",
+               "slug" => "explore",
                "round" => 1,
                "rounds" => nil,
                "state" => "running"
@@ -640,6 +641,53 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                json_response(read(ctx, "/work-item"), 200)["notes"]
     end
 
+    test "the stage's slug is the name POST findings takes for it, also for a name two stages share",
+         ctx do
+      review = "st_p9w5cvh311"
+      also_review = "st_6ns22c4pav"
+      turkish = "st_m1mqbeywdg"
+      people = %{"inputs" => [], "sequence" => [], "outputs" => []}
+      gate = %{"kind" => "person", "approvers" => "members"}
+
+      stages =
+        for {id, name} <- [
+              {@explore, "Explore"},
+              {review, "Review"},
+              {also_review, "review!"},
+              {turkish, "İnceleme"}
+            ],
+            do: Map.merge(people, %{"id" => id, "name" => name, "gate" => gate})
+
+      document = %{"schema" => "qory.process/v1", "machine" => "default", "stages" => stages}
+      {:ok, version} = Apiary.Processes.save(ctx.scope, ctx.work_item_workspace, document)
+
+      slug = fn stage_id ->
+        {1, _rows} =
+          Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
+            set: [
+              process_version_id: version.id,
+              stage_id: stage_id,
+              stage_state: :at_gate,
+              stage_round: 0,
+              stage_entry: 0
+            ]
+          )
+
+        json_response(read(ctx, "/work-item"), 200)["stage"]["slug"]
+      end
+
+      names = Apiary.Findings.stage_names(document)
+
+      # Two stages whose names give `review` each take the characters of their id.
+      assert slug.(review) == "p9w5cvh311"
+      assert slug.(also_review) == "6ns22c4pav"
+      assert slug.(turkish) == "i-nceleme"
+      assert slug.(@explore) == "explore"
+
+      for id <- [@explore, review, also_review, turkish],
+          do: assert(slug.(id) == names[id])
+    end
+
     test "a work item the stage runner has not placed has the run's stage id alone", ctx do
       {1, _rows} =
         Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
@@ -651,6 +699,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert body["stage"] == %{
                "id" => @explore,
                "name" => nil,
+               "slug" => nil,
                "round" => nil,
                "rounds" => nil,
                "state" => nil
@@ -676,7 +725,8 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
 
       assert {work_item.target_system, work_item.target_path} == {nil, nil}
 
-      [stage | _later] = Apiary.Processes.version_for(work_item).document["stages"]
+      document = Apiary.Processes.version_for(work_item).document
+      [stage | _later] = document["stages"]
 
       {1, _rows} =
         Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
@@ -689,6 +739,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert body["stage"] == %{
                "id" => stage["id"],
                "name" => stage["name"],
+               "slug" => Apiary.Findings.stage_name(document, stage["id"]),
                "round" => 1,
                "rounds" => nil,
                "state" => "running"

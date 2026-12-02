@@ -15210,6 +15210,13 @@
     color: var(--q-muted);
     line-height: 1.25rem;
   }
+  /* A track left out because it skips a stage the work item went through: one line. */
+  .q-xp-track-skip {
+    margin: 0;
+    color: var(--q-muted);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
 
   /* Review comments: cards in the rail from 1024 px, at the top of the proposal's text
      below it. A card folds to its header with a click on it. */
