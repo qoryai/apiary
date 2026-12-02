@@ -2144,6 +2144,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   adapter's version, a version not sent or one with a result already changes nothing.
 - `change_request.report`, an action of an adapter's key, covers the adapter's report of
   what became of a change request: its reply and its failure.
+- An adapter's reply to a change request may have `applied`, the things the adapter
+  changed at the target, each with its value before and now. Qory Apiary stores it with
+  the version as sent, beside `action`, `address` and `data`, and accepts a reply whose
+  `must_understand` lists a member of `applied`. No page shows it yet.
 <!-- feature: workflow_model -->
 - Qory Apiary writes a version of a delivered type, pushed by a run whose access level is
   `write`, as a `change_request` entry to the change feed of the adapter of the work
@@ -2174,6 +2178,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   fail.
 - A work item keeps the findings of its reviews and checks, and a stage passes only when
   none of its blocking findings is open.
+- Each start of an adapter stores the `applied_titles` of its description's source role,
+  the title of the things it changes for each kind of change request, as the description
+  has them. A description whose `must_understand` lists `/roles/source/applied_titles`
+  or a title under it is read. Nothing shows the titles yet.
 <!-- /feature -->
 <!-- feature: factory, secrets -->
 - A workspace's secret can be a package source, so that a run's checks can install
@@ -4382,6 +4390,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   it with a scan that does not block writes. They rewrite no row. Rolling back sets
   `decision_id` to null on each version that has such an id, then puts back the earlier
   check, NOT VALID, with no scan.
+- `nodes` (20261202120000 and 20261202120100): a nullable column, `applied_titles`, the
+  titles that an adapter's source role gives for each kind of change request, with a
+  check that only an adapter has it, as a JSON object. The first migration adds them
+  without a scan; the second validates the check with a scan that does not block writes.
+  Rolling back drops the column.
 <!-- /feature -->
 
 ## [0.1.0] - 2026-10-13

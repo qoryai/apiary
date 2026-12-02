@@ -464,9 +464,10 @@ defmodule Apiary.Artifacts.Delivery do
   @doc """
   delivered/2 stores the reply `report` of the adapter `adapter_id`
   (`Apiary.Adapters.ChangeReport.submitted/1`) on the version it is about: `delivery` is
-  `:delivered`, `delivery_reply` is the report's reply, and `delivery_at` the time. It
-  writes only while the version is `:sent` (`find_sent/3`), in one statement, so the first
-  stored result wins. `{:ok, :stored}`, or `{:ok, :ignored}` and no change for any other
+  `:delivered`, `delivery_reply` is the report's reply (its `action`, `address`, `data` and
+  `applied`, those the adapter sent, as sent), and `delivery_at` the time. Nothing shows
+  `applied` yet. It writes only while the version is `:sent` (`find_sent/3`), in one
+  statement, so the first stored result wins. `{:ok, :stored}`, or `{:ok, :ignored}` and no change for any other
   case: a report sent again, or late, is never an error.
   """
   @spec delivered(Ecto.UUID.t(), map) :: {:ok, :stored | :ignored}
