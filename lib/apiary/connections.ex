@@ -2298,8 +2298,13 @@ defmodule Apiary.Connections do
   under the organisation's integrations lock. For other workspaces than the provider's,
   the key moves to the provider that `add_key/2` would choose for them, else to a new
   one, as `add_key/2` makes it: it keeps its value id, its value, its settings, its
-  states, its rejection and its sign-in. It is then removed from `provider` as
-  `remove_key/3` removes it, and `{:ok, provider}` has the provider the key moved to.
+  states, its rejection and its sign-in. Where that provider has a key with its value id,
+  as two providers made before `add_key/2` numbered keys across the kind can have, the key
+  first gets the next value id of the form `key-<n>`, as `add_key/2` would give, and its
+  value is encrypted again under it; the default moves with it. It is then removed from
+  `provider` as `remove_key/3` removes it. With `applies_to`, the result is
+  `{:ok, provider, value_id}`, as `add_key/2` returns it: the provider that has the key,
+  and the key's value id there.
   A workspace the person does not reach stays as the provider has it; when the key moves,
   one marked for deletion goes. A save with the provider's workspaces less the ones
   marked for deletion moves nothing; a marked workspace in `workspace_ids` returns
@@ -2311,7 +2316,7 @@ defmodule Apiary.Connections do
   every key as it was.
   """
   @spec update_provider_key(Scope.t(), Connection.t(), String.t(), map) ::
-          {:ok, Connection.t()} | {:error, refusal}
+          {:ok, Connection.t()} | {:ok, Connection.t(), String.t()} | {:error, refusal}
   def update_provider_key(%Scope{} = scope, %Connection{} = provider, value_id, attrs) do
     attrs = stringify(attrs)
 
@@ -2387,9 +2392,14 @@ defmodule Apiary.Connections do
            {:ok, _updated} <- update_key(scope, current, value_id, attrs),
            do: move_key(scope, current, row_id, reach)
     end)
-    |> refreshed()
-    |> reload()
-    |> without_keys()
+    |> case do
+      {:ok, {provider, moved_value_id}} ->
+        with {:ok, provider} <- {:ok, provider} |> refreshed() |> reload(),
+             do: {:ok, provider, moved_value_id}
+
+      refusal ->
+        without_keys(refusal)
+    end
   end
 
   # The workspaces a key serves after Edit key: as `key_reach/3` reads them, with the
@@ -2440,21 +2450,23 @@ defmodule Apiary.Connections do
   # its group that serves `reach` and has room, else to a new provider; nothing for the
   # reach the provider has. The key's rows go with it (`Apiary.ModelKeys.copy_key_rows/2`),
   # then the key leaves `provider` as `remove_key/3` removes it, so a run that has it
-  # loses it as it loses a removed key. `{:ok, provider}`, the provider with the key.
+  # loses it as it loses a removed key. `{:ok, {provider, value_id}}`: the provider with
+  # the key, and the key's value id there.
   defp move_key(scope, %Connection{} = provider, row_id, reach) do
-    current = Repo.preload(Repo.reload!(provider), preloads(provider), force: true)
+    current = read_again(provider)
+    key = Enum.find(current.secret.values, &(&1.id == row_id))
 
     if same_reach?(current, reach) do
-      {:ok, current}
+      {:ok, {current, key.value_id}}
     else
-      key = Enum.find(current.secret.values, &(&1.id == row_id))
-
       found =
         current
         |> group_of()
         |> Enum.find(&(&1.id != current.id and same_reach?(&1, reach) and room?(&1)))
 
-      with :ok <- name_free_in(found, key.value_id),
+      with {:ok, current} <- free_name_in(scope, current, key, found),
+           # Read again: a rename gave the key another value id.
+           key = Enum.find(current.secret.values, &(&1.id == row_id)),
            {:ok, moved_to} <- copy_to(scope, current, key, found, reach),
            %Value{id: copy_id} =
              Repo.get_by!(Value, secret_id: moved_to.secret_id, value_id: key.value_id),
@@ -2472,24 +2484,33 @@ defmodule Apiary.Connections do
                  identity: Identity.for_value_id(moved_to, key.value_id)
                }
              }) do
-        {:ok, moved_to}
+        {:ok, {moved_to, key.value_id}}
       end
     end
   end
 
-  # A key keeps its value id when it moves: a provider whose keys have that value id, as
-  # two providers made before `add_key/2` can have, takes it only after a rename, else the
-  # error on `value_id` that a rename to a taken name has.
-  defp name_free_in(nil, _value_id), do: :ok
+  defp read_again(%Connection{} = provider),
+    do: Repo.preload(Repo.reload!(provider), preloads(provider), force: true)
 
-  defp name_free_in(%Connection{secret: %Secret{values: values}}, value_id) do
-    if Enum.any?(values, &(&1.value_id == value_id)),
-      do:
-        {:error,
-         %Value{}
-         |> change(value_id: value_id)
-         |> add_error(:value_id, dgettext_noop("errors", "is already the name of another key"))},
-      else: :ok
+  # A key keeps its value id when it moves, but not into `found`, a provider whose keys
+  # have that value id, as two providers made before `add_key/2` can have: the key then
+  # gets the next value id of its kind (`next_key_name/2`) first, renamed as
+  # `update_provider_key/4` renames a key, with the default moved to it first, so the
+  # rename is not refused as a use of the old value id. `{:ok, current}`, read again after
+  # a rename.
+  defp free_name_in(_scope, current, _key, nil), do: {:ok, current}
+
+  defp free_name_in(scope, current, %Value{value_id: value_id}, %Connection{} = found) do
+    if Enum.any?(found.secret.values, &(&1.value_id == value_id)) do
+      new_value_id = next_key_name(current.organisation_id, current.provider_kind)
+      secret = %Secret{id: current.secret_id, organisation_id: current.organisation_id}
+
+      with {:ok, followed} <- follow_default(scope, current, value_id, new_value_id),
+           {:ok, _renamed} <- rename_key(scope, secret, followed, value_id, new_value_id),
+           do: {:ok, read_again(current)}
+    else
+      {:ok, current}
+    end
   end
 
   # A copy of `key` in the keys of `found`, or of a new provider for `reach`.

@@ -71,12 +71,10 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
     |> Enum.join(" ")
   end
 
-  # Whether the page `html` of Edit key, of a provider with Use up to, has Name, New
-  # value, Workspaces (`workspaces`, its marker), Resets, Pause for and Use up to in that
-  # order.
+  # Whether the page `html` of Edit key, of a provider with Use up to, has New value,
+  # Workspaces (`workspaces`, its marker), Resets, Pause for and Use up to in that order.
   defp in_order?(html, workspaces) do
     markers = [
-      ~s{id="key-name"},
       ~s{id="key-value-},
       workspaces,
       ~s{id="key_reset_day-resets"},
@@ -548,13 +546,15 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
       refute has_element?(lv, "#key-workspace-list")
     end
 
-    test "the fields are Name, New value, Workspaces, Resets, Pause for and Use up to, in that order",
+    test "the fields are New value, Workspaces, Resets, Pause for and Use up to, in that order, with no Name",
          ctx do
       %{conn: conn, scope: scope} = ctx
 
       # One workspace: Workspaces is text, in the place of the field.
       {checkout, row_id} = add!(scope, only([scope.workspace]))
       {:ok, lv, html} = live(conn, edit_path(scope, checkout, row_id))
+      refute has_element?(lv, "#key-name")
+      refute has_element?(lv, "#key-form label", "Name")
       assert has_element?(lv, "#key-workspaces-names")
       assert in_order?(html, ~s{id="key-workspaces-names"})
 
@@ -764,14 +764,15 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
       lv
       |> element("#key-form")
       |> render_submit(%{
-        "key" => %{"name" => "key-2", "reach" => "selected", "workspace_ids" => [""]}
+        "key" => %{"reach" => "selected", "workspace_ids" => [""]}
       })
 
       assert text(lv, "#key-workspaces-error") == "Choose at least one workspace."
       assert Repo.get!(Value, nw.second).secret_id == nw.checkout.secret_id
     end
 
-    test "a name the provider of those workspaces has shows the rename's error on Name", ctx do
+    test "a move to a provider whose keys have the key's value id saves it under the next key-<n>",
+         ctx do
       %{conn: conn, scope: scope} = ctx
       _storefront = workspace_fixture(scope.organisation, "Storefront")
 
@@ -780,7 +781,7 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
         Connections.create_provider(scope, %{
           provider: "claude-subscription",
           applies_to: "all",
-          keys: [%{value: @key}]
+          keys: [%{value: "sk-ant-keys-page-other-0123456789ab12"}]
         })
 
       {:ok, checkout} =
@@ -790,17 +791,23 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
           :workspace
         )
 
+      other = row(every, "key-1")
       {:ok, lv, _html} = live(conn, edit_path(scope, checkout, row(checkout, "key-1")))
 
-      lv
-      |> element("#key-form")
-      |> render_submit(%{
-        "key" => %{"name" => "key-1", "reach" => "all", "workspace_ids" => [""]}
-      })
+      {:ok, list, _html} =
+        lv
+        |> form("#key-form", key: %{reach: "all"})
+        |> render_submit()
+        |> follow_redirect(conn, list_path(scope))
 
-      assert has_element?(lv, "#key-form", "is already the name of another key")
-      assert row(checkout, "key-1")
-      assert row(every, "key-1")
+      # The line of the moved key, under its new value id in the provider it moved to.
+      assert text(list, "#flash-info") =~
+               "#{Apiary.ModelKeys.Identity.for_value_id(every, "key-2")} is saved."
+
+      assert text(list, "#flash-info") =~ "…cdef"
+      assert row(every, "key-1") == other
+      assert row(every, "key-2")
+      refute Repo.get(Connection, checkout.id)
     end
 
     test "Only these workspaces for a key of every workspace, from an admin who does not reach every workspace, shows who may do it",
