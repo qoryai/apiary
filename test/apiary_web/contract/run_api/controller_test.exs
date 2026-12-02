@@ -314,6 +314,33 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert Enum.uniq(answers) == [{404, ~s({"error":"not_found"})}]
       assert RunApiStubs.pushed() == []
     end
+
+    test "a POST with a query is 201 signed with the query, and 401 signed without it", ctx do
+      {key, seed} = ctx.key
+      path = "/v1/runs/#{ctx.run.node_run_id}/verdict"
+      body = Jason.encode!(%{"verdict" => "passed"})
+
+      post = fn signed_target ->
+        build_conn()
+        |> Plug.Conn.assign(:raw_body, body)
+        |> signed_post(key.key_id, seed, body,
+          target: path <> "?session=1",
+          signature: sign_request(seed, key.key_id, instance_id(), "POST", signed_target, body),
+          content_type: "application/json",
+          delivery: nil
+        )
+      end
+
+      conn = post.(path)
+      assert json_response(conn, 401) == %{"error" => "unauthorized"}
+      assert get_resp_header(conn, "x-qory-signature-ed25519") == []
+      assert RunApiStubs.pushed() == []
+
+      conn = post.(path <> "?session=1")
+      assert signed_answer?(conn)
+      assert json_response(conn, 201)["artifact"]["type"] == "verdict"
+      assert [_verdict] = RunApiStubs.pushed()
+    end
   end
 
   describe "GET work-item" do
@@ -1132,6 +1159,119 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                  "workflow" => "write-acceptance-checks"
                }
              ]
+    end
+
+    # A session of the shared run: `forager_session` is Forager's number, nil while the
+    # session is open.
+    defp session!(ctx, sequence, forager_session, workflow) do
+      Repo.insert!(%Session{
+        organisation_id: ctx.dispatch_run.organisation_id,
+        workspace_id: ctx.dispatch_run.workspace_id,
+        dispatch_run_id: ctx.dispatch_run.id,
+        sequence: sequence,
+        forager_session: forager_session,
+        stage_entry: sequence - 1,
+        round: 1,
+        workflow: workflow
+      })
+    end
+
+    # The workflow stored with the version that the `201` in `conn` returns.
+    defp stored_workflow(conn) do
+      id = json_response(conn, 201)["artifact"]["version"]["id"]
+      Repo.get_by!(Version, public_id: id).workflow
+    end
+
+    defp shot(content, name \\ "main"),
+      do: push_body("screenshot", [{"one.png", "image/png", @png <> content}], %{"name" => name})
+
+    test "has the workflow of the session in the query, for a request that arrives after the next session started",
+         ctx do
+      place!(ctx)
+      session!(ctx, 1, 1, "plan-the-build")
+      session!(ctx, 2, 2, "implement-changes")
+      session!(ctx, 3, nil, "review-changes")
+
+      # A push, a withdrawal and a verdict that session 1 sent.
+      assert stored_workflow(write(ctx, "/artifacts?session=1", shot("a"))) == "plan-the-build"
+
+      withdrawal = %{"type" => "screenshot", "name" => "main", "withdraw" => true}
+      assert stored_workflow(write(ctx, "/artifacts?session=1", withdrawal)) == "plan-the-build"
+
+      assert stored_workflow(write(ctx, "/verdict?session=1", %{"verdict" => "passed"})) ==
+               "plan-the-build"
+
+      assert stored_workflow(write(ctx, "/artifacts?session=2", shot("b", "two"))) ==
+               "implement-changes"
+
+      # The open session has no number stored: a number above every reported one is the
+      # open session's number.
+      assert stored_workflow(write(ctx, "/artifacts?session=3", shot("c", "three"))) ==
+               "review-changes"
+
+      assert stored_workflow(write(ctx, "/artifacts?session=7", shot("d", "seven"))) ==
+               "review-changes"
+
+      index = json_response(read(ctx, "/artifacts"), 200)["artifacts"]
+      screenshots = Enum.filter(index, &(&1["type"] == "screenshot"))
+
+      assert for(a <- screenshots, v <- a["versions"], do: {a["name"], v["writer"]["workflow"]})
+             |> Enum.sort() == [
+               {"main", "plan-the-build"},
+               {"main", "plan-the-build"},
+               {"seven", "review-changes"},
+               {"three", "review-changes"},
+               {"two", "implement-changes"}
+             ]
+    end
+
+    test "has the workflow of the newest session for no session in the query, 0, and a value that is not a decimal number",
+         ctx do
+      place!(ctx)
+      session!(ctx, 1, 1, "plan-the-build")
+      session!(ctx, 2, nil, "implement-changes")
+
+      for {query, n} <-
+            Enum.with_index([
+              "",
+              "?session=0",
+              "?session=abc",
+              "?session=01",
+              "?session=",
+              "?session[]=1",
+              "?session=-1",
+              "?session=%2B1",
+              "?session=1234567890"
+            ]) do
+        conn = write(ctx, "/artifacts" <> query, shot("#{n}", "shot-#{n}"))
+        assert stored_workflow(conn) == "implement-changes", query
+
+        conn = write(ctx, "/verdict" <> query, %{"verdict" => "passed"})
+        assert stored_workflow(conn) == "implement-changes", query
+      end
+    end
+
+    test "has the workflow of the newest session for a number above every reported one of a run with no open session",
+         ctx do
+      place!(ctx)
+      session!(ctx, 1, 1, "plan-the-build")
+      session!(ctx, 2, 2, "implement-changes")
+
+      assert stored_workflow(write(ctx, "/artifacts?session=7", shot("a"))) == "implement-changes"
+    end
+
+    test "has the run's workflow for a run with no sessions, whatever the query", ctx do
+      place!(ctx)
+
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^ctx.dispatch_run.id),
+          set: [workflow: "capture-demo"]
+        )
+
+      assert stored_workflow(write(ctx, "/artifacts?session=1", shot("a"))) == "capture-demo"
+
+      assert stored_workflow(write(ctx, "/verdict?session=1", %{"verdict" => "passed"})) ==
+               "capture-demo"
     end
 
     test "has null as the workflow of a run with no workflow", ctx do

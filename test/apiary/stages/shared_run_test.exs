@@ -1327,6 +1327,81 @@ defmodule Apiary.Stages.SharedRunTest do
     end
   end
 
+  describe "the session that sent a run API request (request_session/2)" do
+    setup %{scope: scope} do
+      save!(scope, [build(workflows(~w(plan-the-build implement-changes review-changes)))])
+      {_work_item, run} = taken_in!(scope)
+      Repo.delete_all(from s in Session, where: s.dispatch_run_id == ^run.id)
+      %{run: run}
+    end
+
+    defp row!(run, sequence, forager_session, workflow) do
+      Repo.insert!(%Session{
+        organisation_id: run.organisation_id,
+        workspace_id: run.workspace_id,
+        dispatch_run_id: run.id,
+        sequence: sequence,
+        forager_session: forager_session,
+        stage_entry: sequence - 1,
+        round: 1,
+        workflow: workflow
+      })
+    end
+
+    test "is nil for a run with no sessions, and the workflow is the run's", %{run: run} do
+      for number <- [nil, 0, 1, 7] do
+        assert Stages.request_session(run, number) == nil
+        assert Stages.session_workflow(run, number) == run.workflow
+      end
+    end
+
+    test "is the row with Forager's number, never the row with that sequence", %{run: run} do
+      # Forager's numbers differ from the sequences.
+      row!(run, 1, 2, "plan-the-build")
+      row!(run, 2, 3, "implement-changes")
+      row!(run, 3, nil, "review-changes")
+
+      assert %Session{sequence: 1} = Stages.request_session(run, 2)
+      assert %Session{sequence: 2} = Stages.request_session(run, 3)
+      assert Stages.session_workflow(run, 2) == "plan-the-build"
+      assert Stages.session_workflow(run, 3) == "implement-changes"
+
+      # No row has Forager's number 1, and other rows have higher numbers: the newest row.
+      assert %Session{sequence: 3} = Stages.request_session(run, 1)
+    end
+
+    test "is the newest session for no number and for 0", %{run: run} do
+      row!(run, 1, 1, "plan-the-build")
+      row!(run, 2, 2, "implement-changes")
+
+      for number <- [nil, 0] do
+        assert %Session{sequence: 2} = Stages.request_session(run, number)
+        assert Stages.session_workflow(run, number) == "implement-changes"
+      end
+    end
+
+    test "is the open session for a number above every reported one", %{run: run} do
+      row!(run, 1, nil, "plan-the-build")
+      assert %Session{sequence: 1} = Stages.request_session(run, 1)
+
+      Repo.delete_all(from s in Session, where: s.dispatch_run_id == ^run.id)
+      row!(run, 1, 1, "plan-the-build")
+      row!(run, 2, nil, "implement-changes")
+      row!(run, 3, 2, "review-changes")
+
+      assert %Session{sequence: 2} = Stages.request_session(run, 7)
+      assert Stages.session_workflow(run, 7) == "implement-changes"
+    end
+
+    test "is the newest session for a number above every reported one of a run with no open session",
+         %{run: run} do
+      row!(run, 1, 1, "plan-the-build")
+      row!(run, 2, 2, "implement-changes")
+
+      assert %Session{sequence: 2} = Stages.request_session(run, 7)
+    end
+  end
+
   describe "the runs of a shared stage (shared_sequences/1)" do
     setup %{scope: scope} do
       save!(scope, [build(workflows(~w(plan-the-build review-changes)))])
