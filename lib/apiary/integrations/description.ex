@@ -27,6 +27,14 @@ defmodule Apiary.Integrations.Description do
       (`reads?/1`), such as `/links`, which Qory Apiary keeps and does not read, or
       `/roles/source/program`, which only the program's host reads.
 
+  The `auth` of a model provider's API is the Forager contract's `auth.schema.json`
+  (vendored under `priv/contract/`), which takes a member it does not define. Such a
+  member is read and kept in the document, and a run's configuration leaves it out, as it
+  leaves out `must_understand`: the configuration takes only the six members the schema
+  defines besides `must_understand`. The schema refuses an auth whose `must_understand`
+  lists such a member, or `/must_understand`, so the description is refused and no run
+  of it gets a key with that auth.
+
   A role other than `credential` is read as it is: the `source` and `model_provider`
   roles once the schema has checked their shapes, and, in the program form, a role the
   schema does not name whatever it holds, once its name matches the schema's pattern and
@@ -172,7 +180,8 @@ defmodule Apiary.Integrations.Description do
     /roles/model_provider/models /roles/model_provider/models/#
     /roles/model_provider/models/#/effort /roles/model_provider/models/#/effort/#
     /roles/model_provider/models/#/id /roles/model_provider/models/#/title
-    /roles/source /roles/source/access /roles/source/apply /roles/source/apply/#
+    /roles/source /roles/source/access /roles/source/applied_titles
+    /roles/source/applied_titles/* /roles/source/apply /roles/source/apply/#
     /roles/source/apply/#/header /roles/source/apply/#/hosts /roles/source/apply/#/hosts/#
     /roles/source/apply/#/paths /roles/source/apply/#/paths/# /roles/source/apply/#/scheme
     /roles/source/apply/#/username /roles/source/change_kinds /roles/source/change_kinds/#
@@ -492,6 +501,14 @@ defmodule Apiary.Integrations.Description do
   @spec change_kinds(t) :: [String.t()] | nil
   def change_kinds(%__MODULE__{document: document}),
     do: get_in(document, ["roles", "source", "change_kinds"])
+
+  @doc false
+  # applied_titles/1 is the source role's `applied_titles`, a map from a kind of change
+  # request to the title of the things the adapter changed for it, as the description has
+  # it, or nil for a description with none and for one with no source role.
+  @spec applied_titles(t) :: %{String.t() => String.t()} | nil
+  def applied_titles(%__MODULE__{document: document}),
+    do: get_in(document, ["roles", "source", "applied_titles"])
 
   @doc false
   # source_apply/1 is the source role's `apply` items, the templates of the run's work

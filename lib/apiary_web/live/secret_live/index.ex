@@ -61,7 +61,10 @@ defmodule ApiaryWeb.SecretLive.Index do
     (`Apiary.Variables.repository_overrides/1`). New variable, Change value, Lock and
     Unlock, Delete variable, and the targets of a variable. A name beginning
     `QORY_` is refused by the context; any other name on Forager's deny list is
-    saved, and the page warns (`Apiary.Variables.Denied`).
+    saved, and the page warns (`Apiary.Variables.Denied`), as it does for an `AGENT_`
+    name whose name without the prefix is on the list (`Apiary.Variables.Agent`). On every
+    view of the tab, a line under the line of what a run receives says which variables the
+    agent reads.
 
   Every member reads both views; owners and admins change them (`secret.write`,
   `variable.edit`), and a reader who may not sees the page without its controls, and
@@ -76,7 +79,7 @@ defmodule ApiaryWeb.SecretLive.Index do
   alias Apiary.Connections.Connection
   alias Apiary.ModelKeys.{Identity, Login, Setting}
   alias Apiary.Secrets.{PackageSource, Secret, Value}
-  alias Apiary.Variables.{Denied, Variable}
+  alias Apiary.Variables.{Agent, Denied, Variable}
   alias ApiaryWeb.{ModelKeyComponents, ModelKeyDevice, People, SettingsComponents, UserAuth}
   alias ApiaryWeb.SecretLive.Query
 
@@ -136,7 +139,10 @@ defmodule ApiaryWeb.SecretLive.Index do
         cancel_by="patch"
       >
         <:description :if={@sentence}>{@sentence}</:description>
-        <.not_on_runs>{not_on_runs_words(@view)}</.not_on_runs>
+        <div class="grid gap-1">
+          <.not_on_runs>{not_on_runs_words(@view)}</.not_on_runs>
+          <.agent_line :if={@view == :variables} />
+        </div>
         <.form_page {assigns} />
       </.page_form>
     </Layouts.app>
@@ -206,6 +212,7 @@ defmodule ApiaryWeb.SecretLive.Index do
         <div id="secrets-tabs-panel" class="grid gap-5">
           <div class="-mt-2 grid gap-1">
             <.not_on_runs>{not_on_runs_words(@view)}</.not_on_runs>
+            <.agent_line :if={@view == :variables} />
             <p
               :if={(@view == :secrets && !@may_write) || (@view == :variables && !@may_edit)}
               id="secrets-read-only"
@@ -265,6 +272,23 @@ defmodule ApiaryWeb.SecretLive.Index do
     do: gettext("A run receives these variables when it starts. A change reaches the next run.")
 
   defp not_on_runs_words(_view), do: gettext("A run receives only its security policy.")
+
+  # Under the line of what a run receives, on every view of the Variables tab: which
+  # variables the agent reads (`Apiary.Variables.Agent`).
+  defp agent_line(assigns) do
+    ~H"""
+    <p id="variables-agent" class="pl-[22px] text-[13px]/5 text-muted">
+      <.rich text={
+        rich_gettext(
+          "The agent reads only variables whose names start with %{prefix}, without the prefix. For example, it reads %{example} as %{stripped}.",
+          prefix: {:code, "AGENT_"},
+          example: {:code, "AGENT_TEST_USER"},
+          stripped: {:code, "TEST_USER"}
+        )
+      } />
+    </p>
+    """
+  end
 
   ## The secrets
 
@@ -770,7 +794,7 @@ defmodule ApiaryWeb.SecretLive.Index do
             id={"variable-#{variable.id}-denied"}
             hot
           >
-            {gettext("On Forager's deny list")}
+            {gettext("No run receives it")}
           </.state_word>
         </span>
       </:col>
@@ -1189,7 +1213,12 @@ defmodule ApiaryWeb.SecretLive.Index do
           id={"#{@form[:name].id}-hint"}
           class="text-[12.5px]/[18px] text-muted"
         >
-          {gettext("Letters, digits and _, starting with a letter or _.")}
+          <.rich text={
+            rich_gettext(
+              "Letters, digits and _, starting with a letter or _. If the agent needs the value, start the name with %{prefix}.",
+              prefix: {:code, "AGENT_"}
+            )
+          } />
         </p>
       </div>
       <.notice :if={@warning} kind={:warning}>
@@ -1858,16 +1887,32 @@ defmodule ApiaryWeb.SecretLive.Index do
   defp token_words({:lock, :no}), do: gettext("Not locked")
   defp token_words({:targets, :own}), do: gettext("Set by a target too")
 
-  # A name on Forager's deny list, which the context saves: warned. A run is given no
-  # variable of it (`Apiary.Variables.for_run/2`); the words say where the name is.
-  defp warned?(name) when is_binary(name),
-    do: Denied.left_out?(name) and not Denied.refused?(name)
-
+  # A name on Forager's deny list, which the context saves: warned, and so is an `AGENT_`
+  # name whose name without the prefix is on it. A run is given no variable of either
+  # (`Apiary.Variables.for_run/2`); the words say where the name is.
+  defp warned?(name) when is_binary(name), do: listed?(name) or Agent.left_out?(name)
   defp warned?(_name), do: false
 
-  defp warning(name) do
-    if warned?(name), do: gettext("%{name} is on Forager's deny list.", name: name)
+  defp listed?(name), do: Denied.left_out?(name) and not Denied.refused?(name)
+
+  defp warning(name) when is_binary(name) do
+    cond do
+      Agent.left_out?(name) ->
+        gettext(
+          "%{stripped} is on the list of names that no run receives, so no run receives %{name}.",
+          stripped: Agent.name(name),
+          name: name
+        )
+
+      listed?(name) ->
+        gettext("%{name} is on the list of names that no run receives.", name: name)
+
+      true ->
+        nil
+    end
   end
+
+  defp warning(_name), do: nil
 
   # What describes New variable's name field: its hint, and the warning while it shows;
   # nothing of ours while the field shows an error, which the input says is what describes

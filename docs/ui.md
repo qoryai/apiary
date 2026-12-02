@@ -1742,7 +1742,16 @@ needs becomes a component, or an attribute of one, not a copy.
   receives the variables that its workspace and target inherit from this organisation, as
   they are when it starts. A later change reaches the next run." and the line that Qory
   Apiary keeps the variables and works out what each workspace and target inherits.
-  A software workspace reads "repository" for "target" in both sentences.
+  A software workspace reads "repository" for "target" in both sentences. Under the line,
+  on every view of both Variables pages (`variables-agent`), a muted line says "The agent
+  reads only variables whose names start with `AGENT_`, without the prefix. For example,
+  it reads `AGENT_TEST_USER` as `TEST_USER`.", the names as code chips; New variable's
+  name hint on both pages says "Letters, digits and _, starting with a letter or _. If
+  the agent needs the value, start the name with `AGENT_`.". On the workspace's New
+  variable, a name on Forager's deny list warns "PATH is on the list of names that no
+  run receives.", and an `AGENT_` name whose name without the prefix is on it warns
+  "GITHUB_TOKEN is on the list of names that no run receives, so no run receives
+  AGENT_GITHUB_TOKEN."; the row of either says "No run receives it".
   The guides say it so: A run receives the variables when it starts. It receives no secrets.
 - **`<.button>`** has the variants `primary`, `default`, `ghost`, `danger`,
   `danger-ghost` and `link`, and renders a link styled as a button when given `navigate`,
@@ -2148,7 +2157,15 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   image arrived shows that line only when the header has no other line on how the run
   ended: no starter's outcome in place of the state, no end reason beside it, such as
   "stopped responding", and, for a lost run, no line from a failed step, item or push. A
-  step's line wraps whole and has no "Jump to it".
+  step's line wraps whole and has no "Jump to it". After "Why it waits", a run that
+  continues a paused run (`dispatch_runs.continues_id`) reads "This run started again
+  without its earlier conversation." when its last `dev.qory.session.resume` has the
+  state `not_restored` or `not_asked` (`Apiary.Runs.Record.without_conversation?/2`). The
+  last one is read, because the session that tried the restore is the last session with
+  one. A run with `restored` there, with no such event (it ended before its agent
+  started) or that continues no run has no line. The line never shows the event's `fix`
+  or `cause`, and an open page reads the event again when a session's agent starts or a
+  session exits.
 - **The tabs**, Timeline, Terminal and Network access, stick under the top bar; each is a
   live action of the one LiveView, so a tab is a patch. Terminal is the log's
   (`run.read_log`): for a reader who may not read it, as where an edition hides the run's

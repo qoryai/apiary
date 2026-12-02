@@ -74,6 +74,22 @@ defmodule ApiaryProWeb.SettingsLive.VariablesTest do
   # The browser's title, without the suffix the root layout adds as the page loads.
   defp title(view), do: String.replace_suffix(page_title(view), " · Qory Apiary", "")
 
+  # The line that says which variables the agent reads, on every view of the page.
+  @agent_words "The agent reads only variables whose names start with AGENT_, without the prefix. " <>
+                 "For example, it reads AGENT_TEST_USER as TEST_USER."
+
+  # The words of the element `selector`, without its markup, on one line: a code chip
+  # keeps the punctuation after it.
+  defp words(view, selector),
+    do:
+      view
+      |> element(selector)
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.text()
+      |> String.split()
+      |> Enum.join(" ")
+
   defp text(view, selector) do
     view
     |> element(selector)
@@ -549,6 +565,57 @@ defmodule ApiaryProWeb.SettingsLive.VariablesTest do
 
       assert html =~ "is log_level in #{ctx.scope.workspace.name}: use the same spelling"
       assert has_element?(lv, "#variable-form")
+      assert Repo.all(Variable) == []
+    end
+  end
+
+  describe "the agent's variables" do
+    test "every view says which variables the agent reads, and New variable's name hint how to name one",
+         ctx do
+      # Empty.
+      {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope))
+      assert has_element?(lv, "#variables-empty")
+      assert words(lv, "#variables-agent") == @agent_words
+
+      for name <- ["AGENT_", "AGENT_TEST_USER", "TEST_USER"],
+          do: assert(has_element?(lv, "#variables-agent code", name))
+
+      # With variables, and on Change value.
+      variable = create!(ctx.scope, "AGENT_TEST_USER", "tester")
+      {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope))
+      assert has_element?(lv, "#variables td", "AGENT_TEST_USER")
+      assert words(lv, "#variables-agent") == @agent_words
+
+      {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope) <> "/#{variable.id}/change")
+      assert has_element?(lv, "#variable-page")
+      assert words(lv, "#variables-agent") == @agent_words
+
+      # New variable.
+      {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope) <> "/new")
+      assert words(lv, "#variables-agent") == @agent_words
+
+      assert words(lv, "#variable_name-hint") ==
+               "Letters, digits and _, starting with a letter or _. " <>
+                 "If the agent needs the value, start the name with AGENT_."
+
+      assert has_element?(lv, "#variable_name-hint code", "AGENT_")
+      assert has_element?(lv, "#variable_name[aria-describedby=variable_name-hint]")
+    end
+
+    test "an AGENT_ name the agent could not read is refused under Name", ctx do
+      {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope) <> "/new")
+
+      for {name, message} <- [
+            {"AGENT_QORY_X", "names beginning AGENT_QORY_ are reserved for Qory"},
+            {"AGENT_", "needs a name after AGENT_"},
+            {"AGENT_1X", "must continue after AGENT_ with a letter or _"}
+          ] do
+        lv |> form("#variable-form", variable: %{name: name, value: "x"}) |> render_submit()
+        assert has_element?(lv, "#variable_name-error", message)
+        refute has_element?(lv, "#variable_name-hint")
+        assert has_element?(lv, "#variable_name[aria-describedby=variable_name-error]")
+      end
+
       assert Repo.all(Variable) == []
     end
   end

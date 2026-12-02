@@ -34,7 +34,7 @@ defmodule Apiary.Adapters.ChangeReportTest do
         assert {:ok, report} = ChangeReport.submitted(body), path
         assert report.change_request_id == body["change_request_id"]
         assert report.collection == body["target"]["collection"]
-        assert report.reply == Map.take(body, ~w(action address data))
+        assert report.reply == Map.take(body, ~w(action address data applied))
         assert {:ok, report.time} == Wire.time(body["time"])
       end
     end
@@ -56,6 +56,55 @@ defmodule Apiary.Adapters.ChangeReportTest do
                raw("refused-by-control-plane/changes-submitted-data-repeated-member.json")
              ) ==
                :error
+    end
+
+    test "keeps applied as sent, and a reply without applied keeps none" do
+      body = json("changes-submitted/bid-changes.json")
+      assert {:ok, report} = ChangeReport.submitted(body)
+      assert report.reply["applied"] == body["applied"]
+      assert length(report.reply["applied"]) == 2
+
+      assert {:ok, report} = ChangeReport.submitted(reply(%{}))
+      refute Map.has_key?(report.reply, "applied")
+    end
+
+    test "accepts a must_understand that lists applied and its members" do
+      pointers = [
+        "/applied",
+        "/applied/0",
+        "/applied/0/item",
+        "/applied/0/item/address/path",
+        "/applied/0/before/currency",
+        "/applied/0/now/value",
+        "/applied/1/now",
+        "/applied/0/url"
+      ]
+
+      body = Map.put(json("changes-submitted/bid-changes.json"), "must_understand", pointers)
+      assert {:ok, report} = ChangeReport.submitted(body)
+      assert report.reply["applied"] == body["applied"]
+    end
+
+    test "keeps an item of applied with a member that the schema does not define, and refuses it when must_understand lists it" do
+      for {path, pointer} <- [
+            {"closed/changes-submitted-applied-undefined-member.json", "/applied/0/status"},
+            {"closed/changes-submitted-applied-amount-undefined-member.json",
+             "/applied/0/now/precision"}
+          ] do
+        body = json(path)
+        assert {:ok, report} = ChangeReport.submitted(body), path
+        assert report.reply["applied"] == body["applied"], path
+
+        assert ChangeReport.submitted(Map.put(body, "must_understand", [pointer])) == :error,
+               path
+      end
+    end
+
+    test "refuses an applied that breaks the contract" do
+      paths = fixtures("invalid/changes-submitted-applied-*.json")
+      assert length(paths) == 10
+
+      for path <- paths, do: assert(ChangeReport.submitted(json(path)) == :error, path)
     end
 
     test "ignores a member that the schema does not define" do

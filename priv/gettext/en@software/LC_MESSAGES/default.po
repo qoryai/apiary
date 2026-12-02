@@ -1677,7 +1677,7 @@ msgstr ""
 
 #: lib/apiary_web/live/secret_live/index.ex
 #, elixir-autogen, elixir-format
-msgid "%{name} is on Forager's deny list."
+msgid "%{name} is on the list of names that no run receives."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/adapter.ex
@@ -3651,6 +3651,11 @@ msgstr ""
 #: lib/apiary/runs/preparation.ex
 #, elixir-autogen, elixir-format
 msgid "%{step} failed."
+msgstr ""
+
+#: lib/apiary_web/live/secret_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "%{stripped} is on the list of names that no run receives, so no run receives %{name}."
 msgstr ""
 
 #: lib/apiary_web/live/policy_live/reading.ex
@@ -13327,6 +13332,11 @@ msgstr "Let through in this repository's runs, last 14 days, with no rule matchi
 msgid "Letters, digits and _, starting with a letter or _."
 msgstr ""
 
+#: lib/apiary_web/live/secret_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "Letters, digits and _, starting with a letter or _. If the agent needs the value, start the name with %{prefix}."
+msgstr ""
+
 #: lib/apiary_web/live/member_live/index.ex
 #: lib/apiary_web/live/member_live/workspace.ex
 #: lib/apiary_web/live/user_live/organisations.ex
@@ -15229,6 +15239,11 @@ msgstr "No run of this repository is in the record."
 msgid "No run of this target was denied anything in the last 14 days."
 msgstr "No run of this repository was denied anything in the last 14 days."
 
+#: lib/apiary_web/live/secret_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "No run receives it"
+msgstr ""
+
 #: lib/apiary_web/live/node_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "No run through this gateway is in the record yet."
@@ -16140,11 +16155,6 @@ msgstr ""
 #: lib/apiary_web/components/node_components.ex
 #, elixir-autogen, elixir-format
 msgid "On Default gateway, runs go through %{name}, this workspace's default. On Direct, they go through no gateway."
-msgstr ""
-
-#: lib/apiary_web/live/secret_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "On Forager's deny list"
 msgstr ""
 
 #: lib/apiary_web/live/stages_live/inspector.ex
@@ -22269,6 +22279,11 @@ msgstr ""
 msgid "The agent is writing a reply to the line."
 msgstr ""
 
+#: lib/apiary_web/live/secret_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "The agent reads only variables whose names start with %{prefix}, without the prefix. For example, it reads %{example} as %{stripped}."
+msgstr ""
+
 #: lib/apiary_web/components/run_cancel_components.ex
 #, elixir-autogen, elixir-format
 msgid "The agent stops at its next report to Qory Apiary, and the run changes nothing more. What it already sent stays, marked as from a cancelled run."
@@ -24190,6 +24205,11 @@ msgstr "This run names no repository, so the rule has nowhere to go but the work
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "This run observes, so the connection is already let through: the rule records that it may be."
+msgstr ""
+
+#: lib/apiary_web/live/run_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "This run started again without its earlier conversation."
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex

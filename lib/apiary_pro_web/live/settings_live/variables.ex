@@ -29,7 +29,9 @@ defmodule ApiaryProWeb.SettingsLive.Variables do
   they are when its claim registers it (`Apiary.Variables.for_run/2`); a later change
   reaches the next run. Every view says so, in the core's line
   (`ApiaryWeb.PageComponents.not_on_runs/1`): that sentence, then the page's, that Qory
-  Apiary keeps the variables and works out what each workspace and target inherits.
+  Apiary keeps the variables and works out what each workspace and target inherits. A
+  line under it says which variables the agent reads: those whose names start with
+  `AGENT_`, without the prefix (`Apiary.Variables.Agent`).
 
   Owners and admins read and change them (`organisation_variable.edit`). A reader, an
   instance admin, reads them and sees no control, and one line that says who changes them;
@@ -296,17 +298,30 @@ defmodule ApiaryProWeb.SettingsLive.Variables do
   end
 
   # What a run receives of the organisation's variables, on every view of the page: the core's
-  # line, with the page's two sentences.
+  # line, with the page's two sentences, and under it which variables the agent reads
+  # (`Apiary.Variables.Agent`).
   defp not_in_runs(assigns) do
     ~H"""
-    <.not_on_runs id="variables-not-in-runs">
-      {gettext(
-        "A run receives the variables that its workspace and target inherit from this organisation, as they are when it starts. A later change reaches the next run."
-      )}
-      {gettext(
-        "Qory Apiary keeps the variables and works out what each workspace and target inherits."
-      )}
-    </.not_on_runs>
+    <div class="grid gap-1">
+      <.not_on_runs id="variables-not-in-runs">
+        {gettext(
+          "A run receives the variables that its workspace and target inherit from this organisation, as they are when it starts. A later change reaches the next run."
+        )}
+        {gettext(
+          "Qory Apiary keeps the variables and works out what each workspace and target inherits."
+        )}
+      </.not_on_runs>
+      <p id="variables-agent" class="pl-[22px] text-[13px]/5 text-muted">
+        <.rich text={
+          rich_gettext(
+            "The agent reads only variables whose names start with %{prefix}, without the prefix. For example, it reads %{example} as %{stripped}.",
+            prefix: {:code, "AGENT_"},
+            example: {:code, "AGENT_TEST_USER"},
+            stripped: {:code, "TEST_USER"}
+          )
+        } />
+      </p>
+    </div>
     """
   end
 
@@ -460,16 +475,33 @@ defmodule ApiaryProWeb.SettingsLive.Variables do
       class="grid gap-4"
       novalidate
     >
-      <.input
-        field={@form[:name]}
-        label={gettext("Name")}
-        placeholder="NPM_REGISTRY"
-        hint={gettext("Letters, digits and _, starting with a letter or _.")}
-        autocomplete="off"
-        spellcheck="false"
-        class="font-mono"
-        phx-mounted={JS.focus()}
-      />
+      <%!-- The name's hint is drawn here, as the input draws one, since it has a code chip:
+           the input takes a hint of plain text. While the field shows an error, the error
+           describes it, and the hint goes, as in the input. --%>
+      <div class="grid gap-1.5">
+        <.input
+          field={@form[:name]}
+          label={gettext("Name")}
+          placeholder="NPM_REGISTRY"
+          aria-describedby={!errors_shown?(@form[:name]) && "#{@form[:name].id}-hint"}
+          autocomplete="off"
+          spellcheck="false"
+          class="font-mono"
+          phx-mounted={JS.focus()}
+        />
+        <p
+          :if={!errors_shown?(@form[:name])}
+          id={"#{@form[:name].id}-hint"}
+          class="text-[12.5px]/[18px] text-muted"
+        >
+          <.rich text={
+            rich_gettext(
+              "Letters, digits and _, starting with a letter or _. If the agent needs the value, start the name with %{prefix}.",
+              prefix: {:code, "AGENT_"}
+            )
+          } />
+        </p>
+      </div>
       <.input
         field={@form[:value]}
         label={gettext("Value")}
@@ -535,6 +567,9 @@ defmodule ApiaryProWeb.SettingsLive.Variables do
         field != :value,
         do: reason(variable, error)
       )
+
+  # Whether the input shows the field's errors (`CoreComponents.input/1`): once it is used.
+  defp errors_shown?(field), do: field.errors != [] and Phoenix.Component.used_input?(field)
 
   defp form_title(%{act: :new}), do: gettext("New variable")
 

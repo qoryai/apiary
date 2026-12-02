@@ -175,7 +175,8 @@ defmodule Apiary.Kinds.BoundsTest do
     end
 
     # The contract's auth takes any member at its root. Bounds refuses it as it is, and
-    # the service definition reads it closed, so a definition validates.
+    # the service definition's auth copies its members without referring to it, so a
+    # definition validates.
     test "the contract's auth, open at its root, raises; a service definition validates" do
       read = fn path ->
         Application.app_dir(:apiary, ["priv" | path]) |> File.read!() |> Jason.decode!()

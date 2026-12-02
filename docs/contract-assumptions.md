@@ -447,11 +447,17 @@ is the one the run of the queue was given, and so is its instance id; its labels
 run variables come from the target, the work item's or the prebuild's collection's, with
 the variables its workspace and target resolve to when the claim registers it
 (`Apiary.Variables.for_run/2`; a prebuild gets none of them, because its image is shared by
-the organisation's workspaces), and what it is about from the step and the work item,
-never from the request; a prebuild's input is the `environment_ref` its run of the queue
-was queued for. The claim encodes the run's documents once (the run contract's
-`documents.schema.json`: `step`, `domain`,
-`access` (`read`, `write-no-push` or `write`) and `target` together or neither,
+the organisation's workspaces), each under the name as typed: in a walled run, Forager
+gives the agent only the names that begin with `AGENT_`, with the prefix removed once
+(`AGENT_TEST_USER` reaches the agent as `TEST_USER`), and gives the setup container every
+variable, with `AGENT_` removed and a variable without the prefix of the same name winning;
+a setup inside the agent's container receives only the agent's variables, and
+`QORY_RUN_SYSTEM` and `QORY_RUN_REPOSITORIES` reach both, unprefixed (the description of
+`variables` in the contract's `run-configuration.schema.json`, at Forager's commit
+`a4712ed1`); and what it is about from the step and the work item, never from the request;
+a prebuild's input is the `environment_ref` its run of the queue was queued for. The claim
+encodes the run's documents once (the run contract's `documents.schema.json`: `step`,
+`domain`, `access` (`read`, `write-no-push` or `write`) and `target` together or neither,
 `subject`, the run's work item, `trigger`, set to `take_in` on the run that a take in
 starts and on its requeues after a missing image or a pause, `run_settings`, `workflow` and
 `harness_hidden` together or none, and `inputs`) and keeps the bytes on the registered
@@ -1848,8 +1854,8 @@ These readers of Qory Apiary ignore a member that their schema does not define, 
 depth: a node pool's requests (A run of the queue), the next-session request
 ([run-api.md](contract/run-api.md)), an adapter's declaration, listing of collections,
 sources disconnect, grant report, grant end and secrets upload, the plaintext of its
-sealed secrets, its connect return token and its answer to `resolve`, and a source's
-items, comments and failure reports. A sender that needs a member acted on lists the
+sealed secrets, its connect return token, its answer to `resolve` and its reply to a
+change request, and a source's items, comments and failure reports. A sender that needs a member acted on lists the
 member's JSON Pointer in the document's `must_understand`, above all a member that
 narrows something, such as an expiry, a limit or a restriction, since a reader that
 ignored it would allow more than the sender meant. The reader refuses a document whose
@@ -1857,6 +1863,18 @@ ignored it would allow more than the sender meant. The reader refuses a document
 a document of the wrong form, `400` `invalid_request` for a request. It refuses a list that
 breaks the bounds too: at most 32 pointers, none twice, each at most 256 characters (and
 1,024 bytes), with no line feed, and with `~` only as `~0` or `~1`.
+
+The `auth` of a model provider's API in an integration's description is the Forager
+contract's `auth.schema.json`, open at its root. Qory Apiary reads a description whose
+auth has a member that the contract does not define, and leaves the member out of the
+run's configuration, as it leaves out the auth's `must_understand`: the configuration's
+auth has only `scheme`, `header`, `username`, `oauth`, `account_header` and
+`account_claim` (`Apiary.Runs.ProviderCredential`). An auth whose `must_understand` lists
+any other member, `/must_understand` included, breaks the schema, so the description is
+refused (`description_invalid`): a release with it does not become ready, and an
+adapter's declaration with it gets `400` `invalid_request`. A service definition's auth
+is a separate schema of Qory Apiary, closed to any member it does not define, and takes
+no `must_understand`.
 
 ## Assumed
 

@@ -2075,6 +2075,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   paused, also when transcript chunks of an earlier session were sent later. If the
   session that paused sent no transcript, the run that continues it starts that
   session's workflow in a new agent session.
+- The page of a run that continues a paused run reads "This run started again without its
+  earlier conversation." in its header when the run's last `dev.qory.session.resume` has
+  the state `not_restored` or `not_asked`. The line never shows the event's `fix` or
+  `cause`.
 - **Use up to**, optional, on **Add key** and **Edit key** of a Claude subscription's key,
   and on **Add value** and **Change value** of such a key on **Workspace settings ›
   Secrets and variables**: a whole percentage from 1 to 99, else “Enter a percentage from
@@ -2144,6 +2148,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   adapter's version, a version not sent or one with a result already changes nothing.
 - `change_request.report`, an action of an adapter's key, covers the adapter's report of
   what became of a change request: its reply and its failure.
+- An adapter's reply to a change request may have `applied`, the things the adapter
+  changed at the target, each with its value before and now. Qory Apiary stores it with
+  the version as sent, beside `action`, `address` and `data`, and accepts a reply whose
+  `must_understand` lists a member of `applied`. No page shows it yet.
 <!-- feature: workflow_model -->
 - Qory Apiary writes a version of a delivered type, pushed by a run whose access level is
   `write`, as a `change_request` entry to the change feed of the adapter of the work
@@ -2174,6 +2182,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   fail.
 - A work item keeps the findings of its reviews and checks, and a stage passes only when
   none of its blocking findings is open.
+- Each start of an adapter stores the `applied_titles` of its description's source role,
+  the title of the things it changes for each kind of change request, as the description
+  has them. A description whose `must_understand` lists `/roles/source/applied_titles`
+  or a title under it is read. Nothing shows the titles yet.
 <!-- /feature -->
 <!-- feature: factory, secrets -->
 - A workspace's secret can be a package source, so that a run's checks can install
@@ -2205,7 +2217,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- feature: secrets -->
 - The Forager contract is vendored at a later commit. `NODE_USE_ENV_PROXY` is on Forager's
   deny list of variables: a run receives no variable of that name, and the form and the
-  list say so.
+  list say so. The contract also has `dev.qory.session.resume`, whether a session restored
+  the conversation of the paused run that its run continues, and `with_prefix` on a
+  variable that `dev.qory.run.policy_applied` lists as lost. Qory Apiary reads neither, so
+  no run changes.
 <!-- /feature -->
 <!-- feature: workflow_model -->
 - A run outside a loop that ends with no verdict, or such a session of a run of a stage
@@ -2250,12 +2265,27 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   credential, Qory Apiary keeps and passes on to the run only the members it reads.
 - A description whose top-level `must_understand` lists a member Qory Apiary does not
   read, such as `/links`, is refused.
+- An API's `auth` in an integration's description may have a member that the contract
+  does not define. Qory Apiary reads the description and leaves the member out of the
+  run's configuration. A description whose `auth` lists such a member in
+  `must_understand` is refused, and Qory Apiary sends no key for it.
 <!-- /feature -->
 <!-- feature: factory -->
 - A run's deadline follows its session time limits: the first session's limit plus 2 hours
   from the attach, then each later session's limit plus 2 hours from the end of the session
   before. Before, every run had 24 hours and 15 minutes. The machine lifetime in the claim
   answer is the most the run's sessions can take, at most 7 days.
+<!-- /feature -->
+<!-- feature: secrets -->
+- In a walled run, the agent reads only the variables whose names start with `AGENT_`,
+  without the prefix: it reads `AGENT_TEST_USER` as `TEST_USER`. To give the agent a
+  variable it read before, add it again with `AGENT_` in front. The run's setup receives
+  every variable, with `AGENT_` removed from the names. A save refuses `AGENT_` alone,
+  `AGENT_` followed by a digit, and names beginning `AGENT_QORY_`. Both Variables pages
+  say which variables the agent reads. A name that no run receives now says “No run
+  receives it”, in place of “On Forager's deny list”, and a save of a name beginning
+  `QORY_` says “names beginning QORY_ are reserved for Qory”, in place of “… reserved for
+  Forager”.
 <!-- /feature -->
 <!-- feature: factory, secrets -->
 - **Organisation settings › Model providers** is now **Model provider keys**, a list with
@@ -4411,6 +4441,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   it with a scan that does not block writes. They rewrite no row. Rolling back sets
   `decision_id` to null on each version that has such an id, then puts back the earlier
   check, NOT VALID, with no scan.
+- `nodes` (20261202120000 and 20261202120100): a nullable column, `applied_titles`, the
+  titles that an adapter's source role gives for each kind of change request, with a
+  check that only an adapter has it, as a JSON object. The first migration adds them
+  without a scan; the second validates the check with a scan that does not block writes.
+  Rolling back drops the column.
 <!-- /feature -->
 
 ## [0.1.0] - 2026-10-13

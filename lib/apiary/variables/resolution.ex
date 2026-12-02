@@ -17,7 +17,8 @@ defmodule Apiary.Variables.Resolution do
   Names are compared without case: `NODE_ENV` and `node_env` are one name, and it keeps
   the spelling of the highest level that sets it. A level locks a name only against the
   levels below it; a lock of the lowest level holds nothing. A name Forager keeps for
-  itself (`Apiary.Variables.Denied.refused?/1`) or that breaks the name rule is left out,
+  itself (`Apiary.Variables.Denied.refused?/1`), an `AGENT_` name that a save refuses
+  (`Apiary.Variables.Agent.refusal/1`), or a name that breaks the name rule is left out,
   from whichever level it comes, so a level above that sets one does not pass it on.
 
   `values/1` maps each name to its value, `%{NAME => value}`. A run receives its workspace's
@@ -31,7 +32,7 @@ defmodule Apiary.Variables.Resolution do
   that registers a run refuses a run whose levels together pass them.
   """
 
-  alias Apiary.Variables.{Denied, Variable}
+  alias Apiary.Variables.{Agent, Denied, Variable}
 
   # 128 names in the run configuration, less the run's two.
   @max_names 126
@@ -109,7 +110,9 @@ defmodule Apiary.Variables.Resolution do
   defp take(_level, _variable, acc), do: acc
 
   defp valid_name?(name),
-    do: Regex.match?(Variable.name_format(), name) and not Denied.refused?(name)
+    do:
+      Regex.match?(Variable.name_format(), name) and not Denied.refused?(name) and
+        is_nil(Agent.refusal(name))
 
   @doc """
   values/1 is the resolution as a map of each name to its value, `%{NAME => value}`.
