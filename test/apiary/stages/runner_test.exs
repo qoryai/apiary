@@ -591,6 +591,14 @@ defmodule Apiary.Stages.RunnerTest do
                  open_blocking: [],
                  failed_checks: ["spec"]
                })
+
+      # An open finding that needs approval keeps a gate none at its gate: a run cannot
+      # close it.
+      assert %{state: :at_gate, position: ^at_gate, actions: []} =
+               Runner.step(stage([wf("a")], gate: @none), at_gate, :findings_closed, %{
+                 open_blocking: [],
+                 open_approval: [2]
+               })
     end
   end
 

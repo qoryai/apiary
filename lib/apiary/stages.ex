@@ -332,9 +332,10 @@ defmodule Apiary.Stages do
   # findings_closed/1 checks the gate again of the stage of the work item `id`, inside the
   # caller's transaction (`Apiary.Findings.post/3`), once a run closed a finding: a stage
   # that waits at its gate `none` and owns no open blocking finding passes it, as at the end
-  # of its sequence (`Runner.step/4` with `:findings_closed`). The work items to tell once
-  # the transaction commits (`Apiary.Dispatches.broadcast/1`); none for a stage in any
-  # other state, at a person's gate, or with an open blocking finding.
+  # of its sequence (`Runner.step/4` with `:findings_closed`), unless it owns an open
+  # finding that needs approval, which only a member's approval accepts. The work items to
+  # tell once the transaction commits (`Apiary.Dispatches.broadcast/1`); none for a stage in
+  # any other state, at a person's gate, or with an open blocking finding.
   @doc false
   @spec findings_closed(Ecto.UUID.t()) :: [Apiary.Dispatches.Settle.told()]
   def findings_closed(id) when is_binary(id) do
