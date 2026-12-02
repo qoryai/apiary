@@ -12,9 +12,9 @@ defmodule Apiary.MustUnderstandPointers do
 
   @doc """
   The pointers that the root `must_understand` of the schema at `path` allows, each as
-  its pattern writes it, with `#` for a list index. A pattern alternative that allows
-  any pointer below a member, such as `/settings(?:/…)*`, is written with `/**` after
-  the member.
+  its pattern writes it, with `#` for a list index and `*` for any member name. A
+  pattern alternative that allows any pointer below a member, such as
+  `/settings(?:/…)*`, is written with `/**` after the member.
   """
   def schema(path) do
     pattern =
@@ -30,6 +30,7 @@ defmodule Apiary.MustUnderstandPointers do
     |> String.slice(0..-3//1)
     |> String.replace(@index, "#")
     |> String.replace("(?:/(?:[^/~]|~[01])*)*", "/**")
+    |> String.replace("(?:[^/~]|~[01])+", "*")
     |> String.split("|")
     |> MapSet.new()
   end
