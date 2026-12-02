@@ -2157,7 +2157,15 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   image arrived shows that line only when the header has no other line on how the run
   ended: no starter's outcome in place of the state, no end reason beside it, such as
   "stopped responding", and, for a lost run, no line from a failed step, item or push. A
-  step's line wraps whole and has no "Jump to it".
+  step's line wraps whole and has no "Jump to it". After "Why it waits", a run that
+  continues a paused run (`dispatch_runs.continues_id`) reads "This run started again
+  without its earlier conversation." when its last `dev.qory.session.resume` has the
+  state `not_restored` or `not_asked` (`Apiary.Runs.Record.without_conversation?/2`). The
+  last one is read, because the session that tried the restore is the last session with
+  one. A run with `restored` there, with no such event (it ended before its agent
+  started) or that continues no run has no line. The line never shows the event's `fix`
+  or `cause`, and an open page reads the event again when a session's agent starts or a
+  session exits.
 - **The tabs**, Timeline, Terminal and Network access, stick under the top bar; each is a
   live action of the one LiveView, so a tab is a patch. Terminal is the log's
   (`run.read_log`): for a reader who may not read it, as where an edition hides the run's
