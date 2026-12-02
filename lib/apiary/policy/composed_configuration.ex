@@ -90,6 +90,13 @@ defmodule Apiary.Policy.ComposedConfiguration do
   # `credentials`, the most the contract takes, compose
   # no document, as more than 64 in `allow_first` do.
   #
+  # For a run whose claim stored package sources (`Apiary.Runs.RunPackageSources`,
+  # `entries/1`): the entries `package-1` to `package-N`, after the harness entries in
+  # `credentials`, each a host credential with `steps` `read`, no `purpose` and one apply
+  # item with `paths`. Their hosts, all exact, go where the work entry's hosts go: in
+  # `egress.allow_first`, and in `egress.allow` only when `egress.mode` is `enforce`. The
+  # 16 entries `credentials` takes count them.
+  #
   # For a run of a workspace's queue whose harness walk pinned a source with a network
   # host (`Apiary.Harnesses.RunHarness`, `pins`): `stack_hosts`, the hosts the run's stack
   # proxy allows for qory's fetch of the harness sources before the first session joins
@@ -126,7 +133,8 @@ defmodule Apiary.Policy.ComposedConfiguration do
   alias Apiary.Policy.{Grammar, Render, RunConfiguration}
   alias Apiary.Repo
   alias Apiary.Registry.RunAccess
-  alias Apiary.Runs.{ProviderCredential, Run, RunCredentials, RunVariables, Transcript}
+  alias Apiary.Runs.{ProviderCredential, Run, RunCredentials, RunPackageSources, RunVariables}
+  alias Apiary.Runs.Transcript
 
   @type t :: %__MODULE__{}
 
@@ -495,6 +503,7 @@ defmodule Apiary.Policy.ComposedConfiguration do
         work: RunCredentials.work(run),
         push: RunCredentials.push(run),
         harness: RunCredentials.harness(run),
+        package: RunPackageSources.entries(run),
         stack_hosts: stack_hosts(pins),
         resume: Transcript.resume(run),
         harness_hidden: hidden?
@@ -509,6 +518,7 @@ defmodule Apiary.Policy.ComposedConfiguration do
       (is_map(variables) and map_size(variables) > 0) or not is_nil(credential) or
         not is_nil(Map.get(members, :registry)) or not is_nil(Map.get(members, :work)) or
         not is_nil(Map.get(members, :push)) or Map.get(members, :harness, []) != [] or
+        Map.get(members, :package, []) != [] or
         Map.get(members, :stack_hosts, []) != [] or not is_nil(Map.get(members, :resume)) or
         Map.get(members, :harness_hidden) == true
 
@@ -601,6 +611,7 @@ defmodule Apiary.Policy.ComposedConfiguration do
     work = Map.get(run_members, :work)
     push = Map.get(run_members, :push)
     harness = Map.get(run_members, :harness) || []
+    packages = Map.get(run_members, :package) || []
     stack_hosts = Map.get(run_members, :stack_hosts) || []
 
     hosts =
@@ -611,7 +622,7 @@ defmodule Apiary.Policy.ComposedConfiguration do
         if(registry, do: [registry.entry], else: []) ++
         if(work, do: [work.entry], else: []) ++
         if(push, do: [push.entry], else: []) ++
-        Enum.map(harness, & &1.entry)
+        Enum.map(harness, & &1.entry) ++ Enum.map(packages, & &1.entry)
 
     added =
       if(is_map(variables) and map_size(variables) > 0,
@@ -640,7 +651,8 @@ defmodule Apiary.Policy.ComposedConfiguration do
 
     with :ok <- credentials_fit(entries),
          :ok <- stack_hosts_fit(stack_hosts),
-         {:ok, members} <- policy_with_hosts(members, hosts, entry_hosts([work, push])),
+         {:ok, members} <-
+           policy_with_hosts(members, hosts, entry_hosts([work, push | packages])),
          do: {:ok, encode(policy_with_paths(members, registry, open?) ++ added)}
   end
 
@@ -750,7 +762,8 @@ defmodule Apiary.Policy.ComposedConfiguration do
     end
   end
 
-  # The hosts of the work and push entries, each once, in their order.
+  # The hosts of the work entry, the push entry and the package sources, each once, in
+  # their order.
   defp entry_hosts(entries),
     do: entries |> Enum.flat_map(&if(&1, do: &1.hosts, else: [])) |> Enum.uniq()
 

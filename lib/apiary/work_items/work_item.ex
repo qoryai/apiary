@@ -92,8 +92,9 @@ defmodule Apiary.WorkItems.WorkItem do
     field :closed_at, :utc_datetime_usec
     # Where the work item is in its workspace's process (`Apiary.Processes`): the version
     # it runs under, its stage, the stage's state, the round, the entry of the stage's
-    # sequence and, inside a loop, the entry of the loop's body. Nil before the process
-    # places it. No changeset casts them.
+    # sequence and, inside a loop, the entry of the loop's body, each nil before the process
+    # places it; and the round that each loop the stage's sequence left in this pass ended
+    # with, by the loop's index, empty before. No changeset casts them.
     belongs_to :process_version, Apiary.Processes.Version
     field :stage_id, :string
     field :stage_state, Ecto.Enum, values: Apiary.Processes.Version.stage_states()
@@ -101,6 +102,7 @@ defmodule Apiary.WorkItems.WorkItem do
     field :stage_entered_at, :utc_datetime_usec
     field :stage_entry, :integer
     field :loop_entry, :integer
+    field :stage_loop_rounds, :map, default: %{}
 
     belongs_to :organisation, Apiary.Organisations.Organisation
     belongs_to :workspace, Apiary.Organisations.Workspace

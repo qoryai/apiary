@@ -26,7 +26,7 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsBody do
   @with_reason ~w(reply_fixed reply_disputed close_fixed close_dismissed)
   @finding_members ~w(ref target stage source severity place point problem fix proof)
   @source_kinds ~w(reviewer check criterion scenario hook)
-  @severities ~w(blocking non-blocking)
+  @severities ~w(blocking non-blocking needs-approval)
 
   @ref ~r/\A[A-Za-z0-9._-]{1,64}\z/
   @id ~r/\Af[1-9][0-9]{0,8}\z/

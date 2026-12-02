@@ -1106,6 +1106,47 @@ defmodule Apiary.Dispatches.RunSettingsTest do
       ended!(queued, dispatch, :secrets_not_allowed)
     end
 
+    @tag needs: [:factory, :secrets]
+    test "secrets_not_allowed for a package source and a gateway key without the stored-secrets flag",
+         ctx do
+      # No model choice at any level: the workspace's package source alone is a stored
+      # secret the run's gateway would receive.
+      {:ok, _secret} =
+        Apiary.Secrets.create_secret(ctx.scope, %{
+          name: "NPM_TOKEN",
+          value: "npm-fixture-token-for-tests-only",
+          package_source: %{hosts: ["npm.example.com"], paths: ["/npm/*"], scheme: "bearer"}
+        })
+
+      Apiary.AccessKeysFixtures.node_key_fixture(ctx.scope, ctx.gateway)
+
+      {answer, queued, dispatch} = handover!(ctx)
+      assert answer == {:error, :gone}
+      ended!(queued, dispatch, :secrets_not_allowed)
+      assert Repo.aggregate(Apiary.Runs.RunPackageSources, :count) == 0
+    end
+
+    @tag needs: [:factory, :secrets]
+    test "not for a package source when each of the gateway's keys has the flag", ctx do
+      {:ok, secret} =
+        Apiary.Secrets.create_secret(ctx.scope, %{
+          name: "NPM_TOKEN",
+          value: "npm-fixture-token-for-tests-only",
+          package_source: %{hosts: ["npm.example.com"], paths: ["/npm/*"], scheme: "bearer"}
+        })
+
+      {{:ok, handed}, _queued, _dispatch} = handover!(ctx)
+
+      assert [%{name: "package-1", hosts: ["npm.example.com"], row: row}] =
+               Apiary.Runs.RunPackageSources.entries(handed.run)
+
+      assert row.secret_id == secret.id
+
+      assert row.apply == [
+               %{"hosts" => ["npm.example.com"], "scheme" => "bearer", "paths" => ["/npm/*"]}
+             ]
+    end
+
     test "model_gone for an effort the chosen model does not offer", ctx do
       # Past the save, which refuses each: choices stored before the description changed.
       for {{model, effort}, n} <-

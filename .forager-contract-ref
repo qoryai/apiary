@@ -117,12 +117,17 @@
 # credential with no member for the key of the model choice; a model key in a machine's
 # Forager file, a local model provider credential; and the `dev.qory.runtime.result` of
 # a Codex launch, with its outcome and tokens, and `agent` of the `codex` runtime's
-# `model` and `effort` in runtimes.json.
+# `model` and `effort` in runtimes.json; and `steps` of a host credential, `read`, with
+# `paths` on each of its `apply` items: the run's proxy also sets the value on a GET or
+# HEAD of a step's container to the items' hosts and paths, and
+# `dev.qory.run.policy_applied` lists it; `must_understand` of an auth, and an auth that
+# takes members the contract does not define; and `NODE_USE_ENV_PROXY` in
+# `denied-variables.json`.
 #
 # The lines after the commit are the files copied byte for byte from that commit, each a
 # path from this directory: a schema under priv/contract/, a fixture of fixtures/<path>
 # under test/fixtures/forager-contract/<path>.
-5e9ca86dacd775039cd8fea6e26dc4c7c7fa3247
+61f85bf95a77bc300d09eb91c97838db16431f7f
 priv/contract/api-format.schema.json
 priv/contract/events/runtime.text.schema.json
 priv/contract/events/runtime.result.schema.json
@@ -214,3 +219,10 @@ test/fixtures/forager-contract/invalid/run-configuration-credentials-push-ref-br
 test/fixtures/forager-contract/invalid/run-configuration-credentials-push-ref-tag.json
 test/fixtures/forager-contract/model-keys-report/report-session.json
 test/fixtures/forager-contract/invalid/model-keys-report-session-0.json
+priv/contract/events/run.policy_applied.schema.json
+test/fixtures/forager-contract/run-configuration/steps-read.json
+test/fixtures/forager-contract/invalid/run-configuration-beyond-schema-credentials-harness-steps.json
+test/fixtures/forager-contract/invalid/run-configuration-beyond-schema-credentials-push-steps.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-api-steps.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-steps-no-paths.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-steps-write.json

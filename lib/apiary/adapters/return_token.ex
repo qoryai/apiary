@@ -14,7 +14,7 @@ defmodule Apiary.Adapters.ReturnToken do
   # the return's message (`Apiary.Contract.SignedMessage.connect_return/1`):
   # `qory-connect-return-ed25519-v1`, a line feed, then the payload's bytes as sent.
   #
-  # The payload, a JSON object, its members in any order, none twice, and no other:
+  # The payload, a JSON object, its members in any order and none twice, at any depth:
   #
   #   * `version`, 1;
   #   * `connection_id`, the connection, by its public id (`ac_`);
@@ -24,13 +24,17 @@ defmodule Apiary.Adapters.ReturnToken do
   #   * `expires_at`, when it stops being good, in UTC to the second, as
   #     `2026-10-15T12:05:00Z`, `validity/0` seconds after it was made at most.
   #
+  # A member the contract does not define is ignored, at any depth. A payload whose
+  # `must_understand` lists a member other than these six, or breaks the contract's
+  # bounds, is refused (`Apiary.Contract.MustUnderstand`).
+  #
   # `verify/2` reads one: the length, both parts decoded strictly, the signature over the
   # message under one of the public keys given, then the payload against the rules above.
   # Its time is `good_at?/2`'s, asked apart, so that a caller decides when to ask it.
   # Any failure is `:error`, whatever the cause. Nothing here touches the database, logs,
   # or puts a return in an error.
 
-  alias Apiary.Contract.{Ed25519, SignedMessage}
+  alias Apiary.Contract.{Ed25519, MustUnderstand, SignedMessage}
   alias Apiary.PublicId
 
   @max_length 1024
@@ -41,6 +45,8 @@ defmodule Apiary.Adapters.ReturnToken do
   @reasons ~w(person_not_permitted grant_taken connection_held grant_not_confirmed
               grant_suspended permission_missing pass_expired source_unavailable)a
   @required ~w(version connection_id nonce outcome expires_at)
+  # The members of a payload that `verify/2` reads.
+  @reads Enum.map(["reason" | @required], &[&1])
 
   @whole_seconds ~r/\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\z/
 
@@ -74,6 +80,11 @@ defmodule Apiary.Adapters.ReturnToken do
   @doc false
   @spec validity() :: pos_integer
   def validity, do: @validity
+
+  # The members of a payload that `verify/2` reads (`Apiary.Contract.MustUnderstand`).
+  @doc false
+  @spec reads() :: [MustUnderstand.pointer()]
+  def reads, do: @reads
 
   # The reasons a refused return may give, in the contract's order.
   @doc false
@@ -130,20 +141,19 @@ defmodule Apiary.Adapters.ReturnToken do
     end
   end
 
-  # The payload against its rules: an object, no member twice, every required member,
-  # `reason` exactly with `refused`, and no other.
+  # The payload against its rules: an object, no member twice at any depth
+  # (`Apiary.Adapters.Wire.decode/1`), every required member,
+  # `reason` exactly with `refused`, and a `must_understand` of these members alone.
   defp read(payload) do
-    with {:ok, %Jason.OrderedObject{values: values}} <-
-           Jason.decode(payload, objects: :ordered_objects),
-         keys = Enum.map(values, &elem(&1, 0)),
-         true <- Enum.uniq(keys) == keys,
-         map = Map.new(values),
+    with {:ok, map} <- Apiary.Adapters.Wire.decode(payload),
          true <- map["version"] === @version,
          true <- PublicId.valid?("ac", map["connection_id"]),
          {:ok, nonce} <- Ed25519.decode(map["nonce"], @nonce_size),
          {:ok, outcome} <- Map.fetch(@outcomes, map["outcome"]),
          {:ok, reason} <- read_reason(outcome, map),
-         true <- Enum.sort(keys) == Enum.sort(members(outcome)),
+         true <- Enum.all?(members(outcome), &Map.has_key?(map, &1)),
+         true <- outcome == :refused or not Map.has_key?(map, "reason"),
+         :ok <- MustUnderstand.check(Map.get(map, "must_understand", :absent), @reads),
          {:ok, expires_at} <- read_time(map["expires_at"]) do
       {:ok,
        %{
