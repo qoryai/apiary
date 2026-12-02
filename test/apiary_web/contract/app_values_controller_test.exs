@@ -294,7 +294,7 @@ defmodule ApiaryWeb.Contract.AppValuesControllerTest do
       for broken <- [
             Map.delete(body, "sealed"),
             Map.put(body, "version", 2),
-            Map.put(body, "more", true),
+            Map.merge(body, %{"more" => true, "must_understand" => ["/more"]}),
             put_in(body, ["sealed", "suite"], "x25519-sha256-chacha20poly1305")
           ] do
         assert json_response(send_post(ctx, broken), 400) == @invalid

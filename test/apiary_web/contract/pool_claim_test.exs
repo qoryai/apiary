@@ -488,6 +488,24 @@ defmodule ApiaryWeb.Contract.PoolClaimTest do
       assert offers(ctx) == nil
     end
 
+    test "an offer's member the contract does not define is not kept; one that must_understand lists is 400",
+         ctx do
+      conn = claim(ctx, body(%{"offers" => [Map.put(spec(), "gpus", 1)]}))
+      assert conn.status == 204
+      assert offers(ctx) == [spec()]
+
+      conn =
+        claim(
+          ctx,
+          body(
+            %{"offers" => [Map.put(spec(), "gpus", 1)], "must_understand" => ["/offers/0/gpus"]},
+            1
+          )
+        )
+
+      assert json_response(conn, 400) == %{"error" => "invalid_request"}
+    end
+
     test "offers the contract refuses are 400 invalid_request, and the pool keeps none", ctx do
       queued!(ctx.scope)
 

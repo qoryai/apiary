@@ -201,7 +201,7 @@ defmodule ApiaryWeb.Contract.ChangesFailedControllerTest do
     end
   end
 
-  test "the contract's invalid reports, and a member it does not define, are 400, signed",
+  test "the contract's invalid reports, and a must_understand of a member it does not read, are 400, signed",
        ctx do
     {_ticket, comment} = posting(ctx)
     before = states()
@@ -212,7 +212,7 @@ defmodule ApiaryWeb.Contract.ChangesFailedControllerTest do
     bodies =
       Enum.map(paths, &Map.put(fixture(&1), "time", now_time())) ++
         [
-          Map.put(report(comment.comment_id), "connection_id", ctx.connection.public_id),
+          Map.put(report(comment.comment_id), "must_understand", ["/detail"]),
           report(comment.comment_id, "deleted_at_source"),
           report(String.upcase(comment.comment_id))
         ]

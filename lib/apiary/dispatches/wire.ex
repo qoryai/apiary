@@ -4,8 +4,13 @@ defmodule Apiary.Dispatches.Wire do
   # The bodies a node pool's starter posts, read as the provisioner contract has them
   # (qoryai/integrations, `contracts/provisioner/v1`). Pure functions: nothing here
   # touches the database or a log, and nothing here puts a value it was sent in an error.
-  # Every function answers `:error` for anything it does not accept, never raises on
-  # input, and refuses a member its schema does not define, at any depth.
+  # Every function answers `:error` for anything it does not accept, and never raises on
+  # input.
+  #
+  # A member that a schema does not define is ignored, at any depth, and nothing of it is
+  # returned. A body whose `must_understand` lists a member that its reader does not read
+  # is refused (`Apiary.Contract.MustUnderstand`); `reads/1` is each reader's members,
+  # every member its schema defines.
   #
   # The raw body is read as an adapter's is (`Apiary.Adapters.Wire.decode/1`): a JSON
   # object, no member twice at any depth, and a number written with a fraction or an
@@ -16,21 +21,21 @@ defmodule Apiary.Dispatches.Wire do
   # - `claim/1`, `POST /v1/pools/claim` (`claim.schema.json`): `version` (1), `time`,
   #   `wait_seconds`, an integer from 0 to 25, and, optionally, `pool_id`, a node pool's
   #   id (`np_` and 16 lower-case Crockford base32 characters), and `offers`, 1 to 64
-  #   machine specs (`$defs/machine_spec`): each exactly `vcpus` 1 to 1024, `memory_mib`
-  #   512 to 8388608, `disk_gib` 1 to 65536, `arch` `amd64` or `arm64`, and
-  #   `virtualization`, a boolean; nil for a claim without them.
+  #   machine specs (`$defs/machine_spec`): each `vcpus` 1 to 1024, `memory_mib` 512 to
+  #   8388608, `disk_gib` 1 to 65536, `arch` `amd64` or `arm64`, and `virtualization`, a
+  #   boolean, and only those five members; nil for a claim without them.
   # - `dispatched/1`, `POST /v1/dispatches/<dispatch_id>/dispatched`
   #   (`dispatched.schema.json`): `version` (1), `time` and, optionally, `external`, which
-  #   has exactly `type` (`$defs/job_system`), `ref`, 1 to 200 characters, and `url`,
+  #   has `type` (`$defs/job_system`), `ref`, 1 to 200 characters, and `url`,
   #   and `machine_type` (`$defs/machine_type`), 1 to 64 printable ASCII characters with no
   #   space, read as text: its characters are checked, and nothing else.
   # - `release/1`, `POST /v1/dispatches/<dispatch_id>/release` (`release.schema.json`):
-  #   exactly `version` (1), `time` and `reason`, 1 to 200 characters.
+  #   `version` (1), `time` and `reason`, 1 to 200 characters.
   # - `machine_log/1`, `POST /v1/dispatches/<dispatch_id>/machine-log`
   #   (`machine-log.schema.json`): `version` (1), `time`, `log`, text of at most 786,432
   #   characters, and, optionally, `truncated`, a boolean, false when absent.
   # - `machine_end/1`, `POST /v1/dispatches/<dispatch_id>/machine-end`
-  #   (`machine-end.schema.json`): exactly `version` (1), `time` and `state`, one of
+  #   (`machine-end.schema.json`): `version` (1), `time` and `state`, one of
   #   `deleting`, `gone` and `delete_failed`, read as an atom.
   #
   # A length in characters is the schema's: Unicode code points. The text a body carries,
@@ -41,13 +46,15 @@ defmodule Apiary.Dispatches.Wire do
   #
   # **Bounded first.** Every bound is checked before the work it bounds, and the first
   # that fails refuses: a raw body over 1 MiB, the contract's limit for a request
-  # (`refusal.schema.json`, 413), before it is decoded; the count of an object's members,
-  # held to the schema's before its keys are compared with the schema's names; a string's
-  # bytes, before a pattern is matched or its characters counted (a character is at most
-  # 4 bytes of UTF-8). No body is validated against a JSON Schema here: each field is checked
-  # explicitly, and no check walks past the first value it refuses.
+  # (`refusal.schema.json`, 413), before it is decoded; the entries of `must_understand`,
+  # before any is compared; a string's bytes, before a pattern is matched or its
+  # characters counted (a character is at most 4 bytes of UTF-8). An object may have any
+  # number of members within the 1 MiB: each reader looks up the members it reads and
+  # walks no other. No body is validated against a JSON Schema here: each field is
+  # checked explicitly, and no check walks past the first value it refuses.
 
   alias Apiary.Adapters.Wire, as: AdapterWire
+  alias Apiary.Contract.MustUnderstand
 
   @pool_id ~r/\Anp_[0-9a-hjkmnp-tv-z]{16}\z/
   @job_system ~r/\A[a-z][a-z0-9 -]{0,39}\z/
@@ -67,17 +74,30 @@ defmodule Apiary.Dispatches.Wire do
   @max_machine_type_bytes 64
 
   @claim_required ~w(time version wait_seconds)
-  @claim_optional ~w(pool_id offers)
   @spec_keys ~w(arch disk_gib memory_mib vcpus virtualization)
   @max_offers 64
   @arches ~w(amd64 arm64)
   @dispatched_required ~w(time version)
-  @dispatched_optional ~w(external machine_type)
   @external_keys ~w(ref type url)
   @release_keys ~w(reason time version)
   @machine_log_required ~w(log time version)
-  @machine_log_optional ~w(truncated)
   @machine_end_keys ~w(state time version)
+
+  # The members each reader reads, as `Apiary.Contract.MustUnderstand.check/2` takes them:
+  # every member its schema defines.
+  @reads %{
+    claim:
+      [["offers"], ["offers", :index]] ++
+        Enum.map(@spec_keys, &["offers", :index, &1]) ++
+        [["pool_id"], ["time"], ["version"], ["wait_seconds"]],
+    dispatched:
+      [["external"]] ++
+        Enum.map(@external_keys, &["external", &1]) ++
+        [["machine_type"], ["time"], ["version"]],
+    release: Enum.map(@release_keys, &[&1]),
+    machine_log: Enum.map(~w(log time truncated version), &[&1]),
+    machine_end: Enum.map(@machine_end_keys, &[&1])
+  }
   @machine_end_states %{
     "deleting" => :deleting,
     "gone" => :gone,
@@ -110,6 +130,13 @@ defmodule Apiary.Dispatches.Wire do
 
   def decode(_raw), do: :error
 
+  # The members the reader `kind` reads, each a list of member names with `:index` for an
+  # index of a list (`Apiary.Contract.MustUnderstand`).
+  @doc false
+  @spec reads(:claim | :dispatched | :release | :machine_log | :machine_end) ::
+          [MustUnderstand.pointer()]
+  def reads(kind), do: Map.fetch!(@reads, kind)
+
   # The largest raw body `decode/1` reads, in bytes.
   @doc false
   @spec max_bytes() :: pos_integer
@@ -119,7 +146,8 @@ defmodule Apiary.Dispatches.Wire do
   @doc false
   @spec claim(term) :: {:ok, claim} | :error
   def claim(%{} = body) do
-    with true <- members?(body, @claim_required, @claim_optional),
+    with true <- has?(body, @claim_required),
+         :ok <- understood(body, :claim),
          true <- body["version"] === 1,
          {:ok, time} <- time(body["time"]),
          wait when is_integer(wait) and wait in 0..@max_wait_seconds <- body["wait_seconds"],
@@ -137,7 +165,8 @@ defmodule Apiary.Dispatches.Wire do
   @doc false
   @spec dispatched(term) :: {:ok, dispatched} | :error
   def dispatched(%{} = body) do
-    with true <- members?(body, @dispatched_required, @dispatched_optional),
+    with true <- has?(body, @dispatched_required),
+         :ok <- understood(body, :dispatched),
          true <- body["version"] === 1,
          {:ok, time} <- time(body["time"]),
          {:ok, external} <- optional_external(body),
@@ -154,7 +183,8 @@ defmodule Apiary.Dispatches.Wire do
   @doc false
   @spec release(term) :: {:ok, release} | :error
   def release(%{} = body) do
-    with true <- members?(body, @release_keys, []),
+    with true <- has?(body, @release_keys),
+         :ok <- understood(body, :release),
          true <- body["version"] === 1,
          {:ok, time} <- time(body["time"]),
          reason when is_binary(reason) <- body["reason"],
@@ -171,7 +201,8 @@ defmodule Apiary.Dispatches.Wire do
   @doc false
   @spec machine_log(term) :: {:ok, machine_log} | :error
   def machine_log(%{} = body) do
-    with true <- members?(body, @machine_log_required, @machine_log_optional),
+    with true <- has?(body, @machine_log_required),
+         :ok <- understood(body, :machine_log),
          true <- body["version"] === 1,
          {:ok, time} <- time(body["time"]),
          log when is_binary(log) <- body["log"],
@@ -189,7 +220,8 @@ defmodule Apiary.Dispatches.Wire do
   @doc false
   @spec machine_end(term) :: {:ok, machine_end} | :error
   def machine_end(%{} = body) do
-    with true <- members?(body, @machine_end_keys, []),
+    with true <- has?(body, @machine_end_keys),
+         :ok <- understood(body, :machine_end),
          true <- body["version"] === 1,
          {:ok, time} <- time(body["time"]),
          state when is_binary(state) <- body["state"],
@@ -202,16 +234,12 @@ defmodule Apiary.Dispatches.Wire do
 
   def machine_end(_body), do: :error
 
-  # Every member `required` holds is there, and nothing but those and `optional`'s:
-  # counted first, so an object of many members is refused before its keys are compared.
-  defp members?(body, required, optional) do
-    if map_size(body) > length(required) + length(optional) do
-      false
-    else
-      keys = Map.keys(body)
-      required -- keys == [] and keys -- (required ++ optional) == []
-    end
-  end
+  # Whether `map` has every member of `required`. A member it has besides is ignored.
+  defp has?(map, required), do: Enum.all?(required, &Map.has_key?(map, &1))
+
+  # The body's `must_understand`, held to the members the reader `kind` reads.
+  defp understood(body, kind),
+    do: MustUnderstand.check(Map.get(body, "must_understand", :absent), Map.fetch!(@reads, kind))
 
   defp time(value) when is_binary(value) and byte_size(value) == @time_bytes,
     do: AdapterWire.time(value)
@@ -229,15 +257,17 @@ defmodule Apiary.Dispatches.Wire do
 
   defp optional_offers(%{"offers" => offers})
        when is_list(offers) and offers != [] and length(offers) <= @max_offers do
-    if Enum.all?(offers, &machine_spec?/1), do: {:ok, offers}, else: :error
+    if Enum.all?(offers, &machine_spec?/1),
+      do: {:ok, Enum.map(offers, &Map.take(&1, @spec_keys))},
+      else: :error
   end
 
   defp optional_offers(%{"offers" => _other}), do: :error
   defp optional_offers(_body), do: {:ok, nil}
 
-  # A machine spec as `$defs/machine_spec` bounds it: exactly its five members.
+  # A machine spec as `$defs/machine_spec` bounds it: each of its five members.
   defp machine_spec?(%{} = spec) do
-    members?(spec, @spec_keys, []) and bounded?(spec["vcpus"], 1, 1024) and
+    has?(spec, @spec_keys) and bounded?(spec["vcpus"], 1, 1024) and
       bounded?(spec["memory_mib"], 512, 8_388_608) and bounded?(spec["disk_gib"], 1, 65_536) and
       spec["arch"] in @arches and is_boolean(spec["virtualization"])
   end
@@ -247,7 +277,7 @@ defmodule Apiary.Dispatches.Wire do
   defp bounded?(value, low, high), do: is_integer(value) and value >= low and value <= high
 
   defp optional_external(%{"external" => %{} = external}) do
-    with true <- members?(external, @external_keys, []),
+    with true <- has?(external, @external_keys),
          type when is_binary(type) and byte_size(type) <= @max_job_system_bytes <-
            external["type"],
          true <- Regex.match?(@job_system, type),

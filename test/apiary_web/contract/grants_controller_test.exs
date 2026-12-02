@@ -110,7 +110,8 @@ defmodule ApiaryWeb.Contract.GrantsControllerTest do
              }
     end
 
-    test "the contract's invalid reports, and a member it does not define, are 400", ctx do
+    test "the contract's invalid reports, and a must_understand of a member it does not define, are 400",
+         ctx do
       {connection, _nonce} = connection_fixture(ctx.scope, ctx.adapter, :connected)
 
       for path <- ~w(invalid/grant-without-pass-nonce.json
@@ -132,13 +133,14 @@ defmodule ApiaryWeb.Contract.GrantsControllerTest do
       end
 
       # A nonce of 22 characters that is not canonical base64url, an empty ref, a
-      # connection id outside its pattern, and an extra member.
+      # connection id outside its pattern, and a must_understand of a member the report does
+      # not define.
       for overrides <- [
             %{"pass_nonce" => "AAECAwQFBgcICQoLDA0ODx"},
             %{"grant_ref" => ""},
             %{"account" => %{"ref" => "1001", "title" => "ac\u2028me"}},
             %{"connection_id" => "ac_x"},
-            %{"title" => "Acme"}
+            %{"title" => "Acme", "must_understand" => ["/title"]}
           ] do
         conn = report(ctx, body(connection, overrides))
         assert json_response(conn, 400) == @invalid, inspect(overrides)

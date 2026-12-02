@@ -41,7 +41,7 @@ defmodule Apiary.Adapters.ChangeReportTest do
 
     test "every invalid body is refused" do
       paths = fixtures("invalid/changes-submitted-*.json")
-      assert length(paths) == 10
+      assert length(paths) == 20
 
       for path <- paths, do: assert(ChangeReport.submitted(json(path)) == :error, path)
     end

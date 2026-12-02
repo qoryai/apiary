@@ -174,7 +174,7 @@ defmodule ApiaryWeb.Contract.SourceItemCommentsTest do
 
       for bad <- [
             Map.put(body, "version", 2),
-            Map.put(body, "extra", true),
+            Map.merge(body, %{"extra" => true, "must_understand" => ["/extra"]}),
             Map.delete(body, "time"),
             Map.put(body, "item_ref", ""),
             Map.put(body, "item_ref", String.duplicate("r", 201)),

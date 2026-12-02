@@ -2420,6 +2420,33 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert text(html, "#work-item-questions-question-4 textarea") == proposal
     end
 
+    test "an option's proposal on a question about an output with no item: Add: and its field" do
+      proposal = "AC-5 Demo: the delivery step shows the cut-off time."
+
+      question =
+        q(4, %{
+          about: %{"type" => "acceptance-criteria", "name" => "main"},
+          options: [
+            %{title: "Add a criterion", explanation: "Why.", proposal: proposal},
+            %{title: "Leave the criteria", explanation: "Why not."}
+          ]
+        })
+
+      assert C.change_option(question) ==
+               %{place: 1, criterion: nil, label: "Add:", proposal: proposal}
+
+      # A question about the work item has no proposed wording.
+      assert C.change_option(%{question | about: %{"work_item" => true}}) == nil
+
+      html = questions_tab(questions: [question], form: true)
+      field = "work-item-questions-open-answer-4-1"
+
+      assert text(html, "label##{field}-label") == "Add:"
+      assert text(html, "##{field}-box textarea##{field}-wording") == proposal
+      assert attr(html, "##{field}-wording", "aria-labelledby") == ["#{field}-label"]
+      assert count(html, "#work-item-questions-question-4 blockquote") == 0
+    end
+
     test "the About line: the output linked with its item, then the criterion's text quoted" do
       line = %{
         words: "acceptance criteria",

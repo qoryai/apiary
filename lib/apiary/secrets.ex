@@ -1,8 +1,9 @@
 defmodule Apiary.Secrets do
   @moduledoc """
   Stored secrets, of a workspace or of an organisation: values kept by name, encrypted at
-  rest, and never shown again once saved. A run receives none of them. Its variables
-  are `Apiary.Variables`.
+  rest, and never shown again once saved. A run's sessions and steps receive none of them:
+  a model provider's keys and a workspace's package sources go to the run's gateway alone,
+  sealed, which sets them on requests. A run's variables are `Apiary.Variables`.
 
   A secret (`Apiary.Secrets.Secret`) has a name, unique in the workspace whatever its
   case, a public id (`sec_…`), a note on what it is used for, and either one value or
@@ -12,7 +13,8 @@ defmodule Apiary.Secrets do
 
   ## Write-only
 
-  No function of this module returns a value, but `reveal_for_sealing/3` and the reveals
+  No function of this module returns a value, but `reveal_for_sealing/3`,
+  `reveal_package_source/2` and the reveals
   of a model provider's key, by its value id or its row id, which the secrets endpoint calls
   to seal a value to the gateway (a model key through `Apiary.ModelKeys.reveal_for_sealing/4`),
   and only that. A listing loads the
@@ -43,6 +45,8 @@ defmodule Apiary.Secrets do
   entry in the audit trail, in its transaction, the secret its subject, with
   `details.change` saying what: `created`, `updated`, `value_set`, `value_added`,
   `value_renamed`, `value_deleted` or `deleted`, and the names and value ids it touched.
+  A change of a secret's package source is an `updated` entry, with the package source as
+  it was and as it is, never a value.
 
   A write locks the scope's organisation `FOR SHARE`, then the workspace, then reads the
   membership again (`Apiary.Access.reload/2`), the security policy's lock order
@@ -51,6 +55,18 @@ defmodule Apiary.Secrets do
 
   A secret in use is not deleted, nor a value in use deleted or given another value id:
   `Apiary.Secrets.Usage` answers.
+
+  ## Package sources
+
+  With the features `factory` and `secrets`, a workspace's secret with one value and no
+  value id may be marked as a package source (`Apiary.Secrets.PackageSource`): its hosts,
+  its paths and how the value is set. `create_secret/2` and `update_secret/3` take a
+  `package_source` with the rest, and `mark_package_source/3` and
+  `unmark_package_source/2` change it alone. Each run of the workspace then gives its
+  gateway one credential per marked secret, which the gateway also sets on the GET and
+  HEAD requests of the run's steps to those hosts and paths. A marked secret takes no
+  second value and no value id (`:package_source`). An organisation's secret and a model
+  provider's keys are never marked.
 
   ## An organisation's secrets
 
@@ -107,16 +123,18 @@ defmodule Apiary.Secrets do
   alias Apiary.Organisations.{Organisation, Workspace}
   alias Apiary.Connections.Connection
   alias Apiary.ModelKeys.{Group, Login}
-  alias Apiary.Secrets.{Cipher, DataKey, OrganisationDataKey, Secret, Usage, Value}
+  alias Apiary.Secrets.{Cipher, DataKey, OrganisationDataKey, PackageSource, Secret, Usage}
+  alias Apiary.Secrets.Value
 
   @max_values 32
 
   @typedoc """
   Why a change is refused: the reasons of `Apiary.Access`, a changeset with what is wrong
   with the input, the uses of a secret or a value in use, the last value of a secret,
-  which goes only with the secret, a secret that already has `max_values/0` values, or
-  a data key the instance cannot unwrap, because `APIARY_ENCRYPTION_SECRET` is not the
-  one it was wrapped under.
+  which goes only with the secret, a secret that already has `max_values/0` values, a
+  second value or a value id for a secret marked as a package source, or a data key the
+  instance cannot unwrap, because `APIARY_ENCRYPTION_SECRET` is not the one it was
+  wrapped under.
   """
   @type refusal ::
           Access.reason()
@@ -124,6 +142,7 @@ defmodule Apiary.Secrets do
           | {:in_use, [Usage.use()]}
           | :last_value
           | :too_many_values
+          | :package_source
           | :key_unavailable
 
   @doc "The most values a secret has."
@@ -135,8 +154,9 @@ defmodule Apiary.Secrets do
   @doc """
   list_secrets/1 is the scope's workspace's secrets, but the keys of its model providers,
   by name whatever its case, each with its values, their value ids and when they were set,
-  never their ciphertext: `{:ok, secrets}`, for a reader who may `secret.read`; else
-  `{:error, reason}`, `:not_found` where the `secrets` feature is off.
+  never their ciphertext, and with its package source, nil for none: `{:ok, secrets}`, for
+  a reader who may `secret.read`; else `{:error, reason}`, `:not_found` where the
+  `secrets` feature is off.
   """
   @spec list_secrets(Scope.t()) :: {:ok, [Secret.t()]} | {:error, Access.reason()}
   def list_secrets(%Scope{} = scope) do
@@ -145,7 +165,7 @@ defmodule Apiary.Secrets do
        Repo.all(
          from s in shown_secrets(scope),
            order_by: [asc: fragment("lower(?)", s.name), asc: s.id],
-           preload: [values: ^values_query()]
+           preload: [:package_source, values: ^values_query()]
        )}
     end
   end
@@ -164,7 +184,7 @@ defmodule Apiary.Secrets do
            Repo.one(
              from s in shown_secrets(scope),
                where: s.public_id == ^public_id,
-               preload: [values: ^values_query()]
+               preload: [:package_source, values: ^values_query()]
            ) do
       {:ok, secret}
     else
@@ -405,8 +425,14 @@ defmodule Apiary.Secrets do
     several values, at most `max_values/0`, each value id unique in the secret. A
     `value` or `value_id` beside them is not looked at.
 
+  With `package_source`, a map of `hosts`, `paths`, `scheme` and `username` or `header`
+  (`Apiary.Secrets.PackageSource.changeset/2`), the secret is marked as a package source
+  in the same transaction: only a secret of one value without a value id, with the
+  features `factory` and `secrets` shown to the scope, else `:not_found`.
+
   `{:ok, secret}`, its values loaded without their ciphertext; or `{:error, refusal}`, a
-  changeset whose errors are on `name`, `note`, `value` or `value_id`, or, for several
+  changeset whose errors are on `name`, `note`, `value` or `value_id`, on `hosts`, `paths`,
+  `scheme`, `username`, `header` or `package_source` for a package source, or, for several
   values, on `values` and on each value's changeset. More than `max_values/0` values
   are refused with an error on `values` before any of them is looked at, and none is
   under it. Otherwise, several values refused by their checks or by the secret's name
@@ -459,21 +485,35 @@ defmodule Apiary.Secrets do
       |> Secret.changeset(attrs)
 
     {how, value_changesets} = new_values(attrs)
+    package = package_change(secret, attrs, unnamed_one?(how, value_changesets))
 
     with :ok <- may,
-         :ok <- valid_new(how, secret_changeset, value_changesets),
+         :ok <- may_mark(scope, secret, package),
+         :ok <- valid_new(how, secret_changeset, value_changesets, package),
          {:ok, secret} <-
            secret_changeset |> PublicId.Insert.insert() |> with_values(how, value_changesets),
          {:ok, value_ids} <- insert_values(scope, secret, value_changesets, hint?(opts)),
+         {:ok, source} <- write_package_source(secret, nil, package),
          {:ok, _entry} <-
            entry(opts, scope, secret, %{
-             after: %{name: secret.name, note: secret.note, value_ids: value_ids},
+             after:
+               put_if(
+                 %{name: secret.name, note: secret.note, value_ids: value_ids},
+                 package_summary(source),
+                 :package_source
+               ),
              details:
                level(secret, %{change: "created", secret_id: secret.public_id, name: secret.name})
            }) do
       {:ok, secret}
     end
   end
+
+  # Whether a new secret has one value without a value id, as a package source takes.
+  defp unnamed_one?(:one, [%Ecto.Changeset{} = value]),
+    do: is_nil(Ecto.Changeset.get_field(value, :value_id))
+
+  defp unnamed_one?(_how, _values), do: false
 
   # An entry's details, with `level: "organisation"` for a secret of an organisation.
   defp level(%Secret{workspace_id: nil}, details), do: Map.put(details, :level, "organisation")
@@ -548,6 +588,19 @@ defmodule Apiary.Secrets do
   # errors on the secret's changeset, so a form shows every error at once; for several,
   # the values' changesets under the secret's, each with its own, and the count of them
   # on `values`.
+  # A new secret's verdict with its package source's: several values refused for the
+  # package source alone keep their changesets under the secret's, as when one of them is
+  # refused.
+  defp valid_new(how, secret, values, package) do
+    case how |> valid_new(secret, values) |> valid_package(secret, package) do
+      {:error, %Ecto.Changeset{}} = refused when is_list(values) ->
+        with_values(refused, how, values)
+
+      result ->
+        result
+    end
+  end
+
   defp valid_new(:one, secret, [value]), do: valid(secret, value)
 
   defp valid_new(:several, secret, :too_many) do
@@ -600,43 +653,209 @@ defmodule Apiary.Secrets do
   update_secret/3 changes a secret's name or note (`secret.write`; for an organisation's
   secret, the edition's `:write`): `{:ok, secret}`, or `{:error, refusal}`. A change that
   changes nothing leaves no entry.
+
+  With the key `package_source` among `attrs`, it also sets the secret's package source in
+  the same transaction: to the map there, as `mark_package_source/3` does, or to none for
+  nil, as `unmark_package_source/2` does. A refused one puts its errors on the changeset
+  with those of the name and the note.
   """
   @spec update_secret(Scope.t(), Secret.t(), map) :: {:ok, Secret.t()} | {:error, refusal}
   def update_secret(%Scope{} = scope, %Secret{} = secret, attrs) do
+    attrs = Map.new(attrs, fn {key, value} -> {to_string(key), value} end)
+
     write_secret(scope, secret, [], fn scope, current ->
       changeset =
         current
-        |> Secret.changeset(attrs)
+        |> Secret.changeset(Map.delete(attrs, "package_source"))
         |> Ecto.Changeset.put_change(:updated_by_id, scope.user.id)
 
-      case Audit.changed(current, Ecto.Changeset.apply_changes(changeset), [:name, :note]) do
-        nil ->
-          if changeset.valid?, do: {:ok, current}, else: {:error, changeset}
+      package = package_change(current, attrs)
 
-        changed ->
-          with {:ok, updated} <- Repo.update(changeset),
-               {:ok, _entry} <-
-                 Audit.record(
-                   Repo,
-                   scope,
-                   :"secret.write",
-                   updated,
-                   Map.put(
-                     changed,
-                     :details,
-                     level(updated, %{
-                       change: "updated",
-                       secret_id: updated.public_id,
-                       name: updated.name
-                     })
-                   )
-                 ) do
-            {:ok, updated}
-          end
+      with :ok <- may_mark(scope, current, package),
+           :ok <- valid_package(valid(changeset), changeset, package),
+           {:ok, updated} <- updated(scope, current, changeset) do
+        put_package_source(scope, updated, package)
       end
     end)
     |> reload()
   end
+
+  # The name and the note of `current` as `changeset` has them, with the `updated` entry
+  # of what changed; nothing written when nothing did.
+  defp updated(scope, current, changeset) do
+    case Audit.changed(current, Ecto.Changeset.apply_changes(changeset), [:name, :note]) do
+      nil ->
+        {:ok, current}
+
+      changed ->
+        with {:ok, updated} <- Repo.update(changeset),
+             {:ok, _entry} <-
+               Audit.record(
+                 Repo,
+                 scope,
+                 :"secret.write",
+                 updated,
+                 Map.put(
+                   changed,
+                   :details,
+                   level(updated, %{
+                     change: "updated",
+                     secret_id: updated.public_id,
+                     name: updated.name
+                   })
+                 )
+               ) do
+          {:ok, updated}
+        end
+    end
+  end
+
+  ## Package sources
+
+  @doc """
+  mark_package_source/3 marks a workspace's secret as a package source, or changes the
+  one it has (`secret.write`, with the features `factory` and `secrets` shown to the
+  scope): `attrs` has `hosts`, `paths`, `scheme` and `username` or `header`
+  (`Apiary.Secrets.PackageSource.changeset/2`). `{:ok, secret}`, or `{:error, refusal}`: a
+  changeset of the package source, whose errors are on `hosts`, `paths`, `scheme`,
+  `username` or `header`, and on `package_source` for a secret with several values or with
+  a value id; `:not_found` for an organisation's secret, a model provider's keys, or
+  without the features. A run claimed before the change keeps the entry it has.
+  """
+  @spec mark_package_source(Scope.t(), Secret.t(), map) :: {:ok, Secret.t()} | {:error, refusal}
+  def mark_package_source(%Scope{} = scope, %Secret{} = secret, attrs) when is_map(attrs) do
+    attrs = Map.new(attrs, fn {key, value} -> {to_string(key), value} end)
+    package_source(scope, secret, %{"package_source" => attrs})
+  end
+
+  @doc """
+  unmark_package_source/2 removes a secret's package source (`secret.write`, with the
+  features `factory` and `secrets` shown to the scope): `{:ok, secret}`, also for a secret
+  that has none, or `{:error, refusal}`. The secret and its value stay.
+  """
+  @spec unmark_package_source(Scope.t(), Secret.t()) :: {:ok, Secret.t()} | {:error, refusal}
+  def unmark_package_source(%Scope{} = scope, %Secret{} = secret),
+    do: package_source(scope, secret, %{"package_source" => nil})
+
+  defp package_source(scope, secret, attrs) do
+    write_secret(scope, secret, [], fn scope, current ->
+      package = package_change(current, attrs)
+
+      with :ok <- may_mark(scope, current, package),
+           :ok <- valid_package(:ok, nil, package) do
+        put_package_source(scope, current, package)
+      end
+    end)
+    |> reload()
+  end
+
+  # What a write does to a secret's package source: `:keep` without the key
+  # `package_source` among `attrs`, nil to remove it, or the changeset of the one the
+  # secret gets. Only a secret of one value without a value id takes one: `one?` says so
+  # for a new secret, and the values of `secret` for one that is stored.
+  defp package_change(%Secret{} = secret, attrs, one? \\ nil) do
+    case Map.fetch(attrs, "package_source") do
+      :error ->
+        :keep
+
+      {:ok, nil} ->
+        nil
+
+      {:ok, fields} ->
+        one? = if is_nil(one?), do: match?([%Value{value_id: nil}], secret.values), else: one?
+
+        secret
+        |> package_of()
+        |> PackageSource.changeset(if(is_map(fields), do: fields, else: %{}))
+        |> one_value(one?)
+    end
+  end
+
+  defp package_of(%Secret{id: id, package_source: %PackageSource{} = source}) when is_binary(id),
+    do: source
+
+  defp package_of(%Secret{}), do: %PackageSource{}
+
+  defp one_value(changeset, true), do: changeset
+
+  defp one_value(changeset, false),
+    do:
+      Ecto.Changeset.add_error(
+        changeset,
+        :package_source,
+        dgettext_noop("errors", "A package source takes one value. Remove the others.")
+      )
+
+  # A package source is a workspace's secret's, where the features `factory` and `secrets`
+  # are both shown to the scope.
+  defp may_mark(_scope, _secret, :keep), do: :ok
+  defp may_mark(_scope, %Secret{workspace_id: nil}, _package), do: {:error, :not_found}
+  defp may_mark(scope, %Secret{}, _package), do: keys_shown(scope)
+
+  # `result`, the verdict on the secret's name, note and values, with the errors of a
+  # refused package source: on `secret`, the secret's changeset, so a form shows every
+  # error at once, or, where there is none, as the package source's changeset.
+  defp valid_package(result, secret, %Ecto.Changeset{valid?: false} = package) do
+    case {result, secret} do
+      {:ok, nil} ->
+        {:error, package}
+
+      {:ok, %Ecto.Changeset{}} ->
+        {:error, %{secret | errors: secret.errors ++ package.errors, valid?: false}}
+
+      {{:error, %Ecto.Changeset{} = refused}, _secret} ->
+        {:error, %{refused | errors: refused.errors ++ package.errors}}
+    end
+  end
+
+  defp valid_package(result, _secret, _package), do: result
+
+  # The package source of `current` as `package` has it (`package_change/3`), with the
+  # `updated` entry of what changed.
+  defp put_package_source(_scope, %Secret{} = current, :keep), do: {:ok, current}
+
+  defp put_package_source(scope, %Secret{package_source: before} = current, package) do
+    with {:ok, source} <- write_package_source(current, before, package),
+         {:ok, _entry} <- package_entry(scope, current, before, source) do
+      {:ok, %{current | package_source: source}}
+    end
+  end
+
+  defp write_package_source(_secret, _before, :keep), do: {:ok, nil}
+  defp write_package_source(_secret, nil, nil), do: {:ok, nil}
+
+  defp write_package_source(_secret, %PackageSource{} = before, nil) do
+    with {:ok, _deleted} <- Repo.delete(before), do: {:ok, nil}
+  end
+
+  defp write_package_source(%Secret{id: id}, _before, %Ecto.Changeset{} = package),
+    do: package |> Ecto.Changeset.put_change(:secret_id, id) |> Repo.insert_or_update()
+
+  defp package_entry(scope, %Secret{} = secret, before, source) do
+    case {package_summary(before), package_summary(source)} do
+      {same, same} ->
+        {:ok, nil}
+
+      {was, is} ->
+        Audit.record(Repo, scope, :"secret.write", secret, %{
+          before: %{package_source: was},
+          after: %{package_source: is},
+          details: %{change: "updated", secret_id: secret.public_id, name: secret.name}
+        })
+    end
+  end
+
+  # A package source as an audit entry has it: where and how the value is set.
+  defp package_summary(%PackageSource{} = source),
+    do: source |> Map.take(PackageSource.fields()) |> Map.update!(:scheme, &Atom.to_string/1)
+
+  defp package_summary(nil), do: nil
+
+  # A secret marked as a package source has one value without a value id.
+  defp not_package_source(%Secret{package_source: %PackageSource{}}),
+    do: {:error, :package_source}
+
+  defp not_package_source(%Secret{}), do: :ok
 
   @doc """
   set_value/4 replaces a value of a secret (`secret.write`; for an organisation's secret,
@@ -675,7 +894,8 @@ defmodule Apiary.Secrets do
   organisation's secret, the edition's `:write`): `attrs` has `value_id` and `value`, and,
   when the secret's one value has no value id yet, `first_value_id`, the value id that value
   takes. `{:ok, secret}`, or `{:error, refusal}`: a changeset whose errors are on `value`,
-  `value_id` or `first_value_id`; `:too_many_values` past `max_values/0`.
+  `value_id` or `first_value_id`; `:too_many_values` past `max_values/0`;
+  `:package_source` for a secret marked as a package source, which has one value.
   """
   @spec add_value(Scope.t(), Secret.t(), map, keyword) :: {:ok, Secret.t()} | {:error, refusal}
   def add_value(%Scope{} = scope, %Secret{} = secret, attrs, opts \\ []) do
@@ -685,7 +905,8 @@ defmodule Apiary.Secrets do
       changeset = Value.changeset(%Value{}, attrs, value_id: :required)
       unnamed = Enum.find(current.values, &is_nil(&1.value_id))
 
-      with :ok <- room_for_another(current),
+      with :ok <- not_package_source(current),
+           :ok <- room_for_another(current),
            {:ok, first} <- first_value_id(unnamed, attrs, changeset),
            :ok <- valid(changeset),
            :ok <- rename_first(scope, current, unnamed, first),
@@ -753,7 +974,8 @@ defmodule Apiary.Secrets do
   organisation's secret, the edition's `:write`), and encrypts it again under the new one,
   which its associated data binds. `{:ok, secret}`, or `{:error, refusal}`: `:not_found` for
   a value id the secret does not have, a changeset whose error is on `value_id`,
-  `{:in_use, uses}` for a value something uses by its value id.
+  `{:in_use, uses}` for a value something uses by its value id, `:package_source` for the
+  value of a secret marked as a package source, which has no value id.
   """
   @spec rename_value(Scope.t(), Secret.t(), String.t() | nil, String.t(), keyword) ::
           {:ok, Secret.t()} | {:error, refusal}
@@ -768,7 +990,8 @@ defmodule Apiary.Secrets do
           {:ok, current}
 
         {:ok, row} ->
-          with :ok <- not_in_use(value_uses(current, value_id)),
+          with :ok <- not_package_source(current),
+               :ok <- not_in_use(value_uses(current, value_id)),
                {:ok, _row} <- reencrypt(scope, current, row, new_value_id),
                {:ok, current} <- touch(scope, current),
                {:ok, _entry} <-
@@ -1196,8 +1419,8 @@ defmodule Apiary.Secrets do
 
   @doc """
   reveal_for_sealing/3 is the plaintext of a stored value, for the secrets endpoint to seal
-  to the gateway's key, and for nothing else: with the reveal of a model provider's key,
-  one of the two functions that return a value. The
+  to the gateway's key, and for nothing else: with `reveal_package_source/2` and the reveal
+  of a model provider's key, one of the functions that return a value. The
   value is the secret with the public id `secret_id` of `place`, a workspace or an
   organisation, at that level only, and its value with `value_id`, nil for a secret's one
   value without one. A workspace's reveal never finds its organisation's secret, nor an
@@ -1213,8 +1436,9 @@ defmodule Apiary.Secrets do
   value. For an organisation, the edition is asked first, `:seal` with a nil scope
   (`c:Apiary.Edition.organisation_secrets/2`), and its refusal is the answer, as it is.
 
-  It asks nothing of `Apiary.Access`, and is, with the reveal of a model provider's key,
-  one of the two functions of this module that do not: it is the server's sealing path,
+  It asks nothing of `Apiary.Access`, and is, with `reveal_package_source/2` and the reveal
+  of a model provider's key, one of the functions of this module that do not: it is the
+  server's sealing path,
   called by the secrets endpoint once it has verified the gateway's signed request and
   decided what that gateway may receive, with no person's scope to check. The plaintext
   goes into the seal and nowhere else: not into a log, an assign, a process's state or an
@@ -1257,6 +1481,96 @@ defmodule Apiary.Secrets do
       |> reveal(organisation_id, nil, secret_id, value_id)
     end
   end
+
+  @doc """
+  claim_package_sources/1 is the secrets a workspace has marked as a package source, for a
+  run's claim: each `%{secret_id:, source:, fingerprint:}`, the secret's row id, its
+  package source (`Apiary.Secrets.PackageSource`) and the fingerprint of its value
+  (`reveal_package_source/2`), in the order of the secrets' names, compared in lower
+  case, then of their ids. No value is decrypted.
+
+  The secrets' rows are locked `FOR SHARE`, in the order of their ids, until the caller's
+  transaction ends: a change of a secret's value, of its package source, or its deletion
+  waits for the claim, so the rows a claim writes name secrets that exist, with the
+  fingerprint of the value they have.
+  """
+  @spec claim_package_sources(%{organisation_id: Ecto.UUID.t(), workspace_id: Ecto.UUID.t()}) ::
+          [%{secret_id: Ecto.UUID.t(), source: PackageSource.t(), fingerprint: binary}]
+  def claim_package_sources(%{organisation_id: organisation_id, workspace_id: workspace_id}) do
+    from(p in PackageSource,
+      join: s in Secret,
+      on: s.id == p.secret_id,
+      join: v in Value,
+      on: v.secret_id == s.id and is_nil(v.value_id),
+      where: s.organisation_id == ^organisation_id and s.workspace_id == ^workspace_id,
+      order_by: [asc: s.id],
+      lock: fragment("FOR SHARE OF ?", s),
+      select: {p, s.name, v.nonce, v.ciphertext}
+    )
+    |> Repo.all()
+    |> Enum.sort_by(fn {source, name, _nonce, _ciphertext} ->
+      {String.downcase(name), source.secret_id}
+    end)
+    |> Enum.map(fn {source, _name, nonce, ciphertext} ->
+      %{
+        secret_id: source.secret_id,
+        source: source,
+        fingerprint: fingerprint(nonce, ciphertext)
+      }
+    end)
+  end
+
+  @doc """
+  reveal_package_source/2 is the plaintext of the one value of the secret with the row id
+  `secret_id`, for the secrets endpoint to seal to the gateway's key as a run's package
+  source, and for nothing else, with the value's fingerprint: `{:ok, plaintext,
+  fingerprint}`. The secret is read in `place`, a workspace of an organisation, and
+  nowhere else: a secret of another workspace is not found.
+
+  The fingerprint is the SHA-256 of the nonce and the ciphertext of the row that was
+  decrypted, 32 bytes. A new value has a new nonce, so the fingerprint changes with every
+  write of the value, and says nothing of the value. The caller compares it with the one
+  the run's claim stored (`claim_package_sources/1`).
+
+  `{:error, :not_found}` for a secret that is gone, is of another workspace, or has no
+  value without a value id; `{:error, :unavailable}` when the value cannot be decrypted,
+  as `reveal_for_sealing/3` says. It asks nothing of `Apiary.Access`, as
+  `reveal_for_sealing/3` does not: the secrets endpoint has verified the gateway's signed
+  request and decided what that gateway may receive. The plaintext goes into the seal and
+  nowhere else.
+  """
+  @spec reveal_package_source(
+          %{organisation_id: Ecto.UUID.t(), workspace_id: Ecto.UUID.t()},
+          Ecto.UUID.t()
+        ) :: {:ok, binary, binary} | {:error, :not_found | :unavailable}
+  def reveal_package_source(
+        %{organisation_id: organisation_id, workspace_id: workspace_id},
+        secret_id
+      )
+      when is_binary(organisation_id) and is_binary(workspace_id) and is_binary(secret_id) do
+    query =
+      from v in Value,
+        join: s in Secret,
+        on: s.id == v.secret_id,
+        join: k in DataKey,
+        on: k.id == v.data_key_id,
+        where:
+          s.id == ^secret_id and s.organisation_id == ^organisation_id and
+            s.workspace_id == ^workspace_id and is_nil(v.value_id),
+        select: {v, k, s.public_id}
+
+    case Repo.one(query) do
+      {%Value{} = row, data_key, public_id} ->
+        with {:ok, plaintext} <-
+               decrypt_for_sealing(row, data_key, organisation_id, workspace_id, public_id),
+             do: {:ok, plaintext, fingerprint(row.nonce, row.ciphertext)}
+
+      nil ->
+        {:error, :not_found}
+    end
+  end
+
+  defp fingerprint(nonce, ciphertext), do: :crypto.hash(:sha256, nonce <> ciphertext)
 
   # With the `factory` feature: reveal_key_and_set_at/2 is the plaintext of the key of the
   # model provider `provider`, a row of `Apiary.Connections` the caller has read and
@@ -1745,7 +2059,7 @@ defmodule Apiary.Secrets do
                  where: s.id == ^id,
                  lock: "FOR UPDATE"
              ),
-           current = Repo.preload(current, values: values_query()),
+           current = Repo.preload(current, [:package_source, values: values_query()]),
            :ok <- Access.check(scope, :"secret.write", current) do
         fun.(scope, current)
       else
@@ -1765,7 +2079,12 @@ defmodule Apiary.Secrets do
   # The secret as the caller sees it after a write: with its values, without their
   # ciphertext.
   defp reload({:ok, %Secret{id: id}}) do
-    {:ok, Repo.one!(from s in Secret, where: s.id == ^id, preload: [values: ^values_query()])}
+    {:ok,
+     Repo.one!(
+       from s in Secret,
+         where: s.id == ^id,
+         preload: [:package_source, values: ^values_query()]
+     )}
   end
 
   defp reload({:error, %Ecto.Changeset{} = changeset}), do: {:error, scrub(changeset)}

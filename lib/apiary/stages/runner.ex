@@ -6,11 +6,13 @@ defmodule Apiary.Stages.Runner do
   #
   # ## The position
   #
-  # A position is `%{entry: i, loop_entry: j, round: r}`: `i` the index in the stage's
-  # sequence, `j` the index in the body of the loop at `i` (nil when the entry at `i` is a
-  # workflow), and `r` the round. Entering a loop starts its round 1; a workflow outside a
-  # loop keeps the round it found. An `entry` equal to the sequence's length is the end of
-  # the sequence: the output checks, then the gate.
+  # A position is `%{entry: i, loop_entry: j, round: r, loop_rounds: m}`: `i` the index in
+  # the stage's sequence, `j` the index in the body of the loop at `i` (nil when the entry
+  # at `i` is a workflow), `r` the round, and `m` the round that each loop the sequence left
+  # in this pass ended with, by the loop's index. Entering a loop starts its round 1; a
+  # workflow outside a loop keeps the round it found. An `entry` equal to the sequence's
+  # length is the end of the sequence: the output checks, then the gate. A position with
+  # no `loop_rounds` reads as one with none.
   #
   # ## The rules (the workflow model, § 4 to § 7, and its additions 1, 4 and 10)
   #
@@ -63,15 +65,21 @@ defmodule Apiary.Stages.Runner do
   #     (`:approve`) and passes on (`:advance`).
   #     On a failure, a stage with a loop starts another round of its last loop, with the
   #     failed checks as the gaps of that round (`{:checks_failed, round, gaps}`), and the
-  #     round counts; at the limit it escalates, `round_limit`, with the point of the
-  #     rounds that ran and one point for each failed check. A stage with workflows and no
-  #     loop escalates, `check_failed`, with the points of the failed checks.
+  #     round counts: the restart is the round after the one that loop ended with in this
+  #     pass of the sequence (`loop_rounds`), else after the position's round; at the limit
+  #     it escalates, `round_limit`, with the point of that loop's rounds and one point for
+  #     each failed check. A stage with workflows and no loop escalates, `check_failed`,
+  #     with the points of the failed checks.
   #   * A stage passes only while it owns no open blocking finding (`facts.open_blocking`,
   #     `Apiary.Findings`). `Apiary.Artifacts` refuses a run's `passed` verdict and
   #     `Apiary.Stages` a member's approval, accept and move forward; a stage whose sequence
-  #     ends with one open waits at its gate, a gate `none` too. When a run closes the last
-  #     one while the stage waits at its gate (`:findings_closed`), the gate is checked
-  #     again: a gate `none` passes once every required output passes its check.
+  #     ends with one open waits at its gate, a gate `none` too. A stage with an open
+  #     finding that needs approval (`facts.open_approval`) waits at its gate too, a gate
+  #     `none` included, until a member's approval accepts it; a run's verdict is not
+  #     refused for it. When a run closes the last open blocking finding while the stage
+  #     waits at its gate (`:findings_closed`), the gate is checked again: a gate `none`
+  #     passes once every required output passes its check and no finding that needs
+  #     approval is open.
   #   * A stage with no workflow is worked by people (§ 4): with a required output
   #     missing, it waits at its gate, a gate `none` too, and escalates nothing.
   #   * Request changes runs the sequence again from its first loop, round 1, or from its
@@ -127,11 +135,14 @@ defmodule Apiary.Stages.Runner do
   #     outside a loop the sequence goes on with its next entry; in a loop the ring goes
   #     on, as after a run with no verdict. A loop whose every entry is passed over is
   #     passed over too: once, with no round counted, and Request changes, Run another
-  #     round and a failed check never start it again. A stage does not wait for an
-  #     undeclared workflow whose condition holds it back. An output whose condition holds it
-  #     back is not required (`required?/2`, by `unmet/2` as for any item), so the stage goes
-  #     on to its gate. A loop with a condition that holds it back is passed over whole, each
-  #     of its entries with that reason.
+  #     round and a failed check never start it again. A loop that a failed check or Run
+  #     another round starts again counts that start as its next round, also after a later
+  #     loop with `{input: T, changed: true}` ran again on a new version of `T`, so two
+  #     such loops reach the round limit of the loop that starts again. A stage does not
+  #     wait for an undeclared workflow whose condition holds it back. An output whose
+  #     condition holds it back is not required (`required?/2`, by `unmet/2` as for any
+  #     item), so the stage goes on to its gate. A loop with a condition that holds it back
+  #     is passed over whole, each of its entries with that reason.
   @moduledoc false
 
   alias Apiary.Findings
@@ -142,9 +153,10 @@ defmodule Apiary.Stages.Runner do
 
   @typedoc "Where a work item is in its stage's sequence."
   @type position :: %{
-          entry: non_neg_integer,
-          loop_entry: non_neg_integer | nil,
-          round: pos_integer
+          :entry => non_neg_integer,
+          :loop_entry => non_neg_integer | nil,
+          :round => pos_integer,
+          optional(:loop_rounds) => %{optional(non_neg_integer) => pos_integer}
         }
 
   @typedoc "A stage's state, as `work_items.stage_state` keeps it."
@@ -198,11 +210,12 @@ defmodule Apiary.Stages.Runner do
   sets `judges: false` for it; the stages before this one in the document, by id with
   their names (`earlier`), the count of the earlier returns to an earlier stage of the
   workflow entry at the position, in the work item's take in (`returns`), the numbers of
-  the open blocking findings the stage owns (`open_blocking`), the text of each of its
-  open findings (`open_findings`) and the same texts each followed by the finding's fix
-  where it has one, for a round limit (`limit_findings`, else `open_findings`), whether the
-  stage's newest run ran its workflows as sessions of one run (`shared_run`), and the
-  input types of the stage's conditions that count, each whose version the stage reads has a file of
+  the open blocking findings the stage owns (`open_blocking`), the numbers of its open
+  findings that need approval (`open_approval`), the text of each of its open findings
+  (`open_findings`) and the same texts each followed by the finding's fix where it has
+  one, for a round limit (`limit_findings`, else `open_findings`), whether the stage's
+  newest run ran its workflows as sessions of one run (`shared_run`), and the input types
+  of the stage's conditions that count, each whose version the stage reads has a file of
   more than 0 bytes (`counted`); the id of the track the work item is on (`track`, nil for
   none); and, for an entry of a stage that a person moved the work item into, `forced`,
   true: the condition on the stage then does not pass it over. For a stage with
@@ -244,6 +257,7 @@ defmodule Apiary.Stages.Runner do
           optional(:earlier) => %{String.t() => String.t()},
           optional(:returns) => non_neg_integer,
           optional(:open_blocking) => [pos_integer],
+          optional(:open_approval) => [pos_integer],
           optional(:open_findings) => [String.t()],
           optional(:limit_findings) => [String.t()],
           optional(:shared_run) => boolean
@@ -391,8 +405,11 @@ defmodule Apiary.Stages.Runner do
 
       at_end?(stage, position) ->
         case List.last(loops(stage, facts)) do
-          nil -> start(stage, at(stage, 0, position.round, facts), facts)
-          index -> start(stage, %{entry: index, loop_entry: 0, round: position.round + 1}, facts)
+          nil ->
+            start(stage, at(stage, 0, position.round, facts), facts)
+
+          index ->
+            start(stage, restarted(position, index, loop_round(position, index) + 1), facts)
         end
 
       in_loop?(position) and cause == :run_stopped and not Map.get(facts, :shared_run, false) ->
@@ -475,7 +492,18 @@ defmodule Apiary.Stages.Runner do
   # first: Request changes and feedback.
   defp restart(stage, facts), do: start(stage, at(stage, 0, 1, facts), facts)
 
-  defp first_round(index), do: %{entry: index, loop_entry: 0, round: 1}
+  defp first_round(index), do: %{entry: index, loop_entry: 0, round: 1, loop_rounds: %{}}
+
+  # The loop at `index` started again at `round`, with the rounds of the loops `position`
+  # left.
+  defp restarted(position, index, round),
+    do: %{entry: index, loop_entry: 0, round: round, loop_rounds: loop_rounds(position)}
+
+  defp loop_rounds(position), do: Map.get(position, :loop_rounds, %{})
+
+  # The round the loop at `index` ended with in this pass of the sequence, else the round
+  # of `position`: a restart of that loop counts from it.
+  defp loop_round(position, index), do: Map.get(loop_rounds(position), index, position.round)
 
   # A stage whose condition holds it back is passed over whole: no run, no wait, no gate.
   # The work item goes on to the next stage, or the work item ends after the last.
@@ -989,18 +1017,19 @@ defmodule Apiary.Stages.Runner do
             escalate(:check_failed, Points.check_failed(failed), position)
 
           index ->
-            if position.round >= rounds(stage, index) do
-              rounds = rounds(stage, index)
+            round = loop_round(position, index)
+            rounds = rounds(stage, index)
 
+            if round >= rounds do
               escalate(
                 :round_limit,
-                Points.round_limit(position.round, rounds, limit_findings(facts)) ++
+                Points.round_limit(round, rounds, limit_findings(facts)) ++
                   Points.check_failed(failed),
-                position
+                %{position | round: round}
               )
             else
-              round = position.round + 1
-              outcome = start(stage, %{entry: index, loop_entry: 0, round: round}, facts)
+              round = round + 1
+              outcome = start(stage, restarted(position, index, round), facts)
               %{outcome | actions: [{:checks_failed, round, gaps} | outcome.actions]}
             end
         end
@@ -1009,9 +1038,12 @@ defmodule Apiary.Stages.Runner do
 
   # A stage with an open blocking finding waits at its gate, a gate `none` too: it passes
   # once its findings are closed and a member approves. A gate `none` also passes once a
-  # run closes the last one (`:findings_closed`).
+  # run closes the last one (`:findings_closed`). A stage with an open finding that needs
+  # approval waits at its gate, a gate `none` too: only a member's approval accepts it.
   defp gate(stage, position, facts) do
-    if get_in(stage, ["gate", "kind"]) == "none" and Map.get(facts, :open_blocking, []) == [],
+    open = Map.get(facts, :open_blocking, []) ++ Map.get(facts, :open_approval, [])
+
+    if get_in(stage, ["gate", "kind"]) == "none" and open == [],
       do: %{state: :done, position: position, actions: [:approve, :advance]},
       else: %{state: :at_gate, position: position, actions: []}
   end
@@ -1027,22 +1059,30 @@ defmodule Apiary.Stages.Runner do
   ## The document
 
   # The position that starts the entry at `index`: a loop at its round 1 and its first
-  # workflow, a workflow or the end at `round`. A loop passed over with `facts`
-  # (`passed_over?/3`) keeps `round`, so the round of the loop before it reaches the
-  # sequence's end, where a failed check counts it against that loop's limit.
-  defp at(stage, index, round, facts) do
+  # workflow, a workflow or the end at `round`, each with `loop_rounds`. A loop passed over
+  # with `facts` (`passed_over?/3`) keeps `round`, so the round of the loop before it
+  # reaches the sequence's end, where a failed check counts it against that loop's limit.
+  defp at(stage, index, round, facts, loop_rounds \\ %{}) do
     case Enum.at(sequence(stage), index) do
       %{"loop" => _loop} ->
         if passed_over?(stage, index, facts),
-          do: %{entry: index, loop_entry: 0, round: round},
-          else: %{entry: index, loop_entry: 0, round: 1}
+          do: %{entry: index, loop_entry: 0, round: round, loop_rounds: loop_rounds},
+          else: %{entry: index, loop_entry: 0, round: 1, loop_rounds: loop_rounds}
 
       _workflow_or_end ->
-        %{entry: index, loop_entry: nil, round: round}
+        %{entry: index, loop_entry: nil, round: round, loop_rounds: loop_rounds}
     end
   end
 
-  defp next(stage, position, facts), do: at(stage, position.entry + 1, position.round, facts)
+  # The entry after `position`. A loop left records the round it ended with.
+  defp next(stage, position, facts) do
+    loop_rounds =
+      if in_loop?(position),
+        do: Map.put(loop_rounds(position), position.entry, position.round),
+        else: loop_rounds(position)
+
+    at(stage, position.entry + 1, position.round, facts, loop_rounds)
+  end
 
   # A skip for each workflow after the first attempt at `position`, those in a loop's body
   # included, with the reason `first_attempt_passed` and the name of the first attempt's
@@ -1134,10 +1174,9 @@ defmodule Apiary.Stages.Runner do
   # count of each such suffix is worked out once, from the end of the sequence, and every
   # sum stops at `cap`, so the work grows with the square of the entries, not with the
   # rounds. A stage with no loop counts each entry once. Conditions are not read: an entry
-  # they may hold back still counts.
-  # shortcut: with `{input: T, changed: true}` two loops can restart each other with no
-  # end, as each new version of T starts the later loop again; no count covers that, and
-  # the cap ends such a run; replace with a bound of the runner's restarts if one is set
+  # they may hold back still counts. A restart counts as a round of the loop it restarts
+  # (`loop_rounds`), so a loop runs at most its round limit of rounds, each followed by at
+  # most one pass of the entries after it, and this count covers every run.
   @doc false
   @spec heaviest(map, (String.t() -> non_neg_integer), non_neg_integer) :: non_neg_integer
   def heaviest(stage, weight, cap) do

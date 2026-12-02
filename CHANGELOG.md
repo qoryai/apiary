@@ -12,6 +12,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Added
 
+<!-- feature: workflow_model -->
+- A finding can have the severity `needs-approval`. It never refuses a run's `passed`
+  verdict; the gate card lists the open ones above Approve, and Approve, Confirm or Accept
+  as it is accepts them as the member. A run cannot close one (400 `invalid_request`).
+  While one is open, a move forward is refused and a gate `none` waits.
+<!-- /feature -->
 <!-- feature: factory -->
 - A run that composes a harness from private sources gets a read-only token for each linked
   account, from that account's integration. The run's gateway sets the token only while it
@@ -2169,6 +2175,24 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A work item keeps the findings of its reviews and checks, and a stage passes only when
   none of its blocking findings is open.
 <!-- /feature -->
+<!-- feature: factory, secrets -->
+- A workspace's secret can be a package source, so that a run's checks can install
+  packages from a private registry. On **Workspace settings › Secrets and variables**,
+  **New secret** and **Edit name and note** have **Package source for checks**, with
+  **Hosts**, **Paths** and **Sign-in**: **Bearer token**, **User name and password** with
+  **User name**, or **Header** with **Header name**. The list marks the secret **Package
+  source**. A package source has one value, so its menu has no **Add value**. Each run of
+  the workspace gives its gateway one credential for each package source, `package-1` to
+  `package-N` in the order of the secrets' names, with `steps: read`. The gateway sets
+  the value on a step's GET and HEAD requests to those hosts and paths, and for the run's
+  sessions. The value reaches the gateway sealed, in the answer to its secrets request,
+  and no step or session holds it. A run keeps the package sources it was claimed with: a
+  later change reaches the next run. A secrets request for a package source is refused
+  `credential_unavailable` when its secret is gone or its value was written after the
+  claim. With a package source in the workspace, a run whose gateway has an access key
+  without stored secrets ends `secrets_not_allowed` at the claim. Use a token that can
+  only read packages, and leave the registry's sign-in and token paths out of **Paths**.
+<!-- /feature -->
 
 ### Changed
 
@@ -2178,6 +2202,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `qory-stack.yaml`. Below the top level, the schema leaves a member that it does not
   define open, so the save no longer refuses one, such as a flat key or another kind
   under `bind`, a module's `link` or a workflow's `time_limit`.
+<!-- feature: secrets -->
+- The Forager contract is vendored at a later commit. `NODE_USE_ENV_PROXY` is on Forager's
+  deny list of variables: a run receives no variable of that name, and the form and the
+  list say so.
+<!-- /feature -->
 <!-- feature: workflow_model -->
 - A run outside a loop that ends with no verdict, or such a session of a run of a stage
   with `shared_run: true`, goes on to the stage's next entry when a later entry runs and
@@ -2203,6 +2232,24 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   tracks. The return limit's point there reads “Pick Switch to Full, or pick Move back to
   return the work item to Shape once more.” Before, the card had no **Move back** beside a
   switch, and the server refused a move back. Every other move there is still refused.
+<!-- /feature -->
+<!-- feature: factory -->
+- A node pool's starter may send a member that the provisioner contract does not define.
+  Qory Apiary ignores it, at any depth, unless the request's `must_understand` lists it. A
+  request whose `must_understand` lists a member Qory Apiary does not read gets `400`
+  `invalid_request`.
+- An adapter, a source or a run may send a member its contract does not define in these
+  bodies: an adapter's declaration, listing of collections, sources disconnect, grant
+  report, grant end, secrets upload and the secrets sealed in it, connect return token and
+  answer to `resolve`; a source's items, comments and failure reports; and a run's
+  next-session request. Qory Apiary ignores the member, at any depth. A request whose
+  `must_understand` lists a member Qory Apiary does not read gets `400` `invalid_request`;
+  a connect return token or an answer to `resolve` with such a list is refused. An
+  adapter's answers to `run-credential`, `read` and `read-public`, and a run's push,
+  verdict and repositories bodies, still refuse a member they do not define. Of a run
+  credential, Qory Apiary keeps and passes on to the run only the members it reads.
+- A description whose top-level `must_understand` lists a member Qory Apiary does not
+  read, such as `/links`, is refused.
 <!-- /feature -->
 <!-- feature: factory -->
 - A run's deadline follows its session time limits: the first session's limit plus 2 hours
@@ -2464,7 +2511,20 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   question shows an About line under its asked line: "About the ticket", "About
   screenshot scenario-1", or "About acceptance criteria, AC-4" with the criterion's text
   as a quote. The field of a proposed wording is labelled from `about.item`, such as
-  **Change AC-4:**.
+  **Change AC-4:**. A question about an output with no `item` may propose the wording of
+  a new entry of that output, such as a new criterion: its field is labelled **Add:**,
+  and an answer with another wording keeps the option, with a note that starts with
+  "Add: " and that wording. Where that option is picked with the field empty, the field
+  shows "Write the wording to add, or pick another option.", and the round does not
+  start. A `proposal` on a question about the work item is still `422`
+  `invalid_artifact`. The copy of qory's questions format also has two other rules of
+  qory's: the `type` in `about` starts with a letter, and a text has no format character
+  (Unicode category Cf) other than U+200C and U+200D. A member's answer, note and edited
+  wording, and a review comment or a reply, are held to the same rule, so one with such a
+  character, such as the tag characters in the flag of England, is not sent: an answer
+  shows "Remove the control or invisible characters.", a comment "Remove the invisible or
+  control characters from the comment." and a reply "Remove the invisible or control
+  characters from the reply.".
 - Acceptance criteria show as a table: the summary, then **Id**, **Criterion** and
   **Check**, the ids in upper case. A removed criterion is struck through, with the badge
   **Removed** and its reason.
@@ -3256,21 +3316,24 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A feature that a later release adds starts at its default, even on an instance whose
   features were saved.
 - The integration contract and the data descriptions are vendored at integrations
-  `699a22c` (byte for byte as at `7e6cac7`). Its schemas leave an undefined member open. A
+  `18b28a2`. Its schemas leave an undefined member open. A
   description with a `publisher`, or a data description with a `program`, is read. The
   `document` of the description keeps the member. The adapter declaration, the bodies of
   calls to an adapter and source items still refuse an undefined member. So do the grant
   end, the sources disconnect and the feed writer, and their tests keep that. The
-  `openai-subscription` description has the text of `699a22c`. A description may have
+  `openai-subscription` description has the text of `18b28a2`. A description may have
   `links`, 1 to 16 entries of a `system` and a `template` (a link with placeholders for a
   path). The schema refuses a template that is not `https`, has a port, a query, a
   fragment, an unknown placeholder or more than 2048 characters. The `document` of a
   description keeps `links`. No page reads it yet. The contract states that the control
-  plane writes no `watch` entry; the kind stays defined. The run contract, with its
-  findings records and the check fixtures of `DocumentsCheck`, and the integration
-  definitions that it refers to are at `699a22c`. The explore contract is at `4ad23d9`. The
-  run documents schema that the harness save reads is at `0a54b20`. The diagnostics
-  contract stays at `e0d7be1` and the provisioner contract at `8d859a1`.
+  plane writes no `watch` entry; the kind stays defined. The reply to a change request
+  is checked against its `applied` list, and a source description against its
+  `applied_titles`: a reply or a description whose list breaks the contract is refused,
+  where before the member was not read. The run contract, with its findings records and
+  the check fixtures of `DocumentsCheck`, and the integration definitions that it refers
+  to are at `18b28a2`. The explore contract is at `4ad23d9`. The run documents schema
+  that the harness save reads is at `0a54b20`. The diagnostics contract stays at
+  `e0d7be1` and the provisioner contract at `8d859a1`.
 - The reply to a change request (`changes-submitted.schema.json`) and the reports of a
   change request (`changes-failed.schema.json`) are vendored with their fixtures.
   `POST /v1/work-items/changes/submitted` reads the reply.
@@ -3310,6 +3373,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+<!-- feature: workflow_model -->
+- A failed output check or Run another round that starts a loop again counts as that loop's
+  next round, so two loops that start each other again stop at the loop's round limit.
+<!-- /feature -->
 <!-- feature: factory, workflow_model -->
 - An exported `process.yaml` lists the standard artifact types every workspace has
   (`proposal`, `questions`, `review-comments` and `verdict`), so qory accepts a file whose
@@ -3645,12 +3712,29 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+<!-- feature: factory, secrets -->
+- `secret_package_sources` and `run_package_sources` (20261130090000): two new tables,
+  both empty. `secret_package_sources` has one row for each secret marked as a package
+  source, with its hosts, paths and sign-in, and goes with the secret.
+  `run_package_sources` has the package sources a run was claimed with, each with the
+  fingerprint of the secret's value and no value, and goes with the run. Rolling back
+  drops both.
+<!-- /feature -->
 <!-- feature: workflow_model -->
 - `run_harnesses` (20261127120000): a nullable column `non_judging_workflows`, the names
   of the workflows whose entry in the stack the run's walk read, a stack file or a harness
   section without `extends`, has `judges: false`.
   It changes no row: a walk made before this change has none, and its workflows judge.
   Rolling back drops the column.
+- `findings` (20261128163800): the check `findings_severity_check` also takes the severity
+  `needs-approval`. The new check scans the table as it is added, under a lock that blocks
+  reads and writes. It changes no row. Rolling back turns each `needs-approval` finding
+  into a `blocking` one, so its stage still waits for a person.
+- `work_items` (20261128163700): a column `stage_loop_rounds`, jsonb, `NOT NULL` with the
+  default `{}`, the round that each loop of the stage ended with in this pass of the
+  stage's sequence. It changes no row: a work item placed before this change has `{}`, and
+  a restart of its loop counts from `stage_round`, as before. Rolling back drops the
+  column.
 - `gate_decisions`, `escalations` (20261128120000): a column `criteria`, an array of
   text, `NOT NULL` with the default `{}`, which fills every existing row. Rolling back
   drops the columns.

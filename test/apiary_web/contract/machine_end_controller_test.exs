@@ -313,10 +313,9 @@ defmodule ApiaryWeb.Contract.MachineEndControllerTest do
                "invalid/machine-end-without-state.json"
              ]
 
-      # shortcut: Wire refuses unknown members, which the open provisioner schemas accept; replace with must_understand handling before Hive sends a new member
-      body = fixture_body("closed/machine-end-undefined-member.json")
-      assert {:ok, _} = JSV.validate(body, validator("provisioner/v1/machine-end.schema.json"))
-      assert refused?(report(ctx, dispatch, body), 400, "invalid_request")
+      # A member that the request's must_understand lists and Qory Apiary does not read.
+      listed = Map.put(body("gone"), "must_understand", ["/reason"])
+      assert refused?(report(ctx, dispatch, listed), 400, "invalid_request")
 
       time = now_time()
 
@@ -329,6 +328,15 @@ defmodule ApiaryWeb.Contract.MachineEndControllerTest do
       end
 
       assert state(dispatch) == nil
+    end
+
+    test "a member the schema does not define is ignored: the contract's closed fixture is 204, the state kept",
+         ctx do
+      dispatch = dispatch!(ctx)
+      body = fixture_body("closed/machine-end-undefined-member.json")
+      assert {:ok, _} = JSV.validate(body, validator("provisioner/v1/machine-end.schema.json"))
+      assert kept?(report(ctx, dispatch, body))
+      assert state(dispatch) == :gone
     end
 
     test "under a bad signature is 401, unsigned", ctx do
