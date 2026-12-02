@@ -7869,6 +7869,26 @@ defmodule Apiary.StagesTest do
       assert from_return(work_item) == [{"verdict", verdict}, {"verification", verification}]
     end
 
+    test "a not-met return whose run pushed the same verification again lists the new " <>
+           "version",
+         %{scope: scope} do
+      work_item = in_verify!(scope) |> returned_by("# Unchanged")
+      [first] = versions(work_item, "verification")
+
+      work_item = end_run!(work_item, verdict("passed")) |> returned_by("# Unchanged")
+      run = returning_run(work_item)
+
+      # The second push has the same files as the first and is a new version of the run.
+      assert [%{number: 1}, %{number: 2} = second] =
+               work_item |> versions("verification") |> Enum.sort_by(& &1.number)
+
+      assert second.run_id == run.id and first.run_id != run.id
+      assert Enum.map(second.files, & &1.store_key) == Enum.map(first.files, & &1.store_key)
+
+      assert [verdict] = made_by(work_item, "verdict", run)
+      assert from_return(work_item) == [{"verdict", verdict}, {"verification", second.public_id}]
+    end
+
     test "a return by a run that made only a verdict lists no verification, though an " <>
            "earlier run of Verify made one",
          %{scope: scope} do
