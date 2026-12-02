@@ -1204,7 +1204,8 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert stored_workflow(write(ctx, "/artifacts?session=2", shot("b", "two"))) ==
                "implement-changes"
 
-      # The open session has no number stored: a number above every reported one is its.
+      # The open session has no number stored: a number above every reported one is the
+      # open session's number.
       assert stored_workflow(write(ctx, "/artifacts?session=3", shot("c", "three"))) ==
                "review-changes"
 
@@ -1239,6 +1240,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
               "?session=",
               "?session[]=1",
               "?session=-1",
+              "?session=%2B1",
               "?session=1234567890"
             ]) do
         conn = write(ctx, "/artifacts" <> query, shot("#{n}", "shot-#{n}"))

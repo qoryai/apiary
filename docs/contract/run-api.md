@@ -151,7 +151,9 @@ The gateway adds the query `session=<n>` to every request before it signs the re
 `POST next-session` reports. A request that no session sent has the number of the last
 session the gateway accepted, and 0 before the first one. A request with no `session`,
 or with a value that is not a decimal number of 1 to 9 digits with no leading zero, is
-handled as `session=0`. No value of `session` is refused.
+handled as `session=0`. No decoded value of `session` is refused. A query with
+bytes that are not UTF-8 once decoded, such as `session=%FF`, is refused before the
+signature is checked.
 
 `POST artifacts` and `POST verdict` read `session`; no other request reads it. They
 store the version of a shared run with the workflow of the session that sent the

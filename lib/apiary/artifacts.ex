@@ -191,8 +191,9 @@ defmodule Apiary.Artifacts do
   #
   # `withdraw({:run, run}, work_item, type, opts)` stores a withdrawal: a version of the
   # work item's artifact of `type` and `opts[:name]` with no files and `withdrawn` true,
-  # by the run, with `opts[:stage_id]`, `opts[:note]` and `opts[:decision]` as a push takes
-  # them, the decision checked last, as a push's is. A name is
+  # by the run, with `opts[:stage_id]`, `opts[:note]`, `opts[:decision]` and
+  # `opts[:session]` as a push takes them, the decision checked last, as a push's is. A
+  # name is
   # withdrawn when its newest version, leaving out versions by a run a member cancelled, is
   # a withdrawal (`withdrawn?/1`): the stages and the work item's pages leave it out, and
   # the next version with files lists it again. Only a run withdraws a name; any other
