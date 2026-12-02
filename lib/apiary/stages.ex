@@ -2823,8 +2823,8 @@ defmodule Apiary.Stages do
   #
   # After a person moved the work item to an earlier stage, it ends with one entry for each
   # output of each stage the work item left that way (`moved_inputs/5`), marked
-  # `from: :move`. After a return (`returned_inputs/5`), it ends with the newest `verdict`
-  # and `verification` of the stage that returned it, marked `from: :return`. No other entry
+  # `from: :move`. After a return (`returned_inputs/4`), it ends with the newest `verdict`
+  # and `verification` that the returning run made, marked `from: :return`. No other entry
   # has `from`, and the entries `status/1` and the stage's checks read are the unmarked ones.
   @doc false
   @spec inputs(WorkItem.t()) :: [map]
@@ -2889,9 +2889,10 @@ defmodule Apiary.Stages do
   end
 
   # returned_inputs/4 is, for a work item whose stage was last entered by a return of a
-  # later stage's run (`returned!/2`), the newest version of `verdict` and then of
-  # `verification` made in the stage that run belongs to, marked `from: :return` and not
-  # required; a type with no such version has no entry. A version in `listed` (the entries
+  # later stage's run (`returned!/3`), the newest version of `verdict` and then of
+  # `verification` that run made (`run_id`; the sessions of a shared run are one run),
+  # marked `from: :return` and not required; a type the run did not make has no entry, so
+  # an earlier run's verification never stands in for it. A version in `listed` (the entries
   # already there) is left out. The entries last until the stage's gate passes again or the
   # work item leaves the stage by a move: an approval of the stage, or a person's move out
   # of it, made after the return (`left_since?/2`). A Request changes at the gate, a move
@@ -2907,7 +2908,7 @@ defmodule Apiary.Stages do
 
       found =
         for type <- @returned_types,
-            found = newest_made_in(artifacts, type, run.stage_id),
+            found = newest_made_in(artifacts, type, run.stage_id, &(&1.run_id == run.id)),
             found.public_id not in listed_ids,
             do: {type, found}
 

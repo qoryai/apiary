@@ -1333,6 +1333,64 @@ defmodule Apiary.Stages.SharedRunTest do
     assert %DispatchRun{returned_entry: 0} = back_in_build.(run)
   end
 
+  test "after a return of a shared run, Build lists the verdict and the verification that " <>
+         "any session of that run made",
+       %{scope: scope} do
+    none = %{"gate" => %{"kind" => "none"}}
+
+    save!(scope, [
+      stage(@build, "Build", workflows(["implement-changes"]), none),
+      stage(
+        @verify,
+        "Verify",
+        [
+          %{"workflow" => "capture-demos"},
+          %{"workflow" => "verify-a-ticket", "return" => %{"stage" => @build, "limit" => 2}}
+        ],
+        %{"shared_run" => true}
+      )
+    ])
+
+    passed = fn run, _registered -> verdict!(run, "passed") end
+    work_item = scope |> taken_in_fixture() |> end_run!(passed)
+    assert %WorkItem{stage_id: @verify, stage_state: :running} = work_item
+
+    run = newest_run(work_item)
+    walk!(run, :read)
+    claim!(run)
+
+    # The first session, capture-demos, makes the verification; the second session,
+    # verify-a-ticket, makes the verdict that returns the work item.
+    {:ok, verification} =
+      Stages.Artifacts.push(
+        {:run, run},
+        work_item,
+        "verification",
+        [json_file("verification", verification_document())],
+        stage_id: @verify
+      )
+
+    :ok = verdict!(run, "passed")
+    assert {:session, %{workflow: "verify-a-ticket"}} = report(run, 1)
+
+    {:ok, verdict} =
+      Stages.Artifacts.push_json(
+        {:run, run},
+        work_item,
+        "verdict",
+        %{"verdict" => "changes-requested"},
+        stage_id: @verify
+      )
+
+    report(run, 2)
+    assert %WorkItem{stage_id: @build} = reload(work_item)
+
+    assert for(
+             %{from: :return, type: type, version: %{id: id}} <- Stages.inputs(work_item),
+             do: {type, id}
+           ) == [{"verdict", verdict.public_id}, {"verification", verification.public_id}]
+  end
+
   test "a last stage with gate none closes the work item at the end of the run's last session",
        %{scope: scope} do
     save!(scope, [

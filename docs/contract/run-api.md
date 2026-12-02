@@ -266,7 +266,7 @@ Returns `200` with the work item snapshot:
   a version, unless it has a `decision`: then it is a change.
 - After a run of a stage returns the work item to an earlier stage (the `return` key of a
   workflow entry), `inputs` ends with the newest `verdict` and then the newest
-  `verification` made in the stage that returned it, each as
+  `verification` that the returning run made, in any of its sessions, each as
   `{"type": "verdict", "required": false, "version": {"id": "av_...", "number": 2},
   "from": "return"}`. A type with no such version has no entry, and an entry is left out
   when an input above it already has that version. The entries last until the gate of the
