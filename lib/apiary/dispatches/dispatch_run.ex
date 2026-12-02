@@ -189,8 +189,13 @@ defmodule Apiary.Dispatches.DispatchRun do
     field :workflow, :string
     # The stage the run returned its work item to, at the end of a run of an entry with a
     # return key that asked for changes (`Apiary.Stages.Runner`); nil for every other run.
-    # The stage runner counts an entry's returns by it. No changeset casts it.
+    # No changeset casts it.
     field :returned_to, :string
+    # The sequence position of the workflow entry whose run asked for changes and returned
+    # the work item, written with `returned_to`; nil for every other run. A session of a
+    # shared run returns at its entry, which is not the run's `stage_entry`. The stage
+    # runner counts an entry's returns by it. No changeset casts it.
+    field :returned_entry, :integer
     # When the run returned its work item, written with `returned_to` and never again.
     field :returned_at, :utc_datetime_usec
     # The machine type the run is queued on, and its spec as the provisioner contract
@@ -283,22 +288,24 @@ defmodule Apiary.Dispatches.DispatchRun do
   @spec prebuild() :: String.t()
   def prebuild, do: @prebuild
 
-  # machine_lifetime_minutes/1 is the minutes the starter lets the machine of a claim of a
-  # run of the queue of `step` live, as `max_lifetime_minutes` in the claim's response sets
-  # it: 90 for a prebuild, which Qory ends 75 minutes after its attach
-  # (`Apiary.Dispatches.RunEnd`), and 1470, the contract's most, for any other step. A
-  # run's step never changes, so a dispatch's lifetime is read again from its run of the
-  # queue (`Apiary.Dispatches.Slots`).
+  # machine_lifetime_minutes/1 is the minutes the slot net gives the machine of a claim of
+  # a run of the queue of `step` whose dispatch keeps no lifetime
+  # (`dispatches.machine_lifetime_minutes`): 90 for a prebuild and 1470 for any other
+  # step, read from the step of its run of the queue, which never changes
+  # (`Apiary.Dispatches.Slots`). Only a dispatch whose claim ended its run before it
+  # registered it has none: the claim inserts the dispatch first, and only a registration
+  # keeps a lifetime (`Apiary.Dispatches.Handover.end_claimed/3`). A claim that registers
+  # its run gives the lifetime of `Apiary.Dispatches.RunEnd.lifetime_minutes/2`.
   @doc false
   @spec machine_lifetime_minutes(String.t()) :: pos_integer
   def machine_lifetime_minutes(@prebuild), do: 90
-  def machine_lifetime_minutes(step) when is_binary(step), do: max_machine_lifetime_minutes()
+  def machine_lifetime_minutes(step) when is_binary(step), do: 1470
 
-  # max_machine_lifetime_minutes/0 is the contract's most, 1470: the lifetime of the
-  # machine of a claim of any step but a prebuild.
+  # max_machine_lifetime_minutes/0 is the contract's most, 10080, 7 days: the longest
+  # lifetime the machine of a claim is given.
   @doc false
   @spec max_machine_lifetime_minutes() :: pos_integer
-  def max_machine_lifetime_minutes, do: 1470
+  def max_machine_lifetime_minutes, do: 10_080
 
   # prebuild_changeset/2 is the changeset of a new run of the queue for the step
   # `prebuild`: the collection whose target it builds, the node pool it is held for, the

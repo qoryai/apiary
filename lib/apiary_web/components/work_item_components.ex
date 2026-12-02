@@ -89,7 +89,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   use ApiaryWeb, :html
 
   alias Apiary.ExternalText
-  alias Apiary.Harnesses.{Qory, Walk}
+  alias Apiary.Harnesses.Qory
   alias Apiary.Stages.Runner
   alias ApiaryWeb.BacklogComponents
   alias ApiaryWeb.HarnessComponents
@@ -186,15 +186,18 @@ defmodule ApiaryWeb.WorkItemComponents do
   `:err` (Explore's run gave no result: a red ring), `:ready` (Ready for Shape),
   `:closed` (closed or undone), and on a row of the Closed view under the feature
   `workflow_model`, `:done` (every stage done: an amber ring) and `:stopped` (any other
-  end: a grey ring). Decorative: its words are always beside it.
+  end: a grey ring). Decorative: its words are always beside it. A `:run` mark with
+  `liveness` pulses while the run is alive, and is amber and still once it is quiet.
   """
   attr :kind, :atom,
     required: true,
     values: [:todo, :run, :wait, :wait_other, :err, :ready, :closed, :done, :stopped]
 
+  attr :liveness, :atom, default: nil
   attr :class, :any, default: nil
 
-  def work_item_mark(%{kind: :run} = assigns), do: ~H|<.running_mark class={@class} />|
+  def work_item_mark(%{kind: :run} = assigns),
+    do: ~H|<.running_mark class={@class} liveness={@liveness} />|
 
   def work_item_mark(assigns) do
     ~H"""
@@ -207,8 +210,8 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   # A running mark is the state's dot of the run's page
   # (`ApiaryWeb.TargetComponents.state_mark/1`): blue and still, as where no heartbeat is
-  # read (the Work items list, a later stage's run). With `liveness`, it pulses while the
-  # run is alive, and it is amber and still once the run is quiet. `q-ripple` on the dot
+  # read (a run that is not registered or not running yet). With `liveness`, it pulses
+  # while the run is alive, and it is amber and still once the run is quiet. `q-ripple` on the dot
   # only adds the rules that hide its ring for reduced motion.
   defp running_mark(assigns) do
     ~H"""
@@ -231,8 +234,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :kind, :atom, required: true
   attr :run, :any, default: nil
 
-  # The mark on a work item's page: a running mark reads a registered run of Explore's
-  # liveness (`running_mark/1`), any other mark is `work_item_mark/1`.
+  # The mark on a work item's page: a running mark reads the liveness of a registered run
+  # of any stage (`running_mark/1`), any other mark is `work_item_mark/1`.
   defp status_mark(%{kind: :run} = assigns) do
     assigns = assign(assigns, :liveness, mark_liveness(assigns.run))
 
@@ -243,8 +246,7 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   defp status_mark(assigns), do: ~H|<.work_item_mark kind={@kind} />|
 
-  defp mark_liveness(%{liveness: liveness, other_stage: false}) when liveness in [:alive, :quiet],
-    do: liveness
+  defp mark_liveness(%{liveness: liveness}) when liveness in [:alive, :quiet], do: liveness
 
   defp mark_liveness(_run), do: nil
 
@@ -1539,16 +1541,21 @@ defmodule ApiaryWeb.WorkItemComponents do
   # before a full stop: "Attempt 2 (Run 14)", "Explore is queued (Run 14)." No link, no number.
   @doc false
   def place_ref(%{path: path} = run, place) when is_binary(path),
-    do: {:link, path, numbered(place, run_number(run)), "text-accent"}
+    do: {:link, path, numbered(place, run_number(run)), link_class(run)}
 
   def place_ref(_run, place), do: place
 
   # The status in the header under the title: linked as `place_ref/2`, with no number.
   @doc false
-  def head_ref(%{path: path}, words) when is_binary(path),
-    do: {:link, path, words, "text-accent"}
+  def head_ref(%{path: path} = run, words) when is_binary(path),
+    do: {:link, path, words, link_class(run)}
 
   def head_ref(_run, words), do: words
+
+  # A running run's link has the colours of its dot: blue, amber once the run is quiet
+  # (`running_word_class/1`). Any other run's link is the accent colour.
+  defp link_class(%{state: :running} = run), do: running_word_class(run)
+  defp link_class(_run), do: "text-accent"
 
   # The run's number in its workspace, as a word: "Run 14". `Workflow` has the attempt
   # under `number`, so its runs have this number under `run_number`.
@@ -2351,7 +2358,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :track_offer, :map,
     default: nil,
     doc:
-      "the tracks Explore's gate offers, `%{tracks:, selected:, picked:, proposed:, reason:, stage:}`: each track `%{id:, name:, description:}`, the id selected, the id the reader chose (nil for none), the id the runs proposed, why they proposed it (nil for none), and the stage's name; nil where the gate offers none"
+      "the tracks Explore's gate offers, `%{tracks:, skipped:, selected:, picked:, proposed:, reason:, stage:}`: each track `%{id:, name:, description:}`, the tracks left out because they skip a stage the work item went through, each `%{id:, name:, stage:}`, the id selected, the id the reader chose (nil for none), the id the runs proposed, why they proposed it (nil for none), and the stage's name; nil where the gate offers none"
 
   slot :artifacts, doc: "the work item's artifacts, in the fold of its runs"
 
@@ -4300,7 +4307,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :track_offer, :map,
     default: nil,
     doc:
-      "the tracks the gate offers, `%{tracks:, selected:, picked:, proposed:, reason:, stage:}` (`explore_tab/1`); nil for none"
+      "the tracks the gate offers, `%{tracks:, skipped:, selected:, picked:, proposed:, reason:, stage:}` (`explore_tab/1`); nil for none"
 
   # The gate under the proposal: for a reader who may send review comments, the comment on
   # the whole proposal; for a reader who may send them or change the decisions above the
@@ -4419,12 +4426,14 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   attr :offer, :map,
     required: true,
-    doc: "`%{tracks:, selected:, picked:, proposed:, reason:, stage:}` (`explore_tab/1`)"
+    doc:
+      "`%{tracks:, skipped:, selected:, picked:, proposed:, reason:, stage:}` (`explore_tab/1`)"
 
   # The tracks the gate offers, one radio each in the gate's order with the track's
   # description, the selected one marked; the track the runs proposed has the badge
-  # "Proposed by <stage>". The radios are fields of the gate's form, so a change reaches
-  # the page as the comment does (`"answer_draft"`).
+  # "Proposed by <stage>". Under them, one line for each track left out because it skips a
+  # stage the work item went through. The radios are fields of the gate's form, so a change
+  # reaches the page as the comment does (`"answer_draft"`).
   defp track_picker(assigns) do
     ~H"""
     <fieldset id={@id} class="q-xp-tracks">
@@ -4457,6 +4466,12 @@ defmodule ApiaryWeb.WorkItemComponents do
           </span>
         </span>
       </label>
+      <p :for={skip <- @offer.skipped} id={"#{@id}-#{skip.id}-skipped"} class="q-xp-track-skip">
+        {gettext("%{track} is not offered, because this work item already went through %{stage}.",
+          track: skip.name,
+          stage: skip.stage
+        )}
+      </p>
     </fieldset>
     """
   end
@@ -6668,7 +6683,8 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   # A session's row: workflow, round inside a loop, verdict and end. With no report, it
   # reads running while its run runs, the run's state once it stopped, else as ended.
-  # capture-demos reads what it recorded (`recorded_words/1`) in place of a verdict.
+  # capture-demos reads what it recorded (`recorded_words/1`) in place of a verdict that
+  # passed.
   defp session_parts(session, run, recorded, now) do
     round =
       if is_integer(session.loop_entry),
@@ -6704,14 +6720,15 @@ defmodule ApiaryWeb.WorkItemComponents do
   end
 
   # A session that reported failed or cancelled with no verdict reads that state, in lower
-  # case as the verdict words beside it (`session_state_word/1`).
+  # case as the verdict words beside it (`session_state_word/1`). A capture-demos session
+  # whose verdict did not pass reads that verdict in place of what it recorded.
   defp ended_parts(session, ended_at, recorded, now) do
     words =
       cond do
         is_nil(session.verdict) and session.state in ["failed", "cancelled"] ->
           session_state_word(session.state)
 
-        session.workflow == @capture ->
+        session.workflow == @capture and session.verdict != :failed ->
           recorded_words(recorded_in(session, recorded)) || session_verdict(session)
 
         true ->
@@ -7599,7 +7616,10 @@ defmodule ApiaryWeb.WorkItemComponents do
   # wrote none: a harness choice's document, or a hidden harness. A source no connection
   # reaches, and a failed read of a public repository, have the Harness step's words
   # (`ApiaryWeb.HarnessComponents.public_read_words/2`). A harness file with hooks and no
-  # `extends` has a sentence alone, which starts with its fix.
+  # `extends` has a sentence alone, which starts with its fix. A read token the run gets
+  # none of, a case failure, the limit on accounts and entries a claim refused have the
+  # stop cause's fixes (`Apiary.Stages.StopCause`), ending with running Explore again as
+  # every harness line here does, with no source or host for a hidden harness.
   defp harness_failure_words(%{
          code: "invalid",
          rule: %{"rule" => "hooks_without_extends", "values" => %{"file" => file}}
@@ -7657,9 +7677,50 @@ defmodule ApiaryWeb.WorkItemComponents do
         )
 
       "too_many" ->
-        gettext(
-          "Take the harness sources from at most %{n} accounts, then run Explore again. A run takes %{n} harness credentials at most.",
-          n: Walk.max_links()
+        Apiary.Stages.StopCause.too_many_words(:explore)
+
+      code when code in ["assigned_without_token", "assigned_gateway"] ->
+        Apiary.Stages.StopCause.harness_token_words(
+          String.to_existing_atom(code),
+          failure.source,
+          :explore
+        )
+
+      "source_case" ->
+        case failure.rule do
+          %{"values" => %{"canonical" => canonical}} when is_binary(canonical) ->
+            Apiary.Stages.StopCause.source_case_words(canonical, :explore)
+
+          _hidden ->
+            Apiary.Stages.StopCause.hidden_source_case_words(
+              failure[:workspace] || gettext("this workspace"),
+              :explore
+            )
+        end
+
+      "source_moved" ->
+        case failure.rule do
+          %{"values" => %{"canonical" => canonical}} when is_binary(canonical) ->
+            Apiary.Stages.StopCause.source_moved_words(canonical, :explore)
+
+          _hidden ->
+            Apiary.Stages.StopCause.hidden_address_words(
+              failure[:workspace] || gettext("this workspace"),
+              :explore
+            )
+        end
+
+      "integration_hosts" ->
+        failure.rule
+        |> Apiary.Stages.StopCause.integration_host()
+        |> Apiary.Stages.StopCause.integration_words(:explore)
+
+      "harness_entries" ->
+        Apiary.Stages.StopCause.harness_entries_words(
+          failure.rule,
+          failure.source,
+          failure[:workspace] || gettext("this workspace"),
+          :explore
         )
 
       "adapter_unavailable" ->

@@ -81,8 +81,11 @@ defmodule Apiary.Processes do
   The document's `tracks` are the tracks a gate can offer, and a gate's `tracks` lists the
   ids it offers, in order. The first is the default: an approval that picks none records
   it, unless a run proposed another track the gate offers or the work item is on one the
-  gate offers. A work item on the gate's first track is offered no switch to another track
-  at an escalation.
+  gate offers. A track that skips a stage the work item already entered in its current
+  take in, as after a move back, is not offered: it is never recorded by default, and the
+  default is the first track that skips none. A work item on the gate's first track is
+  offered no switch to another track at an escalation, and no escalation offers a switch
+  to a track that skips such a stage.
 
   ## A first attempt
 

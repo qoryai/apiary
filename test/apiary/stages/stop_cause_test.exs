@@ -342,6 +342,182 @@ defmodule Apiary.Stages.StopCauseTest do
       {%{run | state: :ended, end_cause: :harness_unresolved}, work_item}
     end
 
+    test "a private assigned source with no read token: connect an account, with the reason or without" do
+      %{scope: scope} = sign_up_fixture()
+      source = "https://code.example.com/acme/harness"
+
+      {run, work_item} = walk_failed(scope, "assigned_without_token", source)
+
+      assert StopCause.text(run, work_item) ==
+               "Connect an account that can read #{source} to this organisation, then take the work item in again. #{source} is a private harness source, and the access assigned to this organisation gives runs no read token for it."
+
+      {run, work_item} = walk_failed(scope, "assigned_gateway", source)
+
+      assert StopCause.text(run, work_item) ==
+               "Connect an account that can read #{source} to this organisation, then take the work item in again."
+    end
+
+    test "a hidden harness: no source in the token causes and the case failure" do
+      %{scope: scope} = sign_up_fixture()
+      ws = scope.workspace.name
+
+      for code <- ["assigned_without_token", "assigned_gateway"] do
+        {run, work_item} = walk_failed(scope, code, nil)
+
+        assert StopCause.text(run, work_item) ==
+                 "Connect an account that can read the workspace's private harness sources to this organisation, then take the work item in again.",
+               code
+      end
+
+      # A hidden harness's case failure has no address to show.
+      {run, work_item} = walk_failed(scope, "source_case", nil)
+
+      assert StopCause.text(run, work_item) ==
+               "Ask an owner or admin of #{ws} to write the harness sources in the case the forge names them, then take the work item in again."
+    end
+
+    test "entries the claim refused: the fix by the reason, with or without a host or a source" do
+      %{scope: scope} = sign_up_fixture()
+      ws = scope.workspace.name
+      source = "https://code.example.com/acme/harness"
+
+      rule! = fn run, values ->
+        {1, _rows} =
+          Repo.update_all(
+            from(h in Apiary.Harnesses.RunHarness, where: h.dispatch_run_id == ^run.id),
+            set: [failure_rule: %{"rule" => "harness_entries", "values" => values}]
+          )
+      end
+
+      for {source, values, line} <- [
+            {nil, %{"reason" => "overlap", "host" => "code.example.com"},
+             "Take the private harness sources on code.example.com through one account, then take the work item in again. A run reads each forge through one account."},
+            {nil, %{"reason" => "too_many_paths", "host" => "code.example.com"},
+             "Take fewer private harness sources from code.example.com, then take the work item in again."},
+            {source, %{"reason" => "path_refused"},
+             "Write the path of #{source} without spaces or any of * ? # { } // .., then take the work item in again."},
+            {nil,
+             %{
+               "reason" => "nested_sources",
+               "host" => "code.example.com",
+               "first" => "https://code.example.com/acme/tools",
+               "second" => "https://code.example.com/acme/tools/sub"
+             },
+             "Take only one of https://code.example.com/acme/tools and https://code.example.com/acme/tools/sub, which nest on code.example.com, then take the work item in again."},
+            {nil, %{"reason" => "integration_overlap", "host" => "code.example.com"},
+             "Ask your Qory Apiary admin to update the code.example.com integration, then take the work item in again."},
+            # A hidden harness shows no host and no source, and neither does a rule
+            # with none.
+            {nil, %{"reason" => "overlap"},
+             "Ask an owner or admin of #{ws} to take the private harness sources on each forge through one account, then take the work item in again."},
+            {nil, %{"reason" => "too_many_paths"},
+             "Ask an owner or admin of #{ws} to take fewer private harness sources from one forge, then take the work item in again."},
+            {nil, %{"reason" => "path_refused"},
+             "Ask an owner or admin of #{ws} to correct the harness source addresses, then take the work item in again."},
+            {nil, %{"reason" => "nested_sources"},
+             "Ask an owner or admin of #{ws} to take only one of the nested private harness sources on each forge, then take the work item in again."},
+            {nil, %{"reason" => "nested_sources", "host" => "code.example.com"},
+             "Ask an owner or admin of #{ws} to take only one of the nested private harness sources on each forge, then take the work item in again."},
+            {nil, %{"reason" => "integration_overlap"},
+             "Ask your Qory Apiary admin to update the integration for this workspace's harness sources, then take the work item in again."}
+          ] do
+        {run, work_item} = walk_failed(scope, "harness_entries", source)
+        rule!.(run, values)
+        assert StopCause.text(run, work_item) == line
+      end
+
+      # A reason with no words shows the code.
+      {run, work_item} = walk_failed(scope, "harness_entries", nil)
+      rule!.(run, %{"reason" => "other"})
+      assert StopCause.text(run, work_item) =~ "with the code harness_entries"
+    end
+
+    test "too many accounts: at most five accounts and assigned repositories" do
+      %{scope: scope} = sign_up_fixture()
+      {run, work_item} = walk_failed(scope, "too_many", nil)
+
+      assert StopCause.text(run, work_item) ==
+               "Take the private harness sources from at most 5 accounts and assigned repositories, then take the work item in again."
+
+      assert StopCause.set_up_step(run) == :harness
+    end
+
+    test "a source in another letter case than the forge's: write it in the forge's case" do
+      %{scope: scope} = sign_up_fixture()
+
+      {run, work_item} =
+        walk_failed(scope, "source_case", "https://code.example.com/Acme/Harness")
+
+      {1, _rows} =
+        Repo.update_all(
+          from(h in Apiary.Harnesses.RunHarness, where: h.dispatch_run_id == ^run.id),
+          set: [
+            failure_rule: %{
+              "rule" => "source_case",
+              "values" => %{"canonical" => "https://code.example.com/acme/harness"}
+            }
+          ]
+        )
+
+      assert StopCause.text(run, work_item) ==
+               "Write the harness source as https://code.example.com/acme/harness, the case the forge names it in, then take the work item in again."
+    end
+
+    test "a source at an address its repository has left: write its current address" do
+      %{scope: scope} = sign_up_fixture()
+      ws = scope.workspace.name
+
+      {run, work_item} =
+        walk_failed(scope, "source_moved", "https://code.example.com/acme/old-harness")
+
+      {1, _rows} =
+        Repo.update_all(
+          from(h in Apiary.Harnesses.RunHarness, where: h.dispatch_run_id == ^run.id),
+          set: [
+            failure_rule: %{
+              "rule" => "source_moved",
+              "values" => %{"canonical" => "https://code.example.com/acme/harness"}
+            }
+          ]
+        )
+
+      assert StopCause.text(run, work_item) ==
+               "Write the harness source as https://code.example.com/acme/harness, its current address on the forge, then take the work item in again."
+
+      # A hidden harness's rule has no address.
+      {run, work_item} = walk_failed(scope, "source_moved", nil)
+
+      assert StopCause.text(run, work_item) ==
+               "Ask an owner or admin of #{ws} to correct the harness source addresses, then take the work item in again."
+    end
+
+    test "a source only an item the run drops covers: the integration's fix, with its host or without" do
+      %{scope: scope} = sign_up_fixture()
+
+      {run, work_item} =
+        walk_failed(scope, "integration_hosts", "https://code.example.com/acme/harness")
+
+      {1, _rows} =
+        Repo.update_all(
+          from(h in Apiary.Harnesses.RunHarness, where: h.dispatch_run_id == ^run.id),
+          set: [
+            failure_rule: %{
+              "rule" => "integration_hosts",
+              "values" => %{"host" => "code.example.com"}
+            }
+          ]
+        )
+
+      assert StopCause.text(run, work_item) ==
+               "Ask your Qory Apiary admin to update the code.example.com integration, then take the work item in again."
+
+      # A hidden harness's rule has no host.
+      {run, work_item} = walk_failed(scope, "integration_hosts", nil)
+
+      assert StopCause.text(run, work_item) ==
+               "Ask your Qory Apiary admin to update the integration for this workspace's harness sources, then take the work item in again."
+    end
+
     test "on the workspace's choice, the fix is on the set-up step Harness" do
       %{scope: scope} = sign_up_fixture()
       ws = scope.workspace.name
@@ -630,6 +806,143 @@ defmodule Apiary.Stages.StopCauseTest do
       {run, work_item} = placed(scope, "no_session", "Build")
 
       assert StopCause.text(run, work_item) == "The run ended without a result."
+    end
+  end
+
+  describe "a run qory closed with an end code for a known cause" do
+    @describetag needs: [:factory, :workflow_model]
+
+    # The run of `read_run/3`, closed with `reason`, in the stage Build of a saved process
+    # whose stage declares `outputs`.
+    defp closed(scope, reason, outputs \\ []) do
+      document = %{
+        "schema" => "qory.process/v1",
+        "machine" => "default",
+        "stages" => [
+          %{
+            "id" => @stage,
+            "name" => "Build",
+            "inputs" => [],
+            "sequence" => [%{"workflow" => "capture-demo"}],
+            "outputs" => outputs,
+            "gate" => %{"kind" => "none"}
+          }
+        ]
+      }
+
+      {:ok, version} = Apiary.Processes.save(scope, scope.workspace, document)
+      {run, work_item} = read_run(scope, reason, nil)
+
+      {%{run | stage_id: @stage, process_version_id: version.id}, work_item}
+    end
+
+    # The run's registered run started, and the run has a session row for each
+    # `{sequence, forager_session}` of `sessions`.
+    defp ran_sessions!(run, sessions) do
+      {1, _rows} =
+        Repo.update_all(from(r in Apiary.Runs.Run, where: r.dispatch_run_id == ^run.id),
+          set: [started_at: DateTime.utc_now()]
+        )
+
+      for {sequence, forager_session} <- sessions do
+        Repo.insert!(%Apiary.Stages.Session{
+          organisation_id: run.organisation_id,
+          workspace_id: run.workspace_id,
+          dispatch_run_id: run.id,
+          sequence: sequence,
+          forager_session: forager_session,
+          stage_entry: 0,
+          round: 1,
+          workflow: "capture-demo"
+        })
+      end
+    end
+
+    # The point's text on the work item page, after "The run stopped:".
+    defp page_line(run, work_item) do
+      [%{"text" => text, "action" => "run_again"} = point] =
+        run |> StopCause.parts(work_item) |> Apiary.Stages.Points.stopped()
+
+      refute Map.has_key?(point, "fix")
+      text
+    end
+
+    test "next_session_failed: after session 2, the request to start session 3", %{
+      scope: scope
+    } do
+      {run, work_item} = closed(scope, "next_session_failed")
+      ran_sessions!(run, [{1, 1}, {2, 2}])
+
+      assert page_line(run, work_item) ==
+               "The run stopped: after session 2, Qory Apiary refused or did not answer the request to start session 3."
+    end
+
+    test "next_session_failed: a session whose answer the run did not get is not counted", %{
+      scope: scope
+    } do
+      {run, work_item} = closed(scope, "next_session_failed")
+
+      # Qory Apiary wrote session 3 with its answer to the end of session 2, but the run's
+      # events started only sessions 1 and 2.
+      ran_sessions!(run, [{1, 1}, {2, 2}, {3, nil}])
+      registered = Repo.get_by!(Apiary.Runs.Run, dispatch_run_id: run.id)
+
+      Apiary.RunEventsFixtures.events_fixture(registered, [
+        {1, "session.started", Apiary.RunEventsFixtures.session_started_data()},
+        {2, "session.started", Apiary.RunEventsFixtures.session_started_data(%{"session" => 2})}
+      ])
+
+      assert page_line(run, work_item) ==
+               "The run stopped: after session 2, Qory Apiary refused or did not answer the request to start session 3."
+    end
+
+    test "next_session_failed: a run with no session has the line of a run with no result", %{
+      scope: scope
+    } do
+      {run, work_item} = closed(scope, "next_session_failed")
+
+      assert StopCause.text(run, work_item) == "The run ended without a result."
+    end
+
+    test "outputs_invalid: names the stage's one output", %{scope: scope} do
+      {run, work_item} =
+        closed(scope, "outputs_invalid", [%{"type" => "walkthrough", "required" => true}])
+
+      assert page_line(run, work_item) ==
+               "The run stopped: before sending its work, because the output walkthrough is missing or does not match its type."
+    end
+
+    test "outputs_invalid: lists the stage's outputs, in their order", %{scope: scope} do
+      outputs = [
+        %{"type" => "walkthrough", "required" => true},
+        %{"type" => "decision-record", "required" => false}
+      ]
+
+      {run, work_item} = closed(scope, "outputs_invalid", outputs)
+
+      assert page_line(run, work_item) ==
+               "The run stopped: before sending its work, because one of its outputs (walkthrough, decision-record) is missing or does not match its type."
+    end
+
+    test "outputs_invalid: a stage with no output known says an output", %{scope: scope} do
+      {run, work_item} = closed(scope, "outputs_invalid")
+
+      assert page_line(run, work_item) ==
+               "The run stopped: before sending its work, because an output is missing or does not match its type."
+
+      # A run placed in no stage or no version.
+      run = %{run | stage_id: nil, process_version_id: nil}
+      work_item = %{work_item | stage_id: nil, process_version_id: nil}
+
+      assert page_line(run, work_item) ==
+               "The run stopped: before sending its work, because an output is missing or does not match its type."
+    end
+
+    test "run_api_failed: the run lost contact with Qory Apiary", %{scope: scope} do
+      {run, work_item} = closed(scope, "run_api_failed")
+
+      assert StopCause.parts(run, work_item) == {"The run lost contact with Qory Apiary.", nil}
+      assert page_line(run, work_item) == "The run stopped: it lost contact with Qory Apiary."
     end
   end
 

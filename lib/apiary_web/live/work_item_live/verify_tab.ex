@@ -319,8 +319,22 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
   end
 
   defp scenario(key, name, data, artifact, version) do
-    %{
+    name
+    |> script_scenario(data)
+    |> Map.merge(%{
       key: key,
+      kind: if(artifact.type == "screenshot", do: :pictures, else: :film),
+      artifact: %{artifact | versions: [version]},
+      version: version
+    })
+  end
+
+  @doc false
+  # script_scenario/2 is the scenario of the demo script `name` with the JSON document
+  # `data`, as `scenario_steps/1` shows it: its number, title, steps and artifact name.
+  @spec script_scenario(String.t(), map) :: map
+  def script_scenario(name, data) do
+    %{
       number: number(data["scenario"]) || number(name),
       title: text(data["title"]),
       steps:
@@ -328,9 +342,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
           %{"title" => title} = step when is_binary(title) <- List.wrap(data["steps"]),
           do: %{title: title, expected: text(step["expected"])}
         ),
-      kind: if(artifact.type == "screenshot", do: :pictures, else: :film),
-      artifact: %{artifact | versions: [version]},
-      version: version
+      artifact: %{name: name}
     }
   end
 
@@ -733,15 +745,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
         </figure>
       </div>
       <div class="grid content-start gap-2">
-        <h3 id={"#{@id}-h"} class="q-xp-sec-t">{scenario_title(@scenario)}</h3>
-        <ul :if={@scenario.steps != []} id={"#{@id}-steps"} class="grid gap-2 text-[13px]/5">
-          <li :for={{step, i} <- Enum.with_index(@scenario.steps, 1)} class="grid gap-0.5">
-            <span>{step_title(i, step)}</span>
-            <span :if={step.expected} class="text-[12.5px]/5 text-muted">
-              {gettext("Expected: %{result}", result: step.expected)}
-            </span>
-          </li>
-        </ul>
+        <.scenario_steps id={@id} scenario={@scenario} />
         <ArtifactComponents.list
           id={"#{@id}-row"}
           artifacts={[@scenario.artifact]}
@@ -798,6 +802,26 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTab do
         label={&label/2}
       />
     </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :scenario, :map, required: true, doc: "`scenarios/5`'s, or `script_scenario/2`'s"
+
+  @doc false
+  # scenario_steps/1 is a scenario's title and its steps, each with its expected result:
+  # beside a film, and on the gate card under a changed demo script.
+  def scenario_steps(assigns) do
+    ~H"""
+    <h3 id={"#{@id}-h"} class="q-xp-sec-t">{scenario_title(@scenario)}</h3>
+    <ul :if={@scenario.steps != []} id={"#{@id}-steps"} class="grid gap-2 text-[13px]/5">
+      <li :for={{step, i} <- Enum.with_index(@scenario.steps, 1)} class="grid gap-0.5">
+        <span>{step_title(i, step)}</span>
+        <span :if={step.expected} class="text-[12.5px]/5 text-muted">
+          {gettext("Expected: %{result}", result: step.expected)}
+        </span>
+      </li>
+    </ul>
     """
   end
 

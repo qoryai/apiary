@@ -1,7 +1,7 @@
 defmodule Apiary.Registry.GrantTest do
   # What a registry token grants (`Apiary.Registry.Grant`): only `pull` and `push`, only
-  # on names of the layout, pull alone under `shared/` and `upstream/`, and never an entry
-  # with an empty name or a name outside the layout.
+  # on names of the layout, pull alone under `shared/`, and never an entry with an empty
+  # name or a name outside the layout.
   use ExUnit.Case, async: true
   use ExUnitProperties
 
@@ -39,18 +39,17 @@ defmodule Apiary.Registry.GrantTest do
            ]) == {:ok, []}
   end
 
-  test "grants pull alone under shared/ and upstream/, whatever the rights" do
-    rights = Map.merge(@build, %{"shared/base" => ["pull", "push"]})
+  test "grants pull alone under shared/, whatever the rights, and nothing under upstream/" do
+    rights =
+      Map.merge(@build, %{
+        "shared/base" => ["pull", "push"],
+        "upstream/docker.io/library/alpine" => ["pull", "push"]
+      })
 
     assert Grant.grant(rights, [
              "repository:shared/base:pull,push",
              "repository:upstream/docker.io/library/alpine:push,pull"
-           ]) ==
-             {:ok,
-              [
-                entry("shared/base", ["pull"]),
-                entry("upstream/docker.io/library/alpine", ["pull"])
-              ]}
+           ]) == {:ok, [entry("shared/base", ["pull"])]}
 
     assert Grant.grant(rights, ["repository:shared/base:push"]) == {:ok, []}
   end
@@ -132,7 +131,7 @@ defmodule Apiary.Registry.GrantTest do
         assert actions != [] and actions -- ["pull", "push"] == []
         assert actions == Enum.uniq(actions)
 
-        if Names.shared?(name) or Names.upstream?(name),
+        if Names.shared?(name),
           do: assert(actions == ["pull"]),
           else: assert(actions -- Map.get(rights, name, []) == [])
       end

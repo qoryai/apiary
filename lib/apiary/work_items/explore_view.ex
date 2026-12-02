@@ -726,23 +726,26 @@ defmodule Apiary.WorkItems.ExploreView do
 
   defp workflow_gap(_step, _work_item), do: nil
 
+  @heard_fields [
+    :id,
+    :workspace_id,
+    :state,
+    :inserted_at,
+    :last_heartbeat_at,
+    :registration_interval_seconds,
+    :attach_interval_seconds,
+    :heartbeat_interval_seconds
+  ]
+
   # The fields `ApiaryWeb.RunComponents.quiet_for/2` reads, as the run's page has them, and
   # the run's ids: nil for a run of the queue with no registered run.
   @doc false
   def heard(nil), do: nil
+  def heard(%{} = run), do: Map.take(run, @heard_fields)
 
-  def heard(%{} = run) do
-    Map.take(run, [
-      :id,
-      :workspace_id,
-      :state,
-      :inserted_at,
-      :last_heartbeat_at,
-      :registration_interval_seconds,
-      :attach_interval_seconds,
-      :heartbeat_interval_seconds
-    ])
-  end
+  # heard_fields/0 is the fields of a run that `heard/1` takes, for a query to select.
+  @doc false
+  def heard_fields, do: @heard_fields
 
   # The run map of the run `step` (the moduledoc), with `read`, the versions of the
   # proposal read already, by number: a proposal of a version not in it is left unread.

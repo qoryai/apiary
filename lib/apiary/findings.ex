@@ -120,7 +120,7 @@ defmodule Apiary.Findings do
 
   @doc """
   The open findings that the stage `stage_id` owns in the current take in of `work_item`,
-  on every target, blocking ones first, then by number: `%{number, severity, point}`.
+  on every target, blocking ones first, then by number: `%{number, severity, point, fix}`.
   """
   @spec open(WorkItem.t(), String.t() | nil) :: [map]
   def open(%WorkItem{}, nil), do: []
@@ -133,21 +133,41 @@ defmodule Apiary.Findings do
         where: f.work_item_id == ^id and f.take_in == ^take_in,
         where: f.stage_id == ^stage_id and f.state == "open",
         order_by: [desc: f.severity == "blocking", asc: f.number],
-        select: %{number: f.number, severity: f.severity, point: f.point}
+        select: %{number: f.number, severity: f.severity, point: f.point, fix: f.fix}
     )
   end
 
   @doc """
   The text of each of `open` (`open/2`) for a person who reads them in one line each: the
-  finding's id and its point, as a sentence.
+  finding's id and its point, as a sentence. With `fixes` true, the finding's fix follows
+  its point where it has one, as at a loop's round limit (`Apiary.Stages.Runner`): on the
+  same line, each run of white space in it one space, as a sentence.
   """
-  @spec texts([map]) :: [String.t()]
-  def texts(open) do
-    for %{number: number, point: point} <- open do
-      point = if String.ends_with?(point, [".", "!", "?"]), do: point, else: point <> "."
-      "#{Finding.id(number)}: #{point}"
+  @spec texts([map], boolean) :: [String.t()]
+  def texts(open, fixes \\ false) do
+    for %{number: number, point: point} = finding <- open do
+      text = "#{Finding.id(number)}: #{sentence(point)}"
+
+      case finding do
+        %{fix: fix} when fixes and is_binary(fix) ->
+          case fix |> String.split() |> Enum.join(" ") do
+            "" -> text
+            fix -> text <> " " <> sentence(fix)
+          end
+
+        _other ->
+          text
+      end
     end
   end
+
+  @doc """
+  `text` as a sentence: as it is where it ends with a full stop, a question mark or an
+  exclamation mark, else with a full stop after it.
+  """
+  @spec sentence(String.t()) :: String.t()
+  def sentence(text),
+    do: if(String.ends_with?(text, [".", "!", "?"]), do: text, else: text <> ".")
 
   @doc "The numbers of the open blocking findings that the stage `stage_id` owns (`open/2`)."
   @spec open_blocking(WorkItem.t(), String.t() | nil) :: [pos_integer]
@@ -321,6 +341,12 @@ defmodule Apiary.Findings do
   that a stage other than its `run_stage_id` owns, checked under the lock;
   `{:error, :base_changed}` for a base that differs from the one stored. An error writes
   nothing.
+
+  A batch with a close checks the gate of the work item's stage again, in the same
+  transaction (`Apiary.Stages.findings_closed/1`): a stage that waits at a gate `none`
+  and owns no open blocking finding passes it. Where the store cannot read a file that the
+  check reads or the pass sends, `Apiary.Stages.VerdictUnreadable` or
+  `Apiary.Stages.DeliveryUnreadable` raises and nothing is written.
   """
   @spec post(WorkItem.t(), map, map) ::
           {:ok, %{created: [{String.t(), String.t()}], open_blocking: [{String.t(), integer}]}}
@@ -337,12 +363,33 @@ defmodule Apiary.Findings do
            nil <- Apiary.Runs.PushedCommit.refusal(queued),
            :ok <- write_bases(held, batch.bases),
            {:ok, created} <- write_events(held, run, batch.events) do
-        {:ok, %{created: created, open_blocking: open_blocking_counts(held)}}
+        {:ok,
+         %{
+           created: created,
+           open_blocking: open_blocking_counts(held),
+           told: gate_again(held, batch.events)
+         }}
       else
         {:error, _reason} = error -> error
         _gone -> {:error, :not_found}
       end
     end)
+    |> case do
+      {:ok, %{told: told} = posted} ->
+        Apiary.Dispatches.broadcast(told)
+        {:ok, Map.delete(posted, :told)}
+
+      error ->
+        error
+    end
+  end
+
+  # The work items to tell once the batch commits: those whose stage passed its gate after
+  # a close in the batch (`Apiary.Stages.findings_closed/1`).
+  defp gate_again(held, events) do
+    if Apiary.Stages.on?() and Enum.any?(events, &(&1.kind in ["close_fixed", "close_dismissed"])),
+      do: Apiary.Stages.findings_closed(held.id),
+      else: []
   end
 
   defp held(%WorkItem{id: id, workspace_id: workspace_id}) do
