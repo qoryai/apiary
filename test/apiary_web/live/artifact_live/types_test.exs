@@ -524,6 +524,48 @@ defmodule ApiaryWeb.ArtifactLive.TypesTest do
     end
   end
 
+  describe "a custom type that the harness defines with a schema and does not deliver" do
+    # The current process version has the entry of `submission`, with its schema and no
+    # `deliver`, as Update from harness saves it.
+    setup ctx do
+      version = Processes.current(ctx.scope.workspace)
+
+      entry = %{
+        "name" => "submission",
+        "base_view" => "structured",
+        "json_schema" => %{"type" => "object", "required" => ["summary"]}
+      }
+
+      {1, _rows} =
+        Repo.update_all(from(v in Processes.Version, where: v.id == ^version.id),
+          set: [template: Map.put(version.template || %{}, "artifact_types", [entry])]
+        )
+
+      submission =
+        Artifacts.type(ctx.scope.workspace, "submission") ||
+          custom!(ctx.scope, %{
+            "name" => "submission",
+            "base_view" => "structured",
+            "json_schema" => %{"type" => "object"}
+          })
+
+      %{submission: submission}
+    end
+
+    test "shows Set by the harness with no Edit, and refuses an edit", ctx do
+      {:ok, view, _html} = live(ctx.conn, types_path(ctx.scope))
+      row = "#artifact-type-#{ctx.submission.public_id}"
+
+      assert has_element?(view, row, "Set by the harness")
+      refute has_element?(view, "#{row}-menu")
+      refute has_element?(view, "#{row} a", "Edit")
+      assert has_element?(view, "#artifact-type-submission-set-by-harness")
+
+      assert {:error, :set_by_harness} =
+               Artifacts.update_type(ctx.scope, ctx.submission, %{"size_limit" => 1000})
+    end
+  end
+
   describe "?name=" do
     test "opens the add form with a free, well-formed name filled in", ctx do
       {:ok, view, _html} = live(ctx.conn, types_path(ctx.scope, "?name=demo-findings"))

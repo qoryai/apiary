@@ -2271,7 +2271,7 @@ defmodule Apiary.Stacks.Sources do
          "type" => template.type,
          "version" => nil
        }
-       |> Apiary.Processes.with_delivered(template)
+       |> Apiary.Processes.with_type_entries(template)
        |> Apiary.Processes.with_type_settings(template)}
     end
   end

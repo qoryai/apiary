@@ -23,7 +23,9 @@ defmodule Apiary.Artifacts.Type do
   # `max_files` the most files of one version; a structured type has exactly one file.
   # `json_schema` is the JSON Schema a structured type's file is validated against: a
   # custom type's in its row, a standard type's under `priv/schemas/artifacts/`
-  # (`schema_path`). `withdrawable` is false for a type whose template sets it, and then a
+  # (`schema_path`). A run's version of a custom type that the harness defines is checked
+  # against the schema in the record of the run's process version instead
+  # (`Apiary.Artifacts`). `withdrawable` is false for a type whose template sets it, and then a
   # run cannot withdraw a name of the type (`Apiary.Artifacts.withdraw/4`); a custom type
   # has it in its row, set at creation only, and a standard type has it from its
   # workspace's `locked_standard_types` (`Apiary.Artifacts.type/2`). It is true for every

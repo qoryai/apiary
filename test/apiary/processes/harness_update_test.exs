@@ -228,7 +228,11 @@ defmodule Apiary.Processes.HarnessUpdateTest do
                }
              ]
 
-      assert update.template == %{
+      # The record keeps the entry of `submission`, defined with a schema, and not that of
+      # `spec`, a document type.
+      assert {[%{"name" => "submission"}], record} = Map.pop(update.template, "artifact_types")
+
+      assert record == %{
                "source" => "qory",
                "git" => Qory.git(),
                "commit" => commit,
@@ -583,11 +587,16 @@ defmodule Apiary.Processes.HarnessUpdateTest do
       end
     end
 
-    test "keeps no delivered types where no type of the template has deliver", ctx do
+    test "keeps the types defined with a schema where no type of the template has deliver",
+         ctx do
       main_at!(described())
       {:ok, update} = HarnessUpdate.read(ctx.scope, ctx.workspace)
       assert {:ok, version} = HarnessUpdate.save(ctx.scope, ctx.workspace, update)
-      refute Map.has_key?(version.template, "artifact_types")
+
+      assert [%{"name" => "submission", "base_view" => "structured", "json_schema" => %{}}] =
+               version.template["artifact_types"]
+
+      assert Apiary.Processes.delivered_entries(version.template) == []
     end
 
     test "saves the template as the current version, with its types and its commit", ctx do

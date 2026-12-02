@@ -21,8 +21,9 @@ defmodule Apiary.Processes.Version do
     harness it was read at, `version` nil, and `added_types`, the names of the artifact
     types its save added, where it added any. A template's record also has
     `artifact_types`, only the entries of the template's `artifact_types` that have
-    `deliver` (`%{"send" => send}`, `end_of_run` or `after_gate`), as the file has them,
-    where it has any. A version saved before Qory Apiary dropped the submit step may also
+    `deliver` (`%{"send" => send}`, `end_of_run` or `after_gate`), or that define a
+    structured type with a JSON Schema, as the file has them, where it has any. A record
+    saved before Qory Apiary kept the second kind has only the first. A version saved before Qory Apiary dropped the submit step may also
     have `submit`, `%{"type" => type, "send" => send}`, and `submit_schema`; only the stage
     tab and the Workflow tab of a work item on that version read `submit`. A version based
     on it does not get `submit`: the copy of the record that
