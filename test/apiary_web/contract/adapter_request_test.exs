@@ -291,8 +291,11 @@ defmodule ApiaryWeb.Contract.AdapterRequestTest do
         Map.put(body(), "sync", Map.put(sync, "minimum_interval", "300")),
         Map.put(body(), "sync", Map.delete(sync, "sends_changes")),
         Map.put(body(), "sync", Map.put(sync, "sends_changes", "false")),
-        Map.put(body(), "sync", Map.put(sync, "pulls", true)),
-        Map.put(body(), "name", "Acme")
+        Map.merge(body(), %{
+          "sync" => Map.put(sync, "pulls", true),
+          "must_understand" => ["/sync/pulls"]
+        }),
+        Map.merge(body(), %{"name" => "Acme", "must_understand" => ["/name"]})
       ]
 
       for body <- bodies do

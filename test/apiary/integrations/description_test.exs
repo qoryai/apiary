@@ -488,6 +488,88 @@ defmodule Apiary.Integrations.DescriptionTest do
                parse(Map.put(minimal, "domains", ["software"]))
     end
 
+    test "is read with a top-level member the schema does not define, as without it" do
+      assert {:ok, read} = parse(github_description())
+
+      for changed <- [
+            Map.put(github_description(), "publisher", "Acme"),
+            Map.put(github_description(), "zz", %{"a" => [1]}),
+            Map.put(github_description(), "Must_Understand", ["/zz"])
+          ] do
+        assert {:ok, changed_read} = parse(changed)
+        assert Map.drop(changed_read, [:document]) == Map.drop(read, [:document])
+      end
+    end
+
+    # The pointers the schema's `must_understand` allows and Qory Apiary does not read.
+    @not_read ~w(
+      /links /links/# /links/#/system /links/#/template
+      /roles/model_provider/key_lifetime_days /roles/model_provider/apis/#/oauth_refresh/scope
+      /roles/source/connect /roles/source/credential_scope /roles/source/description
+      /roles/source/disconnect /roles/source/program /roles/source/setup
+      /roles/source/setup/command /roles/source/setup/help /roles/source/start
+    )
+
+    defp listing(pointer), do: Map.put(github_description(), "must_understand", [pointer])
+
+    # A pointer of `pointer`'s form: `0` for an index, `a` for a member name, `/a/b` below.
+    defp instance(pointer) do
+      pointer
+      |> String.replace("/**", "/a/b")
+      |> String.replace("#", "0")
+      |> String.replace("*", "a")
+    end
+
+    test "Qory Apiary reads every pointer the schema allows but the ones it does not read" do
+      schema =
+        Apiary.MustUnderstandPointers.schema(
+          Path.expand("../../../priv/contract/integration/description.schema.json", __DIR__)
+        )
+
+      # Below `settings`, which the schema allows at any depth, Qory Apiary reads only a
+      # part: the tests below hold it.
+      not_read =
+        for pointer <- schema,
+            pointer != "/settings/**",
+            not Description.reads?(instance(pointer)),
+            do: pointer
+
+      assert "/settings/**" in schema
+      assert Enum.sort(not_read) == Enum.sort(@not_read)
+    end
+
+    test "is read when its must_understand lists only members Qory Apiary reads" do
+      for list <- [[], ["/name", "/version"], ["/roles/credential/argument", "/settings"]],
+          do: assert({:ok, _} = parse(Map.put(github_description(), "must_understand", list)))
+
+      for pointer <- Description.read_pointers() do
+        assert {:ok, _} = parse(listing(instance(pointer))), pointer
+      end
+
+      # Below `settings`: each property's schema, and what the properties refer to.
+      for pointer <- ~w(/settings/properties/api_url/maxLength /settings/properties/a/b/c
+                        /settings/$defs/host /settings/definitions/host /settings/$id) do
+        assert {:ok, _} = parse(listing(pointer)), pointer
+      end
+    end
+
+    test "is refused when its must_understand lists a member Qory Apiary does not read" do
+      # Each a pointer the schema allows, refused as one Qory Apiary does not read.
+      for pointer <-
+            Enum.map(@not_read, &instance/1) ++
+              ~w(/settings/zz /settings/required /settings/type /settings/oneOf) do
+        assert {:error, {:description_invalid, problems}} = parse(listing(pointer)), pointer
+        assert {:must_understand, pointer} in problems, pointer
+      end
+
+      # A pointer the schema does not allow, refused by the schema.
+      for list <- [["/zz"], ["/name", "/zz"], ["/roles/source/setup/zz"]] do
+        assert {:error, {:description_invalid, _}} =
+                 parse(Map.put(github_description(), "must_understand", list)),
+               inspect(list)
+      end
+    end
+
     test "is read with a role Qory Apiary does not know, which it leaves as it is" do
       assert {:ok, tracker} = parse(tracker_description())
       assert tracker.roles == ["acme_role", "credential"]

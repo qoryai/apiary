@@ -346,7 +346,11 @@ the body, the `time`), the first of these that applies is the answer:
 provisioner contract, `contracts/provisioner/v1` of `qoryai/integrations`). Qory Apiary
 serves revision 1 of that contract alone: a request whose `X-Qory-Contract-Version` names
 any other revision is refused `400` `unsupported_contract_version`, and each claim answer
-has `revision` 1. A claim answer is a request for a machine: `version`, `revision`,
+has `revision` 1. Qory Apiary ignores a member of a request that the contract does not
+define, at any depth, and keeps nothing of it: an offer is kept with its five members
+alone. Qory Apiary reads every member that the contract defines. A request whose
+`must_understand` lists any other member gets `400` `invalid_request`, and so does a list
+that breaks the contract's bounds (Members a reader does not define). A claim answer is a request for a machine: `version`, `revision`,
 `dispatch_id`, `pool_id` (the claiming key's node pool), `lease_until`, `run_code`,
 `gateway_url` and `max_lifetime_minutes`, sent with `Cache-Control: no-store`, and nothing of the run, neither its `run_id`, its
 `step`, its `access`, its `target`, its `subject` nor its `trigger`. The machine lifetime,
@@ -723,8 +727,9 @@ The machine log is what the machine a starter created for a dispatch wrote, uplo
 per dispatch, before or after the dispatch ends, whether or not a run opened
 (`machine-log.schema.json`, `Apiary.Dispatches.MachineLogs`). The body is `version` 1,
 `time`, `log`, text of at most 786,432 characters with no U+0000, and an optional
-`truncated`; anything else is `400` `invalid_request`, and a body over 1 MiB is `413`. The
-refusals come in the contract's order: `403` `forbidden` for an unknown dispatch, another
+`truncated`; a body without one of the first three, or with a value of the wrong form, is
+`400` `invalid_request`, and a body over 1 MiB is `413`. The refusals come in the
+contract's order: `403` `forbidden` for an unknown dispatch, another
 pool's, or a key the action is refused to, one answer; `409` `machine_log_exists` for a
 dispatch with a machine log already; and `503` `unavailable` last, for a file that could
 not be written, after which nothing was kept. It is never `410` `gone` or `409`
@@ -749,13 +754,13 @@ The machine end is what the starter reports about the removal of the machine it 
 a dispatch (`machine-end.schema.json`, `Apiary.Dispatches.MachineEnds`): `deleting`, the
 removal was requested and the machine may still exist; `gone`, the starter confirmed that
 the machine no longer exists; `delete_failed`, the removal failed and the machine still
-exists. The body is exactly `version` 1, `time` and `state`; anything else is `400`
-`invalid_request`. The refusals come in the contract's order: `403` `forbidden` for an
-unknown dispatch, another pool's, or a key the action is refused to, one answer; and `503`
-`unavailable` for a report that could not be stored, after which nothing was written. It is
-never `410` `gone` or `409` `lease_expired`. Else the signed `204`, with no body. Every
-accepted report replaces the state on the dispatch, `machine_end_state`, and its time,
-`machine_end_at`, in the order the reports take the dispatch's row lock; `gone` is final,
+exists. The body is `version` 1, `time` and `state`; a body without one of them, or with a
+value of the wrong form, is `400` `invalid_request`. The refusals come in the contract's
+order: `403` `forbidden` for an unknown dispatch, another pool's, or a key the action is
+refused to, one answer; and `503` `unavailable` for a report that could not be stored,
+after which nothing was written. It is never `410` `gone` or `409` `lease_expired`. Else
+the signed `204`, with no body. Every accepted report replaces the state on the dispatch,
+`machine_end_state`, and its time, `machine_end_at`, in the order the reports take the dispatch's row lock; `gone` is final,
 and a later report changes nothing and is still `204`. The trail keeps three entries of
 `dispatch.machine_end` for a dispatch at most, about the pool: its first report, its first
 `delete_failed` and its `gone`. After each accepted report that the dispatch does not keep
@@ -1799,6 +1804,22 @@ recorded contract version as it is. The Forager version never decides the answer
 - if recording the use fails, the request still succeeds.
 
 No header value makes the endpoint answer `500`.
+
+## Members a reader does not define
+
+These readers of Qory Apiary ignore a member that their schema does not define, at any
+depth: a node pool's requests (A run of the queue), the next-session request
+([run-api.md](contract/run-api.md)), an adapter's declaration, listing of collections,
+sources disconnect, grant report, grant end and secrets upload, the plaintext of its
+sealed secrets, its connect return token and its answer to `resolve`, and a source's
+items, comments and failure reports. A sender that needs a member acted on lists the
+member's JSON Pointer in the document's `must_understand`, above all a member that
+narrows something, such as an expiry, a limit or a restriction, since a reader that
+ignored it would allow more than the sender meant. The reader refuses a document whose
+`must_understand` lists a member that the reader does not read, with the refusal it gives
+a document of the wrong form, `400` `invalid_request` for a request. It refuses a list that
+breaks the bounds too: at most 32 pointers, none twice, each at most 256 characters (and
+1,024 bytes), with no line feed, and with `~` only as `~0` or `~1`.
 
 ## Assumed
 

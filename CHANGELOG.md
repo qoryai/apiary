@@ -2188,6 +2188,24 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   switch, and the server refused a move back. Every other move there is still refused.
 <!-- /feature -->
 <!-- feature: factory -->
+- A node pool's starter may send a member that the provisioner contract does not define.
+  Qory Apiary ignores it, at any depth, unless the request's `must_understand` lists it. A
+  request whose `must_understand` lists a member Qory Apiary does not read gets `400`
+  `invalid_request`.
+- An adapter, a source or a run may send a member its contract does not define in these
+  bodies: an adapter's declaration, listing of collections, sources disconnect, grant
+  report, grant end, secrets upload and the secrets sealed in it, connect return token and
+  answer to `resolve`; a source's items, comments and failure reports; and a run's
+  next-session request. Qory Apiary ignores the member, at any depth. A request whose
+  `must_understand` lists a member Qory Apiary does not read gets `400` `invalid_request`;
+  a connect return token or an answer to `resolve` with such a list is refused. An
+  adapter's answers to `run-credential`, `read` and `read-public`, and a run's push,
+  verdict and repositories bodies, still refuse a member they do not define. Of a run
+  credential, Qory Apiary keeps and passes on to the run only the members it reads.
+- A description whose top-level `must_understand` lists a member Qory Apiary does not
+  read, such as `/links`, is refused.
+<!-- /feature -->
+<!-- feature: factory -->
 - A run's deadline follows its session time limits: the first session's limit plus 2 hours
   from the attach, then each later session's limit plus 2 hours from the end of the session
   before. Before, every run had 24 hours and 15 minutes. The machine lifetime in the claim
