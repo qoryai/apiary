@@ -2785,6 +2785,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   see more than the organisation was granted. An instance admin who reaches an
   organisation through the instance is shown every feature.
 <!-- /feature -->
+<!-- feature: managed_organisations, workflow_model -->
+- On the Artifact types page of a workspace an operator operates, the organisation's
+  owners and admins no longer read "To change the schema, ask the operator of this
+  workspace." under the table. They see the same line as everyone else, with the link to
+  Harness settings.
+<!-- /feature -->
 
 <!-- feature: factory, secrets -->
 - A model provider follows the catalogue entry of its kind in the Qory Apiary release it
@@ -3423,7 +3429,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   against the workspace's type, which Update from harness does not change, so a run's
   version of the new shape was refused. On the Artifact types page such a type shows Set
   by the harness and has no Edit and no Delete. A type made on that page is checked
-  against its row and can be edited, as before.
+  against its row and can be edited, as before. Under the table, one line covers every
+  type the harness sets, with a link to Harness settings: "Set by the harness. To change
+  it, change the harness, then use Update from harness." Before, the page showed a line
+  for each such type.
 - A version or a verdict that a session of a shared run sent, and that arrived after the
   run's next session started, has the workflow of the session that sent it.
 - A failed output check or Run another round that starts a loop again counts as that loop's
