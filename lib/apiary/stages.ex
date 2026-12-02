@@ -2891,8 +2891,9 @@ defmodule Apiary.Stages do
   # returned_inputs/4 is, for a work item whose stage was last entered by a return of a
   # later stage's run (`returned!/3`), the newest version of `verdict` and then of
   # `verification` that run made (`run_id`; the sessions of a shared run are one run),
-  # marked `from: :return` and not required; a type the run did not make has no entry, so
-  # an earlier run's verification never stands in for it. A version in `listed` (the entries
+  # or a run it continues after a pause (`continued_ids/1`), marked `from: :return` and not
+  # required; a type none of them made has no entry, so a verification of an earlier round
+  # never stands in for it. A version in `listed` (the entries
   # already there) is left out. The entries last until the stage's gate passes again or the
   # work item leaves the stage by a move: an approval of the stage, or a person's move out
   # of it, made after the return (`left_since?/2`). A Request changes at the gate, a move
@@ -2905,10 +2906,11 @@ defmodule Apiary.Stages do
          false <- left_since?(work_item, run) do
       listed_ids = for %{version: %{id: id}} <- listed, do: id
       approvals = approvals_by_version(work_item)
+      run_ids = continued_ids(run)
 
       found =
         for type <- @returned_types,
-            found = newest_made_in(artifacts, type, run.stage_id, &(&1.run_id == run.id)),
+            found = newest_made_in(artifacts, type, run.stage_id, &(&1.run_id in run_ids)),
             found.public_id not in listed_ids,
             do: {type, found}
 
@@ -2928,6 +2930,37 @@ defmodule Apiary.Stages do
   end
 
   defp returned_inputs(%WorkItem{}, _stage, _artifacts, _listed), do: []
+
+  # continued_ids/1 is the id of `run` and of each run of its work item that it continues,
+  # back to the first: the run its `continues_id` links to, that run's, and so on, at most
+  # 256 links, as `Apiary.Runs.Transcript.continued_runs/1` follows them. Only a pause sets
+  # `continues_id` (`Apiary.Dispatches.requeue_for_pause/3`), and the continuation keeps
+  # the paused run's place, so the stage runner reads them as one run.
+  defp continued_ids(%DispatchRun{id: id, continues_id: nil}), do: [id]
+
+  defp continued_ids(%DispatchRun{id: id, continues_id: paused_id, work_item_id: work_item_id}) do
+    first =
+      from(d in DispatchRun,
+        where: d.id == ^paused_id and d.work_item_id == ^work_item_id,
+        select: %{id: d.id, continues_id: d.continues_id, depth: type(^1, :integer)}
+      )
+
+    next =
+      from(d in DispatchRun,
+        join: c in "continued",
+        on: d.id == c.continues_id,
+        where: c.depth < 256 and d.work_item_id == ^work_item_id,
+        select: %{id: d.id, continues_id: d.continues_id, depth: c.depth + 1}
+      )
+
+    continued =
+      from(c in "continued", select: type(c.id, Ecto.UUID))
+      |> recursive_ctes(true)
+      |> with_cte("continued", as: ^union_all(first, ^next))
+      |> Repo.all()
+
+    [id | continued]
+  end
 
   # The newest run of the work item's take in that returned it to `stage` (`returned_to`),
   # by `returned_at`, nil for none.

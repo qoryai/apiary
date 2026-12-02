@@ -1391,6 +1391,78 @@ defmodule Apiary.Stages.SharedRunTest do
            ) == [{"verdict", verdict.public_id}, {"verification", verification.public_id}]
   end
 
+  test "after a return by the continuation of a paused shared run, Build lists the " <>
+         "verification the paused run made",
+       %{scope: scope} do
+    none = %{"gate" => %{"kind" => "none"}}
+
+    save!(scope, [
+      stage(@build, "Build", workflows(["implement-changes"]), none),
+      stage(
+        @verify,
+        "Verify",
+        [
+          %{"workflow" => "capture-demos"},
+          %{"workflow" => "verify-a-ticket", "return" => %{"stage" => @build, "limit" => 2}}
+        ],
+        %{"shared_run" => true}
+      )
+    ])
+
+    passed = fn run, _registered -> verdict!(run, "passed") end
+    work_item = scope |> taken_in_fixture() |> end_run!(passed)
+    assert %WorkItem{stage_id: @verify, stage_state: :running} = work_item
+
+    run = newest_run(work_item)
+    walk!(run, :read)
+    claim!(run)
+
+    # Session 1, capture-demos, makes the verification; the run then pauses in session 2.
+    {:ok, verification} =
+      Stages.Artifacts.push(
+        {:run, run},
+        work_item,
+        "verification",
+        [json_file("verification", verification_document())],
+        stage_id: @verify
+      )
+
+    :ok = verdict!(run, "passed")
+    assert {:session, %{workflow: "verify-a-ticket"}} = report(run, 1)
+
+    {:ok, continuation} =
+      Repo.transact(fn ->
+        run
+        |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+        |> Repo.update!()
+        |> Apiary.Dispatches.requeue_for_pause(nil, nil)
+      end)
+
+    assert %DispatchRun{workflow: "verify-a-ticket", stage_entry: 1} = continuation
+    assert continuation.continues_id == run.id
+    walk!(continuation, :read)
+    claim!(continuation)
+
+    # The continuation's verify-a-ticket asks for changes, which returns the work item.
+    {:ok, verdict} =
+      Stages.Artifacts.push_json(
+        {:run, continuation},
+        work_item,
+        "verdict",
+        %{"verdict" => "changes-requested"},
+        stage_id: @verify
+      )
+
+    report(continuation, 1)
+    assert %WorkItem{stage_id: @build} = reload(work_item)
+    assert %DispatchRun{returned_to: @build} = Repo.get!(DispatchRun, continuation.id)
+
+    assert for(
+             %{from: :return, type: type, version: %{id: id}} <- Stages.inputs(work_item),
+             do: {type, id}
+           ) == [{"verdict", verdict.public_id}, {"verification", verification.public_id}]
+  end
+
   test "a last stage with gate none closes the work item at the end of the run's last session",
        %{scope: scope} do
     save!(scope, [
