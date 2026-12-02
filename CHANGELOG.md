@@ -3442,6 +3442,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   for changes reads "did not pass" in the run's rows, in place of what it recorded. A
   process version that moves such a workflow to another place in the sequence keeps its
   count, and another workflow put at its old place counts from 0.
+- After a run returns the work item to an earlier stage, the runs of that stage get only
+  the verdict and the verification that the returning run made, before or after a pause.
+  Before, they got the newest verification of the returning stage, so a run that returned
+  with no verification used an earlier round's verification, and Build raised rows it had
+  already fixed.
 - A track that skips a stage the work item already went through in its take in is no
   longer offered. After a move back, a gate refuses it with the line "Choose another
   track. Fast track skips Shape, which this work item already went through." The track

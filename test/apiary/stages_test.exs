@@ -7870,6 +7870,94 @@ defmodule Apiary.StagesTest do
       assert length(versions(work_item, "verification")) == 2
     end
 
+    # The run of Verify that returned the work item to Build last.
+    defp returning_run(work_item),
+      do:
+        Repo.one!(
+          from d in DispatchRun,
+            where: d.work_item_id == ^work_item.id and d.returned_to == ^@build,
+            order_by: [desc: d.returned_at],
+            limit: 1
+        )
+
+    defp made_by(work_item, type, run) do
+      for v <- versions(work_item, type), v.run_id == run.id, do: v.public_id
+    end
+
+    test "a return for a criterion that is not met lists the verdict and the verification " <>
+           "of the run that returned it",
+         %{scope: scope} do
+      work_item = in_verify!(scope) |> returned_by("# First")
+      work_item = end_run!(work_item, verdict("passed")) |> returned_by("# Second")
+      run = returning_run(work_item)
+
+      # The run wrote a verification with a criterion not met (`checked/2`), then its
+      # changes-requested verdict.
+      assert [verdict] = made_by(work_item, "verdict", run)
+      assert [verification] = made_by(work_item, "verification", run)
+      assert length(versions(work_item, "verification")) == 2
+
+      assert from_return(work_item) == [{"verdict", verdict}, {"verification", verification}]
+    end
+
+    test "a not-met return whose run pushed the same verification again lists the new " <>
+           "version",
+         %{scope: scope} do
+      work_item = in_verify!(scope) |> returned_by("# Unchanged")
+      [first] = versions(work_item, "verification")
+
+      work_item = end_run!(work_item, verdict("passed")) |> returned_by("# Unchanged")
+      run = returning_run(work_item)
+
+      # The second push has the same files as the first and is a new version of the run.
+      assert [%{number: 1}, %{number: 2} = second] =
+               work_item |> versions("verification") |> Enum.sort_by(& &1.number)
+
+      assert second.run_id == run.id and first.run_id != run.id
+      assert Enum.map(second.files, & &1.store_key) == Enum.map(first.files, & &1.store_key)
+
+      assert [verdict] = made_by(work_item, "verdict", run)
+      assert from_return(work_item) == [{"verdict", verdict}, {"verification", second.public_id}]
+    end
+
+    test "a return by a run that made only a verdict lists no verification, though an " <>
+           "earlier run of Verify made one",
+         %{scope: scope} do
+      work_item = in_verify!(scope) |> returned_by("# First")
+      work_item = end_run!(work_item, verdict("passed")) |> returned_by(nil)
+      run = returning_run(work_item)
+
+      assert [verdict] = made_by(work_item, "verdict", run)
+      assert made_by(work_item, "verification", run) == []
+      assert [_first] = versions(work_item, "verification")
+
+      assert from_return(work_item) == [{"verdict", verdict}]
+    end
+
+    test "the verdict and the verification of an earlier run of Verify are not listed",
+         %{scope: scope} do
+      work_item = in_verify!(scope) |> returned_by("# First") |> in_verify_again!()
+      run = newest_run(work_item)
+      assert %DispatchRun{stage_id: @verify, returned_to: nil} = run
+
+      # Verify's second run returns the work item to Build before it makes a version.
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^run.id),
+          set: [returned_to: @build, returned_at: DateTime.utc_now()]
+        )
+
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
+          set: [stage_id: @build, stage_state: :running, stage_entry: 0]
+        )
+
+      # Verify's first run made a verdict and a verification; the second run made none.
+      assert [_first] = for(v <- versions(work_item, "verdict"), v.stage_id == @verify, do: v)
+      assert [_first] = versions(work_item, "verification")
+      assert made_by(work_item, "verdict", run) == []
+      assert from_return(reload(work_item)) == []
+    end
+
     test "a Request changes at Build's gate, and a decision in another stage, end nothing",
          %{scope: scope} do
       work_item = in_verify!(scope) |> returned_by("# Criterion 2 fails")
