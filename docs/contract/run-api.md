@@ -895,8 +895,8 @@ The body, at most 64 KiB:
   already entered in its current take in, as after a move back. A proposed track that
   skips such a stage is stored with the verdict, and the approval records another track.
   A verdict with no `track` proposes none, and so does a verdict that a workflow with
-  `judges: false` pushes: the approval then records the track of the newest verdict with a
-  `track` that a judging workflow pushed.
+  `judges: false` pushes: the track that the approval checks on these terms is then the
+  track of the newest verdict with a `track` that a judging workflow pushed.
 - `full_suite`: optional, for any verdict. The result of the run of the full test suite, as
   the run reports it. `state` is required and is `passed`, `failed` or `not_run`.
   - With `passed` or `failed`, `minutes` is required: how long the run took, a number from 0
