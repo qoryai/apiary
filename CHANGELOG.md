@@ -2496,6 +2496,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   file that matches `acceptance-criteria.schema.json` or `verification.schema.json`, and
   any other file, Markdown too, is `422` `invalid_artifact`. A criterion's id is once in
   the criteria. Qory Apiary reads no output's Markdown for data.
+- A verification has a fifth member, `failed_scenarios`, required: each demo scenario
+  that failed, `{"scenario": "scenario-2", "cause": "The total stays at 40."}`, and `[]`
+  when none failed. The copy of qory's verification format moves to the contract's
+  current one, so a push of a verification without `failed_scenarios` is `422`
+  `invalid_artifact`, "at #, property 'failed_scenarios' is required". With it, a text
+  or a line of a verification has no format character (Unicode category Cf) other than
+  U+200C and U+200D, as in the questions format.
 - The standard artifact type `explainer` is now `walkthrough`, a document of one Markdown
   file of up to 1 MiB. A run's push of `explainer`, or a template that lists `explainer`
   by name alone, fails, as with any type that is not standard.

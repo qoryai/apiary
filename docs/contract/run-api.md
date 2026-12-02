@@ -554,7 +554,13 @@ Checks, in order, after the checks of every request:
    `verification.schema.json`, copied to `priv/schemas/artifacts/`); Qory Apiary reads
    no Markdown of either type. A criterion whose id an earlier criterion has is refused
    at its id, the fix first: "at #/criteria/2/id, give criterion 3 an id that no earlier
-   criterion has: ac-1 is taken".
+   criterion has: ac-1 is taken". A verification has 5 members, each required:
+   `target_version`, `matrix`, `not_verified`, `failed_scenarios` and `model_families`.
+   `failed_scenarios` lists each demo scenario that failed, with the cause, such as
+   `{"scenario": "scenario-2", "cause": "The total stays at 40."}`, and is `[]` when none
+   failed. A verification without it is refused as "at #, property 'failed_scenarios' is
+   required", and a failed scenario with another member or with no `cause` at its place,
+   such as "at #/failed_scenarios/0, property 'cause' is required".
 
    A version of `proposal` has at most 10 files and 5 MiB (5242880 bytes) together:
 
