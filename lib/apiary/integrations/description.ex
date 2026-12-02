@@ -27,6 +27,14 @@ defmodule Apiary.Integrations.Description do
       (`reads?/1`), such as `/links`, which Qory Apiary keeps and does not read, or
       `/roles/source/program`, which only the program's host reads.
 
+  The `auth` of a model provider's API is the Forager contract's `auth.schema.json`
+  (vendored under `priv/contract/`), which takes a member it does not define. Such a
+  member is read and kept in the document, and a run's configuration leaves it out, as it
+  leaves out `must_understand`: the configuration takes only the six members the schema
+  defines besides `must_understand`. The schema refuses an auth whose `must_understand`
+  lists such a member, or `/must_understand`, so the description is refused and no run
+  of it gets a key with that auth.
+
   A role other than `credential` is read as it is: the `source` and `model_provider`
   roles once the schema has checked their shapes, and, in the program form, a role the
   schema does not name whatever it holds, once its name matches the schema's pattern and

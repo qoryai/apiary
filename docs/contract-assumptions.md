@@ -1864,6 +1864,18 @@ a document of the wrong form, `400` `invalid_request` for a request. It refuses 
 breaks the bounds too: at most 32 pointers, none twice, each at most 256 characters (and
 1,024 bytes), with no line feed, and with `~` only as `~0` or `~1`.
 
+The `auth` of a model provider's API in an integration's description is the Forager
+contract's `auth.schema.json`, open at its root. Qory Apiary reads a description whose
+auth has a member that the contract does not define, and leaves the member out of the
+run's configuration, as it leaves out the auth's `must_understand`: the configuration's
+auth has only `scheme`, `header`, `username`, `oauth`, `account_header` and
+`account_claim` (`Apiary.Runs.ProviderCredential`). An auth whose `must_understand` lists
+any other member, `/must_understand` included, breaks the schema, so the description is
+refused (`description_invalid`): a release with it does not become ready, and an
+adapter's declaration with it gets `400` `invalid_request`. A service definition's auth
+is a separate schema of Qory Apiary, closed to any member it does not define, and takes
+no `must_understand`.
+
 ## Assumed
 
 The contract has not fixed these; Qory Apiary chose, and Forager should match:

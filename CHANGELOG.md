@@ -2236,6 +2236,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   credential, Qory Apiary keeps and passes on to the run only the members it reads.
 - A description whose top-level `must_understand` lists a member Qory Apiary does not
   read, such as `/links`, is refused.
+- An API's `auth` in an integration's description may have a member that the contract
+  does not define. Qory Apiary reads the description and leaves the member out of the
+  run's configuration. A description whose `auth` lists such a member in
+  `must_understand` is refused, and Qory Apiary sends no key for it.
 <!-- /feature -->
 <!-- feature: factory -->
 - A run's deadline follows its session time limits: the first session's limit plus 2 hours

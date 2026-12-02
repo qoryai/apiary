@@ -191,8 +191,9 @@ defmodule Apiary.Kinds.ServicesTest do
 
       # `oauth` marks a model key, which comes from a model provider; a service's value
       # is never one, and `account_header` and `account_claim` go only with `oauth`.
-      # `must_understand` lists the members a reader must understand: a definition's auth
-      # has only members Qory Apiary reads, so it takes no such list.
+      # `must_understand` lists the members a reader must understand. Only Qory Apiary
+      # reads a service definition, and the definition's auth takes no member that Qory
+      # Apiary does not read, so it stays closed and takes no such list.
       left_out = ~w(oauth account_header account_claim must_understand)
 
       for member <- left_out do
