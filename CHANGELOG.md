@@ -2205,7 +2205,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- feature: secrets -->
 - The Forager contract is vendored at a later commit. `NODE_USE_ENV_PROXY` is on Forager's
   deny list of variables: a run receives no variable of that name, and the form and the
-  list say so.
+  list say so. The contract also has `dev.qory.session.resume`, whether a session restored
+  the conversation of the paused run that its run continues, and `with_prefix` on a
+  variable that `dev.qory.run.policy_applied` lists as lost. Qory Apiary reads neither, so
+  no run changes.
 <!-- /feature -->
 <!-- feature: workflow_model -->
 - An escalation that offers **Switch to `<track>`** also offers the list of earlier stages

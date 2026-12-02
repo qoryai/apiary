@@ -383,7 +383,19 @@ defmodule Apiary.Kinds.ServicesTest do
                                   invalid/run-configuration-beyond-schema-credentials-push-steps.json
                                   invalid/run-configuration-credentials-api-steps.json
                                   invalid/run-configuration-credentials-steps-no-paths.json
-                                  invalid/run-configuration-credentials-steps-write.json),
+                                  invalid/run-configuration-credentials-steps-write.json
+                                  batch/policy-applied-with-prefix-applies.json
+                                  batch/policy-applied-with-prefix-denied.json
+                                  batch/policy-applied-with-prefix-endpoint.json
+                                  batch/policy-applied-with-prefix-fixed.json
+                                  batch/policy-applied-with-prefix-overridden.json
+                                  invalid/event-session-resume-cause-too-long.json
+                                  invalid/event-session-resume-not-restored-no-fix.json
+                                  invalid/event-session-resume-restored-cause.json
+                                  invalid/event-session-resume-state-outside.json
+                                  link/link-batch-session-resume-not-asked.json
+                                  link/link-batch-session-resume-not-restored.json
+                                  link/link-batch-session-resume-restored.json),
                        do: "test/fixtures/forager-contract/" <> file
                  )
                )

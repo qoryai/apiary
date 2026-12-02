@@ -125,12 +125,19 @@
 # `denied-variables.json`; and `group` of an API credential, the public id of the provider
 # of the run's model choice; and a run configuration's `variables`, of which a walled run
 # gives the agent only the names that begin with `AGENT_`, with the prefix removed once,
-# and the setup container every name, with `AGENT_` removed.
+# and the setup container every name, with `AGENT_` removed; and
+# `dev.qory.session.resume`, whether a session restored the conversation of the paused run
+# that its run continues, `restored`, `not_restored` or `not_asked`, and two
+# `dev.qory.run.log` lines when the read or the write of the transcript fails; and
+# `with_prefix` on a `lost` entry of `dev.qory.run.policy_applied`, what would happen to a
+# variable left out as `not_agent` had it been passed as `AGENT_` followed by its name;
+# and a signed request to the run API whose target has the session's number,
+# `?session=<n>`.
 #
 # The lines after the commit are the files copied byte for byte from that commit, each a
 # path from this directory: a schema under priv/contract/, a fixture of fixtures/<path>
 # under test/fixtures/forager-contract/<path>.
-61f85bf95a77bc300d09eb91c97838db16431f7f
+a4712ed19ebccb396086142bebaaa6705df8bd68
 priv/contract/api-format.schema.json
 priv/contract/events/runtime.text.schema.json
 priv/contract/events/runtime.result.schema.json
@@ -229,3 +236,15 @@ test/fixtures/forager-contract/invalid/run-configuration-beyond-schema-credentia
 test/fixtures/forager-contract/invalid/run-configuration-credentials-api-steps.json
 test/fixtures/forager-contract/invalid/run-configuration-credentials-steps-no-paths.json
 test/fixtures/forager-contract/invalid/run-configuration-credentials-steps-write.json
+test/fixtures/forager-contract/batch/policy-applied-with-prefix-applies.json
+test/fixtures/forager-contract/batch/policy-applied-with-prefix-denied.json
+test/fixtures/forager-contract/batch/policy-applied-with-prefix-endpoint.json
+test/fixtures/forager-contract/batch/policy-applied-with-prefix-fixed.json
+test/fixtures/forager-contract/batch/policy-applied-with-prefix-overridden.json
+test/fixtures/forager-contract/invalid/event-session-resume-cause-too-long.json
+test/fixtures/forager-contract/invalid/event-session-resume-not-restored-no-fix.json
+test/fixtures/forager-contract/invalid/event-session-resume-restored-cause.json
+test/fixtures/forager-contract/invalid/event-session-resume-state-outside.json
+test/fixtures/forager-contract/link/link-batch-session-resume-not-asked.json
+test/fixtures/forager-contract/link/link-batch-session-resume-not-restored.json
+test/fixtures/forager-contract/link/link-batch-session-resume-restored.json
