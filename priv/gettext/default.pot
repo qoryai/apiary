@@ -9765,11 +9765,6 @@ msgstr ""
 msgid "Discard changes"
 msgstr ""
 
-#: lib/apiary_web/controllers/adapter_redirect_controller.ex
-#, elixir-autogen, elixir-format
-msgid "Disconnect the account that is connected to %{integration} first, then install again. An organisation connects one account of each integration."
-msgstr ""
-
 #: lib/apiary_web/live/instance_live/machine_types.ex
 #, elixir-autogen, elixir-format
 msgid "Disk (GiB)"
@@ -24792,6 +24787,11 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Undone by you %{when}"
+msgstr ""
+
+#: lib/apiary_web/controllers/adapter_redirect_controller.ex
+#, elixir-autogen, elixir-format
+msgid "Uninstall the app from the account you just chose, in that account's %{integration} settings. To use that account here, disconnect the connected account first, then install again."
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex

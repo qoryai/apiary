@@ -27,8 +27,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   accepted. The check comes after `pass_unknown` and `grant_taken`. A unique index allows
   one grant that has not ended per connection; its migration fails on a database where a
   connection has two. When a connect return has the outcome `refused` and the reason
-  `connection_held`, the page shows: “Disconnect the account that is connected to Acme
-  first, then install again. An organisation connects one account of each integration.”
+  `connection_held`, the page shows: “Uninstall the app from the account you just chose, in
+  that account's Acme settings. To use that account here, disconnect the connected account
+  first, then install again.”
 <!-- /feature -->
 - Each session of a run has a record, which Qory Apiary keeps when the run's events are
   deleted. The record has the session's work item, target, stage, workflow, attempt,
