@@ -40,10 +40,10 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   alias Apiary.{Access, Accounts, Artifacts, Features, Organisations, Processes, Repo, Stages}
   alias Apiary.WorkItems
   alias Apiary.Accounts.Scope
-  alias Apiary.Dispatches.Pause
+  alias Apiary.Dispatches.{DispatchRun, Pause}
   alias Apiary.Runs.{Cancel, Run}
   alias Apiary.Stages.{Approvers, Points, Runner}
-  alias Apiary.WorkItems.WorkItem
+  alias Apiary.WorkItems.{ExploreView, WorkItem}
   alias ApiaryWeb.{People, SourceComponents}
   alias ApiaryWeb.WorkItemLive.{GateChanges, StageComponents, View}
 
@@ -114,7 +114,13 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     runs = scope |> with_paths(runs, current_id, explore_id) |> with_pauses(scope)
     records = Stages.skip_records(row)
     gate_kind = get(get(status, :gate) || %{}, :kind)
-    offers = if state == :at_gate, do: Stages.offered_tracks(row, version), else: []
+
+    track_offers =
+      if state == :at_gate,
+        do: Stages.track_offers(row, version),
+        else: %{offered: [], skipped: []}
+
+    offers = track_offers.offered
     at_explore = stage.id == explore_id
 
     proposal =
@@ -136,6 +142,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       # The tracks the stage's gate offers, each `%{id:, name:, description:}`, with the one
       # its runs proposed (`proposed`, an id, nil for none).
       offers: offers,
+      # The tracks the gate offers that skip a stage the work item already went through in
+      # its take in, each `%{id:, name:, stage:}`, which the picker leaves out.
+      skipped_offers: track_offers.skipped,
       proposed: proposal && proposal.id,
       # Why the runs proposed it (`track.reason` of the verdict), nil for none.
       proposed_reason: proposal && proposal.reason,
@@ -995,6 +1004,32 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   defp listed(nil), do: :members
   defp listed(stage), do: Approvers.listed(stage)
 
+  @doc false
+  # row_liveness/2 is, for the Work items list's rows of the public ids `ids`, the liveness
+  # of each work item's running run in its current take in (`View.liveness_of/1`):
+  # `:alive` or `:quiet`, by the row's id. As the work item page follows a run, only a run
+  # of the scope's workspace is read. A row with no such run is left out, and its running
+  # mark stays blue and still. One query for any number of rows; the latest attempt where
+  # two runs run.
+  @spec row_liveness(Scope.t(), [String.t()]) :: %{String.t() => :alive | :quiet}
+  def row_liveness(_scope, []), do: %{}
+
+  def row_liveness(%Scope{workspace: %{id: workspace_id}}, ids) do
+    from(r in Run.registered(),
+      join: d in DispatchRun,
+      on: d.id == r.dispatch_run_id,
+      join: w in WorkItem,
+      on: w.id == d.work_item_id and d.take_in == w.take_in,
+      where: w.workspace_id == ^workspace_id and w.public_id in ^ids,
+      where: r.workspace_id == ^workspace_id and r.state == "running",
+      distinct: w.public_id,
+      order_by: [asc: w.public_id, desc: d.attempt],
+      select: {w.public_id, struct(r, ^ExploreView.heard_fields())}
+    )
+    |> Repo.all()
+    |> Map.new(fn {id, run} -> {id, View.liveness_of(ExploreView.heard(run))} end)
+  end
+
   # The work items of the public ids `ids` that the stage runner placed, by public id, each
   # with its process version loaded (the workspace's current one for a work item with
   # none), so that `Apiary.Access` reads no version per work item: a query for the work
@@ -1035,9 +1070,11 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # (`Apiary.Access`), which only the stage's listed approvers have where it lists them;
   # `{:error, :forbidden}` or `{:error, :not_approver}` otherwise.
   # `page` is the page as the reader saw it, for the stage and the earlier stages.
-  @spec decide(Scope.t(), struct, map, tuple) :: {:ok, term} | {:error, term}
-  def decide(scope, row, page, action) do
-    expect = [expect_stage: page.stage.id]
+  # `criteria` is the ids of the acceptance criteria that the note of a request for
+  # changes, a move or an escalation changes, as the reader ticked them.
+  @spec decide(Scope.t(), struct, map, tuple, [String.t()]) :: {:ok, term} | {:error, term}
+  def decide(scope, row, page, action, criteria \\ []) do
+    expect = [expect_stage: page.stage.id, criteria: criteria]
 
     with :ok <- Access.authorize(scope, :"gate.approve", row),
          {:ok, action} <- checked(action, page) do

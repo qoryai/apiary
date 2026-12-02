@@ -32,6 +32,61 @@ defmodule ApiaryWeb.SpendDialogTest do
     assert html =~ ~r/<p[^>]* id="spend-dialog-line"/
   end
 
+  @criteria [
+    %{id: "ac-1", text: "The checkout takes a gift card code."},
+    %{id: "ac-3", text: "The basket shows what the gift card leaves to pay."}
+  ]
+
+  defp request_changes(params, criteria) do
+    SpendDialog.ask("stage_request_changes", params,
+      title: "Request changes?",
+      action: "Request changes",
+      line: "Starts a run of plan-the-build on a machine. The run uses model tokens.",
+      note: [optional: false],
+      criteria: criteria
+    )
+  end
+
+  test "a note's criteria: the boxes ticked as the click sent them, and Confirm sends the dialog's ticks" do
+    params = %{"number" => "1", "note" => "Split it.", "criteria" => ["ac-3"]}
+    spend = request_changes(params, @criteria)
+
+    assigns = %{spend: spend}
+    html = rendered_to_string(~H"<SpendDialog.dialog spend={@spend} />")
+    document = LazyHTML.from_fragment(html)
+
+    assert document |> LazyHTML.query("fieldset#spend-dialog-criteria legend") |> LazyHTML.text() ==
+             "Criteria this note changes"
+
+    assert document |> LazyHTML.query("#spend-dialog-criteria-ac-1[checked]") |> Enum.count() == 0
+    assert document |> LazyHTML.query("#spend-dialog-criteria-ac-3[checked]") |> Enum.count() == 1
+
+    assert html =~ "AC-1 · The checkout takes a gift card code."
+
+    # The dialog's ticks replace the click's, also when none is ticked.
+    assert {"stage_request_changes", %{"criteria" => ["ac-1"], "note" => "Split it."}} =
+             SpendDialog.take(spend, %{"note" => "Split it.", "criteria" => ["ac-1"]})
+
+    assert {"stage_request_changes", %{"criteria" => []}} =
+             SpendDialog.take(spend, %{"note" => "Split it."})
+
+    # A change of the dialog's form keeps its ticks.
+    assert %{criteria: %{ticked: ["ac-1", "ac-3"]}} =
+             SpendDialog.ticked(spend, ["ac-1", "ac-3"])
+  end
+
+  test "with no criteria, the dialog shows no group and Confirm keeps the click's params" do
+    params = %{"number" => "1", "note" => "Split it."}
+    spend = request_changes(params, [])
+
+    assigns = %{spend: spend}
+    html = rendered_to_string(~H"<SpendDialog.dialog spend={@spend} />")
+
+    refute html =~ "spend-dialog-criteria"
+    refute html =~ "Criteria this note changes"
+    assert SpendDialog.take(spend, %{"note" => "Split it."}) == {"stage_request_changes", params}
+  end
+
   test "a frame with no line has no aria-describedby" do
     assigns = %{}
 

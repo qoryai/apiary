@@ -110,7 +110,7 @@ defmodule ApiaryWeb.AdapterRedirectController do
 
   defp refused(:connection_held, name) do
     gettext(
-      "Disconnect the account that is connected to %{integration} first, then install again. An organisation connects one account of each integration.",
+      "Uninstall the app from the account you just chose, in that account's %{integration} settings. To use that account here, disconnect the connected account first, then install again.",
       integration: name
     )
   end

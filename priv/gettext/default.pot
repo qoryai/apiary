@@ -3771,6 +3771,11 @@ msgstr ""
 msgid "%{tool} failed: %{summary}"
 msgstr ""
 
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{track} is not offered, because this work item already went through %{stage}."
+msgstr ""
+
 #: lib/apiary_web/components/artifact_components.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #: lib/apiary_web/live/work_item_live/verify_tab.ex
@@ -6369,6 +6374,56 @@ msgstr ""
 msgid "Ask an approver of %{stage} to act on it."
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Ask an owner or admin of %{workspace} to correct the harness source addresses, then run Explore again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Ask an owner or admin of %{workspace} to correct the harness source addresses, then take the work item in again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Ask an owner or admin of %{workspace} to take fewer private harness sources from one system, then run Explore again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Ask an owner or admin of %{workspace} to take fewer private harness sources from one system, then take the work item in again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Ask an owner or admin of %{workspace} to take only one of the nested private harness sources on each system, then run Explore again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Ask an owner or admin of %{workspace} to take only one of the nested private harness sources on each system, then take the work item in again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Ask an owner or admin of %{workspace} to take the private harness sources on each system through one account, then run Explore again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Ask an owner or admin of %{workspace} to take the private harness sources on each system through one account, then take the work item in again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Ask an owner or admin of %{workspace} to write the harness sources in the case the system names them, then run Explore again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Ask an owner or admin of %{workspace} to write the harness sources in the case the system names them, then take the work item in again."
+msgstr ""
+
 #: lib/apiary_web/live/node_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Ask an owner or admin to add the pool. Adding a pool needs the right to set its machine limit."
@@ -6397,6 +6452,26 @@ msgstr ""
 #: lib/apiary_web/components/harness_update_components.ex
 #, elixir-autogen, elixir-format
 msgid "Ask whoever keeps the harness to give %{workflow} %{other} access, or to move it to a separate stage. %{workflow} runs with %{level} access, because its harness sets %{level}."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Ask your Qory Apiary admin to update the %{host} integration, then run Explore again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Ask your Qory Apiary admin to update the %{host} integration, then take the work item in again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Ask your Qory Apiary admin to update the integration for this workspace's harness sources, then run Explore again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Ask your Qory Apiary admin to update the integration for this workspace's harness sources, then take the work item in again."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -7963,6 +8038,11 @@ msgstr ""
 msgid "Choose another template, or save the shared harness again in a workspace's Harness step. The organisation that saved it no longer exists."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "Choose another track. %{track} skips %{stage}, which this work item already went through."
+msgstr ""
+
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
 msgid "Choose another workflow for %{stage}, or list %{workflow} in the harness of each workspace of this type. The Qory harness does not list %{workflow}. A workspace on the Qory harness waits at %{stage} once an owner or admin opens its Workflows page, or someone uses Check again on a work item."
@@ -8461,6 +8541,36 @@ msgstr ""
 msgid "Connect a work source"
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Connect an account that can read %{source} to this organisation, then run Explore again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Connect an account that can read %{source} to this organisation, then run Explore again. %{source} is a private harness source, and the access assigned to this organisation gives runs no read token for it."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Connect an account that can read %{source} to this organisation, then take the work item in again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Connect an account that can read %{source} to this organisation, then take the work item in again. %{source} is a private harness source, and the access assigned to this organisation gives runs no read token for it."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Connect an account that can read the workspace's private harness sources to this organisation, then run Explore again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Connect an account that can read the workspace's private harness sources to this organisation, then take the work item in again."
+msgstr ""
+
 #: lib/apiary_web/live/collections_live.ex
 #: lib/apiary_web/live/workspace_setup_live.ex
 #, elixir-autogen, elixir-format
@@ -8786,7 +8896,7 @@ msgstr ""
 
 #: lib/apiary_web/components/harness_components.ex
 #, elixir-autogen, elixir-format
-msgid "Correct the harness in %{source}: its modules come from more than %{n} accounts, and a run can read at most %{n}."
+msgid "Correct the harness in %{source}: take its private harness sources from at most %{n} accounts and assigned targets."
 msgstr ""
 
 #: lib/apiary_web/components/harness_update_components.ex
@@ -8928,6 +9038,11 @@ msgstr ""
 #: lib/apiary_web/live/member_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Creating…"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "Criteria this note changes"
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/verify_tab.ex
@@ -9648,11 +9763,6 @@ msgstr ""
 #: lib/apiary_web/live/stages_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Discard changes"
-msgstr ""
-
-#: lib/apiary_web/controllers/adapter_redirect_controller.ex
-#, elixir-autogen, elixir-format
-msgid "Disconnect the account that is connected to %{integration} first, then install again. An organisation connects one account of each integration."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/machine_types.ex
@@ -18117,6 +18227,26 @@ msgstr ""
 msgid "Received %{access} access to %{target} for the run, with no end time"
 msgstr ""
 
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Received read access to the harness sources %{sources} for the run, until %{time}"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Received read access to the harness sources %{sources} for the run, with no end time"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Received read access to the run's harness sources, until %{time}"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Received read access to the run's harness sources, with no end time"
+msgstr ""
+
 #: lib/apiary_web/live/node_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Recent runs"
@@ -21409,6 +21539,16 @@ msgstr ""
 msgid "Tag %{tag}"
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Take fewer private harness sources from %{host}, then run Explore again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Take fewer private harness sources from %{host}, then take the work item in again."
+msgstr ""
+
 #: lib/apiary_web/components/backlog_components.ex
 #, elixir-autogen, elixir-format
 msgid "Take in"
@@ -21465,14 +21605,39 @@ msgstr ""
 msgid "Take its %{items} into the Backlog"
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Take only one of %{first} and %{second}, which nest on %{host}, then run Explore again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Take only one of %{first} and %{second}, which nest on %{host}, then take the work item in again."
+msgstr ""
+
 #: lib/apiary_web/components/integration_components.ex
 #, elixir-autogen, elixir-format
 msgid "Take the %{items} of %{name} into the Backlog"
 msgstr ""
 
-#: lib/apiary_web/components/work_item_components.ex
+#: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "Take the harness sources from at most %{n} accounts, then run Explore again. A run takes %{n} harness credentials at most."
+msgid "Take the private harness sources from at most %{n} accounts and assigned targets, then run Explore again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Take the private harness sources from at most %{n} accounts and assigned targets, then take the work item in again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Take the private harness sources on %{host} through one account, then run Explore again. A run reads each system through one account."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Take the private harness sources on %{host} through one account, then take the work item in again. A run reads each system through one account."
 msgstr ""
 
 #: lib/apiary_web/components/backlog_components.ex
@@ -22761,6 +22926,11 @@ msgstr ""
 msgid "The next page shows the secret once, with everything else the machine needs, for you to set where %{name} runs."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "The next run can change only the criteria you tick. Tick none if your note changes no criterion."
+msgstr ""
+
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
 msgid "The observe override of 1 of %{number} targets"
@@ -23092,6 +23262,11 @@ msgstr ""
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "The run last reported %{version}."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The run lost contact with Qory Apiary."
 msgstr ""
 
 #: lib/apiary_web/live/node_live/show.ex
@@ -24623,6 +24798,11 @@ msgstr ""
 msgid "Undone by you %{when}"
 msgstr ""
 
+#: lib/apiary_web/controllers/adapter_redirect_controller.ex
+#, elixir-autogen, elixir-format
+msgid "Uninstall the app from the account you just chose, in that account's %{integration} settings. To use that account here, disconnect the connected account first, then install again."
+msgstr ""
+
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "Unknown decision"
@@ -25281,6 +25461,16 @@ msgstr ""
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Was refused %{access} access to %{target} for the run: %{cause}"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Was refused read access to the harness sources %{sources} for the run: %{cause}"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "Was refused read access to the run's harness sources: %{cause}"
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/verify_tab.ex
@@ -26031,9 +26221,49 @@ msgstr ""
 msgid "Write each track of the gate of %{stage} as an id of lower-case words joined by hyphens, such as small-change."
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Write the harness source as %{canonical}, its current address on the system, then run Explore again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Write the harness source as %{canonical}, its current address on the system, then take the work item in again."
+msgstr ""
+
+#: lib/apiary_web/components/harness_components.ex
+#, elixir-autogen, elixir-format
+msgid "Write the harness source as %{canonical}, its current address on the system."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Write the harness source as %{canonical}, the case the system names it in, then run Explore again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Write the harness source as %{canonical}, the case the system names it in, then take the work item in again."
+msgstr ""
+
+#: lib/apiary_web/components/harness_components.ex
+#, elixir-autogen, elixir-format
+msgid "Write the harness source as %{canonical}, the case the system names it in."
+msgstr ""
+
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Write the new wording of %{criterion}, or pick another option."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Write the path of %{source} without spaces or any of * ? # { } // .., then run Explore again."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Write the path of %{source} without spaces or any of * ? # { } // .., then take the work item in again."
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/stage_components.ex
@@ -26868,6 +27098,11 @@ msgstr ""
 msgid "activity history"
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "after session %{n}, Qory Apiary refused or did not answer the request to start session %{next}."
+msgstr ""
+
 #: lib/apiary_web/live/run_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "alive"
@@ -26993,6 +27228,21 @@ msgstr ""
 #: lib/apiary_web/controllers/run_log_controller.ex
 #, elixir-autogen, elixir-format
 msgid "bad request"
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "before sending its work, because an output is missing or does not match its type."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "before sending its work, because one of its outputs (%{names}) is missing or does not match its type."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "before sending its work, because the output %{name} is missing or does not match its type."
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
@@ -27913,6 +28163,11 @@ msgstr ""
 msgid "only hosts on its list allowed"
 msgstr ""
 
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "only machines that Qory Apiary provides may receive these sources"
+msgstr ""
+
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
 msgid "only open call at a connection"
@@ -28268,6 +28523,11 @@ msgstr ""
 #: lib/apiary_web/components/node_components.ex
 #, elixir-autogen, elixir-format
 msgid "the Qory Pool"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "the access to these sources has ended for this organisation"
 msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex

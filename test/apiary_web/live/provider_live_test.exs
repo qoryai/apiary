@@ -389,7 +389,7 @@ defmodule ApiaryWeb.ProviderLiveTest do
             {"openai", "OpenAI API key"},
             {"openai-subscription", "OpenAI subscription"}
           ] do
-        index = Enum.find_index(Providers.list(), &(&1.name == name))
+        index = Enum.find_index(Providers.offered(), &(&1.name == name))
         assert has_element?(lv, "label[for=provider_provider-#{index}]", title)
         assert has_element?(lv, ~s{#provider_provider-#{index}[value="#{name}"]})
       end

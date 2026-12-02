@@ -364,6 +364,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert body["stage"] == %{
                "id" => @explore,
                "name" => "Explore",
+               "slug" => "explore",
                "round" => 1,
                "rounds" => nil,
                "state" => "running"
@@ -640,6 +641,53 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                json_response(read(ctx, "/work-item"), 200)["notes"]
     end
 
+    test "the stage's slug is the name POST findings takes for it, also for a name two stages share",
+         ctx do
+      review = "st_p9w5cvh311"
+      also_review = "st_6ns22c4pav"
+      turkish = "st_m1mqbeywdg"
+      people = %{"inputs" => [], "sequence" => [], "outputs" => []}
+      gate = %{"kind" => "person", "approvers" => "members"}
+
+      stages =
+        for {id, name} <- [
+              {@explore, "Explore"},
+              {review, "Review"},
+              {also_review, "review!"},
+              {turkish, "İnceleme"}
+            ],
+            do: Map.merge(people, %{"id" => id, "name" => name, "gate" => gate})
+
+      document = %{"schema" => "qory.process/v1", "machine" => "default", "stages" => stages}
+      {:ok, version} = Apiary.Processes.save(ctx.scope, ctx.work_item_workspace, document)
+
+      slug = fn stage_id ->
+        {1, _rows} =
+          Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
+            set: [
+              process_version_id: version.id,
+              stage_id: stage_id,
+              stage_state: :at_gate,
+              stage_round: 0,
+              stage_entry: 0
+            ]
+          )
+
+        json_response(read(ctx, "/work-item"), 200)["stage"]["slug"]
+      end
+
+      names = Apiary.Findings.stage_names(document)
+
+      # Two stages whose names give `review` each take the characters of their id.
+      assert slug.(review) == "p9w5cvh311"
+      assert slug.(also_review) == "6ns22c4pav"
+      assert slug.(turkish) == "i-nceleme"
+      assert slug.(@explore) == "explore"
+
+      for id <- [@explore, review, also_review, turkish],
+          do: assert(slug.(id) == names[id])
+    end
+
     test "a work item the stage runner has not placed has the run's stage id alone", ctx do
       {1, _rows} =
         Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
@@ -651,6 +699,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert body["stage"] == %{
                "id" => @explore,
                "name" => nil,
+               "slug" => nil,
                "round" => nil,
                "rounds" => nil,
                "state" => nil
@@ -676,7 +725,8 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
 
       assert {work_item.target_system, work_item.target_path} == {nil, nil}
 
-      [stage | _later] = Apiary.Processes.version_for(work_item).document["stages"]
+      document = Apiary.Processes.version_for(work_item).document
+      [stage | _later] = document["stages"]
 
       {1, _rows} =
         Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
@@ -689,6 +739,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert body["stage"] == %{
                "id" => stage["id"],
                "name" => stage["name"],
+               "slug" => Apiary.Findings.stage_name(document, stage["id"]),
                "round" => 1,
                "rounds" => nil,
                "state" => "running"
@@ -754,6 +805,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                  "stage_id" => @explore,
                  "by" => %{"name" => name},
                  "note" => "Add the empty cart.",
+                 "criteria" => [],
                  "artifact_version_id" => version.public_id,
                  "at" => at(first.inserted_at)
                },
@@ -763,6 +815,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                  "stage_id" => @explore,
                  "by" => %{"name" => name},
                  "note" => "Back to Explore.",
+                 "criteria" => [],
                  "artifact_version_id" => nil,
                  "at" => at(second.inserted_at)
                },
@@ -776,6 +829,72 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                  "at" => at(check.inserted_at)
                }
              ]
+    end
+
+    test "has the criteria of a request for changes, a move and an escalation, and none on a check or an answer",
+         ctx do
+      place!(ctx)
+      # After the work item was taken in: an escalation with no run belongs to the take in
+      # it was resolved in.
+      time = fn seconds -> DateTime.add(DateTime.utc_now(), seconds, :second) end
+
+      request =
+        decide!(ctx, :request_changes,
+          note: "Add the empty cart.",
+          criteria: ["ac-1", "ac-3"],
+          inserted_at: time.(1)
+        )
+
+      move = decide!(ctx, :move, note: "Back to Explore.", inserted_at: time.(2))
+      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+
+      Repo.insert!(%Apiary.Stages.Escalation{
+        organisation_id: work_item.organisation_id,
+        workspace_id: work_item.workspace_id,
+        work_item_id: work_item.id,
+        process_version_id: Apiary.Processes.version_for(work_item).id,
+        stage_id: @explore,
+        round: 1,
+        cause: :escalate,
+        points: [],
+        resolution: :another_round,
+        note: "Keep the coupon.",
+        criteria: ["ac-2"],
+        resolved_by_id: ctx.scope.user.id,
+        resolved_at: time.(3),
+        inserted_at: time.(3)
+      })
+
+      Repo.insert!(%Check{
+        organisation_id: work_item.organisation_id,
+        workspace_id: work_item.workspace_id,
+        work_item_id: work_item.id,
+        process_version_id: Apiary.Processes.version_for(work_item).id,
+        stage_id: @explore,
+        round: 2,
+        gaps: "proposal: no version of this stage.",
+        inserted_at: time.(4)
+      })
+
+      notes = json_response(read(ctx, "/work-item"), 200)["notes"]
+
+      assert Enum.map(notes, &{&1["kind"], &1["criteria"]}) == [
+               {"request_changes", ["ac-1", "ac-3"]},
+               {"move", []},
+               {"escalation", ["ac-2"]},
+               {"check", nil}
+             ]
+
+      assert [request.public_id, move.public_id] == notes |> Enum.take(2) |> Enum.map(& &1["id"])
+      refute Map.has_key?(List.last(notes), "criteria")
+
+      # An answer and a review comment have no `criteria` either.
+      {_questions, _review_comments, answer, comment} = given!(ctx)
+      notes = json_response(read(ctx, "/work-item"), 200)["notes"]
+      answers = Enum.filter(notes, &(&1["kind"] == "answer"))
+
+      assert MapSet.new(answers, & &1["id"]) == MapSet.new([answer, comment])
+      refute Enum.any?(answers, &Map.has_key?(&1, "criteria"))
     end
 
     test "has only the open notes: a later approval of the stage closes them", ctx do
@@ -830,6 +949,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                  "stage_id" => shape,
                  "by" => %{"name" => name},
                  "note" => "Back to Explore.",
+                 "criteria" => [],
                  "artifact_version_id" => nil,
                  "at" => at(move.inserted_at)
                },
@@ -839,6 +959,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                  "stage_id" => @explore,
                  "by" => %{"name" => name},
                  "note" => "Keep the coupon.",
+                 "criteria" => [],
                  "artifact_version_id" => nil,
                  "at" => at(open.inserted_at)
                }
@@ -3040,18 +3161,21 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert RunApiStubs.pushed() == []
     end
 
-    test "withdraws a name whose approval is automatic or of an older version", ctx do
+    test "refuses a name whose approval is automatic or of an older version", ctx do
       automatic = store!(ctx, "screenshot", [file("a.png", "image/png", @png)], name: "auto")
       decide!(ctx, :approve, versions: [automatic.public_id], user_id: nil, automatic: true)
 
-      assert write(ctx, "/artifacts", withdrawal("screenshot", "auto")).status == 201
+      conn = write(ctx, "/artifacts", withdrawal("screenshot", "auto"))
+      assert json_response(conn, 422)["error"] == "type_not_withdrawable"
 
       older = store!(ctx, "screenshot", [file("b.png", "image/png", @png)], name: "older")
       decide!(ctx, :approve, versions: [older.public_id])
       store!(ctx, "screenshot", [file("b.png", "image/png", @png <> "b")], name: "older")
 
       conn = write(ctx, "/artifacts", withdrawal("screenshot", "older"))
-      assert %{"artifact" => %{"version" => %{"number" => 3}}} = json_response(conn, 201)
+      assert json_response(conn, 422)["error"] == "type_not_withdrawable"
+      assert json_response(conn, 422)["message"] =~ "v1"
+      assert RunApiStubs.pushed() == []
     end
 
     test "withdraws a name when a person only requested changes", ctx do

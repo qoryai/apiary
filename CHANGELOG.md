@@ -13,6 +13,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Added
 
 <!-- feature: factory -->
+- A run that composes a harness from private sources gets a read-only token for each linked
+  account, from that account's integration. The run's gateway sets the token only while it
+  fetches the harness, before the first session. Each token sent or refused has an Activity
+  entry. A private harness source assigned to an organisation gives a run a read token only
+  when Qory Apiary provides both the run's gateway and its machine.
+<!-- /feature -->
+<!-- feature: factory -->
 - An organisation's connection to an adapter has one external account. The server returns
   409 `connection_held` for a grant report with another ref than the connection's grant
   that has not ended, and nothing changes: no grant, no pass spent, no feed entry. A report
@@ -20,8 +27,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   accepted. The check comes after `pass_unknown` and `grant_taken`. A unique index allows
   one grant that has not ended per connection; its migration fails on a database where a
   connection has two. When a connect return has the outcome `refused` and the reason
-  `connection_held`, the page shows: “Disconnect the account that is connected to Acme
-  first, then install again. An organisation connects one account of each integration.”
+  `connection_held`, the page shows: “Uninstall the app from the account you just chose, in
+  that account's Acme settings. To use that account here, disconnect the connected account
+  first, then install again.”
 <!-- /feature -->
 - Each session of a run has a record, which Qory Apiary keeps when the run's events are
   deleted. The record has the session's work item, target, stage, workflow, attempt,
@@ -564,14 +572,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   of `{"repositories": [{"system", "path", "commit"}]}` with 1 to 64 repositories and a
   full 40 or 64 character commit id each. Qory Apiary keeps them in the order it recorded
   them, stores a repeated commit once, and answers `204`. A run that ended gets `409`
-  `run_ended`, a run that has no write access `409` `not_writable`, a body over 64 KiB
-  `413` `payload_too_large`, and a body outside the contract `400` `invalid_request`. A cancel that a member requested does not refuse a
-  report; the report is refused once the run has ended. `GET work-item` has a new member,
-  `pushed_commits`: the commits that the work item's earlier runs reported, from every
-  stage, ordered by run number and then by when they were recorded, each with `run_id`,
-  `cancelled` and `at`. `cancelled` is true only when a member cancelled that run, not when
-  it ended at its time limit, was released or lost its machine. The migration adds the table
-  `run_pushed_commits`.
+  `run_ended`, a run that has no write access or no target `409` `not_writable`, a body
+  over 64 KiB `413` `payload_too_large`, and a body outside the contract `400`
+  `invalid_request`. A cancel that a member requested does not refuse a report; the report
+  is refused once the run has ended. `GET work-item` has a new member, `pushed_commits`:
+  the commits that the work item's earlier runs reported, from every stage, ordered by run
+  number and then by when they were recorded, each with `collection`, `run_id`,
+  `cancelled` and `at`. `collection` is the collection of the target of the run that
+  reported the commit, as it was when the run reported it. `cancelled` is true only when a
+  member cancelled that run, not when it ended at its time limit, was released or lost its
+  machine. The migration adds the table `run_pushed_commits`.
 - A run of any stage but Explore's has the work item's track in its inputs, such as
   `standard` or `fast-track`, at the claim and in each later session of a shared run. A
   work item with no track gets no `track` member, and a run of Explore's stage has none.
@@ -1558,8 +1568,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   Explore tab, those of a running Explore run are amber once the heartbeat is late, and
   so is the word of a later stage's run in the fold at the foot. The dot changes with the
   page open, as on the run's page: on each heartbeat, and within 5 seconds once the
-  heartbeat is late. On the Work items list, a running row and the stages strip's “N
-  exploring” have the same blue dot, still.
+  heartbeat is late. On the Work items list, the stages strip's “N exploring” has the
+  same blue dot, still.
 - The **Document** view of an artifact draws Mermaid diagrams as the **Explore** tab
   does: the same five types in the same looks, each with its source in the fold “Diagram
   source”, and any other diagram as written, under the same lines. On that view, a table
@@ -2162,6 +2172,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+- The save of a harness document checks it against the run contract's documents schema
+  at integrations `0a54b20`. A workflow of a stack that the document defines may have
+  `judges`, `review_group`, `runs_locked_checks` and `before_session`, as in
+  `qory-stack.yaml`. Below the top level, the schema leaves a member that it does not
+  define open, so the save no longer refuses one, such as a flat key or another kind
+  under `bind`, a module's `link` or a workflow's `time_limit`.
 <!-- feature: workflow_model -->
 - An escalation that offers **Switch to `<track>`** also offers the list of earlier stages
   and **Move back**, between the switches and **Close**. The line under **Move back**
@@ -2282,12 +2298,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - In a run's diagnostics, the machine type is `run.machine.type`, in place of
   `run.machine.key`. A harness document without `extends` may set `plan` and `tier` on a
   workflow, as in `qory-stack.yaml`, and a workflow with `plan` has `access: write`. The
-  save of a document whose workflow sets `time_limit` fails. The copies of the
-  integrations run and diagnostics contracts are at the commits that make these changes;
-  the run contract there allows a session time limit of 1 to 1440 minutes, and Qory
-  Apiary still saves a time limit of 15 minutes or more. A save whose workflow sets
-  `plan` without `access: write`, or sets `time_limit`, fails with a message that starts
-  with the fix and contains the workflow's name.
+  copies of the integrations run and diagnostics contracts are at the commits that make
+  these changes; the run contract there allows a session time limit of 1 to 1440 minutes,
+  and Qory Apiary still saves a time limit of 15 minutes or more. A save whose workflow
+  sets `plan` without `access: write` fails with a message that starts with the fix and
+  contains the workflow's name.
 <!-- feature: workflow_model -->
 - Qory Apiary checks a next-session request in the order of the run contract's refusals.
   A run of Explore gets `404` `not_found`, and a run whose stage no longer runs it gets
@@ -2876,15 +2891,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   permission.
 <!-- /feature -->
 - A harness document's `bind`, in Workspace settings › Harness and the set-up's Harness
-  step, is set by kind, then by role: `bind: {agents: {developer: web-developer}}`. Only
-  the kinds `agents`, `commands` and `skills` are taken. An agents role takes one name
-  or a list of 1 or more; a commands or skills role takes one name. A save of a flat key
-  fails with “Write bind by kind, then by role, such as bind: {agents: {developer:
-  web-developer}}: agents/developer is a flat key.”, of another kind with “Use agents,
-  commands or skills under bind: tools is not a kind.”, of a list for a commands or
-  skills role with “Give one name per role: bind.commands.ship is a list.”, and of an
-  empty agents list with “Give 1 or more agents for bind.agents.reviewer: the list is
-  empty.”
+  step, is set by kind, then by role: `bind: {agents: {developer: web-developer}}`. The
+  kinds are `agents`, `commands` and `skills`. An agents role takes one name
+  or a list of 1 or more; a commands or skills role takes one name. A save of a list for a
+  commands or skills role fails with “Give one name per role: bind.commands.ship is a
+  list.”, and of an empty agents list with “Give 1 or more agents for
+  bind.agents.reviewer: the list is empty.”
 - The pages people in an organisation read no longer contain “instance”, “instance admin”
   or “this server”. Where only support can fix a case, the page shows “Contact support”,
   which links to the support address where one is set, and what Qory Apiary offers is
@@ -3244,9 +3256,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   description keeps `links`. No page reads it yet. The contract states that the control
   plane writes no `watch` entry; the kind stays defined. The run contract, with its
   findings records and the check fixtures of `DocumentsCheck`, and the integration
-  definitions that it refers to are at `699a22c`. The explore contract and the run
-  documents schema that the harness save reads are at `4ad23d9`. The diagnostics contract
-  stays at `e0d7be1` and the provisioner contract at `8d859a1`.
+  definitions that it refers to are at `699a22c`. The explore contract is at `4ad23d9`. The
+  run documents schema that the harness save reads is at `0a54b20`. The diagnostics
+  contract stays at `e0d7be1` and the provisioner contract at `8d859a1`.
 - The reply to a change request (`changes-submitted.schema.json`) and the reports of a
   change request (`changes-failed.schema.json`) are vendored with their fixtures.
   `POST /v1/work-items/changes/submitted` reads the reply.
@@ -3286,7 +3298,35 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+<!-- feature: factory, workflow_model -->
+- An exported `process.yaml` lists the standard artifact types every workspace has
+  (`proposal`, `questions`, `review-comments` and `verdict`), so qory accepts a file whose
+  stages output them.
+<!-- /feature -->
+<!-- feature: factory -->
+- On a work item's page, the status words and the links to a running run are blue, and
+  amber with the dot once the run is quiet. The dot under the title pulses for a running
+  run of any stage, not only of Explore, and is amber once that run is quiet. On the Work
+  items list, a running row's dot pulses while the run is alive and is amber and still
+  once it is quiet.
+<!-- /feature -->
 <!-- feature: workflow_model -->
+- `GET work-item` of the run API has `stage.slug`: the stage's name as `POST findings`
+  takes it, null for a work item in no stage. A name that a run made from `stage.name`
+  was refused by `POST findings` when two stages' names gave the same name, or when a
+  name had letters outside a to z.
+- A stage with two workflows that each return the work item to an earlier stage counts the
+  return limit of each workflow apart. Before, a return of one counted against the limit of
+  the other, so the stage escalated too early. A capture-demos session whose verdict asks
+  for changes reads "did not pass" in the run's rows, in place of what it recorded. A
+  process version that moves such a workflow to another place in the sequence keeps its
+  count, and another workflow put at its old place counts from 0.
+- A track that skips a stage the work item already went through in its take in is no
+  longer offered. After a move back, a gate refuses it with the line "Choose another
+  track. Fast track skips Shape, which this work item already went through." The track
+  picker leaves such a track out and says why, and an approval with no track chosen does
+  not take it from the run's verdict. An escalation offers no switch to it. A work item
+  taken in again chooses its track afresh.
 - At a loop's round limit, each point of the run's verdict, and each open review finding
   that takes its place, keeps its fix after its text. Before, the round limit's point
   showed the text alone.
@@ -3402,6 +3442,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   no result.” on its work item, after “The run stopped:”. Before, it read “The run ended
   without a result.”
 <!-- /feature -->
+<!-- feature: factory -->
+- A run that qory closes with `next_session_failed`, `outputs_invalid` or `run_api_failed`
+  shows its cause on its work item, such as “The run stopped: it lost contact with Qory
+  Apiary.” Before, it read “The run stopped: it ended without a result.”
+<!-- /feature -->
 <!-- feature: workflow_model -->
 - Explore starts on a work item of a software workspace made before the upgrade that
   added `workspaces.qory_stack`. This covers a work item taken in after this upgrade, and
@@ -3431,6 +3476,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - While the stage card at Explore shows **Waits for a person**, whatever the cause, the page
   shows no **Confirm**, and a confirmation from a page opened earlier writes nothing.
   **Confirm** shows again once the stage reaches its gate.
+- In a stage with `shared_run: true`, each session that ended `passed` counts as a run of
+  its entry for `{input: <type>, changed: true}`. Before, only the run's first session
+  counted, so an entry of a later session, such as write-acceptance-checks, ran again
+  although its input had not changed.
+- At a gate `none`, a stage that waits at its gate with an open blocking finding passes the
+  gate when a run closes the last one, once each required output passes its check. Before,
+  the stage waited for a member's **Approve**.
 <!-- /feature -->
 <!-- feature: factory -->
 - **Take in again** on a Backlog row brings the work item back and opens its page, or
@@ -3458,6 +3510,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Security
 
+<!-- feature: workflow_model -->
+- A person ticks the acceptance criteria that the note of Request changes, Move back or
+  an escalation changes, and the run API sends their ids in `criteria` on those notes,
+  until a run of the stage ends with a result and within the take in, so that a harness
+  lets the next run change only those criteria. Up to this change, such a note let the
+  run change every criterion.
+<!-- /feature -->
 <!-- feature: factory, secrets -->
 - A gateway made in a workspace receives a run's work credential, or a model key of
   either chain, only for runs of that workspace. Up to this change, a gateway made in one
@@ -3477,6 +3536,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   any other time, every member answers them.
 - Run another round on Explore's proposal starts no round of a later stage that waits for
   its inputs or its workflow.
+- A run cannot withdraw an artifact name when an approval at a gate covers any version of
+  it, a member's approval or the automatic approval of a gate `none`. Before, only a
+  member's approval of the newest version stopped the withdrawal.
+- A gate `none` approves and delivers only versions that a workflow of the stage pushed:
+  of each name, the newest such version. Before, it took the newest version whoever
+  pushed it, so a session of another stage's workflow could replace an approved build
+  plan. Another workflow of the same stage can still push one: in the software factory,
+  the harness's push check of `build-plan` refuses a build plan from any workflow but
+  plan-the-build before the push reaches Qory Apiary.
 <!-- /feature -->
 - By default the release starts no Erlang distribution: before, every instance listened for
   other nodes with a cookie that every copy of the image holds, so anything that could reach
@@ -3565,10 +3633,24 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+<!-- feature: workflow_model -->
+- `gate_decisions`, `escalations` (20261128120000): a column `criteria`, an array of
+  text, `NOT NULL` with the default `{}`, which fills every existing row. Rolling back
+  drops the columns.
+- `run_pushed_commits` (20261117150000, 20261128093700): a new table, one row for each
+  commit and place that a run reported it pushed, with the column `collection`
+  (`NOT NULL`): the collection of the target of the run that reported the commit, as it
+  was when the run reported it. The second migration adds `collection` to the table that
+  the first one creates. Nothing exists to fill. Rolling back the second drops the
+  column, and rolling back the first drops the table.
+<!-- /feature -->
 <!-- feature: factory -->
 - `dispatches` (20261127140000): Adds `dispatches.machine_lifetime_minutes`.
 <!-- /feature -->
 <!-- feature: workflow_model -->
+- `dispatch_runs` (20261128153100): a nullable column `returned_entry`, the place in the
+  stage's sequence of the workflow whose run returned the work item to an earlier stage.
+  It changes no row. Rolling back drops the column.
 - `artifact_versions` (20261126120000): a nullable column `workflow`, the workflow of the
   run's session that pushed the version. It changes no row: a version stored before this
   change has none, and `GET artifacts` returns `workflow: null` for such a version that a
