@@ -4771,6 +4771,37 @@ defmodule Apiary.StagesTest do
       assert Stages.track(moved) == "fast-track"
     end
 
+    test "a run of a workflow that does not judge proposes no track", %{scope: scope} do
+      tracked_process!(scope, ["standard", "fast-track"])
+      work_item = take_in!(scope) |> end_run!(proposing("fast-track"))
+      run = newest_run(work_item)
+
+      # The run's walk read a stack that sets `judges: false` for the run's workflow.
+      {1, _rows} =
+        Repo.update_all(
+          from(h in Apiary.Harnesses.RunHarness, where: h.dispatch_run_id == ^run.id),
+          set: [non_judging_workflows: [run.workflow]]
+        )
+
+      assert Stages.proposed_track(work_item) == nil
+      assert {:ok, moved} = WorkItems.confirm(scope, work_item, 1)
+      assert tracks_of(moved) == ["standard"]
+    end
+
+    test "a run with no harness walk proposes its track, as its workflow judges", %{
+      scope: scope
+    } do
+      tracked_process!(scope, ["standard", "fast-track"])
+      work_item = take_in!(scope) |> end_run!(proposing("fast-track"))
+      run = newest_run(work_item)
+
+      Repo.delete_all(from(h in Apiary.Harnesses.RunHarness, where: h.dispatch_run_id == ^run.id))
+
+      assert Stages.proposed_track(work_item) == "fast-track"
+      assert {:ok, moved} = WorkItems.confirm(scope, work_item, 1)
+      assert tracks_of(moved) == ["fast-track"]
+    end
+
     test "a proposed track that the gate does not offer is not recorded: the first offered is",
          %{scope: scope} do
       tracked_process!(scope, ["standard", "fast-track"])

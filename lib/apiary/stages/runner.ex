@@ -42,8 +42,13 @@ defmodule Apiary.Stages.Runner do
   #     `return_limit`, with a point with the member's action and the count of returns,
   #     then a point for each open finding of the stage, else the verdict's points.
   #     A run with no verdict escalates, `run_stopped`, with a point
-  #     that says so, on a first run and on a rerun. A test work item's run with no verdict
-  #     goes on (`facts.test`): the built-in `hello` writes no verdict
+  #     that says so, on a first run and on a rerun, unless its workflow sets
+  #     `judges: false` in the stack its harness walk read, a stack file at the run's
+  #     harness commit or a harness section without `extends` (`facts.judges`), and a
+  #     later entry of the sequence runs: such a run goes on to the next entry, as
+  #     `passed` does. At the sequence's last entry, and where no later entry runs, it
+  #     stops the stage as before. A test work item's
+  #     run with no verdict goes on (`facts.test`): the built-in `hello` writes no verdict
   #     (`Apiary.Harnesses.Builtin`). So does a run of Explore whose take in has a
   #     proposal, or that left open questions (`facts.explore_result`), and a run of
   #     Explore that pushed `passed` or `changes-requested`, which Explore counts as no
@@ -198,11 +203,14 @@ defmodule Apiary.Stages.Runner do
   the document's machine type (`machine`), the harness's declarations by workflow name
   (`declarations`), whether the work item is a test work item (`test`) and, at a run's
   end, whether the run is a run of Explore whose take in has a proposal, or that left open
-  questions (`explore_result`), and whether it is a run of Explore that pushed `passed` or
-  `changes-requested` (`explore_verdict`); the stages before this one in the document, by
-  id with their names (`earlier`), the count of the earlier returns to an earlier stage of
-  the workflow entry at the position, in the work item's take in (`returns`), the numbers
-  of the open blocking findings the stage owns (`open_blocking`), the numbers of its open
+  questions (`explore_result`), whether it is a run of Explore that pushed `passed` or
+  `changes-requested` (`explore_verdict`), and whether the workflow of the run or session
+  that ended judges (`judges`, true where absent): false where the stack its harness walk
+  read, a stack file at the run's harness commit or a harness section without `extends`,
+  sets `judges: false` for it; the stages before this one in the document, by id with
+  their names (`earlier`), the count of the earlier returns to an earlier stage of the
+  workflow entry at the position, in the work item's take in (`returns`), the numbers of
+  the open blocking findings the stage owns (`open_blocking`), the numbers of its open
   findings that need approval (`open_approval`), the text of each of its open findings
   (`open_findings`) and the same texts each followed by the finding's fix where it has
   one, for a round limit (`limit_findings`, else `open_findings`), whether the stage's
@@ -245,6 +253,7 @@ defmodule Apiary.Stages.Runner do
           optional(:test) => boolean,
           optional(:explore_result) => boolean,
           optional(:explore_verdict) => boolean,
+          optional(:judges) => boolean,
           optional(:earlier) => %{String.t() => String.t()},
           optional(:returns) => non_neg_integer,
           optional(:open_blocking) => [pos_integer],
@@ -802,7 +811,7 @@ defmodule Apiary.Stages.Runner do
       verdict == :changes_requested and key != nil ->
         return_or_escalate(stage, position, key, points, facts)
 
-      is_nil(verdict) and not no_verdict_goes_on?(facts) ->
+      is_nil(verdict) and not no_verdict_goes_on?(stage, position, facts) ->
         escalate(:run_stopped, Points.no_verdict(), position)
 
       true ->
@@ -822,11 +831,47 @@ defmodule Apiary.Stages.Runner do
 
   # Whether a run with no verdict outside a loop goes on: a test work item's run, a run of
   # Explore whose take in has a proposal, or that left open questions, as Explore's result
-  # is its proposal or its questions, and a run of Explore that pushed `passed` or
-  # `changes-requested`.
-  defp no_verdict_goes_on?(facts) do
+  # is its proposal or its questions, a run of Explore that pushed `passed` or
+  # `changes-requested`, and a run of a workflow that does not judge (`facts.judges`
+  # false) where a later entry of the sequence runs (`later_entry_runs?/3`). At the
+  # sequence's last entry, and where no later entry runs, such a run stops the stage, so
+  # this run does not take the stage to its checks and gate.
+  defp no_verdict_goes_on?(stage, position, facts) do
     Map.get(facts, :test, false) or Map.get(facts, :explore_result, false) or
-      Map.get(facts, :explore_verdict, false)
+      Map.get(facts, :explore_verdict, false) or
+      (Map.get(facts, :judges, true) == false and later_entry_runs?(stage, position, facts))
+  end
+
+  # Whether the entry that the sequence starts after `position` with `facts` runs: the first
+  # later workflow that no `when` or `unless` holds back, or, in the first later loop that
+  # its condition does not hold back, the first such workflow of its body, as `start/3`
+  # starts it. It runs only when the harness declares its workflow: the stage waits for an
+  # undeclared workflow, and reads its condition again at the resume.
+  defp later_entry_runs?(stage, position, facts) do
+    stage
+    |> sequence()
+    |> Enum.with_index()
+    |> Enum.drop(position.entry + 1)
+    |> Enum.find_value(fn
+      {%{"loop" => _loop} = loop, index} ->
+        if is_nil(unmet(loop, facts)) do
+          stage
+          |> body(index)
+          |> Enum.with_index()
+          |> Enum.find_value(fn {entry, j} ->
+            first_runs(entry, facts, {index, j, entry["workflow"]})
+          end)
+        end
+
+      {entry, index} ->
+        first_runs(entry, facts, {index, nil, entry["workflow"]})
+    end) == :declared
+  end
+
+  # nil for an entry that a condition holds back, so the search goes on to the next one.
+  defp first_runs(entry, facts, key) do
+    if is_nil(unmet(entry, facts, key)),
+      do: if(entry["workflow"] in undeclared(facts), do: :undeclared, else: :declared)
   end
 
   # The next workflow of the loop's ring, or the next round from its first, or the round

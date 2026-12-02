@@ -1262,6 +1262,34 @@ defmodule Apiary.ArtifactsTest do
                ["acceptance-criteria", "verification"]
     end
 
+    test "takes a verification's failed scenarios, each a scenario and its cause",
+         %{run: run} = context do
+      push = fn document ->
+        Artifacts.push({:run, run}, context.work_item, "verification", [
+          Apiary.StagesFixtures.json_file("verification", document)
+        ])
+      end
+
+      verification = Apiary.StagesFixtures.verification_document()
+      failed = %{"scenario" => "scenario-2", "cause" => "The total stays at 40."}
+
+      # The list is empty when no scenario failed; with the list the root has 5 members.
+      assert verification["failed_scenarios"] == []
+      assert {:ok, _version} = push.(verification)
+      assert {:ok, _version} = push.(%{verification | "failed_scenarios" => [failed]})
+
+      for {document, path} <- [
+            {Map.delete(verification, "failed_scenarios"), "#"},
+            {%{verification | "failed_scenarios" => [Map.put(failed, "step", 2)]},
+             "#/failed_scenarios/0"},
+            {%{verification | "failed_scenarios" => [Map.delete(failed, "cause")]},
+             "#/failed_scenarios/0"}
+          ] do
+        assert {:error, {:invalid, {:schema, 0, %{path: ^path}}}} = push.(document),
+               inspect(document["failed_scenarios"])
+      end
+    end
+
     test "refuses an about that points at an output or a criterion the work item lacks",
          %{run: run} = context do
       push =

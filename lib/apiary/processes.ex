@@ -105,10 +105,11 @@ defmodule Apiary.Processes do
   those in a loop's body included, run as sessions of one run, on one machine. Every
   entry of such a stage runs on the same machine type (the entry's `machine`, else the
   document's, else `default`), and its entries have one access level, or `read` entries
-  beside `write` entries, so a save fails when two entries differ in machine type or the
-  access levels mix in any other way (`:shared_run_differs`). An entry's level is the
-  lower of its `access` and the level its workflow declares in the workspace's harness at
-  a save, and in the run's harness at the claim (`shared_access/2`). The run's credential
+  beside entries of one other level, `write-no-push` or `write`, so a save fails when two
+  entries differ in machine type or the access levels mix in any other way
+  (`:shared_run_differs`). An entry's level is the lower of its `access` and the level its
+  workflow declares in the workspace's harness at a save, and in the run's harness at the
+  claim (`shared_access/2`). The run's credential
   is at the highest level of its entries (`shared_level/2`).
 
   The run of such a stage takes keys of at most 6 model providers, one provider per
@@ -810,18 +811,18 @@ defmodule Apiary.Processes do
   @doc """
   shared_access/2 checks that the workflow entries of `stage`, a stage with
   `shared_run: true`, those in a loop's body included, have access levels that one run
-  can have: one level, or `read` entries beside `write` entries. An entry's level is the
-  lower of its `access` and the level its workflow has in `levels`, from lowest to
-  highest `read`, `write-no-push` and `write`: at a save the levels the workspace's
-  harness declares (`declared_access/1`), at the claim the levels the run's harness
-  resolves, as the run's credential takes them. An
-  entry with no `access` takes the workflow's level, and a workflow with no level in
-  `levels` is lowered by its entry's `access` alone. Every other mix is refused: `read`
-  beside `write-no-push`, `write-no-push` beside `write`, and all three. `:ok`, or
-  `{:error, detail}` for the first entry that makes such a mix with the entries before
-  it, with the detail of `:shared_run_differs` (`validate/2`), its difference from the
-  first entry. The save checks it, and the claim checks it again, as the run's harness
-  can resolve other levels than the workspace's harness declared at the save.
+  can have: one level, or `read` entries beside entries of one other level, `write-no-push`
+  or `write`. An entry's level is the lower of its `access` and the level its workflow
+  has in `levels`, from lowest to highest `read`, `write-no-push` and `write`: at a save
+  the levels the workspace's harness declares (`declared_access/1`), at the claim the
+  levels the run's harness resolves, as the run's credential takes them. An entry with no
+  `access` takes the workflow's level, and a workflow with no level in `levels` is
+  lowered by its entry's `access` alone. Every other mix is refused: `write-no-push`
+  beside `write`, with or without `read`. `:ok`, or `{:error, detail}` for the first
+  entry that makes such a mix with the entries before it, with the detail of
+  `:shared_run_differs` (`validate/2`), its difference from the first entry. The save
+  checks it, and the claim checks it again, as the run's harness can resolve other levels
+  than the workspace's harness declared at the save.
   """
   @spec shared_access(map, %{String.t() => :read | :write_no_push | :write}) ::
           :ok | {:error, :access | {:access, String.t(), String.t(), String.t()}}
@@ -873,9 +874,9 @@ defmodule Apiary.Processes do
   defp access_differs([], _levels), do: nil
 
   # Whether one run can have the access levels in `levels`, a set: one level, or `read`
-  # beside `write`.
+  # beside one other level.
   defp shared_levels?(levels),
-    do: MapSet.size(levels) == 1 or MapSet.equal?(levels, MapSet.new([:read, :write]))
+    do: MapSet.size(levels) == 1 or (MapSet.size(levels) == 2 and MapSet.member?(levels, :read))
 
   # The detail of the mix that `entry` makes with the entries before it, `first` the
   # stage's first entry: `{:access, workflow, level, advised}` for the first of `entry`

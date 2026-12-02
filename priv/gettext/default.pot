@@ -11668,7 +11668,7 @@ msgstr ""
 
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
-msgid "Give the workflows in %{stage} one access level, or only read and write. They run one after the other on one machine."
+msgid "Give the workflows in %{stage} one access level, or read beside one other level. They run one after the other on one machine."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -19566,11 +19566,6 @@ msgstr ""
 msgid "Run the round again. A workflow of the stage would run on a provider that has no key in the run, or on a second API of a provider that an earlier workflow uses."
 msgstr ""
 
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Run the round again. The harness sets access levels that cannot share one run: only read and write can."
-msgstr ""
-
 #: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
@@ -20499,6 +20494,11 @@ msgstr ""
 #: lib/apiary/artifacts/type_rules.ex
 #, elixir-autogen, elixir-format
 msgid "Set most files to a whole number from 1 to %{number}."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "Set one access level for the workflows of this stage in the harness, or read beside one other level, then run the round again."
 msgstr ""
 
 #: lib/apiary_web/live/user_live/password.ex

@@ -1054,6 +1054,74 @@ defmodule Apiary.Harnesses.WalkTest do
       assert levels == %{}
     end
 
+    # A stack's `workflows` where one workflow sets `judges: false`, one `judges: true`, and
+    # two set no `judges`.
+    @judging_table "  explore: {access: write}\n  verify: {access: write-no-push, judges: false}\n" <>
+                     "  review: {access: read, judges: true}\n  plan: {tier: thinking}\n"
+
+    test "records the workflows of the base's stack that set judges: false", ctx do
+      setting(ctx.scope, @setting)
+
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files: declaring(@judging_table)
+      )
+
+      assert {:ok, %{origin: :setting, non_judging: ["verify"]}} = Walk.run(ctx.input)
+    end
+
+    test "records the workflows of the base's stack for a target's file with extends", ctx do
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files: @judging_table |> declaring() |> Map.put({"R_app", "harness.yaml"}, @file_section)
+      )
+
+      assert {:ok, %{origin: :file, non_judging: ["verify"]}} = Walk.run(ctx.input)
+    end
+
+    test "records no workflow for a stack without judges: false, and nil for a base not read",
+         ctx do
+      setting(ctx.scope, @setting)
+
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files: declaring(@table)
+      )
+
+      assert {:ok, %{origin: :setting, non_judging: []}} = Walk.run(ctx.input)
+
+      setting(ctx.scope, "extends: {git: \"#{@public}\", ref: \"#{@commit}\", stack: web}\n")
+      serve([ctx.run], covered: covering(ctx), files: @base_files)
+
+      assert {:ok, %{origin: :setting, non_judging: nil}} = Walk.run(ctx.input)
+    end
+
+    test "records the workflows of a setting without extends that set judges: false", ctx do
+      document = fn workflows ->
+        "modules:\n  - source: {git: \"#{@harness}\", ref: v1, module: web}\n" <>
+          "workflows:\n" <> workflows
+      end
+
+      serve([ctx.run], covered: covering(ctx), files: @base_files)
+
+      setting(ctx.scope, document.(@judging_table))
+      assert {:ok, %{origin: :setting, non_judging: ["verify"]}} = Walk.run(ctx.input)
+
+      setting(ctx.scope, document.(@table))
+      assert {:ok, %{origin: :setting, non_judging: []}} = Walk.run(ctx.input)
+
+      assert {:error, %Ecto.Changeset{errors: [harness: {_message, values}]}} =
+               Stacks.put_stack(
+                 ctx.scope,
+                 {:workspace, ctx.scope.workspace},
+                 document.("  verify: {judges: \"false\"}\n"),
+                 choice: :repository
+               )
+
+      assert values[:place] == "#/workflows/verify/judges"
+      assert values[:rule] == "value is not of type boolean"
+    end
+
     test "a run whose workflow no row has any longer gets read", ctx do
       {:ok, _stack} =
         Stacks.put_stack(ctx.scope, {:workspace, ctx.scope.workspace}, @setting,
@@ -2727,6 +2795,40 @@ defmodule Apiary.Harnesses.WalkTest do
                Repo.get_by!(RunHarness, dispatch_run_id: run.id)
 
       assert levels == %{"implement-changes" => :write, "review-changes" => :read}
+    end
+
+    test "stores the workflows that do not judge; a later stack does not change the row", ctx do
+      setting(ctx.scope, @setting)
+      run = queued(ctx)
+
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files:
+          declaring("  implement-changes: {access: write}\n  review-changes: {access: read}\n")
+      )
+
+      assert :ok = job(run)
+
+      assert %RunHarness{state: :resolved, non_judging_workflows: []} =
+               Repo.get_by!(RunHarness, dispatch_run_id: run.id)
+
+      # The harness adds judges: false after the walk: the run keeps what its walk read.
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files:
+          declaring("  implement-changes: {access: write, judges: false}\n  review-changes: {}\n")
+      )
+
+      assert :ok = job(run)
+
+      assert %RunHarness{non_judging_workflows: []} =
+               Repo.get_by!(RunHarness, dispatch_run_id: run.id)
+
+      other = queued(ctx)
+      assert :ok = job(other)
+
+      assert %RunHarness{state: :resolved, non_judging_workflows: ["implement-changes"]} =
+               Repo.get_by!(RunHarness, dispatch_run_id: other.id)
     end
 
     # A second collection at the target's address, `R_b` at `@target_b`, of a fresh adapter

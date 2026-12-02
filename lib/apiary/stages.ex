@@ -633,7 +633,7 @@ defmodule Apiary.Stages do
 
   # shared_access/1 checks, at the claim of `run`, a run of the queue, that the workflow
   # entries of its stage, where the stage has `shared_run: true`, have access levels that
-  # one run can have, one level or `read` beside `write`
+  # one run can have, one level or `read` beside one other level
   # (`Apiary.Processes.shared_access/2`), with the levels the run's harness resolves for
   # its workflows, as the run's credential takes them (`run_levels/2`): its walk can
   # resolve other levels than the workspace's harness declared at the process's save.
@@ -866,7 +866,12 @@ defmodule Apiary.Stages do
          {:ok, pending} <- pending_session(pending, work_item) do
       previous = sessions |> Enum.map(& &1.verdict_number) |> Enum.reject(&is_nil/1)
       {result, seen} = session_result(work_item, run, state, Enum.max(previous, fn -> nil end))
-      facts = facts(work_item, version, stage)
+
+      facts =
+        work_item
+        |> facts(version, stage)
+        |> Map.put(:judges, run_judges?(run.id, pending.workflow))
+
       outcome = Runner.step(stage, position(work_item), {:run, result}, facts)
 
       {work_item, next} =
@@ -1466,7 +1471,7 @@ defmodule Apiary.Stages do
   # `:read`. A run the stage runner did not queue has the walk's level.
   #
   # A run of a stage with `shared_run: true` runs every entry of the stage as a session,
-  # and the stage may have `read` entries beside `write` entries
+  # and the stage may have `read` entries beside `write` or `write-no-push` entries
   # (`Apiary.Processes.shared_access/2`). Such a run has the highest level of the stage's
   # entries (`shared_level/3`), each as the run's harness resolves it, on whichever entry
   # it starts or, after a pause, starts again: a run that starts on `review-changes`
@@ -4168,10 +4173,11 @@ defmodule Apiary.Stages do
   proposed_track/1 is the track that the runs of `work_item`'s stage proposed since the work
   item last entered the stage (`work_items.stage_entered_at`; all the runs of the take in for
   a work item with none): the `track.id` of the newest `verdict` named `main` with a track
-  that any of those runs pushed. nil where the stage has no such run, no run pushed a
-  verdict with a track, or the artifact store cannot be read. The track is not checked
-  against the gate: `chosen_track/3` does that, and refuses the approval where the store
-  cannot be read.
+  that any of those runs pushed from a workflow that judges in that run's harness. A
+  verdict that a workflow with `judges: false` pushed proposes no track. nil where the
+  stage has no such run, no run pushed such a verdict with a track, or the artifact store
+  cannot be read. The track is not checked against the gate: `chosen_track/3` does that,
+  and refuses the approval where the store cannot be read.
   """
   @spec proposed_track(WorkItem.t(), [Artifacts.Artifact.t()] | nil) :: String.t() | nil
   def proposed_track(%WorkItem{} = work_item, artifacts \\ nil) do
@@ -4346,7 +4352,9 @@ defmodule Apiary.Stages do
   defp suite_count(_count), do: nil
 
   # `{:ok, %{id:, reason:}}` or `{:ok, nil}` for the track proposed; `{:error,
-  # :store_unavailable}` where a verdict's file cannot be read from the store.
+  # :store_unavailable}` where a verdict's file cannot be read from the store. A verdict
+  # version whose workflow (`artifact_versions.workflow`) does not judge in its run's
+  # harness (`judges?/2`) proposes none: no person checks such a run's verdict.
   defp proposal(work_item, artifacts \\ nil)
 
   defp proposal(%WorkItem{stage_id: stage_id} = work_item, artifacts) when is_binary(stage_id) do
@@ -4354,10 +4362,12 @@ defmodule Apiary.Stages do
       from d in DispatchRun,
         left_join: r in subquery(Run.registered()),
         on: r.dispatch_run_id == d.id,
+        left_join: h in Apiary.Harnesses.RunHarness,
+        on: h.dispatch_run_id == d.id,
         where:
           d.work_item_id == ^work_item.id and d.take_in == ^work_item.take_in and
             d.stage_id == ^stage_id,
-        select: {d.id, r.id}
+        select: {d.id, r.id, h.non_judging_workflows}
 
     runs =
       case work_item.stage_entered_at do
@@ -4365,18 +4375,23 @@ defmodule Apiary.Stages do
         entered -> from d in runs, where: d.inserted_at >= ^entered
       end
 
-    run_ids =
-      runs
-      |> Repo.all()
-      |> Enum.flat_map(fn {dispatch_run_id, run_id} -> [dispatch_run_id, run_id] end)
-      |> Enum.reject(&is_nil/1)
+    # Each id of the stage's runs, with the workflows that do not judge in its harness.
+    non_judging =
+      for {dispatch_run_id, run_id, names} <- Repo.all(runs),
+          id <- [dispatch_run_id, run_id],
+          id != nil,
+          into: %{},
+          do: {id, names}
 
     # The versions are newest first: the first with a track is the newest, and the rest are
     # not read.
     (artifacts || Artifacts.list(work_item))
     |> Stream.filter(&(&1.type == "verdict" and &1.name == "main"))
     |> Stream.flat_map(& &1.versions)
-    |> Stream.filter(&(&1.run_id in run_ids))
+    |> Stream.filter(
+      &(Map.has_key?(non_judging, &1.run_id) and
+          judges?(&1.workflow, non_judging[&1.run_id]))
+    )
     |> Enum.reduce_while({:ok, nil}, fn version, found ->
       case Artifacts.stored_json(version) do
         {:ok, %{"track" => %{"id" => id} = track}} when is_binary(id) ->
@@ -4779,7 +4794,9 @@ defmodule Apiary.Stages do
 
   # What the run gave, as the runner reads it, with the facts of the run for the runner
   # (`Apiary.Stages.Runner.facts/0`); `:unsettled` while a run ended by its exit has no
-  # outcome stored yet (`Apiary.Dispatches.Settle`).
+  # outcome stored yet (`Apiary.Dispatches.Settle`). A run that ended by its exit has
+  # `judges`, whether the workflow it ran last judges (`run_judges?/2`): its newest
+  # session's for a run of a stage with `shared_run: true`.
   defp run_result(_work_item, %DispatchRun{end_cause: :run_ended, result_outcome: nil}, _ctx),
     do: :unsettled
 
@@ -4791,11 +4808,37 @@ defmodule Apiary.Stages do
     run = %{run | explore: explore_run?(run)}
 
     case run do
-      %DispatchRun{explore: true} -> explore_result(work_item, run, context)
-      %DispatchRun{end_cause: :run_ended} -> {:ok, reported_result(work_item, run), %{}}
-      run -> {:ok, {:stopped, stopped_points(run, work_item, context)}, %{}}
+      %DispatchRun{explore: true} ->
+        explore_result(work_item, run, context)
+
+      %DispatchRun{end_cause: :run_ended} ->
+        judges = run_judges?(run.id, session_workflow(run))
+        {:ok, reported_result(work_item, run), %{judges: judges}}
+
+      run ->
+        {:ok, {:stopped, stopped_points(run, work_item, context)}, %{}}
     end
   end
+
+  # run_judges?/2 is whether `workflow` judges in the harness of the run of the queue `id`
+  # (`judges?/2`).
+  defp run_judges?(id, workflow) do
+    non_judging =
+      Repo.one(
+        from h in Apiary.Harnesses.RunHarness,
+          where: h.dispatch_run_id == ^id,
+          select: h.non_judging_workflows
+      )
+
+    judges?(workflow, non_judging)
+  end
+
+  # judges?/2 is whether `workflow` judges, given `non_judging`, the workflows that do not
+  # judge in a run's harness (`Apiary.Harnesses.RunHarness`, `non_judging_workflows`):
+  # false for a workflow in that list, which the stack the run's walk read sets
+  # `judges: false` for; true for any other workflow, for a walk with nil there, and for a
+  # run with no walk.
+  defp judges?(workflow, non_judging), do: workflow not in (non_judging || [])
 
   # Whether `run` is a run of Explore whose take in has a proposal, or that left open
   # questions, as Settle stored its outcome (`Apiary.Explore.Outcome` returns these only

@@ -184,6 +184,29 @@ defmodule Apiary.Harnesses.ReaderTest do
       assert Reader.workflow_plan(%{"explore" => %{"plan" => type}}, "explore") == type
     end
 
+    test "non_judging/1 lists the workflows with judges: false, and no other value" do
+      workflows = %{
+        "verify-a-ticket" => %{"access" => "write-no-push", "judges" => false},
+        "implement-changes" => %{"judges" => false},
+        "review-changes" => %{"judges" => true},
+        "absent" => %{"access" => "read"},
+        "text" => %{"judges" => "false"},
+        "zero" => %{"judges" => 0},
+        "null" => %{"judges" => nil},
+        "list" => [%{"judges" => false}],
+        "empty" => nil
+      }
+
+      assert Reader.non_judging(workflows) == ["implement-changes", "verify-a-ticket"]
+      assert Reader.non_judging(%{}) == []
+    end
+
+    test "non_judging/1 reads judges: false from a stack file as written" do
+      stack = "workflows:\n  verify: {judges: false}\n  review: {judges: \"false\"}\n  fix: {}\n"
+      assert {:ok, %{workflows: workflows}} = Reader.stack(@modules <> stack)
+      assert Reader.non_judging(workflows) == ["verify"]
+    end
+
     test "workflow_levels/1 is the level of each listed workflow, by name" do
       workflows = %{
         "explore" => %{"access" => "write"},
