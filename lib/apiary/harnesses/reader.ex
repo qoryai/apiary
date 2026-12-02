@@ -60,8 +60,8 @@ defmodule Apiary.Harnesses.Reader do
   the key is absent. The schema has no list of standard types, so the caller checks what
   the list means for the workspaces made from the template.
 
-  The schema also takes an optional `submit`. `template/1` drops it before the check, so
-  a `submit` of any shape is neither refused nor returned.
+  The schema has no `submit`, which an earlier version of the file had. `template/1` drops
+  it before the check, so a `submit` of any shape is neither refused nor returned.
 
   The schema also takes an optional `type_settings`, with `json_schema`, the JSON Schema
   of the type settings of a run. `template/1` returns `json_schema` as written, and nil

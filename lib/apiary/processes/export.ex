@@ -29,7 +29,9 @@ defmodule Apiary.Processes.Export do
     * `artifact_types` lists each standard type the workspace shows, by name alone, then
       each custom type's definition. The types no workspace can hide are shown, so they are
       listed: qory refuses a file with a stage output of a type that `artifact_types` does
-      not list.
+      not list. A custom type whose name starts with a digit, such as `3d-model`, is
+      written as it is, and `Apiary.Harnesses.Reader.template/1` refuses the file
+      (`{:invalid_artifact_type, "3d-model"}`).
 
   ## The YAML
 
