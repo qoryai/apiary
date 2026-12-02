@@ -192,8 +192,13 @@ defmodule Apiary.RetentionTest do
       scope: scope
     } do
       scope = retain(scope, events_retention_days: 90)
+      # `due_or_pruned?/1` reads the database's clock, not `@now`, so the run ages and
+      # retention prunes by that clock, which keeps the test right on any date.
+      now = DateTime.utc_now()
+      ago = &DateTime.add(now, -&1 * 86_400, :second)
       # The run is young when the gateway reports, and ages after.
       old = old_run(scope, 10)
+      Repo.update_all(from(r in Run, where: r.id == ^old.id), set: [last_event_at: ago.(10)])
 
       :ok =
         Sessions.record_windows(old, 1, [
@@ -205,9 +210,7 @@ defmodule Apiary.RetentionTest do
           }
         ])
 
-      # `due_or_pruned?/1` reads the database's clock, not `@now`.
-      aged = DateTime.add(DateTime.utc_now(), -91 * 86_400, :second)
-      Repo.update_all(from(r in Run, where: r.id == ^old.id), set: [last_event_at: aged])
+      Repo.update_all(from(r in Run, where: r.id == ^old.id), set: [last_event_at: ago.(91)])
       old = Repo.get!(Run, old.id)
 
       records = Repo.all(from r in SessionRecord, where: r.run_id == ^old.id, order_by: r.id)
@@ -231,7 +234,7 @@ defmodule Apiary.RetentionTest do
 
       assert Repo.all(SessionKeyWindow) == windows
 
-      assert %{runs_pruned: 1} = Retention.prune_workspace(scope.workspace, now: @now)
+      assert %{runs_pruned: 1} = Retention.prune_workspace(scope.workspace, now: now)
 
       assert count(Event, old) == 0
 
