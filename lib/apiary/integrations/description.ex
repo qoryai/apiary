@@ -138,10 +138,9 @@ defmodule Apiary.Integrations.Description do
   # refer to; not the top level's `type`, `required` or any rule across settings. The
   # pointers the schema allows and Qory Apiary does not read: `/links` and below it,
   # `/roles/model_provider/key_lifetime_days`,
-  # `/roles/model_provider/apis/#/oauth_refresh/scope`, and of the source role
-  # `applied_titles` and below it, which an adapter's node keeps and nothing reads yet,
-  # `connect`, `credential_scope`, `description`, `disconnect`, `program`, `setup` and
-  # below it, and `start`.
+  # `/roles/model_provider/apis/#/oauth_refresh/scope`, and of the source role `connect`,
+  # `credential_scope`, `description`, `disconnect`, `program`, `setup` and below it, and
+  # `start`.
   @schema_file Path.expand("../../../priv/contract/integration/description.schema.json", __DIR__)
   @external_resource @schema_file
   @pointer @schema_file
@@ -173,7 +172,8 @@ defmodule Apiary.Integrations.Description do
     /roles/model_provider/models /roles/model_provider/models/#
     /roles/model_provider/models/#/effort /roles/model_provider/models/#/effort/#
     /roles/model_provider/models/#/id /roles/model_provider/models/#/title
-    /roles/source /roles/source/access /roles/source/apply /roles/source/apply/#
+    /roles/source /roles/source/access /roles/source/applied_titles
+    /roles/source/applied_titles/* /roles/source/apply /roles/source/apply/#
     /roles/source/apply/#/header /roles/source/apply/#/hosts /roles/source/apply/#/hosts/#
     /roles/source/apply/#/paths /roles/source/apply/#/paths/# /roles/source/apply/#/scheme
     /roles/source/apply/#/username /roles/source/change_kinds /roles/source/change_kinds/#

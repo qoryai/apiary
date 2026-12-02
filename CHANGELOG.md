@@ -2180,7 +2180,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   none of its blocking findings is open.
 - Each start of an adapter stores the `applied_titles` of its description's source role,
   the title of the things it changes for each kind of change request, as the description
-  has them. Nothing shows them yet.
+  has them. A description whose `must_understand` lists `/roles/source/applied_titles`
+  or a title under it is read. Nothing shows the titles yet.
 <!-- /feature -->
 
 ### Changed

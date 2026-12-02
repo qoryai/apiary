@@ -147,7 +147,7 @@ defmodule Apiary.Nodes.Node do
     # for a change request, one for each kind, `applied_titles` in the source role of its
     # latest start's description, as the description has it; nil where the description
     # lists none, and on every other node. Set at each start (`source_role_changeset/2`)
-    # and never cast. Nothing reads it yet.
+    # and never cast. Nothing shows it yet.
     field :applied_titles, :map
     # An adapter's alone (`nodes_collection_noun_check`): its description's source role's
     # words for one collection and for many, both or neither (nil for the default,

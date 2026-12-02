@@ -556,7 +556,15 @@ defmodule Apiary.Adapters.SyncTest do
       assert {:ok, declared} = Adapters.declare(key_scope, declaration())
       assert declared.applied_titles == nil
 
-      applying = read_description("example-source-change-kinds.json")
+      # A description whose must_understand lists the titles is read, and they are stored.
+      applying =
+        "example-source-change-kinds.json"
+        |> contract_description()
+        |> Map.put("must_understand", [
+          "/roles/source/applied_titles",
+          "/roles/source/applied_titles/reply"
+        ])
+        |> read_description()
 
       assert {:ok, declared} =
                Adapters.declare(key_scope, %{declaration() | description: applying})
