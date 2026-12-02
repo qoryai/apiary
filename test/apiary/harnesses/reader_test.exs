@@ -628,7 +628,15 @@ defmodule Apiary.Harnesses.ReaderTest do
     end
 
     test "refuses a name of no type's form, and the refusal has the name" do
-      for name <- ["Screenshot", "a--b", "-a", "a\nb", "a\n", String.duplicate("a", 63) <> "-"] do
+      for name <- [
+            "Screenshot",
+            "3d-model",
+            "a--b",
+            "-a",
+            "a\nb",
+            "a\n",
+            String.duplicate("a", 63) <> "-"
+          ] do
         assert ("{name: " <> Jason.encode!(name) <> "}") |> with_types() |> read() ==
                  {:error, {:invalid_artifact_type, name}}
       end
@@ -749,6 +757,34 @@ defmodule Apiary.Harnesses.ReaderTest do
       end
     end
 
+    test "takes when, unless and check on a stage's output, and returns them as written" do
+      for {key, value} <- [
+            {"unless", %{"track" => "fast-track"}},
+            {"when", %{"input" => "proposal"}},
+            {"check", %{"reported" => "passed"}},
+            {"check", %{"exists" => true}}
+          ] do
+        output = %{"type" => "verification", "required" => true, key => value}
+
+        assert {:ok, %{process: %{"stages" => [answer, _check]}}} =
+                 read(with_output(Jason.encode!(output)))
+
+        assert answer["outputs"] == [output], key
+      end
+    end
+
+    test "refuses an output with a member or a condition the schema does not define" do
+      for output <- [
+            "{type: verification, other: 1}",
+            "{type: verification, unless: {track: Fast}}",
+            "{type: verification, when: {stage: Answer}}",
+            "{type: verification, check: {exists: true, reported: passed}}",
+            "{type: 3d-model}"
+          ] do
+        assert read(with_output(output)) == {:error, :invalid_template}, output
+      end
+    end
+
     test "ignores submit: null, and takes the template" do
       {:ok, plain} = read(source(@template))
       assert read(with_value("submit", "null")) == {:ok, plain}
@@ -781,10 +817,10 @@ defmodule Apiary.Harnesses.ReaderTest do
 
   # qory's process.schema.json and primitives.schema.json, vendored from the qory commit
   # in the `.contract-ref` file beside them, by their SHA-256 there.
-  @qory_ref "9b6593f3a72b6fc6ad959016333bab8a4381e593"
+  @qory_ref "4ffb05294a5484902ed51c03d8b9b199db81943d"
   @vendored "priv/contract/harness/v1"
   @vendored_sha256 %{
-    "process.schema.json" => "f0c7c52d95dcb57588adc99e0051ff2042ec3b3d12c41951eacfd5b8ed871bf0",
+    "process.schema.json" => "ac66742495c7c48747a101e8fc459138102f71db3b0a243d2e67ee6c79f763eb",
     "primitives.schema.json" => "3afc6bdd78e412b9e6a3fe3d6a0a69a2f3c7032e0236355e17ea7f2f9c2d71ea"
   }
 
@@ -822,6 +858,19 @@ defmodule Apiary.Harnesses.ReaderTest do
 
   # The fixture's process.yaml with the top-level `key` set to the YAML `value`.
   defp with_value(key, value), do: without(key) <> key <> ": " <> value <> "\n"
+
+  # The fixture's process.yaml with one output, in YAML flow, on its first stage.
+  defp with_output(output) do
+    text =
+      String.replace(
+        source(@template),
+        "      gate: {kind: none}\n",
+        "      outputs: [#{output}]\n      gate: {kind: none}\n"
+      )
+
+    assert text != source(@template)
+    text
+  end
 
   # The fixture's process.yaml with one entry, in YAML, under `artifact_types`.
   defp with_types(entry), do: with_value("artifact_types", "[" <> entry <> "]")

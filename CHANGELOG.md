@@ -2366,7 +2366,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- /feature -->
 
 - The harness contract's `process.schema.json` is vendored at a qory commit that has
-  delivered artifact types and `type_settings`. An entry of `artifact_types` may have
+  delivered artifact types, `type_settings` and conditions on a stage's outputs, and no
+  `submit`. An entry of `artifact_types` may have
   `deliver: {send}`, and only a custom structured type has it; such a type has a
   `size_limit` of at most 786432 bytes. A process version made from such a template keeps
   the entries that have `deliver`, as the file has them, in its template record
@@ -2374,8 +2375,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the record finds no schema of such a type. A stage name, a workflow and `stack` are one
   line: a template with a control character, U+2028, U+2029 or a format character other
   than U+200C and U+200D in one of them is refused. An entry of a stage's `outputs` has
-  `type` and, where it has one, a boolean `required`, and no other member: a template with
-  another member, or with a `required` that is not a boolean, is refused.
+  `type` and, where it has them, a boolean `required`, `when`, `unless` and `check`, with
+  the values the process schema of Qory Apiary takes, and no other member: a template
+  with another member, or with a `required` that is not a boolean, is refused. A
+  template's artifact type name, in `artifact_types` and in an output, must now start with
+  a letter: a template with a type such as `3d-model` is refused. A `submit` is dropped
+  before the check, as before.
 - When Qory Apiary reads a template from a harness source, and at **Update from
   harness**, it refuses a template whose stage lists one type twice in its `outputs`, with
   the fix first: "list each output type of stage Answer once: mockup appears twice". qory
