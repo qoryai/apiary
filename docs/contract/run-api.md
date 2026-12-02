@@ -542,10 +542,12 @@ Checks, in order, after the checks of every request:
    1 to 9999 with no leading zero, such as `ac-3`; another value, such as `AC-3`, is
    refused as "at #/questions/0/about/item, value does not conform to pattern
    /^ac-[1-9][0-9]{0,3}\z/". Qory Apiary stores `about` as the run pushed
-   it. An option of a question whose `about` has an `item` may have a `proposal`, the
-   new wording of that entry that the run proposes, 1 to 2,000 characters with line
-   breaks allowed; the page shows it in a field that a member may edit before answering.
-   For a `proposal` on a question whose `about` has no `item`, the push fails with `422`
+   it. An option of a question whose `about` is an output may have a `proposal`, the
+   wording that the run proposes, 1 to 2,000 characters with line breaks allowed: with an
+   `item`, the new wording of that entry; with no `item`, the wording of a new entry of
+   the output. The page shows it in a field that a member may edit before answering,
+   labelled **Change AC-4:** for the entry `ac-4` or **Add:** for a new entry. For a
+   `proposal` on a question about the work item, the push fails with `422`
    `invalid_artifact`. A version of `acceptance-criteria` or `verification` is one JSON
    file, checked against qory's acceptance criteria or verification format
    (`contracts/harness/v1/acceptance-criteria.schema.json` and

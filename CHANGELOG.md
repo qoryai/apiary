@@ -2183,6 +2183,24 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   has them. A description whose `must_understand` lists `/roles/source/applied_titles`
   or a title under it is read. Nothing shows the titles yet.
 <!-- /feature -->
+<!-- feature: factory, secrets -->
+- A workspace's secret can be a package source, so that a run's checks can install
+  packages from a private registry. On **Workspace settings › Secrets and variables**,
+  **New secret** and **Edit name and note** have **Package source for checks**, with
+  **Hosts**, **Paths** and **Sign-in**: **Bearer token**, **User name and password** with
+  **User name**, or **Header** with **Header name**. The list marks the secret **Package
+  source**. A package source has one value, so its menu has no **Add value**. Each run of
+  the workspace gives its gateway one credential for each package source, `package-1` to
+  `package-N` in the order of the secrets' names, with `steps: read`. The gateway sets
+  the value on a step's GET and HEAD requests to those hosts and paths, and for the run's
+  sessions. The value reaches the gateway sealed, in the answer to its secrets request,
+  and no step or session holds it. A run keeps the package sources it was claimed with: a
+  later change reaches the next run. A secrets request for a package source is refused
+  `credential_unavailable` when its secret is gone or its value was written after the
+  claim. With a package source in the workspace, a run whose gateway has an access key
+  without stored secrets ends `secrets_not_allowed` at the claim. Use a token that can
+  only read packages, and leave the registry's sign-in and token paths out of **Paths**.
+<!-- /feature -->
 
 ### Changed
 
@@ -2192,6 +2210,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `qory-stack.yaml`. Below the top level, the schema leaves a member that it does not
   define open, so the save no longer refuses one, such as a flat key or another kind
   under `bind`, a module's `link` or a workflow's `time_limit`.
+<!-- feature: secrets -->
+- The Forager contract is vendored at a later commit. `NODE_USE_ENV_PROXY` is on Forager's
+  deny list of variables: a run receives no variable of that name, and the form and the
+  list say so.
+<!-- /feature -->
 <!-- feature: workflow_model -->
 - An escalation that offers **Switch to `<track>`** also offers the list of earlier stages
   and **Move back**, between the switches and **Close**. The line under **Move back**
@@ -2479,7 +2502,20 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   question shows an About line under its asked line: "About the ticket", "About
   screenshot scenario-1", or "About acceptance criteria, AC-4" with the criterion's text
   as a quote. The field of a proposed wording is labelled from `about.item`, such as
-  **Change AC-4:**.
+  **Change AC-4:**. A question about an output with no `item` may propose the wording of
+  a new entry of that output, such as a new criterion: its field is labelled **Add:**,
+  and an answer with another wording keeps the option, with a note that starts with
+  "Add: " and that wording. Where that option is picked with the field empty, the field
+  shows "Write the wording to add, or pick another option.", and the round does not
+  start. A `proposal` on a question about the work item is still `422`
+  `invalid_artifact`. The copy of qory's questions format also has two other rules of
+  qory's: the `type` in `about` starts with a letter, and a text has no format character
+  (Unicode category Cf) other than U+200C and U+200D. A member's answer, note and edited
+  wording, and a review comment or a reply, are held to the same rule, so one with such a
+  character, such as the tag characters in the flag of England, is not sent: an answer
+  shows "Remove the control or invisible characters.", a comment "Remove the invisible or
+  control characters from the comment." and a reply "Remove the invisible or control
+  characters from the reply.".
 - Acceptance criteria show as a table: the summary, then **Id**, **Criterion** and
   **Check**, the ids in upper case. A removed criterion is struck through, with the badge
   **Removed** and its reason.
@@ -3667,6 +3703,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+<!-- feature: factory, secrets -->
+- `secret_package_sources` and `run_package_sources` (20261130090000): two new tables,
+  both empty. `secret_package_sources` has one row for each secret marked as a package
+  source, with its hosts, paths and sign-in, and goes with the secret.
+  `run_package_sources` has the package sources a run was claimed with, each with the
+  fingerprint of the secret's value and no value, and goes with the run. Rolling back
+  drops both.
+<!-- /feature -->
 <!-- feature: workflow_model -->
 - `findings` (20261128163800): the check `findings_severity_check` also takes the severity
   `needs-approval`. The new check scans the table as it is added, under a lock that blocks

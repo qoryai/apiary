@@ -991,11 +991,13 @@ defmodule Apiary.WorkItems.Moves do
   # A member's name in the questions and the review comments: at most 160 characters,
   # with none of the white space and the characters `$defs/line` refuses
   # (`priv/schemas/artifacts/questions.schema.json`), each run of them made one space.
+  # `@not_in_line` has white space and exactly the code points of that pattern, which
+  # writes those above U+FFFF as surrogate pairs; U+200C and U+200D stay.
   @member_name 160
   # A member's name in the questions and the review comments when nothing of it is left
   # for one line (`person_name/1`).
   @unnamed_member "unnamed member"
-  @not_in_line ~r/[\s\x{0}-\x{1F}\x{7F}-\x{9F}\x{AD}\x{61C}\x{180E}\x{200B}\x{200E}\x{200F}\x{2028}\x{2029}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}\x{FEFF}\x{FFF9}-\x{FFFB}]+/u
+  @not_in_line ~r/[\s\x{0}-\x{1F}\x{7F}-\x{9F}\x{AD}\x{600}-\x{605}\x{61C}\x{6DD}\x{70F}\x{890}\x{891}\x{8E2}\x{180E}\x{200B}\x{200E}\x{200F}\x{2028}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{206F}\x{FEFF}\x{FFF9}-\x{FFFB}\x{110BD}\x{110CD}\x{13430}-\x{1343F}\x{1BCA0}-\x{1BCA3}\x{1D173}-\x{1D17A}\x{E0001}\x{E0020}-\x{E007F}]+/u
 
   # answer/4 gives the answers to the open questions, or, with a text where the latest
   # run's proposal waits, a review comment sent at once (the moduledoc).
@@ -1491,10 +1493,15 @@ defmodule Apiary.WorkItems.Moves do
   # refuses, is one space; the ends are trimmed; the name is cut to 160 characters (code
   # points). A name that is then empty is `unnamed member`. So a member's write never
   # fails the format check for the name.
-  defp person_name(%Scope{user: %{id: id}}) do
+  defp person_name(%Scope{user: %{id: id}}),
+    do: id |> Apiary.Dispatches.Inputs.person_name() |> line_name()
+
+  # line_name/1 is the name `name` as one line, as person_name/1 makes it.
+  @doc false
+  @spec line_name(String.t()) :: String.t()
+  def line_name(name) when is_binary(name) do
     name =
-      id
-      |> Apiary.Dispatches.Inputs.person_name()
+      name
       |> String.replace(@not_in_line, " ")
       |> String.trim()
       |> String.codepoints()
