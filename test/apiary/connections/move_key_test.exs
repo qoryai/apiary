@@ -441,6 +441,25 @@ defmodule Apiary.Connections.MoveKeyTest do
     assert value_ids(checkout) == ["key-1"]
   end
 
+  test "a refused move of a key whose value id the provider of those workspaces has keeps the key's value id, default and value",
+       ctx do
+    {every, checkout} = same_names!(ctx.scope, [@key])
+    old = value!(checkout, "key-1")
+    run = Apiary.RunEventsFixtures.run_fixture(ctx.scope)
+    Apiary.ModelKeysFixtures.run_keys!(run, [%{provider: checkout, secret_value_id: old.id}])
+
+    # The refusal comes after the key got the next key-<n> and the default followed it.
+    assert move(ctx.scope, checkout, "key-1", every()) ==
+             {:error, {:provider_in_use, %{places: [], runs: [run.public_id]}}}
+
+    assert value_ids(checkout) == ["key-1"]
+    assert value!(checkout, "key-1").id == old.id
+    assert Repo.get!(Connection, checkout.id).default_value_id == "key-1"
+    assert revealed(checkout, "key-1") == {:ok, @key}
+    assert value_ids(every) == ["key-1"]
+    assert revealed(every, "key-1") == {:ok, @other_key}
+  end
+
   test "a run that has a key that moves loses it, as it loses a removed key", ctx do
     {every, "key-1"} = add!(ctx.scope, every())
     {_every, "key-2"} = add!(ctx.scope, every())

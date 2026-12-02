@@ -2221,7 +2221,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   workspaces moves the key, with its name, value, settings and state, to a provider of its
   key group that serves them, or to a new one, under the rules of **Remove** for a
   provider's last key. Where the keys of that provider already use the key's name, the key
-  gets the next free name, such as `key-3`, and “… is saved.” shows the key under it.
+  gets the next free name, such as `key-3`.
   The message “Northwind Claude has 32 keys, the most it can have. Delete a key to add
   another.” is gone: a 33rd key is added like the others.
 - A run uses every key of its key group: the keys of the organisation's model providers
