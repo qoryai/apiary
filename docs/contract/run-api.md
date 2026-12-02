@@ -851,7 +851,7 @@ The body, at most 64 KiB:
 
 - `verdict`: `passed`, `changes-requested` or `escalate`. `passed` is refused while the stage
   of the run owns an open blocking finding ([GET findings](#get-findings)), on any target of
-  the work item.
+  the work item. An open finding with `severity` `needs-approval` never refuses it.
 - `points`: what is wrong or missing, 1 to 20 points. With `escalate`, points are
   required, and a person reads them when the stage escalates. With `changes-requested`,
   points are optional, and each point's `action` is `run_again`; the verdict's page shows
@@ -1061,6 +1061,13 @@ A batch of events about the findings of the run's work item, as
   `reply_disputed`, `close_fixed` and `close_dismissed`. `by` is the role or the check that
   the event comes from. The body's members that the schema does not define are ignored,
   unless `must_understand` lists them.
+- `severity` of a raise: `blocking`, `non-blocking` or `needs-approval`. A `needs-approval`
+  finding is a change that a member accepts. It never refuses a `passed` verdict. The stage's
+  gate card lists the open ones above **Approve**, and a member's **Approve**, **Confirm** or
+  **Accept as it is** accepts them as the member, with the event `accepted`. While one is
+  open, a move forward past the stage is refused, and a stage with gate `none` waits at its
+  gate for a member's approval. A run cannot close a finding of this severity: only a
+  person's approval closes it. A run's repeat and reply are kept as for any finding.
 - `bases`: the base of the run's target, written once for each take in of the work item and
   each target. The same base again writes nothing.
 - A repeat of an open finding adds the event `repeated`. A repeat of a finding that a run
@@ -1089,7 +1096,9 @@ current take in does not have on the run's target is `404` `not_found`, and a re
 `close_fixed` or `close_dismissed` of a finding that another stage owns is `400`
 `invalid_request` with `events[<i>].id` in `names` and the `message` "Close or repeat only
 a finding of the run's stage. Another stage owns this finding, and its re-check closes
-it." A reply, `reply_fixed` or `reply_disputed`, may be about a finding of any stage.
+it." A reply, `reply_fixed` or `reply_disputed`, may be about a finding of any stage. A
+`close_fixed` or `close_dismissed` of a finding with `severity` `needs-approval` is `400`
+`invalid_request` with `events[<i>].kind` in `names`.
 
 ## POST next-session
 

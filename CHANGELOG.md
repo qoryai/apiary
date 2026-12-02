@@ -12,6 +12,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Added
 
+<!-- feature: workflow_model -->
+- A finding can have the severity `needs-approval`. It never refuses a run's `passed`
+  verdict; the gate card lists the open ones above Approve, and Approve, Confirm or Accept
+  as it is accepts them as the member. A run cannot close one (400 `invalid_request`).
+  While one is open, a move forward is refused and a gate `none` waits.
+<!-- /feature -->
 <!-- feature: factory -->
 - A run that composes a harness from private sources gets a read-only token for each linked
   account, from that account's integration. The run's gateway sets the token only while it
@@ -3257,21 +3263,24 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A feature that a later release adds starts at its default, even on an instance whose
   features were saved.
 - The integration contract and the data descriptions are vendored at integrations
-  `699a22c` (byte for byte as at `7e6cac7`). Its schemas leave an undefined member open. A
+  `18b28a2`. Its schemas leave an undefined member open. A
   description with a `publisher`, or a data description with a `program`, is read. The
   `document` of the description keeps the member. The adapter declaration, the bodies of
   calls to an adapter and source items still refuse an undefined member. So do the grant
   end, the sources disconnect and the feed writer, and their tests keep that. The
-  `openai-subscription` description has the text of `699a22c`. A description may have
+  `openai-subscription` description has the text of `18b28a2`. A description may have
   `links`, 1 to 16 entries of a `system` and a `template` (a link with placeholders for a
   path). The schema refuses a template that is not `https`, has a port, a query, a
   fragment, an unknown placeholder or more than 2048 characters. The `document` of a
   description keeps `links`. No page reads it yet. The contract states that the control
-  plane writes no `watch` entry; the kind stays defined. The run contract, with its
-  findings records and the check fixtures of `DocumentsCheck`, and the integration
-  definitions that it refers to are at `699a22c`. The explore contract is at `4ad23d9`. The
-  run documents schema that the harness save reads is at `0a54b20`. The diagnostics
-  contract stays at `e0d7be1` and the provisioner contract at `8d859a1`.
+  plane writes no `watch` entry; the kind stays defined. The reply to a change request
+  is checked against its `applied` list, and a source description against its
+  `applied_titles`: a reply or a description whose list breaks the contract is refused,
+  where before the member was not read. The run contract, with its findings records and
+  the check fixtures of `DocumentsCheck`, and the integration definitions that it refers
+  to are at `18b28a2`. The explore contract is at `4ad23d9`. The run documents schema
+  that the harness save reads is at `0a54b20`. The diagnostics contract stays at
+  `e0d7be1` and the provisioner contract at `8d859a1`.
 - The reply to a change request (`changes-submitted.schema.json`) and the reports of a
   change request (`changes-failed.schema.json`) are vendored with their fixtures.
   `POST /v1/work-items/changes/submitted` reads the reply.
@@ -3311,6 +3320,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+<!-- feature: workflow_model -->
+- A failed output check or Run another round that starts a loop again counts as that loop's
+  next round, so two loops that start each other again stop at the loop's round limit.
+<!-- /feature -->
 <!-- feature: factory, workflow_model -->
 - An exported `process.yaml` lists the standard artifact types every workspace has
   (`proposal`, `questions`, `review-comments` and `verdict`), so qory accepts a file whose
@@ -3647,6 +3660,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Migrations
 
 <!-- feature: workflow_model -->
+- `findings` (20261128163800): the check `findings_severity_check` also takes the severity
+  `needs-approval`. The new check scans the table as it is added, under a lock that blocks
+  reads and writes. It changes no row. Rolling back turns each `needs-approval` finding
+  into a `blocking` one, so its stage still waits for a person.
+- `work_items` (20261128163700): a column `stage_loop_rounds`, jsonb, `NOT NULL` with the
+  default `{}`, the round that each loop of the stage ended with in this pass of the
+  stage's sequence. It changes no row: a work item placed before this change has `{}`, and
+  a restart of its loop counts from `stage_round`, as before. Rolling back drops the
+  column.
 - `gate_decisions`, `escalations` (20261128120000): a column `criteria`, an array of
   text, `NOT NULL` with the default `{}`, which fills every existing row. Rolling back
   drops the columns.

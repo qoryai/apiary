@@ -188,6 +188,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       gate_approvers: get(get(status, :gate) || %{}, :approvers) || :members,
       gate_kind: gate_kind,
       approvable: get(get(status, :gate) || %{}, :approvable?) == true,
+      # The open findings that Approve accepts, each `%{number:, point:, file:}`.
+      approval: get(get(status, :gate) || %{}, :approval) || [],
       # Each version that a person's change made and no person's approval lists yet, by
       # its public id (`changes/3`); the page fills a changed acceptance criteria's
       # `criteria`.

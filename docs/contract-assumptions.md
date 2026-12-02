@@ -363,7 +363,9 @@ of the last loop that conditions do not pass over, and a later loop whose condit
 session meets starts at round 1, so the count takes each loop in turn as the loop that
 restarts: the entries before it once, an earlier loop's body once per round, then, once per
 round of that loop, its body and the longest count of the entries after it, counted the same
-way. The count whose sessions take the longest is the run's. A run of one
+way. A restart counts as a round of the loop it restarts, also after a later loop ran again on
+a new version of its input, so a loop runs at most its round limit of rounds and this count
+covers every run. The count whose sessions take the longest is the run's. A run of one
 Explore session of 15 minutes has 25 + 30 + 15 + 90 = 160 minutes. A prebuild has 100
 minutes, and a run with no time limit 1480: the attach window and the backstop the attach
 sets, so a run that attaches at the end of the window keeps its whole backstop. The

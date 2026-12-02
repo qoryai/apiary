@@ -53,6 +53,22 @@
       "items": {"$ref": "#/$defs/change_value"},
       "additionalProperties": {"$ref": "#/$defs/change_value"}
     },
+    "applied_value": {
+      "description": "The value of a thing that an adapter changed at a target (changes-submitted.schema.json): an amount or a line. An amount is an object of value, a decimal number as a string, such as 0.85, and exactly one of currency, three upper-case letters, a code of ISO 4217 such as EUR, of which the schema checks only the form, or unit, such as hours. value has an optional minus sign, 1 to 15 digits with no leading zero, such as 0.5 or 12 and not 007 or 00.5, and, after a point, 1 to 6 digits. A zero has no minus sign, so -0 and -0.0 are refused. unit is 1 to 32 characters on one line. A line is 1 to 200 characters on one line, such as paused, with the character rule of a prose line (description.schema.json, $defs.line). A unit and a line each have at least one character that is not a space, U+200C or U+200D, as $defs.change_title has.",
+      "type": ["string", "object"],
+      "if": {"type": "string"},
+      "then": {"maxLength": 200, "pattern": "[^ \u00a0\u1680\u2000-\u200a\u202f\u205f\u200c\u200d\u3000]", "$ref": "description.schema.json#/$defs/line"},
+      "else": {
+        "type": "object",
+        "required": ["value"],
+        "properties": {
+          "value": {"description": "The amount, a decimal number as a string, such as 0.85.", "type": "string", "pattern": "^-?(?:0|[1-9][0-9]{0,14})(?:\\.[0-9]{1,6})?$", "not": {"pattern": "^-0(?:\\.0{1,6})?$"}},
+          "currency": {"description": "The currency of the amount: three upper-case letters, a code of ISO 4217 such as EUR. The schema checks only the form.", "type": "string", "pattern": "^[A-Z]{3}$"},
+          "unit": {"description": "The unit of the amount, such as hours, 1 to 32 characters on one line, at least one of them not a space, U+200C or U+200D.", "type": "string", "maxLength": 32, "pattern": "[^ \u00a0\u1680\u2000-\u200a\u202f\u205f\u200c\u200d\u3000]", "$ref": "description.schema.json#/$defs/line"}
+        },
+        "oneOf": [{"required": ["currency"]}, {"required": ["unit"]}]
+      }
+    },
     "change_title": {
       "description": "The title of a change request of any kind is 1 to 256 characters on one line. It has the character rule of a prose line (description.schema.json, $defs.line): no control character (category Cc: U+0000 to U+001F and U+007F to U+009F), no U+2028 or U+2029, and no format character (category Cf) other than U+200C and U+200D. It has at least one character that is not a space, U+200C or U+200D. A space is U+0020, U+00A0, U+1680, U+2000 to U+200A, U+202F, U+205F or U+3000.",
       "type": "string",
