@@ -29,6 +29,86 @@ of the workflow's entry in the stage of `process.yaml`, which may be `read` or
 none declares `read`. A run of a stage whose version has no entry for its workflow has
 `read`.
 
+## The run's harness credentials
+
+A run whose harness comes from private sources gets one read-only credential entry for
+each link of its harness walk, `harness-1` to `harness-5`, beside `work-1` and `push-1`
+in the run configuration. A link is the grant of one account's integration that covers
+sources of the harness; a link through an assignment, a grant of another organisation
+than the run's, gets one entry for each resource. Each entry has the source role's apply
+items of the link's adapter whose hosts are all in the run's `stack_hosts`, with
+`{target.path}` filled with each resource's `path` from the adapter's `resolve` answer.
+An item has no `paths` where a resource has no `path`. A source that no grant covers,
+public or at a full commit id, and the built-in harness get no entry.
+
+The gateway sets a harness credential only on the stack proxy, while it fetches the
+harness before the first session, so the run's sessions never get it. On the gateway's
+secrets request, Qory Apiary calls the link's adapter with purpose `harness`, the
+grant's `grant_ref`, the resources and access `read`, and seals the answer to the
+gateway's key, as for `work-1`. Each call writes a `run_credential.issue` Activity entry,
+with the sources the entry reads, or none for a hidden harness. Before each call, Qory
+Apiary checks that the grant is live, of a connected connection of the entry's adapter,
+and either of the run's organisation or covered by an assignment still in force for each
+source of the entry, under an adapter whose credential reaches only the resources of the
+call (`credential_scope: resource`). An entry under another organisation's grant is
+sealed only for a run that the instance's gateway serves and the instance's node pool
+claimed. Otherwise the call is not made, and the request is refused. The Activity entry
+names the cause: `connection_gone` for a connection that is not connected,
+`harness_not_allowed` for a grant that ended or that the run may no longer use, and
+`machine_not_provided` for an entry under another organisation's grant whose run is on a
+gateway or a node pool that Qory does not provide.
+
+A run ends `harness_unresolved` before it fetches anything in these cases:
+
+- `assigned_without_token`: an assigned private source, under an adapter whose credential
+  reaches its whole grant (`credential_scope: grant` in the adapter's description), or
+  under an adapter that has not started since Qory Apiary began to keep that value. Such
+  an adapter gives no token for an assigned source. A public assigned source is read
+  from its host.
+- `assigned_gateway`: a link through an assignment on a machine that the run's
+  organisation controls: a gateway of the organisation or of one of its workspaces, or a
+  node pool of a workspace, also one that names the instance's gateway. The run's machine
+  reaches the gateway's stack proxy with the run key, and the proxy sets the token on its
+  requests until the first session. So the read token for a source assigned from another
+  organisation goes only to runs that Qory provides both parts of: the instance's gateway
+  and the instance's node pool. The claim checks this, the first point where the gateway
+  is known, and each secrets request checks it again.
+- `source_case` and `source_moved`: a linked source whose address qory could not fetch
+  with the run's read token. The walk counts the paths of every source item of the
+  adapter for the address's host, filled with the `path` the adapter resolved, the
+  resource's current path. The stack proxy matches the paths with case. qory fetches the
+  address as written, at `<path>/info/refs` and `<path>/git-upload-pack`. Where the paths
+  cover both requests only in another letter case, such as `Acme/Harness` for
+  `acme/harness`, the source fails `source_case`. Where they do not cover them, such as
+  `acme/old-harness` for a repository now at `acme/harness`, it fails `source_moved`. A
+  forge served under a path prefix passes where its templates have the prefix, such as
+  `/gitlab/{target.path}/*`. The rule's `canonical` is the address the token covers, with
+  the written scheme, host and port, and none for a hidden harness: for `source_case`,
+  the written address in the case of the path that covers `<path>/info/refs`; for
+  `source_moved`, a template up to the end of its `{target.path}` segment, filled with
+  the resource's path, such as `/acme/harness.git` from `/{target.path}.git/info/refs`,
+  whose two requests the paths cover, with `.git` as the written address has it where a
+  template allows. A source passes with no `path`, with no item for its host, with an
+  item for its host that has no paths, and where no template makes an address the paths
+  cover.
+- `integration_hosts`: only a run's walk, once its pins are complete, fails this, never a
+  save's. A run's harness entry keeps only the source items of the adapter whose hosts
+  are all in the run's `stack_hosts`, the hosts of its pins. A linked source that the
+  items for its host cover, as for `source_moved`, but that the kept items do not, gets
+  no token, so it fails here, with the source as the failed source unless the harness is
+  hidden. The rule's `host` is the source's host, and none for a hidden harness.
+- `harness_entries`: entries the run configuration cannot take, with the reason in the
+  rule's values: `path_refused`, a path the templates refuse, with the source as the
+  failed source unless the harness is hidden; `too_many_paths`, an item with more than 32
+  paths; `overlap`, the paths of the entries of two links on one host overlap;
+  `nested_sources`, the paths of two resources of one assigned link nest, with the
+  address of each one's first source as `first` and `second`; or
+  `integration_overlap`, the adapter's items cause the overlap: two items of one entry
+  on one host, an item with no paths beside another on its host (a resource the adapter
+  resolved no `path` for), or a path with no `{target.path}`, which every entry of the
+  adapter has. The gateway checks the items in the same way. The last four have the
+  `host`, except for a hidden harness.
+
 ## The run's track
 
 The `inputs` of a run of any stage but Explore's contain `track`, the id of the work
@@ -122,7 +202,8 @@ Returns `200` with the work item snapshot:
   "version": 1,
   "work_item": {"id": "wi_...", "number": 12, "url": "https://..."},
   "run": {"id": "<run_id>", "number": 57, "workflow": "capture-demo", "round": 2},
-  "stage": {"id": "st_...", "name": "Build", "round": 2, "rounds": 3, "state": "running"},
+  "stage": {"id": "st_...", "name": "Build", "slug": "build", "round": 2, "rounds": 3,
+            "state": "running"},
   "inputs": [
     {"type": "acceptance-criteria", "required": true, "version": {"id": "av_...", "number": 2}}
   ],
@@ -140,7 +221,8 @@ Returns `200` with the work item snapshot:
   "comments_omitted": 0,
   "notes": [
     {"id": "gd_...", "kind": "request_changes", "stage_id": "st_...", "by": {"name": "dana"},
-     "note": "Add the empty cart.", "artifact_version_id": "av_...", "at": "..."}
+     "note": "Add the empty cart.", "criteria": ["ac-3"], "artifact_version_id": "av_...",
+     "at": "..."}
   ],
   "pushed_commits": [
     {"collection": "R_1001", "system": "forge", "path": "acme/shop",
@@ -150,6 +232,10 @@ Returns `200` with the work item snapshot:
 }
 ```
 
+- `stage.slug` is the name that `GET findings` and `POST findings` use for the stage, made
+  as `GET findings` describes. `stage` is the work item's stage, which can differ from the
+  run's stage after a member moved the work item; a raise of `POST findings` takes the
+  run's stage.
 - `inputs` contains each input of the current stage with the version that the gate of
   the stage that made it approved; `version` is null when there is none. A person's
   change to an approved output comes first. A change is a version that has a `decision`
@@ -215,6 +301,20 @@ Returns `200` with the work item snapshot:
   checks of the stage `stage_id` that failed and started another round, with one line
   per missing output type in `note`. `by` is the person, null for `check`; `note` is the
   text; `at` is the time it was written, or for an escalation the time it was resolved.
+  `criteria` is present on every `request_changes`, `move` and `escalation` note, and on
+  no other kind: the ids of the acceptance criteria that the note changes, as the person
+  ticked them under the note, in the order of the criteria. Each id was a criterion with
+  no `removed` in the acceptance criteria of the work item when the person wrote the
+  note: the newest version of `acceptance-criteria` `main` that no cancelled run wrote,
+  none when that version is a withdrawal. `criteria` comes only on notes written since
+  the stage's newest run that ended with a result, in the work item's current take in,
+  and is `[]` on older open notes; it is also `[]` when the person ticked none, and on a
+  note with no text. A run that ended with a result is a run of the stage the work item
+  is in whose verdict is `passed` or `changes-requested`; a run that failed, was
+  cancelled, escalated, asked questions or gave no verdict delivered nothing, so the
+  next run gets the same ticks. A consumer lets a run change only the criteria named in
+  the `criteria` of the notes it gets: it takes their union, and none when the union is
+  empty.
   `id` is the note's id: `gd_` and 16 characters for a request for changes or a move, a
   decision at a gate; `es_` and 16 characters for an escalation; `an_` and 16
   characters for an `answer` to a run's question; `rc_` and 16 characters for the
@@ -247,9 +347,9 @@ Returns `200` with the work item snapshot:
   when the work item is read, so a cancel after the report marks the run's earlier commits
   too. `at` is when Qory Apiary recorded the commit. The list is `[]`, never null, when
   there is none.
-- For a work item that is in no stage, `stage` has all five members: `id` is the stage
-  id of the run, or null when the run has none, and `name`, `round`, `rounds` and
-  `state` are null; `inputs` and `outputs` are empty lists.
+- For a work item that is in no stage, `stage` has all six members: `id` is the stage
+  id of the run, or null when the run has none, and `name`, `slug`, `round`, `rounds`
+  and `state` are null; `inputs` and `outputs` are empty lists.
 - `run.number` is the run's number in its workspace, from 1, the number in the address of
   the run's page. A run takes its number when it is queued, before a machine takes it. No two runs of a workspace have the same number, and each workspace
   counts its runs apart from the others. A work item that moves into a workspace whose
@@ -319,7 +419,10 @@ so the newest verdict in `GET work-item` is never a withdrawal. An approval is
 `{"by": {"name": "dana"}, "automatic": false, "stage_id": "st_...", "at": "..."}`. A
 gate `none` records an approval of the stage's newest versions, leaving out withdrawals
 and versions by a run a member cancelled, when the stage passes it:
-`{"by": null, "automatic": true, ...}`. When a member accepted the escalation that ended
+`{"by": null, "automatic": true, ...}`. It takes only versions whose `writer.workflow` is
+a workflow of the stage's sequence: of each name, the newest such version. A version that
+a person or another workflow wrote, or with a null `workflow`, is neither approved nor
+delivered. When a member accepted the escalation that ended
 such a stage, the approval has the member in `by` and `automatic` false. `decision` is
 the id of the person's note that asked for the version (`POST artifacts`), and
 `decision_at` the time of that note, as `at` of the note in `GET work-item`; both are
@@ -658,9 +761,10 @@ of a type that its process version or its work item's process version marks `del
 (the type's entry in the template's `artifact_types` has `deliver: {send: end_of_run}`
 or `deliver: {send: after_gate}`): the process marks the type for delivery of its newest
 version. Versions stored earlier stay listed. It cannot withdraw a name
-whose newest version a member approved at a gate, and pushes a new version instead. An
-approval that the runner recorded for a gate `none` does not count, and neither does an
-approval of an older version.
+with a version that an approval at a gate covers, and pushes a new version instead. Both
+a member's approval and the approval that the runner records for a gate `none` count, for
+any version of the name. An approval of an earlier take in does not count, and neither
+does one that a later move back withdrew.
 
 Checks, in order, after the checks of every request:
 
@@ -672,9 +776,9 @@ Checks, in order, after the checks of every request:
    marks `deliver`: `422` `type_not_withdrawable`.
 4. A `files` list with one file or more: `422` `withdrawal_with_files`.
 5. Under the work item's lock, with the check of a run that ended, by the newest version
-   of the name, leaving out versions by a run a member cancelled: one that a member
-   approved at a gate, `422` `type_not_withdrawable`, checked before the rest; none, `409`
-   `no_version`; a withdrawal, `409` `already_withdrawn`.
+   of the name, leaving out versions by a run a member cancelled: a name with a version
+   that an approval at a gate covers, `422` `type_not_withdrawable`, checked before the
+   rest; none, `409` `no_version`; a withdrawal, `409` `already_withdrawn`.
 6. A `decision`, as check 8 of a push: `422` `unknown_decision`.
 
 No version is stored for a refused withdrawal.
@@ -787,7 +891,10 @@ The body, at most 64 KiB:
   `id`, the id of a track that the gate of the run's stage offers, and `reason`, why, in
   one sentence on one line of 1 to 300 characters. Both are required when `track` is
   present. When a person approves the gate with no track chosen, the approval records
-  this track, if the gate offers it. A verdict with no `track` proposes none.
+  this track, if the gate offers it and the track skips no stage that the work item
+  already entered in its current take in, as after a move back. A proposed track that
+  skips such a stage is stored with the verdict, and the approval records another track.
+  A verdict with no `track` proposes none.
 - `full_suite`: optional, for any verdict. The result of the run of the full test suite, as
   the run reports it. `state` is required and is `passed`, `failed` or `not_run`.
   - With `passed` or `failed`, `minutes` is required: how long the run took, a number from 0
@@ -927,6 +1034,7 @@ The findings of the run's work item on the run's target, and the base of that ta
   `Code review` is `code-review`. A stage gets the characters of its id after `st_` in
   place of that name when its name has no letter or digit, when that name is also another
   stage's, or when that name equals the characters after `st_` of another stage's id.
+  `stage.slug` of `GET work-item` is this name.
 
 ## POST findings
 
@@ -1166,7 +1274,7 @@ chunks are sent ends the answer there. No byte of a transcript is logged.
 | `422` | `unknown_type` | `type`, `message` | The workspace has no such artifact type, or hides the standard type |
 | `422` | `too_many_files` | `type`, `limit`, `message` | More files than the type's maximum |
 | `422` | `too_large` | `type`, `limit`, `message` | Files over the type's size limit together, in bytes; for `questions` and `review-comments`, as stored, with each number that is an integer in value written as an integer |
-| `422` | `type_not_withdrawable` | `type`, `message` | A withdrawal of `questions`, `review-comments`, `verdict` or `proposal`, of a name of a type with `withdrawable: false`, of a name of a type that the run's process version or the work item's marks `deliver`, or of a name whose newest version a member approved at a gate |
+| `422` | `type_not_withdrawable` | `type`, `message` | A withdrawal of `questions`, `review-comments`, `verdict` or `proposal`, of a name of a type with `withdrawable: false`, of a name of a type that the run's process version or the work item's marks `deliver`, or of a name with a version that an approval at a gate covers |
 | `422` | `withdrawal_with_files` | `type`, `message` | A withdrawal with one file or more |
 | `422` | `unknown_decision` | `message` | A push's `decision` is not the id of a person's note on the run's work item |
 | `422` | `invalid_artifact` | `names`, `message` | A file does not match the type's format, a video version has no video, a `proposal` version has no Markdown file or more than one, a run's version of `questions` or `review-comments` breaks a rule of check 7, such as a change to what members wrote or to a `decision`, a verdict's `answer` point is about a question that is not open, a verdict's `track.id` is a track the gate of the run's stage does not offer (`names` is `["track"]`), or a version of `acceptance-criteria` has a name other than `main` (`names` is `["name"]`) |
@@ -1216,7 +1324,7 @@ The messages:
   marks `deliver`:
   "Push a new version of submission instead. The process marks submission for delivery,
   so a run cannot withdraw it."
-- `type_not_withdrawable`, for a name whose newest version a member approved: "Push a new
+- `type_not_withdrawable`, for a name with a version that an approval covers: "Push a new
   version of demo-script/scenario-2 instead. A member approved its newest version, v3, so
   a run cannot withdraw the name."
 - `withdrawal_with_files`: "Push either files or a withdrawal. A withdrawal of

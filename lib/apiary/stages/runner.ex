@@ -34,8 +34,9 @@ defmodule Apiary.Stages.Runner do
   #     `changes-requested`, except on an entry with a return key (`return`, choice 10):
   #     its `changes-requested` returns the work item to the key's stage, an earlier stage
   #     (`facts.earlier`), which it enters at its first entry (`{:return, stage_id}`).
-  #     The stage's runs of this take in that returned it before count
-  #     (`facts.returns`); at the key's `limit`, 2 by default, the stage escalates,
+  #     The earlier returns of the same entry in this take in count (`facts.returns`);
+  #     another entry with a return key counts its returns apart. At the key's `limit`,
+  #     2 by default, the stage escalates,
   #     `return_limit`, with a point with the member's action and the count of returns,
   #     then a point for each open finding of the stage, else the verdict's points.
   #     A run with no verdict escalates, `run_stopped`, with a point
@@ -63,7 +64,9 @@ defmodule Apiary.Stages.Runner do
   #   * A stage passes only while it owns no open blocking finding (`facts.open_blocking`,
   #     `Apiary.Findings`). `Apiary.Artifacts` refuses a run's `passed` verdict and
   #     `Apiary.Stages` a member's approval, accept and move forward; a stage whose sequence
-  #     ends with one open waits at its gate, a gate `none` too.
+  #     ends with one open waits at its gate, a gate `none` too. When a run closes the last
+  #     one while the stage waits at its gate (`:findings_closed`), the gate is checked
+  #     again: a gate `none` passes once every required output passes its check.
   #   * A stage with no workflow is worked by people (§ 4): with a required output
   #     missing, it waits at its gate, a gate `none` too, and escalates nothing.
   #   * Request changes runs the sequence again from its first loop, round 1, or from its
@@ -174,6 +177,7 @@ defmodule Apiary.Stages.Runner do
           | :request_changes
           | {:accept, cause}
           | {:another_round, cause}
+          | :findings_closed
 
   @typedoc """
   What the caller read: the stage's required input types with no version
@@ -184,11 +188,11 @@ defmodule Apiary.Stages.Runner do
   end, whether the run is a run of Explore whose take in has a proposal, or that left open
   questions (`explore_result`), and whether it is a run of Explore that pushed `passed` or
   `changes-requested` (`explore_verdict`); the stages before this one in the document, by
-  id with their names (`earlier`), the count of the stage's runs in the work item's take
-  in that returned the work item to an earlier stage (`returns`), the numbers of the open
-  blocking findings the stage owns (`open_blocking`), the text of each of its open
-  findings (`open_findings`) and the same texts each followed by the finding's fix where
-  it has one, for a round limit (`limit_findings`, else `open_findings`), whether the
+  id with their names (`earlier`), the count of the earlier returns to an earlier stage of
+  the workflow entry at the position, in the work item's take in (`returns`), the numbers
+  of the open blocking findings the stage owns (`open_blocking`), the text of each of its
+  open findings (`open_findings`) and the same texts each followed by the finding's fix
+  where it has one, for a round limit (`limit_findings`, else `open_findings`), whether the
   stage's newest run ran its workflows as sessions of one run (`shared_run`), and the
   input types of the stage's conditions that count, each whose version the stage reads has a file of
   more than 0 bytes (`counted`); the id of the track the work item is on (`track`, nil for
@@ -206,7 +210,8 @@ defmodule Apiary.Stages.Runner do
   the versions of each such `T` as `%{at:, by:}`, when each was stored and the entry key
   `{entry, loop_entry, workflow}` of the run that stored it, nil for a version that no
   run of the stage stored; and `passed`, the runs of those entries' workflows on the
-  work item that ended `passed`, as `%{entry:, loop_entry:, workflow:, queued_at:}`.
+  work item that ended `passed`, each session of a shared run as a run, as
+  `%{entry:, loop_entry:, workflow:, queued_at:}`.
   """
   @type facts :: %{
           optional(:missing_inputs) => [String.t()],
@@ -359,6 +364,15 @@ defmodule Apiary.Stages.Runner do
       {:gate, at} -> gate(stage, at, facts)
       {:start, next} -> start(stage, next, facts)
     end
+  end
+
+  # A run closed the stage's last open blocking finding while the stage waits at its gate.
+  # A required output that fails its check keeps the stage at its gate, as at the end of a
+  # sequence of a stage with no workflow: Approve needs it.
+  def step(stage, position, :findings_closed, facts) do
+    if Map.get(facts, :failed_checks, []) == [],
+      do: gate(stage, position, facts),
+      else: %{state: :at_gate, position: position, actions: []}
   end
 
   def step(stage, position, {:another_round, cause} = event, facts) do
@@ -949,10 +963,8 @@ defmodule Apiary.Stages.Runner do
   end
 
   # A stage with an open blocking finding waits at its gate, a gate `none` too: it passes
-  # once a run closes its findings and a member approves.
-  # shortcut: a gate `none` with an open blocking finding stays at its gate after a run
-  # closes the finding, until a member approves; step the stage on the close when qory
-  # closes findings outside a round.
+  # once its findings are closed and a member approves. A gate `none` also passes once a
+  # run closes the last one (`:findings_closed`).
   defp gate(stage, position, facts) do
     if get_in(stage, ["gate", "kind"]) == "none" and Map.get(facts, :open_blocking, []) == [],
       do: %{state: :done, position: position, actions: [:approve, :advance]},

@@ -81,14 +81,17 @@ defmodule Apiary.Policy.ComposedConfiguration do
   # `work/1`): the entry `work-1`, after the registry credential in `credentials`, with
   # `purpose` `work` and the apply items filled at the claim; and, for a run with access
   # `write`, its push entry (`push/1`) after it: `push-1`, with `purpose` `push` and the
-  # same items, each with `push_ref`. Where the document has a `security_policy`, the hosts
-  # of the items, all exact, are in `egress.allow_first`, as the provider's exact hosts
-  # are, and in `egress.allow` only when `egress.mode` is `enforce`. More than 16 entries in
+  # same items, each with `push_ref`; then its harness entries (`harness/1`), `harness-1`
+  # on, with `purpose` `harness`, which only the stack proxy sets, on hosts of
+  # `stack_hosts`. Where the document has a `security_policy`, the hosts of the work and
+  # push items, all exact, are in `egress.allow_first`, as the provider's exact hosts are,
+  # and in `egress.allow` only when `egress.mode` is `enforce`; the harness items' hosts
+  # go in no `egress` list. More than 16 entries in
   # `credentials`, the most the contract takes, compose
   # no document, as more than 64 in `allow_first` do.
   #
   # For a run whose claim stored package sources (`Apiary.Runs.RunPackageSources`,
-  # `entries/1`): the entries `package-1` to `package-N`, after the push entry in
+  # `entries/1`): the entries `package-1` to `package-N`, after the harness entries in
   # `credentials`, each a host credential with `steps` `read`, no `purpose` and one apply
   # item with `paths`. Their hosts, all exact, go where the work entry's hosts go: in
   # `egress.allow_first`, and in `egress.allow` only when `egress.mode` is `enforce`. The
@@ -499,6 +502,7 @@ defmodule Apiary.Policy.ComposedConfiguration do
         registry: RunAccess.member(run),
         work: RunCredentials.work(run),
         push: RunCredentials.push(run),
+        harness: RunCredentials.harness(run),
         package: RunPackageSources.entries(run),
         stack_hosts: stack_hosts(pins),
         resume: Transcript.resume(run),
@@ -513,7 +517,8 @@ defmodule Apiary.Policy.ComposedConfiguration do
     do:
       (is_map(variables) and map_size(variables) > 0) or not is_nil(credential) or
         not is_nil(Map.get(members, :registry)) or not is_nil(Map.get(members, :work)) or
-        not is_nil(Map.get(members, :push)) or Map.get(members, :package, []) != [] or
+        not is_nil(Map.get(members, :push)) or Map.get(members, :harness, []) != [] or
+        Map.get(members, :package, []) != [] or
         Map.get(members, :stack_hosts, []) != [] or not is_nil(Map.get(members, :resume)) or
         Map.get(members, :harness_hidden) == true
 
@@ -605,6 +610,7 @@ defmodule Apiary.Policy.ComposedConfiguration do
     registry = Map.get(run_members, :registry)
     work = Map.get(run_members, :work)
     push = Map.get(run_members, :push)
+    harness = Map.get(run_members, :harness) || []
     packages = Map.get(run_members, :package) || []
     stack_hosts = Map.get(run_members, :stack_hosts) || []
 
@@ -615,7 +621,8 @@ defmodule Apiary.Policy.ComposedConfiguration do
       if(credential, do: Enum.map(credential.keys, & &1.entry), else: []) ++
         if(registry, do: [registry.entry], else: []) ++
         if(work, do: [work.entry], else: []) ++
-        if(push, do: [push.entry], else: []) ++ Enum.map(packages, & &1.entry)
+        if(push, do: [push.entry], else: []) ++
+        Enum.map(harness, & &1.entry) ++ Enum.map(packages, & &1.entry)
 
     added =
       if(is_map(variables) and map_size(variables) > 0,

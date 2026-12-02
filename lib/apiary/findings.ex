@@ -341,6 +341,12 @@ defmodule Apiary.Findings do
   that a stage other than its `run_stage_id` owns, checked under the lock;
   `{:error, :base_changed}` for a base that differs from the one stored. An error writes
   nothing.
+
+  A batch with a close checks the gate of the work item's stage again, in the same
+  transaction (`Apiary.Stages.findings_closed/1`): a stage that waits at a gate `none`
+  and owns no open blocking finding passes it. Where the store cannot read a file that the
+  check reads or the pass sends, `Apiary.Stages.VerdictUnreadable` or
+  `Apiary.Stages.DeliveryUnreadable` raises and nothing is written.
   """
   @spec post(WorkItem.t(), map, map) ::
           {:ok, %{created: [{String.t(), String.t()}], open_blocking: [{String.t(), integer}]}}
@@ -357,12 +363,33 @@ defmodule Apiary.Findings do
            nil <- Apiary.Runs.PushedCommit.refusal(queued),
            :ok <- write_bases(held, batch.bases),
            {:ok, created} <- write_events(held, run, batch.events) do
-        {:ok, %{created: created, open_blocking: open_blocking_counts(held)}}
+        {:ok,
+         %{
+           created: created,
+           open_blocking: open_blocking_counts(held),
+           told: gate_again(held, batch.events)
+         }}
       else
         {:error, _reason} = error -> error
         _gone -> {:error, :not_found}
       end
     end)
+    |> case do
+      {:ok, %{told: told} = posted} ->
+        Apiary.Dispatches.broadcast(told)
+        {:ok, Map.delete(posted, :told)}
+
+      error ->
+        error
+    end
+  end
+
+  # The work items to tell once the batch commits: those whose stage passed its gate after
+  # a close in the batch (`Apiary.Stages.findings_closed/1`).
+  defp gate_again(held, events) do
+    if Apiary.Stages.on?() and Enum.any?(events, &(&1.kind in ["close_fixed", "close_dismissed"])),
+      do: Apiary.Stages.findings_closed(held.id),
+      else: []
   end
 
   defp held(%WorkItem{id: id, workspace_id: workspace_id}) do

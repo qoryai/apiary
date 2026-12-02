@@ -179,6 +179,7 @@ defmodule Apiary.WorkflowEndToEndTest do
     assert snapshot["stage"] == %{
              "id" => @explore,
              "name" => "Explore",
+             "slug" => "explore",
              "round" => 1,
              "rounds" => nil,
              "state" => "running"
@@ -335,6 +336,7 @@ defmodule Apiary.WorkflowEndToEndTest do
     assert snapshot["stage"] == %{
              "id" => @build,
              "name" => "Build",
+             "slug" => "build",
              "round" => 1,
              "rounds" => 3,
              "state" => "running"

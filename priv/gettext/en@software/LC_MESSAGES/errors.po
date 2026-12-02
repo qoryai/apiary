@@ -259,11 +259,6 @@ msgstr ""
 msgid "Remove the part before @ from the address. Enter the key among the provider's keys instead."
 msgstr ""
 
-#: lib/apiary/stacks/document.ex
-#, elixir-autogen, elixir-format
-msgid "Remove time_limit from workflow %{workflow}: a harness document takes no time limit for a workflow."
-msgstr ""
-
 #: lib/apiary/variables.ex
 #, elixir-autogen, elixir-format
 msgid "Remove variables at any level until each target has at most %{limit}. A run takes at most %{limit} variables, and this change would raise a target's variables above %{limit}."
@@ -310,11 +305,6 @@ msgstr ""
 msgid "Use 1 to 32 lower-case letters, digits and hyphens, starting with a letter, such as high."
 msgstr ""
 
-#: lib/apiary/stacks/document.ex
-#, elixir-autogen, elixir-format
-msgid "Use agents, commands or skills under bind: %{key} is not a kind."
-msgstr ""
-
 #: lib/apiary/model_choices.ex
 #, elixir-autogen, elixir-format
 msgid "Use light, balanced or thinking: %{tier} is not a tier."
@@ -323,11 +313,6 @@ msgstr ""
 #: lib/apiary/secrets/package_source.ex
 #, elixir-autogen, elixir-format
 msgid "Write a host name, such as npm.example.com, with no https:// or path."
-msgstr ""
-
-#: lib/apiary/stacks/document.ex
-#, elixir-autogen, elixir-format
-msgid "Write bind by kind, then by role, such as bind: {agents: {developer: web-developer}}: %{key} is a flat key."
 msgstr ""
 
 #: lib/apiary/secrets/package_source.ex

@@ -552,9 +552,13 @@ replaces the navigation it is in.
   key-2 end, then change its workspaces.". A move of a key of a provider whose settings
   were changed outside Qory Apiary shows "Ask the administrator of this Qory Apiary to
   check Northwind Claude: its settings were changed outside Qory Apiary, so its keys
-  cannot move.". Only these workspaces with none ticked shows "Choose at least one
-  workspace."; a Name that the keys of those workspaces have shows "is already the name
-  of another key" under Name; and Only these workspaces for a key of every workspace,
+  cannot move.". A move that the settings of the provider it goes to refuse saves
+  nothing. A setting that the provider's form checks, such as the address, shows its
+  refusal under New value, such as "Start the address with https://, such as
+  https://models.example.com."; other refusals show above the form. Only these
+  workspaces with none ticked shows "Choose at least one workspace."; a Name that the
+  keys of those workspaces have shows "is already the name of another key" under Name;
+  and Only these workspaces for a key of every workspace,
   from a person who does not reach every workspace, shows "Only owners and admins change
   the integrations of the organisation.". Save goes back to the list with "… is saved."
   and the key's identity line, read from the provider the key moved to. Edit key removes
@@ -2853,6 +2857,23 @@ Workflows, Instance settings › Workspace types and a workspace type's page use
   list has no Access line; its row has the mark "Not in the harness". A workflow the harness
   lists with no access level that Qory Apiary knows has no Access line either. The form
   writes no `access`, and a save keeps the entry's. Workspace types has no Access line.
+
+## Notes to a stage's next run
+
+A note that goes to a stage's next run is written in **Request changes** at the gate, in
+**Move back** while a stage waits for inputs, and under the points of "What the run needs
+from you" while a stage waits for a person. Under **Note**, each of these forms has the
+group "Criteria this note changes" where the work item has acceptance criteria: a
+`<fieldset>` with that `<legend>`, the hint "The next run can change only the criteria you
+tick. Tick none if your note changes no criterion.", and one checkbox per criterion with
+no `removed`, in their order, labelled "AC-3 · " and the criterion's text
+(`ApiaryWeb.WorkItemLive.StageComponents.note_criteria/1`). The criteria are those of the
+newest version of `acceptance-criteria` `main` that no cancelled run wrote, and there are
+none when that version is a withdrawal. With no such criteria the group is not shown.
+Where the act opens the spend dialog, the dialog shows the group again under its note,
+with the boxes ticked as on the page, and its ticks are the ones the act keeps. The ticks
+go to the next run with the note (`criteria` in the run API's `notes`), until a run of the
+stage ends with a result, and never beyond the take in they were written in.
 
 ## Words
 
