@@ -2075,6 +2075,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   paused, also when transcript chunks of an earlier session were sent later. If the
   session that paused sent no transcript, the run that continues it starts that
   session's workflow in a new agent session.
+- The page of a run that continues a paused run reads "This run started again without its
+  earlier conversation." in its header when the run's last `dev.qory.session.resume` has
+  the state `not_restored` or `not_asked`. The line never shows the event's `fix` or
+  `cause`.
 - **Use up to**, optional, on **Add key** and **Edit key** of a Claude subscription's key,
   and on **Add value** and **Change value** of such a key on **Workspace settings ›
   Secrets and variables**: a whole percentage from 1 to 99, else “Enter a percentage from
@@ -2219,6 +2223,23 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   no run changes.
 <!-- /feature -->
 <!-- feature: workflow_model -->
+- A run outside a loop that ends with no verdict, or such a session of a run of a stage
+  with `shared_run: true`, goes on to the stage's next entry when a later entry runs and
+  its workflow sets `judges: false` in the stack of the run's harness: in the stack file
+  at the run's harness commit, or in a harness section without `extends`.
+  Before, it stopped the stage with “The run stopped before its verdict.” Otherwise, as
+  before, such a run stops the stage: when no later entry runs, or when its workflow has no
+  `judges` or sets `judges: true`.
+- A verdict that a workflow with `judges: false` pushes proposes no track, even when it
+  has a `track`. When a person approves the gate with no track chosen, the approval
+  records the track of the newest verdict with a `track` that a judging workflow pushed.
+  Before, it recorded the track of the newest verdict with a `track` of any workflow.
+- A stage with `shared_run: true` may have `read` workflows beside `write-no-push`
+  workflows, as it may beside `write` workflows. `write-no-push` beside `write` is still
+  refused. The save refusal reads “Give the workflows in Build one access level, or read
+  beside one other level. They run one after the other on one machine.”, and a run that
+  the claim stops for the mix shows “Set one access level for the workflows of this stage
+  in the harness, or read beside one other level, then run the round again.”
 - An escalation that offers **Switch to `<track>`** also offers the list of earlier stages
   and **Move back**, between the switches and **Close**. The line under **Move back**
   follows the stage picked: “Shape runs again with your note. You pick the track again at
@@ -2510,6 +2531,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   file that matches `acceptance-criteria.schema.json` or `verification.schema.json`, and
   any other file, Markdown too, is `422` `invalid_artifact`. A criterion's id is once in
   the criteria. Qory Apiary reads no output's Markdown for data.
+- A verification has a fifth member, `failed_scenarios`, required: each demo scenario
+  that failed, `{"scenario": "scenario-2", "cause": "The total stays at 40."}`, and `[]`
+  when none failed. The copy of qory's verification format moves to the contract's
+  current one, so a push of a verification without `failed_scenarios` is `422`
+  `invalid_artifact`, "at #, property 'failed_scenarios' is required". With it, a text
+  or a line of a verification has no format character (Unicode category Cf) other than
+  U+200C and U+200D, as in the questions format.
 - The standard artifact type `explainer` is now `walkthrough`, a document of one Markdown
   file of up to 1 MiB. A run's push of `explainer`, or a template that lists `explainer`
   by name alone, fails, as with any type that is not standard.
@@ -3737,6 +3765,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   drops both.
 <!-- /feature -->
 <!-- feature: workflow_model -->
+- `run_harnesses` (20261127120000): a nullable column `non_judging_workflows`, the names
+  of the workflows whose entry in the stack the run's walk read, a stack file or a harness
+  section without `extends`, has `judges: false`.
+  It changes no row: a walk made before this change has none, and its workflows judge.
+  Rolling back drops the column.
 - `findings` (20261128163800): the check `findings_severity_check` also takes the severity
   `needs-approval`. The new check scans the table as it is added, under a lock that blocks
   reads and writes. It changes no row. Rolling back turns each `needs-approval` finding

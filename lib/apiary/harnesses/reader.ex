@@ -6,7 +6,8 @@ defmodule Apiary.Harnesses.Reader do
   settings row keeps it. Pure:
   bytes in, a value or a reason out. Of a harness section and a stack's modules it reads
   the source keys and nothing else; a stack's `workflows` it returns as written, and of
-  a workflow it reads the access level alone (`workflow_access/2`). It splits no URL.
+  a workflow it reads the access level (`workflow_access/2`), the plan type
+  (`workflow_plan/2`) and whether it judges (`non_judging/1`). It splits no URL.
 
   ## Limits
 
@@ -285,6 +286,16 @@ defmodule Apiary.Harnesses.Reader do
   @spec workflow_levels(map) :: %{String.t() => :read | :write_no_push | :write}
   def workflow_levels(workflows) when is_map(workflows),
     do: Map.new(workflows, fn {name, _entry} -> {name, workflow_access(workflows, name)} end)
+
+  @doc """
+  non_judging/1 is the names of the workflows a stack's `workflows` list whose entry has
+  `judges: false`, sorted: a run of such a workflow need not push a verdict. An absent
+  key, `judges: true` and any other value leave the workflow out: it judges.
+  """
+  @spec non_judging(map) :: [String.t()]
+  def non_judging(workflows) when is_map(workflows) do
+    Enum.sort(for {name, %{"judges" => false}} when is_binary(name) <- workflows, do: name)
+  end
 
   @doc """
   exports/1 is the `exports` section of a root `qory.yaml` or `harness.yaml`: `{:ok,

@@ -366,7 +366,7 @@ defmodule ApiaryWeb.HarnessLiveProcessTest do
 
     test "a shared stage whose harness sets its workflows different access shows why, and no save",
          ctx do
-      # write-no-push beside write cannot share one run; read beside write can.
+      # write-no-push beside write cannot share one run; read beside either other level can.
       QoryHarnessFixture.serve!(shared_files("write", "write-no-push"))
       {:ok, _commit} = Qory.read({:branch, "main"})
 

@@ -63,6 +63,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       }
     ],
     "not_verified" => [%{"criterion" => "ac-2", "reason" => @check}],
+    "failed_scenarios" => [],
     "model_families" => ["claude", "deepseek"]
   }
 
@@ -268,6 +269,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
           do: %{"criterion" => criterion, "state" => state, "evidence" => evidence}
         ),
       "not_verified" => [],
+      "failed_scenarios" => [],
       "model_families" => ["claude"]
     }
   end

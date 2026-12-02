@@ -39,6 +39,7 @@ defmodule ApiaryWeb.ArtifactLive.PlayerPageTest do
                     }
                   ],
                   "not_verified" => [],
+                  "failed_scenarios" => [],
                   "model_families" => ["claude", "deepseek"]
                 })
 

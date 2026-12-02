@@ -579,7 +579,13 @@ Checks, in order, after the checks of every request:
    `verification.schema.json`, copied to `priv/schemas/artifacts/`); Qory Apiary reads
    no Markdown of either type. A criterion whose id an earlier criterion has is refused
    at its id, the fix first: "at #/criteria/2/id, give criterion 3 an id that no earlier
-   criterion has: ac-1 is taken".
+   criterion has: ac-1 is taken". A verification has 5 members, each required:
+   `target_version`, `matrix`, `not_verified`, `failed_scenarios` and `model_families`.
+   `failed_scenarios` lists each demo scenario that failed, with the cause, such as
+   `{"scenario": "scenario-2", "cause": "The total stays at 40."}`, and is `[]` when none
+   failed. A verification without it is refused as "at #, property 'failed_scenarios' is
+   required", and a failed scenario with another member or with no `cause` at its place,
+   such as "at #/failed_scenarios/0, property 'cause' is required".
 
    A version of `proposal` has at most 10 files and 5 MiB (5242880 bytes) together:
 
@@ -921,7 +927,9 @@ The body, at most 64 KiB:
   this track, if the gate offers it and the track skips no stage that the work item
   already entered in its current take in, as after a move back. A proposed track that
   skips such a stage is stored with the verdict, and the approval records another track.
-  A verdict with no `track` proposes none.
+  A verdict with no `track` proposes none, and so does a verdict that a workflow with
+  `judges: false` pushes: the track that the approval checks on these terms is then the
+  track of the newest verdict with a `track` that a judging workflow pushed.
 - `full_suite`: optional, for any verdict. The result of the run of the full test suite, as
   the run reports it. `state` is required and is `passed`, `failed` or `not_run`.
   - With `passed` or `failed`, `minutes` is required: how long the run took, a number from 0
@@ -950,12 +958,19 @@ the query `session` ([Requests](#requests)). Returns `201` with the
 version, as `POST artifacts` does.
 
 A run of a workflow entry outside a loop must push a verdict. Make `qory run verdict
-passed` the last step of the workflow, on a first run and on a rerun. A run that ends with
-no verdict and no open question stops the stage: a member sees "The run stopped before its
-verdict." with **Run another round**, and with the accept button where an output has a
-version or no output is required. Where the accept starts a run of the stage, or an entry
-whose workflow the stage then waits for, the button is **Start** and the name of that
-entry: its `name` in the process, else its workflow, such as **Start verify-a-ticket**.
+passed` the last step of the workflow, on a first run and on a rerun. The exception is a
+workflow that sets `judges: false` in the stack: in its `qory-stack.yaml`, read at the
+run's harness commit; in the `workflows` of a harness document without `extends`; or in
+the `workflows` of the harness section without `extends` of the target's harness file.
+Where a later entry of the stage's sequence runs, such a run, or a session of a run of a
+stage with `shared_run: true`, that ends with no verdict goes on to the next entry, as
+`passed` does. Otherwise, as before, a run that ends with no verdict and no open question
+stops the stage: when no later entry runs, or when its workflow has no `judges` or sets
+`judges: true`. A member then sees "The run stopped before its verdict." with **Run
+another round**, and with the accept button where an output has a version or no output is
+required. Where the accept starts a run of the stage, or an entry whose workflow the stage
+then waits for, the button is **Start** and the name of that entry: its `name` in the
+process, else its workflow, such as **Start verify-a-ticket**.
 Where the accept takes the stage to its gate, or the stage escalates again, the button is
 **Accept as it is**. An accept that takes the stage to its gate, after the sequence's last
 entry, also needs every required output: while one has no version, the page shows no
@@ -964,6 +979,10 @@ entry, also needs every required output: while one has no version, the page show
 work item's run needs no verdict. Nor does a run of Explore whose take in has a proposal,
 or that left open questions: Explore's result is its proposal or its questions. A run of
 Explore that pushes `passed` or `changes-requested` goes on to the stage's checks.
+`judges` is read in every stage except at the end of a run of Explore: there Explore's
+rules for a run with no verdict apply. Between the sessions of a run of Explore with
+`shared_run: true`, `judges` is read as in any other stage. In a run of Explore too, a
+verdict that a workflow with `judges: false` pushes proposes no track.
 
 Checks: a body over 64 KiB is `413` `payload_too_large`; a body with a member other than
 `verdict`, `points`, `track` and `full_suite`, or a `verdict` that is not one of the

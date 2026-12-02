@@ -1023,7 +1023,26 @@ defmodule Apiary.ProcessesTest do
       assert Processes.validate(shared(), %{"review-changes" => :read}) == :ok
     end
 
-    # The first three cases guard against a rule that lets every mix share one run; the
+    test "accepts read entries beside write-no-push entries, in a loop and outside" do
+      read = %{"access" => "read"}
+      no_push = %{"access" => "write-no-push"}
+
+      # Outside the loop: plan-the-build reads, the others write without a push.
+      assert Processes.validate(shared(%{0 => read, 1 => no_push, 2 => no_push, 3 => no_push})) ==
+               :ok
+
+      # In the loop: review-changes reads after implement-changes.
+      assert Processes.validate(shared(%{0 => no_push, 1 => no_push, 2 => no_push, 3 => read})) ==
+               :ok
+
+      # The level its harness declares makes review-changes read.
+      assert Processes.validate(
+               shared(%{0 => no_push, 1 => no_push, 2 => no_push}),
+               %{"review-changes" => :read}
+             ) == :ok
+    end
+
+    # The first two cases guard against a rule that lets every mix share one run; the
     # last fails under a rule that refuses read beside write.
     test "fails on any other mix of access levels, at the first entry that makes it" do
       read = %{"access" => "read"}
@@ -1034,10 +1053,6 @@ defmodule Apiary.ProcessesTest do
                [{"#/stages/0/sequence/2/loop/body/1", :shared_run_differs, :access}]
 
       assert shared_errors(shared(%{0 => no_push})) ==
-               [{"#/stages/0/sequence/1", :shared_run_differs, :access}]
-
-      # read beside write-no-push.
-      assert shared_errors(shared(%{0 => read, 1 => no_push, 2 => no_push, 3 => no_push})) ==
                [{"#/stages/0/sequence/1", :shared_run_differs, :access}]
 
       # All three: read beside write fits, until write-no-push.
@@ -1095,14 +1110,15 @@ defmodule Apiary.ProcessesTest do
                {"#/stages/0/sequence/2/loop/body/1",
                 {:access, "review-changes", "write-no-push", "write"}}
 
-      # read, write-no-push and write, where plan-the-build reads by its harness: no level
-      # of plan-the-build lets the stage share one run, so the refusal advises no level.
+      # read, write-no-push and write, where plan-the-build reads by its harness: read
+      # beside write-no-push fits until implement-changes writes, and no level of
+      # plan-the-build lets the stage share one run, so the refusal advises no level.
       {:error, [error]} =
         Processes.validate(shared(%{1 => %{"access" => "write-no-push"}}), %{
           "plan-the-build" => :read
         })
 
-      assert {error.path, error.detail} == {"#/stages/0/sequence/1", :access}
+      assert {error.path, error.detail} == {"#/stages/0/sequence/2/loop/body/0", :access}
 
       # A level of no entry's workflow changes nothing.
       assert Processes.validate(shared(), %{"explore-a-ticket" => :read}) == :ok
@@ -1124,7 +1140,7 @@ defmodule Apiary.ProcessesTest do
       {:error, errors} = Processes.validate(document)
 
       assert Enum.map(errors, &ApiaryWeb.StagesLive.Words.refusal(&1, document)) == [
-               "Give the workflows in Build one access level, or only read and write. They run one after the other on one machine.",
+               "Give the workflows in Build one access level, or read beside one other level. They run one after the other on one machine.",
                "Give every workflow in Build the same machine type. The workflows of Build run one after the other on one machine."
              ]
     end
@@ -1726,11 +1742,11 @@ defmodule Apiary.ProcessesTest do
       assert {:ok, %{number: 2}} = Processes.save(scope, scope.workspace, document)
     end
 
-    test "a save of a stage with shared_run that mixes write-no-push with another level fails",
+    test "a save of a stage with shared_run that mixes write-no-push with write fails",
          %{scope: scope} do
       # An entry with no `access` writes.
       for {first, second} <- [
-            {%{"access" => "read"}, %{"access" => "write-no-push"}},
+            {%{}, %{"access" => "write-no-push"}},
             {%{"access" => "write-no-push"}, %{}}
           ] do
         document =
