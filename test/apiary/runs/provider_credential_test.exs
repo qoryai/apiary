@@ -476,6 +476,42 @@ defmodule Apiary.Runs.ProviderCredentialTest do
     end
   end
 
+  describe "an API's auth" do
+    test "is written with every member the contract's auth defines but must_understand" do
+      schema =
+        Application.app_dir(:apiary, ["priv", "contract", "auth.schema.json"])
+        |> File.read!()
+        |> Jason.decode!()
+
+      members = ProviderCredential.auth_members()
+
+      assert Enum.sort(members) ==
+               Enum.sort(Map.keys(schema["properties"]) -- ["must_understand"])
+
+      # The names that the auth's `must_understand` may list, in the schema's order.
+      assert get_in(schema, ["properties", "must_understand", "items", "pattern"]) ==
+               "^/(?:" <> Enum.join(members, "|") <> ")$"
+    end
+
+    test "leaves out a member the contract does not define, and must_understand" do
+      api = %{
+        "format" => "anthropic-messages",
+        "endpoint" => "https://api.anthropic.com",
+        "auth" => %{
+          "scheme" => "header",
+          "header" => "x-api-key",
+          "zz" => 1,
+          "must_understand" => ["/header"]
+        }
+      }
+
+      assert Jason.encode!(ProviderCredential.entry("model-1", "anthropic", api)) ==
+               ~s({"name":"model-1","group":"anthropic","format":"anthropic-messages",) <>
+                 ~s("endpoint":"https://api.anthropic.com",) <>
+                 ~s("auth":{"scheme":"header","header":"x-api-key"}})
+    end
+  end
+
   describe "which gateway a model key may be sealed for" do
     # `sealable_to?/3` by the gateway's level: the instance's gateway and a gateway of the
     # run's organisation get a key of the organisation's chain; nothing else does.

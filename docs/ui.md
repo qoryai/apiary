@@ -1742,7 +1742,16 @@ needs becomes a component, or an attribute of one, not a copy.
   receives the variables that its workspace and target inherit from this organisation, as
   they are when it starts. A later change reaches the next run." and the line that Qory
   Apiary keeps the variables and works out what each workspace and target inherits.
-  A software workspace reads "repository" for "target" in both sentences.
+  A software workspace reads "repository" for "target" in both sentences. Under the line,
+  on every view of both Variables pages (`variables-agent`), a muted line says "The agent
+  reads only variables whose names start with `AGENT_`, without the prefix. For example,
+  it reads `AGENT_TEST_USER` as `TEST_USER`.", the names as code chips; New variable's
+  name hint on both pages says "Letters, digits and _, starting with a letter or _. If
+  the agent needs the value, start the name with `AGENT_`.". On the workspace's New
+  variable, a name on Forager's deny list warns "PATH is on the list of names that no
+  run receives.", and an `AGENT_` name whose name without the prefix is on it warns
+  "GITHUB_TOKEN is on the list of names that no run receives, so no run receives
+  AGENT_GITHUB_TOKEN."; the row of either says "No run receives it".
   The guides say it so: A run receives the variables when it starts. It receives no secrets.
 - **`<.button>`** has the variants `primary`, `default`, `ghost`, `danger`,
   `danger-ghost` and `link`, and renders a link styled as a button when given `navigate`,

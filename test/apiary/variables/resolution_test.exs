@@ -79,6 +79,20 @@ defmodule Apiary.Variables.ResolutionTest do
     assert Resolution.values(resolution) == %{"OK" => "x"}
   end
 
+  test "an AGENT_ name that a save refuses is left out from any level, the others kept" do
+    resolution =
+      Resolution.resolve([
+        {:above, [v("AGENT_", "x"), v("AGENT_QORY_X", "x"), v("AGENT_TEST_USER", "a")]},
+        {:workspace, [v("AGENT_1X", "x"), v("AGENT_AGENT_X", "b"), v("agent_1x", "c")]}
+      ])
+
+    assert Resolution.values(resolution) == %{
+             "AGENT_TEST_USER" => "a",
+             "AGENT_AGENT_X" => "b",
+             "agent_1x" => "c"
+           }
+  end
+
   test "the limits are 126 names and 65536 bytes of names and values" do
     full = Resolution.resolve([{:workspace, for(i <- 1..126, do: v("N#{i}", ""))}])
     assert Resolution.check_limits(full) == :ok

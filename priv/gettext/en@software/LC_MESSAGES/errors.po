@@ -705,6 +705,11 @@ msgstr ""
 msgid "must be owner/repo"
 msgstr ""
 
+#: lib/apiary/variables.ex
+#, elixir-autogen, elixir-format
+msgid "must continue after AGENT_ with a letter or _"
+msgstr ""
+
 #: lib/apiary/accounts/user.ex
 #: lib/apiary/mail/settings.ex
 #, elixir-autogen, elixir-format
@@ -759,7 +764,17 @@ msgstr ""
 
 #: lib/apiary/variables.ex
 #, elixir-autogen, elixir-format
-msgid "names beginning QORY_ are reserved for Forager"
+msgid "names beginning AGENT_QORY_ are reserved for Qory"
+msgstr ""
+
+#: lib/apiary/variables.ex
+#, elixir-autogen, elixir-format
+msgid "names beginning QORY_ are reserved for Qory"
+msgstr ""
+
+#: lib/apiary/variables.ex
+#, elixir-autogen, elixir-format
+msgid "needs a name after AGENT_"
 msgstr ""
 
 msgid "should be %{count} byte(s)"

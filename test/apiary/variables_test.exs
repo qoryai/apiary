@@ -265,13 +265,65 @@ defmodule Apiary.VariablesTest do
         assert {:error, changeset} =
                  Variables.create_variable(scope, holder, %{name: name, value: "v"})
 
-        assert error(changeset, :name) == "names beginning QORY_ are reserved for Forager"
+        assert error(changeset, :name) == "names beginning QORY_ are reserved for Qory"
       end
 
       variable = set!(scope, :workspace, "QORYX", "fine")
 
       assert {:error, changeset} = Variables.update_variable(scope, variable, %{name: "QORY_X"})
-      assert error(changeset, :name) == "names beginning QORY_ are reserved for Forager"
+      assert error(changeset, :name) == "names beginning QORY_ are reserved for Qory"
+    end
+  end
+
+  describe "AGENT_ names" do
+    test "are refused at every level when the agent could not read them, and saved otherwise",
+         %{scope: scope, site: site} do
+      for holder <- [:workspace, site],
+          {name, message} <- [
+            {"AGENT_", "needs a name after AGENT_"},
+            {"AGENT_1X", "must continue after AGENT_ with a letter or _"},
+            {"AGENT_QORY_X", "names beginning AGENT_QORY_ are reserved for Qory"},
+            {"AGENT_qory_x", "names beginning AGENT_QORY_ are reserved for Qory"}
+          ] do
+        assert {:error, changeset} =
+                 Variables.create_variable(scope, holder, %{name: name, value: "v"})
+
+        assert error(changeset, :name) == message
+      end
+
+      variable = set!(scope, :workspace, "AGENT_X", "fine")
+
+      assert {:error, changeset} =
+               Variables.update_variable(scope, variable, %{name: "AGENT_2X"})
+
+      assert error(changeset, :name) == "must continue after AGENT_ with a letter or _"
+
+      # Any other name is saved, the lower-case prefix as an ordinary name.
+      for name <- ["AGENT_TEST_USER", "AGENT_AGENT_X", "agent_", "agent_1x"],
+          do: set!(scope, :workspace, name, "v")
+
+      set!(scope, site, "AGENT__1", "v")
+
+      assert values(scope, site) |> Map.keys() |> Enum.sort() ==
+               ["AGENT_AGENT_X", "AGENT_TEST_USER", "AGENT_X", "AGENT__1", "agent_", "agent_1x"]
+    end
+
+    test "a run receives them as typed, less those whose name without AGENT_ Forager leaves out",
+         %{scope: scope, site: site} do
+      set!(scope, :workspace, "AGENT_TEST_USER", "agent")
+      set!(scope, :workspace, "TEST_USER", "setup")
+      set!(scope, :workspace, "AGENT_GITHUB_TOKEN", "x")
+      set!(scope, site, "AGENT_PATH", "/tmp")
+      # Judged as typed too: AGENT_PROXY matches the pattern *_PROXY.
+      set!(scope, :workspace, "AGENT_PROXY", "x")
+
+      assert Variables.for_run(scope.workspace, site) == %{
+               "AGENT_TEST_USER" => "agent",
+               "TEST_USER" => "setup"
+             }
+
+      # The reader still sees them, with the page's warning.
+      assert map_size(values(scope, site)) == 5
     end
   end
 

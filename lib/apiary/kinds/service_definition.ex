@@ -6,12 +6,12 @@ defmodule Apiary.Kinds.ServiceDefinition do
   definition (`Apiary.Connections.ServiceDefinition`) are checked alike.
 
   A definition is valid when it passes `priv/schemas/service-definition.schema.json`,
-  whose `auth` Qory Apiary defines: its `scheme`, `header` and `username` are the members of
-  the Forager contract's `auth.schema.json` (vendored under `priv/contract/`), with a
-  username of at most 128 characters, and `secret` and `username_secret` are ids of
-  secrets Qory Apiary stores for the definition, `secret` required; and whose hosts,
-  paths, declared ids and names take the grammar the contract gives a runtime's
-  declarations, and the rules the schema cannot say, each with its code,
+  whose `auth` Qory Apiary defines: its `scheme`, `header` and `username` are copies of the
+  members of the Forager contract's `auth.schema.json` (vendored under `priv/contract/`),
+  closed to any other member, with a username of at most 128 characters, and `secret`
+  and `username_secret` are ids of secrets Qory Apiary stores for the definition, `secret`
+  required; and whose hosts, paths, declared ids and names take the grammar the contract
+  gives a runtime's declarations, and the rules the schema cannot say, each with its code,
   `placeholder_conflict` the contract's and the others Qory Apiary's:
 
     * every declared id is unique, and `auth.secret` and `auth.username_secret` are
@@ -67,32 +67,11 @@ defmodule Apiary.Kinds.ServiceDefinition do
   @doc false
   def root, do: Schema.file!(@schema)
 
-  @auth "https://qory.dev/contracts/forager/v1/auth.schema.json"
-
-  # The limits the schema gives every list and object (`Apiary.Kinds.Bounds.from_schema/2`),
-  # with the Forager contract's `auth.schema.json` its `auth` refers to: lists of at most
-  # 32 entries and objects of at most 8 members. A definition over them is refused before
-  # the schema is applied. The contract's auth takes any member at its root, which Bounds
-  # cannot bound; the definition's `auth` takes only the members it names, so the root is
-  # read closed. Read once and kept in `:persistent_term`.
+  # The limits the schema gives every list and object (`Apiary.Kinds.Bounds.from_schema/2`):
+  # lists of at most 32 entries and objects of at most 8 members. A definition over them is
+  # refused before the schema is applied.
   @doc false
-  def bounds do
-    key = {__MODULE__, :bounds}
-
-    case :persistent_term.get(key, nil) do
-      nil ->
-        auth = Map.put(read!(["contract", "auth.schema.json"]), "additionalProperties", false)
-        limits = Bounds.from_schema(read!(@schema), %{@auth => auth})
-        :persistent_term.put(key, limits)
-        limits
-
-      limits ->
-        limits
-    end
-  end
-
-  defp read!(path),
-    do: Application.app_dir(:apiary, ["priv" | path]) |> File.read!() |> Jason.decode!()
+  def bounds, do: Bounds.file!(@schema)
 
   defp problems(%{"declares" => declares, "auth" => auth, "hosts" => hosts}) do
     ids = Enum.map(declares, & &1["id"])
