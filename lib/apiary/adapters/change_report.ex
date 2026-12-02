@@ -7,13 +7,19 @@ defmodule Apiary.Adapters.ChangeReport do
   # (`changes-failed.schema.json`), both of the integrations contract, vendored under
   # `priv/contract/integration/`.
   #
-  # The body is a decoded map that has no member twice at any depth (`Apiary.Adapters.Wire.decode/1`).
-  # The schema checks it, and it ignores a member that it does not define. The code adds the
-  # rules that a schema cannot state, as `changes-submitted.schema.json` has them: the reply's
-  # `data` is at most 786432 bytes serialized, and an `address.url` is on the system of
-  # `target.address.system` when the target has an address: `https`, that host in lower case with
-  # no port, query or fragment, and a path that is not empty or `/` alone. A bracketed or
-  # percent-encoded host equals no system.
+  # The body is a decoded map that has no member twice at any depth
+  # (`Apiary.Adapters.Wire.decode/1`). The schema checks it, and it ignores a member that it
+  # does not define. Of the reply, the entry keeps `action`, `address`, `data` and `applied`
+  # as sent, a member inside them that the schema does not define included. The schema's
+  # pattern of `must_understand` lists each member that the schema defines, and Qory Apiary
+  # reads each of them, so a `must_understand` with any other pointer is refused by the
+  # schema. The code adds the rules that a schema cannot state, as
+  # `changes-submitted.schema.json` has them: the reply's `data` is at most 786432 bytes
+  # serialized, and an `address.url` is on the system of `target.address.system` when the
+  # target has an address: `https`, that host in lower case with no port, query or
+  # fragment, and a path that is not empty or `/` alone. A bracketed or percent-encoded
+  # host equals no system. The contract states no limit of `applied` but the 1 MiB of the
+  # request, which `ApiaryWeb.Contract.RawBody` checks.
   #
   # Pure functions: nothing here touches the database, and no value that was sent goes into
   # an error. Anything not accepted is `:error`.
@@ -44,8 +50,8 @@ defmodule Apiary.Adapters.ChangeReport do
 
   @doc """
   submitted/1 is `{:ok, report}` for a reply as the contract has it, with the members of the
-  reply that the entry stores (`action`, `address` and `data`, those the body has) as
-  `reply`, or `:error`.
+  reply that the entry stores (`action`, `address`, `data` and `applied`, those the body
+  has, each as sent) as `reply`, or `:error`.
   """
   @spec submitted(term) :: {:ok, submitted} | :error
   def submitted(%{} = body) do
@@ -58,7 +64,7 @@ defmodule Apiary.Adapters.ChangeReport do
          time: time,
          change_request_id: body["change_request_id"],
          collection: body["target"]["collection"],
-         reply: Map.take(body, ~w(action address data))
+         reply: Map.take(body, ~w(action address data applied))
        }}
     else
       _ -> :error

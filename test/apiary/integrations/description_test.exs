@@ -178,6 +178,17 @@ defmodule Apiary.Integrations.DescriptionTest do
       end
     end
 
+    test "the applied titles of a source role: its map as sent, or nil where it has none" do
+      assert {:ok, applying} = parse_fixture("example-source-change-kinds.json")
+      assert Description.applied_titles(applying) == %{"reply" => "Case"}
+
+      for name <- ~w(example-source-targets.json example-source-comments.json
+                     acme-tracker.json unknown-role.json) do
+        assert {:ok, description} = parse_fixture(name)
+        assert Description.applied_titles(description) == nil, name
+      end
+    end
+
     test "the change kinds of a source role: its list, or nil where it lists none" do
       assert {:ok, applying} = parse_fixture("example-source-change-kinds.json")
       assert Description.change_kinds(applying) == ["pull-request", "reply"]
@@ -505,6 +516,7 @@ defmodule Apiary.Integrations.DescriptionTest do
     @not_read ~w(
       /links /links/# /links/#/system /links/#/template
       /roles/model_provider/key_lifetime_days /roles/model_provider/apis/#/oauth_refresh/scope
+      /roles/source/applied_titles /roles/source/applied_titles/*
       /roles/source/connect /roles/source/credential_scope /roles/source/description
       /roles/source/disconnect /roles/source/program /roles/source/setup
       /roles/source/setup/command /roles/source/setup/help /roles/source/start
@@ -550,6 +562,26 @@ defmodule Apiary.Integrations.DescriptionTest do
       for pointer <- ~w(/settings/properties/api_url/maxLength /settings/properties/a/b/c
                         /settings/$defs/host /settings/definitions/host /settings/$id) do
         assert {:ok, _} = parse(listing(pointer)), pointer
+      end
+    end
+
+    test "is read when its must_understand lists applied_titles, and keeps the titles" do
+      document =
+        "example-source-change-kinds.json"
+        |> contract_description()
+        |> Map.put("must_understand", [
+          "/roles/source/change_kinds",
+          "/roles/source/applied_titles",
+          "/roles/source/applied_titles/reply"
+        ])
+
+      assert {:ok, description} = parse(document)
+      assert Description.applied_titles(description) == %{"reply" => "Case"}
+
+      # A pointer to a member the schema does not define, beside them, is still refused.
+      for pointer <- ["/roles/source/zz", "/roles/source/applied_titles/reply/zz"] do
+        listed = Map.update!(document, "must_understand", &(&1 ++ [pointer]))
+        assert {:error, {:description_invalid, _}} = parse(listed), pointer
       end
     end
 

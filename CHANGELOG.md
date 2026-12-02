@@ -2144,6 +2144,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   adapter's version, a version not sent or one with a result already changes nothing.
 - `change_request.report`, an action of an adapter's key, covers the adapter's report of
   what became of a change request: its reply and its failure.
+- An adapter's reply to a change request may have `applied`, the things the adapter
+  changed at the target, each with its value before and now. Qory Apiary stores it with
+  the version as sent, beside `action`, `address` and `data`, and accepts a reply whose
+  `must_understand` lists a member of `applied`. No page shows it yet.
 <!-- feature: workflow_model -->
 - Qory Apiary writes a version of a delivered type, pushed by a run whose access level is
   `write`, as a `change_request` entry to the change feed of the adapter of the work
@@ -2174,6 +2178,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   fail.
 - A work item keeps the findings of its reviews and checks, and a stage passes only when
   none of its blocking findings is open.
+- Each start of an adapter stores the `applied_titles` of its description's source role,
+  the title of the things it changes for each kind of change request, as the description
+  has them. A description whose `must_understand` lists `/roles/source/applied_titles`
+  or a title under it is read. Nothing shows the titles yet.
 <!-- /feature -->
 <!-- feature: factory, secrets -->
 - A workspace's secret can be a package source, so that a run's checks can install
@@ -2263,12 +2271,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   only some workspaces adds a key for those, and for every workspace only when they have
   access to all of them. A save returns to the list with “key-3 is added.”
 - A new key is named `key-<n>`, the number after the highest among the organisation's keys
-  of that provider kind. **Edit key** has **Name**. A new name of that form shows “Choose
-  another name: Qory Apiary gives names like key-3 to new keys.”, and a name that another
-  key of the kind has shows “is already the name of another key”. **Edit key** has
-  **Workspaces** as **New model provider key** has. A save with other workspaces moves the
-  key, with its name, value, settings and state, to a provider of its key group that
-  serves them, or to a new one, under the rules of **Remove** for a provider's last key.
+  of that provider kind. **Edit key** has no **Name**: a key keeps the name it was given.
+  **Edit key** has **Workspaces** as **New model provider key** has. A save with other
+  workspaces moves the key, with its name, value, settings and state, to a provider of its
+  key group that serves them, or to a new one, under the rules of **Remove** for a
+  provider's last key. Where the keys of that provider already use the key's name, the key
+  gets the next free name, such as `key-3`.
   The message “Northwind Claude has 32 keys, the most it can have. Delete a key to add
   another.” is gone: a 33rd key is added like the others.
 - A run uses every key of its key group: the keys of the organisation's model providers
@@ -2293,6 +2301,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   (“LiteLLM at https://litellm.example.com”). A fallback in the choice's key group, or in
   the key group of an earlier fallback, shows “Choose another provider:
   Checkout subscription uses the keys of Northwind subscription, which is chosen already.”
+- A save on **Workspace settings › Model** that drops a fallback, because the model now uses
+  the fallback's keys, says so: “Model saved. Northwind Claude is no longer a fallback,
+  because it uses the same keys as the model.”, and for two or more, “Model saved.
+  Northwind Claude and Checkout Claude are no longer fallbacks, because they use the same
+  keys as the model.” Before, the page showed “Model saved.” and one fallback fewer.
 - **Remove** on a row asks inline, “Remove key-2? Runs in Checkout stop using it.” (“Runs in
   every workspace stop using it.” for a key of every workspace), with **Remove key** and
   **Cancel**, and removes the key. When the key is its provider's default, the key added
@@ -4379,6 +4392,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   it with a scan that does not block writes. They rewrite no row. Rolling back sets
   `decision_id` to null on each version that has such an id, then puts back the earlier
   check, NOT VALID, with no scan.
+- `nodes` (20261202120000 and 20261202120100): a nullable column, `applied_titles`, the
+  titles that an adapter's source role gives for each kind of change request, with a
+  check that only an adapter has it, as a JSON object. The first migration adds them
+  without a scan; the second validates the check with a scan that does not block writes.
+  Rolling back drops the column.
 <!-- /feature -->
 
 ## [0.1.0] - 2026-10-13

@@ -120,7 +120,7 @@ defmodule ApiaryWeb.Contract.ChangesReportControllerTest do
 
   defp row(version), do: Repo.get!(Version, version.id)
 
-  defp reply_of(body), do: Map.take(body, ~w(action address data))
+  defp reply_of(body), do: Map.take(body, ~w(action address data applied))
 
   describe "a reply" do
     test "each of the contract's replies is a signed 204 that stores it as delivered", ctx do
@@ -139,6 +139,18 @@ defmodule ApiaryWeb.Contract.ChangesReportControllerTest do
         assert stored.delivery_failure == nil
         assert DateTime.compare(stored.delivery_at, before) in [:gt, :eq]
       end
+    end
+
+    test "a reply's applied is stored as sent, and a reply without applied stores none", ctx do
+      version = sent!(ctx)
+      written = body("changes-submitted/bid-changes.json", version)
+      ctx |> send_post(@submitted, written) |> no_content!()
+      assert row(version).delivery_reply["applied"] == written["applied"]
+
+      version = sent!(ctx)
+      written = body("changes-submitted/pull-request-created.json", version)
+      ctx |> send_post(@submitted, written) |> no_content!()
+      refute Map.has_key?(row(version).delivery_reply, "applied")
     end
 
     test "the next entry's previous.address is the address of the stored reply", ctx do

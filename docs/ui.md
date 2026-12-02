@@ -523,55 +523,49 @@ replaces the navigation it is in.
   key's value; a value ID is not found), `ApiaryWeb.ProviderLive.Key`, is a page with the
   breadcrumb ending "Edit key" and titled with the key's identity line
   (`Apiary.ModelKeys.Identity`): the provider's name and, after a middle dot, for an API
-  key of at least 12 characters the last 4 characters of the key (none when one of them is a
-  control character, a format character such as U+202E, or a line or paragraph
+  key of at least 12 characters the last 4 characters of the key (none when one of them is
+  a control character, a format character such as U+202E, or a line or paragraph
   separator), "Northwind Claude · …9c2e", for a sign-in the email of the account, or,
-  where the sign-in has none, "account …" and the last 4 characters of the account ID,
-  and the provider's name alone for any other key. The form has Name, the key's value
-  id, which no other key of the provider's kind in the organisation may have ("is
-  already the name of another key"; an empty Name shows "can't be blank"). A new Name
-  of the form `key-<n>` shows "Choose another name: Qory Apiary gives names like key-3 to
-  new keys.": only a new key gets such a name. A renamed default key stays the
-  provider's default. Then New value, an optional
-  password field that is empty after every save, with "Leave it empty to keep the
-  value." (for a provider whose keys are logins, Sign in with ChatGPT), then Workspaces,
-  then Resets, Pause for and Use up to as on New model provider key. Where the organisation
-  has two or more workspaces, Workspaces is the field of New model provider key with the
-  key's workspaces chosen; elsewhere it is the key's workspaces as text in the list's
-  words. Save with other workspaces moves the key, with its name, value, settings and
-  state, to the provider of those workspaces that New model provider key would add it to,
-  or to a new one; a save with the key's workspaces, or with those less the ones marked
-  for deletion, moves nothing. A workspace that the person does not reach stays; when the
-  key moves, one marked for deletion goes. A move that Remove's rules for a provider's
-  last key stop saves nothing and shows above the form: for a workspace's choice, "Add
-  another key, or choose another provider in Workspace settings › Model, then change the
-  workspaces of key-2. It is the last Claude subscription token key for Checkout."; for
-  the organisation's default, "Add another key for every workspace in Northwind, then
-  change the workspaces of key-2. The organisation's default model uses Claude
-  subscription token."; and while a run uses the provider, "Wait until the runs that use
-  key-2 end, then change its workspaces.". A move of a key of a provider whose settings
-  were changed outside Qory Apiary shows "Ask the administrator of this Qory Apiary to
-  check Northwind Claude: its settings were changed outside Qory Apiary, so its keys
-  cannot move.". A move that the settings of the provider it goes to refuse saves
+  where the sign-in has none, "account …" and the last 4 characters of the account ID, and
+  the provider's name alone for any other key. The form has New value, an optional
+  password field that is empty after every save, with "Leave it empty to keep the value."
+  (for a provider whose keys are logins, Sign in with ChatGPT), then Workspaces, then
+  Resets, Pause for and Use up to as on New model provider key. Where the organisation has
+  two or more workspaces, Workspaces is the field of New model provider key with the key's
+  workspaces chosen; elsewhere it is the key's workspaces as text in the list's words.
+  Save with other workspaces moves the key, with its name, value, settings and state, to
+  the provider of those workspaces that New model provider key would add it to, or to a
+  new one; where the keys of that provider already use the key's name, the key gets the
+  next free name, such as key-3. A save with the key's workspaces, or with those less the
+  ones marked for deletion, moves nothing. A workspace that the person does not reach
+  stays; when the key moves, one marked for deletion goes. A move that Remove's rules for
+  a provider's last key stop saves nothing and shows above the form: for a workspace's
+  choice, "Add another key, or choose another provider in Workspace settings › Model, then
+  change the workspaces of key-2. It is the last Claude subscription token key for
+  Checkout."; for the organisation's default, "Add another key for every workspace in
+  Northwind, then change the workspaces of key-2. The organisation's default model uses
+  Claude subscription token."; and while a run uses the provider, "Wait until the runs
+  that use key-2 end, then change its workspaces.". A move of a key of a provider whose
+  settings were changed outside Qory Apiary shows "Ask the administrator of this Qory
+  Apiary to check Northwind Claude: its settings were changed outside Qory Apiary, so its
+  keys cannot move.". A move that the settings of the provider it goes to refuse saves
   nothing. A setting that the provider's form checks, such as the address, shows its
   refusal under New value, such as "Start the address with https://, such as
-  https://models.example.com."; other refusals show above the form. Only these
-  workspaces with none ticked shows "Choose at least one workspace."; a Name that the
-  keys of those workspaces have shows "is already the name of another key" under Name;
-  and Only these workspaces for a key of every workspace,
-  from a person who does not reach every workspace, shows "Only owners and admins change
-  the integrations of the organisation.". Save goes back to the list with "… is saved."
-  and the key's identity line, read from the provider the key moved to. Edit key removes
-  the spaces, tabs and newlines around New value before the save; a New value that is
-  empty after that keeps the key's value and its cooldown; any other replaces the value,
-  even one that differs from it only in those spaces, and ends the key's cooldown. A New
-  value that fails the checks of Key saves nothing and shows the error under New value,
-  such as "must not contain a NUL byte". Workspace settings › Secrets and variables has
-  the same Resets, Pause for and Use up to on Change value of a model provider's key,
-  which removes the spaces, tabs and newlines around the key's value as Edit key does;
-  such a secret has no Add value and no Rename value. Change value with New value empty,
-  or of only spaces, tabs or newlines, saves the settings and keeps the key's value.
-  Another secret's value is saved as typed, its last newline included.
+  https://models.example.com."; other refusals show above the form. Only these workspaces
+  with none ticked shows "Choose at least one workspace.", and Only these workspaces for a
+  key of every workspace, from a person who does not reach every workspace, shows "Only
+  owners and admins change the integrations of the organisation.". Save goes back to the
+  list with "… is saved." and the key's identity line, read from the provider the key
+  moved to. Edit key removes the spaces, tabs and newlines around New value before the
+  save; a New value that is empty after that keeps the key's value and its cooldown; any
+  other replaces the value, even one that differs from it only in those spaces, and ends
+  the key's cooldown. A New value that fails the checks of Key saves nothing and shows the
+  error under New value, such as "must not contain a NUL byte". Workspace settings ›
+  Secrets and variables has the same Resets, Pause for and Use up to on Change value of a
+  model provider's key, which removes the spaces, tabs and newlines around the key's value
+  as Edit key does; such a secret has no Add value and no Rename value. Change value with
+  New value empty, or of only spaces, tabs or newlines, saves the settings and keeps the
+  key's value. Another secret's value is saved as typed, its last newline included.
 - **Workspace settings › Secrets and variables › Secrets**
   (`ApiaryWeb.SecretLive.Index`): with the features `factory` and `secrets`, **New secret**
   and **Edit name and note** have the part **Package source for checks**, a checkbox with
