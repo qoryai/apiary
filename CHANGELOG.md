@@ -2999,9 +2999,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   workflows it lists: a stack that does not list it gets a cross on Stages, and Explore
   waits. A workspace on the Qory harness gets the same cross when its stack does not
   list it: `core` lists no workflows, so Explore waits there.
-- The copies of the run, explore, integration and provisioner contracts are at
-  integrations commit `e33240a`, and the copy of the diagnostics contract at `8178d27`,
-  which adds the run's machine type, `run.machine`. A workflow name has at most 55
+- The copy of the diagnostics contract adds the run's machine type, `run.machine`.
+  A workflow name has at most 55
   characters: a lower-case letter, then lower-case letters, digits and hyphens.
   Workflows shows “Write a workflow name of lower-case letters, digits and hyphens that
   starts with a letter, at most 55 characters.”
@@ -3274,7 +3273,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The Backlog has two tabs, **Open** and **Taken in**. A ticket closed at its source
   leaves the Backlog: it is in neither tab, and its filter values go with it. Its ticket
   page still opens at its address.
-- Explore's contract follows integrations commit `e33240a`. A run of Explore returns no
+- In the copy of Explore's contract, a run of Explore returns no
   result: `result.schema.json` is removed, and the run pushes `proposal`, `questions` and
   `review-comments` through the run API, where it reads them too. The run's inputs no
   longer have `answers`, `proposal`, `changes` or `run.of`, and `attempt` has no maximum.

@@ -118,8 +118,8 @@ defmodule Apiary.Dispatches.WireTest do
     "reason" => "The job could not start."
   }
   # The vendored contracts are at two integrations commits. The explore contract is at
-  # 4ad23d9c, which has the step workflow in place of the step explore, and a work item
-  # with a subject and a trigger. Every other contract is at f00e38ad, on integrations'
+  # 4ad23d9c, which gives a run of the step workflow a subject, in place of the work
+  # item, and a trigger. Every other contract is at f00e38ad, on integrations'
   # main, and so is the run contract's documents.schema.json in lib/apiary/stacks/, which
   # the harness save reads.
   # shortcut: the explore copy stays at 4ad23d9c, because the explore inputs at f00e38ad
@@ -140,7 +140,7 @@ defmodule Apiary.Dispatches.WireTest do
   #   work_item.take_in, and the contract states the work item of a next session.
   # - The run documents define deliver, read_targets, shared_run, type_settings, and
   #   time_limit_minutes from 1 to 1440. Every run of the step workflow has run_settings,
-  #   with the tiers light, balanced and thinking.
+  #   whose tiers are light, balanced and thinking.
   # - A workflow of a stack that a harness section defines has before_session, judges,
   #   review_group, runs_locked_checks, plan and tier; time_limit is not one of its
   #   members. A finding may have the severity needs-approval.
@@ -149,7 +149,7 @@ defmodule Apiary.Dispatches.WireTest do
   #   run's outcome has its end codes, next_session_failed and outputs_invalid among them.
   # - The diagnostics contract writes a target as {collection, address?}: the ref of one
   #   of the adapter's collections and, when the place has one, its system and path. It
-  #   writes a run's machine as its type and name.
+  #   writes a run's machine type, as its type and name.
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", "f00e38ad03578241f5b177c817866761c00d9930"},
