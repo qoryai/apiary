@@ -91,8 +91,8 @@ defmodule Apiary.WorkItems.Proposal do
 
   # text?/1 is whether `text` is valid UTF-8 with no character that an answer refuses.
   # The check is `Apiary.Names.refused?/2` with `lines: :crlf`: tab, line feed and
-  # carriage return pass. These are the code points that questions.schema.json
-  # `$defs/text` refuses.
+  # carriage return pass. That check refuses exactly the code points that
+  # questions.schema.json `$defs/text` refuses.
   @doc false
   @spec text?(String.t()) :: boolean
   def text?(text) when is_binary(text),
