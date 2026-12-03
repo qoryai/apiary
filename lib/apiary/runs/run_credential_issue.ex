@@ -141,13 +141,11 @@ defmodule Apiary.Runs.RunCredentialIssue do
     :expires_at_too_late
   ]
 
-  # The members of `credential.schema.json` in the Forager contract, and `methods` of an
-  # apply item, which the integration contract's `run-credential-answer.schema.json` adds.
+  # The members of `credential.schema.json` in the Forager contract.
   @members ["version", "token", "expires_at", "apply", "placeholders"]
   @item_members ["hosts", "scheme", "username", "header", "methods", "token", "paths"]
 
-  # The members of a host credential and of its apply item in `run-configuration.schema.json`,
-  # with `methods` as an adapter's apply item has it.
+  # The members of a host credential and of its apply item in `run-configuration.schema.json`.
   @entry_members ["name", "purpose", "apply", "placeholders"]
   @entry_item_members ["hosts", "scheme", "username", "header", "methods", "paths", "push_ref"]
   @schemes ["bearer", "basic", "header"]

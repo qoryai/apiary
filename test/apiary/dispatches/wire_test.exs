@@ -122,7 +122,7 @@ defmodule Apiary.Dispatches.WireTest do
   # 699a22cf, which opens its schemas: a reader ignores a member that a schema does not
   # define unless must_understand lists it, and the fixtures with such a member move from
   # `invalid/` to `closed/`. The run contract is at aed4fcc0, the integration contract's
-  # commit, which says what a request with a method outside an apply item's `methods`
+  # commit, which states what a request with a method outside an apply item's `methods`
   # gets. It comes after 0c9e2f4a, which adds `methods` to an apply item, after fd96f57d,
   # which states the work item of a next session, and after ec2da49d, which allows a
   # findings post with bases and no events, refuses one with neither on `bases`, and
