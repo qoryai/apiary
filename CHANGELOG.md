@@ -3807,6 +3807,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+- `machine_types` (20261120095000): removes invisible and control characters from
+  machine type names, so that the check of 20261120100000 holds. A name left blank
+  becomes "Machine type", and a changed name that matches another gets its key in
+  brackets, such as "Browser tests (browser-2)". Rolling back changes nothing.
 - `targets`, `source_collections`, `source_items`, `work_items`, `adapter_grants` and
   `run_pushed_commits` (20261121150000): deletes every target with its settings and pins,
   sets the target of each collection, ticket and work item to none, ends every live
