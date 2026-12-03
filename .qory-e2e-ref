@@ -5,4 +5,4 @@
 # run's record in its state directory on the node, outside the checkout. To its Forager,
 # a node's or a node pool's key needs exactly one `workspaces` entry in its discovery,
 # and a gateway's (`ng_`) key's discovery lists none.
-b49421da6612d727ef4a733e512a1cf92d4cbdb3
+173471878608f4d7f9de2b3eaf8b21c6715adbac
