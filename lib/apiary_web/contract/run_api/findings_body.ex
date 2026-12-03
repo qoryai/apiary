@@ -5,10 +5,10 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsBody do
   # `findings-post.schema.json` has it, read from the raw bytes the request was signed
   # over, at most `max_bytes/0` bytes, else `{:error, :too_large}`.
   #
-  # `{:ok, %{bases: [%{index, target, base}], events: [event]}}`, each event with `index`,
-  # its place in `events`, and its members as atoms; a member the event does not have is
-  # nil, and `place` has only the members the contract defines. `target` is the decoded
-  # `{collection, address?}` object.
+  # `{:ok, %{bases: [%{index, target, base}], events: [event]}}`, where `events` is empty
+  # only when `bases` is not. Each event has `index`, its place in `events`, and its
+  # members as atoms; a member the event does not have is nil, and `place` has only the
+  # members the contract defines. `target` is the decoded `{collection, address?}` object.
   #
   # A member the schema does not define is ignored, at any depth, unless `must_understand`
   # lists it: every pointer that `must_understand` may list is one this reader defines,
@@ -72,7 +72,7 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsBody do
     with {:ok, body} <- object(raw_body),
          :ok <- must_understand(Map.get(body, "must_understand", :absent)),
          {:ok, bases} <- bases(Map.get(body, "bases", [])),
-         {:ok, events} <- events(Map.get(body, "events")) do
+         {:ok, events} <- events(Map.get(body, "events"), bases) do
       {:ok, %{bases: bases, events: events}}
     end
   end
@@ -126,7 +126,12 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsBody do
 
   ## Events
 
-  defp events(events) when is_list(events) and events != [] and length(events) <= @max_events do
+  # `events` is required; it may be empty only beside a base, so that a run can store its
+  # base when it has no event.
+  defp events([], [_ | _]), do: {:ok, []}
+
+  defp events(events, _bases)
+       when is_list(events) and events != [] and length(events) <= @max_events do
     events
     |> Enum.with_index()
     |> each(fn {event, index} -> event(event, index) end)
@@ -145,7 +150,7 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsBody do
     end)
   end
 
-  defp events(_events), do: invalid("events")
+  defp events(_events, _bases), do: invalid("events")
 
   defp event(%{} = event, index) do
     member = &"events[#{index}].#{&1}"

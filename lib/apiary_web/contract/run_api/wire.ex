@@ -6,7 +6,8 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   # Only the members listed here are written: a field the modules add is never sent to a
   # run until it is listed here.
   #
-  # - `work_item/2`: the work item as a run reads it: the ticket, the instruction and the
+  # - `work_item/2`: the work item as a run reads it: its take in at the read
+  #   (`work_items.take_in`, as `take_in.number`), the ticket, the instruction and the
   #   comments as Explore's input has them
   #   (`Apiary.Dispatches.Inputs.explore/4`, within its 768 KiB with the oldest comments
   #   left out), then the stage with its name in the run contract (`slug`), its inputs,
@@ -71,7 +72,8 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
             object([
               {"id", work_item.public_id},
               {"number", work_item.number},
-              {"url", Apiary.WorkItems.stable_url(work_item)}
+              {"url", Apiary.WorkItems.stable_url(work_item)},
+              {"take_in", object([{"number", work_item.take_in}])}
             ])},
            {"run",
             object([

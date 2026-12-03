@@ -222,7 +222,7 @@ Returns `200` with the work item snapshot:
 ```json
 {
   "version": 1,
-  "work_item": {"id": "wi_...", "number": 12, "url": "https://..."},
+  "work_item": {"id": "wi_...", "number": 12, "url": "https://...", "take_in": {"number": 1}},
   "run": {"id": "<run_id>", "number": 57, "workflow": "capture-demo", "round": 2},
   "stage": {"id": "st_...", "name": "Build", "slug": "build", "round": 2, "rounds": 3,
             "state": "running"},
@@ -254,6 +254,9 @@ Returns `200` with the work item snapshot:
 }
 ```
 
+- `work_item.take_in.number` is the take in that the work item is in at the read, from 1.
+  Taking the work item in again adds 1, and the next read of a run shows the new number.
+  `GET findings` returns the findings and the bases of this take in.
 - `stage.slug` is the name that `GET findings` and `POST findings` use for the stage, made
   as `GET findings` describes. `stage` is the work item's stage, which can differ from the
   run's stage after a member moved the work item; a raise of `POST findings` takes the
@@ -1117,7 +1120,9 @@ A batch of events about the findings of the run's work item, as
    {"kind": "close_fixed", "by": "suite", "id": "f2", "reason": "The suite passes."}]}
 ```
 
-- `events`: 1 to 100. A `raise` makes a finding, with the next id, in the state `open`. Each
+- `events`: 0 to 100, and 0 only with at least one entry in `bases`: a run with no event
+  sends `"events": []` to store its base. A body with no events and no bases is `400`
+  `invalid_request` with `events` in `names`. A `raise` makes a finding, with the next id, in the state `open`. Each
   other kind is about the finding `id`, on the run's target: `repeat`, `reply_fixed`,
   `reply_disputed`, `close_fixed` and `close_dismissed`. `by` is the role or the check that
   the event comes from. The body's members that the schema does not define are ignored,
@@ -1130,7 +1135,8 @@ A batch of events about the findings of the run's work item, as
   gate for a member's approval. A run cannot close a finding of this severity: only a
   person's approval closes it. A run's repeat and reply are kept as for any finding.
 - `bases`: the base of the run's target, written once for each take in of the work item and
-  each target. The same base again writes nothing.
+  each target. The same base again writes nothing, and the answer is `200`. Another base in
+  the same take in is `409` `base_changed`, and the stored base stays.
 - A repeat of an open finding adds the event `repeated`. A repeat of a finding that a run
   closed adds `reopened` and opens it. A repeat of a finding that a person closed adds
   `repeated_after_person_close` and leaves it closed: a run never reopens it. A run's close
@@ -1139,6 +1145,7 @@ A batch of events about the findings of the run's work item, as
   and the work item's stage as its `stage`.
 - Returns `200` with `created`, the id of each raise by its `ref`, and `open_blocking`, the
   count of open findings with `severity` `blocking` that each stage owns on the work item.
+  A body with bases and no events gets the same answer, with `created` empty.
 - The batch is written whole or not at all, in one transaction under the work item's lock:
   two raises at the same time get different ids.
 

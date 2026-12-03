@@ -11,6 +11,7 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
 
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Findings
+  alias Apiary.Findings.Base, as: StoredBase
   alias Apiary.Findings.Finding
   alias Apiary.Repo
   alias Apiary.Runs.{Run, Target}
@@ -103,6 +104,13 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
     assert {:ok, _document} = JSV.validate(document, root)
     document
   end
+
+  # A body with the base of the run's target and no events.
+  defp bases_only(ctx, base),
+    do: %{"bases" => [%{"target" => ctx.target, "base" => base}], "events" => []}
+
+  defp stored_bases(ctx),
+    do: Repo.all(from b in StoredBase, where: b.work_item_id == ^ctx.work_item.id, select: b.base)
 
   defp end_run!(ctx) do
     {1, _rows} =
@@ -231,6 +239,45 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
       conn = write(ctx, base.(String.duplicate("b", 40)))
 
       assert json_response(conn, 409) == refusal_fixture("base-changed")
+    end
+
+    test "a body with a base and no events stores the base and creates nothing", ctx do
+      conn = write(ctx, bases_only(ctx, @base))
+
+      assert %{"created" => []} = valid!("findings-post-answer", json_response(conn, 200))
+      assert stored_bases(ctx) == [@base]
+      assert Repo.aggregate(Finding, :count) == 0
+    end
+
+    test "events stay required, and no events need a base", ctx do
+      refused = Map.put(refusal_fixture("invalid-request"), "names", ["events"])
+      base = %{"target" => ctx.target, "base" => @base}
+
+      for body <- [%{"events" => []}, %{"bases" => [], "events" => []}, %{"bases" => [base]}] do
+        assert json_response(write(ctx, body), 400) == refused, inspect(body)
+      end
+
+      assert stored_bases(ctx) == []
+
+      # The same body with one base is the smallest one taken.
+      assert json_response(write(ctx, %{"bases" => [base], "events" => []}), 200)
+      assert stored_bases(ctx) == [@base]
+    end
+
+    test "the same base again is accepted and changes nothing", ctx do
+      assert json_response(write(ctx, bases_only(ctx, @base)), 200)
+      stored = Repo.all(StoredBase)
+
+      assert %{"created" => []} = json_response(write(ctx, bases_only(ctx, @base)), 200)
+      assert Repo.all(StoredBase) == stored
+    end
+
+    test "another base in one take in is refused, and the stored base stays", ctx do
+      assert json_response(write(ctx, bases_only(ctx, @base)), 200)
+      conn = write(ctx, bases_only(ctx, String.duplicate("b", 40)))
+
+      assert json_response(conn, 409) == refusal_fixture("base-changed")
+      assert stored_bases(ctx) == [@base]
     end
 
     test "an unknown id and a finding of another take in are not found", ctx do
@@ -412,7 +459,25 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
     # The contract's fixtures: the bodies the schema takes, and those it refuses.
     test "every findings-post fixture is read", _ctx do
       for path <- Path.wildcard(Path.join([@fixtures, "findings-post", "*.json"])) do
-        assert {:ok, %{events: [_ | _]}} = FindingsBody.post(File.read!(path)), path
+        assert {:ok, %{bases: bases, events: events}} = FindingsBody.post(File.read!(path)), path
+        assert events != [] or bases != [], path
+      end
+    end
+
+    test "an empty events list is read only beside a base", _ctx do
+      base = %{"target" => %{"collection" => "R_1"}, "base" => @base}
+
+      assert {:ok, %{bases: [%{base: @base}], events: []}} =
+               FindingsBody.post(Jason.encode!(%{"bases" => [base], "events" => []}))
+
+      for body <- [
+            %{"events" => []},
+            %{"bases" => [], "events" => []},
+            %{"bases" => [base]},
+            %{"bases" => [base], "events" => nil}
+          ] do
+        assert FindingsBody.post(Jason.encode!(body)) == {:error, :invalid_request, "events"},
+               inspect(body)
       end
     end
 
