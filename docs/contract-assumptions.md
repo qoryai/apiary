@@ -454,7 +454,7 @@ variable, with `AGENT_` removed and a variable without the prefix of the same na
 a setup inside the agent's container receives only the agent's variables, and
 `QORY_RUN_SYSTEM` and `QORY_RUN_REPOSITORIES` reach both, unprefixed (the description of
 `variables` in the contract's `run-configuration.schema.json`, at Forager's commit
-`a4712ed1`); and what it is about from the step and the work item, never from the request;
+`11a6e170`); and what it is about from the step and the work item, never from the request;
 a prebuild's input is the `environment_ref` its run of the queue was queued for. The claim
 encodes the run's documents once (the run contract's `documents.schema.json`: `step`,
 `domain`, `access` (`read`, `write-no-push` or `write`) and `target` together or neither,
