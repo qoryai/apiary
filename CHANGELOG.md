@@ -2188,8 +2188,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   none of its blocking findings is open.
 - `POST findings` of the run API takes `bases` with `"events": []`, so that a run with no
   event stores the base of its target. The answer is the usual one, with `created`
-  empty. A body with no events and no bases is `400` `invalid_request`. The same base
-  again changes nothing; another base in one take in is `409` `base_changed`.
+  empty. A body with no events and no bases is `400` `invalid_request` with `bases` in
+  `names`. The same base again changes nothing; another base in one take in is `409`
+  `base_changed`, and the stored base stays.
 - `GET work-item` of the run API has `work_item.take_in.number`: the take in that the work
   item is in at the read, from 1.
 - Each start of an adapter stores the `applied_titles` of its description's source role,

@@ -127,8 +127,10 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsBody do
   ## Events
 
   # `events` is required; it may be empty only beside a base, so that a run can store its
-  # base when it has no event.
+  # base when it has no event. An empty `events` with no base is refused on `bases`, the
+  # member that the sender adds.
   defp events([], [_ | _]), do: {:ok, []}
+  defp events([], []), do: invalid("bases")
 
   defp events(events, _bases)
        when is_list(events) and events != [] and length(events) <= @max_events do

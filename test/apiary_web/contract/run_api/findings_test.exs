@@ -250,12 +250,14 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
     end
 
     test "events stay required, and no events need a base", ctx do
-      refused = Map.put(refusal_fixture("invalid-request"), "names", ["events"])
+      refused = &Map.put(refusal_fixture("invalid-request"), "names", [&1])
       base = %{"target" => ctx.target, "base" => @base}
 
-      for body <- [%{"events" => []}, %{"bases" => [], "events" => []}, %{"bases" => [base]}] do
-        assert json_response(write(ctx, body), 400) == refused, inspect(body)
+      for body <- [%{"events" => []}, %{"bases" => [], "events" => []}] do
+        assert json_response(write(ctx, body), 400) == refused.("bases"), inspect(body)
       end
+
+      assert json_response(write(ctx, %{"bases" => [base]}), 400) == refused.("events")
 
       assert stored_bases(ctx) == []
 
@@ -470,12 +472,12 @@ defmodule ApiaryWeb.Contract.RunApi.FindingsTest do
       assert {:ok, %{bases: [%{base: @base}], events: []}} =
                FindingsBody.post(Jason.encode!(%{"bases" => [base], "events" => []}))
 
-      for body <- [
-            %{"events" => []},
-            %{"bases" => [], "events" => []},
-            %{"bases" => [base]},
-            %{"bases" => [base], "events" => nil}
-          ] do
+      for body <- [%{"events" => []}, %{"bases" => [], "events" => []}] do
+        assert FindingsBody.post(Jason.encode!(body)) == {:error, :invalid_request, "bases"},
+               inspect(body)
+      end
+
+      for body <- [%{"bases" => [base]}, %{"bases" => [base], "events" => nil}] do
         assert FindingsBody.post(Jason.encode!(body)) == {:error, :invalid_request, "events"},
                inspect(body)
       end
