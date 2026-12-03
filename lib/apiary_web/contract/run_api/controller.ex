@@ -250,8 +250,8 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
 
   # A batch of findings events: `200` with the new ids and the open blocking findings of
   # each stage. A batch of bases with no events stores the bases, and `created` is empty.
-  # An ended run is `404` `not_found`, the one answer the contract has for a
-  # run that may not write, read here and again under the work item's lock
+  # An ended run is `404` `not_found`, the one answer the contract has for a run that may
+  # not write, read here and again under the work item's lock
   # (`Apiary.Findings.post/3`); a cancel that a member requested does not refuse it. Then
   # the body (`413` `payload_too_large`, `400` `invalid_request` with the member in
   # `names`), where a raise and a base are of the run's target and a raise's stage is the

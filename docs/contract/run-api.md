@@ -1126,8 +1126,8 @@ A batch of events about the findings of the run's work item, as
   `events` member is `400` `invalid_request` with `events` in `names`. A `raise` makes a
   finding, with the next id, in the state `open`. Each other kind is about the finding `id`,
   on the run's target: `repeat`, `reply_fixed`, `reply_disputed`, `close_fixed` and
-  `close_dismissed`. `by` is the role or the check that the event comes from. The body's members that the schema does not define are ignored,
-  unless `must_understand` lists them.
+  `close_dismissed`. `by` is the role or the check that the event comes from. The body's
+  members that the schema does not define are ignored, unless `must_understand` lists them.
 - `severity` of a raise: `blocking`, `non-blocking` or `needs-approval`. A `needs-approval`
   finding is a change that a member accepts. It never refuses a `passed` verdict. The stage's
   gate card lists the open ones above **Approve**, and a member's **Approve**, **Confirm** or
