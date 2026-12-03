@@ -203,7 +203,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
          ctx do
       [git, api] = @apply
       read = Map.put(api, "methods", ["GET", "HEAD"])
-      write = %{api | "paths" => ["/repos/{target.path}/pulls"]} |> Map.put("methods", ["POST"])
+      write = %{api | "paths" => ["/items/{target.path}/changes"]} |> Map.put("methods", ["POST"])
       queued!(ctx, [git, read, write])
       assert {:ok, %{registered: %Run{} = run}} = claim(ctx)
 
@@ -213,7 +213,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
       assert second["methods"] == ["GET", "HEAD"]
       assert second["paths"] == ["/repos/acme/shop", "/repos/acme/shop/*"]
       assert third["methods"] == ["POST"]
-      assert third["paths"] == ["/repos/acme/shop/pulls"]
+      assert third["paths"] == ["/items/acme/shop/changes"]
 
       %{entry: entry} = RunCredentials.work(run)
       [listed_git, listed_read, listed_write] = entry["apply"]
@@ -1232,6 +1232,28 @@ defmodule Apiary.Runs.RunCredentialsTest do
              ]
     end
 
+    test "a write run's push-1 has each item's methods unchanged, before its push_ref", ctx do
+      {work_item, _queued} = queued_at!(ctx, :write)
+      [git, api] = @apply
+      read = Map.put(api, "methods", ["GET", "HEAD"])
+      set!(Node, work_item.adapter_id, source_apply: [git, read])
+      assert {:ok, %{registered: %Run{} = run}} = claim(ctx)
+
+      assert %RunCredential{apply: [push_git, push_read]} = entry!(:push)
+      refute Map.has_key?(push_git, "methods")
+      assert push_read["methods"] == ["GET", "HEAD"]
+      assert push_read["push_ref"] == branch(work_item)
+
+      %{entry: entry} = RunCredentials.push(run)
+      [_listed_git, listed_read] = entry["apply"]
+
+      assert Enum.map(listed_read.values, &elem(&1, 0)) ==
+               ~w(hosts scheme methods paths push_ref)
+
+      [_work_entry, push_entry] = Jason.decode!(document(run))["credentials"]
+      assert Enum.map(push_entry["apply"], & &1["methods"]) == [nil, ["GET", "HEAD"]]
+    end
+
     for level <- [:read, :write_no_push] do
       test "a #{level} run has a read work-1 with no push_ref and no push entry", ctx do
         {_work_item, _queued} = queued_at!(ctx, unquote(level))
@@ -1661,6 +1683,37 @@ defmodule Apiary.Runs.RunCredentialsTest do
 
       # No host of the stack: no entry.
       assert formed(queued, []) == {:ok, []}
+    end
+
+    test "a harness entry keeps each item's methods unchanged", ctx do
+      [git, api] = @apply
+      {work_item, queued} = queued!(ctx, [Map.put(git, "methods", ["GET", "POST"]), api])
+      grant = own_grant!(work_item)
+
+      queued =
+        walked!(queued, [
+          link(grant, [
+            {"R_h", "acme/harness", [@harness_source]},
+            {"R_t", "acme/tools", [@tools_source]}
+          ])
+        ])
+
+      assert {:ok, [entry]} = formed(queued)
+
+      assert entry.apply == [
+               %{
+                 "hosts" => ["git.example.com"],
+                 "scheme" => "basic",
+                 "username" => "token-user",
+                 "methods" => ["GET", "POST"],
+                 "paths" => [
+                   "/acme/harness.git/*",
+                   "/acme/harness/*",
+                   "/acme/tools.git/*",
+                   "/acme/tools/*"
+                 ]
+               }
+             ]
     end
 
     test "an assigned link is one entry per resource", ctx do

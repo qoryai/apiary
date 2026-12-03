@@ -131,11 +131,11 @@ defmodule Apiary.Dispatches.WireTest do
   # findings calls, a workflow's review_group and runs_locked_checks, and the end codes
   # next_session_failed and outputs_invalid. It keeps type_settings in place of
   # full_suite, and a reader that ignores a member that a schema does not define unless
-  # must_understand lists it. The explore contract is at 4ad23d9c. That commit replaces the step explore with the step
-  # workflow, and the work item with a subject and a trigger. The run contract's
-  # documents.schema.json that the harness save reads is at 0a54b200. That commit comes
-  # after 699a22cf and adds judges and before_session to a workflow of a stack that a
-  # harness section defines.
+  # must_understand lists it. The explore contract is at 4ad23d9c. That commit replaces
+  # the step explore with the step workflow, and the work item with a subject and a
+  # trigger. The run contract's documents.schema.json that the harness save reads is at
+  # 0a54b200. That commit comes after 699a22cf and adds judges and before_session to a
+  # workflow of a stack that a harness section defines.
   # shortcut: the explore copy stays at 4ad23d9c, because the explore inputs at 18b28a28
   # require `destinations`, which the claim does not write; copy the explore contract at
   # the run contract's commit when the claim writes the destinations of a run.

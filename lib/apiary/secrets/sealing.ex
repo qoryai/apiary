@@ -77,6 +77,7 @@ defmodule Apiary.Secrets.Sealing do
   # `$defs.apply` when `.forager-contract-ref` moves to a commit that adds it.
   @apply_members ~w(hosts scheme username header methods paths push_ref)
   @methods ~w(GET HEAD POST PUT PATCH DELETE OPTIONS)
+  @max_methods 7
   @max_apply 16
   @max_hosts 16
   @max_paths 32
@@ -309,7 +310,8 @@ defmodule Apiary.Secrets.Sealing do
   defp apply_item?(%{"hosts" => hosts, "scheme" => scheme} = item) do
     Enum.all?(Map.keys(item), &(&1 in @apply_members)) and
       list_of?(hosts, @max_hosts, &host?/1) and scheme_members?(scheme, item) and
-      (not Map.has_key?(item, "methods") or list_of?(item["methods"], 7, &(&1 in @methods))) and
+      (not Map.has_key?(item, "methods") or
+         list_of?(item["methods"], @max_methods, &(&1 in @methods))) and
       (not Map.has_key?(item, "paths") or list_of?(item["paths"], @max_paths, &path?/1)) and
       (not Map.has_key?(item, "push_ref") or push_ref?(item["push_ref"]))
   end
