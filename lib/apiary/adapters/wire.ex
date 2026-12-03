@@ -172,10 +172,6 @@ defmodule Apiary.Adapters.Wire do
   # definitions.schema.json `$defs/address_path`: no control character, U+0000 to U+001F
   # or U+007F.
   @path_control ~r/[\x{0}-\x{1F}\x{7F}]/u
-  # What an account's title refuses, as `grant.schema.json` writes it: the control
-  # characters, so no line feed or carriage return, the bidirectional controls and the
-  # format characters that are usually not shown.
-  @not_in_line ~r/[\x{0}-\x{1F}\x{7F}-\x{9F}\x{AD}\x{61C}\x{180E}\x{200B}\x{200E}\x{200F}\x{2028}\x{2029}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}\x{FEFF}\x{FFF9}-\x{FFFB}]/u
 
   @type declaration :: %{
           time: DateTime.t(),
@@ -805,7 +801,7 @@ defmodule Apiary.Adapters.Wire do
 
   def text?(_value, _min, _max), do: false
 
-  # Whether the string `value` is one line as `grant.schema.json` writes an account's
-  # title: no character that `@not_in_line` matches.
-  defp line?(value) when is_binary(value), do: not Regex.match?(@not_in_line, value)
+  # Whether the string `value` is one line, as an account's title must be. It has no
+  # character that `Apiary.Names.refused?/1` refuses, so no line feed or carriage return.
+  defp line?(value) when is_binary(value), do: not Apiary.Names.refused?(value)
 end

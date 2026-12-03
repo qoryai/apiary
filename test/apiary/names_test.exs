@@ -57,6 +57,53 @@ defmodule Apiary.NamesTest do
     assert errors("a\tb", lines: false) == ["must not contain control characters"]
   end
 
+  test "refused?/2 is true for a text validate_characters/3 refuses, with the same lines:" do
+    flag = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}"
+
+    for text <- ["Build\u200B01", "Scotland #{flag}", "a\rb", "a\u2028b", <<0xFF>>] do
+      assert Names.refused?(text), inspect(text)
+      assert Names.refused?(text, lines: true), inspect(text)
+    end
+
+    for text <- ["a\nb", "a\tb"] do
+      assert Names.refused?(text), inspect(text)
+      refute Names.refused?(text, lines: true), inspect(text)
+      refute Names.refused?(text, lines: :crlf), inspect(text)
+    end
+
+    assert Names.refused?("a\r\nb", lines: true)
+    refute Names.refused?("a\r\nb", lines: :crlf)
+    assert Names.refused?("a\r\n\u200Bb", lines: :crlf)
+
+    assert_raise FunctionClauseError, fn -> Names.refused?("a", lines: :yes) end
+
+    for text <- ["Build 01", "👩\u200D💻 builds", "می\u200Cخواهم", ""] do
+      refute Names.refused?(text), inspect(text)
+      refute Names.refused?(text, lines: true), inspect(text)
+    end
+  end
+
+  test "blank?/1 is true for a text of only white space, U+200C and U+200D" do
+    for text <- ["", "  ", "\u200C", "\u200D  ", " \u200C\u200D\t"],
+        do: assert(Names.blank?(text))
+
+    for text <- ["a", "\u200Ca", "👩\u200D💻"], do: refute(Names.blank?(text))
+  end
+
+  describe "a text kept as written (lines: :crlf)" do
+    test "keeps tab, line feed and carriage return" do
+      assert errors("One\tline\r\nand the next\r", lines: :crlf) == []
+    end
+
+    test "refuses every other control or format character" do
+      for cp <- [0x0, 0x7, 0xB, 0xC, 0x1B, 0x7F, 0x85, 0x200B, 0x202E, 0xE0067, 0x2028] do
+        assert errors("Build\r\n#{<<cp::utf8>>}01", lines: :crlf) ==
+                 ["must not contain control characters"],
+               Integer.to_string(cp, 16)
+      end
+    end
+  end
+
   describe "a text of several lines (lines: true)" do
     test "keeps tab and line feed" do
       for text <- ["First line\nsecond line", "a\tb", "\n\nThree\n", "Build 01"] do

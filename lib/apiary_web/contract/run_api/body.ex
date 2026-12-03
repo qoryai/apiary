@@ -54,11 +54,6 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
 
   # A media type: `type/subtype`, without parameters.
   @content_type ~r/\A[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}\z/
-  # The characters a note may not contain, as `Apiary.Artifacts` checks them: control and
-  # format characters and the line and paragraph separators, but tab, line feed, U+200C and
-  # U+200D. Carriage return passes too: `Apiary.Artifacts` turns it into a line feed
-  # before its check.
-  @refused_in_note ~r/(?![\x{9}\x{A}\x{D}\x{200C}\x{200D}])[\p{Cc}\p{Cf}\x{2028}\x{2029}]/u
   @max_note 4000
   @max_files 100
 
@@ -347,9 +342,11 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
 
   defp content_type?(value), do: is_binary(value) and Regex.match?(@content_type, value)
 
+  # A note: no character `Apiary.Artifacts` refuses in one. Carriage return passes too:
+  # `Apiary.Artifacts` turns it into a line feed before its check.
   defp note?(value) do
     is_binary(value) and String.valid?(value) and code_points(value) <= @max_note and
-      not Regex.match?(@refused_in_note, value)
+      not Apiary.Names.refused?(value, lines: :crlf)
   end
 
   # The length counted in code points, never graphemes: a letter with any number of

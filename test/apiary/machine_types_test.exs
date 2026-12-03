@@ -117,6 +117,62 @@ defmodule Apiary.MachineTypesTest do
 
       assert names() == [{"standard", true}, {"browser", false}]
     end
+
+    test "the database refuses a name with a zero-width space" do
+      assert_raise Postgrex.Error, ~r/machine_types_name_check/, fn ->
+        Repo.transaction(fn -> Repo.insert_all(MachineType, [row("Zero\u200Bwidth")]) end)
+      end
+    end
+
+    test "the database refuses each character a name refuses, and keeps the join controls" do
+      refused =
+        for cp <- Enum.concat(1..0xD7FF, 0xE000..0x10FFFF),
+            Apiary.Names.refused?(<<cp::utf8>>),
+            do: cp
+
+      assert Enum.filter(refused, &stored?(<<&1::utf8>>)) == []
+
+      for name <- ["a\u200Cb", "a\u200Db", "a\u00A0b", "a\u3000b", "\u{1F3F4} flag"] do
+        assert stored?(name), inspect(name)
+      end
+
+      # The neighbours of the ranges the check refuses.
+      for cp <- [0xAC, 0xAE, 0x200A, 0x2010, 0x2065, 0xFEFE, 0xE0080] do
+        assert stored?("a#{<<cp::utf8>>}b"), Integer.to_string(cp, 16)
+      end
+    end
+  end
+
+  # A row of machine_types with the name `name`, for Repo.insert_all/2.
+  defp row(name) do
+    now = DateTime.utc_now()
+
+    %{
+      id: Ecto.UUID.generate(),
+      key: "other",
+      name: name,
+      vcpus: 1,
+      memory_mib: 512,
+      disk_gib: 1,
+      arch: "amd64",
+      virtualization: false,
+      is_default: false,
+      inserted_at: now,
+      updated_at: now
+    }
+  end
+
+  # Whether the database stores a type named `name`; the row is rolled back either way.
+  defp stored?(name) do
+    Repo.transaction(fn ->
+      Repo.insert_all(MachineType, [row(name)])
+      Repo.rollback(:stored)
+    end) == {:error, :stored}
+  rescue
+    error in Postgrex.Error ->
+      if error.postgres.constraint == "machine_types_name_check",
+        do: false,
+        else: reraise(error, __STACKTRACE__)
   end
 
   describe "resolve/1" do
@@ -427,11 +483,25 @@ defmodule Apiary.MachineTypesTest do
             "Two\nlines",
             "Tab\there",
             "Line\u2028separator",
+            "Zero\u200Bwidth",
+            "Scotland \u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}",
             String.duplicate("a", 101),
             String.duplicate("é", 101)
           ] do
         assert {:error, changeset} = MachineTypes.create(scope, %{@large | name: name})
         assert Keyword.has_key?(changeset.errors, :name), inspect(name)
+      end
+
+      # A name of only U+200C, or of U+200D and spaces, is blank.
+      for name <- ["\u200C", " \u200D  "] do
+        changeset = MachineType.changeset(%MachineType{}, %{@large | name: name})
+        assert changeset.errors[:name] == {"can't be blank", [validation: :required]}
+      end
+
+      # A format character is the error a control character is.
+      for name <- ["Zero\u200Bwidth", "Flag \u{1F3F4}\u{E0067}\u{E007F}"] do
+        changeset = MachineType.changeset(%MachineType{}, %{@large | name: name})
+        assert changeset.errors[:name] == {"has invalid format", validation: :format}
       end
 
       # 100 code points of two bytes each are a name, as the diagnostics contract counts.

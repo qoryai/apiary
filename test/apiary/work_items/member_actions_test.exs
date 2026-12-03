@@ -496,6 +496,10 @@ defmodule Apiary.WorkItems.MemberActionsTest do
                %{"id" => "q1", "option" => "The small one", "note" => "a\u200Bb"}
              ]) == {:error, {:invalid, %{"q1" => :characters}}}
 
+      assert WorkItems.answer(ctx.scope, ctx.work_item, 1, [
+               %{"id" => "q1", "option" => "The small one", "note" => "a\u{E0067}b"}
+             ]) == {:error, {:invalid, %{"q1" => :characters}}}
+
       # 2,000 code points is the note's most.
       assert {:error, {:invalid, %{"q9" => :unknown_id}}} =
                WorkItems.answer(ctx.scope, ctx.work_item, 1, [

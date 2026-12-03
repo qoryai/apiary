@@ -1602,6 +1602,37 @@ defmodule Apiary.Dispatches.HandoverTest do
 
       assert Inputs.explore(Repo.reload!(work_item), queued, run) == {:error, :ticket_gone}
     end
+
+    test "takes an instruction with a carriage return, and none with a tag character", ctx do
+      {work_item, queued} = queued!(ctx)
+      run = %{domain: "example", target: nil}
+
+      instruction! = fn text ->
+        {1, _rows} =
+          Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
+            set: [first_instruction: text]
+          )
+
+        Repo.reload!(work_item)
+      end
+
+      assert {:ok, _inputs} = Inputs.explore(instruction!.("Look\r\nhere."), queued, run)
+
+      assert Inputs.explore(instruction!.("Look\u{E0067} here."), queued, run) ==
+               {:error, :inputs_invalid}
+    end
+
+    test "is inputs_invalid for a name with a tag character", ctx do
+      {work_item, queued} = queued!(ctx)
+
+      {1, _rows} =
+        Repo.update_all(from(u in Apiary.Accounts.User, where: u.id == ^ctx.scope.user.id),
+          set: [email: "ann\u{E0067}@example.com"]
+        )
+
+      assert Inputs.explore(Repo.reload!(work_item), queued, %{domain: "example", target: nil}) ==
+               {:error, :inputs_invalid}
+    end
   end
 
   describe "dispatched" do

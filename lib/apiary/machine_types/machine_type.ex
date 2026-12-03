@@ -57,12 +57,15 @@ defmodule Apiary.MachineTypes.MachineType do
   @doc """
   changeset/2 is the changeset of a type's key, name and spec. A key that is not
   one a type may have is an error on `:key` with `validation: :format`, and `default` one
-  with `validation: :reserved`; a key another type has, `constraint: :unique`. A name
-  that is blank, longer than 100 code points, or has a control character (U+0000 to
-  U+001F, U+007F) or a line or paragraph separator (U+2028, U+2029) is an error on
-  `:name`: the diagnostics contract takes a name of 1 to 100 code points with no control
-  character. A name another type has, ignoring case, is one with `constraint: :unique`.
-  A number out of its bounds is an error on its field.
+  with `validation: :reserved`; a key another type has, `constraint: :unique`.
+
+  A name of only white space, U+200C and U+200D is blank (`Apiary.Names.blank?/1`). A
+  blank name, or one longer than 100 code points, is an error on `:name`. So is a name
+  with a character that `Apiary.Names.validate_characters/3` refuses in one line. That
+  error is `has invalid format`, with `validation: :format`. The diagnostics contract
+  takes a name of 1 to 100 code points with no control character. A name another type
+  has, ignoring case, is an error with `constraint: :unique`. A number out of its bounds
+  is an error on its field.
   """
   @spec changeset(t | Ecto.Changeset.t(), map) :: Ecto.Changeset.t()
   def changeset(type, attrs) do
@@ -71,7 +74,16 @@ defmodule Apiary.MachineTypes.MachineType do
     |> validate_required([:key, :name])
     |> validate_key()
     |> validate_length(:name, max: @max_name, count: :codepoints)
-    |> validate_format(:name, ~r/\A[^\x00-\x1f\x7f\x{2028}\x{2029}]+\z/u)
+    |> validate_change(:name, fn :name, name ->
+      if Apiary.Names.blank?(name),
+        do: [name: {"can't be blank", validation: :required}],
+        else: []
+    end)
+    |> validate_change(:name, fn :name, name ->
+      if Apiary.Names.refused?(name),
+        do: [name: {"has invalid format", validation: :format}],
+        else: []
+    end)
     |> spec_changeset(attrs)
     |> unique_constraint(:key, name: :machine_types_key_index)
     |> unique_constraint(:name, name: :machine_types_name_lower_index)

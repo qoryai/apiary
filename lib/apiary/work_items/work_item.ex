@@ -65,11 +65,6 @@ defmodule Apiary.WorkItems.WorkItem do
   # definitions.schema.json: $defs.url as a ticket's is held, and $defs.target's system.
   @url ~r{\Ahttps://[^/?#@\s]+([/?#]\S*)?\z}
   @system ~r/\A[a-z0-9.-]{1,253}\z/
-  # explore v1 inputs.schema.json `$defs/text`, to which a run's input holds the first
-  # instruction: the control characters it refuses (tab, line feed and carriage return
-  # are allowed), then the other characters it refuses, which do not show.
-  @control ~r/[\x{0}-\x{8}\x{B}\x{C}\x{E}-\x{1F}\x{7F}-\x{9F}]/u
-  @invisible ~r/[\x{AD}\x{61C}\x{180E}\x{200B}\x{200E}\x{200F}\x{2028}\x{2029}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}\x{FEFF}\x{FFF9}-\x{FFFB}]/u
 
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
@@ -284,10 +279,11 @@ defmodule Apiary.WorkItems.WorkItem do
   def test_collection_title, do: @test_collection_title
 
   # test_changeset/2 is the changeset of a new test work item: the line a person typed as
-  # its `title`, not blank, within the title's bounds and with none of the characters a
-  # run's input refuses in a text, as a first instruction holds them, and its owner;
-  # `test` set, `test_collection_title/0` as its collection's title, a fresh public id
-  # and take in 1. It has no ticket, no connection, no adapter and no target, whatever
+  # its `title`, and its owner. The title is not blank and is within the title's bounds.
+  # It has no character that `Apiary.Names.validate_characters/3` refuses with
+  # `lines: :crlf` (`validate_text/2`). The changeset has `test` set,
+  # `test_collection_title/0` as its collection's title, a fresh public id and take in 1.
+  # It has no ticket, no connection, no adapter and no target, whatever
   # `attrs` holds, in every domain. A second live test work item of the workspace is an
   # error on `test`. The workspace, the number, the state and who took it in, and when,
   # are the caller's to put.
@@ -299,20 +295,11 @@ defmodule Apiary.WorkItems.WorkItem do
     |> validate_required([:title, :owner_id])
     |> validate_length(:title, min: 1, max: @max_title, count: :codepoints)
     |> validate_change(:title, fn :title, line ->
-      if String.trim(line) == "",
+      if Apiary.Names.blank?(line),
         do: [title: {"can't be blank", validation: :required}],
         else: []
     end)
-    |> refuse_in_text(
-      :title,
-      @control,
-      dgettext_noop("errors", "must not contain control characters")
-    )
-    |> refuse_in_text(
-      :title,
-      @invisible,
-      dgettext_noop("errors", "must not contain invisible characters")
-    )
+    |> validate_text(:title)
     |> put_change(:test, true)
     |> put_change(:collection_title, @test_collection_title)
     |> put_change(:public_id, Apiary.PublicId.generate(@prefix))
@@ -356,29 +343,45 @@ defmodule Apiary.WorkItems.WorkItem do
     end
   end
 
-  # The first instruction: at most `@max_instruction` code points, and none of the
-  # characters a run's input refuses in a text, so that a work item taken in can always
-  # be given to its run as it was written.
+  # The first instruction: at most `@max_instruction` code points. It has no character
+  # that `Apiary.Names.validate_characters/3` refuses with `lines: :crlf`. So a work item
+  # taken in can always be given to its run as it was written.
   defp validate_instruction(changeset) do
     changeset
     |> validate_length(:first_instruction, max: @max_instruction, count: :codepoints)
-    |> refuse_in_text(
-      :first_instruction,
-      @control,
-      dgettext_noop("errors", "must not contain control characters")
-    )
-    |> refuse_in_text(
-      :first_instruction,
-      @invisible,
-      dgettext_noop("errors", "must not contain invisible characters")
-    )
+    |> validate_text(:first_instruction)
   end
 
-  defp refuse_in_text(changeset, field, pattern, message) do
+  # A typed text that `Apiary.Names.refused?/2` refuses with `lines: :crlf` is an error.
+  # Tab, line feed and carriage return pass. A control character (Cc) is the error
+  # `must not contain control characters`. A format character (Cf), U+2028 or U+2029 is
+  # the error `must not contain invisible characters`. Text that is not UTF-8 has both.
+  defp validate_text(changeset, field) do
     validate_change(changeset, field, fn ^field, text ->
-      if String.valid?(text) and not Regex.match?(pattern, text),
-        do: [],
-        else: [{field, message}]
+      kinds = refused_kinds(text)
+
+      for {kind, message} <- [
+            control: dgettext_noop("errors", "must not contain control characters"),
+            invisible: dgettext_noop("errors", "must not contain invisible characters")
+          ],
+          kind in kinds,
+          do: {field, message}
     end)
+  end
+
+  defp refused_kinds(text) do
+    cond do
+      not String.valid?(text) ->
+        [:control, :invisible]
+
+      Apiary.Names.refused?(text, lines: :crlf) ->
+        for char <- String.codepoints(text),
+            Apiary.Names.refused?(char, lines: :crlf),
+            uniq: true,
+            do: if(Regex.match?(~r/\p{Cc}/u, char), do: :control, else: :invisible)
+
+      true ->
+        []
+    end
   end
 end

@@ -249,6 +249,11 @@ defmodule Apiary.WorkItems.ProposalTest do
              end) == {:error, :invalid}
     end
 
+    test "an answer with a tag character is refused" do
+      assert Proposal.check_answers([q("A?")], %{"1" => "Yes\u{E0067}"}) ==
+               {:error, %{"1" => :characters}}
+    end
+
     test "invalid UTF-8 is a character the input refuses" do
       assert Proposal.check_answers([q("A?")], %{"1" => <<0xFF, 0xFE>>}) ==
                {:error, %{"1" => :characters}}
@@ -330,6 +335,7 @@ defmodule Apiary.WorkItems.ProposalTest do
       assert Proposal.check_comment(String.duplicate("é", 2001)) == {:error, {:too_long, 2000}}
       assert {:ok, _} = Proposal.check_comment(String.duplicate("é", 2000))
       assert Proposal.check_comment("zero​width") == {:error, :characters}
+      assert Proposal.check_comment("tag\u{E0067}") == {:error, :characters}
       assert Proposal.check_comment(<<0xFF>>) == {:error, :characters}
       assert Proposal.check_comment(nil) == {:error, :invalid}
     end

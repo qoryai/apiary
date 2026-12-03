@@ -988,16 +988,16 @@ defmodule Apiary.WorkItems.Moves do
   # (`Apiary.WorkItems.Explore.member_view/2`).
   @no_run_at_stage [:gate | @no_run]
 
-  # A member's name in the questions and the review comments: at most 160 characters,
-  # with none of the white space and the characters `$defs/line` refuses
-  # (`priv/schemas/artifacts/questions.schema.json`), each run of them made one space.
-  # `@not_in_line` has white space and exactly the code points of that pattern, which
-  # writes those above U+FFFF as surrogate pairs; U+200C and U+200D stay.
+  # A member's name in the questions and the review comments: at most 160 characters.
+  # Each run of white space, and of characters that `Apiary.Names.refused?/1` refuses,
+  # becomes one space. `Apiary.Names.refused?/1` refuses exactly the code points that
+  # `$defs/line` refuses in `priv/schemas/artifacts/questions.schema.json`; U+200C and
+  # U+200D stay.
   @member_name 160
   # A member's name in the questions and the review comments when nothing of it is left
   # for one line (`person_name/1`).
   @unnamed_member "unnamed member"
-  @not_in_line ~r/[\s\x{0}-\x{1F}\x{7F}-\x{9F}\x{AD}\x{600}-\x{605}\x{61C}\x{6DD}\x{70F}\x{890}\x{891}\x{8E2}\x{180E}\x{200B}\x{200E}\x{200F}\x{2028}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{206F}\x{FEFF}\x{FFF9}-\x{FFFB}\x{110BD}\x{110CD}\x{13430}-\x{1343F}\x{1BCA0}-\x{1BCA3}\x{1D173}-\x{1D17A}\x{E0001}\x{E0020}-\x{E007F}]+/u
+  @spaces ~r/\s+/u
 
   # answer/4 gives the answers to the open questions, or, with a text where the latest
   # run's proposal waits, a review comment sent at once (the moduledoc).
@@ -1502,7 +1502,9 @@ defmodule Apiary.WorkItems.Moves do
   def line_name(name) when is_binary(name) do
     name =
       name
-      |> String.replace(@not_in_line, " ")
+      |> String.codepoints()
+      |> Enum.map_join(&if(Names.refused?(&1), do: " ", else: &1))
+      |> String.replace(@spaces, " ")
       |> String.trim()
       |> String.codepoints()
       |> Enum.take(@member_name)
