@@ -121,15 +121,16 @@ defmodule Apiary.Dispatches.WireTest do
   # is at 4761b92c, which allows a claim answer's max_lifetime_minutes up to 10080, after
   # 699a22cf, which opens its schemas: a reader ignores a member that a schema does not
   # define unless must_understand lists it, and the fixtures with such a member move from
-  # `invalid/` to `closed/`. The run contract is at 6b44551e, which allows a findings post
+  # `invalid/` to `closed/`. The run contract is at ec2da49d, which allows a findings post
   # with bases and no events, refuses one with neither on `bases`, and states the
   # snapshot's work_item.take_in. It comes after 0a54b200, which adds before_session to a
   # workflow, and after 18b28a28, the integration contract's commit, which adds the
   # finding severity needs-approval and a workflow's judges; the integration contract's
-  # files are the same at 6b44551e. Those come after 699a22cf, which adds deliver,
+  # files are the same at ec2da49d. Those come after 699a22cf, which adds deliver,
   # read_targets, the findings calls, a workflow's review_group and runs_locked_checks,
-  # and the end codes next_session_failed and outputs_invalid. It keeps type_settings in place of full_suite, and a reader that
-  # ignores a member that a schema does not define unless must_understand lists it. The
+  # and the end codes next_session_failed and outputs_invalid. It keeps type_settings in
+  # place of full_suite, and a reader that ignores a member that a schema does not define
+  # unless must_understand lists it. The
   # explore contract is at 4ad23d9c. That commit replaces the step explore with the step
   # workflow, and the work item with a subject and a trigger. The run contract's
   # documents.schema.json that the harness save reads is at 0a54b200. That commit comes
@@ -155,7 +156,7 @@ defmodule Apiary.Dispatches.WireTest do
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", "4761b92ce5fa22a5e95659bf8a00936b437ea225"},
-          {"run/v1", "6b44551efe0384e71586e4ce4a097ce7f4f5055d"},
+          {"run/v1", "ec2da49d11fcf8ad6e223bd6cce0b57732d00a05"},
           {"explore/v1", "4ad23d9c3dac160af283e95c184a1b11db293074"},
           {"diagnostics/v1", "e0d7be154b18fac6df3b637c80486ac1102ce707"},
           {"integration/v1", "18b28a28f9ec8d83e56dff11ac159e6eff2f4325"}
