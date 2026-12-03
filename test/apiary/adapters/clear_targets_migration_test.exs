@@ -16,7 +16,7 @@ defmodule Apiary.Adapters.ClearTargetsMigrationTest do
   import Apiary.OrganisationsFixtures
   import Apiary.WorkItemsFixtures
 
-  alias Apiary.Adapters.{Collection, Connection, Grant}
+  alias Apiary.Adapters.{Collection, Connection, Grant, GrantRule}
   alias Apiary.Sources.Item
   alias Apiary.WorkItems.WorkItem
 
@@ -49,9 +49,18 @@ defmodule Apiary.Adapters.ClearTargetsMigrationTest do
 
   defp count(table), do: Repo.aggregate(table, :count)
 
+  defp rule!(scope, grant),
+    do:
+      Repo.insert!(%GrantRule{
+        organisation_id: scope.organisation.id,
+        grant_id: grant.id,
+        workspace_id: scope.workspace.id,
+        backlog: true
+      })
+
   @tables ~w(work_items source_items source_collections adapter_connections adapter_grants)
 
-  test "targets go, the target columns are cleared, and each connection keeps its newest live grant" do
+  test "targets go, the target columns are cleared, and each connection keeps its newest live grant, by granted_at" do
     %{scope: scope} = sign_up_fixture()
 
     collection = collection_fixture(scope)
@@ -85,12 +94,37 @@ defmodule Apiary.Adapters.ClearTargetsMigrationTest do
     down!(@one_live)
     down!(@clear)
 
-    # The collection's connection: two live grants, the older one an hour before.
+    # The collection's connection: two live grants. The older one was granted an hour
+    # before and inserted last, so only `granted_at` picks the newer one. The collection
+    # and a rule are the older grant's; another collection and a rule are the newer one's.
     two = Repo.get!(Connection, collection.connection_id)
     older = grant!(two, listing_grant(two, "G_OLDER"))
     newer = grant!(two, listing_grant(two, "G_NEWER"))
     hour_ago = DateTime.add(DateTime.utc_now(), -3600)
-    Repo.update_all(from(g in Grant, where: g.id == ^older.id), set: [inserted_at: hour_ago])
+
+    Repo.update_all(from(g in Grant, where: g.id == ^older.id),
+      set: [granted_at: hour_ago, inserted_at: DateTime.utc_now()]
+    )
+
+    Repo.update_all(from(c in Collection, where: c.id == ^collection.id),
+      set: [grant_id: older.id]
+    )
+
+    kept =
+      Repo.insert!(%Collection{
+        public_id: Apiary.PublicId.generate(Collection.prefix()),
+        organisation_id: collection.organisation_id,
+        adapter_id: collection.adapter_id,
+        connection_id: two.id,
+        grant_id: newer.id,
+        external_ref: "R_KEPT",
+        url: "https://code.example.com/acme/kept",
+        title: "kept",
+        last_listed_at: DateTime.utc_now(:second)
+      })
+
+    older_rule = rule!(scope, older)
+    newer_rule = rule!(scope, newer)
 
     # The work item's connection: one live grant and one ended grant.
     one = Repo.get!(Connection, work_item.connection_id)
@@ -112,8 +146,16 @@ defmodule Apiary.Adapters.ClearTargetsMigrationTest do
     assert count("target_pins") == 0
     assert Map.new(@tables, &{&1, count(&1)}) == counts
 
-    assert %Collection{target_system: nil, target_path: nil} =
-             Repo.get!(Collection, collection.id)
+    assert %Collection{
+             target_system: nil,
+             target_path: nil,
+             ended_reason: :disconnected,
+             ended_at: %DateTime{}
+           } = Repo.get!(Collection, collection.id)
+
+    assert %Collection{ended_at: nil, ended_reason: nil} = Repo.get!(Collection, kept.id)
+    assert Repo.get(GrantRule, older_rule.id) == nil
+    assert Repo.get(GrantRule, newer_rule.id)
 
     assert %Item{target_system: nil, target_path: nil} = Repo.get!(Item, item.id)
     assert %WorkItem{target_system: nil, target_path: nil} = Repo.get!(WorkItem, work_item.id)

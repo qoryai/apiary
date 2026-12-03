@@ -15,8 +15,10 @@ defmodule Apiary.Repo.Migrations.ClearTheTargetsAndEndTheExtraLiveGrants do
   # - `source_collections`, `source_items` and `work_items`: `target_system` and
   #   `target_path` are set to NULL.
   # - `adapter_grants`: in each connection, every live grant except the newest (the latest
-  #   `inserted_at`, then the greatest `id`) ends with the reason `adapter_reported`, the
-  #   reason for a grant whose connection stays. Its collections and its rule stay.
+  #   `granted_at`, then `inserted_at`, then the greatest `id`) ends with the reason
+  #   `adapter_reported`, the reason for a grant whose connection stays. As a grant end
+  #   does (`Apiary.Adapters.Grants.end_grant/2`), the live collections of the grant end
+  #   as `disconnected`, and its rule (`grant_rules`) is deleted. No feed entry is written.
   #
   # Set each workspace's target again after the upgrade.
   def up do
@@ -27,17 +29,34 @@ defmodule Apiary.Repo.Migrations.ClearTheTargetsAndEndTheExtraLiveGrants do
                 "WHERE target_system IS NOT NULL OR target_path IS NOT NULL"
     end
 
+    # One statement: once ended, these grants are like any grant that ended before.
     execute """
-    UPDATE adapter_grants AS g
-    SET state = 'ended', ended_at = now(), ended_reason = 'adapter_reported', updated_at = now()
-    FROM (
-      SELECT id, row_number() OVER (
-        PARTITION BY connection_id ORDER BY inserted_at DESC, id DESC
-      ) AS rank
-      FROM adapter_grants
-      WHERE ended_at IS NULL
-    ) AS live
-    WHERE g.id = live.id AND live.rank > 1
+    WITH extra AS (
+      SELECT id FROM (
+        SELECT id, row_number() OVER (
+          PARTITION BY connection_id ORDER BY granted_at DESC, inserted_at DESC, id DESC
+        ) AS rank
+        FROM adapter_grants
+        WHERE ended_at IS NULL
+      ) AS live
+      WHERE rank > 1
+    ),
+    ended AS (
+      UPDATE adapter_grants AS g
+      SET state = 'ended', ended_at = now(), ended_reason = 'adapter_reported',
+          updated_at = now()
+      FROM extra
+      WHERE g.id = extra.id
+      RETURNING g.id, g.connection_id
+    ),
+    collections AS (
+      UPDATE source_collections AS c
+      SET ended_at = now(), ended_reason = 'disconnected', updated_at = now()
+      FROM ended
+      WHERE c.grant_id = ended.id AND c.connection_id = ended.connection_id
+        AND c.ended_at IS NULL
+    )
+    DELETE FROM grant_rules AS r USING ended WHERE r.grant_id = ended.id
     """
   end
 
