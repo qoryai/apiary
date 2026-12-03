@@ -2231,7 +2231,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Changed
 
 - The save of a harness document checks it against the run contract's documents schema
-  at integrations `0a54b20`. A workflow of a stack that the document defines may have
+  at integrations `f00e38a`. A workflow of a stack that the document defines may have
   `judges`, `review_group`, `runs_locked_checks` and `before_session`, as in
   `qory-stack.yaml`. Below the top level, the schema leaves a member that it does not
   define open, so the save no longer refuses one, such as a flat key or another kind
@@ -3410,8 +3410,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   where before the member was not read. The run contract, with its findings records and
   the check fixtures of `DocumentsCheck`, and the integration definitions that it refers
   to are at `18b28a2`. The explore contract is at `4ad23d9`. The run documents schema
-  that the harness save reads is at `0a54b20`. The diagnostics contract stays at
-  `e0d7be1` and the provisioner contract at `8d859a1`.
+  that the harness save reads, the diagnostics contract and the provisioner contract
+  are at `f00e38a`.
 - The reply to a change request (`changes-submitted.schema.json`) and the reports of a
   change request (`changes-failed.schema.json`) are vendored with their fixtures.
   `POST /v1/work-items/changes/submitted` reads the reply.

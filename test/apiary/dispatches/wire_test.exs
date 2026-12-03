@@ -117,12 +117,13 @@ defmodule Apiary.Dispatches.WireTest do
     "time" => "2026-10-15T12:02:00Z",
     "reason" => "The job could not start."
   }
-  # The vendored contracts are at five integrations commits. The provisioner contract
-  # is at 4761b92c, which allows a claim answer's max_lifetime_minutes up to 10080, after
-  # 699a22cf, which opens its schemas: a reader ignores a member that a schema does not
-  # define unless must_understand lists it, and the fixtures with such a member move from
-  # `invalid/` to `closed/`. The run contract is at f00e38ad, the integration contract's
-  # commit, on integrations' main. At f00e38ad the base of a target is the commit where
+  # The vendored contracts are at two integrations commits: the explore contract at
+  # 4ad23d9c, and every other contract at f00e38ad, on integrations' main. The
+  # provisioner contract at f00e38ad allows a claim answer's max_lifetime_minutes up to
+  # 10080. f00e38ad comes after 699a22cf, which opens the provisioner schemas: a reader
+  # ignores a member that a schema does not define unless must_understand lists it, and
+  # the fixtures with such a member move from `invalid/` to `closed/`. The run contract
+  # is at f00e38ad, the integration contract's commit. At f00e38ad the base of a target is the commit where
   # the work branch of the take in was cut from the target's history. The contract states
   # what a request with a method outside an apply item's `methods` gets, adds `methods` to
   # an apply item, and states the work item of a next session. It allows a findings post
@@ -135,18 +136,18 @@ defmodule Apiary.Dispatches.WireTest do
   # schema does not define unless must_understand lists it. The explore contract is at
   # 4ad23d9c. That commit replaces the step explore with the step workflow, and the work
   # item with a subject and a trigger. The run contract's documents.schema.json that the
-  # harness save reads is at 0a54b200. That commit comes after 699a22cf and adds judges
-  # and before_session to a workflow of a stack that a harness section defines.
+  # harness save reads is at f00e38ad too. It adds judges and before_session to a
+  # workflow of a stack that a harness section defines.
   # shortcut: the explore copy stays at 4ad23d9c, because the explore inputs at f00e38ad
   # require `destinations`, which the claim does not write; copy the explore contract at
   # the run contract's commit when the claim writes the destinations of a run.
-  # The diagnostics contract is at e0d7be15, which writes a target as
+  # The diagnostics contract is at f00e38ad, which writes a target as
   # {collection, address?}: the ref of one of the adapter's collections and, when the
-  # place has one, its system and path. That commit comes after 8d859a1d, which allows
-  # time_limit_minutes from 1 to 1440, after 6fed8c73, which adds the refusals of the
-  # next-session request, plan and tier in place of time_limit on a workflow of a stack
-  # that a harness section defines, and `type` in place of `key` for a run's machine, and
-  # after 283f8809, which adds the next-session request and its answer,
+  # place has one, its system and path. At f00e38ad the run documents allow
+  # time_limit_minutes from 1 to 1440. f00e38ad adds the refusals of the next-session
+  # request, plan and tier in place of time_limit on a workflow of a stack that a harness
+  # section defines, and `type` in place of `key` for a run's machine. It adds the
+  # next-session request and its answer,
   # time_limit_minutes, shared_run and full_suite to the documents of a run of a stage,
   # the tier balanced in place of fast, the outcome of a run with its end codes, a later
   # session's runtime, run_settings on every explore run, and
@@ -156,10 +157,10 @@ defmodule Apiary.Dispatches.WireTest do
   # schemas read its definitions.
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
-          {"provisioner/v1", "4761b92ce5fa22a5e95659bf8a00936b437ea225"},
+          {"provisioner/v1", "f00e38ad03578241f5b177c817866761c00d9930"},
           {"run/v1", "f00e38ad03578241f5b177c817866761c00d9930"},
           {"explore/v1", "4ad23d9c3dac160af283e95c184a1b11db293074"},
-          {"diagnostics/v1", "e0d7be154b18fac6df3b637c80486ac1102ce707"},
+          {"diagnostics/v1", "f00e38ad03578241f5b177c817866761c00d9930"},
           {"integration/v1", "f00e38ad03578241f5b177c817866761c00d9930"}
         ] do
       assert File.read!(Path.join([@vendored, dir, ".contract-ref"])) == ref <> "\n", dir
@@ -226,11 +227,11 @@ defmodule Apiary.Dispatches.WireTest do
     end
   end
 
-  test "the run contract that saves a harness document is the copy at 0a54b200" do
+  test "the run contract that saves a harness document is the copy at f00e38ad" do
     lib = Path.expand("../../../lib/apiary/stacks", __DIR__)
 
     assert File.read!(Path.join(lib, ".contract-ref")) ==
-             "0a54b2004dd3f1a08d0b70919535d3966c9f54d3\n"
+             "f00e38ad03578241f5b177c817866761c00d9930\n"
 
     assert :crypto.hash(:sha256, File.read!(Path.join(lib, "documents.schema.json")))
            |> Base.encode16(case: :lower) ==
