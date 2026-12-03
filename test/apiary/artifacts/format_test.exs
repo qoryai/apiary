@@ -765,7 +765,7 @@ defmodule Apiary.Artifacts.FormatTest do
     end
   end
 
-  describe "the rules of the formats at qory b03f2e8c" do
+  describe "the rules of the questions and review-comments formats" do
     test "a closed review comment has a reply by a run", context do
       comment = fn attrs -> review_comment(Map.put(attrs, "state", "closed")) end
       member = reply(%{"by" => %{"name" => "Ann Example"}})
