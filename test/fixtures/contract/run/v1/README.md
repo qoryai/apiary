@@ -125,14 +125,25 @@ their ids. qory reads them with `GET /v1/runs/<id>/findings` and writes them wit
   and the finding stays closed. `sent_back` keeps a finding open.
 - A take in is one start of the work item in Qory Apiary. Taking the work item in again
   starts a new take in, and `findings` and `bases` are those of the current one.
+- The work item snapshot is the answer to `GET /v1/runs/<id>/work-item`: the work item as
+  the run reads it. This contract has no schema for the snapshot. Its `work_item` has
+  `take_in`, an object with one member, `number`: the number of the take in that the work
+  item is in when the run reads the snapshot, an integer from 1. Qory Apiary writes `take_in` on
+  every read of the snapshot, and qory reads it. `take_in` is an object, so that a later
+  member, such as an id, can be added without a breaking change.
 - The base of a target is the version that the first run of the take in on the target
   started from. Qory Apiary stores it once for each take in and each target, from the
-  first POST that has it, and refuses a different base later with `base_changed`. A target
-  with no earlier version has no entry in `bases`.
+  first POST that has it. The same base again is accepted and changes nothing. A
+  different base later in the same take in is refused with 409 `base_changed`, and the
+  stored base stays. A target with no earlier version has no entry in `bases`.
+- `events` may be empty only when `bases` has at least one entry. For such a POST, Qory
+  Apiary stores the bases and writes no event. A POST with no event and no base is
+  invalid, and Qory Apiary refuses it with 400 `invalid_request`, with `bases` in `names`:
+  add a base.
 
-`POST` answers with `findings-post-answer.schema.json`. A stage with no open
-blocking finding has the count 0 in `open_blocking`, or is not listed. qory sends a
-verdict `passed` for a stage only then.
+`POST` answers with `findings-post-answer.schema.json`. For a POST with no event,
+`created` is empty. A stage with no open blocking finding has the count 0 in
+`open_blocking`, or is not listed. qory sends a verdict `passed` for a stage only then.
 
 ### Findings refusals
 

@@ -716,6 +716,23 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
           do: assert(slug.(id) == names[id])
     end
 
+    test "has the take in that the work item is in at each read", ctx do
+      conn = read(ctx, "/work-item")
+      assert json_response(conn, 200)["work_item"]["take_in"] == %{"number" => 1}
+
+      ordered = Jason.decode!(conn.resp_body, objects: :ordered_objects)
+      assert Enum.map(ordered["work_item"].values, &elem(&1, 0)) == ~w(id number url take_in)
+
+      # A take in again ends the work item's runs first, so the column is set here: the
+      # next read of the same run shows the new take in.
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id), set: [take_in: 2])
+
+      assert json_response(read(ctx, "/work-item"), 200)["work_item"]["take_in"] == %{
+               "number" => 2
+             }
+    end
+
     test "a work item the stage runner has not placed has the run's stage id alone", ctx do
       {1, _rows} =
         Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
