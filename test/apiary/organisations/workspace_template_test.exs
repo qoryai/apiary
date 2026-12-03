@@ -178,7 +178,10 @@ defmodule Apiary.Organisations.WorkspaceTemplateTest do
       assert version.document == newest.document
       assert version.author_id == nil
 
-      assert version.template == %{
+      assert {[%{"name" => "submission", "json_schema" => %{}}], record} =
+               Map.pop(version.template, "artifact_types")
+
+      assert record == %{
                "source" => "qory",
                "git" => Qory.git(),
                "commit" => QoryHarnessFixture.commit(),
@@ -448,7 +451,7 @@ defmodule Apiary.Organisations.WorkspaceTemplateTest do
       assert base(Stacks.choice(workspace))["ref"] == commit
     end
 
-    test "a start from a source keeps the template's delivered types in the record" do
+    test "a start from a source keeps the template's delivered and schema types in the record" do
       scope = scope_fixture()
       source = linked!(scope)
 
@@ -462,10 +465,15 @@ defmodule Apiary.Organisations.WorkspaceTemplateTest do
       }
 
       plain = %{delivered | "name" => "reply-notes"} |> Map.delete("deliver")
-      start = start(source, %{artifact_types: [delivered, plain]})
+
+      document =
+        Map.merge(plain, %{"name" => "reply-draft", "base_view" => "document"})
+        |> Map.delete("json_schema")
+
+      start = start(source, %{artifact_types: [delivered, plain, document]})
 
       assert {:ok, workspace} = Organisations.create_workspace_from_template(scope, start)
-      assert first_version(workspace).template["artifact_types"] == [delivered]
+      assert first_version(workspace).template["artifact_types"] == [delivered, plain]
     end
 
     test "an assigned source keeps the assignment's ref for reads and records the commit apart" do
@@ -708,6 +716,15 @@ defmodule Apiary.Organisations.WorkspaceTemplateTest do
       assert {:ok, workspace} = Organisations.create_workspace_from_template(scope, start)
 
       assert first_version(workspace).template == %{
+               "artifact_types" => [
+                 %{
+                   "name" => "facts",
+                   "base_view" => "structured",
+                   "size_limit" => 65_536,
+                   "max_files" => 1,
+                   "json_schema" => %{"type" => "object"}
+                 }
+               ],
                "source" => "repository",
                "git" => @harness,
                "commit" => @commit,

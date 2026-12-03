@@ -319,11 +319,12 @@ defmodule Apiary.Artifacts do
   @spec member_types() :: [String.t()]
   def member_types, do: @member_types
 
-  # submit_types/1 is the names of the types that the process of `workspace` marks
-  # `deliver` (`artifact_types` of the harness record, `Processes.harness_template/1`):
-  # those of its current version and of each version in use (`switch_type/4`). The
-  # harness sets the schema of a type it marks for delivery, and a run's version of it is
-  # checked against the schema in the record of the run's process version
+  # submit_types/1 is the names of the types that the harness sets in the process of
+  # `workspace` (`artifact_types` of the harness record, `Processes.harness_template/1`):
+  # the types it marks `deliver` (`Processes.delivered_entries/1`) and the structured
+  # types it defines with a JSON Schema (`Processes.schema_entries/1`), in its current
+  # version and in each version in use (`switch_type/4`). A run's version of such a type
+  # is checked against the schema in the record of the run's process version
   # (`checked_type/3`), so no one edits or deletes such a type here.
   # shortcut: name kept because the screens call it; rename with the screen work.
   @doc false
@@ -336,8 +337,14 @@ defmodule Apiary.Artifacts do
 
     (Repo.all(from v in current, select: v.id) ++ Repo.all(from v in in_use, select: v.id))
     |> Enum.uniq()
-    |> Enum.flat_map(&delivered_names(Processes.harness_template(&1)))
+    |> Enum.flat_map(&harness_names(Processes.harness_template(&1)))
     |> Enum.uniq()
+  end
+
+  # The names of the types a harness record sets: delivered, or defined with a schema.
+  defp harness_names(record) do
+    entries = Processes.delivered_entries(record) ++ Processes.schema_entries(record)
+    for(%{"name" => name} <- entries, do: name)
   end
 
   # The names of the delivered types in a harness record (`Processes.delivered_entries/1`).
@@ -1184,10 +1191,13 @@ defmodule Apiary.Artifacts do
       else: type
   end
 
-  # A run's version of a type that the run's process version marks `deliver` is checked
-  # against the `json_schema` of that type's entry in the version's record
-  # (`Processes.delivered_entries/1`), the schema the harness file had when the version
-  # was saved; a version of any other type, against the workspace's type.
+  # A run's version of a custom structured type that has an entry with a JSON Schema in
+  # the record of the run's process version (`Processes.schema_entries/1`), delivered or
+  # not, is checked against that entry's `json_schema`, the schema the harness file had
+  # when the version was saved. So a work item keeps the schema of its version after
+  # Update from harness. A version of any other type, and a run whose record has no such
+  # entry, as a record saved before records kept every such entry, against the
+  # workspace's type.
   defp checked_type(
          %{actor: :run, run: %DispatchRun{process_version_id: version_id}},
          %Type{standard: false, base_view: :structured, name: name} = type,
@@ -1196,7 +1206,7 @@ defmodule Apiary.Artifacts do
     entry =
       version_id
       |> Processes.harness_template()
-      |> Processes.delivered_entries()
+      |> Processes.schema_entries()
       |> Enum.find(&(&1["name"] == name))
 
     case entry do

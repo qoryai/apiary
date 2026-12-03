@@ -1380,27 +1380,27 @@ defmodule Apiary.Processes do
           "type" => template.type,
           "version" => newest.number
         }
-        |> with_delivered(template),
+        |> with_type_entries(template),
         []
       )
     end
   end
 
   @doc false
-  # with_delivered/2 is `record`, the `template` a version keeps, with `artifact_types`:
-  # the entries of the template's `artifact_types` that have `deliver`, as the file has
-  # them, where it has any (`Apiary.Processes.Version`). `Apiary.Outputs` reads a map
-  # with `artifact_types`, so it reads the record as it is. `template` is a template as
+  # with_type_entries/2 is `record`, the `template` a version keeps, with `artifact_types`:
+  # the entries of the template's `artifact_types` that have `deliver`, or that define a
+  # structured type with a JSON Schema (`schema_entries/1`), as the file has them, where
+  # it has any (`Apiary.Processes.Version`). `template` is a template as
   # `Apiary.Harnesses.Reader.template/1` reads it.
-  @spec with_delivered(map, map) :: map
-  def with_delivered(record, %{artifact_types: listed}) when is_list(listed) do
-    case Enum.filter(listed, &is_map(&1["deliver"])) do
+  @spec with_type_entries(map, map) :: map
+  def with_type_entries(record, %{artifact_types: listed}) when is_list(listed) do
+    case Enum.filter(listed, &(is_map(&1["deliver"]) or schema_entry?(&1))) do
       [] -> record
-      delivered -> Map.put(record, "artifact_types", delivered)
+      kept -> Map.put(record, "artifact_types", kept)
     end
   end
 
-  def with_delivered(record, _template), do: record
+  def with_type_entries(record, _template), do: record
 
   @doc false
   # with_type_settings/2 is `record`, the `template` a version keeps, with
@@ -1471,10 +1471,9 @@ defmodule Apiary.Processes do
   def schema_words(refusal), do: Format.refused(refusal).error
 
   @doc false
-  # delivered_entries/1 is the entries of `artifact_types` in `record` (`with_delivered/2`)
+  # delivered_entries/1 is the entries of `artifact_types` in `record` (`with_type_entries/2`)
   # of the types the process delivers: a structured type whose `deliver` has `send`
-  # `end_of_run` or `after_gate`, the rule that `Apiary.Outputs.delivered_types/1`
-  # applies to a template. [] for a record with none, and for nil.
+  # `end_of_run` or `after_gate`. [] for a record with none, and for nil.
   @spec delivered_entries(map | nil) :: [map]
   def delivered_entries(%{"artifact_types" => listed}) when is_list(listed) do
     for %{"name" => name, "base_view" => "structured", "deliver" => %{"send" => send}} = entry
@@ -1483,6 +1482,24 @@ defmodule Apiary.Processes do
   end
 
   def delivered_entries(_record), do: []
+
+  @doc false
+  # schema_entries/1 is the entries of `artifact_types` in `record` (`with_type_entries/2`)
+  # that define a structured type with a JSON Schema: a run's version of a custom type of
+  # that name is checked against the entry's `json_schema`, not against the workspace's
+  # type (`Apiary.Artifacts`). [] for a record with none, such as one saved before records
+  # kept such entries without `deliver`, and for nil.
+  @spec schema_entries(map | nil) :: [map]
+  def schema_entries(%{"artifact_types" => listed}) when is_list(listed),
+    do: Enum.filter(listed, &schema_entry?/1)
+
+  def schema_entries(_record), do: []
+
+  defp schema_entry?(%{"name" => name, "base_view" => "structured", "json_schema" => %{}})
+       when is_binary(name),
+       do: true
+
+  defp schema_entry?(_entry), do: false
 
   @doc """
   copy_template/4 inserts version 1 of `workspace`, made from a template of a harness

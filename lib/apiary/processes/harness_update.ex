@@ -521,7 +521,7 @@ defmodule Apiary.Processes.HarnessUpdate do
       stack: if(chosen.stack != template.stack, do: %{from: chosen.stack, to: template.stack}),
       artifact_types: template.artifact_types,
       template:
-        Processes.with_delivered(
+        Processes.with_type_entries(
           %{
             "source" => Atom.to_string(source),
             "git" => if(source == :qory, do: Qory.git(), else: chosen.git),

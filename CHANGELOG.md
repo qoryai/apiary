@@ -2796,6 +2796,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   see more than the organisation was granted. An instance admin who reaches an
   organisation through the instance is shown every feature.
 <!-- /feature -->
+<!-- feature: managed_organisations, workflow_model -->
+- On the Artifact types page of a workspace an operator operates, the organisation's
+  owners and admins read one line under the table for the types the harness sets: "Set by
+  the harness. To change it, ask the operator of this workspace." Before, they read "To
+  change the schema, ask the operator of this workspace." under the line of each such
+  type.
+<!-- /feature -->
 
 <!-- feature: factory, secrets -->
 - A model provider follows the catalogue entry of its kind in the Qory Apiary release it
@@ -3427,6 +3434,17 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Fixed
 
 <!-- feature: workflow_model -->
+- A run's version of a custom structured type that the harness defines with a JSON Schema
+  is checked against the schema in the run's process version, as a delivered type's is.
+  After Update from harness changes that schema, work items taken in after it get the new
+  schema, and work items in progress keep the old one. Before, every run was checked
+  against the workspace's type, which Update from harness does not change, so a run's
+  version of the new shape was refused. On the Artifact types page such a type shows Set
+  by the harness and has no Edit and no Delete. A type made on that page is checked
+  against its row and can be edited, as before. Under the table, one line covers every
+  type the harness sets, with a link to Harness settings: "Set by the harness. To change
+  it, change the harness, then use Update from harness." Before, the page showed a line
+  for each such type.
 - A version or a verdict that a session of a shared run sent, and that arrived after the
   run's next session started, has the workflow of the session that sent it.
 - A failed output check or Run another round that starts a loop again counts as that loop's

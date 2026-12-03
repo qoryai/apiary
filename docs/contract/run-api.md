@@ -831,8 +831,13 @@ A custom structured type whose entry in the template's `artifact_types` has `del
 version keeps the entries that have `deliver` in its record. A run pushes a version of a
 delivered type as of any custom type, but the version's JSON file is checked against the
 `json_schema` of the type's entry in the record of the run's process version, the schema
-of the harness file that version was saved from, not against the workspace's type. A
-type with no `deliver` is checked against the workspace's type. The documents of a run
+of the harness file that version was saved from, not against the workspace's type. The
+same holds for a custom structured type with no `deliver`: the process version keeps its
+entry too, so a work item keeps the schema of its version after Update from harness, and
+a work item taken in after it gets the new schema. A type with no entry in the record of
+the run's process version is checked against the workspace's type: a type made on the
+Artifact types page, and every type of a version saved before Qory Apiary kept the
+entries with no `deliver`. The documents of a run
 of the step workflow with a target and access `write` list the delivered types and their
 `send` in `deliver`.
 
@@ -863,9 +868,9 @@ template without that check, and a push checked against such a schema gets `422`
 `invalid_artifact`, "Fix pull-request.json to match the format of pull-request: at #, the
 JSON Schema cannot be read."
 
-A run cannot withdraw a name of a delivered type, and no one edits or deletes the type on
-the Artifact types page while the current process version, or a version in use, marks it
-`deliver`.
+A run cannot withdraw a name of a delivered type. No one edits or deletes a type on the
+Artifact types page while the current process version, or a version in use, marks it
+`deliver` or has its entry with a JSON Schema: the page shows it as Set by the harness.
 
 ## The drafts the pages show
 

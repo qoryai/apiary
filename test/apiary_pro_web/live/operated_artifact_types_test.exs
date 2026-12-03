@@ -2,7 +2,8 @@ defmodule ApiaryProWeb.OperatedArtifactTypesTest do
   # The line under the Artifact types table for a type that the process marks `deliver`,
   # in a workspace that an operator operates, while
   # `ApiaryPro.Flags.operator_infrastructure?/0` is on: the organisation's owners and admins
-  # read to ask the operator, and the operator's people read the step in Harness settings.
+  # read to ask the operator, with no link, and the operator's people read the core's line,
+  # with Update from harness as a link to Harness settings.
   use ApiaryWeb.ConnCase, async: true
 
   import Ecto.Query, only: [from: 2]
@@ -16,9 +17,9 @@ defmodule ApiaryProWeb.OperatedArtifactTypesTest do
 
   @moduletag with_features: Features.all()
 
-  @line "#artifact-type-submission-set-by-harness"
-  @operator_step "To change the schema, ask the operator of this workspace."
-  @harness_step "To change the schema, change it in the harness, then choose Update from harness in Harness settings."
+  @line "#artifact-types-set-by-harness"
+  @operator_step "Set by the harness. To change it, ask the operator of this workspace."
+  @harness_step "Set by the harness. To change it, change the harness, then use Update from harness."
 
   # The workspace's process marks the type `submission` `deliver`, and the workspace has
   # that type. The flag is on, so the operator's people change the process and
@@ -75,17 +76,17 @@ defmodule ApiaryProWeb.OperatedArtifactTypesTest do
     refute has_element?(view, "#{@line} a")
   end
 
-  test "the operator's person reads the step in Harness settings", ctx do
+  test "the operator's person reads the core's line, with the link", ctx do
     {:ok, view, _html} = page(ctx.operator.user, ctx.operated)
 
     assert has_element?(view, @line, @harness_step)
     refute has_element?(view, @line, "ask the operator")
 
     harness = ~p"/#{ctx.operated.organisation}/#{ctx.operated.workspace}/settings/harness"
-    assert has_element?(view, ~s(#{@line} a[href="#{harness}"]), "Harness settings")
+    assert has_element?(view, ~s(#{@line} a[href="#{harness}"]), "Update from harness")
   end
 
-  test "with the flag off, the organisation's owner reads the step in Harness settings", ctx do
+  test "with the flag off, the organisation's owner reads the core's line", ctx do
     Flags.put_operator_infrastructure(false)
     {:ok, view, _html} = page(ctx.operated.owner.user, ctx.operated)
 

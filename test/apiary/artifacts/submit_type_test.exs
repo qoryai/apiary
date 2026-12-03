@@ -164,8 +164,21 @@ defmodule Apiary.Artifacts.SubmitTypeTest do
   @summary %{"summary" => "The basket keeps the sale price."}
 
   describe "the type that a version's submit sets" do
+    # A version with `submit` was saved before records kept the entries with no `deliver`,
+    # so no record of the workspace has an entry of `submission`.
     setup ctx do
-      Map.put(ctx, :version, update_from_harness!(ctx, @strict))
+      version = update_from_harness!(ctx, @strict)
+
+      {_count, _rows} =
+        Repo.update_all(
+          from(v in Version,
+            where: v.workspace_id == ^ctx.workspace.id and not is_nil(v.template),
+            update: [set: [template: fragment("? - 'artifact_types'", v.template)]]
+          ),
+          []
+        )
+
+      Map.put(ctx, :version, Repo.get!(Version, version.id))
     end
 
     test "a run's version of it is checked against the workspace's type", ctx do
@@ -294,14 +307,14 @@ defmodule Apiary.Artifacts.SubmitTypeTest do
                push(ctx, on_newer, %{"owner" => "Ana"}, other)
     end
 
-    test "a type with no deliver is checked against the workspace's type", ctx do
+    test "a type with no deliver is checked against its entry in the record too", ctx do
       entry = %{"name" => "submission", "base_view" => "structured", "json_schema" => @owner}
       version = record!(ctx.version, &Map.put(&1, "artifact_types", [entry]))
       copy!(ctx, @summary_only)
       run = run_on!(ctx, version)
 
-      assert {:ok, _version} = push(ctx, run, @summary)
-      assert {:error, {:invalid, {:schema, 0, _detail}}} = push(ctx, run, %{"owner" => "Ana"})
+      assert {:ok, _version} = push(ctx, run, %{"owner" => "Ana"})
+      assert {:error, {:invalid, {:schema, 0, _detail}}} = push(ctx, run, @summary)
     end
 
     # A delivered type's schema whose required `target` is `$ref` to `address`.
@@ -347,6 +360,99 @@ defmodule Apiary.Artifacts.SubmitTypeTest do
 
       assert Artifacts.withdraw({:run, run}, ctx.work_item, "submission", name: "main") ==
                {:error, {:withdraw, :delivered}}
+    end
+  end
+
+  describe "a custom type that the harness defines with a schema and does not deliver" do
+    # The fixture's files with `submission` defined with `schema`, with no `deliver`.
+    defp schema_files(schema) do
+      [head, _submission] =
+        String.split(QoryHarnessFixture.files()[@process], "  - name: submission\n", parts: 2)
+
+      process =
+        head <>
+          "  - name: submission\n    base_view: structured\n    size_limit: 1048576\n" <>
+          "    max_files: 1\n    json_schema: #{Jason.encode!(schema)}\n"
+
+      Map.put(QoryHarnessFixture.files(), @process, process)
+    end
+
+    # Two saves of Update from harness: `older` with `submission` needing `owner`, then
+    # `newer`, current, with the harness's fix: `submission` needs `summary` instead.
+    setup ctx do
+      older = save_from_harness!(ctx, schema_files(@owner))
+      row = Repo.get_by!(Type, workspace_id: ctx.workspace.id, name: "submission")
+      newer = save_from_harness!(ctx, schema_files(@summary_only))
+      Map.merge(ctx, %{older: older, newer: newer, row: row})
+    end
+
+    test "the version keeps its entry, and the workspace's type is not changed", ctx do
+      assert [%{"name" => "submission", "json_schema" => @summary_only} = entry] =
+               ctx.newer.template["artifact_types"]
+
+      refute Map.has_key?(entry, "deliver")
+
+      assert Repo.get_by!(Type, workspace_id: ctx.workspace.id, name: "submission") == ctx.row
+      refute ctx.row.json_schema in [@owner, @summary_only]
+    end
+
+    test "a work item on the new version pushes the fixed shape", ctx do
+      run = run_on!(ctx, ctx.newer)
+
+      assert {:ok, _version} = push(ctx, run, @summary)
+      assert {:error, {:invalid, {:schema, 0, _detail}}} = push(ctx, run, %{"owner" => "Ana"})
+    end
+
+    test "a work item on the old version still pushes the old shape", ctx do
+      run = run_on!(ctx, ctx.older)
+
+      assert {:ok, _version} = push(ctx, run, %{"owner" => "Ana"})
+      assert {:error, {:invalid, {:schema, 0, _detail}}} = push(ctx, run, @summary)
+    end
+
+    test "is set by the harness: a person can neither edit nor delete it", ctx do
+      assert Artifacts.submit_types(ctx.workspace) == ["submission"]
+
+      type = Artifacts.type(ctx.workspace, "submission")
+
+      assert {:error, :set_by_harness} =
+               Artifacts.update_type(ctx.scope, type, %{"json_schema" => @any})
+
+      assert {:error, :set_by_harness} = Artifacts.delete_type(ctx.scope, type)
+      assert Repo.get!(Type, type.id) == ctx.row
+    end
+
+    test "a type made on the Artifact types page is checked against its row and edited",
+         ctx do
+      {:ok, findings} =
+        Artifacts.create_type(ctx.scope, ctx.workspace, %{
+          "name" => "findings",
+          "base_view" => "structured",
+          "json_schema" => @owner
+        })
+
+      # The harness sets `submission` alone.
+      assert Artifacts.submit_types(ctx.workspace) == ["submission"]
+
+      run = run_on!(ctx, ctx.newer)
+      push_findings = &Artifacts.push({:run, run}, ctx.work_item, "findings", submission(&1))
+
+      assert {:error, {:invalid, {:schema, 0, _detail}}} = push_findings.(@summary)
+
+      assert {:ok, _findings} =
+               Artifacts.update_type(ctx.scope, findings, %{"json_schema" => @any})
+
+      assert {:ok, _version} = push_findings.(@summary)
+    end
+
+    test "a run whose version has no entry, as a version saved before, is checked against the workspace's type",
+         ctx do
+      version = record!(ctx.newer, &Map.delete(&1, "artifact_types"))
+      copy!(ctx, @owner)
+      run = run_on!(ctx, version)
+
+      assert {:ok, _version} = push(ctx, run, %{"owner" => "Ana"})
+      assert {:error, {:invalid, {:schema, 0, _detail}}} = push(ctx, run, @summary)
     end
   end
 
