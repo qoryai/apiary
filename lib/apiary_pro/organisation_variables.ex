@@ -16,11 +16,14 @@ defmodule ApiaryPro.OrganisationVariables do
     repository's other spelling of a name the organisation sets is refused.
   - **A name beginning `QORY_`**, whatever its case, is reserved for Forager, and refused
     (`Apiary.Variables.Denied.refused?/1`).
+  - **A name beginning `AGENT_`**, the prefix of the variables the agent reads, is refused
+    with nothing after the prefix, with a digit after it, or with a name reserved for
+    Forager after it, such as `AGENT_QORY_X` (`Apiary.Variables.Agent.refusal/1`).
   - **The core's limits**: a name keeps the variable's rule and a value is at most #{4096}
     bytes of one line (`ApiaryPro.OrganisationVariables.Variable`, with the core's
     sentences); and a write at either level, the organisation's or a workspace's, is
     refused where it would raise one holder's set of variables, the resolution of the
-    organisation's variables alone, a workspace's or a repository's, above 128 names or
+    organisation's variables alone, a workspace's or a repository's, above 126 names or
     64 KiB of names and values.
 
   The limits and the one spelling are checked on every write, at either level, and on
@@ -32,8 +35,11 @@ defmodule ApiaryPro.OrganisationVariables do
   the deletion of an unlocked one, says so and is refused, naming the workspace; the
   workspace clears it by changing or deleting its variable.
 
-  A run receives only its security policy: the core keeps and resolves variables at every
-  level, and the run configuration does not carry them.
+  A run receives what its workspace and target inherit: the core resolves the chain,
+  this level first, when a claim registers the run (`Apiary.Variables.for_run/2`), and
+  the run configuration carries the result in its `variables`. A later change reaches the next
+  run. With the instance's `organisation_variables` feature off, a run inherits none
+  (`for_above/1`).
 
   ## Who
 
@@ -85,7 +91,7 @@ defmodule ApiaryPro.OrganisationVariables do
   alias Apiary.{Access, Audit, Features, Repo}
   alias Apiary.Accounts.Scope
   alias Apiary.Organisations.{Organisation, Workspace}
-  alias Apiary.Variables.{Denied, Resolution}
+  alias Apiary.Variables.{Agent, Denied, Resolution}
   alias ApiaryPro.OrganisationVariables.Variable
 
   @feature :organisation_variables
@@ -395,15 +401,43 @@ defmodule ApiaryPro.OrganisationVariables do
   defp check(%Ecto.Changeset{valid?: false} = changeset), do: {:error, changeset}
 
   defp check(changeset) do
-    if Denied.refused?(Ecto.Changeset.get_field(changeset, :name)),
-      do:
+    name = Ecto.Changeset.get_field(changeset, :name)
+
+    cond do
+      Denied.refused?(name) ->
         refuse(
           changeset,
           :name,
-          dgettext_noop("errors", "names beginning QORY_ are reserved for Forager")
-        ),
-      else: {:ok, changeset}
+          dgettext_noop("errors", "names beginning QORY_ are reserved for Qory")
+        )
+
+      reason = Agent.refusal(name) ->
+        agent_refusal(changeset, reason)
+
+      true ->
+        {:ok, changeset}
+    end
   end
+
+  # A name with the prefix `AGENT_` that the agent could not read (`Apiary.Variables.Agent`).
+  defp agent_refusal(changeset, :no_name),
+    do: refuse(changeset, :name, dgettext_noop("errors", "needs a name after AGENT_"))
+
+  defp agent_refusal(changeset, :not_a_name),
+    do:
+      refuse(
+        changeset,
+        :name,
+        dgettext_noop("errors", "must continue after AGENT_ with a letter or _")
+      )
+
+  defp agent_refusal(changeset, :reserved),
+    do:
+      refuse(
+        changeset,
+        :name,
+        dgettext_noop("errors", "names beginning AGENT_QORY_ are reserved for Qory")
+      )
 
   # The keys of a message never hold `count`: `translate_error/1` reads a message with a
   # count as a plural, whose lookup misses the catalogues' singular entry, so a software
@@ -438,7 +472,10 @@ defmodule ApiaryPro.OrganisationVariables do
         refuse(
           changeset,
           :name,
-          dgettext_noop("errors", "would raise a target's variables above %{limit}"),
+          dgettext_noop(
+            "errors",
+            "Remove variables at any level until each target has at most %{limit}. A run takes at most %{limit} variables, and this change would raise a target's variables above %{limit}."
+          ),
           limit: Resolution.max_names()
         )
 
@@ -520,7 +557,10 @@ defmodule ApiaryPro.OrganisationVariables do
     refuse(
       changeset,
       :name,
-      dgettext_noop("errors", "would raise a target's variables in %{workspace} above %{limit}"),
+      dgettext_noop(
+        "errors",
+        "Remove variables at any level until each target has at most %{limit}. A run takes at most %{limit} variables, and this change would raise a target's variables in %{workspace} above %{limit}."
+      ),
       workspace: workspace.name,
       limit: Resolution.max_names()
     )

@@ -43,12 +43,12 @@ defmodule Apiary.Processes.HarnessUpdate do
   that is the commit the refresh read; a harness repository is read then, through the
   adapters that link it to the organisation, or as public, as a person's read is
   (`read/2`). No version is saved where the template fails a check: no template of the
-  workspace's type, a process that fails `Apiary.Processes.validate/1`, artifact types
-  that fail the template check, or a stack that cannot be copied. Where the workspace
-  takes the harness its organisation shares, a changed stack is not copied: the version is
-  saved with the stack kept, and the log has one line for the workspace. A workspace whose
-  current version has no harness commit, as one made with no template, is not updated. The
-  feature `workflow_model` must be on.
+  workspace's type, a process that fails `Apiary.Processes.validate/1`, artifact types or
+  stage outputs that fail the template check, or a stack that cannot be copied. Where the
+  workspace takes the harness its organisation shares, a changed stack is not copied: the
+  version is saved with the stack kept, and the log has one line for the workspace. A
+  workspace whose current version has no harness commit, as one made with no template, is
+  not updated. The feature `workflow_model` must be on.
 
   ## Who
 
@@ -91,7 +91,16 @@ defmodule Apiary.Processes.HarnessUpdate do
       alone, and a custom type no custom type of the workspace has the name of;
     * `stack`: `%{from: stack, to: stack}` where the template's stack differs from the
       stack of the workspace's harness choice, else nil;
-    * `template`: the record the saved version keeps as its `template`.
+    * `template`: the record the saved version keeps as its `template`;
+    * `levels`: the access level each workflow of the template's stack declares at
+      `commit`, by name; for a harness repository, a second read of the source at that
+      commit, none where that read fails;
+    * `refused`: the errors of `Apiary.Processes.validate/3` with `levels` and the
+      workspace's model choices (`Apiary.Processes.workspace_models/2`) for a stage with
+      `shared_run: true` whose workflows would run with access levels that one run
+      cannot have, or whose model choices do not fit one run, and of a schema of type
+      settings that fails a value the workspace's runs can have
+      (Apiary.Processes.check_type_settings/2), which a save returns; empty for none.
   """
   @type update :: %{
           source: :qory | :repository,
@@ -105,7 +114,9 @@ defmodule Apiary.Processes.HarnessUpdate do
           added_types: [map],
           stack: %{from: String.t() | nil, to: String.t()} | nil,
           template: map,
-          artifact_types: [map] | nil
+          artifact_types: [map] | nil,
+          levels: %{String.t() => :read | :write_no_push | :write},
+          refused: [Processes.error()]
         }
 
   @typedoc """
@@ -122,7 +133,7 @@ defmodule Apiary.Processes.HarnessUpdate do
       (Apiary.Stacks.Sources.templates/2);
     * `{:not_readable, reason}`: a module whose template failed the checks of the read,
       with the reason (Apiary.Stacks.Sources);
-    * `{:types, refusals}`: artifact types that fail the template check
+    * `{:types, refusals}`: artifact types, or stage outputs, that fail the template check
       (Apiary.Artifacts.TemplateTypes);
     * `[error]`: a process that fails `Apiary.Processes.validate/1`;
     * a reason of `Apiary.Access`.
@@ -314,9 +325,8 @@ defmodule Apiary.Processes.HarnessUpdate do
 
   @doc false
   # qory_in_use/1 is the commit of the Qory harness at which the Workflows page lists and
-  # checks the workflows of `workspace`, a workspace or its id, and at which a run is
-  # Explore (Apiary.Stages.explore_workflow/1): the commit the runs of its current version
-  # compose (`in_use_commit/2`), else the commit its harness settings choose
+  # checks the workflows of `workspace`, a workspace or its id: the commit the runs of its
+  # current version compose (`in_use_commit/2`), else the commit its harness settings choose
   # (Apiary.Harnesses.Qory.workspace_commit/1).
   @spec qory_in_use(%Workspace{} | Ecto.UUID.t()) :: String.t() | nil
   def qory_in_use(%Workspace{} = workspace) do
@@ -412,8 +422,25 @@ defmodule Apiary.Processes.HarnessUpdate do
 
     with {:ok, source, _stack} <- chosen_source(workspace),
          {:ok, %{commit: commit} = read} <- templates(scope, source),
-         {:ok, template} <- repository_template(read, in_use, chosen, workspace.type) do
-      {:ok, update(workspace, chosen, base, version, commit, template, :repository)}
+         {:ok, template} <- repository_template(read, in_use, chosen, workspace.type),
+         {:ok, levels} <- levels_at(scope, source, commit, template) do
+      {:ok, update(workspace, chosen, base, version, commit, template, :repository, levels)}
+    end
+  end
+
+  # The access level each workflow of the template's stack declares at `commit`, the
+  # commit the update reads: a second read of the source, as the scope's person, pinned to
+  # that commit and narrowed to that stack (`Apiary.Stacks.Sources.read/2`); of every
+  # stack for a template with none. A read that fails gives no levels: the update goes on,
+  # and the claim ends a run whose stage's workflows would run with access levels that one
+  # run cannot have (`Apiary.Dispatches.Handover`).
+  defp levels_at(scope, source, commit, template) do
+    stack = Map.get(template, :stack)
+    narrowing = if is_binary(stack), do: %{"stack" => stack}, else: %{}
+
+    case Sources.read(scope, %{source | ref: commit, narrowing: narrowing}) do
+      {:ok, stacks} -> {:ok, Sources.levels_of(stacks, stack)}
+      {:error, _reason} -> {:ok, %{}}
     end
   end
 
@@ -465,8 +492,23 @@ defmodule Apiary.Processes.HarnessUpdate do
     end
   end
 
-  defp update(workspace, chosen, base, {kind, name} = version, commit, template, source) do
+  defp update(
+         workspace,
+         chosen,
+         base,
+         {kind, name} = version,
+         commit,
+         template,
+         source,
+         levels \\ nil
+       ) do
+    levels = levels || levels(workspace, source, commit, template)
+
     %{
+      levels: levels,
+      refused:
+        refused(workspace, template.process, levels) ++
+          type_settings_refused(workspace, template),
       source: source,
       git: chosen.git,
       version: version,
@@ -478,18 +520,62 @@ defmodule Apiary.Processes.HarnessUpdate do
       added_types: added_types(workspace, template.artifact_types),
       stack: if(chosen.stack != template.stack, do: %{from: chosen.stack, to: template.stack}),
       artifact_types: template.artifact_types,
-      template: %{
-        "source" => Atom.to_string(source),
-        "git" => if(source == :qory, do: Qory.git(), else: chosen.git),
-        "commit" => commit,
-        "module" => template.module,
-        "stack" => template.stack,
-        "type" => template.type,
-        "version" => nil,
-        "ref_kind" => Atom.to_string(kind),
-        "ref" => name
-      }
+      template:
+        Processes.with_type_entries(
+          %{
+            "source" => Atom.to_string(source),
+            "git" => if(source == :qory, do: Qory.git(), else: chosen.git),
+            "commit" => commit,
+            "module" => template.module,
+            "stack" => template.stack,
+            "type" => template.type,
+            "version" => nil,
+            "ref_kind" => Atom.to_string(kind),
+            "ref" => name
+          },
+          template
+        )
+        |> Processes.with_type_settings(template)
     }
+  end
+
+  # The error of a schema of type settings in `template` that fails a value the
+  # workspace's runs can have, which a save returns (`Processes.check_type_settings/2`).
+  defp type_settings_refused(workspace, template) do
+    case Processes.check_type_settings(workspace, Map.get(template, :type_settings)) do
+      :ok -> []
+      {:error, errors} -> errors
+    end
+  end
+
+  # The access level each workflow of the harness declares (`t:update/0`), where the read
+  # gave none: for a harness repository, the switch's update, which saves without them.
+  defp levels(_workspace, :qory, commit, template),
+    do: Qory.workflow_levels(commit, Map.get(template, :stack))
+
+  defp levels(workspace, :repository, _commit, _template),
+    do: Processes.declared_access(workspace)
+
+  # The errors of a stage with `shared_run: true` whose workflows would run with different
+  # access under `levels`, or whose model choices in the workspace do not fit one run, as a
+  # save returns them (`t:update/0`).
+  defp refused(workspace, document, levels) do
+    models = Processes.workspace_models(workspace, document)
+
+    case Processes.validate(document, levels, models) do
+      :ok ->
+        []
+
+      {:error, errors} when is_list(errors) ->
+        Enum.filter(
+          errors,
+          &(match?(%{error: :shared_run_differs, detail: {:access, _, _, _}}, &1) or
+              &1.error in [:model_choice_missing, :too_many_providers, :session_key_missing])
+        )
+
+      {:error, _reason} ->
+        []
+    end
   end
 
   # The entries of `listed` the workspace does not have (`t:update/0`).
@@ -523,12 +609,30 @@ defmodule Apiary.Processes.HarnessUpdate do
   """
   @spec save(Scope.t(), %Workspace{}, update, keyword) ::
           {:ok, Version.t()} | {:error, term}
-  def save(%Scope{} = scope, %Workspace{} = workspace, %{} = update, opts \\ []),
-    do: save_update(scope, workspace, update, Keyword.get(opts, :trial, false), &keep_on/1)
+  def save(%Scope{} = scope, %Workspace{} = workspace, %{} = update, opts \\ []) do
+    trial? = Keyword.get(opts, :trial, false)
+    models = Processes.workspace_models(workspace, update.document)
+
+    save_update(
+      scope,
+      workspace,
+      update,
+      trial?,
+      &keep_on/1,
+      {Map.get(update, :levels, %{}), models}
+    )
+  end
 
   # The save of `update`; `after_save`, called with the workspace held, for the switch:
-  # turned on by a person's save, and checked still on by the switch's update.
-  defp save_update(scope, workspace, update, trial?, after_save) do
+  # turned on by a person's save, and checked still on by the switch's update. A person's
+  # save checks the stages with `shared_run: true` against the harness's `levels` and the
+  # workspace's model choices, `models`, as the Workflows page's save does; the switch's
+  # update checks neither, and the claim ends a run whose stage's workflows would run
+  # with access levels that one run cannot have, or whose model choices do not fit one run
+  # (`Apiary.Dispatches.Handover`).
+  defp save_update(scope, workspace, update, trial?, after_save, checks \\ {%{}, nil}) do
+    {levels, models} = checks
+
     Repo.transact(fn ->
       with {:ok, version} <-
              Processes.save_harness(
@@ -537,7 +641,9 @@ defmodule Apiary.Processes.HarnessUpdate do
                update.document,
                with_added(workspace, update),
                trial: trial?,
-               based_on: update.base
+               based_on: update.base,
+               levels: levels,
+               models: models
              ),
            held = Repo.get!(Workspace, workspace.id),
            :ok <- same_choice(held, update),

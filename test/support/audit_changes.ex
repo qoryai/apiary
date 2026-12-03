@@ -16,6 +16,7 @@ defmodule Apiary.AuditChanges do
   import Apiary.OrganisationsFixtures
   import Apiary.WorkItemsFixtures, only: [work_item_fixture: 1]
   import Ecto.Query
+  import ExUnit.Assertions, only: [assert: 1]
 
   alias Apiary.{
     Access,
@@ -150,6 +151,7 @@ defmodule Apiary.AuditChanges do
       :"collection.assign",
       :"collection.set_backlog",
       :"collection.move",
+      :"model_key.refresh",
       :"dispatch.release",
       :"dispatch.machine_end",
       :"target.set_further_repositories",
@@ -674,6 +676,34 @@ defmodule Apiary.AuditChanges do
     }
   end
 
+  # The instance refreshes the sign-in of a model key of an OpenAI subscription whose access
+  # token is about to expire, in the trail of the organisation, about the provider; the
+  # entry keeps no token.
+  def make(:"model_key.refresh", %{scope: scope}) do
+    {provider, value, _tokens} = login_provider(scope, 60)
+    fresh = Apiary.ModelKeysFixtures.login_tokens(tag: "fresh")
+
+    Req.Test.stub(Apiary.ModelKeys.LoginRefresh, fn conn ->
+      Req.Test.json(conn, %{
+        "access_token" => fresh.access_token,
+        "refresh_token" => fresh.refresh_token
+      })
+    end)
+
+    before = entries()
+
+    {:ok, _access, _expires_at} =
+      Apiary.ModelKeys.Login.access_token(provider, value.id, trigger: {:run, "run-1"})
+
+    %{
+      scope: Scope.for_instance(scope.organisation),
+      actor: :instance,
+      subject: {"connection", provider.id},
+      before: before,
+      secret: fresh.refresh_token
+    }
+  end
+
   # An owner chooses what the runs of a target of the workspace also read, in the
   # workspace's trail, about the target.
   def make(:"target.set_further_repositories", ctx) do
@@ -1093,7 +1123,10 @@ defmodule Apiary.AuditChanges do
     before = entries()
 
     {:ok, choice} =
-      Apiary.ModelChoices.put_choice(scope, :workspace, %{provider: provider.public_id})
+      Apiary.ModelChoices.put_choice(scope, :workspace, %{
+        provider: provider.public_id,
+        tiers: Apiary.ModelChoicesFixtures.every_tier(provider)
+      })
 
     %{scope: scope, subject: {"model_choice", choice.id}, before: before, secret: value}
   end
@@ -1145,8 +1178,8 @@ defmodule Apiary.AuditChanges do
     %{scope: scope, subject: {"workspace", scope.workspace.id}, before: before}
   end
 
-  # A person stores a version of an artifact on a work item of the workspace: the work
-  # item's entry.
+  # A member action stores a version of the review comments on a work item of the
+  # workspace: the work item's entry.
   def make(:"artifact.write", %{scope: scope} = ctx) do
     work_item = prepare(:"artifact.write", ctx)
     before = entries()
@@ -1373,6 +1406,25 @@ defmodule Apiary.AuditChanges do
     {before, Collections.post_listing(key_scope, listed(theirs, "second"))}
   end
 
+  # A refresh of a sign-in that is due, in an organisation marked for deletion, which
+  # `Apiary.Access` does not allow (`model_key.refresh`), makes no call and records nothing.
+  def refuse(:"model_key.refresh", %{scope: scope}) do
+    {provider, value, _tokens} = login_provider(scope, -60)
+
+    Repo.update_all(
+      from(o in Apiary.Organisations.Organisation, where: o.id == ^provider.organisation_id),
+      set: [
+        deletion_marked_at: DateTime.utc_now(),
+        purge_after: DateTime.add(DateTime.utc_now(), 30 * 86_400),
+        purge_trigger: "grace_period"
+      ]
+    )
+
+    Req.Test.stub(Apiary.ModelKeys.LoginRefresh, &Req.Test.json(&1, %{}))
+    before = entries()
+    {before, Apiary.ModelKeys.Login.access_token(provider, value.id, trigger: {:run, "run-1"})}
+  end
+
   # A node's key declares no adapter.
   def refuse(:"adapter.declare", %{scope: scope}) do
     connectable_adapter_fixture()
@@ -1483,6 +1535,17 @@ defmodule Apiary.AuditChanges do
     before = entries()
 
     {before, Apiary.Dispatches.report_machine_end(other, dispatch.public_id, %{state: :gone})}
+  end
+
+  # No role takes `artifact.write`: a member action allows it. A person who was a member
+  # when the scope was loaded and is no longer, whose `work_item.review_comment` is
+  # refused.
+  def refuse(:"artifact.write", %{scope: scope} = ctx) do
+    %{scope: member, membership: membership} = member_fixture(scope)
+    work_item = prepare(:"artifact.write", ctx)
+    {:ok, _} = Organisations.remove_member(scope, membership.id)
+    before = entries()
+    {before, attempt(:"artifact.write", member, work_item)}
   end
 
   # A member where the change is an owner's or an admin's; where every member may make it,
@@ -1637,14 +1700,17 @@ defmodule Apiary.AuditChanges do
     {connection, collection, workspace_fixture(scope.organisation)}
   end
 
-  # A target of the scope's workspace, as a run's labels make it.
+  # A target of the scope's workspace, as a run's labels make it, with a collection of its
+  # adapter at acme/docs.
   defp prepare(:"target.set_further_repositories", %{scope: scope}) do
     :ok =
       Apiary.Runs.Target.insert_new(scope.organisation.id, scope.workspace.id, [
-        %{system: "code.example.com", path: "acme/shop"}
+        Apiary.NodesFixtures.target_key(%{system: "code.example.com", path: "acme/shop"})
       ])
 
-    Targets.get(scope, "code.example.com", "acme/shop")
+    scope
+    |> Targets.get("code.example.com", "acme/shop")
+    |> Apiary.NodesFixtures.further_collections_fixture("acme/docs")
   end
 
   # A target of the scope's workspace, a node pool there, then a collection assigned there
@@ -1662,7 +1728,7 @@ defmodule Apiary.AuditChanges do
 
     :ok =
       Apiary.Runs.Target.insert_new(scope.organisation.id, scope.workspace.id, [
-        %{system: "code.example.com", path: "acme/shop"}
+        Apiary.NodesFixtures.target_key(%{system: "code.example.com", path: "acme/shop"})
       ])
 
     Targets.get(scope, "code.example.com", "acme/shop")
@@ -1685,7 +1751,7 @@ defmodule Apiary.AuditChanges do
             url: "https://tracker.acme.example/SHOP",
             title: "acme/shop",
             grant_ref: listing_grant(connection),
-            target: %{system: "code.example.com", path: "acme/shop"}
+            target: %{collection: "SHOP", system: "code.example.com", path: "acme/shop"}
           }
         ],
         listing: %{id: "first", part: 1, started_at: DateTime.utc_now(:second), complete: true}
@@ -1769,6 +1835,16 @@ defmodule Apiary.AuditChanges do
   defp prepare(:"security_policy.lock", %{scope: scope}) do
     {:ok, rule} = Policy.allow(scope, nil, %{host: "api.example"})
     rule
+  end
+
+  defp prepare(:"model_choice.write", %{scope: scope}) do
+    {:ok, provider} =
+      Apiary.Connections.create_provider(scope, %{
+        provider: "anthropic",
+        keys: [%{value_id: "main", value: "sk-audit-refused-key"}]
+      })
+
+    provider
   end
 
   defp prepare(_action, _ctx), do: nil
@@ -1925,8 +2001,18 @@ defmodule Apiary.AuditChanges do
   defp attempt(:"runtime.write", scope, _),
     do: Apiary.Connections.create_runtime(scope, %{runtime: "claude"})
 
-  defp attempt(:"model_choice.write", scope, _),
-    do: Apiary.ModelChoices.put_choice(scope, :workspace, %{tiers: %{"light" => "model-1"}})
+  # A choice the save takes from an owner, so that only the access check returns the error,
+  # never the choice's checks.
+  defp attempt(:"model_choice.write", scope, provider) do
+    result =
+      Apiary.ModelChoices.put_choice(scope, :workspace, %{
+        provider: provider.public_id,
+        tiers: Apiary.ModelChoicesFixtures.every_tier(provider)
+      })
+
+    assert match?({:error, reason} when is_atom(reason), result)
+    result
+  end
 
   defp attempt(:"gate.approve", scope, work_item),
     do: Apiary.Stages.approve(scope, work_item, nil, expect_stage: work_item.stage_id)
@@ -1964,8 +2050,12 @@ defmodule Apiary.AuditChanges do
     Application.put_env(:apiary, :artifacts_dir, dir)
 
     try do
-      Apiary.Artifacts.push({:person, scope}, work_item, "explainer", [
-        %{filename: "notes.md", binary: "# Notes\n\nThe gift card field."}
+      Apiary.Artifacts.push({:member_action, scope}, work_item, "review-comments", [
+        %{
+          filename: "review-comments.json",
+          content_type: "application/json",
+          binary: ~s({"review_comments":[]})
+        }
       ])
     after
       Application.put_env(:apiary, :artifacts_dir, previous)
@@ -2149,5 +2239,19 @@ defmodule Apiary.AuditChanges do
     end)
 
     Application.put_env(:apiary, :installed_nodes, %{pool: "pool", gateway: nil, url: nil})
+  end
+
+  # A model provider of an OpenAI subscription with one key, a login whose access token
+  # expires in `expires_in` seconds: `{provider, the key's value row, the tokens}`.
+  defp login_provider(scope, expires_in) do
+    tokens = Apiary.ModelKeysFixtures.login_tokens(expires_in: expires_in)
+
+    {:ok, provider} =
+      Apiary.Connections.create_provider(scope, %{
+        provider: "openai-subscription",
+        keys: [%{value_id: "main", value: Apiary.ModelKeysFixtures.device_login(tokens: tokens)}]
+      })
+
+    {provider, Apiary.ModelKeysFixtures.key_value!(provider, "main"), tokens}
   end
 end

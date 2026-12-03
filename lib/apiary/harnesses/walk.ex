@@ -41,10 +41,13 @@ defmodule Apiary.Harnesses.Walk do
   # connection of the run's organisation, else the walk fails `not_covered`. Then
   # `harness.yaml` is read at the target's head (`HEAD`), and `qory.yaml` at the version
   # that read returned, which is the run's `target_version`. Both found fail `invalid`.
-  # A file whose harness section has `extends`, or has no `extends` and lists modules,
-  # applies, origin `:file`. Any other case, a file with no harness section, one with the
-  # machine's keys alone, one whose section has neither `extends` nor modules, or no
-  # file, takes the next step of the order. A target no collection has, or a domain
+  # A file whose harness section has `extends` applies, origin `:file`. A file whose
+  # section has no `extends` and has `hooks` that are not empty fails `invalid` with the
+  # rule `hooks_without_extends` and the file's name, whether it lists modules or not:
+  # qory composes hooks only on a base stack. A file with no `extends` that lists modules
+  # applies. Any other case, a file with no harness section, one with the machine harness
+  # settings alone, one whose section has neither `extends` nor modules, or no file, takes
+  # the next step of the order. A target no collection has, or a domain
   # without harness files, is not read and has no `target_version`.
   #
   # ## The choice's document
@@ -53,9 +56,10 @@ defmodule Apiary.Harnesses.Walk do
   # is read once and checked again by the save rules (`Apiary.Stacks.Document.check/1`),
   # else `invalid`. A row with a version has its base's `ref` replaced by the `ref` of
   # that version (`Apiary.Stacks.version_ref/3`), which the run's document then has. The
-  # `ref` is checked as any source's below. The walk reads no document of a row with a workflow: Workspace
-  # settings › Harness sets the runs' workflow there (`Apiary.Stacks.workflow/2`) and
-  # the access level it records (`Apiary.Stacks.recorded_access/3`).
+  # `ref` is checked as any source's below. The walk reads no document of a row with a
+  # workflow. With the workflow model off, Workspace settings › Harness sets the runs'
+  # workflow there (`Apiary.Stacks.workflow/2`). With it or without, the row records the
+  # access level of the runs of its workflow (`Apiary.Stacks.recorded_access/3`).
   #
   # ## The sources, two levels
   #
@@ -130,23 +134,71 @@ defmodule Apiary.Harnesses.Walk do
   # for its version. Each later read of a repository is at the version the first
   # returned, its pin.
   #
-  # The links: one per grant, with the resources the walk resolved under it, read only.
-  # More than `max_links/0` (5: the 8 credentials of a run, less the model key, the
-  # registry credential and the work credential) fails `too_many`.
+  # The links: one per grant, with the resources the walk resolved under it, read only,
+  # each resource's `path` where the adapter's result has one, and the sources the walk
+  # reads through each resource (`git`, `ref`, `path`, `stack`, `module`), and whether the
+  # link is through an assignment: a grant of another organisation than the run's. Each
+  # link is one harness credential entry of the run, and a link through an assignment one
+  # per resource (`entries/1`, `Apiary.Runs.RunCredentials.form_harness/2`). More than
+  # `max_links/0` (5) entries fail `too_many`. A run's 6 model keys, its registry, work and
+  # push credentials and 5 entries are 14 of the 16 credentials of a run configuration.
+  #
+  # Three more checks of a linked source:
+  #
+  #   * in a run's walk (`run/2`), not a save's (`pin_base/3`): under an assignment whose
+  #     adapter's credential does not reach only the resources of a call (a
+  #     `credential_scope` other than `resource`: `grant`, or none said since the adapter
+  #     started), the run gets no read token: a source its host serves to anyone is read
+  #     as public, and any other fails `assigned_without_token`;
+  #   * where the adapter's result has a `path`, the paths of its credential items for
+  #     the address's host, filled with that path, must cover the requests qory sends to
+  #     fetch the address as written; the run's proxy sets the token only on those,
+  #     matched with case. A source whose requests those paths cover only with another
+  #     letter case fails `source_case`, and one they do not cover at all, such as a
+  #     repository renamed or moved since the address was written, fails `source_moved`,
+  #     each with the address the token would cover;
+  #   * in a run's walk, not a save's, once its pins are complete: a run's harness entry
+  #     keeps only the items whose hosts are all in the run's `stack_hosts`, the hosts of
+  #     its pins, so a source that only a dropped item covers fails `integration_hosts`,
+  #     with its host (`kept_items!/0`).
+  #
+  # A public source, read with no token, has none of the last two checks.
   #
   # ## The access level
   #
-  # What the run may do on its target, `:read` or `:write`, with `:read` < `:write`. The
+  # What the run may do on its target: `:read`, `:write_no_push` (a writable checkout that
+  # has no push credential) or `:write`, with `:read` < `:write_no_push` < `:write`. The
   # walk never raises a level. Whichever harness applies, it is the lower of two levels:
   #
   #   * declared: `workflows.<workflow>.access`, read for the run's workflow
   #     (`Apiary.Harnesses.Reader.workflow_access/2`), of the base's `qory-stack.yaml`
   #     for a section with `extends`, and of the section's `workflows` for one without.
-  #     A value other than `write`, an absent key, an absent `workflows` entry, and a
-  #     base that is not read, one with no link that is not public, declare `:read`. A
-  #     public base has no link, is read, and its value counts;
+  #     A value other than `write` and `write-no-push`, an absent key, an absent
+  #     `workflows` entry, and a base that is not read, one with no link that is not
+  #     public, declare `:read`. A public base has no link, is read, and its value counts;
   #   * recorded: the access level of the stack row with the run's workflow
   #     (`Apiary.Stacks.recorded_access/3`). Nil lowers nothing.
+  #
+  # The walk also records the level that the same stack file declares for each workflow
+  # it lists, `workflow_levels`, by the same rule and unlowered by the recorded level. A
+  # run of a stage whose workflows share one run takes the level of its other workflows
+  # from it (`Apiary.Stages.run_access/2`). A base that is not read records none.
+  #
+  # ## The workflows that do not judge
+  #
+  # The names of the workflows whose entry has `judges: false` in the same `workflows`,
+  # of the base's `qory-stack.yaml` or of a section without `extends`, `non_judging`
+  # (`Apiary.Harnesses.Reader.non_judging/1`): `[]` where none sets it, nil for a section
+  # whose base is not read. A run or session of such a workflow outside a loop that
+  # pushes no verdict goes on to the stage's next entry, where a later entry runs
+  # (`Apiary.Stages.Runner`).
+  #
+  # ## The plan type
+  #
+  # `workflows.<workflow>.plan` of the same stack file, read beside the declared level
+  # (`Apiary.Harnesses.Reader.workflow_plan/2`): the artifact type of the run's plan, nil
+  # for none, for an invalid value and for a section whose base is not read. The
+  # Submissions list takes the text of each change from the plan of that type.
   #
   # ## Limits
   #
@@ -176,6 +228,7 @@ defmodule Apiary.Harnesses.Walk do
   alias Apiary.Lingo.Domain
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.{Organisation, Workspace}
+  alias Apiary.Runs.RunCredentials
   alias Apiary.Stacks.{Document, Resolution}
 
   @time_limit 60_000
@@ -196,6 +249,19 @@ defmodule Apiary.Harnesses.Walk do
     :scp_form,
     :credential_in_address,
     :too_many,
+    # An assigned private source whose adapter's credential does not reach only the
+    # resources of a call (a `credential_scope` other than `resource`): a run gets no
+    # read token for it.
+    :assigned_without_token,
+    # A linked source whose address differs from the path its adapter resolved only in
+    # letter case.
+    :source_case,
+    # A linked source whose address differs from the path its adapter resolved otherwise:
+    # the resource's current path on its system.
+    :source_moved,
+    # Only a run's walk fails this one, once its pins are complete: a linked source that
+    # only a credential item the run's harness entry drops would let the run fetch.
+    :integration_hosts,
     :adapter_unavailable,
     :adapter_failed,
     :walk_error,
@@ -208,7 +274,18 @@ defmodule Apiary.Harnesses.Walk do
     # it reads live (`Apiary.Dispatches.Handover`): a ref the repository does not have,
     # and a read that failed.
     :ref_missing,
-    :harness_unreadable
+    :harness_unreadable,
+    # Only a claim fails these two (`Apiary.Dispatches.Handover`): a source assigned to the
+    # run's organisation on a gateway that Qory Apiary does not provide, and harness
+    # entries that do not fit the run configuration (`Apiary.Runs.RunCredentials`).
+    :assigned_gateway,
+    :harness_entries,
+    # Only the queue fails these four, for a run with no workflow
+    # (`Apiary.Harnesses.WalkJob.queue/2`, `Apiary.Stacks.workflow_or_cause/2`).
+    :many_stacks,
+    :no_stage_run,
+    :no_process,
+    :no_first_workflow
   ]
 
   # The form `<user>@<host>:<path>`: no scheme, a user, a host, a colon.
@@ -216,15 +293,17 @@ defmodule Apiary.Harnesses.Walk do
   @commit ~r/\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/
 
   @typedoc """
-  What a walk reads: the run's organisation, workspace, target and workflow, and
+  What a walk reads: the run's organisation, workspace, target and workflow, its work
+  item, whose ticket's collection is the target's first (absent or nil for none), and
   `stage_run?`, true where the workflow is the one of the run's stage entry. Absent is
   false.
   """
   @type input :: %{
           required(:organisation) => Organisation.t(),
           required(:workspace) => Workspace.t(),
-          required(:target) => %{system: String.t(), path: String.t()} | nil,
+          required(:target) => Apiary.Lingo.Domain.target() | nil,
           required(:workflow) => String.t(),
+          optional(:work_item) => Apiary.WorkItems.WorkItem.t() | nil,
           optional(:stage_run?) => boolean
         }
 
@@ -235,12 +314,15 @@ defmodule Apiary.Harnesses.Walk do
   @type walked :: %{
           optional(:ref_kind) => :branch | :tag | :commit | nil,
           required(:origin) => :file | :setting,
-          required(:access_level) => :read | :write,
+          required(:access_level) => :read | :write_no_push | :write,
           required(:target_version) => String.t() | nil,
           required(:document) => map | nil,
           required(:stack_id) => Ecto.UUID.t() | nil,
           required(:owner_organisation_id) => Ecto.UUID.t() | nil,
           required(:harness_hidden) => boolean,
+          required(:plan_type) => String.t() | nil,
+          required(:workflow_levels) => %{String.t() => :read | :write_no_push | :write},
+          required(:non_judging) => [String.t()] | nil,
           required(:pins) => [map],
           required(:harness_links) => [map]
         }
@@ -287,7 +369,8 @@ defmodule Apiary.Harnesses.Walk do
   # `{:failed, failure}`, or `{:retry, failure}` for a call that timed out or reached no
   # one.
   @spec run(input, keyword) :: {:ok, walked} | {:failed, failure} | {:retry, failure}
-  def run(%{} = input, opts \\ []), do: within(opts, input.workflow, fn -> walk(input) end)
+  def run(%{} = input, opts \\ []),
+    do: within(Keyword.put(opts, :run, true), input.workflow, fn -> walk(input) end)
 
   @doc false
   # pin_base/3 is the commit `base`, a harness source `%{"git", "ref"}`, with `path` or
@@ -318,10 +401,14 @@ defmodule Apiary.Harnesses.Walk do
       calls: Keyword.get(opts, :max_calls, @max_calls),
       public_calls: Keyword.get(opts, :max_public_calls, @max_calls),
       call_opts: Keyword.get(opts, :call_opts, []),
+      run: Keyword.get(opts, :run, false),
       hidden: false,
       label: nil,
       workflow: workflow,
       declared: :read,
+      levels: %{},
+      non_judging: nil,
+      plan_type: nil,
       pins: %{},
       links: %{}
     })
@@ -369,16 +456,70 @@ defmodule Apiary.Harnesses.Walk do
   end
 
   defp walked(fields) do
+    if get(:run), do: kept_items!()
     state = Process.get(__MODULE__)
 
     Map.merge(fields, %{
       harness_hidden: state.hidden,
+      plan_type: state.plan_type,
+      workflow_levels: state.levels,
+      non_judging: state.non_judging,
       pins:
         state.pins
         |> Enum.sort()
         |> Enum.map(fn {{git, ref}, at} -> %{"git" => git, "ref" => ref, "at" => at} end),
       harness_links: state.links |> Map.values() |> Enum.sort_by(& &1["grant_id"])
     })
+  end
+
+  # A run's walk, once its pins are complete: a linked source fails `integration_hosts`,
+  # with its host unless the harness is hidden, where the adapter's credential items for
+  # its host cover its fetch requests (`same_path!/4`), but the items a run's harness entry
+  # keeps, those whose hosts are all in the run's `stack_hosts`
+  # (`Apiary.Runs.RunCredentials.harness_items/2`), do not: the run would get no token for
+  # it. A save's walk has no run's stack hosts, so it has no such check.
+  defp kept_items! do
+    stack_hosts =
+      :pins
+      |> get()
+      |> Enum.map(fn {{git, _ref}, _at} -> %{"git" => git} end)
+      |> Apiary.Policy.ComposedConfiguration.stack_hosts()
+
+    for link <- Map.values(get(:links)),
+        %Node{source_apply: [_ | _] = items} <- [Repo.get(Node, link["adapter_id"])],
+        {ref, sources} <- link["sources"] || %{},
+        %{"git" => git} <- sources do
+      host = Apiary.Policy.ComposedConfiguration.source_host(git)
+      path = (link["paths"] || %{})[ref]
+      for_host = Enum.filter(items, &(host in &1["hosts"]))
+      kept = Enum.filter(RunCredentials.harness_items(items, stack_hosts), &(&1 in for_host))
+
+      if for_host != [] and fetchable?(for_host, path, git) and not fetchable?(kept, path, git) do
+        values = if get(:hidden), do: [], else: [host: host]
+        fail(:integration_hosts, Document.shown(git), rule("integration_hosts", values))
+      end
+    end
+
+    :ok
+  end
+
+  # Whether the credential items `items` of one host, for a resource at `path`, nil for
+  # none, give a token for the fetch requests of the address `git`: an item with no paths,
+  # a resource with no path or a path the templates refuse covers the whole host
+  # (`covered_paths/2`).
+  defp fetchable?([], _path, _git), do: false
+  defp fetchable?(_items, nil, _git), do: true
+
+  defp fetchable?(items, path, git) do
+    written = "/" <> String.trim(URI.parse(git).path || "", "/")
+
+    case covered_paths(items, path) do
+      nil ->
+        true
+
+      {patterns, _templates} ->
+        covers?(patterns, [written <> "/info/refs", written <> "/git-upload-pack"], & &1)
+    end
   end
 
   # The document of the choice's row that `resolution` has.
@@ -455,9 +596,12 @@ defmodule Apiary.Harnesses.Walk do
   defp recorded_for(%{stage_run?: true, workflow: workflow}), do: {:stage, workflow}
   defp recorded_for(%{workflow: workflow}), do: workflow
 
-  # The lower of the declared level and the recorded one, nil for none recorded.
-  defp lower(:write, recorded) when recorded in [nil, :write], do: :write
-  defp lower(_declared, _recorded), do: :read
+  # The lower of the declared level and the recorded one, nil for none recorded. The
+  # recorded level is `:read` or `:write` (`Apiary.Stacks.Stack`).
+  defp lower(declared, nil), do: declared
+  defp lower(:read, _recorded), do: :read
+  defp lower(_declared, :read), do: :read
+  defp lower(declared, _write), do: declared
 
   # The bytes of `section` as the row stores it, JSON in Postgres' text form, which has
   # more spaces than the YAML it came from may have.
@@ -469,9 +613,9 @@ defmodule Apiary.Harnesses.Walk do
   ## The target
 
   # `{target_version, :absent | {:file, section, location}}`.
-  defp target(%{workspace: workspace, organisation: organisation, target: %{} = target}) do
+  defp target(%{workspace: workspace, organisation: organisation, target: %{} = target} = input) do
     with true <- Domain.harness_file?(workspace),
-         {%Collection{} = collection, %Node{} = adapter} <- collection(workspace, target) do
+         {%Collection{} = collection, %Node{} = adapter} <- collection(input, target) do
       location = target_location(organisation, collection, adapter)
       {version, found} = harness_file(location, @head)
 
@@ -483,6 +627,11 @@ defmodule Apiary.Harnesses.Walk do
           case Reader.harness(content) do
             {:ok, %{"extends" => _base} = section} ->
               {version, {:file, section, Map.put(location, :version, version)}}
+
+            # Hooks run only in a harness file that extends a stack, so a section with hooks
+            # and no base fails, also one that lists modules.
+            {:ok, %{"hooks" => hooks}} when hooks not in [nil, [], %{}] ->
+              fail(:invalid, {:shown, location.label}, rule("hooks_without_extends", file: file))
 
             # A section that defines a stack, with no base.
             {:ok, %{"modules" => [_ | _]} = section} ->
@@ -505,22 +654,30 @@ defmodule Apiary.Harnesses.Walk do
 
   defp target(_input), do: {nil, :absent}
 
-  # The live collection of `workspace` with `target`, of a connected connection, and its
-  # adapter, which has a `call_url`; the first by when it was made. Nil for none.
-  defp collection(%Workspace{id: workspace_id}, %{system: system, path: path}) do
-    Repo.one(
-      from c in Collection,
-        join: n in Connection,
-        on: n.id == c.connection_id,
-        join: a in Node,
-        on: a.id == c.adapter_id,
-        where: c.workspace_id == ^workspace_id and is_nil(c.ended_at),
-        where: c.target_system == ^system and c.target_path == ^path,
-        where: n.state == :connected and is_nil(a.deleted_at) and not is_nil(a.call_url),
-        order_by: [asc: c.inserted_at, asc: c.id],
-        limit: 1,
-        select: {c, a}
-    )
+  # The collection of `workspace` that the run's work entry takes for `target`
+  # (`Apiary.Runs.RunCredentials.target_collection/4`), with the work item's ticket's
+  # collection first, and its adapter; nil for none, for one that ended, whose
+  # connection is not connected or whose adapter has no `call_url`, from which no file
+  # can be read, and for a target without an address, which has no file to read.
+  defp collection(_input, %{system: nil, path: nil}), do: nil
+
+  defp collection(%{workspace: %Workspace{} = workspace} = input, target) do
+    work_item = Map.get(input, :work_item)
+
+    case RunCredentials.target_collection(
+           workspace.organisation_id,
+           workspace.id,
+           work_item,
+           target
+         ) do
+      {%Collection{ended_at: nil} = collection, %Connection{state: :connected},
+       %Node{call_url: url} = adapter}
+      when is_binary(url) ->
+        {collection, adapter}
+
+      _none ->
+        nil
+    end
   end
 
   # The target's resource under a grant of the run's organisation, else `not_covered`.
@@ -569,7 +726,11 @@ defmodule Apiary.Harnesses.Walk do
           remote(base, :base, target)
 
         :error ->
-          put(:declared, Reader.workflow_access(section_workflows(section), get(:workflow)))
+          workflows = section_workflows(section)
+          put(:declared, Reader.workflow_access(workflows, get(:workflow)))
+          put(:levels, Reader.workflow_levels(workflows))
+          put(:non_judging, Reader.non_judging(workflows))
+          put(:plan_type, Reader.workflow_plan(workflows, get(:workflow)))
           []
       end
 
@@ -792,9 +953,14 @@ defmodule Apiary.Harnesses.Walk do
         shown = Document.shown(source["git"])
 
         case allowed(candidates, organisation_id, source) do
-          {adapter, grant, resource_ref} ->
-            link(adapter, grant, resource_ref)
-            {source, location(adapter, grant.grant_ref, resource_ref, shown, [], shown)}
+          {adapter, grant, resource_ref, path} = candidate ->
+            if without_token?(adapter, grant, organisation_id) do
+              without_token(source, shown)
+            else
+              same_path!(source, adapter, path, shown)
+              link(candidate, source, grant.organisation_id != organisation_id)
+              {source, location(adapter, grant.grant_ref, resource_ref, shown, [], shown)}
+            end
 
           nil ->
             # With no public request left, a source at a full commit id passes by rule 5
@@ -807,7 +973,9 @@ defmodule Apiary.Harnesses.Walk do
               public == :ok ->
                 {source, location(:public, nil, source["git"], shown, [], shown)}
 
-              Enum.any?(candidates, fn {_a, grant, _r} -> grant.organisation_id == instance end) ->
+              Enum.any?(candidates, fn {_a, grant, _r, _p} ->
+                grant.organisation_id == instance
+              end) ->
                 fail(:not_allowed, shown)
 
               # No grant, or only other organisations' grants: one result for both.
@@ -821,19 +989,177 @@ defmodule Apiary.Harnesses.Walk do
         end
       end)
 
-    if map_size(get(:links)) > @max_links, do: fail(:too_many)
+    if entries(get(:links)) > @max_links, do: fail(:too_many)
     allowed
+  end
+
+  @doc false
+  # entries/1 is the number of harness credential entries a run gets for `links`, as the
+  # walk stores them: one for a link of the run's organisation, and one for each resource
+  # of a link through an assignment (`Apiary.Harnesses.entries/1`). A link stored before
+  # links had `assigned` counts one.
+  @spec entries(map | [map]) :: non_neg_integer
+  def entries(links) when is_map(links), do: links |> Map.values() |> entries()
+
+  def entries(links) when is_list(links) do
+    Enum.reduce(links, 0, fn
+      %{"assigned" => true, "resources" => resources}, n -> n + length(resources)
+      _link, n -> n + 1
+    end)
   end
 
   # The first candidate under a grant of the run's organisation, else the first under a
   # grant the rule allows; nil for none.
   defp allowed(candidates, organisation_id, source) do
-    Enum.find(candidates, fn {_adapter, grant, _ref} ->
+    Enum.find(candidates, fn {_adapter, grant, _ref, _path} ->
       grant.organisation_id == organisation_id
     end) ||
-      Enum.find(candidates, fn {_adapter, grant, _ref} ->
+      Enum.find(candidates, fn {_adapter, grant, _ref, _path} ->
         Harnesses.allowed?(organisation_id, grant.organisation_id, source)
       end)
+  end
+
+  # Whether a run's link through an assignment gives it no read token: the adapter's
+  # credential does not reach only the resources of a call (`credential_scope` `grant`,
+  # or none said since the adapter started), and the contract sends no run-credential
+  # call for an assignment then. A save's walk (`pin_base/3`) gets no token, so the rule
+  # is the run's alone.
+  defp without_token?(%Node{credential_scope: scope}, grant, organisation_id),
+    do: get(:run) and scope != :resource and grant.organisation_id != organisation_id
+
+  # An assigned source that gives a run no read token: a repository its host serves to
+  # anyone is read from its host, as a public source; any other fails
+  # `assigned_without_token`, at the walk, so a run that could not fetch it never starts.
+  defp without_token(source, shown) do
+    case PublicGit.public(source["git"]) do
+      :ok -> {source, location(:public, nil, source["git"], shown, [], shown)}
+      {:error, :not_found, _hop} -> fail(:assigned_without_token, shown)
+      {:error, cause, hop} -> public_failed(cause, hop, shown, source["ref"])
+    end
+  end
+
+  # A linked source whose address qory could not fetch with the run's token fails. The
+  # walk counts the paths of every credential item of the adapter for the address's host,
+  # each `{target.path}` filled with `path`, the resource's path as the adapter resolved
+  # it, current at the call; a run's walk then checks the items a run's harness entry
+  # keeps (`kept_items!/0`). The run's proxy matches the paths
+  # with case, and qory fetches the address as written, at `<path>/info/refs` and
+  # `<path>/git-upload-pack`. Where the paths cover both requests only with another
+  # letter case, `source_case`, with the address in the case of the path that covers
+  # `<path>/info/refs`; where they do not cover them, `source_moved`, as for a repository
+  # renamed or moved since the address was written, with the address a template makes
+  # with the resource's path (`moved_path/3`). Either address keeps the written scheme,
+  # host and port (`canonical`); a hidden harness's rule has none. A source passes with
+  # no `path`, with no item for its host, with an item for its host that has no paths,
+  # with a path the templates refuse, which the claim refuses (`harness_entries`), and
+  # where no template makes an address that the paths cover.
+  defp same_path!(%{"git" => git}, %Node{source_apply: [_ | _] = items}, path, shown)
+       when is_binary(path) do
+    host = Apiary.Policy.ComposedConfiguration.source_host(git)
+    %URI{path: written} = uri = URI.parse(git)
+    written = "/" <> String.trim(written || "", "/")
+    requests = [written <> "/info/refs", written <> "/git-upload-pack"]
+
+    with {patterns, templates} <-
+           covered_paths(Enum.filter(items, &(host in &1["hosts"])), path),
+         false <- covers?(patterns, requests, & &1) do
+      lower = &String.downcase/1
+
+      cond do
+        covers?(patterns, requests, lower) ->
+          refs = lower.(hd(requests))
+          pattern = Enum.find(patterns, &RunCredentials.paths_meet?(lower.(&1), refs))
+          path_failed(:source_case, uri, cased(written, pattern), shown)
+
+        moved = moved_path(templates, patterns, {path, written}) ->
+          path_failed(:source_moved, uri, moved, shown)
+
+        true ->
+          :ok
+      end
+    else
+      _passes -> :ok
+    end
+  end
+
+  defp same_path!(_source, _adapter, _path, _shown), do: :ok
+
+  defp path_failed(code, uri, path, shown) do
+    canonical = shown(URI.to_string(%{uri | path: path}))
+    values = if get(:hidden), do: [], else: [canonical: canonical]
+    fail(code, shown, rule(Atom.to_string(code), values))
+  end
+
+  # The paths that the credential items `items` of one host cover for a resource at
+  # `path`, `{patterns, templates}`: every path filled, and the templates, unfilled, with
+  # `{target.path}`; nil where they cover the whole host (no items, or one with no paths)
+  # or the templates refuse `path`.
+  defp covered_paths([], _path), do: nil
+
+  defp covered_paths(items, path) do
+    paths = Enum.map(items, &(&1["paths"] || []))
+
+    cond do
+      Enum.any?(paths, &(&1 == [])) ->
+        nil
+
+      match?({:error, _}, Apiary.Integrations.ApplyTemplates.fill(items, path)) ->
+        nil
+
+      true ->
+        all = List.flatten(paths)
+        templates = Enum.filter(all, &String.contains?(&1, "{target.path}"))
+        {Enum.map(all, &fill(&1, path)), templates}
+    end
+  end
+
+  defp fill(template, path), do: String.replace(template, "{target.path}", path)
+
+  # Whether `patterns` cover each of `requests`, both through `case_of`.
+  defp covers?(patterns, requests, case_of) do
+    Enum.all?(requests, fn request ->
+      Enum.any?(patterns, &RunCredentials.paths_meet?(case_of.(&1), case_of.(request)))
+    end)
+  end
+
+  # `written`, each segment in the letter case of the same segment of `pattern`, which
+  # covers it in another case.
+  defp cased(written, pattern) do
+    theirs = pattern |> String.trim_trailing("*") |> String.split("/")
+
+    written
+    |> String.split("/")
+    |> Enum.with_index()
+    |> Enum.map_join("/", fn {segment, i} ->
+      case Enum.at(theirs, i) do
+        "{}" -> segment
+        other when is_binary(other) -> if(lower_eq?(other, segment), do: other, else: segment)
+        nil -> segment
+      end
+    end)
+  end
+
+  defp lower_eq?(a, b), do: String.downcase(a) == String.downcase(b)
+
+  # The path a template makes with the resource's path, as an address writes it: the
+  # template up to the end of its `{target.path}` segment, filled with `path`, such as
+  # `/acme/harness.git` from `/{target.path}.git/info/refs`. A path counts only where
+  # `patterns` cover both of its fetch requests; of those, one that ends `.git` where
+  # `written` does, and one that does not where it does not, if there is one. Nil for
+  # none.
+  defp moved_path(templates, patterns, {path, written}) do
+    candidates =
+      for template <- templates,
+          [before, rest] = String.split(template, "{target.path}", parts: 2),
+          [segment_rest | _] = String.split(rest, "/", parts: 2),
+          candidate = before <> path <> segment_rest,
+          not String.contains?(candidate, ["*", "{}"]),
+          covers?(patterns, [candidate <> "/info/refs", candidate <> "/git-upload-pack"], & &1),
+          uniq: true,
+          do: candidate
+
+    git? = String.ends_with?(written, ".git")
+    Enum.find(candidates, &(String.ends_with?(&1, ".git") == git?)) || List.first(candidates)
   end
 
   # A full commit id, as `Apiary.Dispatches.Built` takes one: 40 lower-case hex digits
@@ -863,12 +1189,8 @@ defmodule Apiary.Harnesses.Walk do
   defp covered(covered, adapter, %{grant_ref: grant_ref, resource_ref: resource_ref} = result) do
     case live_grant(adapter, grant_ref) do
       %Grant{} = grant ->
-        Map.update(
-          covered,
-          result.address,
-          [{adapter, grant, resource_ref}],
-          &(&1 ++ [{adapter, grant, resource_ref}])
-        )
+        candidate = {adapter, grant, resource_ref, Map.get(result, :path)}
+        Map.update(covered, result.address, [candidate], &(&1 ++ [candidate]))
 
       nil ->
         covered
@@ -896,19 +1218,38 @@ defmodule Apiary.Harnesses.Walk do
     )
   end
 
-  defp link(adapter, %Grant{} = grant, resource_ref) do
+  # The link of `grant`, with `resource_ref` among its resources: beside each resource,
+  # its path as the adapter resolved it, where it has one (`paths`), and the sources the
+  # run reads through it (`sources`); `assigned`, whether the run uses the grant through
+  # an assignment.
+  defp link({adapter, %Grant{} = grant, resource_ref, path}, source, assigned) do
+    source = Map.take(source, ~w(git ref path stack module))
+
     modify(:links, fn links ->
-      Map.update(
-        links,
-        grant.id,
-        %{
+      entry =
+        Map.get(links, grant.id, %{
           "grant_id" => grant.id,
           "adapter_id" => adapter.id,
           "grant_ref" => grant.grant_ref,
-          "resources" => [resource_ref]
-        },
-        fn entry -> Map.update!(entry, "resources", &Enum.uniq(&1 ++ [resource_ref])) end
-      )
+          "assigned" => assigned,
+          "resources" => [],
+          "paths" => %{},
+          "sources" => %{}
+        })
+
+      entry = %{
+        entry
+        | "resources" => Enum.uniq(entry["resources"] ++ [resource_ref]),
+          "paths" =>
+            if(is_binary(path),
+              do: Map.put(entry["paths"], resource_ref, path),
+              else: entry["paths"]
+            ),
+          "sources" =>
+            Map.update(entry["sources"], resource_ref, [source], &Enum.uniq(&1 ++ [source]))
+      }
+
+      Map.put(links, grant.id, entry)
     end)
   end
 
@@ -1022,6 +1363,9 @@ defmodule Apiary.Harnesses.Walk do
     case Reader.stack(content) do
       {:ok, %{modules: modules, workflows: workflows}} ->
         put(:declared, Reader.workflow_access(workflows, get(:workflow)))
+        put(:levels, Reader.workflow_levels(workflows))
+        put(:non_judging, Reader.non_judging(workflows))
+        put(:plan_type, Reader.workflow_plan(workflows, get(:workflow)))
         modules
 
       {:error, reason} ->

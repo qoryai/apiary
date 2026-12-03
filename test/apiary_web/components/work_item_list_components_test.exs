@@ -318,6 +318,25 @@ defmodule ApiaryWeb.WorkItemListComponentsTest do
       assert attr(done, ".q-wl-row .q-wi-mk", "class") == ["q-wi-mk q-wi-mk-done"]
     end
 
+    test "a running row with liveness pulses while alive, and is amber and still once quiet" do
+      for stage_status <- [nil, %{words: "Build · Running", mark: :run}] do
+        alive = row(work_item(%{status: :running}), stage_status: stage_status, liveness: :alive)
+        assert attr(alive, ".q-wl-row [data-liveness]", "data-liveness") == ["alive"]
+        assert count(alive, ".q-wl-row .q-sdot-running > i.q-ripple") == 1
+        assert count(alive, ".q-alive-amber") == 0
+
+        quiet = row(work_item(%{status: :running}), stage_status: stage_status, liveness: :quiet)
+        assert attr(quiet, ".q-wl-row [data-liveness]", "data-liveness") == ["quiet"]
+        assert count(quiet, ".q-wl-row .q-sdot-running > .q-dot.q-alive-amber") == 1
+        assert count(quiet, ".q-ripple") == 0
+      end
+
+      # Another mark reads no liveness.
+      queued = row(work_item(%{status: :queued}), liveness: :quiet)
+      assert count(queued, "[data-liveness]") == 0
+      assert count(queued, ".q-alive-amber") == 0
+    end
+
     test "the row's narrow layouts have a query container: the groups and the flat list" do
       css = File.read!(Path.expand("../../../assets/css/app.css", __DIR__))
 
@@ -391,6 +410,7 @@ defmodule ApiaryWeb.WorkItemListComponentsTest do
             {:used_up, "Explore used its 3 runs", "wait", "wait_other"},
             {:no_result, "Explore ended without a result", "err", "err"},
             {:lost, "Explore's run was lost", "err", "err"},
+            {:time_limit, "Explore's run reached its time limit", "err", "err"},
             {:cancelled, "Explore's run was cancelled", "err", "err"}
           ] do
         w = work_item(%{status: status, run: run})

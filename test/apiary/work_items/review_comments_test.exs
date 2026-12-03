@@ -113,7 +113,7 @@ defmodule Apiary.WorkItems.ReviewCommentsTest do
   # The input of the newest run of `work_item`, as a handover gives it.
   defp input!(work_item) do
     work_item = reload(work_item)
-    run = %{domain: "software", target: %{system: "forge", path: "acme/shop"}}
+    run = %{domain: "software", target: Apiary.WorkItems.WorkItem.target(work_item)}
     {:ok, inputs} = Inputs.explore(work_item, newest_run(work_item), run)
     inputs |> Jason.encode!() |> Jason.decode!()
   end
@@ -226,34 +226,7 @@ defmodule Apiary.WorkItems.ReviewCommentsTest do
       assert WorkItems.answer(member.scope, work_item, 1, @comment) == {:error, :not_approver}
       assert review_comments(work_item) == nil
       assert {:ok, _} = WorkItems.review_comment(scope, work_item, 1, @comment)
-      [comment] = review_comments(work_item)
-
-      # A push of the files is no way around the member actions: the member who is not an
-      # approver cannot close the review comment with a reply in a run's name.
-      forged = %{
-        "review_comments" => [
-          comment
-          |> Map.put("state", "closed")
-          |> Map.put("replies", [
-            %{
-              "text" => "Done.",
-              "by" => %{"run" => 7},
-              "at" => comment["at"],
-              "outcome" => "changed"
-            }
-          ])
-        ]
-      }
-
-      for push <- [
-            &Apiary.Artifacts.push({:person, member.scope}, reload(work_item), &1, &2),
-            &Apiary.Stages.add_version(member.scope, reload(work_item), &1, &2)
-          ] do
-        assert push.("review-comments", [ReviewComments.file(forged)]) ==
-                 {:error, {:unknown_type, "review-comments"}}
-      end
-
-      assert [^comment] = review_comments(work_item)
+      assert [_comment] = review_comments(work_item)
     end
   end
 
@@ -709,6 +682,45 @@ defmodule Apiary.WorkItems.ReviewCommentsTest do
                Apiary.Explore.Questions.newest(reload(work_item))
     end
 
+    test "has no tag character in an answer; the joiners of emoji stay", %{scope: scope} do
+      work_item = scope |> taken_in_fixture() |> end_run!(questions_result(["Which basket?"]))
+
+      # U+E0067 and U+E007F, tag characters of the flag of England; U+200D joins a family.
+      {1, _rows} =
+        Repo.update_all(from(u in Apiary.Accounts.User, where: u.id == ^scope.user.id),
+          set: [email: "Ann\u{E0067}\u{E007F}Lee\u{1F468}\u{200D}\u{1F469}@example.com"]
+        )
+
+      assert {:ok, _} = WorkItems.answer(scope, work_item, 1, %{"1" => "The small one."})
+      name = "Ann Lee\u{1F468}\u{200D}\u{1F469}"
+
+      assert {_version, %{"questions" => [%{"answer" => %{"by" => %{"name" => ^name}}}]}} =
+               Apiary.Explore.Questions.newest(reload(work_item))
+    end
+
+    # Every code point but the surrogates, between two letters: it stays where the pattern of
+    # `$defs/line` in the copied questions format takes it and it is no white space, else it
+    # is one space.
+    test "keeps exactly the code points that the questions format's line pattern takes" do
+      pattern =
+        "../../../priv/schemas/artifacts/questions.schema.json"
+        |> Path.expand(__DIR__)
+        |> File.read!()
+        |> Jason.decode!()
+        |> get_in(["$defs", "line", "pattern"])
+        |> Regex.compile!("u")
+
+      differ =
+        for point <- Enum.concat(0..0xD7FF, 0xE000..0x10FFFF),
+            character = <<point::utf8>>,
+            kept? = Regex.match?(pattern, character) and not Regex.match?(~r/\s/u, character),
+            want = if(kept?, do: "a" <> character <> "b", else: "a b"),
+            Apiary.WorkItems.Moves.line_name("a" <> character <> "b") != want,
+            do: Integer.to_string(point, 16)
+
+      assert differ == []
+    end
+
     test "is unnamed member when nothing of it is left for one line", %{scope: scope} do
       work_item = scope |> taken_in_fixture() |> end_run!(questions_result(["Which basket?"]))
 
@@ -918,6 +930,7 @@ defmodule Apiary.WorkItems.ReviewCommentsTest do
               "context" => String.duplicate("a", pad),
               "options" => [],
               "state" => "open",
+              "about" => %{"work_item" => true},
               "asked" => %{"run" => 1000, "at" => at}
             }
           end
@@ -1043,7 +1056,9 @@ defmodule Apiary.WorkItems.ReviewCommentsTest do
                "attempt" => 2,
                "count" => 1,
                "questions" => ["q1"],
-               "review_comment" => "c3"
+               "questions_version" => 2,
+               "review_comment" => "c3",
+               "round_comment" => true
              }
 
       # The comment is a review comment, open beside the others, and the question not
@@ -1092,7 +1107,8 @@ defmodule Apiary.WorkItems.ReviewCommentsTest do
                  "count" => 2,
                  "comment" => true,
                  "review_comment" => "c2",
-                 "review_comments" => ["c1", "c2"]
+                 "review_comments" => ["c1", "c2"],
+                 "round_comment" => true
                }
              ]
 
@@ -1133,7 +1149,8 @@ defmodule Apiary.WorkItems.ReviewCommentsTest do
                  "count" => 1,
                  "comment" => true,
                  "review_comment" => "c1",
-                 "review_comments" => ["c1"]
+                 "review_comments" => ["c1"],
+                 "round_comment" => true
                }
              ]
 

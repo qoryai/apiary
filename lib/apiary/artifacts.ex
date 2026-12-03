@@ -9,15 +9,17 @@ defmodule Apiary.Artifacts do
   #
   # `types(workspace)` is the standard types the workspace shows and the workspace's custom
   # types, and `type(workspace, name)` one of them, nil for a name neither has and for a
-  # hidden standard type (`Apiary.Artifacts.Type`). `all_types(workspace)` is the ten
+  # hidden standard type (`Apiary.Artifacts.Type`). `all_types(workspace)` is the eleven
   # standard types, each with `shown` set, and the custom types, for the settings page.
   #
   # A workspace's `shown_standard_types` is the list of the standard types it shows, nil
-  # for all ten; an always-on type (`Type.always_on/0`) is shown whatever the list
+  # for all eleven; an always-on type (`Type.always_on/0`) is shown whatever the list
   # contains. `types/1` and `all_types/1` read the list from the database by the
   # workspace's id, and `type/2` reads it the same way for a standard type that can be
   # hidden and for no other name: a caller's struct can have the field unset, or be older
-  # than a change of the list.
+  # than a change of the list. A workspace's `locked_standard_types` is the list of the
+  # standard types a run cannot withdraw a name of, which the same three functions read
+  # into each type's `withdrawable`.
   #
   # `create_type/3`, `update_type/3` and `delete_type/2` edit a workspace's custom types,
   # the Artifact types section of its settings: each checks `artifact_type.edit` with
@@ -43,7 +45,7 @@ defmodule Apiary.Artifacts do
   #      after a close, and a claimed run stays on its version after `Processes.assign/3`
   #      or `Processes.drop_trial/2`. Once its runs end, a work item that ended has none
   #      left, and a take in again places it under the current version
-  #      (`Apiary.Stages.take_in/2`).
+  #      (`Apiary.Stages.take_in/3`).
   #
   # A switch holds the scope's places and the workspace's row as `Apiary.Processes` holds
   # them, `FOR NO KEY UPDATE`, and reads the list and the scope again under that lock. So
@@ -54,35 +56,40 @@ defmodule Apiary.Artifacts do
   #
   # `push(actor, work_item, type, files, opts)` stores a new version of the work item's
   # artifact of `type` and `opts[:name]`, `main` unless given, made in the stage
-  # `opts[:stage_id]`, with the writer's `opts[:note]`. `opts[:expect_stage]`, where given,
-  # is the stage the caller read, nil for no stage. `actor` is `{:run, run}`, a run of
-  # the queue (`Apiary.Dispatches.DispatchRun`) of that work item; `{:person, scope}`,
-  # a person who may `artifact.write` the work item (`Apiary.Access`); or
+  # `opts[:stage_id]`, with the writer's `opts[:note]` and `opts[:decision]`, the public id
+  # of the person's note on the work item that asked for the version (`gd_…` or `es_…`,
+  # `Apiary.Stages.Notes`), nil for none. `opts[:expect_stage]`, where given,
+  # is the stage the caller read, nil for no stage. `opts[:session]`, for a run, is the
+  # number in the query `session` of the run API request, nil for none
+  # (`Apiary.Stages.request_session/2`). `actor` is `{:run, run}`, a run of
+  # the queue (`Apiary.Dispatches.DispatchRun`) of that work item; or
   # `{:member_action, scope}`, a member's answer, review comment or reply, which only
   # `Apiary.WorkItems.Moves` passes, for a person who may `work_item.review_comment` the
   # work item for the review comments, and `work_item.answer` for any other type. A
-  # person's push and a member action's push write their entry in the audit
-  # trail. The questions and the review comments (`member_types/0`) take a person's
-  # version only as a member action: Moves writes them from the newest version, with the
-  # checks of each member action. A person's push of either type is
-  # `{:unknown_type, name}`, and a member action's push of any other type `:forbidden`.
+  # member action's push writes its entry in the audit trail under the audit action
+  # `artifact.write`, which no role takes (`Apiary.Access`). The questions and the review
+  # comments (`member_types/0`) take a person's version only as a member action: Moves
+  # writes them from the newest version, with the checks of each member action. A member
+  # action's push of any other type is `:forbidden`.
   #
   # `files` is a list of `%{filename: name, content_type: text, path: path}` or
   # `%{filename: name, content_type: text, binary: bytes}`; `content_type` is read by
   # nothing (`Apiary.Artifacts.Format` decides it from the bytes). The checks, in order,
   # each refusal `{:error, {code, detail}}`:
   #
-  #   1. the actor: a person whom `Apiary.Access` refuses `artifact.write` on the work
-  #      item, or a member action whose person it refuses `work_item.review_comment` for
-  #      the review comments, or `work_item.answer` for any other type,
+  #   1. the actor: a member action whose person `Apiary.Access.authorize/3` returns an
+  #      error for `work_item.review_comment` on the review comments, or for
+  #      `work_item.answer` on any other type,
   #      `{:error, :not_found}`, `{:error, :forbidden}` or `{:error, :not_approver}`; a
   #      run of another work item, `{:error, :not_found}`;
   #   2. the type: a name of no type, or of a standard type the workspace hides,
   #      `{:unknown_type, name}`; a name of the wrong form, `{:invalid, :type}`; a type
   #      the actor does not write, as the actor rule says;
-  #   3. the options: `{:invalid, :name | :stage_id | :note}`; the questions and the
+  #   3. the options: `{:invalid, :name | :stage_id | :note | :decision}`, the last for a
+  #      decision that is not text; the questions and the
   #      review comments take only the name `main`, the one Qory Apiary reads, else
-  #      `{:invalid, :name}`;
+  #      `{:invalid, :name}`; the acceptance criteria take only `main` too, else
+  #      `{:invalid, {:criteria_name, name}}`;
   #   4. the files: none, `{:invalid, :no_files}`; more than the type's most,
   #      `{:too_many_files, max_files}`; an entry of the wrong shape, a filename
   #      `Apiary.Artifacts.Filename` refuses, or a filename twice,
@@ -123,7 +130,19 @@ defmodule Apiary.Artifacts do
   # version of the verdict, from any writer, has each `answer` point about a question that
   # is open in the newest questions of the work item's current take in, else
   # `{:invalid, {:kept, 0, {:not_open, point, question}}}`, `point` counted from 1: the run
-  # pushes its questions first (`points_open/3`).
+  # pushes its questions first (`verdict_kept/4`). A verdict's `track`, which the format check
+  # passed, is a track that the gate of the stage the version is made in offers, in the
+  # work item's process version, else
+  # `{:invalid, {:track_not_offered, %{stage: name | nil, ids: offered, id: track}}}`. Then
+  # a `passed` verdict made in a stage that owns an open blocking finding is
+  # `{:open_blocking_findings, findings}` (`Apiary.Findings.gate/2`).
+  # Then a `decision` that is not the id of a person's note on the held work item
+  # (`Apiary.Stages.Notes.find/2`) is `{:unknown_decision, decision}`, checked before the
+  # integers, so a refused decision leaves no staged copy. For the `an_…` or `rc_…` id of
+  # an answer or a Run another round comment that a member gave on the work item, a newest
+  # questions or review comments file that cannot be read is
+  # `{:error, :store_unavailable}`. A push of any other `an_…` or `rc_…` id gets
+  # `{:unknown_decision, decision}`, and no file is read.
   #
   # Then a version of the questions or the review comments, from any writer, is stored
   # with each number that is an integer in value written as an integer: a file with
@@ -140,11 +159,14 @@ defmodule Apiary.Artifacts do
   # hidden type `{:unknown_type, name}`; the work item locked `FOR UPDATE`, read again in
   # the workspace it was in, else `{:error, :not_found}`; for a run, its run of the queue
   # read again, one that ended `{:error, :run_ended}`, one a member cancelled
-  # `{:error, :run_cancelled}`; the artifact found or made; the
+  # `{:error, :run_cancelled}`; the artifact found or made; for a run's version of a type
+  # its process version delivers, an earlier version of the artifact by a run whose target
+  # is of another adapter `{:error, :collection_clash}` (`collection_kept/3`); the
   # check of what members wrote and the integers, as above; the next number, one more
-  # than the highest; the version and its audit entry; then every file is kept in the
-  # store, and its row written. The workspace's lock comes first, as in the core's
-  # lock order (`Apiary.WorkItems`). An always-on type takes no lock on the workspace:
+  # than the highest; the version and its audit entry; its delivery
+  # (`Apiary.Artifacts.Delivery.stored/4`); then every file is kept in the store, and its
+  # row written. The workspace's lock comes first, as in the core's lock
+  # order (`Apiary.WorkItems`). An always-on type takes no lock on the workspace:
   # verdicts are the most frequent pushes, and the stage runner pushes them inside
   # transactions that already hold the work item. The work item's lock makes the
   # transactions of pushes to one work item run one after the other, so the numbers of an
@@ -165,6 +187,39 @@ defmodule Apiary.Artifacts do
   # commits: a page that reads at once may not find the version yet, or find none should
   # the outer transaction roll back.
   #
+  # ## A withdrawal
+  #
+  # `withdraw({:run, run}, work_item, type, opts)` stores a withdrawal: a version of the
+  # work item's artifact of `type` and `opts[:name]` with no files and `withdrawn` true,
+  # by the run, with `opts[:stage_id]`, `opts[:note]`, `opts[:decision]` and
+  # `opts[:session]` as a push takes them, the decision checked last, as a push's is. A
+  # name is
+  # withdrawn when its newest version, leaving out versions by a run a member cancelled, is
+  # a withdrawal (`withdrawn?/1`): the stages and the work item's pages leave it out, and
+  # the next version with files lists it again. Only a run withdraws a name; any other
+  # actor is `{:error, :not_found}`. The checks of the actor, the type and the options are
+  # those of a push, 1 to 3. A type Qory Apiary reads itself, `questions`,
+  # `review-comments`, `verdict` or `proposal` (`withdrawable_type/1`), is
+  # `{:error, {:withdraw, :type}}`, a type with `withdrawable` false is
+  # `{:error, {:withdraw, :type_off}}`. Then, in the transaction, with the locks and the
+  # reads of a push's transaction, a type that the run's process version or the held work
+  # item's marks `deliver` is `{:error, {:withdraw, :delivered}}` (`withdrawable_type/3`),
+  # and the artifact's newest version, leaving out versions by a
+  # run a member cancelled, is read, and the withdrawal is refused, as
+  # `{:error, {:withdraw, reason}}`, when it is:
+  #
+  #   - approved: `{:approved, number}`, when a decision of the work item at a gate, of
+  #     kind `:approve`, a person's or automatic, covers any version of the name
+  #     (`versions` has its public id) and counts (`Apiary.Stages.Withdrawals`), with
+  #     `number` the highest-numbered version it covers: with only an approval of an
+  #     earlier take in, or one a later move back withdrew, the withdrawal goes ahead. The
+  #     check comes before the two below;
+  #   - none, as the name has no version outside cancelled runs: `:no_version`;
+  #   - a withdrawal: `{:withdrawn, number}`.
+  #
+  # The version is numbered as a push's, and the same message goes to the work item's
+  # artifacts topic.
+  #
   # ## Reading
   #
   # `list(work_item)` is the work item's artifacts by type and name, each with its
@@ -182,17 +237,19 @@ defmodule Apiary.Artifacts do
   # `exists?(work_item, stage_id, type)` is the Exists check of a stage's output: whether
   # the work item has a version of `type`, of any name, made in `stage_id`, whose files
   # are what the type takes, by the content types the format check kept at the push
-  # (`Apiary.Artifacts.Format.stored?/2`); no file is read again. False for a
-  # type the workspace does not have and for a hidden standard type.
+  # (`Apiary.Artifacts.Format.stored?/2`); no file is read again. A version of a name
+  # whose newest version is a withdrawal does not count. False for a type the workspace
+  # does not have and for a hidden standard type.
   #
   # Left out of the documentation at `/docs` (`@moduledoc false`), as the work items are.
   @moduledoc false
 
   import Ecto.Query, warn: false
 
-  alias Apiary.{Access, Audit, PublicId, Repo}
+  alias Apiary.{Access, Audit, Findings, PublicId, Repo}
   alias Apiary.Accounts.Scope
-  alias Apiary.Artifacts.{Artifact, ArtifactFile, CustomSchema, Filename, Format, Mockup, Store}
+  alias Apiary.Artifacts.{Artifact, ArtifactFile, CustomSchema, Delivery, Filename, Format}
+  alias Apiary.Artifacts.{Mockup, Store}
   alias Apiary.Artifacts.Type
   alias Apiary.Artifacts.Version
   alias Apiary.Dispatches.DispatchRun
@@ -200,13 +257,16 @@ defmodule Apiary.Artifacts do
   alias Apiary.Organisations.Workspace
   alias Apiary.Processes
   alias Apiary.Processes.Version, as: ProcessVersion
+  alias Apiary.Runs.{Run, Target}
+  alias Apiary.Stages.{GateDecision, Withdrawals}
   alias Apiary.WorkItems.{State, WorkItem}
 
   require Logger
 
-  # The access actions of artifacts, of the feature `workflow_model` (`Apiary.Access`):
-  # where the feature is off or hidden from the person, `authorize/3` refuses them as
-  # `{:error, :not_found}`.
+  # The actions of artifacts, of the feature `workflow_model` (`Apiary.Access`):
+  # `artifact.write` is the audit action of a member action's version, which no role
+  # takes; where the feature is off or hidden from the person, `authorize/3` returns
+  # `{:error, :not_found}` for `artifact_type.edit`.
   @write :"artifact.write"
   @edit_types :"artifact_type.edit"
 
@@ -217,8 +277,11 @@ defmodule Apiary.Artifacts do
   # The types only the member actions write for a person (`Apiary.WorkItems.Moves`).
   @member_types ~w(questions review-comments)
 
-  @typedoc "Who pushes a version: a run of the queue, a person, or a member action."
-  @type actor :: {:run, DispatchRun.t()} | {:person, Scope.t()} | {:member_action, Scope.t()}
+  # The types Qory Apiary reads itself, which a run cannot withdraw (`withdraw/4`).
+  @not_withdrawable ~w(questions review-comments verdict proposal)
+
+  @typedoc "Who pushes a version: a run of the queue or a member action."
+  @type actor :: {:run, DispatchRun.t()} | {:member_action, Scope.t()}
 
   @typedoc "A file of a push."
   @type file ::
@@ -234,16 +297,20 @@ defmodule Apiary.Artifacts do
           :always_on | :has_artifacts | :current_process | :version_in_use
 
   @typedoc "Why a push is refused."
-  @type refusal :: {:unknown_type | :too_many_files | :too_large | :invalid, term}
+  @type refusal ::
+          {:unknown_type | :too_many_files | :too_large | :invalid | :unknown_decision, term}
 
   ## Types
 
   @doc false
   @spec types(Workspace.t()) :: [Type.t()]
   def types(%Workspace{id: workspace_id}) do
-    shown = shown_standard_types(workspace_id)
+    {shown, locked} = standard_state(workspace_id)
 
-    Enum.filter(Type.standard(), &shown?(&1.name, shown)) ++ custom_types(workspace_id)
+    shown_types =
+      for type <- Type.standard(), shown?(type.name, shown), do: with_lock(type, locked)
+
+    shown_types ++ custom_types(workspace_id)
   end
 
   # member_types/0 is the names of the types a person writes only through a member
@@ -252,19 +319,44 @@ defmodule Apiary.Artifacts do
   @spec member_types() :: [String.t()]
   def member_types, do: @member_types
 
-  # person_types/1 is the types of `types/1` a person adds a version of by hand: all but
-  # `member_types/0`.
+  # submit_types/1 is the names of the types that the harness sets in the process of
+  # `workspace` (`artifact_types` of the harness record, `Processes.harness_template/1`):
+  # the types it marks `deliver` (`Processes.delivered_entries/1`) and the structured
+  # types it defines with a JSON Schema (`Processes.schema_entries/1`), in its current
+  # version and in each version in use (`switch_type/4`). A run's version of such a type
+  # is checked against the schema in the record of the run's process version
+  # (`checked_type/3`), so no one edits or deletes such a type here.
+  # shortcut: name kept because the screens call it; rename with the screen work.
   @doc false
-  @spec person_types(Workspace.t()) :: [Type.t()]
-  def person_types(%Workspace{} = workspace),
-    do: Enum.reject(types(workspace), &(&1.name in @member_types))
+  @spec submit_types(Workspace.t()) :: [String.t()]
+  def submit_types(%Workspace{id: workspace_id}) do
+    current =
+      from v in ProcessVersion, where: v.workspace_id == ^workspace_id and v.status == :current
+
+    in_use = versions_in_use(workspace_id)
+
+    (Repo.all(from v in current, select: v.id) ++ Repo.all(from v in in_use, select: v.id))
+    |> Enum.uniq()
+    |> Enum.flat_map(&harness_names(Processes.harness_template(&1)))
+    |> Enum.uniq()
+  end
+
+  # The names of the types a harness record sets: delivered, or defined with a schema.
+  defp harness_names(record) do
+    entries = Processes.delivered_entries(record) ++ Processes.schema_entries(record)
+    for(%{"name" => name} <- entries, do: name)
+  end
+
+  # The names of the delivered types in a harness record (`Processes.delivered_entries/1`).
+  defp delivered_names(record),
+    do: for(%{"name" => name} <- Processes.delivered_entries(record), do: name)
 
   @doc false
   @spec all_types(Workspace.t()) :: [Type.t()]
   def all_types(%Workspace{id: workspace_id}) do
-    shown = shown_standard_types(workspace_id)
+    {shown, locked} = standard_state(workspace_id)
 
-    Enum.map(Type.standard(), &%{&1 | shown: shown?(&1.name, shown)}) ++
+    Enum.map(Type.standard(), &%{with_lock(&1, locked) | shown: shown?(&1.name, shown)}) ++
       custom_types(workspace_id)
   end
 
@@ -273,8 +365,13 @@ defmodule Apiary.Artifacts do
   def type(%Workspace{id: workspace_id}, name) when is_binary(name) do
     case Enum.find(Type.standard(), &(&1.name == name)) do
       %Type{} = standard ->
-        if name in Type.always_on() or shown?(name, shown_standard_types(workspace_id)),
-          do: standard
+        # An always-on type reads no list: a run cannot withdraw it by name anyway.
+        if name in Type.always_on() do
+          standard
+        else
+          {shown, locked} = standard_state(workspace_id)
+          if shown?(name, shown), do: with_lock(standard, locked)
+        end
 
       nil ->
         if Type.name?(name),
@@ -287,9 +384,18 @@ defmodule Apiary.Artifacts do
   defp custom_types(workspace_id),
     do: Repo.all(from t in Type, where: t.workspace_id == ^workspace_id, order_by: t.name)
 
-  defp shown_standard_types(workspace_id) do
-    Repo.one(from w in Workspace, where: w.id == ^workspace_id, select: w.shown_standard_types)
+  # The workspace's `shown_standard_types` and `locked_standard_types`; nil and no names for
+  # a workspace that is gone.
+  defp standard_state(workspace_id) do
+    Repo.one(
+      from w in Workspace,
+        where: w.id == ^workspace_id,
+        select: {w.shown_standard_types, w.locked_standard_types}
+    ) || {nil, []}
   end
+
+  # The standard type `type` with `withdrawable` false where the workspace locks it.
+  defp with_lock(%Type{name: name} = type, locked), do: %{type | withdrawable: name not in locked}
 
   defp shown?(_name, nil), do: true
   defp shown?(name, shown), do: name in Type.always_on() or name in shown
@@ -297,7 +403,8 @@ defmodule Apiary.Artifacts do
   # create_type/3 makes a custom type in `workspace`: `{:ok, type}`,
   # `{:error, :not_found | :forbidden}`, or `{:error, changeset}`. `attrs` has `name`,
   # `base_view`, `size_limit`, `max_files` and, for a structured type, `json_schema`, a
-  # map or its JSON text.
+  # map or its JSON text. A `withdrawable` in `attrs` is left out: only a template's
+  # `artifact_types` entry sets it (`insert_template_type/3`).
   @doc false
   @spec create_type(Scope.t(), Workspace.t(), map) ::
           {:ok, Type.t()} | {:error, :not_found | :forbidden | Ecto.Changeset.t()}
@@ -306,7 +413,11 @@ defmodule Apiary.Artifacts do
       with :ok <- authorize(scope, @edit_types, workspace),
            {:ok, changeset} <-
              %Type{organisation_id: workspace.organisation_id, workspace_id: workspace.id}
-             |> Type.create_changeset(json_attrs(attrs))
+             |> Type.create_changeset(
+               attrs
+               |> json_attrs()
+               |> Map.drop([:withdrawable, "withdrawable"])
+             )
              |> checked_schema(),
            {:ok, type} <- PublicId.Insert.insert(changeset),
            {:ok, _entry} <- audit_type(scope, workspace, :create, type) do
@@ -333,14 +444,20 @@ defmodule Apiary.Artifacts do
     end
   end
 
-  # update_type/3 changes a custom type's size limit, most files and JSON Schema.
+  # update_type/3 changes a custom type's size limit, most files and JSON Schema. It and
+  # delete_type/2 hold the scope's places, the workspace `FOR NO KEY UPDATE` and the type's
+  # row, in that order, so a process save that marks the type `deliver`
+  # (`submit_types/1`) takes turns with them.
   @doc false
   @spec update_type(Scope.t(), Type.t(), map) ::
-          {:ok, Type.t()} | {:error, :not_found | :forbidden | Ecto.Changeset.t()}
+          {:ok, Type.t()}
+          | {:error, :not_found | :forbidden | :set_by_harness | Ecto.Changeset.t()}
   def update_type(%Scope{} = scope, %Type{standard: false} = type, attrs) do
     Repo.transact(fn ->
-      with :ok <- authorize(scope, @edit_types, type),
+      with {:ok, scope, _workspace} <- held_workspace(scope, %Workspace{id: type.workspace_id}),
+           :ok <- authorize(scope, @edit_types, type),
            %Type{} = held <- held_type(type),
+           :ok <- not_set_by_harness(held),
            {:ok, changeset} <-
              held |> Type.update_changeset(json_attrs(attrs)) |> checked_schema(),
            {:ok, updated} <- Repo.update(changeset),
@@ -359,11 +476,13 @@ defmodule Apiary.Artifacts do
   # `{:error, :in_use}`, or `{:error, :not_found | :forbidden}`.
   @doc false
   @spec delete_type(Scope.t(), Type.t()) ::
-          {:ok, Type.t()} | {:error, :not_found | :forbidden | :in_use}
+          {:ok, Type.t()} | {:error, :not_found | :forbidden | :in_use | :set_by_harness}
   def delete_type(%Scope{} = scope, %Type{standard: false} = type) do
     Repo.transact(fn ->
-      with :ok <- authorize(scope, @edit_types, type),
+      with {:ok, scope, _workspace} <- held_workspace(scope, %Workspace{id: type.workspace_id}),
+           :ok <- authorize(scope, @edit_types, type),
            %Type{} = held <- held_type(type),
+           :ok <- not_set_by_harness(held),
            false <- in_use?(held.workspace_id, held.name),
            {:ok, deleted} <- Repo.delete(held),
            {:ok, _entry} <- audit_type(scope, workspace_of(held), :delete, held) do
@@ -486,7 +605,10 @@ defmodule Apiary.Artifacts do
   # The documents of the workspace's trial versions, of the versions that its work items
   # that have not ended keep, and of the versions that its runs of the queue that have not
   # ended are on. An ended work item's version counts only through such a run.
-  defp documents_in_use(workspace_id) do
+  defp documents_in_use(workspace_id),
+    do: Repo.all(from v in versions_in_use(workspace_id), select: v.document)
+
+  defp versions_in_use(workspace_id) do
     kept =
       from w in WorkItem,
         where:
@@ -501,13 +623,10 @@ defmodule Apiary.Artifacts do
             not is_nil(r.process_version_id),
         select: r.process_version_id
 
-    Repo.all(
-      from v in ProcessVersion,
-        where:
-          v.workspace_id == ^workspace_id and
-            (v.status == :trial or v.id in subquery(kept) or v.id in subquery(running)),
-        select: v.document
-    )
+    from v in ProcessVersion,
+      where:
+        v.workspace_id == ^workspace_id and
+          (v.status == :trial or v.id in subquery(kept) or v.id in subquery(running))
   end
 
   # Whether a stage of `document` has the type among its inputs or outputs, the entries
@@ -528,6 +647,13 @@ defmodule Apiary.Artifacts do
         where: t.id == ^id and t.workspace_id == ^workspace_id,
         lock: "FOR UPDATE"
     )
+  end
+
+  # `{:error, :set_by_harness}` for a type that `submit_types/1` lists.
+  defp not_set_by_harness(%Type{name: name, workspace_id: workspace_id}) do
+    if name in submit_types(%Workspace{id: workspace_id}),
+      do: {:error, :set_by_harness},
+      else: :ok
   end
 
   defp in_use?(workspace_id, name) do
@@ -599,14 +725,16 @@ defmodule Apiary.Artifacts do
              | :store_unavailable
              | :stage_changed
              | :run_ended
-             | :run_cancelled}
+             | :run_cancelled
+             | :collection_clash}
   def push(actor, %WorkItem{} = work_item, type_name, files, opts \\ []) do
     with {:ok, work_item} <- current(work_item),
-         {:ok, writer} <- writer(actor, work_item, type_name),
+         {:ok, writer} <- writer(actor, work_item, type_name, opts),
          {:ok, type} <- push_type(work_item, type_name),
          :ok <- actor_type(writer, type),
          {:ok, fields} <- fields(opts),
          :ok <- member_name(type, fields),
+         :ok <- criteria_name(type, fields),
          {:ok, files} <- files(type, files),
          checked = checked_type(writer, type, files),
          {:ok, staged} <- stage_all(checked, files),
@@ -615,23 +743,160 @@ defmodule Apiary.Artifacts do
     end
   end
 
-  # log_refusal/3 writes one warning to the server log for a refused push that a page
-  # shows with no cause, or as a store failure: the refusal's shape, the work item's
-  # public id and the type's name. Nothing of a file, a filename or a note is written: a
-  # text in the refusal is `"…"`, a list `[…]` (a charlist is text too), a changeset its
-  # schema and the fields with errors, an exception its module, and a type name that is
-  # not one (`Type.name?/1`) `"…"`.
   @doc false
-  @spec log_refusal(WorkItem.t(), term, term) :: :ok
-  def log_refusal(%WorkItem{public_id: id}, type_name, refusal) do
-    Logger.warning(
-      "A push from Add a version failed: #{shape(refusal)}; " <>
-        "work item #{id}, type #{logged_type(type_name)}"
-    )
+  @spec withdraw(actor, WorkItem.t(), term, keyword) ::
+          {:ok, Version.t()}
+          | {:error,
+             refusal
+             | {:withdraw,
+                :type
+                | :type_off
+                | :delivered
+                | {:approved, pos_integer}
+                | :no_version
+                | {:withdrawn, pos_integer}}
+             | :not_found
+             | :stage_changed
+             | :run_ended
+             | :run_cancelled}
+  def withdraw(actor, work_item, type_name, opts \\ [])
+
+  def withdraw(
+        {:run, %DispatchRun{} = dispatch_run} = actor,
+        %WorkItem{} = work_item,
+        type_name,
+        opts
+      ) do
+    with {:ok, work_item} <- current(work_item),
+         {:ok, writer} <- writer(actor, work_item, type_name, opts),
+         {:ok, type} <- push_type(work_item, type_name),
+         :ok <- actor_type(writer, type),
+         :ok <- withdrawable_type(type),
+         {:ok, fields} <- fields(opts),
+         :ok <- member_name(type, fields) do
+      writer |> write_withdrawal(dispatch_run, work_item, type, fields) |> broadcast()
+    end
   end
 
-  defp logged_type(name), do: if(Type.name?(name), do: name, else: ~s("…"))
+  def withdraw(_actor, _work_item, _type_name, _opts), do: {:error, :not_found}
 
+  # withdrawable_type/1 is `:ok` when a run may withdraw a name of `type`: every type but
+  # those Qory Apiary reads itself, `questions`, `review-comments`, `verdict` and
+  # `proposal`, and those a template sets `withdrawable: false`. A withdrawal of one of
+  # the first would leave the stage runner or Explore with a newest version that has no
+  # file to read. Else `{:error, {:withdraw, :type}}` for the first, and
+  # `{:error, {:withdraw, :type_off}}` for the second.
+  @doc false
+  @spec withdrawable_type(Type.t()) :: :ok | {:error, {:withdraw, :type | :type_off}}
+  def withdrawable_type(%Type{name: name}) when name in @not_withdrawable,
+    do: {:error, {:withdraw, :type}}
+
+  def withdrawable_type(%Type{withdrawable: false}), do: {:error, {:withdraw, :type_off}}
+  def withdrawable_type(%Type{}), do: :ok
+
+  # withdrawable_type/3 is `withdrawable_type/1`, and `{:error, {:withdraw, :delivered}}`
+  # for a type that the run's process version or the work item's marks `deliver`: the
+  # process marks the type for delivery of its newest version, so a withdrawal would
+  # leave the work item with none. Versions stored earlier stay. The run API checks it
+  # before the files; `withdraw/4` checks it again under the work item's lock.
+  @doc false
+  @spec withdrawable_type(Type.t(), DispatchRun.t(), WorkItem.t()) ::
+          :ok | {:error, {:withdraw, :type | :type_off | :delivered}}
+  def withdrawable_type(%Type{} = type, %DispatchRun{} = dispatch_run, work_item) do
+    with :ok <- withdrawable_type(type), do: not_delivered(type, dispatch_run, work_item)
+  end
+
+  # `{:error, {:withdraw, :delivered}}` where the process version of `dispatch_run` or of
+  # `work_item` (`Processes.version_for/1`) marks `type` `deliver`.
+  # shortcut: under the work item's lock, a move of the work item to another version
+  # takes turns with this read, but Make current of a workspace does not, for a work item
+  # with no process version, which reads the current version; hold the workspace here
+  # if such a run comes to withdraw delivered types.
+  defp not_delivered(%Type{name: name}, dispatch_run, work_item) do
+    delivered =
+      delivered_names(Processes.harness_template(dispatch_run.process_version_id)) ++
+        delivered_names(work_item |> Processes.version_for() |> Processes.harness_template())
+
+    if name in delivered, do: {:error, {:withdraw, :delivered}}, else: :ok
+  end
+
+  # The withdrawal's row, under the locks and reads of a push's transaction (`write/5`),
+  # when the type is not delivered for the held work item and the artifact's newest
+  # version has files (`withdrawable/3`).
+  defp write_withdrawal(writer, dispatch_run, work_item, type, fields) do
+    Repo.transact(fn ->
+      now = DateTime.utc_now()
+
+      with :ok <- shown_kept(work_item, type),
+           %WorkItem{} = held <- held_work_item(work_item),
+           :ok <- not_delivered(type, dispatch_run, held),
+           :ok <- run_live(writer),
+           :ok <- stage_kept(held, fields.expect_stage),
+           :ok <- type_kept(type),
+           {:ok, artifact} <- withdrawable(held, type, fields),
+           :ok <- decision_kept(held, fields.decision),
+           {:ok, version} <- version(artifact, writer, Map.put(fields, :withdrawn, true), now) do
+        {:ok, {Repo.preload(%{version | artifact: artifact}, files: files_query()), held}}
+      else
+        nil -> {:error, :not_found}
+        {:error, _reason} = error -> error
+      end
+    end)
+  end
+
+  # The artifact of the held work item, `type` and the name, when no approval covers a
+  # version of it (`approved_number/2`) and its newest version that no cancelled run wrote
+  # (`withdrawn?/1`) has files.
+  defp withdrawable(held, type, fields) do
+    newest =
+      Repo.one(
+        from v in Version,
+          as: :version,
+          join: a in assoc(v, :artifact),
+          where: a.work_item_id == ^held.id and a.type == ^type.name and a.name == ^fields.name,
+          where: not exists(Apiary.Runs.Run.cancelled_dispatch_run(:version, :run_id)),
+          order_by: [desc: v.number],
+          limit: 1,
+          preload: [artifact: a]
+      )
+
+    case newest do
+      nil ->
+        {:error, {:withdraw, :no_version}}
+
+      %Version{artifact: artifact} = version ->
+        case approved_number(held, artifact) do
+          nil -> with_files(version)
+          number -> {:error, {:withdraw, {:approved, number}}}
+        end
+    end
+  end
+
+  defp with_files(%Version{withdrawn: true, number: number}),
+    do: {:error, {:withdraw, {:withdrawn, number}}}
+
+  defp with_files(%Version{artifact: artifact}), do: {:ok, artifact}
+
+  # The number of the highest-numbered version of `artifact` that an approval at a gate of
+  # the work item covers, or nil for none. The approval is a decision of kind `:approve`,
+  # a person's or automatic, that lists the version's public id and counts: made in the
+  # work item's take in and withdrawn by no later move (`Apiary.Stages.Withdrawals`).
+  defp approved_number(held, %Artifact{id: artifact_id}) do
+    from(d in GateDecision,
+      as: :decision,
+      join: v in Version,
+      on: v.artifact_id == ^artifact_id,
+      where: d.work_item_id == ^held.id and d.kind == :approve,
+      where: fragment("? @> to_jsonb(?::text)", d.versions, v.public_id),
+      select: max(v.number)
+    )
+    |> Withdrawals.counted(held)
+    |> Repo.one()
+  end
+
+  # The shape of a refusal for the server log, with nothing of a file, a filename or a
+  # note: a text is `"…"`, a list `[…]` (a charlist is text too), a changeset its schema
+  # and the fields with errors, and an exception its module.
   defp shape(%Ecto.Changeset{data: %schema{}, errors: errors}) do
     fields = errors |> Keyword.keys() |> Enum.uniq() |> Enum.map_join(", ", &Atom.to_string/1)
     "changeset of #{inspect(schema)}, errors on #{fields}"
@@ -696,18 +961,11 @@ defmodule Apiary.Artifacts do
     end
   end
 
-  defp writer({:person, %Scope{user: %{id: user_id}} = scope}, work_item, _type_name)
-       when is_binary(user_id) do
-    with :ok <- authorize(scope, @write, work_item),
-         do:
-           {:ok, %{actor: :person, writer: :person, user_id: user_id, run_id: nil, scope: scope}}
-  end
-
   # A member action: Moves checked the member's action, under the work item's lock, before
-  # it pushes; `artifact.write` is not needed. The action asked is the one of the type: the
-  # review comments' for them, the answer's for the questions and any other type, which
-  # `actor_type/2` refuses.
-  defp writer({:member_action, %Scope{user: %{id: user_id}} = scope}, work_item, type_name)
+  # it pushes; `artifact.write` is only the audit action of its entry. The action asked is
+  # the one of the type: the review comments' for them, the answer's for the questions and
+  # any other type, for which `actor_type/2` returns `{:error, :forbidden}`.
+  defp writer({:member_action, %Scope{user: %{id: user_id}} = scope}, work_item, type_name, _opts)
        when is_binary(user_id) do
     with :ok <- authorize(scope, member_action(type_name), work_item),
          do:
@@ -721,23 +979,30 @@ defmodule Apiary.Artifacts do
             }}
   end
 
-  defp writer({:run, %DispatchRun{id: run_id} = run}, %WorkItem{} = work_item, _type_name)
+  defp writer({:run, %DispatchRun{id: run_id} = run}, %WorkItem{} = work_item, _type_name, opts)
        when is_binary(run_id) do
     if run.work_item_id == work_item.id and run.organisation_id == work_item.organisation_id,
-      do: {:ok, %{actor: :run, writer: :run, user_id: nil, run_id: run_id, scope: nil}},
+      do:
+        {:ok,
+         %{
+           actor: :run,
+           writer: :run,
+           user_id: nil,
+           run_id: run_id,
+           # `:session` is the number in the query of the run API request, nil for none.
+           workflow: Apiary.Stages.session_workflow(run, Keyword.get(opts, :session)),
+           scope: nil,
+           run: run
+         }},
       else: {:error, :not_found}
   end
 
-  defp writer(_actor, _work_item, _type_name), do: {:error, :not_found}
+  defp writer(_actor, _work_item, _type_name, _opts), do: {:error, :not_found}
 
   defp member_action("review-comments"), do: :"work_item.review_comment"
   defp member_action(_type_name), do: :"work_item.answer"
 
-  # The types each actor writes: a person never the member types, a member action only
-  # those, a run any.
-  defp actor_type(%{actor: :person}, %Type{name: name}) when name in @member_types,
-    do: {:error, {:unknown_type, name}}
-
+  # The types each actor writes: a member action only the member types, a run any.
   defp actor_type(%{actor: :member_action}, %Type{name: name}) when name in @member_types,
     do: :ok
 
@@ -761,13 +1026,48 @@ defmodule Apiary.Artifacts do
     name = Keyword.get(opts, :name, "main")
     stage_id = Keyword.get(opts, :stage_id)
     note = normal_note(Keyword.get(opts, :note))
+    decision = Keyword.get(opts, :decision)
     expect_stage = Keyword.fetch(opts, :expect_stage)
 
     cond do
-      not Type.name?(name) -> {:error, {:invalid, :name}}
-      not stage_id?(stage_id) -> {:error, {:invalid, :stage_id}}
-      not note?(note) -> {:error, {:invalid, :note}}
-      true -> {:ok, %{name: name, stage_id: stage_id, note: note, expect_stage: expect_stage}}
+      not Type.name?(name) ->
+        {:error, {:invalid, :name}}
+
+      not stage_id?(stage_id) ->
+        {:error, {:invalid, :stage_id}}
+
+      not note?(note) ->
+        {:error, {:invalid, :note}}
+
+      not (is_nil(decision) or is_binary(decision)) ->
+        {:error, {:invalid, :decision}}
+
+      true ->
+        {:ok,
+         %{
+           name: name,
+           stage_id: stage_id,
+           note: note,
+           decision: decision,
+           expect_stage: expect_stage
+         }}
+    end
+  end
+
+  # A version's `decision` is the public id of a person's note on the held work item
+  # (`Apiary.Stages.Notes`), or nil. A note is never deleted, so the check stays true once
+  # the version is stored; for an answer's or a comment's id, only while the newest
+  # questions and review comments can be read. For the id of an answer or a Run another
+  # round comment that a member gave on the work item, a questions or review comments
+  # file that cannot be read is `{:error, :store_unavailable}`. A push of any other
+  # `an_…` or `rc_…` id gets `{:unknown_decision, decision}`, and no file is read.
+  defp decision_kept(_held, nil), do: :ok
+
+  defp decision_kept(held, decision) do
+    case Apiary.Stages.Notes.find(held.id, decision) do
+      %{id: ^decision} -> :ok
+      nil -> {:error, {:unknown_decision, decision}}
+      {:error, :store_unavailable} = error -> error
     end
   end
 
@@ -777,6 +1077,14 @@ defmodule Apiary.Artifacts do
     do: if(name == "main", do: :ok, else: {:error, {:invalid, :name}})
 
   defp member_name(%Type{}, _fields), do: :ok
+
+  # A work item has one set of acceptance criteria, under the name `main`: the work
+  # item's page shows that name alone as its criteria, so a push under another name
+  # fails.
+  defp criteria_name(%Type{name: "acceptance-criteria"}, %{name: name}) when name != "main",
+    do: {:error, {:invalid, {:criteria_name, name}}}
+
+  defp criteria_name(%Type{}, _fields), do: :ok
 
   defp stage_id?(nil), do: true
   defp stage_id?(id) when is_binary(id), do: Regex.match?(@stage_id, id)
@@ -876,11 +1184,35 @@ defmodule Apiary.Artifacts do
 
   # The type a version's files are checked as: a run's version of `mockup` with a
   # `screens.json` as a mockup of pages, the base view `:mockup`; any other version as
-  # its type. A person adds pictures to a mockup, as to any image type.
+  # its type.
   defp checked_type(%{actor: :run}, %Type{standard: true, name: "mockup"} = type, files) do
     if Enum.any?(files, fn {_index, filename, _source} -> filename == Mockup.index_name() end),
       do: %Type{type | base_view: :mockup},
       else: type
+  end
+
+  # A run's version of a custom structured type that has an entry with a JSON Schema in
+  # the record of the run's process version (`Processes.schema_entries/1`), delivered or
+  # not, is checked against that entry's `json_schema`, the schema the harness file had
+  # when the version was saved. So a work item keeps the schema of its version after
+  # Update from harness. A version of any other type, and a run whose record has no such
+  # entry, as a record saved before records kept every such entry, against the
+  # workspace's type.
+  defp checked_type(
+         %{actor: :run, run: %DispatchRun{process_version_id: version_id}},
+         %Type{standard: false, base_view: :structured, name: name} = type,
+         _files
+       ) do
+    entry =
+      version_id
+      |> Processes.harness_template()
+      |> Processes.schema_entries()
+      |> Enum.find(&(&1["name"] == name))
+
+    case entry do
+      %{"json_schema" => %{} = schema} -> %Type{type | json_schema: schema}
+      _none -> type
+    end
   end
 
   defp checked_type(_writer, type, _files), do: type
@@ -981,8 +1313,8 @@ defmodule Apiary.Artifacts do
 
   # The rows, with the staged files kept in the store after every check passed, last
   # before the file rows. On a refusal, or an exception, which is raised again, every
-  # staged copy is dropped, those `integers/2` made included (`keep/6`), so a refused
-  # push keeps no file in the store.
+  # staged copy is dropped, those `integers/2` made included (`keep/6`), so a refused push
+  # keeps no file in the store.
   defp write(writer, work_item, type, fields, staged) do
     Repo.transact(fn ->
       now = DateTime.utc_now()
@@ -993,10 +1325,12 @@ defmodule Apiary.Artifacts do
            :ok <- stage_kept(held, fields.expect_stage),
            :ok <- type_kept(type),
            {:ok, artifact} <- artifact(held, type, fields, now),
+           :ok <- collection_kept(writer, type, artifact),
            :ok <- members_kept(writer, artifact, staged),
-           :ok <- points_open(held, artifact, staged),
+           :ok <- verdict_kept(held, artifact, fields, staged),
+           :ok <- decision_kept(held, fields.decision),
            {:ok, kept} <- integers(type, staged) do
-        keep(writer, held, artifact, fields, kept, now)
+        keep(writer, held, {artifact, type}, fields, kept, now)
       else
         nil -> {:error, :not_found}
         {:error, _reason} = error -> error
@@ -1016,12 +1350,13 @@ defmodule Apiary.Artifacts do
       reraise exception, __STACKTRACE__
   end
 
-  # The version, its audit entry, then the files kept in the store and their rows. A
-  # refusal or an exception drops the staged copies `kept`, which `integers/2` may have
-  # made; the exception is raised again.
-  defp keep(writer, held, artifact, fields, kept, now) do
+  # The version, its audit entry, its delivery (`delivery/5`), then the files kept in the
+  # store and their rows. A refusal or an exception drops the staged copies `kept`, which
+  # `integers/2` may have made; the exception is raised again.
+  defp keep(writer, held, {artifact, type}, fields, kept, now) do
     with {:ok, version} <- version(artifact, writer, fields, now),
          :ok <- audit_push(writer, held, artifact, version),
+         {:ok, version} <- delivery(writer, held, type, version, kept),
          {:ok, stored} <- commit_all(kept),
          :ok <- insert_files(version, stored) do
       {:ok, {Repo.preload(%{version | artifact: artifact}, files: files_query()), held}}
@@ -1035,6 +1370,64 @@ defmodule Apiary.Artifacts do
       discard(kept)
       reraise exception, __STACKTRACE__
   end
+
+  # A run's version of a type that the run's process version delivers is in an artifact
+  # named after the target's collection, so two targets of two adapters with the same
+  # collection ref would share one artifact, and its versions would go to two adapters.
+  # Such a push is `{:error, :collection_clash}`: an earlier version of the artifact by a
+  # run whose target (`Apiary.Runs.Run`, `target_id`) is of another adapter than this
+  # run's target (`Apiary.Runs.Target.dispatched/1`). Read under the work item's lock.
+  #
+  # shortcut: the check reads `runs.target_id`, which the run projector writes again on
+  # each pass and which is nil before its first, and takes this run's adapter from the
+  # work item's target now (`Target.dispatched/1`); replace when a version keeps the
+  # target it was pushed for.
+  defp collection_kept(
+         %{actor: :run, run: %DispatchRun{} = run},
+         %Type{standard: false, base_view: :structured, name: name},
+         %Artifact{id: artifact_id}
+       ) do
+    with true <- name in delivered_names(Processes.harness_template(run.process_version_id)),
+         %{adapter_id: adapter_id} <- Target.dispatched(run.id),
+         true <-
+           Repo.exists?(
+             from v in Version,
+               join: r in Run,
+               on: r.dispatch_run_id == v.run_id,
+               join: t in Target,
+               on: t.id == r.target_id,
+               where: v.artifact_id == ^artifact_id and t.adapter_id != ^adapter_id
+           ) do
+      {:error, :collection_clash}
+    else
+      _no_clash -> :ok
+    end
+  end
+
+  defp collection_kept(_writer, _type, _artifact), do: :ok
+
+  # A run's version of a custom structured type, which a run's process version may
+  # deliver: its entry built and checked, and sent where its `send` is `end_of_run`
+  # (`Apiary.Artifacts.Delivery.stored/4`), from the staged file, under the work item's
+  # lock. A file that is not a JSON object passed no structured check, so it has no
+  # entry. Any other version is as it is.
+  defp delivery(
+         %{actor: :run, run: %DispatchRun{} = run},
+         held,
+         %Type{standard: false, base_view: :structured, name: name},
+         version,
+         [file]
+       ) do
+    content =
+      with {:ok, text} <- File.read(file.staged.path),
+           {:ok, %{} = content} <- Jason.decode(text),
+           do: content,
+           else: (_other -> nil)
+
+    Delivery.stored(version, name, run, {held, content})
+  end
+
+  defp delivery(_writer, _held, _type, version, _kept), do: {:ok, version}
 
   # Drops staged copies; one kept in the store already has no staged copy left.
   defp discard(staged) do
@@ -1064,8 +1457,11 @@ defmodule Apiary.Artifacts do
          {:ok, question_ids} <- question_ids(module, artifact) do
       with {:ok, text} <- File.read(file.staged.path),
            %{} = document <- module.decode(text) do
-        case check_run(module, newest, document, number || 0, question_ids) do
-          :ok -> :ok
+        with :ok <- check_run(module, newest, document, number || 0, question_ids),
+             :ok <- abouts_kept(module, artifact, newest, document) do
+          :ok
+        else
+          {:error, :store_unavailable} = error -> error
           {:error, reason} -> {:error, {:invalid, {:kept, 0, reason}}}
         end
       else
@@ -1076,25 +1472,166 @@ defmodule Apiary.Artifacts do
 
   defp members_kept(_writer, _artifact, _stored), do: :ok
 
-  # A verdict, checked under the work item's lock: the question of each `answer` point is
-  # open in the newest questions, and is a question of the work item's current take in
-  # (`Apiary.Explore.Questions.open_in_take_in/2`), so the person can answer it; else
-  # `{:invalid, {:kept, 0, {:not_open, point, question}}}`, with `point` counted from 1.
-  # The format check passed, so the file is one JSON document of the verdict's format. The
-  # newest questions, where their file cannot be read, are `{:error, :store_unavailable}`.
-  defp points_open(%WorkItem{} = held, %Artifact{type: "verdict"}, [file]) do
+  # The `about` of each question that a run's version of the questions adds, or whose
+  # `about` it changes (`Apiary.Explore.Questions.abouts/2`), points at an output of the
+  # work item: an artifact of its `type` and `name` whose newest version that no cancelled
+  # run wrote is no withdrawal, else `{:error, {:about, id, type, name}}`. An `item` of the
+  # acceptance criteria is the id of a criterion in some version of them that no cancelled
+  # run wrote, a criterion removed or dropped later too, else
+  # `{:error, {:about_item, id, type, name, item}}`; an item of another type is not
+  # checked, because Qory Apiary does not read the entries of other outputs. The abouts
+  # are checked in the questions' order, and each output is read once per push: its
+  # versions in one query, and, for an item, the file of each of its versions once
+  # (`output_read/3`). A file that cannot be read is `{:error, :store_unavailable}`.
+  defp abouts_kept(Questions, artifact, newest, document) do
+    newest
+    |> Questions.abouts(document)
+    |> Enum.reduce_while({:ok, %{}}, fn {id, about}, {:ok, outputs} ->
+      case about_kept(artifact.work_item_id, id, about, outputs) do
+        {:ok, outputs} -> {:cont, {:ok, outputs}}
+        refused -> {:halt, refused}
+      end
+    end)
+    |> case do
+      {:ok, _outputs} -> :ok
+      refused -> refused
+    end
+  end
+
+  defp abouts_kept(_module, _artifact, _newest, _document), do: :ok
+
+  defp about_kept(_work_item_id, _id, %{"work_item" => true}, outputs), do: {:ok, outputs}
+
+  defp about_kept(work_item_id, id, %{"type" => type, "name" => name} = about, outputs) do
+    item = if type == "acceptance-criteria", do: about["item"]
+
+    with {:ok, output, outputs} <- output_read(outputs, {work_item_id, type, name}, item) do
+      cond do
+        output.versions == [] or hd(output.versions).withdrawn ->
+          {:error, {:about, id, type, name}}
+
+        is_nil(item) or MapSet.member?(output.items, item) ->
+          {:ok, outputs}
+
+        true ->
+          {:error, {:about_item, id, type, name, item}}
+      end
+    end
+  end
+
+  # The output `{work_item_id, type, name}` as `outputs` read it in this push, else read
+  # now: `%{versions:, items:}`, its versions that no cancelled run wrote, newest first,
+  # (`output_versions/1`), and, where an `item` asks for them, the ids of the criteria in
+  # any of those versions, nil until then. Returns the output and `outputs` with it.
+  defp output_read(outputs, key, item) do
+    output = Map.get_lazy(outputs, key, fn -> %{versions: output_versions(key), items: nil} end)
+
+    case output do
+      %{items: nil, versions: versions} when is_binary(item) ->
+        with {:ok, items} <- criterion_ids(versions) do
+          output = %{output | items: items}
+          {:ok, output, Map.put(outputs, key, output)}
+        end
+
+      output ->
+        {:ok, output, Map.put(outputs, key, output)}
+    end
+  end
+
+  # Every version of the acceptance criteria, whose items are read; the newest alone of
+  # any other output.
+  defp output_versions({work_item_id, type, name}) do
+    query =
+      from v in Version,
+        as: :version,
+        join: a in assoc(v, :artifact),
+        where: a.work_item_id == ^work_item_id and a.type == ^type and a.name == ^name,
+        where: not exists(Apiary.Runs.Run.cancelled_dispatch_run(:version, :run_id)),
+        order_by: [desc: v.number],
+        preload: [files: ^files_query()]
+
+    if type == "acceptance-criteria",
+      do: Repo.all(query),
+      else: Repo.all(from v in query, limit: 1)
+  end
+
+  # The ids of the criteria in each version of the acceptance criteria that is no
+  # withdrawal, each version's file read once. A push with a criterion item reads every
+  # criteria version's file once.
+  defp criterion_ids(versions) do
+    Enum.reduce_while(versions, {:ok, MapSet.new()}, fn
+      %Version{withdrawn: true}, acc ->
+        {:cont, acc}
+
+      version, {:ok, ids} ->
+        case Apiary.Stages.Artifacts.stored_json(version) do
+          {:ok, %{"criteria" => criteria}} when is_list(criteria) ->
+            {:cont, {:ok, Enum.reduce(criteria, ids, &criterion_id/2)}}
+
+          {:ok, _none} ->
+            {:cont, {:ok, ids}}
+
+          {:error, :store_unavailable} = error ->
+            {:halt, error}
+        end
+    end)
+  end
+
+  defp criterion_id(%{"id" => id}, ids) when is_binary(id), do: MapSet.put(ids, id)
+  defp criterion_id(_criterion, ids), do: ids
+
+  # A verdict, checked under the work item's lock: its `track`, where it has one, is a track
+  # that the gate of the stage the version is made in offers (`track_offered/3`); and the
+  # question of each `answer` point is open in the newest questions, and is a question of the
+  # work item's current take in (`Apiary.Explore.Questions.open_in_take_in/2`), so the person
+  # can answer it; else `{:invalid, {:kept, 0, {:not_open, point, question}}}`, with `point`
+  # counted from 1. The format check passed, so the file is one JSON document of the
+  # verdict's format. The newest questions, where their file cannot be read, are
+  # `{:error, :store_unavailable}`. A `passed` verdict of a stage that owns an open blocking
+  # finding is `{:error, {:open_blocking_findings, _}}` (`Apiary.Findings.gate/2`); the
+  # posts of findings lock the work item too.
+  defp verdict_kept(%WorkItem{} = held, %Artifact{type: "verdict"}, fields, [file]) do
     with {:ok, text} <- File.read(file.staged.path),
-         {:ok, %{} = document} <- Jason.decode(text) do
+         {:ok, %{} = document} <- Jason.decode(text),
+         :ok <- track_offered(held, fields.stage_id, document),
+         :ok <- passed_kept(held, fields.stage_id, document) do
       case answer_points(document) do
         [] -> :ok
         answers -> answers_open(held, answers)
       end
     else
+      {:error, {:invalid, _reason}} = refused -> refused
+      {:error, {:open_blocking_findings, _findings}} = refused -> refused
       _unreadable -> {:error, {:invalid, {:unreadable, 0}}}
     end
   end
 
-  defp points_open(_held, _artifact, _staged), do: :ok
+  defp verdict_kept(_held, _artifact, _fields, _staged), do: :ok
+
+  # The stage `stage_id` of the work item's process version may pass, for the verdict
+  # `passed`.
+  defp passed_kept(held, stage_id, %{"verdict" => "passed"}) when is_binary(stage_id) do
+    stage = held |> Processes.version_for() |> Processes.stage(stage_id)
+    Findings.gate(held, stage || %{"id" => stage_id, "name" => nil})
+  end
+
+  defp passed_kept(_held, _stage_id, _document), do: :ok
+
+  # The gate of the stage `stage_id` of the work item's process version offers the track of
+  # the verdict, `%{"track" => %{"id" => id}}`; no stage, or a stage whose gate offers none,
+  # offers none.
+  defp track_offered(held, stage_id, %{"track" => %{"id" => id}}) when is_binary(id) do
+    stage = held |> Processes.version_for() |> Processes.stage(stage_id)
+    ids = (stage && get_in(stage, ["gate", "tracks"])) || []
+
+    if id in ids,
+      do: :ok,
+      else:
+        {:error,
+         {:invalid, {:track_not_offered, %{stage: stage && stage["name"], ids: ids, id: id}}}}
+  end
+
+  defp track_offered(_held, _stage_id, _document), do: :ok
 
   defp answer_points(%{"points" => points}) when is_list(points) do
     for {%{"action" => "answer", "question" => question}, point} <- Enum.with_index(points, 1),
@@ -1308,8 +1845,11 @@ defmodule Apiary.Artifacts do
       writer: writer.writer,
       run_id: writer.run_id,
       user_id: writer.user_id,
+      workflow: Map.get(writer, :workflow),
       stage_id: fields.stage_id,
       note: fields.note,
+      decision_id: fields.decision,
+      withdrawn: Map.get(fields, :withdrawn, false),
       inserted_at: now
     })
   end
@@ -1377,7 +1917,11 @@ defmodule Apiary.Artifacts do
     Repo.all(
       from v in versions_query(),
         where: v.artifact_id == ^id,
-        preload: [:user, run: [run: ^runs_query()], files: ^files_query()]
+        preload: [
+          :user,
+          run: [run: ^runs_query()],
+          files: ^files_query()
+        ]
     )
   end
 
@@ -1392,7 +1936,28 @@ defmodule Apiary.Artifacts do
             a.name == ^name,
         order_by: [desc: v.number],
         limit: 1,
-        preload: [:user, run: [run: ^runs_query()], artifact: a, files: ^files_query()]
+        preload: [
+          :user,
+          run: [run: ^runs_query()],
+          artifact: a,
+          files: ^files_query()
+        ]
+    )
+  end
+
+  # numbered/4 is the version `number` of the artifact `type` and `name` of the work item,
+  # with its files, nil for none.
+  @doc false
+  @spec numbered(WorkItem.t(), String.t(), String.t(), integer) :: Version.t() | nil
+  def numbered(%WorkItem{id: id, workspace_id: workspace_id}, type, name, number)
+      when is_integer(number) do
+    Repo.one(
+      from v in Version,
+        join: a in assoc(v, :artifact),
+        where:
+          a.work_item_id == ^id and a.workspace_id == ^workspace_id and a.type == ^type and
+            a.name == ^name and v.number == ^number,
+        preload: [files: ^files_query()]
     )
   end
 
@@ -1405,7 +1970,12 @@ defmodule Apiary.Artifacts do
     Repo.one!(
       from v in Version,
         where: v.public_id == ^id,
-        preload: [:artifact, :user, run: [run: ^runs_query()], files: ^files_query()]
+        preload: [
+          :artifact,
+          :user,
+          run: [run: ^runs_query()],
+          files: ^files_query()
+        ]
     )
   end
 
@@ -1427,6 +1997,82 @@ defmodule Apiary.Artifacts do
           ])
       )
 
+  # with_sessions/1 reads the sessions of each version's run, and whether its stage's
+  # sequence has a loop (`loop`, nil where the run's process version or stage is not
+  # found), into a version, a list of versions, or a list of artifacts with their
+  # versions, as `list/1` returns them. Only `ApiaryWeb.ArtifactComponents.writer/2`
+  # needs them, for the round.
+  @doc false
+  @spec with_sessions(Version.t() | [Version.t() | Artifact.t()]) ::
+          Version.t() | [Version.t() | Artifact.t()]
+  def with_sessions([%Artifact{} | _rest] = artifacts) do
+    artifacts = Repo.preload(artifacts, versions: [run: [sessions: sessions_query()]])
+    loops = artifacts |> Enum.flat_map(& &1.versions) |> loops()
+    Enum.map(artifacts, &%{&1 | versions: Enum.map(&1.versions, fn v -> with_loop(v, loops) end)})
+  end
+
+  def with_sessions(versions) do
+    versions = Repo.preload(versions, run: [sessions: sessions_query()])
+    loops = versions |> List.wrap() |> loops()
+
+    if is_list(versions),
+      do: Enum.map(versions, &with_loop(&1, loops)),
+      else: with_loop(versions, loops)
+  end
+
+  defp with_loop(%{run: %DispatchRun{} = run} = version, loops),
+    do: %{version | run: %{run | loop: loops[{run.process_version_id, run.stage_id}]}}
+
+  defp with_loop(version, _loops), do: version
+
+  # Whether the stage has a loop in its sequence, by process version id and stage id, for
+  # each run of `versions` that has sessions.
+  defp loops(versions) do
+    keys =
+      for %{run: %DispatchRun{sessions: [_ | _]} = run} <- versions,
+          is_binary(run.process_version_id),
+          uniq: true,
+          do: {run.process_version_id, run.stage_id}
+
+    stage_loops(keys)
+  end
+
+  defp stage_loops([]), do: %{}
+
+  defp stage_loops(keys) do
+    documents =
+      Repo.all(
+        from v in ProcessVersion,
+          where: v.id in ^Enum.map(keys, &elem(&1, 0)),
+          select: {v.id, v.document}
+      )
+      |> Map.new()
+
+    # A stage the document does not have is left out: its `loop` stays nil, unknown.
+    for {version_id, stage_id} = key <- keys,
+        stage = Apiary.Processes.stage(documents[version_id], stage_id),
+        into: %{},
+        do: {key, Apiary.Stages.Runner.first_loop(stage) != nil}
+  end
+
+  # The sessions of a run of a stage with `shared_run: true`: their place and when each
+  # was written, in the order they ran.
+  defp sessions_query,
+    do:
+      from(s in Apiary.Stages.Session,
+        order_by: s.sequence,
+        select:
+          struct(s, [
+            :id,
+            :dispatch_run_id,
+            :sequence,
+            :round,
+            :stage_entry,
+            :loop_entry,
+            :inserted_at
+          ])
+      )
+
   # cancelled?/1 is whether a run a member cancelled wrote `version`
   # (`Apiary.Runs.Run.cancel_requested?/1`), as `list/1` and the other reads here preload
   # its run: such a version stays, marked, and counts for no stage. False for a person's
@@ -1436,10 +2082,63 @@ defmodule Apiary.Artifacts do
   def cancelled?(%{writer: :run, run: %{run: run}}), do: Apiary.Runs.Run.cancel_requested?(run)
   def cancelled?(_version), do: false
 
+  # name_order/1 is the sort key of an artifact's name among the names of one type: `main`
+  # first, then the others by their words, a number among them by its value, so
+  # `scenario-2` comes before `scenario-10`.
+  @doc false
+  @spec name_order(String.t()) :: {boolean, [String.t() | integer]}
+  def name_order(name) when is_binary(name) do
+    parts =
+      for part <- Regex.split(~r/(\d+)/, name, include_captures: true, trim: true),
+          do: if(part =~ ~r/^\d+$/, do: String.to_integer(part), else: part)
+
+    {name != "main", parts}
+  end
+
+  # newest_counted/1 is the newest version of `artifact` that no run a member cancelled
+  # wrote (`cancelled?/1`), for versions newest first; nil for none.
+  @doc false
+  @spec newest_counted(Artifact.t() | map) :: Version.t() | map | nil
+  def newest_counted(%{versions: versions}) when is_list(versions),
+    do: Enum.find(versions, &(not counted_out?(&1)))
+
+  def newest_counted(_artifact), do: nil
+
+  # withdrawn?/1 is whether the newest version of `artifact` that no cancelled run wrote
+  # (`cancelled?/1`) is a withdrawal (`withdraw/4`), for an artifact whose versions are
+  # newest first, as `list/1` reads them and `Apiary.Stages.artifact_index/1` returns them,
+  # with `cancelled` set. A withdrawal by a run a member cancelled counts for nothing, as
+  # every other version that run wrote. False for an artifact with no such version.
+  @doc false
+  @spec withdrawn?(Artifact.t() | map) :: boolean
+  def withdrawn?(%{versions: versions}) when is_list(versions),
+    do: match?(%{withdrawn: true}, Enum.find(versions, &(not counted_out?(&1))))
+
+  def withdrawn?(_artifact), do: false
+
+  defp counted_out?(%{cancelled: cancelled}) when is_boolean(cancelled), do: cancelled
+  defp counted_out?(version), do: cancelled?(version)
+
+  # not_withdrawn_name/0 is the condition, on an artifact bound as `:artifact`, that its
+  # newest version that no cancelled run wrote is not a withdrawal: the rule of
+  # `withdrawn?/1` in SQL.
+  @doc false
+  @spec not_withdrawn_name() :: Ecto.Query.dynamic_expr()
+  def not_withdrawn_name do
+    dynamic(
+      [artifact: a],
+      fragment(
+        "NOT coalesce((SELECT n.withdrawn FROM artifact_versions n WHERE n.artifact_id = ? AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.dispatch_run_id = n.run_id AND r.cancel_requested_at IS NOT NULL) ORDER BY n.number DESC LIMIT 1), false)",
+        a.id
+      )
+    )
+  end
+
   @doc false
   @spec open_file(ArtifactFile.t()) :: {:ok, Path.t() | Enumerable.t()} | {:error, term}
   def open_file(%ArtifactFile{store_key: key}), do: Store.impl().open(key)
 
+  # exists?/3 is whether `stage_id` made a stored version of `type_name` (`made_in/3`).
   @doc false
   @spec exists?(WorkItem.t(), String.t(), String.t()) :: boolean
   def exists?(%WorkItem{} = work_item, stage_id, type_name)
@@ -1460,23 +2159,29 @@ defmodule Apiary.Artifacts do
   def exists?(%WorkItem{}, _stage_id, _type_name), do: false
 
   # The content types of the files of each version of `type`, of any name, made in
-  # `stage_id`, but by a run a member cancelled (`cancelled?/1`): a list per version. A
-  # version has one file or more.
+  # `stage_id`, but by a run a member cancelled (`cancelled?/1`) and of a name whose newest
+  # version is a withdrawal (`withdrawn?/1`): a list per version. A version here has one
+  # file or more, so a withdrawal, which has none, is never in the list.
   defp made_in(%WorkItem{id: id, workspace_id: workspace_id}, stage_id, type) do
     Repo.all(
       from v in Version,
         as: :version,
         join: a in assoc(v, :artifact),
+        as: :artifact,
         join: f in assoc(v, :files),
         where:
           a.work_item_id == ^id and a.workspace_id == ^workspace_id and a.type == ^type and
             v.stage_id == ^stage_id,
         where: not exists(Apiary.Runs.Run.cancelled_dispatch_run(:version, :run_id)),
+        where: ^not_withdrawn_name(),
         group_by: v.id,
         select: fragment("array_agg(?)", f.content_type)
     )
   end
 
   defp versions_query, do: from(v in Version, order_by: [desc: v.number])
-  defp files_query, do: from(f in ArtifactFile, order_by: f.filename)
+
+  @doc false
+  # The query of a version's file rows, in the order of their names, to preload.
+  def files_query, do: from(f in ArtifactFile, order_by: f.filename)
 end

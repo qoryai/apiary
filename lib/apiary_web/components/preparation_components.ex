@@ -75,6 +75,7 @@ defmodule ApiaryWeb.PreparationComponents do
   """
   use Phoenix.Component
   use Gettext, backend: ApiaryWeb.Gettext
+  use ApiaryWeb, :verified_routes
 
   import ApiaryWeb.CoreComponents, only: [icon: 1]
   import ApiaryWeb.ExternalText, only: [external_text: 1]
@@ -83,7 +84,7 @@ defmodule ApiaryWeb.PreparationComponents do
 
   alias Apiary.ExternalText
   alias Apiary.Runs.Preparation
-  alias ApiaryWeb.{Format, MachineTypeWords, RunPageComponents}
+  alias ApiaryWeb.{Format, MachineTypeWords, RunPageComponents, SubmissionComponents}
   alias Phoenix.LiveView.JS
 
   # The most of a machine log the list shows, in bytes.
@@ -223,6 +224,12 @@ defmodule ApiaryWeb.PreparationComponents do
   attr :run_state, :string, default: nil
   attr :cancelling, :boolean, default: false
   attr :wall, :boolean, default: true
+
+  attr :submissions, :map,
+    default: nil,
+    doc:
+      "the submissions of the versions the run stored (`Apiary.Submissions.for_run/3`), for the Submission block under the version list of Save the outputs; nil for none"
+
   slot :session
 
   def run_list(assigns) do
@@ -327,6 +334,7 @@ defmodule ApiaryWeb.PreparationComponents do
                   preparation={@preparation}
                   alive={@alive}
                   session={@session}
+                  submissions={@submissions}
                 />
               </li>
             </ol>
@@ -360,6 +368,7 @@ defmodule ApiaryWeb.PreparationComponents do
   attr :preparation, :map, required: true
   attr :alive, :boolean, required: true
   attr :session, :list, default: [], doc: "the `session` slot of `run_list/1`"
+  attr :submissions, :map, default: nil, doc: "as `run_list/1`'s"
 
   # A step inside a step, with no start or duration shown: a step of the run, with its output
   # and cause line; a step made of steps, as Prepare the session; Run the agent, with its
@@ -390,9 +399,24 @@ defmodule ApiaryWeb.PreparationComponents do
     ~H"""
     <.flow id={"#{@id}-#{@node.key}"} node={@node} alive={@alive} times={false}>
       <.events lines={@node.events} />
+      <%!-- The submissions the run stored, under the versions of Save the outputs. --%>
+      <SubmissionComponents.block
+        :for={version <- @node.versions}
+        :if={@submissions && @submissions.rows[version.public_id]}
+        id={"#{@id}-#{@node.key}-submission-#{version.number}"}
+        row={@submissions.rows[version.public_id]}
+        type={@submissions.type}
+        names={@submissions.names}
+      />
       <ol :if={@node.children != []} class="q-prep-steps">
         <li :for={child <- @node.children}>
-          <.inner_step id={@id} node={child} preparation={@preparation} alive={@alive} />
+          <.inner_step
+            id={@id}
+            node={child}
+            preparation={@preparation}
+            alive={@alive}
+            submissions={@submissions}
+          />
         </li>
       </ol>
       {if @node.kind == :agent and @node.session != nil,
@@ -1031,6 +1055,7 @@ defmodule ApiaryWeb.PreparationComponents do
       at: nil,
       ended_at: nil,
       events: [],
+      versions: [],
       children: [],
       text: nil,
       open: nil,
@@ -1125,7 +1150,7 @@ defmodule ApiaryWeb.PreparationComponents do
   # A queued run's list: Queue the run, running since the run of the queue began
   # to wait, then each step after it, not run yet.
   defp queued_nodes(%{queued_at: at} = queued) do
-    reason = Map.get(queued, :reason)
+    reason = queued |> Map.get(:reason) |> with_key_page(Map.get(queued, :organisation))
     type = Map.get(queued, :machine_type)
 
     queue =
@@ -1204,6 +1229,24 @@ defmodule ApiaryWeb.PreparationComponents do
 
   defp waiting_fix(_reason, _queued), do: nil
 
+  # A reason about a model key (`Apiary.Runs.Waiting`: `{kind, provider's public id, key}`)
+  # with the path of the key's page, Organisation settings › Model provider keys, in place of
+  # the provider's id; none without the run's organisation.
+  defp with_key_page({kind, _provider_id, %{id: nil, identity: identity}}, _organisation)
+       when kind in [:refreshing, :restart, :sign_in, :new_key],
+       do: {kind, identity, nil}
+
+  defp with_key_page({kind, provider_id, %{id: id, identity: identity}}, %{} = organisation)
+       when kind in [:refreshing, :restart, :sign_in, :new_key] and is_binary(provider_id) do
+    {kind, identity, ~p"/#{organisation}/settings/model-providers/#{provider_id}/keys/#{id}/edit"}
+  end
+
+  defp with_key_page({kind, _provider_id, %{identity: identity}}, nil)
+       when kind in [:refreshing, :restart, :sign_in, :new_key],
+       do: {kind, identity, nil}
+
+  defp with_key_page(reason, _organisation), do: reason
+
   defp pool_words(:instance), do: gettext("Qory Pool")
   defp pool_words(pool), do: ExternalText.line(pool)
 
@@ -1227,6 +1270,50 @@ defmodule ApiaryWeb.PreparationComponents do
         "Waiting for a model key: every key of %{provider} is in cooldown until %{time}.",
         provider: ExternalText.line(provider),
         time: cooldown_time(until)
+      )
+
+  defp waiting_words({:cooldown_or_new_key, nil, until}),
+    do:
+      gettext(
+        "Waiting for a model key: every model key is in cooldown until %{time} or needs a new key.",
+        time: cooldown_time(until)
+      )
+
+  defp waiting_words({:cooldown_or_new_key, provider, until}),
+    do:
+      gettext(
+        "Waiting for a model key: every key of %{provider} is in cooldown until %{time} or needs a new key.",
+        provider: ExternalText.line(provider),
+        time: cooldown_time(until)
+      )
+
+  # The key's identity line is a link to the key's edit page.
+  defp waiting_words({:sign_in, key, path}),
+    do:
+      rich_gettext(
+        "Waiting for a model key: sign in to ChatGPT again for %{identity}.",
+        identity: key_link(path, key)
+      )
+
+  defp waiting_words({:refreshing, key, path}),
+    do:
+      rich_gettext(
+        "Waiting for a model key: refreshing the ChatGPT sign-in of %{identity}.",
+        identity: key_link(path, key)
+      )
+
+  defp waiting_words({:restart, key, path}),
+    do:
+      rich_gettext(
+        "Waiting for a model key: the server is restarting; the ChatGPT sign-in of %{identity} refreshes after it starts.",
+        identity: key_link(path, key)
+      )
+
+  defp waiting_words({:new_key, key, path}),
+    do:
+      rich_gettext(
+        "Waiting for a model key: enter a new value for %{identity}.",
+        identity: key_link(path, key)
       )
 
   defp waiting_words({:image, target, :queued}),
@@ -1272,9 +1359,12 @@ defmodule ApiaryWeb.PreparationComponents do
 
   defp waiting_words(_reason), do: nil
 
+  defp key_link(nil, identity), do: ExternalText.line(identity)
+  defp key_link(path, identity), do: {:link, path, ExternalText.line(identity)}
+
   @doc false
   # cooldown_time/2 is the end of a cooldown in the reader's time zone at `now`, as a key's
-  # row on Model providers shows it (`ApiaryWeb.Format.week_time/2`): the time of day
+  # row on Model provider keys shows it (`ApiaryWeb.Format.week_time/2`): the time of day
   # alone on the reader's day, "14:00", the weekday on one of the six days after it,
   # "Fri 14:00", else with its date, "26 Sept, 14:00".
   @spec cooldown_time(DateTime.t(), DateTime.t()) :: String.t()
@@ -1460,6 +1550,7 @@ defmodule ApiaryWeb.PreparationComponents do
       duration_ms: row.duration_ms,
       ticking: row.ticking,
       events: events,
+      versions: place.versions,
       children: Enum.map(place.pushes, &step_node/1)
     )
   end
@@ -1685,7 +1776,10 @@ defmodule ApiaryWeb.PreparationComponents do
 
   defp succeeded(finished), do: finished
 
-  defp exit_state(%{state: "paused", reason: "model_key_limit"}), do: "paused"
+  defp exit_state(%{state: "paused", reason: reason})
+       when reason in ["model_key_limit", "model_key_switch"],
+       do: "paused"
+
   # A pause for any other reason, or none, is no end the contract has: failed, as the run
   # reads it (`Apiary.Runs.Fold.exit_state/2`).
   defp exit_state(%{state: "paused"}), do: "failed"

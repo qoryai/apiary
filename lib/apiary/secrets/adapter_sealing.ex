@@ -32,22 +32,29 @@ defmodule Apiary.Secrets.AdapterSealing do
   **The plaintext**: compact JSON, `{"version":1,"secrets":[{"name":…,"value":…}]}`, at most
   16 secrets, each name once, of lower-case letters, digits, dots, underscores and hyphens,
   1 to 64 characters, starting with a letter or a digit, each value 1 to 16,384 bytes of
-  UTF-8 without a NUL. A delivery writes them sorted by name.
+  UTF-8 without a NUL. A delivery writes them sorted by name. An opened plaintext may have
+  members that the contract does not define, at the top or in an entry: each is ignored,
+  and only `name` and `value` of an entry are kept. A plaintext whose `must_understand`
+  lists a member other than `version`, `secrets` and an entry's `name` and `value` is
+  refused, as are a list of more than 32 pointers, a pointer twice, and a pointer of more
+  than 256 bytes.
 
   Nothing of a key, the shared secret or a value leaves this module in an error: each
   refusal is an atom.
   """
 
   alias Apiary.Adapters.Wire
-  alias Apiary.Contract.Ed25519
+  alias Apiary.Contract.{Ed25519, MustUnderstand}
   alias Apiary.Secrets.{Hpke, Instance, InstanceSecretValue}
   alias Apiary.SigningKey
 
   @suite "x25519-sha256-aes256gcm"
   @upload_domain "qory adapter secrets upload v1"
   @delivery_domain "qory adapter secrets v1"
-  @plaintext_keys ~w(secrets version)
   @entry_keys ~w(name value)
+  # The members of a plaintext that `plaintext/1` reads: every member its schema defines.
+  @plaintext_reads [["secrets"], ["secrets", :index]] ++
+                     Enum.map(@entry_keys, &["secrets", :index, &1]) ++ [["version"]]
 
   @typedoc "Whom a delivery is sealed for: the adapter's public id, and the access key the request verified under, its id and its Ed25519 public key."
   @type recipient :: %{
@@ -148,15 +155,22 @@ defmodule Apiary.Secrets.AdapterSealing do
 
   defp strict(_value), do: :error
 
+  @doc false
+  # plaintext_reads/0 is the members of a plaintext that `plaintext/1` reads, as
+  # `Apiary.Contract.MustUnderstand.check/2` takes them.
+  @spec plaintext_reads() :: [MustUnderstand.pointer()]
+  def plaintext_reads, do: @plaintext_reads
+
   @doc """
   plaintext/1 reads the bytes of a plaintext: `{:ok, values}`, sorted by name, or
-  `{:error, :plaintext}`. An object that repeats a member, at any depth, is refused.
+  `{:error, :plaintext}`. An object that repeats a member, at any depth, is refused, and
+  so is a plaintext whose `must_understand` lists a member that it does not read.
   """
   @spec plaintext(binary) :: {:ok, [InstanceSecretValue.t()]} | {:error, :plaintext}
   def plaintext(pt) when is_binary(pt) do
     with true <- String.valid?(pt),
          {:ok, %{"version" => 1, "secrets" => secrets} = doc} <- Wire.decode(pt),
-         true <- Enum.sort(Map.keys(doc)) == @plaintext_keys,
+         :ok <- MustUnderstand.check(Map.get(doc, "must_understand", :absent), @plaintext_reads),
          true <- is_list(secrets),
          {:ok, values} <- entries(secrets),
          true <- Instance.valid_values?(values) do
@@ -170,11 +184,9 @@ defmodule Apiary.Secrets.AdapterSealing do
 
   defp entries(secrets) do
     Enum.reduce_while(secrets, {:ok, []}, fn
-      %{"name" => name, "value" => value} = entry, {:ok, acc}
+      %{"name" => name, "value" => value}, {:ok, acc}
       when is_binary(name) and is_binary(value) ->
-        if Enum.sort(Map.keys(entry)) == @entry_keys,
-          do: {:cont, {:ok, [%InstanceSecretValue{value_id: name, value: value} | acc]}},
-          else: {:halt, :error}
+        {:cont, {:ok, [%InstanceSecretValue{value_id: name, value: value} | acc]}}
 
       _entry, _acc ->
         {:halt, :error}

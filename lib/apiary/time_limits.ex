@@ -1,8 +1,13 @@
 defmodule Apiary.TimeLimits do
   # The time limits of a workspace: the whole minutes, 15 to 1440, that a run of one
   # workflow may take (`Apiary.TimeLimits.TimeLimit`), set at the workspace or at a target
-  # of it, and resolved for each run by `Apiary.TimeLimits.Resolution`. A run's workflow
-  # is read from the stacks of its places (`Apiary.Stacks.workflow/2`).
+  # of it, and resolved for each run by `Apiary.TimeLimits.Resolution`. With the workflow
+  # model, a run's workflow is its stage entry's (`Apiary.Stages.run_workflow/1`); without
+  # it, the workflow of the one row with a workflow at the run's places, else the first
+  # workflow of the current process version (`Apiary.Stacks.workflow/2`). A workflow with
+  # no limit at either place has the default, 180 minutes (`default_minutes/0`). This
+  # table is the one source of a limit: the process document has none, and a save here
+  # makes no process version.
   #
   # ## Places
   #
@@ -15,7 +20,12 @@ defmodule Apiary.TimeLimits do
   # one entry of it in its transaction, about the limit: `details.change` is
   # `time_limit_set`, `time_limit_changed` or `time_limit_removed`, with the `workflow`,
   # the target's `target_id`, and `name`, the place's name; `before` and `after` have the
-  # `minutes`. Reading asks no action.
+  # `minutes`. Reading asks no action. A limit at the workspace is deleted with no action
+  # asked when the workspace no longer keeps its workflow
+  # (`Apiary.Processes.kept_workflows/1`), by the change that leaves it unused
+  # (`delete_unkept/3`): its entry is `time_limit_removed`, as the scope of that change,
+  # with `details.cause` `workflow_not_in_use`. Such a delete holds the workspace's row
+  # `FOR NO KEY UPDATE`, then the limit's row `FOR UPDATE`.
   #
   # Everything here needs the feature `factory`, shown to the scope: with it off, every
   # function answers `{:error, :not_found}`. A read checks the feature itself; a write
@@ -47,6 +57,7 @@ defmodule Apiary.TimeLimits do
   @workflow ~r/\A[a-z][a-z0-9-]{0,54}\z/
   @min_minutes 15
   @max_minutes 1440
+  @default_minutes 180
 
   @typedoc "Whose limit: the scope's workspace, or a target of it."
   @type holder :: :workspace | Target.t()
@@ -55,6 +66,12 @@ defmodule Apiary.TimeLimits do
   # minutes_range/0 is the minutes a limit may have.
   @spec minutes_range() :: Range.t()
   def minutes_range, do: @min_minutes..@max_minutes
+
+  @doc false
+  # default_minutes/0 is the minutes of a workflow with no limit at the run's target or
+  # workspace: 3 hours.
+  @spec default_minutes() :: pos_integer
+  def default_minutes, do: @default_minutes
 
   ## Reading
 
@@ -129,7 +146,8 @@ defmodule Apiary.TimeLimits do
   # put_limit/4 sets the limit for the runs of `workflow` at `holder` to `minutes`,
   # replacing what the place had, under `time_limit.edit`, and leaves an entry of it in
   # the trail (the moduledoc). `{:ok, limit}`, or `{:error, refusal}`: a changeset with
-  # the reason on its field, or a reason of `Apiary.Access`. No page calls it yet.
+  # the reason on its field, or a reason of `Apiary.Access`. The stage panel of
+  # Workspace settings › Workflows calls it (`ApiaryWeb.StagesLive.Index`).
   @spec put_limit(Scope.t(), holder, String.t(), term) ::
           {:ok, TimeLimit.t()} | {:error, Access.reason() | Ecto.Changeset.t()}
   def put_limit(%Scope{} = scope, holder, workflow, minutes) do
@@ -143,7 +161,8 @@ defmodule Apiary.TimeLimits do
   # delete_limit/3 removes the limit for the runs of `workflow` at `holder`, so the next
   # place in the order applies, under `time_limit.edit`, and leaves an entry of it in the
   # trail. `{:ok, limit}`, as it was, `{:error, :not_found}` for a place with no limit
-  # for the workflow, or another reason of `Apiary.Access`. No page calls it yet.
+  # for the workflow, or another reason of `Apiary.Access`. The stage panel calls it for
+  # a field left empty.
   @spec delete_limit(Scope.t(), holder, String.t()) ::
           {:ok, TimeLimit.t()} | {:error, Access.reason()}
   def delete_limit(%Scope{} = scope, holder, workflow) when is_binary(workflow) do
@@ -159,6 +178,39 @@ defmodule Apiary.TimeLimits do
 
         nil ->
           {:error, :not_found}
+      end
+    end)
+  end
+
+  @doc false
+  # delete_unkept/3 deletes the limits of `workspace`, at the workspace, whose workflow is
+  # not in `kept`, the workflows the workspace keeps
+  # (`Apiary.Processes.kept_workflows/1`), each with a `time_limit_removed` entry as
+  # `scope`, with `details.cause` `workflow_not_in_use`. It asks no action: the change that
+  # leaves the workflow unused is the cause. The caller holds the workspace's row
+  # `FOR NO KEY UPDATE`, in its transaction.
+  @spec delete_unkept(Scope.t(), Workspace.t(), MapSet.t(String.t())) :: :ok | {:error, term}
+  def delete_unkept(%Scope{} = scope, %Workspace{} = workspace, %MapSet{} = kept) do
+    at = %{workspace: workspace, target: nil}
+
+    from(l in TimeLimit,
+      where:
+        l.workspace_id == ^workspace.id and is_nil(l.target_id) and
+          l.workflow not in ^MapSet.to_list(kept),
+      order_by: l.id,
+      lock: "FOR UPDATE"
+    )
+    |> Repo.all()
+    |> Enum.reduce_while(:ok, fn limit, :ok ->
+      with {:ok, deleted} <- Repo.delete(limit),
+           {:ok, _entry} <-
+             record(scope, at, deleted, "time_limit_removed", %{
+               before: %{minutes: limit.minutes},
+               cause: "workflow_not_in_use"
+             }) do
+        {:cont, :ok}
+      else
+        {:error, reason} -> {:halt, {:error, reason}}
       end
     end)
   end
@@ -241,9 +293,12 @@ defmodule Apiary.TimeLimits do
   end
 
   defp record(scope, at, limit, change, data) do
+    {cause, data} = Map.pop(data, :cause)
+
     details =
       %{change: change, workflow: limit.workflow, name: place_name(at)}
       |> then(&if(at.target, do: Map.put(&1, :target_id, at.target.id), else: &1))
+      |> then(&if(cause, do: Map.put(&1, :cause, cause), else: &1))
 
     Audit.record(Repo, scope, :"time_limit.edit", limit, Map.put(data, :details, details))
   end

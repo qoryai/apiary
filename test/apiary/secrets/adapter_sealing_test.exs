@@ -171,8 +171,8 @@ defmodule Apiary.Secrets.AdapterSealingTest do
             %{"version" => 1, "secrets" => [%{"name" => "signing-key", "value" => ""}]},
             %{"version" => 1, "secrets" => [%{"name" => "Signing-Key", "value" => "v"}]},
             %{"version" => 2, "secrets" => []},
-            %{"version" => 1, "secrets" => [], "more" => true},
-            %{"version" => 1, "secrets" => [%{"name" => "k", "value" => "v", "more" => 1}]},
+            %{"secrets" => []},
+            %{"version" => 1},
             %{"version" => 1, "secrets" => [%{"name" => "k", "value" => 1}]},
             %{"version" => 1, "secrets" => [%{"name" => "k", "value" => "a" <> <<0>>}]},
             %{
@@ -189,6 +189,69 @@ defmodule Apiary.Secrets.AdapterSealingTest do
 
       assert AdapterSealing.plaintext(<<0xFF>>) == {:error, :plaintext}
       assert AdapterSealing.plaintext(~s({"version":1,"secrets":[]})) == {:ok, []}
+    end
+
+    @fixtures Path.expand("../../fixtures/integration-contract/adapter", __DIR__)
+    @schema Path.expand(
+              "../../fixtures/contract/integration/v1/adapter-secrets-plaintext.schema.json",
+              __DIR__
+            )
+
+    test "reads every member its schema defines" do
+      assert Apiary.MustUnderstandPointers.reads(AdapterSealing.plaintext_reads()) ==
+               Apiary.MustUnderstandPointers.schema(@schema)
+    end
+
+    test "with a member the contract does not define, at the top or in an entry, opens as without it" do
+      one = [%{"name" => "k", "value" => "v"}]
+      read = AdapterSealing.plaintext(Jason.encode!(%{"version" => 1, "secrets" => one}))
+      assert {:ok, [%InstanceSecretValue{value_id: "k", value: "v"}]} = read
+
+      for doc <- [
+            %{"version" => 1, "secrets" => one, "more" => true},
+            %{"version" => 1, "secrets" => [%{"name" => "k", "value" => "v", "more" => 1}]},
+            %{"version" => 1, "secrets" => one, "Must_Understand" => ["/zz"]},
+            %{"version" => 1, "secrets" => one, "must_understand" => ["/secrets/0/value"]}
+          ] do
+        assert AdapterSealing.plaintext(Jason.encode!(doc)) == read, inspect(doc)
+      end
+
+      for name <- ~w(adapter-secrets-plaintext-undefined-member.json
+                     adapter-secrets-plaintext-secret-undefined-member.json) do
+        document = @fixtures |> Path.join("closed/" <> name) |> File.read!()
+        defined = Jason.decode!(document)
+
+        defined = %{
+          "version" => 1,
+          "secrets" => Enum.map(defined["secrets"], &Map.take(&1, ~w(name value)))
+        }
+
+        assert {:ok, [_ | _]} = AdapterSealing.plaintext(document)
+
+        assert AdapterSealing.plaintext(document) ==
+                 AdapterSealing.plaintext(Jason.encode!(defined)),
+               name
+      end
+    end
+
+    test "whose must_understand lists a member it does not read, or breaks the bounds, is refused" do
+      doc = %{"version" => 1, "secrets" => [%{"name" => "k", "value" => "v", "more" => 1}]}
+
+      for list <- [
+            ["/more"],
+            ["/secrets/0/more"],
+            ["/must_understand"],
+            ["/secrets/01"],
+            ["/version", "/version"],
+            ["/version~2"],
+            Enum.map(1..33, &"/secrets/#{&1}"),
+            nil,
+            "/version"
+          ] do
+        assert AdapterSealing.plaintext(Jason.encode!(Map.put(doc, "must_understand", list))) ==
+                 {:error, :plaintext},
+               inspect(list)
+      end
     end
   end
 

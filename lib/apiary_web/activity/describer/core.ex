@@ -24,6 +24,7 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   # model provider. The entries stored before the split are under `connection.write`.
   @connection_writes [:"connection.write", :"provider.write", :"runtime.write"]
   @choice_writes [:"model_choice.write" | @connection_writes]
+  @sign_in_causes Apiary.ModelKeys.Login.causes()
 
   @impl true
   def label(:"organisation.create"), do: gettext("Organisation created")
@@ -151,8 +152,9 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   # `dispatch.prebuilt` any more: the filter offers neither, and their labels and words
   # stay for the entries stored before.
   @impl true
-  def offered?(_scope, action) when action in [:"provider.write", :"runtime.write"],
-    do: false
+  def offered?(_scope, action)
+      when action in [:"provider.write", :"runtime.write", :"model_key.refresh"],
+      do: false
 
   def offered?(scope, action) do
     case Access.shown_as(action) do
@@ -327,6 +329,249 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   def sentence(:"work_item.take_in", entry, names) do
     items = SourceComponents.items(names[:item_nouns][entry.subject_id])
     gettext("Took in one of the Backlog's %{items} as a work item", items: items)
+  end
+
+  # The refresh of the sign-in of a model key (`Apiary.ModelKeys.Login`): the entry is the
+  # provider's, by the instance. The key is named by its identity line as the entry's
+  # details have it (`Apiary.ModelKeys.Identity`, stored when the entry was written). An
+  # entry written before the identity line existed has the key's value id and the
+  # provider's name, and keeps the words it was written with, the clauses after these.
+  # A call that did not end in a new
+  # sign-in says its cause in words and, in brackets, the fixed word the details have
+  # (`model_key_cause/1`); it is never a part of the provider's answer. The line of a refusal
+  # that stays starts "Sign in again"; the line of a failure that may pass has the time of
+  # the next call.
+  # The filter does not offer the action.
+  def sentence(
+        :"model_key.refresh",
+        %{details: %{"outcome" => "refreshed", "identity" => identity}},
+        _names
+      )
+      when is_binary(identity) do
+    gettext("Qory Apiary refreshed the sign-in of %{identity}", identity: identity)
+  end
+
+  def sentence(
+        :"model_key.refresh",
+        %{
+          details: %{
+            "outcome" => "sign_in_needed",
+            "identity" => identity,
+            "cause" => "no_account"
+          }
+        },
+        _names
+      )
+      when is_binary(identity) do
+    gettext(
+      "Sign in to ChatGPT again for %{identity}: Qory Apiary could not refresh the sign-in, because OpenAI returned no account id (%{code})",
+      identity: identity,
+      code: "no_account"
+    )
+  end
+
+  def sentence(
+        :"model_key.refresh",
+        %{
+          details: %{
+            "outcome" => "sign_in_needed",
+            "identity" => identity,
+            "cause" => cause
+          }
+        },
+        _names
+      )
+      when is_binary(identity) and cause in @sign_in_causes do
+    gettext(
+      "Sign in again on %{identity}: Qory Apiary could not refresh its sign-in, because %{reason} (%{code})",
+      identity: identity,
+      reason: model_key_cause(cause),
+      code: cause
+    )
+  end
+
+  def sentence(
+        :"model_key.refresh",
+        %{
+          details: %{
+            "outcome" => "failed",
+            "identity" => identity,
+            "provider" => provider,
+            "cause" => "bad_endpoint"
+          }
+        },
+        _names
+      )
+      when is_binary(identity) and is_binary(provider) do
+    gettext(
+      "Qory Apiary could not refresh the sign-in of %{identity}: the refresh address in the description of %{provider} is not on the allowed list (bad_endpoint). Ask the author of that description to correct it",
+      identity: identity,
+      provider: provider
+    )
+  end
+
+  def sentence(
+        :"model_key.refresh",
+        %{
+          details:
+            %{
+              "outcome" => "failed",
+              "identity" => identity,
+              "cause" => cause
+            } = details
+        },
+        _names
+      )
+      when is_binary(identity) and is_binary(cause) do
+    case {model_key_cause(cause), details["retry_at"]} do
+      {reason, retry_at} when is_binary(reason) and is_binary(retry_at) ->
+        gettext(
+          "Qory Apiary could not refresh the sign-in of %{identity}: %{reason} (%{code}). It tries again at %{time}",
+          identity: identity,
+          reason: reason,
+          code: cause,
+          time: expiry(retry_at)
+        )
+
+      _other ->
+        nil
+    end
+  end
+
+  def sentence(
+        :"model_key.refresh",
+        %{details: %{"outcome" => "refreshed", "value_id" => key, "provider" => provider}},
+        _names
+      )
+      when is_binary(key) and is_binary(provider) do
+    gettext("Qory Apiary refreshed the sign-in of the key %{key} of %{provider}",
+      key: key,
+      provider: provider
+    )
+  end
+
+  def sentence(
+        :"model_key.refresh",
+        %{
+          details: %{
+            "outcome" => "sign_in_needed",
+            "value_id" => key,
+            "provider" => provider,
+            "cause" => cause
+          }
+        },
+        _names
+      )
+      when is_binary(key) and is_binary(provider) and cause in @sign_in_causes do
+    gettext(
+      "Sign in again on the key %{key} of %{provider}: Qory Apiary could not refresh its sign-in, because %{reason} (%{code})",
+      key: key,
+      provider: provider,
+      reason: model_key_cause(cause),
+      code: cause
+    )
+  end
+
+  def sentence(
+        :"model_key.refresh",
+        %{
+          details: %{
+            "outcome" => "failed",
+            "value_id" => key,
+            "provider" => provider,
+            "cause" => "bad_endpoint"
+          }
+        },
+        _names
+      )
+      when is_binary(key) and is_binary(provider) do
+    gettext(
+      "Qory Apiary could not refresh the sign-in of the key %{key} of %{provider}: the refresh address in the description of %{provider} is not on the allowed list (bad_endpoint). Ask the author of that description to correct it",
+      key: key,
+      provider: provider
+    )
+  end
+
+  def sentence(
+        :"model_key.refresh",
+        %{
+          details:
+            %{
+              "outcome" => "failed",
+              "value_id" => key,
+              "provider" => provider,
+              "cause" => cause
+            } = details
+        },
+        _names
+      )
+      when is_binary(key) and is_binary(provider) and is_binary(cause) do
+    case {model_key_cause(cause), details["retry_at"]} do
+      {nil, _retry_at} ->
+        nil
+
+      {reason, retry_at} when is_binary(retry_at) ->
+        gettext(
+          "Qory Apiary could not refresh the sign-in of the key %{key} of %{provider}: %{reason} (%{code}). It tries again at %{time}",
+          key: key,
+          provider: provider,
+          reason: reason,
+          code: cause,
+          time: expiry(retry_at)
+        )
+
+      {_reason, _no_retry_at} ->
+        nil
+    end
+  end
+
+  # A run's harness credential, sent to its gateway or refused (`Apiary.Runs.WorkCredential`,
+  # purpose `harness`): the sources it reads, or none for a hidden harness.
+  def sentence(
+        :"run_credential.issue",
+        %{details: %{"outcome" => outcome, "purpose" => "harness"} = details},
+        _names
+      )
+      when is_binary(outcome) do
+    sources =
+      case {details["sources"], details["harness_hidden"]} do
+        {[_ | _] = sources, hidden} when hidden != true -> Enum.join(sources, ", ")
+        _hidden -> nil
+      end
+
+    case {outcome, details["expires_at"], sources} do
+      {"issued", expires_at, nil} when is_binary(expires_at) ->
+        gettext("Received read access to the run's harness sources, until %{time}",
+          time: expiry(expires_at)
+        )
+
+      {"issued", expires_at, sources} when is_binary(expires_at) ->
+        gettext(
+          "Received read access to the harness sources %{sources} for the run, until %{time}",
+          sources: sources,
+          time: expiry(expires_at)
+        )
+
+      {"issued", _none, nil} ->
+        gettext("Received read access to the run's harness sources, with no end time")
+
+      {"issued", _none, sources} ->
+        gettext(
+          "Received read access to the harness sources %{sources} for the run, with no end time",
+          sources: sources
+        )
+
+      {cause, _expires_at, nil} ->
+        gettext("Was refused read access to the run's harness sources: %{cause}",
+          cause: refusal_cause(cause)
+        )
+
+      {cause, _expires_at, sources} ->
+        gettext("Was refused read access to the harness sources %{sources} for the run: %{cause}",
+          sources: sources,
+          cause: refusal_cause(cause)
+        )
+    end
   end
 
   # A run's work credential, sent to its gateway or refused (`Apiary.Runs.WorkCredential`):
@@ -738,8 +983,9 @@ defmodule ApiaryWeb.Activity.Describer.Core do
            to: to
          )
 
-  # A version a person added to an artifact (`Apiary.Artifacts.push/5`); the entry is the
-  # work item's. An artifact's name is left out where it is the default, `main`.
+  # A version of the questions or the review comments that a member's answer or review
+  # comment wrote (`Apiary.Artifacts.push/5`); the entry is the work item's. An
+  # artifact's name is left out where it is the default, `main`.
   defp said(:"artifact.write", %{"type" => type, "name" => "main", "number" => number}, _actor),
     do: gettext("Added version %{number} of %{type}", number: number, type: type)
 
@@ -812,6 +1058,9 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   defp said_stage("escalation_move_back"),
     do: gettext("Moved a work item back to an earlier stage to resolve an escalation")
 
+  defp said_stage("escalation_switch"),
+    do: gettext("Switched a work item to another track to resolve an escalation")
+
   defp said_stage("escalation_close"), do: gettext("Closed a work item to resolve an escalation")
 
   defp said_stage("escalation_decline"),
@@ -839,6 +1088,38 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   defp access_word("write"), do: gettext("write")
   defp access_word(_read), do: gettext("read")
 
+  # The words of a cause of a refresh that did not end in a new sign-in
+  # (`Apiary.ModelKeys.Login.causes/0` and `Apiary.ModelKeys.LoginRefresh`); nil for a word
+  # that is none of them.
+  defp model_key_cause("refresh_token_expired"), do: gettext("the saved sign-in has expired")
+
+  defp model_key_cause("refresh_token_reused"),
+    do: gettext("this sign-in's refresh token was already used, for example by another program")
+
+  defp model_key_cause("refresh_token_invalidated"), do: gettext("OpenAI ended this sign-in")
+  defp model_key_cause("invalid_grant"), do: gettext("OpenAI no longer accepts this sign-in")
+
+  defp model_key_cause("refresh_unauthorized"),
+    do: gettext("OpenAI returned HTTP 401 to the refresh")
+
+  defp model_key_cause("token_not_stored"),
+    do: gettext("Qory Apiary could not save the new sign-in")
+
+  defp model_key_cause("no_account"), do: gettext("OpenAI returned no account id")
+
+  defp model_key_cause("timeout"), do: gettext("the refresh request to OpenAI timed out")
+  defp model_key_cause("network"), do: gettext("Qory Apiary could not connect to OpenAI")
+
+  defp model_key_cause("bad_response"),
+    do: gettext("OpenAI's response to the refresh was not in the expected form")
+
+  defp model_key_cause("http_" <> status) do
+    if String.match?(status, ~r/\A\d{3}\z/),
+      do: gettext("OpenAI returned HTTP %{status} to the refresh", status: status)
+  end
+
+  defp model_key_cause(_cause), do: nil
+
   # The expiry in UTC, to the minute.
   defp expiry(expires_at) do
     case DateTime.from_iso8601(expires_at) do
@@ -850,7 +1131,8 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   # Why a run's work credential was refused (`Apiary.Runs.WorkCredential.causes/0`), in
   # a few groups.
   @answer_causes Enum.map(Apiary.Runs.RunCredentialIssue.causes(), &Atom.to_string/1)
-  @wider_causes ~w(scheme_outside_entry host_outside_entry path_outside_entry)
+  @wider_causes ~w(scheme_outside_entry host_outside_entry method_outside_entry
+                   path_outside_entry)
   @check_faults ~w(now_invalid entry_invalid)
 
   defp refusal_cause("connection_gone"),
@@ -858,6 +1140,12 @@ defmodule ApiaryWeb.Activity.Describer.Core do
       gettext(
         "the connection is not connected, or does not match the run's organisation and adapter"
       )
+
+  defp refusal_cause("harness_not_allowed"),
+    do: gettext("the access to these sources has ended for this organisation")
+
+  defp refusal_cause("machine_not_provided"),
+    do: gettext("only machines that Qory Apiary provides may receive these sources")
 
   defp refusal_cause("adapter_key_missing"),
     do: gettext("the adapter is deleted or has no access key in use")
@@ -885,6 +1173,9 @@ defmodule ApiaryWeb.Activity.Describer.Core do
 
   defp refusal_cause("not_recorded"),
     do: gettext("the credential could not be recorded, so it was not sent")
+
+  defp refusal_cause("other_credential_failed"),
+    do: gettext("the request failed for another credential of the run, so this one was not sent")
 
   defp refusal_cause(_cause), do: gettext("the call to the adapter failed")
 
@@ -922,6 +1213,7 @@ defmodule ApiaryWeb.Activity.Describer.Core do
     do: gettext("Changed a model provider's default key")
 
   defp said_connection("provider_keys_changed"), do: gettext("Changed a model provider's keys")
+  defp said_connection("provider_key_moved"), do: gettext("Moved a model provider key")
 
   defp said_connection("provider_model_added"), do: gettext("Added a model to a model provider")
 
@@ -1223,11 +1515,12 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   end
 
   # The instance's settings, each by its row on Instance settings › Configuration, as it
-  # was and as it is: a number of days, or of invitations.
+  # was and as it is: a number of days, of invitations, or of GB.
   def change(:"instance.configure", before, after_, _details) do
     for {field, label} <- [
           {"audit_retention_days", gettext("Audit log entries")},
           {"audit_address_retention_days", gettext("IP addresses in the audit log")},
+          {"prebuilt_image_max_gb", gettext("Largest prebuilt image")},
           {"deletion_grace_days", gettext("Grace period")},
           {"invitations_per_day", gettext("Invitations a day")}
         ],
@@ -1276,7 +1569,15 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   # after, or the key's value ID or the model's ID.
   def change(action, before, after_, %{"change" => "provider_keys_changed"} = d)
       when action in @connection_writes,
-      do: from_to(before["value_id"], after_["value_id"]) || value_id(d["value_id"])
+      do:
+        from_to(before["value_id"], after_["value_id"]) || identity(d["identity"]) ||
+          value_id(d["value_id"])
+
+  # A key moved to the provider of other workspaces: the key's identity line, else its
+  # value ID.
+  def change(action, _before, _after, %{"change" => "provider_key_moved"} = d)
+      when action in @connection_writes,
+      do: identity(d["identity"]) || value_id(d["value_id"])
 
   def change(action, before, after_, %{"change" => "provider_address_changed"})
       when action in @connection_writes,
@@ -1313,6 +1614,9 @@ defmodule ApiaryWeb.Activity.Describer.Core do
 
   defp minutes(_other), do: nil
 
+  defp identity(line) when is_binary(line), do: [{:m, line}]
+  defp identity(_line), do: nil
+
   defp value_id(id) when is_binary(id), do: [{:m, id}]
   defp value_id(_id), do: nil
 
@@ -1342,6 +1646,12 @@ defmodule ApiaryWeb.Activity.Describer.Core do
 
   defp configured("invitations_per_day", n) when is_integer(n), do: Format.number(n)
   defp configured("invitations_per_day", _other), do: gettext("n/a")
+  defp configured("prebuilt_image_max_gb", nil), do: gettext("No limit")
+
+  defp configured("prebuilt_image_max_gb", n) when is_integer(n),
+    do: gettext("%{number} GB", number: Format.number(n))
+
+  defp configured("prebuilt_image_max_gb", _other), do: gettext("n/a")
   defp configured(_days, n), do: days(n)
 
   defp support_address(nil), do: gettext("None")

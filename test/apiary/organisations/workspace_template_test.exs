@@ -30,6 +30,17 @@ defmodule Apiary.Organisations.WorkspaceTemplateTest do
   @file_path Path.expand("../../fixtures/harness/v1/sources/factory", __DIR__)
              |> Path.join("modules/support-desk/process.yaml")
 
+  # A schema of type settings under which `{"full_suite": true}` is valid and
+  # `{"full_suite": false}` is not, and the refusal of a save of a process that registers it.
+  @true_only %{"type" => "object", "properties" => %{"full_suite" => %{"const" => true}}}
+  @refused [
+    %{
+      path: "#",
+      error: :type_settings_schema,
+      detail: {%{"full_suite" => false}, "value should be true"}
+    }
+  ]
+
   defmodule OneWorkspace do
     def limits, do: %{organisations: :unlimited, workspaces: 1}
   end
@@ -119,6 +130,16 @@ defmodule Apiary.Organisations.WorkspaceTemplateTest do
       select: e.action
   end
 
+  # The Qory harness's main served at a commit whose template has `submit` with `type`.
+  defp qory_submitting!(type) do
+    QoryHarnessFixture.files()
+    |> Map.update!(
+      "modules/software-factory/process.yaml",
+      &(&1 <> "submit:\n  type: #{type}\n  send: end_of_run\n")
+    )
+    |> QoryHarnessFixture.serve!()
+  end
+
   # What the organisation has, to compare before and after a create that fails.
   defp held(%Scope{organisation: %{id: id}}) do
     %{
@@ -157,7 +178,10 @@ defmodule Apiary.Organisations.WorkspaceTemplateTest do
       assert version.document == newest.document
       assert version.author_id == nil
 
-      assert version.template == %{
+      assert {[%{"name" => "submission", "json_schema" => %{}}], record} =
+               Map.pop(version.template, "artifact_types")
+
+      assert record == %{
                "source" => "qory",
                "git" => Qory.git(),
                "commit" => QoryHarnessFixture.commit(),
@@ -173,6 +197,25 @@ defmodule Apiary.Organisations.WorkspaceTemplateTest do
       assert Stacks.choice(workspace) == nil
     end
 
+    test "create_workspace_of_kind/3 keeps the template's delivered types in version 1" do
+      QoryHarnessFixture.files()
+      |> Map.update!(
+        "modules/software-factory/process.yaml",
+        &String.replace(
+          &1,
+          "    size_limit: 1048576\n    max_files: 1\n    # The same",
+          "    size_limit: 786432\n    max_files: 1\n    deliver: {send: after_gate}\n    # The same"
+        )
+      )
+      |> QoryHarnessFixture.serve!()
+
+      assert {:ok, workspace} =
+               Organisations.create_workspace_of_kind(scope_fixture(), Domain.Software, :any)
+
+      assert [%{"name" => "submission", "deliver" => %{"send" => "after_gate"}}] =
+               first_version(workspace).template["artifact_types"]
+    end
+
     test "create_workspace_of_kind/3 reads main's commit then, and copies its template" do
       scope = scope_fixture()
       repository = QoryHarnessFixture.serve!(QoryHarnessFixture.explore_named("Discover"))
@@ -184,6 +227,49 @@ defmodule Apiary.Organisations.WorkspaceTemplateTest do
       assert version.template["commit"] == repository.commit
       assert Processes.stage(version, "st_r79kph11eg")["name"] == "Discover"
       assert Qory.current() == repository.commit
+    end
+
+    test "a template's submit is dropped, whatever type it sets" do
+      qory_submitting!("blueprint")
+
+      assert {:ok, _workspace} =
+               Organisations.create_workspace_of_kind(scope_fixture(), Domain.Software, :any)
+    end
+
+    test "a template whose schema of type settings fails a value of the runs makes nothing" do
+      scope = scope_fixture()
+      before = held(scope)
+
+      QoryHarnessFixture.files()
+      |> Map.update!(
+        "modules/software-factory/process.yaml",
+        &String.replace(&1, "full_suite: {type: boolean}", "full_suite: {const: true}")
+      )
+      |> QoryHarnessFixture.serve!()
+
+      assert Organisations.create_workspace_of_kind(scope, Domain.Software, :any) ==
+               {:error, {:qory, {:unreadable, :invalid, nil}}}
+
+      assert held(scope) == before
+    end
+
+    test "copy_qory_template/2 of a template whose schema of type settings fails a value inserts nothing" do
+      %{scope: scope} = sign_up_fixture()
+
+      repository =
+        QoryHarnessFixture.files()
+        |> Map.update!(
+          "modules/software-factory/process.yaml",
+          &String.replace(&1, "full_suite: {type: boolean}", "full_suite: {const: true}")
+        )
+        |> QoryHarnessFixture.serve!()
+
+      # The read that keeps the commit's files, as the create's read does.
+      assert {:ok, commit} = Qory.read({:branch, Qory.default_branch()})
+      assert commit == repository.commit
+      assert Processes.copy_qory_template(scope.workspace, commit) == {:error, @refused}
+
+      assert [%Version{number: 1}] = Processes.list_versions(scope.workspace)
     end
 
     test "a failed read of the Qory harness makes nothing" do
@@ -365,6 +451,31 @@ defmodule Apiary.Organisations.WorkspaceTemplateTest do
       assert base(Stacks.choice(workspace))["ref"] == commit
     end
 
+    test "a start from a source keeps the template's delivered and schema types in the record" do
+      scope = scope_fixture()
+      source = linked!(scope)
+
+      delivered = %{
+        "name" => "reply-facts",
+        "base_view" => "structured",
+        "size_limit" => 65_536,
+        "max_files" => 1,
+        "json_schema" => %{"type" => "object"},
+        "deliver" => %{"send" => "end_of_run"}
+      }
+
+      plain = %{delivered | "name" => "reply-notes"} |> Map.delete("deliver")
+
+      document =
+        Map.merge(plain, %{"name" => "reply-draft", "base_view" => "document"})
+        |> Map.delete("json_schema")
+
+      start = start(source, %{artifact_types: [delivered, plain, document]})
+
+      assert {:ok, workspace} = Organisations.create_workspace_from_template(scope, start)
+      assert first_version(workspace).template["artifact_types"] == [delivered, plain]
+    end
+
     test "an assigned source keeps the assignment's ref for reads and records the commit apart" do
       scope = scope_fixture()
       source = assigned!(scope, %{"git" => @harness, "ref" => "v1"})
@@ -451,7 +562,13 @@ defmodule Apiary.Organisations.WorkspaceTemplateTest do
       assert Domain.check_target(workspace, nil) == :ok
 
       # A path with no owner: the example domain takes it, and the software domain does not.
-      target = %{system: "desk.example.com", path: "account-1"}
+      target = %{
+        adapter_id: Ecto.UUID.generate(),
+        collection_external_ref: "Q_desk",
+        system: "desk.example.com",
+        path: "account-1"
+      }
+
       assert Domain.check_target(workspace, target) == :ok
       assert Domain.Software.check_target(target) == {:error, :target_invalid}
     end
@@ -572,6 +689,77 @@ defmodule Apiary.Organisations.WorkspaceTemplateTest do
 
       assert [%{"description" => "Draft an answer.\nCheck its tone.\nSend it."}, _check] =
                first_version(workspace).document["stages"]
+    end
+
+    test "a template's submit is dropped, and version 1 has no submit" do
+      scope = scope_fixture()
+      source = linked!(scope)
+
+      text =
+        File.read!(@file_path) <>
+          """
+          artifact_types:
+            - name: facts
+              base_view: structured
+              size_limit: 65536
+              max_files: 1
+              json_schema: {type: object}
+          submit:
+            type: facts
+            send: after_gate
+          """
+
+      assert {:ok, read} = Reader.template(text)
+      refute Map.has_key?(read, :submit)
+      start = %{source: source, commit: @commit, template: Map.put(read, :module, "support-desk")}
+
+      assert {:ok, workspace} = Organisations.create_workspace_from_template(scope, start)
+
+      assert first_version(workspace).template == %{
+               "artifact_types" => [
+                 %{
+                   "name" => "facts",
+                   "base_view" => "structured",
+                   "size_limit" => 65_536,
+                   "max_files" => 1,
+                   "json_schema" => %{"type" => "object"}
+                 }
+               ],
+               "source" => "repository",
+               "git" => @harness,
+               "commit" => @commit,
+               "module" => "support-desk",
+               "stack" => "support",
+               "type" => read.type,
+               "version" => nil
+             }
+    end
+
+    test "a template's schema of type settings is recorded in version 1" do
+      scope = scope_fixture()
+      source = linked!(scope)
+      schema = %{"type" => "object", "properties" => %{"full_suite" => %{"type" => "boolean"}}}
+
+      assert {:ok, workspace} =
+               Organisations.create_workspace_from_template(
+                 scope,
+                 start(source, %{type_settings: schema})
+               )
+
+      assert first_version(workspace).template["type_settings_schema"] == schema
+    end
+
+    test "a template whose schema of type settings fails a value of the runs is refused, and nothing is made" do
+      scope = scope_fixture()
+      source = linked!(scope)
+      before = held(scope)
+
+      assert Organisations.create_workspace_from_template(
+               scope,
+               start(source, %{type_settings: @true_only})
+             ) == {:error, @refused}
+
+      assert held(scope) == before
     end
 
     test "a process that does not pass the check is refused before the transaction" do
@@ -871,7 +1059,8 @@ defmodule Apiary.Organisations.WorkspaceTemplateFeaturesTest do
   defp actions_since(scope, before), do: Enum.drop(actions(scope), length(before))
 
   describe "the Qory template's artifact types" do
-    @standard ~w(acceptance-criteria explainer decision-record mockup screenshot demo-video change)
+    @standard ~w(acceptance-criteria walkthrough decision-record mockup screenshot demo-video
+                 verification)
 
     test "the copy lists types, and create_workspace_of_kind/3 gives the workspace them" do
       scope = scope_fixture()
@@ -881,7 +1070,7 @@ defmodule Apiary.Organisations.WorkspaceTemplateFeaturesTest do
       assert {:ok, %Workspace{shown_standard_types: @standard} = workspace} =
                Organisations.create_workspace_of_kind(scope, Domain.Software, :any)
 
-      assert [%Type{name: "branch", standard: false, base_view: :structured}] =
+      assert [%Type{name: "submission", standard: false, base_view: :structured}] =
                Repo.all(from t in Type, where: t.workspace_id == ^workspace.id)
 
       assert ["workspace.create", "artifact_type.edit", "security_policy.edit"] =
@@ -907,7 +1096,7 @@ defmodule Apiary.Organisations.WorkspaceTemplateFeaturesTest do
 
       assert workspace.shown_standard_types == @standard
 
-      assert [%Type{name: "branch"}] =
+      assert [%Type{name: "submission"}] =
                Repo.all(from t in Type, where: t.workspace_id == ^workspace.id)
 
       assert Repo.all(

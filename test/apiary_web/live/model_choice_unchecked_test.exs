@@ -18,7 +18,7 @@ defmodule ApiaryWeb.ModelChoiceUncheckedTest do
     {:ok, provider} =
       Connections.create_provider(scope, %{
         provider: "anthropic",
-        keys: [%{value_id: "key-1", value: "sk-ant-model-unchecked-0123456789"}]
+        keys: [%{value: "sk-ant-model-unchecked-0123456789"}]
       })
 
     SettingsFit.put_test_check(fn _entry, _settings -> :unchecked end)
@@ -38,6 +38,17 @@ defmodule ApiaryWeb.ModelChoiceUncheckedTest do
     refute has_element?(lv, "#model-changed-#{provider.public_id}")
     refute has_element?(lv, "#model-unknown-#{provider.public_id}")
     refute html =~ "again in"
+    refute has_element?(lv, "#model-submit")
+  end
+
+  # With model_proxies off, the page shows no line at all, as with it on: the provider is
+  # neither one to add again nor one that serves no runtime.
+  @tag with_features: Apiary.Features.all() -- [:model_proxies]
+  test "without model_proxies, shows no line", %{conn: conn, scope: scope} do
+    {:ok, lv, _html} = live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/settings/model")
+
+    assert has_element?(lv, "#model-unserved")
+    refute has_element?(lv, "#model-unserved p")
     refute has_element?(lv, "#model-submit")
   end
 end

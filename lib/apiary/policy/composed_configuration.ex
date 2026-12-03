@@ -52,15 +52,15 @@ defmodule Apiary.Policy.ComposedConfiguration do
   #   `Apiary.Runs.RunVariables.document/1`);
   # - with the `secrets` feature too, for a run its claim set a model provider for:
   #   `credentials`, an API credential for each of the run's model keys, in their order,
-  #   and `model_credential`, the start key's name
-  #   (`Apiary.Runs.ProviderCredential`); and, where the document has a
-  #   `security_policy`, the provider's hosts in its `egress.allow`, each added once after
-  #   the entries there, and each exact one (`Apiary.Policy.Grammar.exact_host?/1`) in its
-  #   `egress.allow_first`, with the workspace's entries, sorted, each once. The gateway
-  #   allows a host of `allow_first` before it reads `deny`, so no entry of `egress.deny`,
-  #   exact or `*.`, blocks such a host. More than 64 entries, the most `allow_first`
-  #   takes, compose no document: the run is given no run configuration (`serve/7`), as
-  #   when its provider cannot be read.
+  #   and `default_model_provider_credential_name`, the default model provider
+  #   credential's name (`Apiary.Runs.ProviderCredential`); and, where the document has a
+  #   `security_policy`, the provider's hosts in its `egress.allow`, each added once
+  #   after the entries there, and each exact one (`Apiary.Policy.Grammar.exact_host?/1`)
+  #   in its `egress.allow_first`, with the workspace's entries, sorted, each once. The
+  #   gateway allows a host of `allow_first` before it reads `deny`, so no entry of
+  #   `egress.deny`, exact or `*.`, blocks such a host. More than 64 entries, the most
+  #   `allow_first` takes, compose no document: the run is given no run configuration
+  #   (`serve/7`), as when its provider cannot be read.
   #
   # With the `registry` feature, for a run through a gateway, whatever the other features:
   # the run's registry credential, after the model keys in `credentials`; the instance's
@@ -79,11 +79,23 @@ defmodule Apiary.Policy.ComposedConfiguration do
   #
   # For a run whose claim recorded a work credential entry (`Apiary.Runs.RunCredentials`,
   # `work/1`): the entry `work-1`, after the registry credential in `credentials`, with
-  # `purpose` `work` and the apply items filled at the claim; and, where the document has
-  # a `security_policy`, the hosts of its items, all exact, in `egress.allow_first`, as the
-  # provider's exact hosts are, and in `egress.allow` only when `egress.mode` is
-  # `enforce`. More than 8 entries in `credentials`, the most the contract takes, compose
+  # `purpose` `work` and the apply items filled at the claim; and, for a run with access
+  # `write`, its push entry (`push/1`) after it: `push-1`, with `purpose` `push` and the
+  # same items, each with `push_ref`; then its harness entries (`harness/1`), `harness-1`
+  # on, with `purpose` `harness`, which only the stack proxy sets, on hosts of
+  # `stack_hosts`. Where the document has a `security_policy`, the hosts of the work and
+  # push items, all exact, are in `egress.allow_first`, as the provider's exact hosts are,
+  # and in `egress.allow` only when `egress.mode` is `enforce`; the harness items' hosts
+  # go in no `egress` list. More than 16 entries in
+  # `credentials`, the most the contract takes, compose
   # no document, as more than 64 in `allow_first` do.
+  #
+  # For a run whose claim stored package sources (`Apiary.Runs.RunPackageSources`,
+  # `entries/1`): the entries `package-1` to `package-N`, after the harness entries in
+  # `credentials`, each a host credential with `steps` `read`, no `purpose` and one apply
+  # item with `paths`. Their hosts, all exact, go where the work entry's hosts go: in
+  # `egress.allow_first`, and in `egress.allow` only when `egress.mode` is `enforce`. The
+  # 16 entries `credentials` takes count them.
   #
   # For a run of a workspace's queue whose harness walk pinned a source with a network
   # host (`Apiary.Harnesses.RunHarness`, `pins`): `stack_hosts`, the hosts the run's stack
@@ -100,17 +112,16 @@ defmodule Apiary.Policy.ComposedConfiguration do
   # For a run of a workspace's queue that continues a paused run, whose transcript could
   # be restored at its claim: `resume`, as the claim stored it (`runs.resume`,
   # `Apiary.Runs.Transcript.resume/1`), the paused run's id, the session id and the path
-  # of its transcript's last chunk, and the paused runs it continues where the claim
-  # stored them, the same in each document. Any other run gains no such member, and
-  # starts a new session. A `resume` the stored document has is dropped,
-  # so only Qory Apiary sets it.
+  # of the last transcript chunk of the session that paused, and the paused runs it
+  # continues where the claim stored them, the same in each document. Any other run
+  # gains no such member, and starts a new session. A `resume` the stored document has
+  # is dropped, so only Qory Apiary sets it.
   #
   # The members come after the document's last member, in the schema's order:
-  # `variables`, `credentials`, `model_credential`, `stack_hosts`, `resume`,
-  # `harness_hidden`. A
-  # document composed with them is composed for the run and kept as any other
-  # (`serve/7`), so its digest is the SHA-256 of the bytes the run is sent, and a
-  # document composed from no policy gains them too.
+  # `variables`, `credentials`, `default_model_provider_credential_name`, `stack_hosts`,
+  # `resume`, `harness_hidden`. A document composed with them is composed for the run
+  # and kept as any other (`serve/7`), so its digest is the SHA-256 of the bytes the run
+  # is sent, and a document composed from no policy gains them too.
   use Ecto.Schema
 
   import Ecto.Query, only: [from: 2]
@@ -122,7 +133,8 @@ defmodule Apiary.Policy.ComposedConfiguration do
   alias Apiary.Policy.{Grammar, Render, RunConfiguration}
   alias Apiary.Repo
   alias Apiary.Registry.RunAccess
-  alias Apiary.Runs.{ProviderCredential, Run, RunCredentials, RunVariables, Transcript}
+  alias Apiary.Runs.{ProviderCredential, Run, RunCredentials, RunPackageSources, RunVariables}
+  alias Apiary.Runs.Transcript
 
   @type t :: %__MODULE__{}
 
@@ -146,7 +158,7 @@ defmodule Apiary.Policy.ComposedConfiguration do
   # The most entries the contract's `egress.allow_first` takes, its `credentials`, and its
   # `stack_hosts`.
   @allow_first_max 64
-  @credentials_max 8
+  @credentials_max 16
   @stack_hosts_max 32
 
   @primary_key {:id, :binary_id, autogenerate: true}
@@ -173,7 +185,7 @@ defmodule Apiary.Policy.ComposedConfiguration do
   composed with: its run variables, nil for none.
   `{:error, {:allow_first_too_long, count}}` when the members would give
   `egress.allow_first` more than 64 entries, `{:error, {:credentials_too_many, count}}`
-  when they would give `credentials` more than 8, and `{:error, {:stack_hosts_too_many,
+  when they would give `credentials` more than 16, and `{:error, {:stack_hosts_too_many,
   count}}` when they would give `stack_hosts` more than 32.
   """
   @spec shape(binary | nil, image, prebuild, boolean, map | nil) ::
@@ -352,7 +364,7 @@ defmodule Apiary.Policy.ComposedConfiguration do
       {:error, {:credentials_too_many, count}} = error ->
         Logger.error(
           "a run's run configuration was not composed: it would have #{count} " <>
-            "credentials, more than the 8 the contract takes: the run is given no " <>
+            "credentials, more than the 16 the contract takes: the run is given no " <>
             "run configuration"
         )
 
@@ -489,6 +501,9 @@ defmodule Apiary.Policy.ComposedConfiguration do
         credential: credential,
         registry: RunAccess.member(run),
         work: RunCredentials.work(run),
+        push: RunCredentials.push(run),
+        harness: RunCredentials.harness(run),
+        package: RunPackageSources.entries(run),
         stack_hosts: stack_hosts(pins),
         resume: Transcript.resume(run),
         harness_hidden: hidden?
@@ -502,6 +517,8 @@ defmodule Apiary.Policy.ComposedConfiguration do
     do:
       (is_map(variables) and map_size(variables) > 0) or not is_nil(credential) or
         not is_nil(Map.get(members, :registry)) or not is_nil(Map.get(members, :work)) or
+        not is_nil(Map.get(members, :push)) or Map.get(members, :harness, []) != [] or
+        Map.get(members, :package, []) != [] or
         Map.get(members, :stack_hosts, []) != [] or not is_nil(Map.get(members, :resume)) or
         Map.get(members, :harness_hidden) == true
 
@@ -587,11 +604,14 @@ defmodule Apiary.Policy.ComposedConfiguration do
   # `document`, or the document of no policy for nil, with the run's members after its
   # last member and the provider's hosts in its `egress`: `{:ok, bytes}`, canonical, or
   # `{:error, {:allow_first_too_long, count}}`, or `{:error, {:credentials_too_many,
-  # count}}` for more than the 8 entries `credentials` takes, or `{:error,
+  # count}}` for more than the 16 entries `credentials` takes, or `{:error,
   # {:stack_hosts_too_many, count}}` for more than the 32 hosts `stack_hosts` takes.
   defp with_members(document, %{variables: variables, credential: credential} = run_members) do
     registry = Map.get(run_members, :registry)
     work = Map.get(run_members, :work)
+    push = Map.get(run_members, :push)
+    harness = Map.get(run_members, :harness) || []
+    packages = Map.get(run_members, :package) || []
     stack_hosts = Map.get(run_members, :stack_hosts) || []
 
     hosts =
@@ -600,7 +620,9 @@ defmodule Apiary.Policy.ComposedConfiguration do
     entries =
       if(credential, do: Enum.map(credential.keys, & &1.entry), else: []) ++
         if(registry, do: [registry.entry], else: []) ++
-        if work, do: [work.entry], else: []
+        if(work, do: [work.entry], else: []) ++
+        if(push, do: [push.entry], else: []) ++
+        Enum.map(harness, & &1.entry) ++ Enum.map(packages, & &1.entry)
 
     added =
       if(is_map(variables) and map_size(variables) > 0,
@@ -608,7 +630,10 @@ defmodule Apiary.Policy.ComposedConfiguration do
         else: []
       ) ++
         if(entries != [], do: [{"credentials", entries}], else: []) ++
-        if(credential, do: [{"model_credential", credential.name}], else: []) ++
+        if(credential,
+          do: [{"default_model_provider_credential_name", credential.name}],
+          else: []
+        ) ++
         if(stack_hosts != [], do: [{"stack_hosts", stack_hosts}], else: []) ++
         resume_member(Map.get(run_members, :resume)) ++
         if Map.get(run_members, :harness_hidden) == true,
@@ -626,7 +651,8 @@ defmodule Apiary.Policy.ComposedConfiguration do
 
     with :ok <- credentials_fit(entries),
          :ok <- stack_hosts_fit(stack_hosts),
-         {:ok, members} <- policy_with_hosts(members, hosts, if(work, do: work.hosts, else: [])),
+         {:ok, members} <-
+           policy_with_hosts(members, hosts, entry_hosts([work, push | packages])),
          do: {:ok, encode(policy_with_paths(members, registry, open?) ++ added)}
   end
 
@@ -735,6 +761,11 @@ defmodule Apiary.Policy.ComposedConfiguration do
       _none -> members
     end
   end
+
+  # The hosts of the work entry, the push entry and the package sources, each once, in
+  # their order.
+  defp entry_hosts(entries),
+    do: entries |> Enum.flat_map(&if(&1, do: &1.hosts, else: [])) |> Enum.uniq()
 
   # The members with the provider's `hosts` in the `security_policy`'s `egress`, where
   # there is one: added to `egress.allow` after its entries, each once, and each exact one

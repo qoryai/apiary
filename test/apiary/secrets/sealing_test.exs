@@ -7,6 +7,8 @@ defmodule Apiary.Secrets.SealingTest do
   import ExUnit.CaptureLog
 
   alias Apiary.Contract.Ed25519
+  alias Apiary.ForagerSchemas
+  alias Apiary.Runs.{RunCredentialIssue, WorkCredential}
   alias Apiary.Secrets.Sealing
   alias Apiary.SigningKey
 
@@ -114,6 +116,24 @@ defmodule Apiary.Secrets.SealingTest do
                {:ok, bytes}
 
       assert byte_size(bytes) == vectors()["plaintext_length"]
+    end
+
+    test "the plaintext takes 16 credentials and refuses 17" do
+      digest = recipient().run_configuration
+
+      plaintext = fn count ->
+        names = for n <- 1..count, do: "key-#{String.pad_leading("#{n}", 2, "0")}"
+
+        %{
+          "version" => 1,
+          "run_configuration" => digest,
+          "credentials" => names,
+          "values" => for(name <- names, do: %{"credential" => name, "value" => "v-#{name}"})
+        }
+      end
+
+      assert {:ok, _bytes} = Sealing.plaintext(plaintext.(16), digest)
+      assert {:error, :credentials} = Sealing.plaintext(plaintext.(17), digest)
     end
 
     test "seal_with/3 writes secrets-answer.json, compacted, byte for byte" do
@@ -290,14 +310,14 @@ defmodule Apiary.Secrets.SealingTest do
       end
     end
 
-    test "credentials that are not 1 to 8 names, each once" do
+    test "credentials that are not 1 to 16 names, each once" do
       plaintext = fixture_plaintext()
 
       for credentials <- [
             [],
             ["forge", "forge"],
             ["Forge", "model"],
-            Enum.map(1..9, &"c#{&1}")
+            Enum.map(1..17, &"c#{&1}")
           ] do
         assert Sealing.seal_with(%{plaintext | "credentials" => credentials}, recipient(), opts()) ==
                  {:error, :credentials},
@@ -354,7 +374,36 @@ defmodule Apiary.Secrets.SealingTest do
             %{forge | "apply" => [%{item | "paths" => ["no-slash"]}]},
             %{forge | "apply" => [%{item | "paths" => ["/a*b"]}]},
             %{forge | "apply" => [%{item | "paths" => ["/a", "/a"]}]},
-            %{forge | "apply" => [%{item | "username" => "a:b"}]}
+            %{forge | "apply" => [%{item | "username" => "a:b"}]},
+            %{forge | "apply" => [Map.put(item, "push_ref", "qory/wi_01")]},
+            %{forge | "apply" => [Map.put(item, "push_ref", "refs/tags/v1")]},
+            %{forge | "apply" => [Map.put(item, "push_ref", "refs/heads/a b")]},
+            %{
+              forge
+              | "apply" => [
+                  Map.put(item, "push_ref", "refs/heads/" <> String.duplicate("a", 245))
+                ]
+            },
+            %{forge | "apply" => [Map.put(item, "push_ref", nil)]},
+            %{forge | "apply" => [Map.put(item, "methods", [])]},
+            %{forge | "apply" => [Map.put(item, "methods", ["GET", "GET"])]},
+            %{forge | "apply" => [Map.put(item, "methods", ["get"])]},
+            %{forge | "apply" => [Map.put(item, "methods", "GET")]},
+            # 141 graphemes and 271 code points: the schema's maxLength counts code points.
+            %{
+              forge
+              | "apply" => [
+                  Map.put(item, "push_ref", "refs/heads/" <> String.duplicate("e\u0301", 130))
+                ]
+            },
+            %{forge | "apply" => [Map.put(item, "paths", ["/a{b"])]},
+            %{forge | "apply" => [Map.put(item, "paths", ["/a/{x}"])]},
+            %{forge | "apply" => [Map.put(item, "paths", ["/a/{"])]},
+            %{forge | "apply" => [Map.put(item, "paths", ["/a/}"])]},
+            %{forge | "apply" => [Map.put(item, "paths", ["/a/a{}"])]},
+            %{forge | "apply" => [Map.put(item, "paths", ["/a/{}b"])]},
+            %{forge | "apply" => [Map.put(item, "paths", ["/a/{{}"])]},
+            %{forge | "apply" => [Map.put(item, "paths", ["/a/{}}"])]}
           ] do
         values = [other, model]
 
@@ -373,6 +422,12 @@ defmodule Apiary.Secrets.SealingTest do
             forge,
             Map.put(forge, "expires_at", "2026-10-24T15:00:00.5+02:00"),
             Map.put(forge, "apply", [@item]),
+            Map.put(forge, "apply", [
+              Map.put(@item, "paths", ["/example-org/app/pulls/{}", "/a/{}/b", "/{}*"])
+            ]),
+            Map.put(forge, "apply", [
+              Map.put(@item, "push_ref", "refs/heads/" <> String.duplicate("a", 244))
+            ]),
             Map.merge(forge, %{
               "expires_at" => "2026-10-24T13:00:00Z",
               "apply" => [
@@ -453,6 +508,87 @@ defmodule Apiary.Secrets.SealingTest do
                  ~S("expires_at":"2026-10-24T13:00:00Z","apply":[{"hosts":["git.example"],) <>
                  ~S("scheme":"basic","username":"x-access-token",) <>
                  ~S("paths":["/example-org/app.git/*"]}]})
+    end
+
+    test "writes an item's push_ref after its paths" do
+      plaintext = fixture_plaintext()
+      [forge, model] = plaintext["values"]
+      item = Map.put(@item, "push_ref", "refs/heads/qory/wi_0123456789abcdef")
+      forge = Map.put(forge, "apply", [item])
+
+      assert {:ok, bytes} =
+               Sealing.plaintext(
+                 %{plaintext | "values" => [model, forge]},
+                 plaintext["run_configuration"]
+               )
+
+      assert bytes =~
+               ~S("paths":["/example-org/app.git/*"],) <>
+                 ~S("push_ref":"refs/heads/qory/wi_0123456789abcdef"}])
+    end
+
+    # shortcut: fixtures/sealed has no item with methods, so the expected bytes are what
+    # Forager's `(sealed.Sealing).Plaintext` writes for this plaintext at the commit in
+    # `.forager-contract-ref`; use the contract's vector once it has one with methods.
+    test "writes an item's methods after its paths and before its push_ref, as Forager does" do
+      plaintext = fixture_plaintext()
+      [forge, model] = plaintext["values"]
+
+      item =
+        Map.merge(@item, %{
+          "methods" => ["GET", "HEAD"],
+          "push_ref" => "refs/heads/qory/wi_0123456789abcdef"
+        })
+
+      forge = Map.put(forge, "apply", [item])
+
+      assert {:ok, bytes} =
+               Sealing.plaintext(
+                 %{plaintext | "values" => [model, forge]},
+                 plaintext["run_configuration"]
+               )
+
+      assert bytes ==
+               ~S({"version":1,"run_configuration":"sha256=5fabfa57d28e2ac9da0c2f825a1ff3bd) <>
+                 ~S(4cc07a7a8359adbda86d9d6dd3a43b38","credentials":["forge","model"],) <>
+                 ~S("values":[{"credential":"forge","value":"fixture-forge-token-not-a-real-one",) <>
+                 ~S("expires_at":"2026-10-24T13:00:00Z","apply":[{"hosts":["git.example"],) <>
+                 ~S("scheme":"basic","username":"x-access-token",) <>
+                 ~S("paths":["/example-org/app.git/*"],"methods":["GET","HEAD"],) <>
+                 ~S("push_ref":"refs/heads/qory/wi_0123456789abcdef"}]},) <>
+                 ~S({"credential":"model","value":"fixture-model-key-not-a-real-one"}]})
+
+      assert ForagerSchemas.validate("sealed-plaintext.schema.json", bytes) == :ok
+    end
+
+    test "seals the methods of a checked answer's item as the adapter sent them" do
+      plaintext = fixture_plaintext()
+      [forge, model] = plaintext["values"]
+      entry_item = Map.put(@item, "methods", ["GET", "HEAD", "POST"])
+      answer_item = Map.put(@item, "methods", ["HEAD", "GET"])
+
+      assert {:ok, issued} =
+               RunCredentialIssue.check(
+                 %{"name" => forge["credential"], "purpose" => "work", "apply" => [entry_item]},
+                 %{"version" => 1, "token" => forge["value"], "apply" => [answer_item]},
+                 ~U[2026-10-24 12:00:00Z]
+               )
+
+      value = WorkCredential.value(forge["credential"], issued)
+
+      assert {:ok, bytes} =
+               Sealing.plaintext(
+                 %{plaintext | "values" => [model, value]},
+                 plaintext["run_configuration"]
+               )
+
+      assert bytes =~ ~S("paths":["/example-org/app.git/*"],"methods":["HEAD","GET"]}])
+      assert ForagerSchemas.validate("sealed-plaintext.schema.json", bytes) == :ok
+
+      sealed =
+        Jason.decode!(bytes)["values"] |> Enum.find(&(&1["credential"] == forge["credential"]))
+
+      assert sealed["apply"] == [answer_item]
     end
 
     test "sorts the credentials, and the values by credential" do

@@ -31,6 +31,16 @@ msgstr ""
 msgid "Name the host."
 msgstr ""
 
+#: lib/apiary_pro/organisation_variables.ex
+#, elixir-autogen, elixir-format
+msgid "Remove variables at any level until each target has at most %{limit}. A run takes at most %{limit} variables, and this change would raise a target's variables above %{limit}."
+msgstr "Remove variables at any level until each repository has at most %{limit}. A run takes at most %{limit} variables, and this change would raise a repository's variables above %{limit}."
+
+#: lib/apiary_pro/organisation_variables.ex
+#, elixir-autogen, elixir-format
+msgid "Remove variables at any level until each target has at most %{limit}. A run takes at most %{limit} variables, and this change would raise a target's variables in %{workspace} above %{limit}."
+msgstr "Remove variables at any level until each repository has at most %{limit}. A run takes at most %{limit} variables, and this change would raise a repository's variables in %{workspace} above %{limit}."
+
 #: lib/apiary_pro/organisation_policy/rule.ex
 #, elixir-autogen, elixir-format
 msgid "already has a rule here"
@@ -126,6 +136,11 @@ msgstr ""
 msgid "must be one line, with no NUL byte"
 msgstr ""
 
+#: lib/apiary_pro/organisation_variables.ex
+#, elixir-autogen, elixir-format
+msgid "must continue after AGENT_ with a letter or _"
+msgstr ""
+
 #: lib/apiary_pro/organisation_variables/variable.ex
 #, elixir-autogen, elixir-format
 msgid "must start with a letter or _ and hold only letters, digits and _, at most 128"
@@ -133,23 +148,23 @@ msgstr ""
 
 #: lib/apiary_pro/organisation_variables.ex
 #, elixir-autogen, elixir-format
-msgid "names beginning QORY_ are reserved for Forager"
+msgid "names beginning AGENT_QORY_ are reserved for Qory"
 msgstr ""
 
 #: lib/apiary_pro/organisation_variables.ex
 #, elixir-autogen, elixir-format
-msgid "would raise a target's variables above %{limit}"
-msgstr "would raise a repository's variables above %{limit}"
+msgid "names beginning QORY_ are reserved for Qory"
+msgstr ""
+
+#: lib/apiary_pro/organisation_variables.ex
+#, elixir-autogen, elixir-format
+msgid "needs a name after AGENT_"
+msgstr ""
 
 #: lib/apiary_pro/organisation_variables.ex
 #, elixir-autogen, elixir-format
 msgid "would raise a target's variables above 64 KiB"
 msgstr "would raise a repository's variables above 64 KiB"
-
-#: lib/apiary_pro/organisation_variables.ex
-#, elixir-autogen, elixir-format
-msgid "would raise a target's variables in %{workspace} above %{limit}"
-msgstr "would raise a repository's variables in %{workspace} above %{limit}"
 
 #: lib/apiary_pro/organisation_variables.ex
 #, elixir-autogen, elixir-format

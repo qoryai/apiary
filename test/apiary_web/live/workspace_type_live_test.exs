@@ -878,6 +878,83 @@ defmodule ApiaryWeb.WorkspaceTypeLiveTest do
       assert workspaces(organisation) == []
     end
 
+    test "a template whose shared stage the organisation's default choice gives 7 providers shows that line alone",
+         %{
+           conn: conn,
+           user: user,
+           organisation: organisation
+         } = ctx do
+      # Answer's two workflows share one run.
+      file =
+        String.replace(
+          support_desk_file(),
+          "      name: Answer\n",
+          "      name: Answer\n      shared_run: true\n"
+        )
+
+      files = Apiary.HarnessReadsFixtures.repository_files("R_harness", %{"support-desk" => file})
+      Apiary.HarnessReadsFixtures.serve_calls([ctx.adapter], covered: ctx.covered, files: files)
+
+      # The organisation's default choice, on Northwind 1 with 6 fallbacks, Northwind 2 to 7:
+      # LiteLLM providers, each at another address, so each of another key group.
+      scope = scope_of(user, organisation)
+
+      [first | rest] =
+        providers =
+        for n <- 1..7 do
+          {:ok, provider} =
+            Apiary.Connections.create_provider(scope, %{
+              provider: "litellm",
+              name: "Northwind #{n}",
+              settings: %{"address" => "https://litellm-#{n}.example.com"},
+              keys: [%{value_id: "main", value: "sk-northwind-#{n}-0123456789"}]
+            })
+
+          provider
+        end
+
+      {:ok, _choice} =
+        Apiary.ModelChoicesFixtures.put_choice(scope, :organisation, %{
+          provider: first.public_id,
+          model: "team-large",
+          fallbacks: Enum.map(rest, &Apiary.ModelChoicesFixtures.fallback_attrs/1)
+        })
+
+      view = open(conn, user, organisation, ctx.collection.public_id <> ".support-desk")
+      view |> element("#workspace-type-create") |> render_click()
+
+      names = Enum.map_join(providers, ", ", & &1.name)
+
+      assert flash_error(view) ==
+               squash(
+                 "Use at most 6 model providers in one stage. Its workflows use 7: #{names}."
+               )
+
+      assert workspaces(organisation) == []
+    end
+
+    test "a template whose schema of type settings fails a value of the runs shows that line alone",
+         %{conn: conn, user: user, organisation: organisation} = ctx do
+      file =
+        support_desk_file() <>
+          "type_settings:\n  json_schema:\n    type: object\n" <>
+          "    properties:\n      full_suite: {const: true}\n"
+
+      files = Apiary.HarnessReadsFixtures.repository_files("R_harness", %{"support-desk" => file})
+      Apiary.HarnessReadsFixtures.serve_calls([ctx.adapter], covered: ctx.covered, files: files)
+
+      view = open(conn, user, organisation, ctx.collection.public_id <> ".support-desk")
+      view |> element("#workspace-type-create") |> render_click()
+
+      assert flash_error(view) ==
+               squash(
+                 "Change type_settings.json_schema in process.yaml so that it accepts " <>
+                   ~s({"full_suite": false}. The schema fails it: value should be true.)
+               )
+
+      assert workspaces(organisation) == []
+    end
+
     test "a template of a type no domain has is not a template",
          %{
            conn: conn,

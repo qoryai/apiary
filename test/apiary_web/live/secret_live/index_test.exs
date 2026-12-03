@@ -8,7 +8,6 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
 
   alias Apiary.{Repo, Secrets, Variables}
   alias Apiary.Audit.Entry
-  alias Apiary.Runs.Target
   alias Apiary.Secrets.Value
 
   @moduletag needs: :secrets
@@ -16,6 +15,10 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
   # A value that must never come back to a browser: neither after its save, nor after a
   # refused one.
   @value "ghp_exampleTokenValue0123456789"
+
+  # What the line of each view says a run receives (`not_on_runs/1`): the Secrets tab, its
+  # security policy alone; the Variables tab, its variables when it starts.
+  @variables_words "A run receives these variables when it starts. A change reaches the next run."
 
   setup :register_and_log_in_user
 
@@ -38,7 +41,7 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
   end
 
   defp target!(scope, path) do
-    Repo.insert!(%Target{
+    Apiary.NodesFixtures.target_fixture(%{
       organisation_id: scope.organisation.id,
       workspace_id: scope.workspace.id,
       system: "github.example",
@@ -61,6 +64,21 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
   end
 
   defp refute_value(html), do: refute(html =~ @value)
+
+  # The words of the element `selector`, without its markup, on one line.
+  defp words(lv, selector),
+    do:
+      lv
+      |> element(selector)
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.text()
+      |> String.split()
+      |> Enum.join(" ")
+
+  # The line that says which variables the agent reads, on every view of the Variables tab.
+  @agent_words "The agent reads only variables whose names start with AGENT_, without the prefix. " <>
+                 "For example, it reads AGENT_TEST_USER as TEST_USER."
 
   # The nonce and the ciphertext of each of a secret's values, as the database has them.
   defp sealed_rows(secret) do
@@ -181,7 +199,7 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
       assert has_element?(
                lv,
                "#secrets-tabs-panel #not-on-runs",
-               "A run receives only its security policy."
+               @variables_words
              )
 
       lv |> element("#secrets-tabs-secrets") |> render_click()
@@ -749,7 +767,7 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
       assert page_title(lv) =~ "Edit the name and note of FORGE_TOKEN · Workspace settings"
       assert has_element?(lv, "#secret-save button[type=submit]", "Save")
       refute has_element?(lv, "#secret-save button[type=submit]", "Save secret")
-      refute has_element?(lv, "#secret-form textarea")
+      refute has_element?(lv, "#secret-form textarea[name='secret[value]']")
 
       assert lv |> element("#secret-form input[name='secret[name]']") |> render() =~
                ~s(value="FORGE_TOKEN")
@@ -945,6 +963,252 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
     end
   end
 
+  describe "a package source" do
+    @describetag needs: [:secrets, :factory]
+
+    @source %{hosts: ["npm.example.com"], paths: ["/npm/*"], scheme: "bearer"}
+
+    test "New secret has the part, saves it with the secret, and the list marks the row",
+         %{conn: conn, scope: scope} do
+      {:ok, lv, _html} = live(conn, secrets_path(scope, "/new"))
+
+      # The checkbox, off to start, and its hint.
+      assert has_element?(lv, "#secret_package_source[type=checkbox]:not([checked])")
+      assert has_element?(lv, "label[for=secret_package_source]", "Package source for checks")
+
+      assert has_element?(
+               lv,
+               "#secret_package_source-hint",
+               "Verify's checks can install packages from these hosts. Use a token that can only read packages."
+             )
+
+      # Its fields, which the browser shows once the checkbox is ticked.
+      assert has_element?(lv, "label[for=secret_hosts]", "Hosts")
+
+      assert has_element?(
+               lv,
+               "#secret_hosts-hint",
+               "One host per line, such as npm.example.com. At most 16."
+             )
+
+      assert has_element?(lv, "label[for=secret_paths]", "Paths")
+
+      assert has_element?(
+               lv,
+               "#secret_paths-hint",
+               "The package paths on these hosts, one per line, such as /npm/*. Leave out the sign-in and token paths."
+             )
+
+      assert has_element?(lv, "label[for=secret_scheme]", "Sign-in")
+      assert has_element?(lv, "#secret_scheme option[value=bearer][selected]", "Bearer token")
+      assert has_element?(lv, "#secret_scheme option[value=basic]", "User name and password")
+      assert has_element?(lv, "#secret_scheme option[value=header]", "Header")
+      assert has_element?(lv, "#secret-package-username label[for=secret_username]", "User name")
+      assert has_element?(lv, "#secret-package-header label[for=secret_header]", "Header name")
+      assert has_element?(lv, "#secret_header-hint", "Such as X-Api-Key.")
+
+      # The classes the browser shows and hides the fields by.
+      assert has_element?(lv, "input#secret_package_source.package-source-toggle")
+      assert has_element?(lv, "#secret_scheme option.sign-in-basic[value=basic]")
+      assert has_element?(lv, "#secret_scheme option.sign-in-header[value=header]")
+
+      # No event before Save: the browser alone shows and hides the fields.
+      refute lv |> element("#secret-form") |> render() =~ "phx-change"
+
+      # The line of what a run receives stays.
+      assert has_element?(
+               lv,
+               "#secret-page #not-on-runs",
+               "A run receives only its security policy."
+             )
+
+      html =
+        lv
+        |> form("#secret-form",
+          secret: %{
+            name: "NPM_TOKEN",
+            value: @value,
+            package_source: "true",
+            hosts: "npm.example.com\r\nNPM-CDN.example.com\n",
+            paths: "/npm/*\n/tarballs/*",
+            scheme: "basic",
+            username: "reader",
+            header: "left-over"
+          }
+        )
+        |> render_submit()
+
+      refute_value(html)
+      assert_patch(lv, secrets_path(scope))
+      assert render(lv) =~ "NPM_TOKEN is saved."
+
+      [secret] = secrets(scope)
+
+      assert %{
+               hosts: ["npm.example.com", "npm-cdn.example.com"],
+               paths: ["/npm/*", "/tarballs/*"],
+               scheme: :basic,
+               username: "reader",
+               header: nil
+             } = secret.package_source
+
+      assert reveal(scope, secret) == {:ok, @value}
+
+      # The list marks the row, and a package source's menu has no Add value.
+      assert has_element?(lv, "#secret-#{secret.public_id}", "Package source · One value")
+      refute has_element?(lv, "#secret-#{secret.public_id}-add")
+      assert has_element?(lv, "#secret-#{secret.public_id}-edit")
+    end
+
+    test "a secret saved with the checkbox off is no package source, whatever its fields say",
+         %{conn: conn, scope: scope} do
+      {:ok, lv, _html} = live(conn, secrets_path(scope, "/new"))
+
+      lv
+      |> form("#secret-form",
+        secret: %{name: "PLAIN_TOKEN", value: @value, hosts: "not a host", paths: "npm"}
+      )
+      |> render_submit()
+
+      assert_patch(lv, secrets_path(scope))
+      [secret] = secrets(scope)
+      assert secret.package_source == nil
+      assert has_element?(lv, "#secret-#{secret.public_id}", "One value")
+      refute has_element?(lv, "#secret-#{secret.public_id}", "Package source")
+      assert has_element?(lv, "#secret-#{secret.public_id}-add")
+    end
+
+    test "a refused save says why under each field, keeps what was typed and no value",
+         %{conn: conn, scope: scope} do
+      {:ok, lv, _html} = live(conn, secrets_path(scope, "/new"))
+
+      save = fn fields ->
+        html =
+          lv
+          |> form("#secret-form",
+            secret: Map.merge(%{name: "NPM_TOKEN", value: @value, package_source: "true"}, fields)
+          )
+          |> render_submit()
+
+        refute_value(html)
+        assert has_element?(lv, "#secret-form")
+        assert has_element?(lv, "#secret_package_source[checked]")
+        html
+      end
+
+      save.(%{hosts: "", paths: ""})
+      assert has_element?(lv, "#secret_hosts-error", "Add at least one host.")
+      assert has_element?(lv, "#secret_paths-error", "Add at least one path.")
+
+      save.(%{hosts: "https://npm.example.com/npm", paths: "npm/*"})
+
+      assert has_element?(
+               lv,
+               "#secret_hosts-error",
+               "Write a host name, such as npm.example.com, with no https:// or path."
+             )
+
+      assert has_element?(lv, "#secret_paths-error", "Write each path from /, such as /npm/*.")
+
+      # What was typed is there to correct.
+      assert lv |> element("#secret_hosts") |> render() =~ "https://npm.example.com/npm"
+      assert lv |> element("#secret_paths") |> render() =~ "npm/*"
+
+      save.(%{hosts: "npm.example.com", paths: "/npm/*", scheme: "basic", username: ""})
+      assert has_element?(lv, "#secret_username-error", "Write the user name.")
+      assert has_element?(lv, "#secret_scheme option[value=basic][selected]")
+      refute has_element?(lv, "#secret_hosts-error")
+
+      save.(%{hosts: "npm.example.com", paths: "/npm/*", scheme: "header", header: "Host"})
+      assert has_element?(lv, "#secret_header-error", "Write the header name.")
+      assert lv |> element("#secret_header") |> render() =~ ~s(value="Host")
+
+      # Several values and a package source: the checkbox says what to do.
+      html =
+        lv
+        |> form("#secret-form",
+          secret: %{
+            name: "NPM_TOKEN",
+            values_kind: "several",
+            package_source: "true",
+            hosts: "npm.example.com",
+            paths: "/npm/*",
+            scheme: "bearer"
+          }
+        )
+        |> render_submit(%{
+          secret: %{
+            values: %{
+              "0" => %{value_id: "one", value: @value},
+              "1" => %{value_id: "two", value: "two-#{@value}"}
+            }
+          }
+        })
+
+      refute_value(html)
+
+      assert has_element?(
+               lv,
+               "#secret_package_source-error",
+               "A package source takes one value. Remove the others."
+             )
+
+      assert secrets(scope) == []
+    end
+
+    test "Edit name and note shows the package source, changes it and removes it",
+         %{conn: conn, scope: scope} do
+      secret = secret!(scope, %{name: "NPM_TOKEN", package_source: @source})
+      plain = secret!(scope, %{name: "FORGE_TOKEN"})
+
+      {:ok, lv, _html} = live(conn, secrets_path(scope, "/#{plain.public_id}/edit"))
+      assert has_element?(lv, "#secret_package_source:not([checked])")
+      assert has_element?(lv, "#secret_scheme option[value=bearer][selected]")
+
+      {:ok, lv, _html} = live(conn, secrets_path(scope, "/#{secret.public_id}/edit"))
+      assert has_element?(lv, "#secret_package_source[checked]")
+      assert lv |> element("#secret_hosts") |> render() =~ "npm.example.com"
+      assert lv |> element("#secret_paths") |> render() =~ "/npm/*"
+      assert has_element?(lv, "#secret_scheme option[value=bearer][selected]")
+
+      # A refused change keeps the page and says why.
+      lv
+      |> form("#secret-form", secret: %{name: "NPM_TOKEN", scheme: "header", header: ""})
+      |> render_submit()
+
+      assert has_element?(lv, "#secret_header-error", "Write the header name.")
+
+      lv
+      |> form("#secret-form",
+        secret: %{name: "NPM_TOKEN", scheme: "header", header: "X-Api-Key", paths: "/npm/*\n/-/*"}
+      )
+      |> render_submit()
+
+      assert_patch(lv, secrets_path(scope))
+      assert render(lv) =~ "NPM_TOKEN is saved."
+
+      assert {:ok, %{package_source: %{scheme: :header, header: "X-Api-Key", paths: paths}}} =
+               Secrets.get_secret(scope, secret.public_id)
+
+      assert paths == ["/npm/*", "/-/*"]
+      assert has_element?(lv, "#secret-#{secret.public_id}", "Package source · One value")
+
+      # The checkbox off removes it; the secret and its value stay.
+      {:ok, lv, _html} = live(conn, secrets_path(scope, "/#{secret.public_id}/edit"))
+
+      lv
+      |> form("#secret-form", secret: %{name: "NPM_TOKEN", package_source: "false"})
+      |> render_submit()
+
+      assert_patch(lv, secrets_path(scope))
+      assert {:ok, %{package_source: nil}} = Secrets.get_secret(scope, secret.public_id)
+      refute has_element?(lv, "#secret-#{secret.public_id}", "Package source")
+      assert has_element?(lv, "#secret-#{secret.public_id}-add")
+      assert reveal(scope, secret) == {:ok, @value}
+      refute_value(render(lv))
+    end
+  end
+
   describe "secrets, as an admin and as a member" do
     test "an admin changes them", %{scope: scope} do
       secret = secret!(scope, %{name: "FORGE_TOKEN"})
@@ -1026,13 +1290,12 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
       assert has_element?(lv, "#secrets-tabs-variables[aria-current=page]")
       assert has_element?(lv, "#settings-tab-secrets[aria-current=page]")
 
-      # A run receives only its security policy, which the view says once, and nothing says
-      # otherwise.
-      assert has_element?(lv, "#not-on-runs", "A run receives only its security policy.")
+      # A run receives its variables when it starts, which the view says once, and nothing
+      # says otherwise.
+      assert has_element?(lv, "#not-on-runs", @variables_words)
 
       refute html =~ "runs are given"
       refute html =~ "Runs are given"
-      refute html =~ "receives these"
 
       lv |> element("#new-variable") |> render_click()
       assert_patch(lv, variables_path(scope, "/new"))
@@ -1080,6 +1343,126 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
       refute has_element?(lv, "#variable-#{variable.id}-lock.q-stw-wrap")
     end
 
+    test "a name on the deny list is saved with a warning, and its row says so",
+         %{conn: conn, scope: scope} do
+      {:ok, lv, _html} = live(conn, variables_path(scope, "/new"))
+      refute has_element?(lv, "#variable-warning")
+
+      # Warned while typed, for a name and a pattern, a forge token and a model key.
+      for name <- ["PATH", "http_proxy", "GH_TOKEN", "ANTHROPIC_API_KEY"] do
+        lv |> form("#variable-form", variable: %{name: name, value: "x"}) |> render_change()
+
+        assert has_element?(
+                 lv,
+                 "#variable-warning",
+                 "#{name} is on the list of names that no run receives."
+               )
+      end
+
+      lv |> form("#variable-form", variable: %{name: "NODE_ENV", value: "x"}) |> render_change()
+      refute has_element?(lv, "#variable-warning")
+
+      # Saved all the same, and its row says that no run receives it.
+      lv
+      |> form("#variable-form", variable: %{name: "PATH", value: "/opt/bin"})
+      |> render_submit()
+
+      assert_patch(lv, variables_path(scope))
+      {:ok, [variable]} = Variables.list_variables(scope, :workspace)
+      assert variable.name == "PATH"
+      assert has_element?(lv, "#variable-#{variable.id}-denied", "No run receives it")
+    end
+
+    test "the Variables tab says which variables the agent reads, on every view",
+         %{conn: conn, scope: scope} do
+      # Empty.
+      {:ok, lv, _html} = live(conn, variables_path(scope))
+      assert words(lv, "#variables-agent") == @agent_words
+
+      for name <- ["AGENT_", "AGENT_TEST_USER", "TEST_USER"],
+          do: assert(has_element?(lv, "#variables-agent code", name))
+
+      # Not on the Secrets tab.
+      {:ok, lv, _html} = live(conn, secrets_path(scope))
+      refute has_element?(lv, "#variables-agent")
+
+      # With variables, on Change value, and on New variable, with the name's hint.
+      variable = variable!(scope, :workspace, "AGENT_TEST_USER", "tester")
+      {:ok, lv, _html} = live(conn, variables_path(scope))
+      assert words(lv, "#variables-agent") == @agent_words
+
+      {:ok, lv, _html} = live(conn, variables_path(scope, "/#{variable.id}/change"))
+      assert has_element?(lv, "#variable-page")
+      assert words(lv, "#variables-agent") == @agent_words
+
+      {:ok, lv, _html} = live(conn, variables_path(scope, "/new"))
+      assert words(lv, "#variables-agent") == @agent_words
+
+      assert words(lv, "#variable_name-hint") ==
+               "Letters, digits and _, starting with a letter or _. " <>
+                 "If the agent needs the value, start the name with AGENT_."
+
+      assert has_element?(lv, "#variable_name-hint code", "AGENT_")
+      assert has_element?(lv, "#variable_name[aria-describedby=variable_name-hint]")
+    end
+
+    test "an AGENT_ name whose name without the prefix is on the deny list is saved with a warning",
+         %{conn: conn, scope: scope} do
+      {:ok, lv, _html} = live(conn, variables_path(scope, "/new"))
+
+      lv
+      |> form("#variable-form", variable: %{name: "AGENT_GITHUB_TOKEN", value: "x"})
+      |> render_change()
+
+      assert words(lv, "#variable-warning") ==
+               "GITHUB_TOKEN is on the list of names that no run receives, " <>
+                 "so no run receives AGENT_GITHUB_TOKEN."
+
+      # The warning describes the field, beside its hint.
+      assert has_element?(lv, "#variable_name[aria-describedby~=variable-warning]")
+      assert has_element?(lv, "#variable_name[aria-describedby~=variable_name-hint]")
+
+      # A plain name keeps its warning; a name the agent reads has none.
+      lv
+      |> form("#variable-form", variable: %{name: "GITHUB_TOKEN", value: "x"})
+      |> render_change()
+
+      assert words(lv, "#variable-warning") ==
+               "GITHUB_TOKEN is on the list of names that no run receives."
+
+      lv
+      |> form("#variable-form", variable: %{name: "AGENT_TEST_USER", value: "x"})
+      |> render_change()
+
+      refute has_element?(lv, "#variable-warning")
+
+      lv
+      |> form("#variable-form", variable: %{name: "AGENT_GITHUB_TOKEN", value: "x"})
+      |> render_submit()
+
+      assert_patch(lv, variables_path(scope))
+      {:ok, [variable]} = Variables.list_variables(scope, :workspace)
+      assert variable.name == "AGENT_GITHUB_TOKEN"
+      assert has_element?(lv, "#variable-#{variable.id}-denied", "No run receives it")
+    end
+
+    test "an AGENT_ name the agent could not read is refused under Name",
+         %{conn: conn, scope: scope} do
+      {:ok, lv, _html} = live(conn, variables_path(scope, "/new"))
+
+      for {name, message} <- [
+            {"AGENT_QORY_X", "names beginning AGENT_QORY_ are reserved for Qory"},
+            {"AGENT_", "needs a name after AGENT_"},
+            {"AGENT_1X", "must continue after AGENT_ with a letter or _"}
+          ] do
+        lv |> form("#variable-form", variable: %{name: name, value: "x"}) |> render_submit()
+        assert has_element?(lv, "#variable_name-error", message)
+        refute has_element?(lv, "#variable_name-hint")
+      end
+
+      assert {:ok, []} = Variables.list_variables(scope, :workspace)
+    end
+
     test "a QORY_ name is refused, and a name already set too", %{conn: conn, scope: scope} do
       variable!(scope, :workspace, "NPM_REGISTRY", "https://registry.example.com")
       {:ok, lv, _html} = live(conn, variables_path(scope, "/new"))
@@ -1089,7 +1472,7 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
         |> form("#variable-form", variable: %{name: "qory_token", value: "x"})
         |> render_submit()
 
-      assert html =~ "names beginning QORY_ are reserved for Forager"
+      assert html =~ "names beginning QORY_ are reserved for Qory"
 
       # The error describes the field in place of its hint, and the hint goes.
       assert has_element?(lv, "#variable_name[aria-describedby=variable_name-error]")
@@ -1115,24 +1498,26 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
     test "a new variable over a repository's limit of names is refused in its own words",
          %{conn: conn, scope: scope} do
       site = target!(scope, "acme/site")
-      for i <- 1..120, do: variable!(scope, :workspace, "W#{i}", "")
+      for i <- 1..118, do: variable!(scope, :workspace, "W#{i}", "")
       for i <- 1..8, do: variable!(scope, site, "T#{i}", "")
       {:ok, lv, _html} = live(conn, variables_path(scope, "/new"))
 
       lv
-      |> form("#variable-form", variable: %{name: "W121", value: "x"})
+      |> form("#variable-form", variable: %{name: "W119", value: "x"})
       |> render_submit()
 
       # The context's refusal, as a software workspace reads it, under the name.
       assert has_element?(
                lv,
                "#variable_name-error",
-               "would raise a repository's variables above 128"
+               "Remove variables at any level until each repository has at most 126." <>
+                 " A run takes at most 126 variables, and this change would raise a repository's" <>
+                 " variables above 126."
              )
 
       refute render(lv) =~ "a target&#39;s variables"
       assert {:ok, variables} = Variables.list_variables(scope, :workspace)
-      assert length(variables) == 120
+      assert length(variables) == 118
     end
 
     test "changes a value, locks and unlocks, saying what the lock does to the repositories",
@@ -1156,7 +1541,7 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
       assert has_element?(
                lv,
                "#variable-page #not-on-runs",
-               "A run receives only its security policy."
+               @variables_words
              )
 
       refute render(lv) =~ "Runs are given"
@@ -1324,7 +1709,7 @@ defmodule ApiaryWeb.SecretLive.IndexTest do
       billing = target!(scope, "acme/billing")
 
       other =
-        Repo.insert!(%Apiary.Runs.Target{
+        Apiary.NodesFixtures.target_fixture(%{
           organisation_id: scope.organisation.id,
           workspace_id: scope.workspace.id,
           system: "gitlab.example",

@@ -10,7 +10,7 @@ defmodule Apiary.Runs.RegistrationTest do
   alias Apiary.Nodes.Node
   alias Apiary.Policy
   alias Apiary.Policy.{Render, RunConfiguration, Serving}
-  alias Apiary.Runs.{About, Batch, Ingest, Liveness, Projector, Registration, Run, Target}
+  alias Apiary.Runs.{About, Batch, Ingest, Liveness, Projector, Registration, Run}
 
   @no_policy ~s({"version":1})
   @nul <<0>>
@@ -61,7 +61,7 @@ defmodule Apiary.Runs.RegistrationTest do
   defp runs, do: Repo.all(Run)
 
   defp target_fixture(scope, system, path) do
-    Repo.insert!(%Target{
+    Apiary.NodesFixtures.target_fixture(%{
       organisation_id: scope.organisation.id,
       workspace_id: scope.workspace.id,
       system: system,
@@ -267,6 +267,22 @@ defmodule Apiary.Runs.RegistrationTest do
       assert stored.registration_answer_digest == digest
       assert stored.labels == %{}
       assert Repo.get!(AccessKey, key.id).last_used_at
+    end
+
+    test "a run registered outside the workspace's queue has no run variables", %{
+      key: key,
+      scope: scope
+    } do
+      no_policy_version!(scope.workspace)
+
+      {:ok, _variable} =
+        Apiary.Variables.create_variable(scope, :workspace, %{
+          name: "NODE_ENV",
+          value: "production"
+        })
+
+      assert {:ok, %{run: %Run{id: id}}} = register(key, body())
+      assert Repo.get!(Run, id).registration_variables == nil
     end
 
     test "an instance beyond the node's limit stores nothing, and the refusal counts",

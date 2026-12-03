@@ -145,9 +145,23 @@ defmodule Apiary.RunEventsFixtures do
   prefix; `time:` defaults to `sequence` seconds after `t0/0` and `received_at:` to a
   hundred seconds after the time, so that the two clocks are told apart and two receptions
   of one record project the same.
+
+  A `run.started` of a run not of a workspace's queue whose labels name an address also
+  makes the workspace's target there (`Apiary.NodesFixtures.labelled_target!/3`), as a
+  collection assigned to the workspace would, unless `target: false`. A run of the queue
+  takes its work item's or its collection's target when projected.
   """
   def event_fixture(%Run{} = run, sequence, type, data, opts \\ []) do
     time = Keyword.get(opts, :time) || at(sequence)
+
+    if type == "run.started" and is_nil(run.dispatch_run_id) and Keyword.get(opts, :target, true) do
+      :ok =
+        Apiary.NodesFixtures.labelled_target!(
+          run.organisation_id,
+          run.workspace_id,
+          data["labels"]
+        )
+    end
 
     Repo.insert!(%Event{
       organisation_id: run.organisation_id,
@@ -160,6 +174,34 @@ defmodule Apiary.RunEventsFixtures do
       data: data,
       received_at: Keyword.get(opts, :received_at) || DateTime.add(time, 100, :second)
     })
+  end
+
+  @doc """
+  The data of a `dev.qory.runtime.result` of session `session` that cost `cost_usd`, as
+  Claude Code's descriptor writes it: the schema's `session`, `line`, `usage` and the rest,
+  with synthetic counts. `extra` replaces members.
+  """
+  def result_data(session, cost_usd, extra \\ %{}) do
+    Map.merge(
+      %{
+        "session_id" => "0f3a9c2e-7b1d-4c6e-9a2f-5d8e1b4c7a90",
+        "session" => session,
+        "line" => 5,
+        "outcome" => "success",
+        "is_error" => false,
+        "turns" => 4,
+        "duration_ms" => 60_000,
+        "cost_usd" => cost_usd,
+        "result" => "Done.",
+        "usage" => %{
+          "input" => 10,
+          "output" => 2_000,
+          "cache_read" => 3_000,
+          "cache_write" => 400
+        }
+      },
+      Map.new(extra)
+    )
   end
 
   @doc "Stores `{sequence, type, data}` or `{sequence, type, data, opts}` tuples."

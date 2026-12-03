@@ -19,7 +19,7 @@ defmodule ApiaryWeb.Contract.PoolClaimTest do
   import Apiary.WorkItemsFixtures
 
   alias Apiary.{AccessKeys, Dispatches, Repo}
-  alias Apiary.Dispatches.{Dispatch, DispatchRun, Slots}
+  alias Apiary.Dispatches.{Dispatch, DispatchRun, Queued, Slots}
   alias Apiary.Nodes.Node
   alias Apiary.Runs.Run
   alias ApiaryWeb.Contract.{PoolClaimController, SignedRequest}
@@ -188,8 +188,12 @@ defmodule ApiaryWeb.Contract.PoolClaimTest do
                "lease_until" => lease_until,
                "run_code" => run_code,
                "gateway_url" => "https://gateway.example",
-               "max_lifetime_minutes" => 1470
+               # The run's one session of 180 minutes, the default time limit: 25 minutes
+               # to attach, 30 of setup and 90 of margin beside it.
+               "max_lifetime_minutes" => 25 + 30 + 180 + 90
              }
+
+      assert dispatch.machine_lifetime_minutes == 325
 
       assert [head, fingerprint] = String.split(run_code, ".")
       assert head =~ ~r/\Aqecr_[0-9A-HJKMNP-TV-Z]{26}\z/
@@ -248,7 +252,7 @@ defmodule ApiaryWeb.Contract.PoolClaimTest do
 
   describe "a claim of a prebuild or of a run without a target" do
     @tag needs: [:factory, :registry]
-    test "takes a prebuild held for its pool, answered 200, signed, its machine living 90 minutes",
+    test "takes a prebuild held for its pool, answered 200, signed, its machine living 100 minutes",
          ctx do
       collection = collection_fixture(ctx.scope, target_path: "acme/shop")
       run = prebuild!(collection, ctx.pool)
@@ -277,16 +281,24 @@ defmodule ApiaryWeb.Contract.PoolClaimTest do
                "lease_until" => lease_until,
                "run_code" => answer["run_code"],
                "gateway_url" => "https://gateway.example",
-               "max_lifetime_minutes" => 90
+               "max_lifetime_minutes" => 100
              }
 
+      assert dispatch.machine_lifetime_minutes == 100
       assert Repo.get!(DispatchRun, run.id).state == :claimed
     end
 
     test "takes an explore run without a target, in the example domain, answered as any other",
          ctx do
       scope = with_domain(ctx.scope, "example")
-      work_item = work_item_fixture(scope, %{target_system: nil, target_path: nil})
+
+      work_item =
+        work_item_fixture(scope, %{
+          target_collection_external_ref: nil,
+          target_system: nil,
+          target_path: nil
+        })
+
       run = queue!(work_item)
 
       conn = claim(ctx, body())
@@ -297,7 +309,7 @@ defmodule ApiaryWeb.Contract.PoolClaimTest do
       assert members(conn.resp_body) ==
                ~w(version revision dispatch_id pool_id lease_until run_code gateway_url max_lifetime_minutes)
 
-      assert answer["max_lifetime_minutes"] == 1470
+      assert answer["max_lifetime_minutes"] == 325
       assert claimed_run_id(conn) == run.run_id
     end
 
@@ -474,6 +486,24 @@ defmodule ApiaryWeb.Contract.PoolClaimTest do
       conn = claim(ctx, body(%{}, 1))
       assert conn.status == 204
       assert offers(ctx) == nil
+    end
+
+    test "an offer's member the contract does not define is not kept; one that must_understand lists is 400",
+         ctx do
+      conn = claim(ctx, body(%{"offers" => [Map.put(spec(), "gpus", 1)]}))
+      assert conn.status == 204
+      assert offers(ctx) == [spec()]
+
+      conn =
+        claim(
+          ctx,
+          body(
+            %{"offers" => [Map.put(spec(), "gpus", 1)], "must_understand" => ["/offers/0/gpus"]},
+            1
+          )
+        )
+
+      assert json_response(conn, 400) == %{"error" => "invalid_request"}
     end
 
     test "offers the contract refuses are 400 invalid_request, and the pool keeps none", ctx do
@@ -742,7 +772,8 @@ defmodule ApiaryWeb.Contract.PoolClaimTest do
 
       until_slots(ctx, 2)
 
-      # A run written untold, so the holders, polling past their hold, never see it.
+      # A run written untold, with the run record that a queue writes, so the holders,
+      # polling past their hold, never see it.
       run =
         %DispatchRun{
           organisation_id: ctx.scope.organisation.id,
@@ -750,13 +781,15 @@ defmodule ApiaryWeb.Contract.PoolClaimTest do
         }
         |> DispatchRun.queue_changeset(%{
           work_item_id: work_item_fixture(ctx.scope).id,
-          step: "explore",
+          step: "workflow",
           take_in: 1,
           attempt: 1,
           of: 3,
           queued_at: Dispatches.now()
         })
         |> Repo.insert!()
+
+      {:ok, _record} = Repo.transact(fn -> {:ok, Queued.insert!(run)} end)
 
       {took, third} = timed(fn -> claim(ctx, body(%{"wait_seconds" => 25}, 2)) end)
       assert took < 1_000

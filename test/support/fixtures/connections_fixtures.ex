@@ -7,8 +7,26 @@ defmodule Apiary.ConnectionsFixtures do
 
   import Apiary.DescriptionFixtures
 
-  alias Apiary.{Integrations, Repo}
-  alias Apiary.Runs.Target
+  alias Apiary.Integrations
+
+  @doc """
+  provider_added_with_model_proxies!/3 is a model provider added for `scope` with
+  `attrs`, as `Apiary.Connections.create_provider/2` takes them, while the feature
+  `model_proxies` is on: a provider whose description lists no models, such as LiteLLM,
+  added before the feature was turned off. `tags` is the test's context. The feature is
+  on for that one call (`Apiary.DataCase.model_proxies_on!/1`, which raises for an async
+  test or with `factory` off), and the features are put back after it.
+  """
+  def provider_added_with_model_proxies!(tags, scope, attrs) do
+    previous = Apiary.DataCase.model_proxies_on!(tags)
+
+    try do
+      {:ok, provider} = Apiary.Connections.create_provider(scope, attrs)
+      provider
+    after
+      Application.put_env(:apiary, :features, previous)
+    end
+  end
 
   @doc """
   ready_release!/3 is a ready release of `description` (decoded), found for `scope` at
@@ -56,7 +74,7 @@ defmodule Apiary.ConnectionsFixtures do
 
   @doc "target!/2 is a repository of the scope's workspace at `path`."
   def target!(scope, path) do
-    Repo.insert!(%Target{
+    Apiary.NodesFixtures.target_fixture(%{
       organisation_id: scope.organisation.id,
       workspace_id: scope.workspace.id,
       system: "github.example",

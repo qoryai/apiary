@@ -39,10 +39,14 @@ defmodule Apiary.WorkItems.ExploreView do
   #   * `questions`: the questions of the work item's newest questions that a run of the
   #     current take in wrote (`asked.run`) or reopened last (the `reopened.run` of the
   #     last entry of its `history` that has one), in their order, each `%{id:, number:,
-  #     text:, context:, options:, state:, asked_run:, stage_id:, answer:, history:,
-  #     follows:, decision:}`: `stage_id` the stage of the run that wrote or reopened it
-  #     last, `number` its row's place on the Explore tab, from 1, top to bottom
-  #     (`shown_numbers/1`), `state` `:open`,
+  #     text:, context:, about:, options:, state:, asked_run:, run:, run_workspace_id:,
+  #     stage_id:, answer:, history:, follows:, decision:}`: `about` what the question is
+  #     about as the document has it (`{"work_item" => true}`, or an output's `type` and
+  #     `name` with an `item` where it has one), nil for none; `run`
+  #     the number of the run that wrote
+  #     or reopened it last, `run_workspace_id` the workspace of that run, `stage_id` the
+  #     stage of that run, `number` its place from 1 in the order closed questions, decisions, open
+  #     questions (`shown_numbers/1`), `state` `:open`,
   #     `:answered`, `:decided` or `:withdrawn`, `decision` nil or the run's choice,
   #     `%{option:, reason:, run:, at:}`, kept after a member answered, `answer` nil or
   #     `%{option:, recommended:, note:, by_id:, by:, at:}` (`by_id` by the move that
@@ -83,7 +87,9 @@ defmodule Apiary.WorkItems.ExploreView do
   # workflow its harness had no skill for and where that harness came from
   # (`Apiary.Harnesses.WorkflowGap`), nil for any other run, `read_needs`, for a run qory
   # closed with a `read_needs_*` reason, the reason and whether the run's pool is the
-  # instance's (`Apiary.Runs.ReadNeeds`), nil for any other run,
+  # instance's (`Apiary.Runs.ReadNeeds`), nil for any other run, `write_needs`, for a run
+  # qory closed with `write_needs_wall`, the same facts (`Apiary.Runs.WriteNeeds`), nil for
+  # any other run,
   # and by what it gave: `proposal`, `%{message: text}`, the Markdown of the newest version
   # of the work item's proposal a run of the take in up to it pushed, nil for none, with
   # `version`, that version's number (`Apiary.WorkItems.Explore.proposal_version/3`), nil
@@ -137,8 +143,8 @@ defmodule Apiary.WorkItems.ExploreView do
   #     `duration_ms`), `:proposed` (`run`, `duration_ms`, `owner_id`), `:no_result`
   #     (`run`, `outcome`, the end cause and its code, `end_cause` and `end_detail`, as a
   #     run map has them, and `wrote`, the version of the proposal a failed run pushed
-  #     before it failed, nil for none), `:lost` or `:cancelled` (`run`). A run that
-  #     waits on an earlier run's open questions and wrote or reopened none ends as
+  #     before it failed, nil for none), `:lost`, `:time_limit` or `:cancelled` (`run`). A
+  #     run that waits on an earlier run's open questions and wrote or reopened none ends as
   #     `:proposed` with no `owner_id` where it wrote a proposal, as `:replied` (`run`,
   #     `replies`, how many replies to review comments it wrote, `duration_ms`) where it
   #     wrote none but at least one such reply, else as `:no_result` with `outcome`
@@ -166,9 +172,10 @@ defmodule Apiary.WorkItems.ExploreView do
   alias Apiary.Dispatches.{DispatchRun, Pause}
   alias Apiary.Harnesses.{RunHarness, WorkflowGap}
   alias Apiary.Nodes.Node
-  alias Apiary.Runs.ReadNeeds
+  alias Apiary.Runs.{ReadNeeds, WriteNeeds}
   alias Apiary.Explore.{Given, Questions, ReviewComments}
-  alias Apiary.WorkItems.{Confirmation, Explore, Proposal, State, WorkItem}
+  alias Apiary.Stages.Withdrawals
+  alias Apiary.WorkItems.{Explore, Proposal, State, WorkItem}
 
   @ends [:closed, :undone]
 
@@ -218,7 +225,8 @@ defmodule Apiary.WorkItems.ExploreView do
 
   # newest_outputs/3 is the newest version of each of `types` that a run of `work_item`'s
   # current take in pushed at the stage `stage_id`, a stage after Explore's, by type, of the
-  # artifact named `main`. A type with none has no entry.
+  # artifact named `main`. A type with none has no entry, and so has a type whose `main` is
+  # withdrawn (`Apiary.WorkItems.Explore.versions/3`).
   @doc false
   @spec newest_outputs(WorkItem.t(), String.t(), [String.t()]) :: %{String.t() => pos_integer}
   def newest_outputs(%WorkItem{id: id, take_in: take_in}, stage_id, types)
@@ -230,12 +238,13 @@ defmodule Apiary.WorkItems.ExploreView do
     end
   end
 
-  # output/3 is version `number` of `work_item`'s artifact of `type` named `main` as the
+  # output/4 is version `number` of `work_item`'s artifact of `type` named `name` as the
   # page shows it (`message`, its Markdown; `version_id`; `images`), nil for none.
   @doc false
-  @spec output(WorkItem.t(), String.t(), pos_integer) :: map | nil
-  def output(%WorkItem{id: id}, type, number) when is_binary(type) and is_integer(number),
-    do: id |> Explore.document(type, number) |> shown_document()
+  @spec output(WorkItem.t(), String.t(), pos_integer, String.t()) :: map | nil
+  def output(%WorkItem{id: id}, type, number, name \\ "main")
+      when is_binary(type) and is_integer(number) and is_binary(name),
+      do: id |> Explore.document(type, number, name) |> shown_document()
 
   # The text of the newest proposal of the current take in, the one version of the
   # proposal that `explore/2` reads from the store: by its number, as the page shows it
@@ -360,6 +369,7 @@ defmodule Apiary.WorkItems.ExploreView do
     for %{"id" => id} = question <- (ctx.questions || %{})["questions"] || [],
         current_take_in?(question, ctx) do
       %{options: options} = Proposal.question(question)
+      run = question_run(question, ctx)
       history = question["history"] || []
       moves = Enum.filter(given, &(&1.id == id))
 
@@ -368,21 +378,28 @@ defmodule Apiary.WorkItems.ExploreView do
         number: numbers[id],
         text: question["question"],
         context: question["context"],
+        about: about(question["about"]),
         options: options,
         state: question_state(question["state"]),
         asked_run: get_in(question, ["asked", "run"]),
-        stage_id: question_stage(question, ctx),
+        run: run && run.number,
+        run_workspace_id: run && run.workspace_id,
+        stage_id: run && run.stage_id,
         answer: given_answer(question["answer"], Enum.at(moves, length(history)), options),
         history:
-          for(
-            {entry, n} <- Enum.with_index(history),
-            do: given_answer(entry, Enum.at(moves, n), options)
-          ),
+          for {entry, n} <- Enum.with_index(history) do
+            move = Enum.at(moves, n)
+            given_answer(entry, move, as_answered(question, move).options)
+          end,
         follows: for(other <- question["follows"] || [], n = numbers[other], do: n),
         decision: decision(question["decision"])
       }
     end
   end
+
+  # A question's `about`, the map the document has, nil for any other value.
+  defp about(%{} = about), do: about
+  defp about(_about), do: nil
 
   # A run's decision on a question, as the page shows it; nil for none.
   defp decision(%{"option" => option, "reason" => reason} = decision) do
@@ -391,11 +408,9 @@ defmodule Apiary.WorkItems.ExploreView do
 
   defp decision(_none), do: nil
 
-  # The number of each question the Explore tab shows (`current_take_in?/2`), by its id:
-  # its row's place from 1, top to bottom. With an open question, the questions frame has
-  # the closed questions, the decisions, then the open questions. With none, the Decisions
-  # frame comes first, then the frame of the closed questions
-  # (`ApiaryWeb.WorkItemComponents.explore_tab/1`).
+  # The number of each question of the current take in (`current_take_in?/2`), by its id:
+  # its place from 1 in the order closed questions, decisions, then open questions. With
+  # no open question, the order is the decisions, then the closed questions.
   defp shown_numbers(ctx) do
     {decisions, questions} =
       ((ctx.questions || %{})["questions"] || [])
@@ -424,19 +439,24 @@ defmodule Apiary.WorkItems.ExploreView do
       MapSet.member?(ctx.current_runs, reopened_run(question))
   end
 
-  # The stage of the run of the current take in that reopened the question last, else of
-  # the run that wrote it; nil for a run with no stage.
-  defp question_stage(question, ctx) do
+  # The run of the current take in that reopened the question last, else the run that wrote
+  # it, as `%{number:, workspace_id:, stage_id:}`: the stage and the run the page shows
+  # for the question are this pair. nil for a run the page has no step for. A run with no
+  # stage has a nil `stage_id`.
+  defp question_run(question, ctx) do
     reopened = reopened_run(question)
 
-    run =
+    number =
       if MapSet.member?(ctx.current_runs, reopened),
         do: reopened,
         else: get_in(question, ["asked", "run"])
 
-    case Map.get(ctx.by_number, run) do
-      %{dispatch_run: %{stage_id: stage_id}} -> stage_id
-      _none -> nil
+    case Map.get(ctx.by_number, number) do
+      %{dispatch_run: %{stage_id: stage_id, workspace_id: workspace_id}} ->
+        %{number: number, workspace_id: workspace_id, stage_id: stage_id}
+
+      _none ->
+        nil
     end
   end
 
@@ -469,11 +489,13 @@ defmodule Apiary.WorkItems.ExploreView do
   # it (`Apiary.Explore.Given`, which pairs a question's moves with its `history` and
   # then its answer by order): `by_id` nil where no move is at its place, with `by`, the
   # name in the document; `recommended` whether the option chosen is the one the run
-  # recommends.
+  # recommends; `proposal` the new wording that the option chosen proposes, as the run
+  # wrote it, nil for none.
   defp given_answer(%{} = answer, move, options) do
     %{
       option: answer["option"],
       recommended: recommended?(options, answer["option"]),
+      proposal: chosen_proposal(options, answer["option"]),
       note: answer["note"],
       by_id: move && move.by_id,
       by: get_in(answer, ["by", "name"]),
@@ -485,6 +507,13 @@ defmodule Apiary.WorkItems.ExploreView do
 
   defp recommended?(options, title),
     do: Enum.any?(options, &(&1.title == title and &1[:recommended] == true))
+
+  defp chosen_proposal(options, title) do
+    Enum.find_value(options, fn
+      %{title: ^title, proposal: proposal} when is_binary(proposal) -> proposal
+      _other -> nil
+    end)
+  end
 
   defp second(%DateTime{} = at), do: at |> DateTime.truncate(:second) |> DateTime.to_iso8601()
 
@@ -605,7 +634,8 @@ defmodule Apiary.WorkItems.ExploreView do
   # questions and review comments, the runs by their registered run's number, the steps of
   # the current take in and their registered runs' numbers (`current_runs`), and
   # `waiting`, the latest run of the current take in where its questions wait, else nil.
-  # The newest questions and review comments are read once, for `given` too.
+  # The newest questions and review comments are read once, for `given` too; `given` reads
+  # an earlier version of the questions only for an answer a run reopened.
   defp context(work_item, steps, events, waiting) do
     {pushed, counted, markdown} = pushed(work_item.id)
     questions = Questions.newest(work_item)
@@ -613,7 +643,8 @@ defmodule Apiary.WorkItems.ExploreView do
     current = Enum.filter(steps, &(&1.take_in == work_item.take_in))
 
     %{
-      given: Given.from_events(events, document(questions), review_comments),
+      given:
+        Given.from_events(events, document(questions), review_comments, Given.reader(work_item)),
       reply_positions:
         for(
           %{kind: :answered, id: id, data: %{"reply" => position}} <- events,
@@ -695,23 +726,26 @@ defmodule Apiary.WorkItems.ExploreView do
 
   defp workflow_gap(_step, _work_item), do: nil
 
+  @heard_fields [
+    :id,
+    :workspace_id,
+    :state,
+    :inserted_at,
+    :last_heartbeat_at,
+    :registration_interval_seconds,
+    :attach_interval_seconds,
+    :heartbeat_interval_seconds
+  ]
+
   # The fields `ApiaryWeb.RunComponents.quiet_for/2` reads, as the run's page has them, and
   # the run's ids: nil for a run of the queue with no registered run.
   @doc false
   def heard(nil), do: nil
+  def heard(%{} = run), do: Map.take(run, @heard_fields)
 
-  def heard(%{} = run) do
-    Map.take(run, [
-      :id,
-      :workspace_id,
-      :state,
-      :inserted_at,
-      :last_heartbeat_at,
-      :registration_interval_seconds,
-      :attach_interval_seconds,
-      :heartbeat_interval_seconds
-    ])
-  end
+  # heard_fields/0 is the fields of a run that `heard/1` takes, for a query to select.
+  @doc false
+  def heard_fields, do: @heard_fields
 
   # The run map of the run `step` (the moduledoc), with `read`, the versions of the
   # proposal read already, by number: a proposal of a version not in it is left unread.
@@ -748,10 +782,26 @@ defmodule Apiary.WorkItems.ExploreView do
       outcome: step.outcome,
       end_cause: step.dispatch_run.end_cause,
       end_detail: step.dispatch_run.end_detail,
+      # The session after which a run of a stage with `shared_run: true` ended, when the
+      # input of its next session could not be formed (`Apiary.Stages.ended_after_session/1`).
+      ended_after_session: ended_after_session(step.dispatch_run),
+      # For a run that ended before it started as its stage's workflows would run with
+      # access levels that one run cannot have, the difference as the run's harness
+      # resolves the levels (`Apiary.Stages.shared_access/1`); nil for none.
+      shared_access: shared_access(step.dispatch_run),
+      # For a run that ended before it started as its stage's model choices did not fit
+      # the one run, the fault as the choices are now (`Apiary.Stages.shared_models/1`):
+      # `{:model_choice_missing, workflow, runtime, provider}`, `{:too_many_providers,
+      # count, providers}`, `{:session_key_missing, :machine, first}`,
+      # `{:session_key_missing, :no_key, workflow, provider}` or
+      # `{:session_key_missing, :other_api, workflow, api, provider, earlier}`; nil for
+      # none.
+      shared_models: shared_models(step.dispatch_run),
       adapter_failure: adapter_failure(step.dispatch_run),
       harness_failure: harness_failure(step.dispatch_run),
       workflow_gap: workflow_gap(step, work_item),
       read_needs: ReadNeeds.of_run(step.run),
+      write_needs: WriteNeeds.of_run(step.run),
       heard: heard(step.run),
       proposal: nil,
       version: nil,
@@ -789,6 +839,31 @@ defmodule Apiary.WorkItems.ExploreView do
       [] -> view
     end
   end
+
+  defp ended_after_session(%{end_cause: cause} = dispatch_run)
+       when cause in [:ticket_gone, :inputs_invalid],
+       do: Apiary.Stages.ended_after_session(dispatch_run)
+
+  defp ended_after_session(_dispatch_run), do: nil
+
+  defp shared_access(%{end_cause: :shared_access_differs} = dispatch_run) do
+    case Apiary.Stages.shared_access(dispatch_run) do
+      {:error, %{detail: detail}} -> detail
+      :ok -> nil
+    end
+  end
+
+  defp shared_access(_dispatch_run), do: nil
+
+  defp shared_models(%{end_cause: cause} = dispatch_run)
+       when cause in [:model_choice_missing, :too_many_providers, :session_key_missing] do
+    case Apiary.Stages.shared_models(dispatch_run) do
+      {:error, %{detail: detail}} -> detail
+      :ok -> nil
+    end
+  end
+
+  defp shared_models(_dispatch_run), do: nil
 
   defp confirmed_result(
          %{take_in: take_in, attempt: attempt},
@@ -861,9 +936,14 @@ defmodule Apiary.WorkItems.ExploreView do
      )}
   end
 
-  # Every confirmation of the work item `id`, by take in, read in one query for the page.
+  # The newest confirmation of each take in of the work item `id` that counts
+  # (`Apiary.WorkItems.Explore.confirmation/2`), by take in, read in one query for the page.
   defp confirmations(id) do
-    Repo.all(from c in Confirmation, where: c.work_item_id == ^id)
+    Repo.all(
+      from [confirmation: c] in Withdrawals.confirmations(),
+        where: c.work_item_id == ^id,
+        order_by: c.confirmed_at
+    )
     |> Map.new(&{&1.take_in, &1})
   end
 
@@ -1028,17 +1108,25 @@ defmodule Apiary.WorkItems.ExploreView do
   end
 
   defp question_view(question, position, given) do
-    %{options: options} = Proposal.question(question)
+    %{question: text, options: options} = as_answered(question, given)
 
     %{
       public_id: Integer.to_string(position),
-      text: question["question"],
+      text: text,
       options: options,
       answer: given && given.text,
       custom: given && given.custom,
       recommended: !!given and given.custom != true and recommended?(options, given.text)
     }
   end
+
+  # The question as the pages draw it (`Proposal.question/1`), with the text and the
+  # options the member answered where `given`, the answer's entry, has them
+  # (`Apiary.Explore.Given`), else those of the newest version.
+  defp as_answered(_question, %{question: text} = given) when is_binary(text),
+    do: Proposal.question(%{"question" => text, "options" => given.options})
+
+  defp as_answered(question, _given), do: Proposal.question(question)
 
   # The stage the end of an ended work item recorded: of its latest event of the kind of
   # its state.
@@ -1439,7 +1527,7 @@ defmodule Apiary.WorkItems.ExploreView do
           }
         ]
 
-      place when place in [:lost, :cancelled] ->
+      place when place in [:lost, :time_limit, :cancelled] ->
         [%{kind: place, at: at, run: run}]
     end
   end

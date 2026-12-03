@@ -23,6 +23,7 @@ defmodule Apiary.Dispatches.RunSettingsRacesTest do
 
   import Ecto.Query
   import Apiary.DispatchedRunsFixtures
+  import Apiary.ModelKeysFixtures, only: [stored_keys: 1]
   import Apiary.Races
   import Apiary.WorkItemsFixtures
 
@@ -95,7 +96,7 @@ defmodule Apiary.Dispatches.RunSettingsRacesTest do
       })
 
     {:ok, _choice} =
-      ModelChoices.put_choice(scope, :workspace, %{
+      Apiary.ModelChoicesFixtures.put_choice(scope, :workspace, %{
         provider: provider.public_id,
         model: "team-large"
       })
@@ -141,10 +142,15 @@ defmodule Apiary.Dispatches.RunSettingsRacesTest do
 
   defp run!(%{run: %Run{id: id}}), do: Repo.get!(Run, id)
 
+  # The endpoints of the APIs of the run's keys, each once; none for a run with no key.
+  defp endpoints(%{run: run}),
+    do: run |> stored_keys() |> Enum.map(& &1.api["endpoint"]) |> Enum.uniq()
+
   defp provider_there?(ctx),
     do: Repo.exists?(from c in Connection, where: c.id == ^ctx.provider.id)
 
   describe "a claim and a change of the provider's address" do
+    @tag needs: [:factory, :model_proxies]
     test "the claim first: the change waits, and the run keeps the address before", ctx do
       queued!(ctx)
       {first, first_pid} = hold(claim(ctx))
@@ -155,9 +161,10 @@ defmodule Apiary.Dispatches.RunSettingsRacesTest do
       commit(first)
 
       assert {:ok, %Connection{}} = Task.await(second.task)
-      assert %Run{provider_api: %{"endpoint" => @old_address}} = run!(handed)
+      assert endpoints(handed) == [@old_address]
     end
 
+    @tag needs: [:factory, :model_proxies]
     test "the change first: the claim waits, and the run takes the address after", ctx do
       queued!(ctx)
       {first, first_pid} = hold(change_address(ctx))
@@ -168,11 +175,12 @@ defmodule Apiary.Dispatches.RunSettingsRacesTest do
       commit(first)
 
       assert {:ok, handed} = Task.await(second.task)
-      assert %Run{provider_api: %{"endpoint" => @new_address}} = run!(handed)
+      assert endpoints(handed) == [@new_address]
     end
   end
 
   describe "a claim and the provider's deletion" do
+    @tag needs: [:factory, :model_proxies]
     test "the claim first: the deletion waits, then is refused for the run it registered",
          ctx do
       queued!(ctx)
@@ -192,13 +200,14 @@ defmodule Apiary.Dispatches.RunSettingsRacesTest do
 
       assert %Run{
                provider_connection_id: provider_id,
-               provider_api: %{"endpoint" => @old_address},
                run_settings: %{"model" => "team-large"}
              } = run
 
+      assert endpoints(handed) == [@old_address]
       assert provider_id == ctx.provider.id
     end
 
+    @tag needs: [:factory, :model_proxies]
     test "the deletion first: the claim waits, then finds no choice", ctx do
       # The run with no model providers, as the choice's removal sets them: the removal
       # then leaves the run's row as it is, so the claim takes the run and waits on the
@@ -219,10 +228,12 @@ defmodule Apiary.Dispatches.RunSettingsRacesTest do
       commit(first)
 
       assert {:ok, handed} = Task.await(second.task)
-      assert Jason.encode!(handed.run_settings) == ~s({"runtime":"#{@runtime}"})
 
-      assert %Run{provider_connection_id: nil, provider_api: nil, run_settings: settings} =
-               run!(handed)
+      assert Jason.encode!(handed.run_settings) ==
+               ~s({"runtime":"#{@runtime}"})
+
+      assert %Run{provider_connection_id: nil, run_settings: settings} = run!(handed)
+      assert stored_keys(handed.run) == []
 
       assert settings == %{"runtime" => @runtime}
     end
@@ -231,6 +242,7 @@ defmodule Apiary.Dispatches.RunSettingsRacesTest do
   describe "two writes of a waiting run's model providers" do
     @describetag needs: [:factory, :secrets]
 
+    @tag needs: [:factory, :model_proxies]
     test "the write that waits for the run's row reads the choice after the change", ctx do
       {:ok, queued} = queued!(ctx)
 
@@ -262,7 +274,9 @@ defmodule Apiary.Dispatches.RunSettingsRacesTest do
 
       assert {:ok, _choice} =
                continue(held, fn ->
-                 ModelChoices.put_choice(ctx.scope, :workspace, %{provider: other.public_id})
+                 Apiary.ModelChoicesFixtures.put_choice(ctx.scope, :workspace, %{
+                   provider: other.public_id
+                 })
                end)
 
       commit(held)

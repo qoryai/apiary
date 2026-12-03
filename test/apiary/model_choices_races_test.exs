@@ -15,9 +15,11 @@ defmodule Apiary.ModelChoicesRacesTest do
   import Apiary.ConnectionsFixtures, only: [target!: 2]
   import Apiary.Races
 
-  alias Apiary.{Connections, ModelChoices, Repo}
+  alias Apiary.{Connections, ModelChoicesFixtures, Repo}
   alias Apiary.Connections.Connection
   alias Apiary.ModelChoices.ModelChoice
+  alias Apiary.Nodes.Node
+  alias Apiary.Organisations.Organisation
 
   @moduletag needs: :factory
 
@@ -35,7 +37,18 @@ defmodule Apiary.ModelChoicesRacesTest do
         keys: [%{value_id: "main", value: "x"}]
       })
 
-    %{owner: owner, scope: scope, provider: provider, target: target!(scope, "acme/shop")}
+    target = target!(scope, "acme/shop")
+
+    # The target is of a fresh adapter, which the organisation's deletion leaves: the
+    # organisation goes first, with the target, then the adapter.
+    on_exit(fn ->
+      :ok = Ecto.Adapters.SQL.Sandbox.checkout(Repo, sandbox: false)
+      Repo.delete_all(from o in Organisation, where: o.id == ^scope.organisation.id)
+      Repo.delete_all(from n in Node, where: n.id == ^target.adapter_id)
+      Ecto.Adapters.SQL.Sandbox.checkin(Repo)
+    end)
+
+    %{owner: owner, scope: scope, provider: provider, target: target}
   end
 
   defp choice(provider, model \\ @model),
@@ -56,7 +69,9 @@ defmodule Apiary.ModelChoicesRacesTest do
         place = place(unquote(place), ctx)
 
         {first, first_pid} =
-          hold(fn -> ModelChoices.put_choice(ctx.scope, place, choice(ctx.provider)) end)
+          hold(fn ->
+            ModelChoicesFixtures.put_choice(ctx.scope, place, choice(ctx.provider))
+          end)
 
         assert {:ok, %ModelChoice{}} = first.result
 
@@ -76,7 +91,11 @@ defmodule Apiary.ModelChoicesRacesTest do
         {first, first_pid} = hold(fn -> Connections.delete_provider(ctx.scope, ctx.provider) end)
         assert {:ok, %Connection{}} = first.result
 
-        second = start(fn -> ModelChoices.put_choice(ctx.scope, place, choice(ctx.provider)) end)
+        second =
+          start(fn ->
+            ModelChoicesFixtures.put_choice(ctx.scope, place, choice(ctx.provider))
+          end)
+
         await_blocked(second.backend, first_pid)
         commit(first)
 
@@ -101,11 +120,16 @@ defmodule Apiary.ModelChoicesRacesTest do
     end
 
     defp with_fallback(ctx),
-      do: Map.put(choice(ctx.provider), :fallbacks, [%{provider: ctx.fallback.public_id}])
+      do:
+        Map.put(choice(ctx.provider), :fallbacks, [
+          ModelChoicesFixtures.fallback_attrs(ctx.fallback)
+        ])
 
     test "the choice saved first: the deletion waits, and is refused", ctx do
       {first, first_pid} =
-        hold(fn -> ModelChoices.put_choice(ctx.scope, :workspace, with_fallback(ctx)) end)
+        hold(fn ->
+          ModelChoicesFixtures.put_choice(ctx.scope, :workspace, with_fallback(ctx))
+        end)
 
       assert {:ok, %ModelChoice{}} = first.result
 
@@ -122,13 +146,19 @@ defmodule Apiary.ModelChoicesRacesTest do
       assert {:ok, %Connection{}} = first.result
 
       second =
-        start(fn -> ModelChoices.put_choice(ctx.scope, :workspace, with_fallback(ctx)) end)
+        start(fn ->
+          ModelChoicesFixtures.put_choice(ctx.scope, :workspace, with_fallback(ctx))
+        end)
 
       await_blocked(second.backend, first_pid)
       commit(first)
 
-      assert {:error, %Ecto.Changeset{errors: [fallbacks: {"is invalid", opts}]}} =
+      assert {:error, %Ecto.Changeset{errors: [fallbacks: {refusal, opts}]}} =
                Task.await(second.task)
+
+      assert refusal ==
+               "Choose another provider for this fallback: its provider no longer exists in " <>
+                 "this organisation."
 
       assert {opts[:fallback], opts[:field]} == {0, :provider}
       refute provider_there?(ctx.fallback)

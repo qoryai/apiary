@@ -1,41 +1,51 @@
 defmodule Apiary.Artifacts.TemplateTypes do
   # TemplateTypes reads the `artifact_types` list of a factory's `process.yaml`, as
-  # `Apiary.Harnesses.Reader.template/1` returns it. An entry with a name alone is a
-  # standard type (`Apiary.Artifacts.Type`), and any other entry is a custom type's
-  # definition.
+  # `Apiary.Harnesses.Reader.template/1` returns it. An entry with a name alone, or with a
+  # name and `withdrawable` alone, is a standard type (`Apiary.Artifacts.Type`), and any
+  # other entry is a custom type's definition. An entry may have `withdrawable`, a boolean,
+  # true when it has none: with false, a run cannot withdraw a name of the type
+  # (`Apiary.Artifacts.withdraw/4`).
   #
   # `check/1` is `:ok`, or `{:error, refusals}` with a list of these, in this order:
   #
-  #   1. `{:not_standard, type}`: an entry with a name alone is no standard type;
+  #   1. `{:not_standard, type}`: a standard entry is no standard type;
   #   2. `{:standard_name, type}`: a custom type has a standard type's name;
   #   3. `{:not_listed, stage, type}`: a stage has a type in its inputs or outputs that
   #      the list does not have and that is not always on (`Type.always_on/0`);
-  #   4. `{:repeated, type}`: an entry with a name alone has a standard name that another
-  #      such entry has, one refusal per name;
+  #   4. `{:repeated, type}`: a standard entry has a standard name that another standard
+  #      entry has, one refusal per name;
   #   5. `{:invalid, type, :repeated}`: the list has a custom name more than once, one
   #      refusal per name. A custom type with a standard name is only
   #      `{:standard_name, type}`;
-  #   6. `{:invalid, type, error}`: a definition fails `Type.create_changeset/2` or
-  #      `Apiary.Artifacts.CustomSchema.check/1`. `error` is the field that failed, with
+  #   6. `{:invalid, type, :withdrawable}`: a standard entry whose `withdrawable` is not a
+  #      boolean, one refusal per entry, checked before the definitions;
+  #   7. `{:invalid, type, error}`: a definition fails `Type.create_changeset/2`, such as a
+  #      `withdrawable` that is not a boolean, or `Apiary.Artifacts.CustomSchema.check/1`.
+  #      `error` is the field that failed, with
   #      the base view for a limit. The check stops at the first such definition;
-  #   7. `:schemas_too_long`: the definitions' JSON Schemas passed the total of one
+  #   8. `:schemas_too_long`: the definitions' JSON Schemas passed the total of one
   #      template (`@total`), which `Apiary.Artifacts.CustomSchema.check_within/2` counts.
   #      A file of 64 KiB fits about 800 definitions, each with a budget of up to 10 s, so
   #      the total bounds how long one template holds a caller. A schema over its single
   #      budget stays `{:invalid, type, :json_schema}`. A template with no JSON Schema
   #      does no such work, and `check/2` is `check/1` with another total. `total/1` is
-  #      the total for a caller with less time than `@total`.
+  #      the total for a caller with less time than `@total`;
+  #   9. `{:repeated_output, stage, type}`: a stage lists the type `type` more than once in
+  #      its `outputs`, as qory's process check refuses it, one refusal per stage and type.
+  #      `stage` is the stage's name, or its number from 1 when it has no name that is
+  #      text. No JSON Schema keyword expresses this rule. A nil list gets this check too.
   #
-  # `{:schema, type}` is an eighth refusal, which `check/1` does not make: the entry `type`
+  # `{:schema, type}` is a tenth refusal, which `check/1` does not make: the entry `type`
   # did not pass the schema of `process.yaml`, so `Apiary.Harnesses.Reader.template/1`
   # returned no template to check, and `Apiary.Stacks.Sources` makes the refusal.
   #
-  # A nil list is `:ok` with no check, so a template written before the key works
-  # unchanged. `Apiary.Stacks.Sources` calls `check/2` on each template it reads, with the
-  # time its read has left, last, after `Apiary.Harnesses.Reader.template/1`, the check of
-  # the stack and `Apiary.Processes.validate/1`. A caller that has not validated the process gets no
-  # crash: `check/1` skips a stage that is not a map, a stage whose name is not text, and
-  # an `inputs` or `outputs` that is not a list.
+  # A nil list gets no check of the list, so a template written before the key works
+  # unchanged; it still gets refusal 9.
+  # `Apiary.Stacks.Sources` calls `check/2` on each template it reads, with the time its
+  # read has left, last, after `Apiary.Harnesses.Reader.template/1`, the check of the
+  # stack and `Apiary.Processes.validate/1`. A caller that has not validated the process
+  # gets no crash: `check/1` skips a template with no `process`, a stage that is not a map,
+  # a stage whose name is not text, and an `inputs` or `outputs` that is not a list.
   #
   # `message/1` is a refusal's text, translated in the locale of the caller's process.
   # For `{:invalid, type, error}`, the text ends with the line the Artifact types form
@@ -48,7 +58,8 @@ defmodule Apiary.Artifacts.TemplateTypes do
   # `check/1` before the transaction. A nil list writes nothing, so the workspace shows
   # every standard type. Any other list inserts each custom type with one audit entry and
   # writes `shown_standard_types`: the listed standard types less the always-on ones, in
-  # the order of `Type.standard/0`. An `{:error, reason}` leaves rows written, so the
+  # the order of `Type.standard/0`, and `locked_standard_types`: the standard entries with
+  # `withdrawable: false`, in that order. An `{:error, reason}` leaves rows written, so the
   # caller rolls back. Given a list `check/1` did not pass, the second insert of a repeated
   # name fails with `{:error, {:invalid, type, :repeated}}`.
   #
@@ -66,7 +77,7 @@ defmodule Apiary.Artifacts.TemplateTypes do
   alias Apiary.Organisations.Workspace
 
   # The fields of a definition, in the order the Artifact types form shows them.
-  @fields [:name, :base_view, :size_limit, :max_files, :json_schema]
+  @fields [:name, :base_view, :size_limit, :max_files, :json_schema, :withdrawable]
 
   # The total over the JSON Schemas of one template. Measured on OTP 29: the worst file
   # found, 64 KiB of 430 definitions that each refer to the JSON Schema metaschema, does
@@ -85,6 +96,7 @@ defmodule Apiary.Artifacts.TemplateTypes do
           | :base_view
           | {:size_limit | :max_files, Type.base_view()}
           | :json_schema
+          | :withdrawable
 
   @typedoc "What is wrong with a template's types."
   @type refusal ::
@@ -94,6 +106,7 @@ defmodule Apiary.Artifacts.TemplateTypes do
           | {:repeated, String.t()}
           | {:invalid, String.t(), error}
           | :schemas_too_long
+          | {:repeated_output, String.t(), String.t()}
           | {:schema, String.t()}
 
   # check/1: see the head of this module.
@@ -102,17 +115,26 @@ defmodule Apiary.Artifacts.TemplateTypes do
           :ok | {:error, [refusal]}
   def check(template, total \\ @total)
 
-  def check(%{artifact_types: nil}, _total), do: :ok
+  def check(%{artifact_types: nil} = template, _total),
+    do: refused(repeated_outputs(template[:process]))
 
-  def check(%{artifact_types: listed, process: process}, total) when is_list(listed) do
+  def check(%{artifact_types: listed} = template, total) when is_list(listed) do
+    process = template[:process]
     {alone, custom} = Enum.split_with(listed, &alone?/1)
 
-    case Enum.uniq(
-           not_standard(alone) ++
-             standard_names(custom) ++
-             not_listed(process, listed) ++
-             repeated_standard(alone) ++ repeated(custom) ++ invalid(custom, total)
-         ) do
+    refused(
+      not_standard(alone) ++
+        standard_names(custom) ++
+        not_listed(process, listed) ++
+        repeated_standard(alone) ++
+        repeated(custom) ++
+        standard_withdrawable(alone) ++
+        invalid(custom, total) ++ repeated_outputs(process)
+    )
+  end
+
+  defp refused(refusals) do
+    case Enum.uniq(refusals) do
       [] -> :ok
       refusals -> {:error, refusals}
     end
@@ -125,7 +147,16 @@ defmodule Apiary.Artifacts.TemplateTypes do
   def total(left),
     do: [reductions: @total[:reductions], ms: left |> min(@total[:ms]) |> max(0)]
 
-  defp alone?(entry), do: map_size(entry) == 1
+  # A standard entry: a name alone, or a name and `withdrawable` alone.
+  defp alone?(entry), do: (Map.keys(entry) -- ["name"]) in [[], ["withdrawable"]]
+
+  # One refusal per standard entry of a standard name whose `withdrawable` is not a boolean.
+  defp standard_withdrawable(alone) do
+    for %{"name" => name, "withdrawable" => value} <- alone,
+        name in Type.standard_names(),
+        not is_boolean(value),
+        do: {:invalid, name, :withdrawable}
+  end
 
   defp not_standard(alone) do
     for %{"name" => name} <- alone, name not in Type.standard_names(), do: {:not_standard, name}
@@ -154,6 +185,23 @@ defmodule Apiary.Artifacts.TemplateTypes do
   end
 
   defp types_in(_entries), do: []
+
+  # One refusal per stage and type that the stage's `outputs` list more than once, by the
+  # stage's name where it is text that is not blank, else its number from 1. qory shows
+  # such a name too, but masks one that looks like a secret, and shows a number or a
+  # boolean name as written, where this shows the stage's number.
+  defp repeated_outputs(process) do
+    for {stage, i} <- Enum.with_index(stages(process)),
+        is_map(stage),
+        types = types_in(stage["outputs"]),
+        type <- Enum.uniq(types -- Enum.uniq(types)),
+        do: {:repeated_output, stage_label(stage, i), type}
+  end
+
+  defp stage_label(%{"name" => name}, i) when is_binary(name),
+    do: if(String.trim(name) == "", do: Integer.to_string(i + 1), else: name)
+
+  defp stage_label(_stage, i), do: Integer.to_string(i + 1)
 
   # One refusal per standard name listed more than once by its name alone.
   defp repeated_standard(alone) do
@@ -249,6 +297,21 @@ defmodule Apiary.Artifacts.TemplateTypes do
         type: type
       )
 
+  # qory's fix for an output type listed twice, and its shorter fix where qory's text,
+  # with its capital and its final period, is over 100 bytes: this text, which has no
+  # final period, at 100 bytes or more.
+  def message({:repeated_output, stage, type}) do
+    long =
+      gettext("list each output type of stage %{stage} once: %{type} appears twice",
+        stage: stage,
+        type: type
+      )
+
+    if byte_size(long) >= 100,
+      do: gettext("list each output type of the stage once"),
+      else: long
+  end
+
   def message({:invalid, type, error}),
     do:
       gettext("the custom type %{type} is not valid: %{error}",
@@ -262,6 +325,7 @@ defmodule Apiary.Artifacts.TemplateTypes do
   defp line({:size_limit, base_view}), do: TypeRules.size(base_view)
   defp line({:max_files, base_view}), do: TypeRules.files(base_view)
   defp line(:json_schema), do: TypeRules.schema()
+  defp line(:withdrawable), do: TypeRules.withdrawable()
 
   # apply/3: see the head of this module.
   @doc false
@@ -273,9 +337,19 @@ defmodule Apiary.Artifacts.TemplateTypes do
       when is_list(listed) do
     with :ok <- insert_custom(workspace, Enum.reject(listed, &alone?/1), scope) do
       workspace
-      |> Ecto.Changeset.change(shown_standard_types: shown(listed))
+      |> Ecto.Changeset.change(
+        shown_standard_types: shown(listed),
+        locked_standard_types: locked(listed)
+      )
       |> Repo.update()
     end
+  end
+
+  # The standard names of the entries with `withdrawable: false`, in the order of
+  # `Type.standard/0`.
+  defp locked(listed) do
+    names = for %{"name" => name, "withdrawable" => false} <- listed, do: name
+    Enum.filter(Type.standard_names(), &(&1 in names))
   end
 
   defp insert_custom(workspace, custom, scope) do

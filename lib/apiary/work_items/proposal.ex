@@ -14,11 +14,12 @@ defmodule Apiary.WorkItems.Proposal do
   #
   # Each text a member gives is held to the rule of the questions format's `$defs/text`
   # (`priv/schemas/artifacts/questions.schema.json`): no control character but tab, line
-  # feed and carriage return, and none of the invisible ones the rule lists
-  # (`:characters`), since a run is never given a text it would refuse. Lengths are
-  # counted in code points, as the format counts them. A text is read with its line
-  # breaks as line feeds and without the white space around it; one empty then is
-  # `:blank`.
+  # feed and carriage return, and none of the invisible and format characters the rule
+  # lists; U+200C and U+200D, the joiners of emoji, are allowed. `@refused` has exactly
+  # the code points that rule refuses (`:characters`), since a run is never given a text
+  # it would refuse. Lengths are counted in code points, as the format counts them. A
+  # text is read with its line breaks as line feeds and without the white space around
+  # it; one empty then is `:blank`.
   #
   # `check_answers(questions, answers)` checks the answers a form gives to `questions`,
   # the open questions, by each question's position from 1, as text (`"1"` to `"20"`).
@@ -59,11 +60,17 @@ defmodule Apiary.WorkItems.Proposal do
   # questions.schema.json: `$defs/short_text`, and the most questions a form shows.
   @max_short 2000
   @max_questions 20
-  # questions.schema.json `$defs/text`: the characters a text refuses.
-  @refused ~r/[\x{0}-\x{8}\x{B}\x{C}\x{E}-\x{1F}\x{7F}-\x{9F}\x{AD}\x{61C}\x{180E}\x{200B}\x{200E}\x{200F}\x{2028}\x{2029}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}\x{FEFF}\x{FFF9}-\x{FFFB}]/u
+  # questions.schema.json `$defs/text`: the characters a text refuses, the same code
+  # points as the pattern there, which writes those above U+FFFF as surrogate pairs.
+  @refused ~r/[\x{0}-\x{8}\x{B}\x{C}\x{E}-\x{1F}\x{7F}-\x{9F}\x{AD}\x{600}-\x{605}\x{61C}\x{6DD}\x{70F}\x{890}\x{891}\x{8E2}\x{180E}\x{200B}\x{200E}\x{200F}\x{2028}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{206F}\x{FEFF}\x{FFF9}-\x{FFFB}\x{110BD}\x{110CD}\x{13430}-\x{1343F}\x{1BCA0}-\x{1BCA3}\x{1D173}-\x{1D17A}\x{E0001}\x{E0020}-\x{E007F}]/u
 
   @typedoc "An option a run offers for a question."
-  @type option :: %{title: String.t(), explanation: String.t(), recommended: boolean}
+  @type option :: %{
+          optional(:proposal) => String.t(),
+          title: String.t(),
+          explanation: String.t(),
+          recommended: boolean
+        }
 
   @typedoc "A question a run asks, as the work item pages draw it."
   @type question :: %{question: String.t(), options: [option]}
@@ -85,6 +92,13 @@ defmodule Apiary.WorkItems.Proposal do
   @spec max_answer() :: pos_integer
   def max_answer, do: @max_short
 
+  # text?/1 is whether `text` is valid UTF-8 with no character that an answer refuses
+  # (questions.schema.json `$defs/text`).
+  @doc false
+  @spec text?(String.t()) :: boolean
+  def text?(text) when is_binary(text),
+    do: String.valid?(text) and not Regex.match?(@refused, text)
+
   # max_questions/0 is the most questions a form answers at once.
   @doc false
   @spec max_questions() :: pos_integer
@@ -92,18 +106,27 @@ defmodule Apiary.WorkItems.Proposal do
 
   ## The questions
 
-  # question/1 is one question of a questions document as the pages draw it.
+  # question/1 is one question of a questions document as the pages draw it. An option
+  # with a `proposal`, the new wording of the entry that `about.item` points at, which the
+  # run proposes, has it as
+  # `:proposal`; an option with none has no such key.
   @doc false
   @spec question(map | String.t()) :: question
   def question(%{"question" => text} = question) when is_binary(text) do
     options =
       for %{"title" => title, "explanation" => explanation} = option <-
-            List.wrap(question["options"]),
-          do: %{
-            title: title,
-            explanation: explanation,
-            recommended: option["recommended"] == true
-          }
+            List.wrap(question["options"]) do
+        drawn = %{
+          title: title,
+          explanation: explanation,
+          recommended: option["recommended"] == true
+        }
+
+        case option["proposal"] do
+          proposal when is_binary(proposal) -> Map.put(drawn, :proposal, proposal)
+          _none -> drawn
+        end
+      end
 
     %{question: text, options: options}
   end

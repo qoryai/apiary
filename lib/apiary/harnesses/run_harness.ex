@@ -12,11 +12,14 @@ defmodule Apiary.Harnesses.RunHarness do
   #     and its owner `owner_organisation_id`, the section in `document`; `:builtin`, a
   #     test work item's run, the built-in section (`Apiary.Harnesses.Builtin`) in
   #     `document`, with no stack, owner or link, read only; `:none`, a run with no
-  #     workflow, for which nothing is read.
+  #     workflow queued before such a run ended at its queue
+  #     (`Apiary.Harnesses.WalkJob.queue/2`), for which nothing is read.
   #   * `workflow` and `harness_hidden`: the run's workflow and whether its harness is
   #     hidden.
-  #   * `access_level`: what the run may do on its target, `:read` or `:write`, the level
-  #     the walk resolved; `:read` until it resolves, and for a run with no workflow.
+  #   * `access_level`: what the run may do on its target, `:read`, `:write_no_push` (a
+  #     writable checkout that has no push credential) or `:write`, the level the walk
+  #     resolved; `:read` until it resolves, and for a run with no workflow. The column
+  #     has `write-no-push` for `:write_no_push`.
   #   * `target_version`: the version at which the walk read the target's harness file, nil
   #     where it read none.
   #   * `pins`: one `%{"git", "ref", "at"}` per remote source, `at` the version its read
@@ -52,12 +55,36 @@ defmodule Apiary.Harnesses.RunHarness do
     field :state, Ecto.Enum, values: [:pending, :resolved, :failed]
     field :origin, Ecto.Enum, values: [:file, :setting, :builtin, :none]
     field :workflow, :string
-    field :access_level, Ecto.Enum, values: [:read, :write], default: :read
+
+    field :access_level, Ecto.Enum,
+      values: [read: "read", write_no_push: "write-no-push", write: "write"],
+      default: :read
+
     field :target_version, :string
     field :document, :map
     field :pins, {:array, :map}, default: []
     field :harness_links, {:array, :map}, default: []
     field :harness_hidden, :boolean, default: false
+    # The artifact type of the run's plan: `workflows.<workflow>.plan` of the stack file
+    # the walk read (`Apiary.Harnesses.Reader.workflow_plan/2`), nil where the stack file
+    # sets none or an invalid value, and for a walk that did not read one.
+    field :plan_type, :string
+    # The access level that the stack file the walk read declares for each workflow of its
+    # `workflows`, by name (`Apiary.Harnesses.Reader.workflow_access/2`), unlowered by
+    # the stacks' recorded level; nil for a walk made before the column. A run of a stage
+    # whose workflows share one run takes the level of its other workflows from it
+    # (`Apiary.Stages.run_access/2`).
+    field :workflow_levels, {:map, Ecto.Enum},
+      values: [read: "read", write_no_push: "write-no-push", write: "write"]
+
+    # The names of the workflows whose entry in the stack the walk read, a stack file or a
+    # harness section without `extends`, has `judges: false`
+    # (`Apiary.Harnesses.Reader.non_judging/1`): `[]` for none; nil for a walk made before
+    # the column, a walk that read no stack and the built-in harness, whose workflows
+    # judge. Read by `Apiary.Stages.run_judges?/2` and by `Apiary.Stages.proposal/2`, which
+    # takes no track from a verdict that such a workflow pushed.
+    field :non_judging_workflows, {:array, :string}
+
     field :failure, :string
     field :failed_source, :string
     field :failure_rule, :map

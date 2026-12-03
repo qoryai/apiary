@@ -136,14 +136,17 @@ defmodule Apiary.Artifacts.Format do
   @standard_limits [nodes: 65_536, string: 131_072, depth: 16]
 
   # The lists and members of a standard type whose schema leaves its lists unbounded,
-  # which `Apiary.Kinds.Bounds.file!/2` cannot read: the questions and the review comments
-  # formats, copied from qory, bound a document by its size, 1 MiB. Their lists are
-  # bounded here by the values in all, and their objects by the most members one has, a
-  # question's 9 and a review comment's 7.
+  # which `Apiary.Kinds.Bounds.file!/2` cannot read: the questions, the review comments,
+  # the acceptance criteria and the verification formats, copied from qory, bound a
+  # document by its size, 1 MiB. Their lists are bounded here by the values in all, and
+  # their objects by the most members one has, a question's 11, a review comment's 7, a
+  # criterion's 4 and the verification's 5.
   @unbounded_lists %{
-    "questions" => [list: 65_536, members: 9],
+    "questions" => [list: 65_536, members: 11],
     "review-comments" => [list: 65_536, members: 7],
-    "proposal-sources" => [list: 65_536, members: 6]
+    "proposal-sources" => [list: 65_536, members: 6],
+    "acceptance-criteria" => [list: 65_536, members: 4],
+    "verification" => [list: 65_536, members: 5]
   }
 
   # A proposal's images by their extension, in lower case.
@@ -380,6 +383,11 @@ defmodule Apiary.Artifacts.Format do
     taken = Map.fetch!(@content_types, base_view)
     Enum.all?(content_types, &(&1 in taken))
   end
+
+  # video_types/0 is the content types of a video file: MP4 and WebM.
+  @doc false
+  @spec video_types() :: [String.t()]
+  def video_types, do: @videos
 
   # video?/1 is whether the content types of a version's files have an MP4 or WebM
   # video among them, as a version of a video type must.
@@ -902,6 +910,11 @@ defmodule Apiary.Artifacts.Format do
         "the object has the key #{key} twice"
       )
 
+  # How `Apiary.Artifacts.SchemaError.first/2` reads an `allOf`, by standard type.
+  defp unwrap("mockup"), do: true
+  defp unwrap("questions"), do: :conditions
+  defp unwrap(_name), do: false
+
   # The document of a standard type is checked in the caller's process: its bounds, the
   # schema file's and `@standard_limits`, are checked before JSV reads it.
   defp structured(%Type{standard: true, name: name, schema_path: path}, document)
@@ -915,7 +928,7 @@ defmodule Apiary.Artifacts.Format do
           once(name, document)
 
         {:error, %JSV.ValidationError{} = error} ->
-          {:error, {:schema, SchemaError.first(error, unwrap: name == "mockup")}}
+          {:error, {:schema, SchemaError.first(error, unwrap: unwrap(name))}}
       end
     else
       {:error, {:schema, refused(:limits)}}
@@ -937,11 +950,23 @@ defmodule Apiary.Artifacts.Format do
   # answers, and the earlier answers in a question's `history`, choose an `option` among
   # the question's titles, or none.
   defp once("questions", %{"questions" => questions}) do
-    with :ok <- once(questions, "questions", "question"), do: titled(questions)
+    with :ok <- once(questions, "questions", &earlier(&1, &2, "question")), do: titled(questions)
   end
 
   defp once("review-comments", %{"review_comments" => comments}),
-    do: once(comments, "review_comments", "review comment")
+    do: once(comments, "review_comments", &earlier(&1, &2, "review comment"))
+
+  # A criterion's id is once in the criteria: a second is refused at its place, the fix
+  # first, with the criterion counted from 1.
+  defp once("acceptance-criteria", %{"criteria" => criteria}),
+    do:
+      once(
+        criteria,
+        "criteria",
+        fn id, index ->
+          "give criterion #{index + 1} an id that no earlier criterion has: #{id} is taken"
+        end
+      )
 
   defp once(_name, _document), do: :ok
 
@@ -973,19 +998,16 @@ defmodule Apiary.Artifacts.Format do
     end)
   end
 
-  defp once(entries, key, word) do
+  # The first entry whose `id` an earlier entry has, refused at its place with
+  # `refusal`'s words for its id and its index.
+  defp once(entries, key, refusal) do
     entries
     |> Enum.with_index()
     |> Enum.reduce_while(MapSet.new(), fn {%{"id" => id}, index}, seen ->
       if MapSet.member?(seen, id),
         do:
           {:halt,
-           {:error,
-            {:schema,
-             SchemaError.detail(
-               "#/#{key}/#{index}/id",
-               "the id #{id} is the id of an earlier #{word}"
-             )}}},
+           {:error, {:schema, SchemaError.detail("#/#{key}/#{index}/id", refusal.(id, index))}}},
         else: {:cont, MapSet.put(seen, id)}
     end)
     |> case do
@@ -994,14 +1016,20 @@ defmodule Apiary.Artifacts.Format do
     end
   end
 
+  defp earlier(id, _index, word), do: "the id #{id} is the id of an earlier #{word}"
+
   # Why a document was refused before JSV found a failing place in it, at its root.
-  defp refused(:limits),
+  @doc false
+  # refused/1 is the place and the words of a document that `CustomSchema.validate/2`
+  # returns `:limits`, `:budget` or `:unbuildable` for.
+  @spec refused(:limits | :budget | :unbuildable) :: SchemaError.t()
+  def refused(:limits),
     do: SchemaError.detail("#", "the document has more values, or longer ones, than allowed")
 
-  defp refused(:budget),
+  def refused(:budget),
     do: SchemaError.detail("#", "the check of the document took more time or memory than allowed")
 
-  defp refused(_unbuildable), do: SchemaError.detail("#", "the JSON Schema cannot be read")
+  def refused(_unbuildable), do: SchemaError.detail("#", "the JSON Schema cannot be read")
 
   ## Reading
 

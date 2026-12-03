@@ -487,7 +487,8 @@ gateway's secrets request:
   check gets `404`, with no call to the adapter and no Activity entry.
 
 While `factory` is off and `registry` is on, a request for the registry alone gets `200`.
-A request for the work entry gets that `404`, even for a run made while `factory` was on.
+A request for the work entry or the push entry gets that `404`, even for a run made while
+`factory` was on.
 A request for a model key gets `409` `credentials_differ`, because no model key exists
 without `factory`. The run key, the sender and `allow_secrets` stay checks of the
 secrets request: they are data of the run and of the key it verified under.
@@ -561,17 +562,42 @@ stay known to such a gateway, and are accepted:
 ## Model keys
 
 A model provider's keys are values of its secret (`Apiary.ModelKeys`), and their pages
-need the features `factory` and `secrets`. Every member reads a provider's page with its
-keys and their states (`connection.read`). Adding a key, changing its name, its value,
-its Resets, its Pause for and its Use up to, and deleting it, are `provider.write`,
-owners' and admins', checked at the organisation: **Add key** and **Edit key** on the
-provider's page (`ApiaryWeb.ProviderLive.Key`), and **Add value**, **Change value**,
-**Rename value** and **Delete value** of the provider's key on Workspace settings ›
-Secrets and variables. For anyone else Add key and Edit are not on the page, their paths
-are not found, and `Apiary.Connections.add_provider_key/4` and
+need the features `factory` and `secrets`. Every member reads Organisation settings ›
+Model provider keys, one row per key with its name, provider, workspaces and state
+(`connection.read`). A run's page and the Activity page show a key as its identity
+line, which for a pasted API key has its last 4 characters (none when those are a
+control character, a format character or a line or paragraph separator) and for a
+sign-in has the email of the ChatGPT account, so members see those, never the key or a
+token. Adding a key,
+changing its value, its Resets, its Pause for and its Use up to, and removing it, are
+`provider.write`, owners' and admins', checked at the organisation: **New model provider
+key** and **Remove** on the list, and **Edit key**
+(`ApiaryWeb.ProviderLive.Key`); and **Change value** and **Delete value** of the
+provider's key on Workspace settings › Secrets and variables, where the key's secret has
+no **Add value** and no **Rename value**. A person who adds a key for chosen workspaces
+gets only the workspaces they reach, and a key for every workspace only when they reach
+every workspace. For anyone else New model provider key, Edit and Remove are not on the
+page, the paths of New model provider key and Edit key are not found, and
+`Apiary.Connections.add_key/2`, `Apiary.Connections.remove_key/3` and
 `Apiary.Connections.update_provider_key/4` check it again inside their transaction. Each
 change leaves the provider's `provider_keys_changed` entry; a save of Edit key that
 changes nothing leaves none.
+
+Edit key's Workspaces is `provider.write` too. A save keeps each workspace of the key
+that the person does not reach, except one marked for deletion. A save with the key's
+workspaces less the ones marked for deletion moves nothing, and the marked ones stay. A
+key for every workspace gets chosen workspaces only from a person who reaches every
+workspace; for anyone else the save returns `:forbidden` and changes nothing. A move
+leaves a `provider_key_moved` entry on the provider the key moved to, with the public
+ids of both providers and of their workspaces, the key's name and its identity line.
+Where the keys of that provider already use the key's name, the key gets the next free
+name `key-<n>` first, in the same transaction, and the entry has that name.
+The rest is by case: `provider_created` for a new provider; the old provider's
+`provider_default_key_changed` when the key was its default and it keeps other keys;
+the old provider's `provider_keys_changed` when it keeps other keys, or its
+`provider_deleted` when the key was its last; and the old provider's
+`provider_keys_changed` first when the save also changes the key's name, value or
+settings.
 
 A model choice's fallbacks, on Workspace settings › Model, are saved with the choice,
 under the choice's action: `model_choice.write` of the workspace or the target, owners'
@@ -653,9 +679,14 @@ an organisation whose deletion's grace period is over, and making the adapters i
 setting lists and giving them their one-time codes (`adapter.install`,
 `Apiary.Adapters.install/2`, `Apiary.AccessKeys.issue_installed_code/2`), and the same
 for the node pool and the gateway its settings declare (`node.install`,
-`Apiary.Nodes.Installed.install/2`), in the instance's organisation. A release command
-that makes a password link acts in that role too (`account.password_link`). Any other scope
-without a person may nothing, whatever it carries.
+`Apiary.Nodes.Installed.install/2`), in the instance's organisation, and refreshing the
+sign-in of a model key whose provider has an `oauth_refresh`, such as an OpenAI
+subscription's, in any organisation with the `secrets` feature on
+(`model_key.refresh`, checked on the organisation by `Apiary.ModelKeys.Login` before it
+takes a login's lease: when the check fails, the refresh makes no call and writes no
+entry). A release command that makes a password link acts in that role too
+(`account.password_link`). Any other scope without a person may nothing, whatever it
+carries.
 
 An action taken on the strength of something other than a role, signing up, accepting an
 invitation with its token, or a release command run on the release's machine, is in the
@@ -810,9 +841,26 @@ for each other and never on each other at once:
    secrets, and the row of the keys' secret `FOR UPDATE`, of the organisation or of a
    workspace, with no workspace row; to choose the default key, that row `FOR SHARE`. It
    reads what uses the keys without a lock (`Apiary.Secrets.Usage`).
+   The write of the outcome of a key's sign-in refresh (`Apiary.ModelKeys.Login`, the
+   instance's, with no person) takes the organisation `FOR SHARE`, then the keys'
+   secret's row `FOR UPDATE`, then the sign-in's row in `model_key_logins` `FOR UPDATE`,
+   the order of a change to the keys, so it waits for a new sign-in, a rename or a deletion of
+   a key that came first and is seen by one that comes after. The lease and the call
+   hold no lock: the lease is one conditional `UPDATE` of the sign-in's row, and the call
+   runs with no transaction open. A new sign-in of the key takes the sign-in's
+   row after the secret's, as the write does.
    A write of a model choice (`Apiary.ModelChoices`) at levels 2 to 5 takes the security
    policy's order, then the provider's row `FOR SHARE`, then the rows of the fallbacks'
-   providers `FOR SHARE`, then the choice's row `FOR UPDATE`. A write of the
+   providers `FOR SHARE`, then the choice's row `FOR UPDATE`. The deletion of the
+   choices and time limits of a workflow the workspace no longer keeps
+   (`Apiary.Processes.kept_workflows/1`) holds the workspace's row, then their rows
+   `FOR UPDATE`: in the transaction of a save of the process, which holds that row; or,
+   after a close of a work item or the end of a run, which hold the work item's row or
+   the run's, in a job whose transaction takes the organisation's rows and the
+   workspace's row first (`Apiary.Processes.LeftoversJob`). A deletion of a provider
+   deletes such choices of it under the provider's row `FOR UPDATE`, and a deletion or a
+   renaming of a key under the provider's row and its secret's row `FOR UPDATE`, with no
+   workspace row. A write of the
    organisation's default takes the organisation's rows and the membership, then the
    integrations lock, then the provider's row `FOR SHARE` and the choice's row. A change
    to a provider takes the provider's row `FOR UPDATE`, so it waits for a save of a choice
@@ -821,11 +869,17 @@ for each other and never on each other at once:
    adapter's connection.
    A write of a time limit (`Apiary.TimeLimits`) takes the security policy's order, then
    the limit's row `FOR UPDATE`.
-   The claim of an explore run (`Apiary.Dispatches.RunSettings`) holds the pool's row, the
-   gateway's row, the environment records, the run of the queue and its dispatch
+   The claim of a run of the step `workflow` (`Apiary.Dispatches.RunSettings`) holds the
+   pool's row, the gateway's row, the environment records, the run of the queue and its dispatch
    (`Apiary.Dispatches.Slots`), then reads the choices and their fallbacks without a lock,
    then takes the rows of the providers they name, as a provider or a fallback,
    `FOR SHARE`, by id, then the rows of those providers' keys' secrets `FOR SHARE`, by id.
+   With the features `factory` and `secrets`, the claim of any run then takes the rows of
+   the secrets its workspace has marked as a package source `FOR SHARE`, by id
+   (`Apiary.Secrets.claim_package_sources/1`): a write of such a secret waits for the
+   claim to commit, and takes no other row the claim holds. A secrets request for a
+   package source reads the run's row in `run_package_sources` and the secret's value
+   without a lock, and writes nothing.
    It reads the keys' settings and states without a lock. A change to a provider or to its
    keys locks nothing of the queue while it runs; once it has committed, a change of a
    model provider or of a model choice writes the model providers of the queue's waiting
@@ -843,15 +897,31 @@ for each other and never on each other at once:
    and the key's row in `secret_values` `FOR KEY SHARE`, then writes the key's row in
    `model_key_copies`, then the audit entry `secret.seal`: a key or a run deleted
    meanwhile is left out of the copies. A request for the model keys alone ends there. A
-   request that also lists the work entry then, in the same transaction, writes the apply
-   items on the entry's row in `run_credentials`, and last the Activity entry
-   `run_credential.issue`. A run's deletion locks the run's row, then its rows in
-   `model_key_copies` and `run_credentials`, so both take the run's row first and cannot
-   deadlock. A request for the work entry alone takes no lock on the run's row. A
-   deletion of a secret, as when a provider is deleted with its keys, locks the rows of
-   its values `FOR UPDATE` by id before it deletes the secret, as the delete's cascade
-   would take them in an order the statement does not fix. So the deletion and a secrets
-   request take the keys' rows in the same order, and cannot deadlock.
+   request that also lists the work entry, the push entry or a harness entry then, in the same
+   transaction, writes the apply items on each entry's row in `run_credentials`, and last
+   the Activity entry `run_credential.issue`. The calls to the adapters, one for each
+   entry, are made before any of these writes, at the same time and under one deadline of
+   8 seconds from the start of the request (`Apiary.Runs.SecretsRequest`), because
+   Qory Gateway gives up on a secrets request after 10 seconds. A call or a check that
+   fails, or the deadline, refuses the whole request and cancels the calls still running.
+   An entry whose call or check failed keeps its cause, a timeout included. A cancelled
+   entry is `timeout` when the deadline has passed and `other_credential_failed`
+   otherwise. An entry whose credential was issued is `other_credential_failed`.
+   The checks that need no call (the connection, the adapter's key) run for every entry
+   before the first call: when one fails, no entry gets a call, an entry before it gets no
+   Activity entry, and that entry's refusal is the answer. A run's deletion
+   locks the run's row, then
+   its rows in `model_key_copies` and `run_credentials`, so both take the run's row first
+   and cannot deadlock. A request for one entry, `work-1`, `push-1` or a harness entry,
+   and no model key takes no lock on the run's row. A request that names two or more
+   entries takes the run's row
+   `FOR KEY SHARE` before it updates the first row (`lock_run/2` in
+   `Apiary.Runs.SecretsRequest`), because a deletion removes the two rows in no fixed
+   order. A deletion of a secret, as
+   when a provider is deleted with its keys, locks the rows of its values `FOR UPDATE` by
+   id before it deletes the secret, as the delete's cascade would take them in an order
+   the statement does not fix. So the deletion and a secrets request take the keys' rows
+   in the same order, and cannot deadlock.
    A member's cancel of a running run, or of a lost run that may still attach again
    (`run.cancel`, "cancel a running run, or a lost run that may still attach again, so it
    changes nothing more"; `Apiary.Runs.cancel/2`), which every member may take, takes the
@@ -866,7 +936,52 @@ for each other and never on each other at once:
    the report writes is left out of it, and a new value of a key, which updates its row
    and then deletes its state rows, waits for the report or comes before it: the report
    then leaves out a key whose value is not the one the run has, a `value_set_at` other
-   than the run's copy.
+   than the run's copy. The report's `unauthorized` list is written the same way
+   (`Apiary.ModelKeys.reject/3`): it takes the rows of the keys in `secret_values` `FOR
+   SHARE`, by id, then reads the sign-in rows of those keys, then writes
+   `model_key_rejections` with the `value_set_at` it read, so a new value, which deletes
+   the rejection rows with the state rows, waits for it or comes before it, a rejection
+   row whose `value_set_at` is no longer the key's counts for nothing, and a refresh of a
+   sign-in, which writes the key's row too, is whole before the check that no refresh can
+   fix the 401 (`Apiary.ModelKeys.Login.rejectable?/3`) or waits for this transaction. That
+   check reads database facts only: the sign-in time of the token the run's copy has
+   (`model_key_copies.login_at`), the sign-in's current time and the database's clock, not
+   the gateway's `at`. The `at` of an entry is compared with one stored time alone: an
+   entry of a sign-in whose `at` is before `model_key_copies.login_sealed_at`, the
+   database's `clock_timestamp()` at the request that sealed the run's current token, is
+   for an earlier token (a report sent again after a renewal, a 401 of a request in flight
+   before it, or a report repeated because the response to the renewal was lost) and marks
+   nothing. That is the narrow rule. The exact rule needs the token the gateway sent in
+   each entry, and the contract with Forager has no field for it. An entry whose `at` is
+   more than 5 minutes before the run was registered is left out. A run's gateway can mark
+   any key of the run, and a key belongs to the whole organisation or the provider, so one
+   run marks the key for every run that uses it.
+   A secrets request reveals every model key through one function,
+   `Apiary.ModelKeys.reveal_for_sealing/4`. For a key whose provider has an
+   `oauth_refresh` it reads no stored value: it gets the access token from
+   `Apiary.ModelKeys.Login`, which takes the lease of the sign-in as a refresh does (above)
+   with no transaction open, waits for another caller's refresh until 2 seconds before the
+   request's deadline (the work credential's call and the response need that time), and then
+   decrypts the token, so the copy of the key keeps the `value_set_at` and the sign-in time
+   (`login_at`). The gate reads both first (`Apiary.ModelKeys.Login.seal_times/2`), then the token
+   (`access_token/3`), then the sign-in time again with the token it sealed
+   (`time_of_token/3`): when the stored token is still the one sealed, the copy keeps
+   that second time, so a run whose request made the refresh has the refresh's time; when
+   another caller's refresh replaced the token between the reads, it keeps the first,
+   older one, so a report for that token marks nothing. A refresh keeps `value_set_at`, so a run's copy of the key stays the
+   key's value across refreshes, and a new sign-in changes it; a refresh changes the
+   sign-in time, which tells a run that has the current token from one that has an older
+   one. The renewal after a 401 serves a token newer than the run's copy as it is. A key
+   whose provider rejected its value (`model_key_rejections`) is refused by the same
+   function.
+   A run's page that says why the run waits reads a sign-in's row alone
+   (`Apiary.ModelKeys.Login.statuses/3` with `decrypt: false`): it decrypts no token, and a
+   time limit it cannot read counts as no horizon, so the page never raises.
+   A claim reads a sign-in's expiry and account id from the stored access token
+   (`Apiary.ModelKeys.Login.statuses/3`) without a lock and without a call, and starts the
+   background refresh of one that expires before the end of the run's time limit as a job
+   (`Apiary.ModelKeys.LoginRefreshJob`), in the claim's transaction: a claim that rolls back
+   enqueues nothing.
    A provider's deletion is refused while a run uses it that is pending or running, or
    lost after its attach and not lost for good (`Apiary.Runs.Sender.live?/2`), so the
    run's provider columns are empty only on a run that ended, and the request for such a
@@ -1190,11 +1305,13 @@ which, and the scope carries it (`Apiary.Accounts.Scope`, its `reach`;
    `ApiaryPro.Flags.operator_infrastructure?/0` is on, the operator's owners and admins
    act in such a workspace at their level there, on the workspace's time limits and
    retention, its process and artifact types, and its model choices. They change no node
-   or access key there and save no harness document; the organisation's owners and
-   admins keep every action in the workspace. A person of the operator who also holds a membership in
-   the organisation acts at that membership's level, and in an operated workspace at the
-   higher of their two levels on what the operator changes there. A workspace with an
-   operator is not deleted (`:operated`), and an operator is neither
+   or access key there and save no harness document. Only the operator's owners and
+   admins set the workspace's time limits there; the organisation's owners and admins
+   keep every other action in the workspace. A person of the operator who also holds a
+   membership in the organisation acts at that membership's level, and in an operated
+   workspace at the higher of their two levels on what the operator changes there; they
+   set its time limits only where their level in the operator is the higher. A workspace
+   with an operator is not deleted (`:operated`), and an operator is neither
    deleted nor made an organisation while it operates a workspace
    (`:has_operated_workspaces`). A suspended operator's workspaces keep running; its
    people reach nothing. An instance admin who is a person of the operator, with no
@@ -1320,7 +1437,8 @@ are shown more than the organisation has.
 
 What each action covers:
 
-- `organisation_secret.read`: their names, notes and value IDs, never a value; an
+- `organisation_secret.read`: their names, notes and value IDs, and for a model provider's
+  key the last 4 characters of a pasted key or the email of a sign-in, never the value; an
   owner's, an admin's and the reader's, so an instance admin reads them, as they read a
   workspace's (`secret.read`), and changes nothing. A member does not read them; a member
   reads the secrets of the workspaces they reach, as the core says.

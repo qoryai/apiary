@@ -7,7 +7,11 @@ defmodule ApiaryWeb.Contract.ChangesFailedControllerTest do
   # feed, posted, or marked already; the Backlog told once a comment changes, and an open
   # page of the ticket's work item read again after a report and after an echo; and a
   # comment's way from its take in to a failure, a post again, and the adapter's echo.
-  use ApiaryWeb.ConnCase, async: true
+  #
+  # The window's edge is tested at 301 seconds, under the contract's clock pinned to one
+  # second (`pin_clock/0`), so a second ticking over between the test and the server
+  # moves nothing. The clock is the application's environment, so this module is not async.
+  use ApiaryWeb.ConnCase, async: false
 
   import Ecto.Query
   import Phoenix.LiveViewTest
@@ -53,12 +57,24 @@ defmodule ApiaryWeb.Contract.ChangesFailedControllerTest do
 
   defp fixture(path), do: @fixtures |> Path.join(path) |> File.read!() |> Jason.decode!()
 
+  # Apiary does not build submissions, so the accepted fixtures of the submission entries
+  # and of their failure reports (`submission-*` under `changes/` and `changes-failed/`)
+  # are left out. Every refused fixture under `invalid/` stays.
   defp fixtures(pattern) do
     @fixtures
     |> Path.join(pattern)
     |> Path.wildcard()
     |> Enum.map(&Path.relative_to(&1, @fixtures))
+    |> Enum.reject(&(&1 =~ ~r{\A(changes|changes-failed)/submission-}))
     |> Enum.sort()
+  end
+
+  # Pins the contract's clock (`ApiaryWeb.Contract.SignedRequest.now/0`) to this second
+  # until the test ends: the test's times and the server's check read the same second.
+  defp pin_clock do
+    now = System.os_time(:second)
+    Application.put_env(:apiary, :contract_now, fn -> now end)
+    on_exit(fn -> Application.delete_env(:apiary, :contract_now) end)
   end
 
   defp now_time(offset \\ 0),
@@ -158,7 +174,7 @@ defmodule ApiaryWeb.Contract.ChangesFailedControllerTest do
     do: Repo.all(from c in Comment, order_by: c.id, select: {c.id, c.post_state, c.post_failure})
 
   test "each of the contract's reports is a signed 204 that marks the comment not posted", ctx do
-    paths = fixtures("changes-failed/*.json")
+    paths = fixtures("changes-failed/{not-permitted,unreachable}.json")
     assert paths == ~w(changes-failed/not-permitted.json changes-failed/unreachable.json)
 
     for path <- paths do
@@ -185,18 +201,18 @@ defmodule ApiaryWeb.Contract.ChangesFailedControllerTest do
     end
   end
 
-  test "the contract's invalid reports, and a member it does not define, are 400, signed",
+  test "the contract's invalid reports, and a must_understand of a member it does not read, are 400, signed",
        ctx do
     {_ticket, comment} = posting(ctx)
     before = states()
 
-    paths = fixtures("invalid/changes-failed-*.json")
-    assert length(paths) == 2
+    paths = fixtures("invalid/changes-failed-{unknown-reason,without-comment-id,comment-*}.json")
+    assert length(paths) == 6
 
     bodies =
       Enum.map(paths, &Map.put(fixture(&1), "time", now_time())) ++
         [
-          Map.put(report(comment.comment_id), "connection_id", ctx.connection.public_id),
+          Map.put(report(comment.comment_id), "must_understand", ["/detail"]),
           report(comment.comment_id, "deleted_at_source"),
           report(String.upcase(comment.comment_id))
         ]
@@ -211,6 +227,7 @@ defmodule ApiaryWeb.Contract.ChangesFailedControllerTest do
   end
 
   test "a time more than 300 seconds off is 401, unsigned", ctx do
+    pin_clock()
     {_ticket, comment} = posting(ctx)
 
     for offset <- [-301, 301] do

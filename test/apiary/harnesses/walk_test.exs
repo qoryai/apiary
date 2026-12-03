@@ -31,6 +31,7 @@ defmodule Apiary.Harnesses.WalkTest do
   @moduletag :capture_log
 
   @target "https://code.example.com/acme/app"
+  @target_b "https://code.example.com/acme/app-b"
   @harness "https://code.example.com/acme/harness"
   @tools "https://code.example.com/acme/tools"
   @lint "https://code.example.com/acme/lint"
@@ -50,14 +51,19 @@ defmodule Apiary.Harnesses.WalkTest do
   setup do
     scope = scope_fixture()
     run = adapter()
+    # The target's adapter brings in targets, as a code host's description sets it.
+    {1, _} =
+      Repo.update_all(from(n in Node, where: n.id == ^run.adapter.id), set: [targets: true])
+
+    run = %{run | adapter: Repo.get!(Node, run.adapter.id)}
     {connection, _nonce} = connection_fixture(scope, run.adapter, :listed)
     grant = grant(scope.organisation.id, run.adapter, connection, "G_run")
-    collection(scope, run.adapter, connection)
+    collection = collection(scope, run.adapter, connection)
 
     input = %{
       organisation: scope.organisation,
       workspace: scope.workspace,
-      target: %{system: "code.example.com", path: "acme/app"},
+      target: Collection.target(collection),
       workflow: "explore"
     }
 
@@ -66,17 +72,41 @@ defmodule Apiary.Harnesses.WalkTest do
 
   ## Setting up
 
-  # An adapter with a call address, persisted, as its start-up declares one, and its seed.
+  # An adapter with a call address and a credential per resource of a call, persisted,
+  # as its start-up declares them, and its seed.
   defp adapter(attrs \\ %{}) do
     %{adapter: adapter, pair: pair} = connectable_adapter_fixture(attrs)
     host = adapter.name <> ".localhost"
 
     {1, _} =
       Repo.update_all(from(n in Node, where: n.id == ^adapter.id),
-        set: [call_url: "https://#{host}/calls/", call_instance_id: "instance-1"]
+        set: [
+          call_url: "https://#{host}/calls/",
+          call_instance_id: "instance-1",
+          credential_scope: :resource
+        ]
       )
 
     %{adapter: Repo.get!(Node, adapter.id), host: host, seed: pair.secret}
+  end
+
+  # A connection has one live grant, so each of `sources` is reached by its own adapter's
+  # connection of the scope's organisation: the adapters, and what each covers, as
+  # `{adapter, %{source => {grant_ref, resource_ref}}}`.
+  defp linked(ctx, sources) do
+    for {source, n} <- Enum.with_index(sources, 1) do
+      linked = adapter()
+      {connection, _nonce} = connection_fixture(ctx.scope, linked.adapter, :listed)
+      grant(ctx.scope.organisation.id, linked.adapter, connection, "G_#{n}")
+      {linked, %{source => {"G_#{n}", "R_#{n}"}}}
+    end
+  end
+
+  # What `covering/2` has, and what each of the `linked/2` adapters covers.
+  defp covering_linked(ctx, linked, more \\ %{}) do
+    Enum.reduce(linked, covering(ctx, more), fn {adapter, covers}, covered ->
+      Map.put(covered, adapter.adapter.id, covers)
+    end)
   end
 
   defp grant(organisation_id, adapter, connection, grant_ref) do
@@ -103,6 +133,7 @@ defmodule Apiary.Harnesses.WalkTest do
       external_ref: "R_app",
       url: @target,
       title: "acme/app",
+      target_collection_external_ref: "R_app",
       target_system: "code.example.com",
       target_path: "acme/app",
       environment_ref: "env-1",
@@ -140,7 +171,8 @@ defmodule Apiary.Harnesses.WalkTest do
   ## The stub adapters
 
   # Serves `adapters`' calls: `covered`, by adapter, maps an address to its grant and
-  # resource, `{grant_ref, resource_ref}`; `files` maps a resource and a path to a
+  # resource, `{grant_ref, resource_ref}`, or `{grant_ref, resource_ref, path}` for a
+  # result with the resource's path; `files` maps a resource and a path to a
   # document. A resource's version is `c-<resource>`, whatever the version asked, or its
   # value in `versions`. `refuse` answers every read with a signed refusal, and
   # `refuse_at`, a map of a version a read asks for (`at`) to a code, each read at that
@@ -175,6 +207,14 @@ defmodule Apiary.Harnesses.WalkTest do
                     "address" => address,
                     "grant_ref" => grant_ref,
                     "resource_ref" => resource_ref
+                  }
+
+                {grant_ref, resource_ref, path} ->
+                  %{
+                    "address" => address,
+                    "grant_ref" => grant_ref,
+                    "resource_ref" => resource_ref,
+                    "path" => path
                   }
 
                 nil ->
@@ -260,6 +300,21 @@ defmodule Apiary.Harnesses.WalkTest do
   end
 
   defp resolves(calls), do: for({_host, "resolve", call} <- calls, do: call["addresses"])
+
+  # The run's adapter has one credential item for code.example.com, with `paths`.
+  defp templates!(ctx, paths),
+    do:
+      source_apply!(ctx, [
+        %{"hosts" => ["code.example.com"], "scheme" => "basic", "paths" => paths}
+      ])
+
+  # The run's adapter has the credential items `items`.
+  defp source_apply!(ctx, items) do
+    {1, _rows} =
+      Repo.update_all(from(n in Node, where: n.id == ^ctx.run.adapter.id),
+        set: [source_apply: items]
+      )
+  end
 
   # The run's adapter covering the target and `more` addresses under `G_run`.
   defp covering(ctx, more \\ %{}) do
@@ -505,7 +560,7 @@ defmodule Apiary.Harnesses.WalkTest do
       assert reads == [:read]
     end
 
-    test "a file with machine keys alone, or whose section has neither extends nor modules, takes the document",
+    test "a file with machine harness settings alone, or whose section has neither extends nor modules, takes the document",
          ctx do
       setting(ctx.scope, @setting)
 
@@ -522,6 +577,71 @@ defmodule Apiary.Harnesses.WalkTest do
 
         assert {:ok, %{origin: :setting, target_version: "c-R_app"}} = Walk.run(ctx.input), file
       end
+    end
+
+    test "a harness file whose section has hooks and no extends fails invalid, with the file, also one that lists modules",
+         ctx do
+      setting(ctx.scope, @setting)
+
+      for {file, section} <- [
+            {"qory.yaml", "hooks: [guard.sh]\n"},
+            {"qory.yaml", "hooks:\n    PreToolUse: [guard.sh]\n"},
+            {"qory.yaml", "name: app\n  modules: []\n  hooks: [guard.sh]\n"},
+            {"qory.yaml", "modules:\n    - source: {path: harness/local}\n  hooks: [guard.sh]\n"},
+            {"harness.yaml", "hooks: [guard.sh]\n"},
+            {"harness.yaml",
+             "modules:\n    - source: {path: harness/local}\n  hooks:\n    PreToolUse: [guard.sh]\n"}
+          ] do
+        serve([ctx.run],
+          covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+          files: Map.put(@base_files, {"R_app", file}, "harness:\n  " <> section)
+        )
+
+        assert {:failed, %{failure: :invalid, source: @target, rule: rule}} =
+                 Walk.run(ctx.input),
+               file <> ": " <> section
+
+        assert rule == %{"rule" => "hooks_without_extends", "values" => %{"file" => file}}
+      end
+    end
+
+    test "a qory.yaml with workflows or empty hooks, and neither extends nor modules, takes the document",
+         ctx do
+      setting(ctx.scope, @setting)
+
+      for {file, section} <- [
+            {"qory.yaml", "workflows:\n    explore: {access: read}\n"},
+            {"qory.yaml", "hooks: []\n"},
+            {"qory.yaml", "hooks: {}\n"},
+            {"qory.yaml", "hooks:\n  name: app\n"}
+          ] do
+        serve([ctx.run],
+          covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+          files: Map.put(@base_files, {"R_app", file}, "harness:\n  " <> section)
+        )
+
+        assert {:ok, %{origin: :setting, target_version: "c-R_app"}} = Walk.run(ctx.input),
+               file <> ": " <> section
+      end
+    end
+
+    test "a qory.yaml whose section has extends and hooks applies, as one with extends alone",
+         ctx do
+      setting(ctx.scope, @setting)
+
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files:
+          Map.put(@base_files, {"R_app", "qory.yaml"}, @file_section <> "  hooks: [guard.sh]\n")
+      )
+
+      assert {:ok, walked} = Walk.run(ctx.input)
+      assert %{origin: :file, document: nil, stack_id: nil, target_version: "c-R_app"} = walked
+
+      assert walked.pins == [
+               %{"git" => @harness, "ref" => "v1", "at" => "c-R_harness"},
+               %{"git" => @tools, "ref" => "v2", "at" => "c-R_tools"}
+             ]
     end
 
     test "a file whose section lists modules without extends applies over the choice's document, with its modules' sources alone",
@@ -744,6 +864,22 @@ defmodule Apiary.Harnesses.WalkTest do
       level
     end
 
+    # Without the workflow model, a run walks the workflow of the Harness page's row
+    # (`Apiary.Harnesses.WalkJob`, `Apiary.Stages.FeatureOffTest`), and that row's access
+    # applies. The walk reads no feature, so this test runs with the suite's features.
+    test "a run of the Harness page's row for review, recording write, gets write", ctx do
+      recording(ctx, "review", :write)
+      setting(ctx.scope, @setting)
+
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files: declaring("  review: {access: write}\n")
+      )
+
+      assert {:ok, %{origin: :setting, access_level: :write}} =
+               Walk.run(%{ctx.input | workflow: "review"})
+    end
+
     test "declared write, recorded null: write", ctx do
       assert level(ctx, "  explore: {access: write}\n", nil) == :write
     end
@@ -753,13 +889,13 @@ defmodule Apiary.Harnesses.WalkTest do
     end
 
     test "no declaration, recorded write: read", ctx do
-      for declared <- [nil, "  explore: {time_limit: 45m}\n", "  review: {access: write}\n"] do
+      for declared <- [nil, "  explore: {tier: thinking}\n", "  review: {access: write}\n"] do
         assert level(ctx, declared, :write) == :read, inspect(declared)
       end
     end
 
     test "no declaration, recorded null: read", ctx do
-      for declared <- [nil, "  explore: {time_limit: 45m}\n", "  review: {access: write}\n"] do
+      for declared <- [nil, "  explore: {tier: thinking}\n", "  review: {access: write}\n"] do
         assert level(ctx, declared, nil) == :read, inspect(declared)
       end
     end
@@ -768,6 +904,14 @@ defmodule Apiary.Harnesses.WalkTest do
          ctx do
       assert level(ctx, "  explore: {access: write}\n", :write) == :write
       assert level(ctx, "  explore: {access: admin}\n", nil) == :read
+    end
+
+    test "declared write-no-push: write-no-push, lowered to read by a recorded read", ctx do
+      declared = "  explore: {access: write-no-push}\n"
+
+      assert level(ctx, declared, nil) == :write_no_push
+      assert level(ctx, declared, :write) == :write_no_push
+      assert level(ctx, declared, :read) == :read
     end
 
     # The level of a walk whose target's file `section` applies, with the workspace's row
@@ -812,7 +956,7 @@ defmodule Apiary.Harnesses.WalkTest do
 
       for workflows <- [
             "",
-            "  workflows:\n    explore: {time_limit: 45m}\n",
+            "  workflows:\n    explore: {tier: thinking}\n",
             "  workflows:\n    review: {access: write}\n"
           ] do
         assert file_level(ctx, section.(workflows), nil, nil) == :read, workflows
@@ -831,6 +975,8 @@ defmodule Apiary.Harnesses.WalkTest do
             {"workflows:\n  explore: {access: write}\n", :write, :write},
             {"workflows:\n  explore: {access: write}\n", :read, :read},
             {"workflows:\n  explore: {access: read}\n", :write, :read},
+            {"workflows:\n  explore: {access: write-no-push}\n", nil, :write_no_push},
+            {"workflows:\n  explore: {access: write-no-push}\n", :read, :read},
             {"workflows:\n  review: {access: write}\n", nil, :read},
             {"", nil, :read}
           ] do
@@ -844,6 +990,136 @@ defmodule Apiary.Harnesses.WalkTest do
         assert {:ok, %{origin: :setting, access_level: ^expected}} = Walk.run(ctx.input),
                inspect({workflows, recorded})
       end
+    end
+
+    # A stack's `workflows`, with a level for each of four workflows: write, read,
+    # write-no-push, and none.
+    @table "  explore: {access: write}\n  review: {access: read}\n" <>
+             "  build: {access: write-no-push}\n  plan: {tier: thinking}\n"
+    @levels %{
+      "explore" => :write,
+      "review" => :read,
+      "build" => :write_no_push,
+      "plan" => :read
+    }
+
+    test "records the level of each workflow of the base's stack for a setting with extends, unlowered by a recorded read",
+         ctx do
+      setting(ctx.scope, @setting)
+      recording(ctx, "review", :read)
+      recording(ctx, "build", :write)
+
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files: declaring(@table)
+      )
+
+      assert {:ok, %{origin: :setting, workflow_levels: @levels}} = Walk.run(ctx.input)
+    end
+
+    test "records the level of each workflow of the base's stack for a target's file with extends, not the file's",
+         ctx do
+      section = @file_section <> "  workflows:\n    review: {access: write}\n"
+
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files: @table |> declaring() |> Map.put({"R_app", "harness.yaml"}, section)
+      )
+
+      assert {:ok, %{origin: :file, workflow_levels: @levels}} = Walk.run(ctx.input)
+    end
+
+    test "records the level of each workflow of a target's file with modules and no extends",
+         ctx do
+      table = String.replace(@table, "\n  ", "\n    ")
+
+      section =
+        "harness:\n  modules:\n    - source: {git: \"#{@tools}\", ref: v2}\n" <>
+          "  workflows:\n  " <> table
+
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files: Map.put(@base_files, {"R_app", "harness.yaml"}, section)
+      )
+
+      assert {:ok, %{origin: :file, workflow_levels: @levels}} = Walk.run(ctx.input)
+    end
+
+    test "records no level for a base with no link that is not public, which is not read",
+         ctx do
+      setting(ctx.scope, "extends: {git: \"#{@public}\", ref: \"#{@commit}\", stack: web}\n")
+      serve([ctx.run], covered: covering(ctx), files: @base_files)
+
+      assert {:ok, %{origin: :setting, workflow_levels: levels}} = Walk.run(ctx.input)
+      assert levels == %{}
+    end
+
+    # A stack's `workflows` where one workflow sets `judges: false`, one `judges: true`, and
+    # two set no `judges`.
+    @judging_table "  explore: {access: write}\n  verify: {access: write-no-push, judges: false}\n" <>
+                     "  review: {access: read, judges: true}\n  plan: {tier: thinking}\n"
+
+    test "records the workflows of the base's stack that set judges: false", ctx do
+      setting(ctx.scope, @setting)
+
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files: declaring(@judging_table)
+      )
+
+      assert {:ok, %{origin: :setting, non_judging: ["verify"]}} = Walk.run(ctx.input)
+    end
+
+    test "records the workflows of the base's stack for a target's file with extends", ctx do
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files: @judging_table |> declaring() |> Map.put({"R_app", "harness.yaml"}, @file_section)
+      )
+
+      assert {:ok, %{origin: :file, non_judging: ["verify"]}} = Walk.run(ctx.input)
+    end
+
+    test "records no workflow for a stack without judges: false, and nil for a base not read",
+         ctx do
+      setting(ctx.scope, @setting)
+
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files: declaring(@table)
+      )
+
+      assert {:ok, %{origin: :setting, non_judging: []}} = Walk.run(ctx.input)
+
+      setting(ctx.scope, "extends: {git: \"#{@public}\", ref: \"#{@commit}\", stack: web}\n")
+      serve([ctx.run], covered: covering(ctx), files: @base_files)
+
+      assert {:ok, %{origin: :setting, non_judging: nil}} = Walk.run(ctx.input)
+    end
+
+    test "records the workflows of a setting without extends that set judges: false", ctx do
+      document = fn workflows ->
+        "modules:\n  - source: {git: \"#{@harness}\", ref: v1, module: web}\n" <>
+          "workflows:\n" <> workflows
+      end
+
+      serve([ctx.run], covered: covering(ctx), files: @base_files)
+
+      setting(ctx.scope, document.(@judging_table))
+      assert {:ok, %{origin: :setting, non_judging: ["verify"]}} = Walk.run(ctx.input)
+
+      setting(ctx.scope, document.(@table))
+      assert {:ok, %{origin: :setting, non_judging: []}} = Walk.run(ctx.input)
+
+      assert {:error, %Ecto.Changeset{errors: [harness: {_message, values}]}} =
+               Stacks.put_stack(
+                 ctx.scope,
+                 {:workspace, ctx.scope.workspace},
+                 document.("  verify: {judges: \"false\"}\n"),
+                 choice: :repository
+               )
+
+      assert values[:place] == "#/workflows/verify/judges"
+      assert values[:rule] == "value is not of type boolean"
     end
 
     test "a run whose workflow no row has any longer gets read", ctx do
@@ -865,6 +1141,160 @@ defmodule Apiary.Harnesses.WalkTest do
 
       recording(ctx, "review", :write)
       assert {:ok, %{access_level: :read}} = Walk.run(ctx.input)
+    end
+  end
+
+  describe "the plan type" do
+    # The plan type of a walk whose choice's document applies, with the base's stack
+    # declaring `declared` for `explore`.
+    defp plan_type(ctx, declared) do
+      setting(ctx.scope, @setting)
+
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files: declaring(declared)
+      )
+
+      assert {:ok, %{origin: :setting, plan_type: type}} = Walk.run(ctx.input)
+      type
+    end
+
+    test "is the plan of the run's workflow in the base's stack", ctx do
+      assert plan_type(ctx, "  explore: {plan: custom-plan, access: write}\n") == "custom-plan"
+      assert plan_type(ctx, "  explore: {plan: build-plan}\n") == "build-plan"
+    end
+
+    test "is nil where the stack entry, its workflow or the workflows are absent",
+         ctx do
+      for declared <- [nil, "  explore: {access: write}\n", "  review: {plan: custom-plan}\n"] do
+        assert plan_type(ctx, declared) == nil, inspect(declared)
+      end
+    end
+
+    test "is nil for an invalid value", ctx do
+      for value <- ["Custom-Plan", "custom_plan", "-custom", "custom--plan", "custom plan", "[a]"] do
+        assert plan_type(ctx, "  explore: {plan: \"#{value}\"}\n") == nil, value
+      end
+
+      too_long = String.duplicate("a", 65)
+      assert plan_type(ctx, "  explore: {plan: #{too_long}}\n") == nil
+    end
+
+    test "is the base stack's plan for a target's file with extends, not the file's",
+         ctx do
+      recording(ctx, "explore", nil)
+      section = @file_section <> "  workflows:\n    explore: {plan: file-plan}\n"
+
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files:
+          "  explore: {plan: base-plan}\n"
+          |> declaring()
+          |> Map.put({"R_app", "harness.yaml"}, section)
+      )
+
+      assert {:ok, %{origin: :file, plan_type: "base-plan"}} = Walk.run(ctx.input)
+    end
+
+    test "is the plan of a file with modules and no extends",
+         ctx do
+      section =
+        "harness:\n  modules:\n    - source: {git: \"#{@tools}\", ref: v2}\n" <>
+          "  workflows:\n    explore: {plan: file-plan}\n"
+
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files: Map.put(@base_files, {"R_app", "harness.yaml"}, section)
+      )
+
+      assert {:ok, %{origin: :file, plan_type: "file-plan"}} = Walk.run(ctx.input)
+    end
+
+    test "is the plan of a setting without extends, which takes plan only with access write",
+         ctx do
+      document = fn workflow ->
+        "modules:\n  - source: {git: \"#{@harness}\", ref: v1, module: web}\n" <>
+          "workflows:\n  explore: #{workflow}\n"
+      end
+
+      assert {:error, %Ecto.Changeset{errors: [harness: {_message, values}]}} =
+               Stacks.put_stack(
+                 ctx.scope,
+                 {:workspace, ctx.scope.workspace},
+                 document.("{plan: custom-plan}"),
+                 choice: :repository
+               )
+
+      assert values[:workflow] == "explore"
+
+      setting(ctx.scope, document.("{plan: custom-plan, access: write}"))
+      serve([ctx.run], covered: covering(ctx), files: @base_files)
+
+      assert {:ok, %{origin: :setting, plan_type: "custom-plan"}} = Walk.run(ctx.input)
+    end
+
+    test "is nil for a base with no link that is not public, so its stack is not read",
+         ctx do
+      setting(
+        ctx.scope,
+        "extends: {git: \"#{@public}\", ref: \"#{@commit}\", stack: web}\n"
+      )
+
+      serve([ctx.run],
+        covered: covering(ctx),
+        files: declaring("  explore: {plan: custom-plan}\n")
+      )
+
+      assert {:ok, %{origin: :setting, harness_links: [], plan_type: nil}} =
+               Walk.run(ctx.input)
+    end
+
+    test "is the plan of the stack of a public base", ctx do
+      setting(ctx.scope, "extends: {git: \"#{@public}\", ref: main, stack: web}\n")
+
+      lint = "https://public.example.org/qory/lint"
+
+      public!(%{
+        @public => %{
+          "harness.yaml" => "exports:\n  stacks: [web]\n",
+          "stacks/web/qory-stack.yaml" =>
+            "modules:\n  - source: {git: \"#{lint}\", ref: main}\n" <>
+              "workflows:\n  explore: {plan: public-plan}\n"
+        },
+        lint => %{"harness.yaml" => "name: lint\n"}
+      })
+
+      serve([ctx.run], covered: covering(ctx))
+
+      assert {:ok, %{origin: :setting, harness_links: [], plan_type: "public-plan"}} =
+               Walk.run(ctx.input)
+    end
+
+    test "the job writes it on the run's row, nil where the stack sets none", ctx do
+      setting(ctx.scope, @setting)
+      run = queued(ctx)
+
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files: declaring("  explore-a-ticket: {plan: custom-plan}\n")
+      )
+
+      assert :ok = job(run)
+
+      assert %RunHarness{state: :resolved, plan_type: "custom-plan"} =
+               Repo.get_by!(RunHarness, dispatch_run_id: run.id)
+
+      other = queued(ctx)
+
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files: declaring("  explore-a-ticket: {plan: \"Not A Type\"}\n")
+      )
+
+      assert :ok = job(other)
+
+      assert %RunHarness{state: :resolved, plan_type: nil} =
+               Repo.get_by!(RunHarness, dispatch_run_id: other.id)
     end
   end
 
@@ -1121,13 +1551,13 @@ defmodule Apiary.Harnesses.WalkTest do
 
       setting(ctx.scope, @setting <> "modules:\n" <> modules)
 
-      more =
-        for {source, n} <- Enum.with_index(sources, 1), into: %{} do
-          grant(ctx.scope.organisation.id, ctx.run.adapter, ctx.connection, "G_#{n}")
-          {source, {"G_#{n}", "R_#{n}"}}
-        end
+      linked = linked(ctx, sources)
 
-      serve([ctx.run], covered: covering(ctx, more), files: @base_files)
+      serve([ctx.run | Enum.map(linked, &elem(&1, 0))],
+        covered: covering_linked(ctx, linked),
+        files: @base_files
+      )
+
       assert {:failed, %{failure: :too_many}} = Walk.run(ctx.input)
       assert Walk.max_links() == 5
     end
@@ -1156,7 +1586,7 @@ defmodule Apiary.Harnesses.WalkTest do
       }
 
       base = "extends: {git: \"#{@harness}\", ref: v1}\n"
-      schema = "modules:\n  - source: {git: \"#{@tools}\", ref: v2, bogus: x}\n"
+      schema = "modules:\n  - source: {git: \"#{@tools}\", ref: v2, module: ../lint}\n"
       repeated = "modules: []\nmodules: []\n"
 
       walk = fn stack ->
@@ -1189,7 +1619,8 @@ defmodule Apiary.Harnesses.WalkTest do
       assert %{"message" => "repeats a key", "message_values" => %{}} = walk.(repeated)
     end
 
-    test "a stored flat bind fails the walk in the save check's words, hidden or not", ctx do
+    test "a stored bind the save refuses fails the walk in the save check's words, hidden or not",
+         ctx do
       admin = %{
         instance_admin_scope()
         | organisation: ctx.scope.organisation,
@@ -1197,22 +1628,20 @@ defmodule Apiary.Harnesses.WalkTest do
       }
 
       base = "extends: {git: \"#{@harness}\", ref: v1}\n"
-      flat = base <> "bind: {agents/developer: web-developer}\n"
+      listed = base <> "bind: {commands: {ship: [web-ship, web-release]}}\n"
 
-      # A row saved before bind was nested: the save refuses a flat bind.
+      # A row written past the save: the save refuses a list on a commands role.
       walk = fn scope ->
         stack = setting(scope, base)
-        Repo.update_all(from(s in Stacks.Stack, where: s.id == ^stack.id), set: [harness: flat])
+        Repo.update_all(from(s in Stacks.Stack, where: s.id == ^stack.id), set: [harness: listed])
         serve([ctx.run], covered: covering(ctx), files: @base_files)
         assert {:failed, %{failure: :invalid, rule: rule}} = Walk.run(ctx.input)
         rule
       end
 
       assert %{
-               "message" =>
-                 "Write bind by kind, then by role, such as " <>
-                   "bind: {agents: {developer: web-developer}}: %{key} is a flat key.",
-               "values" => %{"key" => "agents/developer"}
+               "message" => "Give one name per role: %{place} is a list.",
+               "values" => %{"place" => "bind.commands.ship"}
              } = walk.(ctx.scope)
 
       assert walk.(admin) == %{
@@ -1870,14 +2299,13 @@ defmodule Apiary.Harnesses.WalkTest do
       setting(ctx.scope, @setting <> "modules:\n" <> modules)
       public!(Map.new(public, &{&1, {%{"harness.yaml" => "name: m\n"}, branches: ["v1"]}}))
 
-      more =
-        for {source, n} <- Enum.with_index(linked, 1), into: %{} do
-          grant(ctx.scope.organisation.id, ctx.run.adapter, ctx.connection, "G_#{n}")
-          {source, {"G_#{n}", "R_#{n}"}}
-        end
-        |> Map.put(@tools, {"G_run", "R_tools"})
+      adapters = linked(ctx, linked)
 
-      serve([ctx.run], covered: covering(ctx, more), files: @base_files)
+      serve([ctx.run | Enum.map(adapters, &elem(&1, 0))],
+        covered: covering_linked(ctx, adapters, %{@tools => {"G_run", "R_tools"}}),
+        files: @base_files
+      )
+
       assert {:ok, walked} = Walk.run(ctx.input)
       assert length(walked.harness_links) == Walk.max_links()
 
@@ -2323,11 +2751,24 @@ defmodule Apiary.Harnesses.WalkTest do
 
       grant_id = ctx.grant.id
 
+      adapter_id = ctx.run.adapter.id
+
       assert Harnesses.entries(run) == [
                %{
                  purpose: :harness,
                  link_id: grant_id,
-                 resources: ["R_harness", "R_tools"],
+                 adapter_id: adapter_id,
+                 assigned: false,
+                 resources: [
+                   %{
+                     "resource_ref" => "R_harness",
+                     "sources" => [%{"git" => @harness, "ref" => "v1", "stack" => "web"}]
+                   },
+                   %{
+                     "resource_ref" => "R_tools",
+                     "sources" => [%{"git" => @tools, "ref" => "v2"}]
+                   }
+                 ],
                  access: :read
                }
              ]
@@ -2336,6 +2777,181 @@ defmodule Apiary.Harnesses.WalkTest do
       calls()
       assert :ok = job(run)
       assert calls() == []
+    end
+
+    test "stores the level of each workflow of the base's stack", ctx do
+      setting(ctx.scope, @setting)
+      run = queued(ctx)
+
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files:
+          declaring("  implement-changes: {access: write}\n  review-changes: {access: read}\n")
+      )
+
+      assert :ok = job(run)
+
+      assert %RunHarness{state: :resolved, workflow_levels: levels} =
+               Repo.get_by!(RunHarness, dispatch_run_id: run.id)
+
+      assert levels == %{"implement-changes" => :write, "review-changes" => :read}
+    end
+
+    test "stores the workflows that do not judge; a later stack does not change the row", ctx do
+      setting(ctx.scope, @setting)
+      run = queued(ctx)
+
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files:
+          declaring("  implement-changes: {access: write}\n  review-changes: {access: read}\n")
+      )
+
+      assert :ok = job(run)
+
+      assert %RunHarness{state: :resolved, non_judging_workflows: []} =
+               Repo.get_by!(RunHarness, dispatch_run_id: run.id)
+
+      # The harness adds judges: false after the walk: the run keeps what its walk read.
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files:
+          declaring("  implement-changes: {access: write, judges: false}\n  review-changes: {}\n")
+      )
+
+      assert :ok = job(run)
+
+      assert %RunHarness{non_judging_workflows: []} =
+               Repo.get_by!(RunHarness, dispatch_run_id: run.id)
+
+      other = queued(ctx)
+      assert :ok = job(other)
+
+      assert %RunHarness{state: :resolved, non_judging_workflows: ["implement-changes"]} =
+               Repo.get_by!(RunHarness, dispatch_run_id: other.id)
+    end
+
+    # A second collection at the target's address, `R_b` at `@target_b`, of a fresh adapter
+    # with a call address that brings in targets, on a connected connection under the
+    # grant `G_b`: `{adapter, collection}`.
+    defp second_collection!(ctx) do
+      other = adapter()
+
+      {1, _} =
+        Repo.update_all(from(n in Node, where: n.id == ^other.adapter.id), set: [targets: true])
+
+      {connection, _nonce} = connection_fixture(ctx.scope, other.adapter, :listed)
+      grant(ctx.scope.organisation.id, other.adapter, connection, "G_b")
+
+      collection =
+        Repo.insert!(%Collection{
+          public_id: Apiary.PublicId.generate(Collection.prefix()),
+          organisation_id: ctx.scope.organisation.id,
+          adapter_id: other.adapter.id,
+          connection_id: connection.id,
+          workspace_id: ctx.scope.workspace.id,
+          external_ref: "R_b",
+          url: @target_b,
+          title: "acme/app-b",
+          target_collection_external_ref: "R_b",
+          target_system: "code.example.com",
+          target_path: "acme/app",
+          last_listed_at: DateTime.utc_now(:second)
+        })
+
+      {other, collection}
+    end
+
+    # The collection the run's work entry takes (`Apiary.Runs.RunCredentials`).
+    defp credential_collection(run, work_item) do
+      {collection, _connection, _adapter} =
+        Apiary.Runs.RunCredentials.work_collection(
+          Repo.get!(DispatchRun, run.id),
+          work_item,
+          Apiary.WorkItems.WorkItem.target(work_item)
+        )
+
+      collection
+    end
+
+    test "the walk and the work entry take the ticket's collection over an older one", ctx do
+      setting(ctx.scope, @setting)
+      {other, b} = second_collection!(ctx)
+
+      # The ticket is an item of `R_b`, the newer of the two collections at the address.
+      item = source_item_fixture(ctx.scope, collection: b, external_ref: "acme/app-b#7")
+
+      work_item =
+        work_item_fixture(ctx.scope,
+          connection_id: b.connection_id,
+          item_id: item.id,
+          external_ref: "acme/app-b#7",
+          target_system: "code.example.com",
+          target_path: "acme/app"
+        )
+
+      {:ok, run} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
+
+      covered =
+        Map.put(covering(ctx, %{@tools => {"G_run", "R_tools"}}), other.adapter.id, %{
+          @target_b => {"G_b", "R_b"}
+        })
+
+      serve([ctx.run, other], covered: covered, files: @base_files)
+      assert :ok = job(run)
+
+      assert Repo.get_by!(RunHarness, dispatch_run_id: run.id).target_version == "c-R_b"
+      assert credential_collection(run, work_item).id == b.id
+    end
+
+    test "the walk and the work entry take an older collection whose adapter has no call address, and the walk reads no file from it",
+         ctx do
+      setting(ctx.scope, @setting)
+
+      # An older collection at the address, of an adapter that brings in targets and
+      # declares no call address.
+      %{adapter: silent} = connectable_adapter_fixture()
+      {1, _} = Repo.update_all(from(n in Node, where: n.id == ^silent.id), set: [targets: true])
+      {connection, _nonce} = connection_fixture(ctx.scope, silent, :listed)
+      older = DateTime.add(DateTime.utc_now(:second), -3600, :second)
+
+      silent_collection =
+        Repo.insert!(%Collection{
+          public_id: Apiary.PublicId.generate(Collection.prefix()),
+          organisation_id: ctx.scope.organisation.id,
+          adapter_id: silent.id,
+          connection_id: connection.id,
+          workspace_id: ctx.scope.workspace.id,
+          external_ref: "R_silent",
+          url: "https://code.example.com/acme/app-silent",
+          title: "acme/app-silent",
+          target_collection_external_ref: "R_silent",
+          target_system: "code.example.com",
+          target_path: "acme/app",
+          last_listed_at: older,
+          inserted_at: DateTime.add(DateTime.utc_now(), -3600, :second),
+          updated_at: DateTime.add(DateTime.utc_now(), -3600, :second)
+        })
+
+      run = queued(ctx)
+
+      work_item =
+        Repo.get!(Apiary.WorkItems.WorkItem, Repo.get!(DispatchRun, run.id).work_item_id)
+
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files: @base_files
+      )
+
+      assert :ok = job(run)
+
+      # The walk read no file of the target: a file is read through its adapter's call
+      # address.
+      assert %RunHarness{state: :resolved, origin: :setting, target_version: nil} =
+               Repo.get_by!(RunHarness, dispatch_run_id: run.id)
+
+      refute Enum.any?(reads(calls()), &match?({"R_app", _path, _at}, &1))
+      assert credential_collection(run, work_item).id == silent_collection.id
     end
 
     test "a base no grant covers, at a full commit id, resolves with its pin and no link",
@@ -3425,13 +4041,12 @@ defmodule Apiary.Harnesses.WalkTest do
       end
 
       target =
-        Repo.insert!(%Apiary.Runs.Target{
-          organisation_id: ctx.scope.organisation.id,
-          workspace_id: ctx.scope.workspace.id,
-          system: "code.example.com",
-          path: "acme/app",
-          first_seen_at: DateTime.utc_now()
-        })
+        Apiary.NodesFixtures.target_fixture(
+          Map.merge(ctx.input.target, %{
+            organisation_id: ctx.scope.organisation.id,
+            workspace_id: ctx.scope.workspace.id
+          })
+        )
 
       choose = fn place, name, choice ->
         {:ok, row} = Stacks.put_stack(ctx.scope, place, named(name), choice: choice)
@@ -3504,6 +4119,524 @@ defmodule Apiary.Harnesses.WalkTest do
 
       %{scope: admin} = member_fixture(ctx.scope, :admin)
       assert {:ok, %{choice: :qory}} = Sources.choose(admin, :qory)
+    end
+  end
+
+  ## Harness tokens
+
+  describe "the links of a run's harness tokens" do
+    test "a link keeps each resource's path, as the adapter resolved it, and its sources",
+         ctx do
+      setting(ctx.scope, @setting)
+
+      serve([ctx.run],
+        covered:
+          covering(ctx, %{
+            @harness => {"G_run", "R_harness", "acme/harness"},
+            @tools => {"G_run", "R_tools"}
+          }),
+        files: @base_files
+      )
+
+      assert {:ok, walked} = Walk.run(ctx.input)
+
+      assert [
+               %{
+                 "assigned" => false,
+                 "resources" => ["R_harness", "R_tools"],
+                 "paths" => %{"R_harness" => "acme/harness"} = paths,
+                 "sources" => %{
+                   "R_harness" => [%{"git" => @harness, "ref" => "v1", "stack" => "web"}],
+                   "R_tools" => [%{"git" => @tools, "ref" => "v2"}]
+                 }
+               }
+             ] = walked.harness_links
+
+      refute is_map_key(paths, "R_tools")
+    end
+
+    test "an assigned link counts one entry per resource toward the five", ctx do
+      assert Walk.entries([
+               %{"assigned" => true, "resources" => ["R_1", "R_2"]},
+               %{"assigned" => false, "resources" => ["R_3", "R_4"]},
+               %{"resources" => ["R_5"]}
+             ]) == 4
+
+      assert Walk.entries(%{"a" => %{"assigned" => true, "resources" => ["R_1"]}}) == 1
+    end
+
+    test "a covered source written in another letter case than its path fails source_case",
+         ctx do
+      templates!(ctx, ["/{target.path}.git/*", "/{target.path}/*"])
+      mixed = "https://code.example.com/Acme/Harness"
+      setting(ctx.scope, "extends: {git: \"#{mixed}\", ref: v1, stack: web}\n")
+
+      serve([ctx.run],
+        covered:
+          covering(ctx, %{
+            mixed => {"G_run", "R_harness", "acme/harness"},
+            @tools => {"G_run", "R_tools"}
+          }),
+        files: @base_files
+      )
+
+      assert {:failed,
+              %{
+                failure: :source_case,
+                source: ^mixed,
+                rule: %{
+                  "rule" => "source_case",
+                  "values" => %{"canonical" => "https://code.example.com/acme/harness"}
+                }
+              }} = Walk.run(ctx.input)
+
+      # A save's walk fails the same way.
+      assert {:failed, %{failure: :source_case}} =
+               Walk.pin_base(ctx.scope.organisation, %{
+                 "git" => mixed,
+                 "ref" => "v1",
+                 "stack" => "web"
+               })
+    end
+
+    test "a covered source at an address its repository has left fails source_moved", ctx do
+      templates!(ctx, ["/{target.path}.git/*", "/{target.path}/*"])
+      old = "https://code.example.com/acme/old-harness"
+      setting(ctx.scope, "extends: {git: \"#{old}\", ref: v1, stack: web}\n")
+
+      serve([ctx.run],
+        covered:
+          covering(ctx, %{
+            old => {"G_run", "R_harness", "acme/harness"},
+            @tools => {"G_run", "R_tools"}
+          }),
+        files: @base_files
+      )
+
+      # The adapter answers the repository's current path: the run's token would cover
+      # that path, not the one qory fetches.
+      assert {:failed,
+              %{
+                failure: :source_moved,
+                source: ^old,
+                rule: %{
+                  "rule" => "source_moved",
+                  "values" => %{"canonical" => "https://code.example.com/acme/harness"}
+                }
+              }} = Walk.run(ctx.input)
+
+      # A save's walk fails the same way.
+      assert {:failed,
+              %{
+                failure: :source_moved,
+                rule: %{"values" => %{"canonical" => "https://code.example.com/acme/harness"}}
+              }} =
+               Walk.pin_base(ctx.scope.organisation, %{
+                 "git" => old,
+                 "ref" => "v1",
+                 "stack" => "web"
+               })
+    end
+
+    test "a hidden harness's moved source has no address in its rule", ctx do
+      templates!(ctx, ["/{target.path}.git/*", "/{target.path}/*"])
+
+      admin = %{
+        instance_admin_scope()
+        | organisation: ctx.scope.organisation,
+          workspace: ctx.scope.workspace
+      }
+
+      old = "https://code.example.com/acme/old-harness"
+      setting(admin, "extends: {git: \"#{old}\", ref: v1, stack: web}\n")
+
+      serve([ctx.run],
+        covered:
+          covering(ctx, %{
+            old => {"G_run", "R_harness", "acme/harness"},
+            @tools => {"G_run", "R_tools"}
+          }),
+        files: @base_files
+      )
+
+      assert {:failed,
+              %{
+                failure: :source_moved,
+                source: nil,
+                rule: %{"rule" => "source_moved", "values" => %{}}
+              }} = Walk.run(ctx.input)
+    end
+
+    test "a source of a forge under a path prefix passes where the templates cover it", ctx do
+      templates!(ctx, ["/gitlab/{target.path}.git/*", "/gitlab/{target.path}/*"])
+      prefixed = "https://code.example.com/gitlab/acme/harness"
+      setting(ctx.scope, "extends: {git: \"#{prefixed}\", ref: v1, stack: web}\n")
+
+      serve([ctx.run],
+        covered:
+          covering(ctx, %{
+            prefixed => {"G_run", "R_harness", "acme/harness"},
+            @tools => {"G_run", "R_tools"}
+          }),
+        files: @base_files
+      )
+
+      assert {:ok, _walked} = Walk.run(ctx.input)
+    end
+
+    test "a moved source's current address is the one a template makes", ctx do
+      templates!(ctx, ["/gitlab/{target.path}.git/*", "/gitlab/{target.path}/*"])
+      old = "https://code.example.com/gitlab/acme/old-harness"
+      setting(ctx.scope, "extends: {git: \"#{old}\", ref: v1, stack: web}\n")
+
+      serve([ctx.run],
+        covered:
+          covering(ctx, %{
+            old => {"G_run", "R_harness", "acme/harness"},
+            @tools => {"G_run", "R_tools"}
+          }),
+        files: @base_files
+      )
+
+      assert {:failed,
+              %{
+                failure: :source_moved,
+                rule: %{
+                  "values" => %{"canonical" => "https://code.example.com/gitlab/acme/harness"}
+                }
+              }} = Walk.run(ctx.input)
+
+      # A save's walk fails the same way.
+      assert {:failed,
+              %{
+                failure: :source_moved,
+                rule: %{
+                  "values" => %{"canonical" => "https://code.example.com/gitlab/acme/harness"}
+                }
+              }} =
+               Walk.pin_base(ctx.scope.organisation, %{
+                 "git" => old,
+                 "ref" => "v1",
+                 "stack" => "web"
+               })
+    end
+
+    test "the reason and the address follow the templates, whatever their form", ctx do
+      host = "https://code.example.com"
+      per_request = ["/{target.path}.git/info/refs", "/{target.path}.git/git-upload-pack"]
+      github = ["/{target.path}.git/*", "/{target.path}/*"]
+
+      for {templates, written, expected} <- [
+            # Templates that name each request: a case-only difference, a moved source,
+            # and the address they cover.
+            {per_request, "/Acme/Harness.git", {:source_case, "#{host}/acme/harness.git"}},
+            {per_request, "/acme/old.git", {:source_moved, "#{host}/acme/harness.git"}},
+            {per_request, "/acme/harness.git", :ok},
+            # Templates with .git only, and an address without it.
+            {["/{target.path}.git/*"], "/acme/harness",
+             {:source_moved, "#{host}/acme/harness.git"}},
+            # A moved source written with .git keeps it.
+            {github, "/acme/old-harness.git", {:source_moved, "#{host}/acme/harness.git"}},
+            # A deeper template makes no address of its own: not an lfs one.
+            {["/{target.path}.git/info/lfs/*", "/{target.path}.git/*"], "/acme/old",
+             {:source_moved, "#{host}/acme/harness.git"}}
+          ] do
+        templates!(ctx, templates)
+        git = host <> written
+        setting(ctx.scope, "extends: {git: \"#{git}\", ref: v1, stack: web}\n")
+
+        serve([ctx.run],
+          covered:
+            covering(ctx, %{
+              git => {"G_run", "R_harness", "acme/harness"},
+              @tools => {"G_run", "R_tools"}
+            }),
+          files: @base_files
+        )
+
+        case expected do
+          :ok ->
+            assert {:ok, _walked} = Walk.run(ctx.input), written
+
+          {code, canonical} ->
+            assert {:failed,
+                    %{
+                      failure: ^code,
+                      rule: %{"values" => %{"canonical" => ^canonical}}
+                    }} = Walk.run(ctx.input),
+                   written
+        end
+      end
+    end
+
+    test "a moved source's current address keeps the written port", ctx do
+      templates!(ctx, ["/{target.path}.git/*", "/{target.path}/*"])
+      old = "https://code.example.com:8443/acme/old-harness"
+      setting(ctx.scope, "extends: {git: \"#{old}\", ref: v1, stack: web}\n")
+
+      serve([ctx.run],
+        covered:
+          covering(ctx, %{
+            old => {"G_run", "R_harness", "acme/harness"},
+            @tools => {"G_run", "R_tools"}
+          }),
+        files: @base_files
+      )
+
+      assert {:failed,
+              %{
+                failure: :source_moved,
+                rule: %{
+                  "values" => %{"canonical" => "https://code.example.com:8443/acme/harness"}
+                }
+              }} = Walk.run(ctx.input)
+    end
+
+    test "a source that only an item the run's harness entry drops covers fails integration_hosts",
+         ctx do
+      paths = ["/{target.path}.git/*", "/{target.path}/*"]
+      # lfs.example.com is the host of no pin: the run's harness entry drops the item.
+      dropped = %{
+        "hosts" => ["code.example.com", "lfs.example.com"],
+        "scheme" => "basic",
+        "paths" => paths
+      }
+
+      kept = %{"hosts" => ["code.example.com"], "scheme" => "basic", "paths" => paths}
+
+      assert Apiary.Runs.RunCredentials.harness_items([dropped, kept], ["code.example.com"]) == [
+               kept
+             ]
+
+      source_apply!(ctx, [dropped])
+      setting(ctx.scope, @setting)
+
+      covered =
+        covering(ctx, %{
+          @harness => {"G_run", "R_harness", "acme/harness"},
+          @tools => {"G_run", "R_tools", "acme/tools"}
+        })
+
+      serve([ctx.run], covered: covered, files: @base_files)
+
+      assert {:failed,
+              %{
+                failure: :integration_hosts,
+                rule: %{
+                  "rule" => "integration_hosts",
+                  "values" => %{"host" => "code.example.com"}
+                }
+              }} = Walk.run(ctx.input)
+
+      # A save's walk has no run's stack hosts: the check is the run's alone.
+      base = %{"git" => @harness, "ref" => "v1", "stack" => "web"}
+
+      refute match?(
+               {:failed, %{failure: :integration_hosts}},
+               Walk.pin_base(ctx.scope.organisation, base)
+             )
+
+      # With an item the entry keeps for the host, the source passes.
+      source_apply!(ctx, [dropped, kept])
+      serve([ctx.run], covered: covered, files: @base_files)
+      assert {:ok, _walked} = Walk.run(ctx.input)
+    end
+
+    test "a hidden harness's integration_hosts rule has no host", ctx do
+      source_apply!(ctx, [
+        %{
+          "hosts" => ["code.example.com", "lfs.example.com"],
+          "scheme" => "basic",
+          "paths" => ["/{target.path}.git/*", "/{target.path}/*"]
+        }
+      ])
+
+      admin = %{
+        instance_admin_scope()
+        | organisation: ctx.scope.organisation,
+          workspace: ctx.scope.workspace
+      }
+
+      setting(admin, @setting)
+
+      serve([ctx.run],
+        covered:
+          covering(ctx, %{
+            @harness => {"G_run", "R_harness", "acme/harness"},
+            @tools => {"G_run", "R_tools", "acme/tools"}
+          }),
+        files: @base_files
+      )
+
+      assert {:failed,
+              %{
+                failure: :integration_hosts,
+                source: nil,
+                rule: %{"rule" => "integration_hosts", "values" => %{}}
+              }} = Walk.run(ctx.input)
+    end
+
+    test "with no credential item for its host, a source's path is not compared", ctx do
+      old = "https://code.example.com/acme/old-harness"
+      setting(ctx.scope, "extends: {git: \"#{old}\", ref: v1, stack: web}\n")
+
+      serve([ctx.run],
+        covered:
+          covering(ctx, %{
+            old => {"G_run", "R_harness", "acme/harness"},
+            @tools => {"G_run", "R_tools"}
+          }),
+        files: @base_files
+      )
+
+      assert {:ok, _walked} = Walk.run(ctx.input)
+    end
+
+    test "the address in the forge's case keeps the written scheme, port and .git", ctx do
+      templates!(ctx, ["/{target.path}.git/*", "/{target.path}/*"])
+      mixed = "https://code.example.com:8443/Acme/Harness.git"
+      setting(ctx.scope, "extends: {git: \"#{mixed}\", ref: v1, stack: web}\n")
+
+      serve([ctx.run],
+        covered:
+          covering(ctx, %{
+            mixed => {"G_run", "R_harness", "acme/harness"},
+            @tools => {"G_run", "R_tools"}
+          }),
+        files: @base_files
+      )
+
+      assert {:failed,
+              %{
+                failure: :source_case,
+                rule: %{
+                  "values" => %{"canonical" => "https://code.example.com:8443/acme/harness.git"}
+                }
+              }} = Walk.run(ctx.input)
+    end
+
+    test "a covered source written in the case of its path passes", ctx do
+      templates!(ctx, ["/{target.path}.git/*", "/{target.path}/*"])
+      setting(ctx.scope, @setting)
+
+      serve([ctx.run],
+        covered:
+          covering(ctx, %{
+            @harness => {"G_run", "R_harness", "acme/harness"},
+            @tools => {"G_run", "R_tools", "acme/tools"}
+          }),
+        files: @base_files
+      )
+
+      assert {:ok, _walked} = Walk.run(ctx.input)
+    end
+
+    test "a public source written in another letter case than its host's path passes", ctx do
+      mixed = "https://public.example.org/Qory/Stack"
+      setting(ctx.scope, "extends: {git: \"#{mixed}\", ref: main, stack: web}\n")
+      %{^mixed => commit} = public!(%{mixed => @public_files})
+
+      serve([ctx.run],
+        covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
+        files: @base_files
+      )
+
+      assert {:ok, walked} = Walk.run(ctx.input)
+      assert %{"git" => ^mixed, "at" => ^commit} = List.last(walked.pins)
+    end
+
+    test "under an adapter whose token reaches its whole grant, a private assigned source fails assigned_without_token",
+         ctx do
+      setting(ctx.scope, @setting)
+      %{instance: instance} = instance(ctx, [{@harness, "v1"}, {@tools, "v2"}])
+
+      {1, _} =
+        Repo.update_all(from(n in Node, where: n.id == ^instance.adapter.id),
+          set: [credential_scope: :grant]
+        )
+
+      instance = %{instance | adapter: Repo.get!(Node, instance.adapter.id)}
+      PublicGitServer.serve(%{})
+
+      serve([ctx.run, instance],
+        covered:
+          Map.put(
+            %{ctx.run.adapter.id => %{@target => {"G_run", "R_app"}}},
+            instance.adapter.id,
+            %{
+              @harness => {"G_i", "R_harness"},
+              @tools => {"G_i", "R_tools"}
+            }
+          ),
+        files: @base_files
+      )
+
+      assert {:failed, %{failure: :assigned_without_token, source: @harness}} =
+               Walk.run(ctx.input)
+
+      # A save's walk gets no token, so the rule is not its.
+      base = %{"git" => @harness, "ref" => "v1", "stack" => "web"}
+
+      refute match?(
+               {:failed, %{failure: :assigned_without_token}},
+               Walk.pin_base(ctx.scope.organisation, base)
+             )
+    end
+
+    test "under an adapter that has not said its credential's reach since it started, a private assigned source fails assigned_without_token",
+         ctx do
+      setting(ctx.scope, @setting)
+      %{instance: instance} = instance(ctx, [{@harness, "v1"}, {@tools, "v2"}])
+
+      {1, _} =
+        Repo.update_all(from(n in Node, where: n.id == ^instance.adapter.id),
+          set: [credential_scope: nil]
+        )
+
+      instance = %{instance | adapter: Repo.get!(Node, instance.adapter.id)}
+      PublicGitServer.serve(%{})
+
+      serve([ctx.run, instance],
+        covered:
+          Map.put(
+            %{ctx.run.adapter.id => %{@target => {"G_run", "R_app"}}},
+            instance.adapter.id,
+            %{
+              @harness => {"G_i", "R_harness"},
+              @tools => {"G_i", "R_tools"}
+            }
+          ),
+        files: @base_files
+      )
+
+      assert {:failed, %{failure: :assigned_without_token, source: @harness}} =
+               Walk.run(ctx.input)
+    end
+
+    test "under an adapter whose token reaches its whole grant, a public assigned source is read from its host",
+         ctx do
+      setting(ctx.scope, "extends: {git: \"#{@public}\", ref: main, stack: web}\n")
+      %{instance: instance} = instance(ctx, [{@public, "main"}])
+
+      {1, _} =
+        Repo.update_all(from(n in Node, where: n.id == ^instance.adapter.id),
+          set: [credential_scope: :grant]
+        )
+
+      instance = %{instance | adapter: Repo.get!(Node, instance.adapter.id)}
+      %{@public => commit} = public!(%{@public => @public_files})
+
+      serve([ctx.run, instance],
+        covered:
+          Map.put(covering(ctx, %{@tools => {"G_run", "R_tools"}}), instance.adapter.id, %{
+            @public => {"G_i", "R_public"}
+          }),
+        files: @base_files
+      )
+
+      assert {:ok, walked} = Walk.run(ctx.input)
+      assert %{"git" => @public, "at" => ^commit} = List.last(walked.pins)
+      refute Enum.any?(walked.harness_links, &(&1["grant_ref"] == "G_i"))
     end
   end
 end

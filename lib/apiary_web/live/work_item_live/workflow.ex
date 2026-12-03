@@ -26,9 +26,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   #
   # **Who decides.** A gate's Approve and Request changes, every escalation action and a
   # move back take `gate.approve`, which `Apiary.Access` allows only for the stage's
-  # listed approvers where the stage lists them; Add takes `artifact.write`. The page
-  # hides a button from everyone else, and checks again with the scope read from the
-  # database on every event (`decide/4`).
+  # listed approvers where the stage lists them. The page hides a button from everyone
+  # else, and checks again with the scope read from the database on every event
+  # (`decide/4`).
   #
   # The module reference leaves out this module of the `factory` feature.
   @moduledoc false
@@ -37,13 +37,15 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   import Ecto.Query, only: [from: 2]
 
-  alias Apiary.{Access, Artifacts, Features, Processes, Repo, Stages, WorkItems}
+  alias Apiary.{Access, Accounts, Artifacts, Features, Organisations, Processes, Repo, Stages}
+  alias Apiary.WorkItems
   alias Apiary.Accounts.Scope
-  alias Apiary.Dispatches.Pause
+  alias Apiary.Dispatches.{DispatchRun, Pause}
   alias Apiary.Runs.{Cancel, Run}
-  alias Apiary.Stages.{Approvers, Runner}
-  alias Apiary.WorkItems.WorkItem
-  alias ApiaryWeb.WorkItemLive.{StageComponents, View}
+  alias Apiary.Stages.{Approvers, Points, Runner}
+  alias Apiary.WorkItems.{ExploreView, WorkItem}
+  alias ApiaryWeb.{People, SourceComponents}
+  alias ApiaryWeb.WorkItemLive.{GateChanges, StageComponents, View}
 
   @states Apiary.Processes.Version.stage_states()
   @checks [:passed, :missing, :not_checked]
@@ -51,7 +53,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     "round_limit" => :round_limit,
     "escalate" => :escalate,
     "check_failed" => :check_failed,
-    "run_stopped" => :run_stopped
+    "run_stopped" => :run_stopped,
+    "return_limit" => :return_limit
   }
 
   @doc false
@@ -75,19 +78,23 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # page/2 is what the work item page draws of `row` under the workflow model: the
   # stages of its process version with the current one marked, the current stage with
   # its state, round and gaps, the runs, the inputs, the outputs at the gate, the
-  # escalation, the artifacts' approval marks, and what the reader may do; nil for a work
-  # item the stage runner has not placed.
-  @spec page(Scope.t(), struct) :: map | nil
-  def page(scope, row) do
+  # escalation, the artifacts' approval marks, but those of a withdrawn name
+  # (`Apiary.Artifacts.withdrawn?/1`), and what the reader may do; nil for a work item the
+  # stage runner has not placed. With `proposal: true`, the work item waits at Explore's
+  # Confirm gate and the page reads the track the runs proposed (`proposed`); with none,
+  # `proposed` is nil and no verdict is read.
+  @spec page(Scope.t(), struct, keyword) :: map | nil
+  def page(scope, row, opts \\ []) do
     case Stages.status(row, scope) do
       nil -> nil
-      status -> page(scope, row, status)
+      status -> page(scope, row, status, opts)
     end
   end
 
-  defp page(scope, row, status) do
+  defp page(scope, row, status, opts) do
     version = Processes.version_for(row)
-    index = Stages.artifact_index(row)
+    artifacts = Artifacts.list(row)
+    index = Stages.artifact_index(row, artifacts)
     runs = runs(row, index)
     document = get(version, :document) || %{}
     all = Enum.map(get(document, :stages) || [], &stage_map/1)
@@ -105,10 +112,42 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
     explore_id = Stages.explore_stage_id(row)
     runs = scope |> with_paths(runs, current_id, explore_id) |> with_pauses(scope)
+    records = Stages.skip_records(row)
+    gate_kind = get(get(status, :gate) || %{}, :kind)
+
+    track_offers =
+      if state == :at_gate,
+        do: Stages.track_offers(row, version),
+        else: %{offered: [], skipped: []}
+
+    offers = track_offers.offered
+    at_explore = stage.id == explore_id
+
+    proposal =
+      if offers != [] and at_explore and opts[:proposal] == true,
+        do: Stages.proposed_track_with_reason(row, artifacts)
+
+    switch = switch_tracks(row, state)
+    earlier = if(at, do: Enum.take(all, at), else: [])
+    can_decide = Access.can?(scope, :"gate.approve", row)
+    changes = changes(scope, row, artifacts)
 
     %{
       version: get(get(status, :version), :number) || get(version, :number),
-      stages: track(all, at, state),
+      stages: all |> track(at, state) |> not_run(records.stage_skips),
+      # The process version's document, for the words of an entry's condition.
+      document: document,
+      # The track the work item is on, `%{id:, name:}`, nil for none.
+      track: current_track(records.track, document),
+      # The tracks the stage's gate offers, each `%{id:, name:, description:}`, with the one
+      # its runs proposed (`proposed`, an id, nil for none).
+      offers: offers,
+      # The tracks the gate offers that skip a stage the work item already went through in
+      # its take in, each `%{id:, name:, stage:}`, which the picker leaves out.
+      skipped_offers: track_offers.skipped,
+      proposed: proposal && proposal.id,
+      # Why the runs proposed it (`track.reason` of the verdict), nil for none.
+      proposed_reason: proposal && proposal.reason,
       stage: stage,
       state: state,
       # The stage runs, and its newest run still waits for a machine.
@@ -119,28 +158,174 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       loop: get(status, :loop) == true,
       gaps: lines(get(status, :gaps)),
       runs: runs,
+      # The workflow entries the runner passed over in the take in (`Apiary.Stages.skips/1`).
+      skips: records.skips,
+      # Those of the earlier take ins, each with its take in (`Apiary.Stages.earlier_skips/1`).
+      earlier_skips: records.earlier_skips,
+      # The stages the runner passed over whole in the take in (`Apiary.Stages.stage_skips/1`).
+      stage_skips: records.stage_skips,
       notes: Enum.map(Stages.notes(row), &note(&1, all)),
       inputs: Enum.map(get(status, :inputs) || [], &input/1),
       outputs: outputs,
-      escalation: escalation(scope, get(status, :escalation), runs, outputs),
+      escalation:
+        scope
+        |> escalation(
+          get(status, :escalation),
+          runs,
+          outputs,
+          get(status, :accept_needs),
+          %{
+            switch: switch,
+            earlier: earlier,
+            start: get(status, :accept_entry),
+            can_decide: can_decide,
+            approver_line: approver_line(scope, stage, get(status, :escalation), can_decide)
+          }
+        )
+        |> entry(stage),
       approvers: approvers(stage),
       # The gate's approvers from `Apiary.Stages.status/2`: `:members`, or account ids.
       gate_approvers: get(get(status, :gate) || %{}, :approvers) || :members,
-      gate_kind: get(get(status, :gate) || %{}, :kind),
+      gate_kind: gate_kind,
       approvable: get(get(status, :gate) || %{}, :approvable?) == true,
-      index: Enum.map(index, &indexed/1),
-      earlier: if(at, do: Enum.take(all, at), else: []),
+      # The open findings that Approve accepts, each `%{number:, point:, file:}`.
+      approval: get(get(status, :gate) || %{}, :approval) || [],
+      # Each version that a person's change made and no person's approval lists yet, by
+      # its public id (`changes/3`); the page fills a changed acceptance criteria's
+      # `criteria`.
+      changes: changes,
+      # Who decides at the gate, for a reader who may not, where a version is changed
+      # (`gate_approver_line/6`); nil otherwise.
+      gate_approver_line: gate_approver_line(scope, stage, state, gate_kind, can_decide, changes),
+      index: for(artifact <- index, not Artifacts.withdrawn?(artifact), do: indexed(artifact)),
+      # The newest submission; the work item page fills `drafts` from its document
+      # (`Apiary.Submissions.repositories/1`), which it reads once per version.
+      submission: submission(version, index),
+      drafts: [],
+      earlier: earlier,
+      # The tracks an escalation offers a switch to (`Apiary.Stages.switch_tracks/1`), each
+      # with its `id`, `name`, `gate`, `first` and `later`; with any, the card shows no
+      # Accept as it is.
+      switch: switch,
       missing_workflows: List.wrap(get(status, :waiting_workflow)),
       missing_outputs: List.wrap(get(status, :missing_outputs)),
+      # The missing required outputs that Accept as it is requires.
+      accept_needs: List.wrap(get(status, :accept_needs)),
       confirm_gate: false,
       explore: false,
-      at_explore: stage.id == explore_id,
+      at_explore: at_explore,
       explore_id: explore_id,
       tabs: [],
       ended: false,
-      can_decide: Access.can?(scope, :"gate.approve", row),
-      can_add: Access.can?(scope, :"artifact.write", row)
+      can_decide: can_decide
     }
+  end
+
+  # Who decides the escalation of `stage`, for a reader who may not
+  # (`ApiaryWeb.WorkItemLive.StageComponents.approver_line/3`): the sentence that takes the
+  # place of the action in the points (`worded/2`), in any state that keeps the
+  # escalation, such as waiting for answers. nil with no escalation or for a reader who
+  # may decide.
+  defp approver_line(_scope, _stage, nil, _can_decide), do: nil
+
+  defp approver_line(scope, stage, _escalation, false), do: who_decides(scope, stage)
+
+  defp approver_line(_scope, _stage, _escalation, true), do: nil
+
+  # Who decides at the gate of `stage` (`StageComponents.approver_line/3`), for a reader
+  # who may not, at a gate that takes a decision, while a version is changed: the line
+  # takes the place of the line of what to do above a changed version's acceptance
+  # criteria. nil otherwise.
+  defp gate_approver_line(scope, stage, :at_gate, gate_kind, false, changes)
+       when gate_kind != "none" and changes != %{},
+       do: who_decides(scope, stage)
+
+  defp gate_approver_line(_scope, _stage, _state, _gate_kind, _can_decide, _changes), do: nil
+
+  # The sentence of who decides on `stage`. The page reads the members only for a stage
+  # that lists approvers.
+  defp who_decides(scope, stage) do
+    approvers = approvers(stage)
+
+    members =
+      case approvers do
+        {:listed, [_ | _]} -> Organisations.list_workspace_members(scope)
+        _members_or_none -> []
+      end
+
+    StageComponents.approver_line(stage.name, approvers, members)
+  end
+
+  # The versions of `artifacts` that a person's change made and no person's approval
+  # lists yet (`Apiary.Stages.unapproved_changes/2`), each with `of`, the kind of note
+  # that asked for it (`ApiaryWeb.WorkItemLive.GateChanges.of/1`), and `whose`, who asked
+  # for it, for the reader of `scope`, as the type `whose` of
+  # `ApiaryWeb.WorkItemLive.GateChanges` has it: `:you` where the reader wrote the note,
+  # else `{:name, name}`, the writer's short name, or `:member` where the writer's account
+  # is gone.
+  defp changes(scope, row, artifacts) do
+    case Stages.unapproved_changes(row, artifacts) do
+      changes when changes == %{} ->
+        %{}
+
+      changes ->
+        reader = scope.user.id
+
+        names =
+          for user <- Accounts.list_users_by_id(Enum.map(Map.values(changes), & &1.by)),
+              user.id != reader,
+              is_nil(user.deleted_at),
+              into: %{},
+              do: {user.id, People.short(People.email(user))}
+
+        Map.new(changes, fn {id, change} ->
+          whose =
+            cond do
+              change.by == reader -> :you
+              is_binary(names[change.by]) -> {:name, names[change.by]}
+              true -> :member
+            end
+
+          {id, Map.merge(change, %{whose: whose, of: GateChanges.of(change.version.decision_id)})}
+        end)
+    end
+  end
+
+  defp switch_tracks(row, :escalated),
+    do: Stages.switch_tracks(row)
+
+  defp switch_tracks(_row, _state), do: []
+
+  # The track the work item is on, with the name the process version declares, else the id.
+  defp current_track(nil, _document), do: nil
+
+  defp current_track(id, document),
+    do: %{id: id, name: ApiaryWeb.StagesLive.Words.track_name(document, id)}
+
+  # The stages the runner passed over whole in the take in, each with `not_run` true.
+  defp not_run(stages, stage_skips) do
+    passed_over = MapSet.new(stage_skips, & &1.stage_id)
+
+    for stage <- stages,
+        do: Map.put(stage, :not_run, stage.at != :now and MapSet.member?(passed_over, stage.id))
+  end
+
+  @doc false
+  # picked/2 is the track the gate's picker has selected for `page`, a map of `page/2`, with
+  # `draft`, the id the reader chose, nil for none: the draft where the gate offers it, else
+  # the track its runs proposed, else the track the work item is on, else the gate's first
+  # track, as `Apiary.Stages.approve/4` records it; nil where the gate offers none.
+  @spec picked(map, String.t() | nil) :: String.t() | nil
+  def picked(%{offers: offers} = page, draft) do
+    ids = Enum.map(offers, & &1.id)
+    current = page.track && page.track.id
+
+    cond do
+      draft in ids -> draft
+      page.proposed in ids -> page.proposed
+      current in ids -> current
+      true -> List.first(ids)
+    end
   end
 
   # The round limit as the card counts it: Run another round at the limit runs one round
@@ -398,51 +583,258 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       required: get(output, :required) == true,
       version: number_of(get(output, :version)),
       version_id: id_of(get(output, :version)),
+      names: for(named <- get(output, :names) || [], do: named_output(named)),
       check: if(check in @checks, do: check, else: :missing)
     }
   end
 
-  defp escalation(_scope, nil, _runs, _outputs), do: nil
+  # The work item's newest submission, of the type in `submit.type` of the process
+  # version's harness record (`Processes.harness_template/1`, which leaves `submit` out
+  # for a version based on the one that has it), as the artifact index has it (`id`, its
+  # public id; `files`); nil for none, as for a version with no submit step. A withdrawn
+  # name and a version a cancelled run wrote count for none.
+  defp submission(version, index) do
+    case Processes.harness_template(version) do
+      %{"submit" => %{"type" => type}} when is_binary(type) -> newest_of(index, type)
+      _other -> nil
+    end
+  end
 
-  defp escalation(scope, escalation, runs, outputs) do
+  defp newest_of(index, type) do
+    index
+    |> Enum.filter(&(&1.type == type and not Artifacts.withdrawn?(&1)))
+    |> Enum.map(&Artifacts.newest_counted/1)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.max_by(&{DateTime.to_unix(&1.inserted_at, :microsecond), &1.number}, fn -> nil end)
+  end
+
+  # The newest version of one name of an output type (`Apiary.Stages.status/2`).
+  defp named_output(named),
+    do: %{name: get(named, :name), version: get(named, :number), version_id: get(named, :id)}
+
+  defp escalation(_scope, nil, _runs, _outputs, _missing, _controls), do: nil
+
+  # `missing` is the missing required output types that Accept as it is requires
+  # (`accept_needs` of `Apiary.Stages.status/2`: the missing ones where the accept takes
+  # the stage to its gate): with any, the stage has no result to accept. `accept` is
+  # whether the card shows Accept as it is (`accept?/2`). `controls` has `switch` and
+  # `earlier`, the page's tracks to switch to and earlier stages, `start`, the entry that
+  # an accept starts (`accept_entry` of `Apiary.Stages.status/2`), `can_decide` and
+  # `approver_line` (`approver_line/4`); the points' words follow the controls the card
+  # shows (`points/2`). `start` is that entry where the card shows the accept button, and
+  # the button then reads Start and the entry in place of Accept as it is
+  # (`StageComponents.accept_label/1`); nil elsewhere.
+  defp escalation(scope, escalation, runs, outputs, missing, controls) do
+    %{switch: switch} = controls
     cause = get(escalation, :cause)
     cause = if is_atom(cause) and not is_nil(cause), do: Atom.to_string(cause), else: cause
     cause = Map.get(@causes, cause, :escalate)
 
     run = escalated_run(escalation, runs)
 
+    result =
+      List.wrap(missing) == [] and
+        result?(cause, outputs, get(escalation, :no_verdict) == true, run)
+
+    accept = accept?(result, switch)
+    start = if accept, do: Map.get(controls, :start)
+
     %{
       cause: cause,
-      result: result?(cause, outputs, get(escalation, :no_verdict) == true, run),
-      points: points(get(escalation, :points)),
+      accept: accept,
+      start: start,
+      points:
+        points(get(escalation, :points), Map.merge(controls, %{accept: accept, start: start})),
       round: get(escalation, :round),
       run: run,
-      harness_path: harness_path(scope, get(escalation, :set_up_step))
+      # The id of the run in the queue (`Apiary.Dispatches.DispatchRun`) that the versions
+      # it pushed name (`ApiaryWeb.RunOutputs`).
+      run_id: get(get(escalation, :run), :id),
+      harness_path: harness_path(scope, get(escalation, :set_up_step)),
+      return_to: get(escalation, :return_to)
     }
+  end
+
+  # The escalation with `entry`, the name of the entry of `stage`'s sequence that the
+  # escalated run ran, else its workflow; nil with no run.
+  defp entry(nil, _stage), do: nil
+
+  defp entry(escalation, stage) do
+    workflow = escalation.run && escalation.run.workflow
+
+    entries =
+      Enum.flat_map(Map.get(stage, :sequence, []), fn item ->
+        case get(get(item, :loop), :body) do
+          body when is_list(body) -> body
+          _none -> [item]
+        end
+      end)
+
+    named = Enum.find(entries, &(get(&1, :workflow) == workflow))
+
+    Map.put(escalation, :entry, workflow && ((named && get(named, :name)) || workflow))
+  end
+
+  # accept?/2 is whether the escalation card shows Accept as it is: where the stage has
+  # a result to accept (`result`, `escalation/6`) and the card shows no switch
+  # (`switch`). The button, the check of a sent accept (`checked/2`) and the points'
+  # words (`points/2`) read it.
+  @doc false
+  @spec accept?(boolean, list) :: boolean
+  def accept?(result, switch), do: result == true and switch == []
+
+  # move_back?/1 is whether the escalation card shows Move back: where the stage has an
+  # earlier stage (`earlier`), also beside a switch.
+  @doc false
+  @spec move_back?(list) :: boolean
+  def move_back?(earlier), do: earlier != []
+
+  # offers_tracks?/2 is whether the gate of `stage`, a stage of the process version's
+  # `document`, offers tracks: one of its tracks is declared in the document.
+  @doc false
+  @spec offers_tracks?(map, map) :: boolean
+  def offers_tracks?(stage, document) do
+    declared = for track <- get(document, :tracks) || [], do: get(track, :id)
+    Enum.any?(get(get(stage, :gate) || %{}, :tracks) || [], &(&1 in declared))
+  end
+
+  # The action of a return limit's point to the stage `to` (`Apiary.Stages.Points`), for
+  # the controls the card shows: the switch buttons by their labels and Move back, else
+  # Move back with the accept button where the card shows both, Start and the entry
+  # (`start`) or Accept as it is, else Move back alone. nil where the card shows neither a
+  # switch nor Move back.
+  defp return_action(to, %{switch: [_ | _] = switch}) do
+    labels = switch |> Enum.map(&StageComponents.switch_label/1) |> SourceComponents.joined(:or)
+    Points.return_action(to, {:switch, labels})
+  end
+
+  defp return_action(to, %{accept: accept, earlier: earlier} = controls) do
+    start = Map.get(controls, :start)
+
+    cond do
+      not move_back?(earlier) -> nil
+      accept and is_binary(start) -> Points.return_action(to, {:start, start})
+      accept -> Points.return_action(to, :accept)
+      true -> Points.return_action(to, :move_back)
+    end
   end
 
   # An escalation's points as the block "What the run needs from you" shows them: each
   # with its text, its action (`:answer` or `:run_again`) and, for `:answer`, the id of
-  # its question. A point without text is left out.
-  defp points(points) when is_list(points) do
-    for %{} = point <- points, text = get(point, :text), is_binary(text) and text != "" do
+  # its question; a `:run_again` point with `in_text` true where its text opens with its
+  # action (`Apiary.Stages.Points.check_failed/1`), and where it has no action sentence:
+  # a return limit's count, where the card shows neither a switch nor Move back
+  # (`worded/2`). A return limit's point has the action
+  # for the card's controls (`controls`, `return_action/2`); where the card shows no
+  # Accept as it is, another point's `without_accept` fields replace those that pick it
+  # (`Apiary.Stages.Points`). A point without text is left out.
+  defp points(points, controls) when is_list(points) do
+    for %{} = point <- points,
+        point = worded(point, controls),
+        text = get(point, :text),
+        is_binary(text) and text != "" do
       case get(point, :action) do
         action when action in ["answer", :answer] ->
           %{text: text, action: :answer, question: get(point, :question)}
 
         _run_again ->
-          %{text: text, action: :run_again, question: nil, fix: get(point, :fix)}
+          %{
+            text: text,
+            action: :run_again,
+            question: nil,
+            fix: get(point, :fix),
+            in_text: get(point, :action_in_text) == true
+          }
       end
     end
   end
 
-  defp points(_none), do: []
+  defp points(_none, _controls), do: []
 
-  # Whether the stage has a result to accept as it is: a version of one of its outputs; for
-  # a stage with no outputs, a run that did not stop before its verdict; or a run of the
+  # worded/2 is `point` (string keys, as stored) with the words for the card's controls
+  # `controls` (`%{accept:, switch:, earlier:}`): a return limit's point has the action
+  # for them (`return_action/2`), or, where the card shows neither a switch nor Move back,
+  # only its count of returns, with no action sentence; another point keeps its words,
+  # with its `without_accept` fields where the card shows no Accept as it is, and a round
+  # limit's fix with Start and the entry where the card shows them (`start`). For a reader
+  # who may not decide (`can_decide` false; true where `controls` has none), the sentence
+  # `approver_line` takes the place of a return limit's action and of a round limit's fix,
+  # and follows a failed check's fact, written without its action (`undecided/2`).
+  @doc false
+  @spec worded(map, map) :: map
+  def worded(point, controls) do
+    decides = Map.get(controls, :can_decide, true)
+
+    case get(point, :return_stage) do
+      to when is_binary(to) and decides -> return_worded(point, return_action(to, controls))
+      to when is_binary(to) -> return_worded(point, controls.approver_line)
+      _other when decides -> without_accept(point, controls.accept, Map.get(controls, :start))
+      _other -> undecided(point, controls.approver_line)
+    end
+  end
+
+  defp return_worded(point, nil) do
+    point
+    |> Map.merge(%{"text" => get(point, :fix), "action_in_text" => true})
+    |> Map.delete("fix")
+  end
+
+  defp return_worded(point, text), do: Map.put(point, "text", text)
+
+  defp without_accept(point, false, _start) do
+    case get(point, :without_accept) do
+      %{} = words -> Map.merge(point, Map.take(words, ["text", "fix"]))
+      _none -> point
+    end
+  end
+
+  defp without_accept(point, _accept, start) when is_binary(start), do: with_start(point, start)
+  defp without_accept(point, _accept, _start), do: point
+
+  # A round limit's point where the card shows Start and the entry `start` in place of
+  # Accept as it is: its fix has that button's words (`Points.start_fix/2`), with the
+  # count of open findings (`open_findings`). A point stored with no count has its
+  # `without_accept` fields, which contain only Run another round. Another point keeps
+  # its words.
+  defp with_start(point, start) do
+    case {get(point, :open_findings), get(point, :without_accept)} do
+      {count, _words} when is_integer(count) ->
+        Map.put(point, "fix", Points.start_fix(count, start))
+
+      {_none, %{} = words} ->
+        Map.merge(point, Map.take(words, ["text", "fix"]))
+
+      _other ->
+        point
+    end
+  end
+
+  # A point for a reader who may not decide (`Apiary.Stages.Points`): a round limit's
+  # with open findings (`without_accept`) has who decides in place of its fix; a failed
+  # check's (`missing_type`) has the fact without its action, then who decides. Another
+  # point keeps its words.
+  defp undecided(point, line) do
+    cond do
+      is_map(get(point, :without_accept)) ->
+        point |> Map.put("fix", line) |> Map.delete("without_accept")
+
+      is_binary(type = get(point, :missing_type)) ->
+        point
+        |> Map.merge(%{"text" => StageComponents.stored_no(type), "fix" => line})
+        |> Map.delete("action_in_text")
+
+      true ->
+        point
+    end
+  end
+
+  # Whether the stage has a result to accept as it is, where the check of the accept
+  # requires no missing output (`escalation/6`): a version of one of its outputs; for a
+  # stage with no outputs, a run that did not stop before its verdict; or a run of the
   # stage that ended with no verdict (`no_verdict`, `Apiary.Stages.status/2`) where no
-  # output is required. The run of an escalation the migration placed has no stage, so the
-  # page lists it nowhere (`Apiary.Stages.runs/1`) and that clause does not apply to it.
+  # output is required. The run of an escalation the migration placed has no stage, so
+  # the page lists it nowhere (`Apiary.Stages.runs/1`) and that clause does not apply to
+  # it.
   defp result?(:run_stopped, outputs, true, %{}),
     do: Enum.any?(outputs, & &1.version_id) or not Enum.any?(outputs, & &1.required)
 
@@ -450,11 +842,16 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   defp result?(_cause, outputs, _no_verdict, _run), do: Enum.any?(outputs, & &1.version_id)
 
   # An artifact of the index with its approval marks: the number of the version a gate
-  # approved, and of a newer one where there is one.
+  # approved, with the newest approval of it (`approval`: who, whether a gate `none`
+  # recorded it with no member, whether the stage's gate was `none` then, the stage and
+  # when), and of a newer one where there is one.
   defp indexed(artifact) do
     versions = get(artifact, :versions) || []
     approved = Enum.find(versions, &(get(&1, :id) == get(artifact, :approved_version)))
-    newest = List.first(versions)
+    # The index's `newest`: never a version of a run a member cancelled, nor a person's
+    # version of the type in `submit.type` (`Apiary.Stages.artifact_index/2`).
+    newest = Enum.find(versions, &(get(&1, :id) == get(artifact, :newest)))
+    approval = approved && List.last(get(approved, :approvals) || [])
     approved = approved && get(approved, :number)
     newest = newest && get(newest, :number)
 
@@ -462,20 +859,36 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       type: get(artifact, :type),
       name: get(artifact, :name) || "main",
       approved: approved,
+      approval: approval && approval_of(approval),
       newer: if(approved && newest && newest > approved, do: newest),
       changed_after_approval: get(artifact, :changed_after_approval) == true
     }
   end
 
-  # Who approves the stage's gate: any member, or the members it lists.
-  defp approvers(%{gate: gate}) do
+  defp approval_of(approval) do
+    %{
+      by: get(approval, :user_id),
+      automatic: get(approval, :automatic) == true,
+      gate_none: get(approval, :gate_none) == true,
+      stage_id: get(approval, :stage_id),
+      at: get(approval, :inserted_at)
+    }
+  end
+
+  @doc """
+  approvers/1 is who approves the gate of `stage`, a stage of the page (`page/2`):
+  `:members` where it lists no approvers, so any member with `gate.approve` may, else
+  `{:listed, ids}`, the account ids it lists, in its order.
+  """
+  @spec approvers(map) :: :members | {:listed, [String.t()]}
+  def approvers(%{gate: gate}) do
     case get(gate, :approvers) do
       %{} = listed -> {:listed, get(listed, :members) || []}
       _members -> :members
     end
   end
 
-  defp approvers(_stage), do: :members
+  def approvers(_stage), do: :members
 
   ## The list's rows
 
@@ -488,6 +901,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     :used_up,
     :no_result,
     :lost,
+    :time_limit,
     :cancelled,
     :confirm
   ]
@@ -552,37 +966,30 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   end
 
   @doc false
-  # row_confirmers/3 is, for the Work items list's rows (`Apiary.WorkItems.WorkList`) whose
+  # row_confirmers/2 is, for the Work items list's rows (`Apiary.WorkItems.WorkList`) whose
   # proposal waits at Explore's gate, who confirms next where the stage the work item is
   # in lists its approvers, by the row's id: `:you` where the reader may confirm
   # (`work_item.confirm`, `Apiary.Access`), else the listed account ids, in the gate's
   # order. `:left_explore` for a work item at a later stage, as the work item page reads
   # it (`Apiary.Stages.explore_stage_id/1`): no one confirms there. A row whose stage
   # lists no one, or that the stage runner did not place, is left out, and keeps the
-  # owner rule. The same queries for any number of rows (`placed/2`). `opts` as
-  # `Apiary.WorkItems.WorkList.list/4` reads them.
-  @spec row_confirmers(Scope.t(), [map], keyword) ::
+  # owner rule. The same queries for any number of rows (`placed/2`).
+  @spec row_confirmers(Scope.t(), [map]) ::
           %{String.t() => :you | [Ecto.UUID.t()] | :left_explore}
-  def row_confirmers(%Scope{workspace: workspace} = scope, rows, opts \\ []) do
+  def row_confirmers(%Scope{workspace: workspace} = scope, rows) do
     ids = for %{id: id, state: :exploring, status: :confirm} <- rows, do: id
-    placed = placed(workspace, ids)
 
-    explore =
-      if placed != %{},
-        do:
-          Keyword.get_lazy(opts, :explore_workflow, fn -> Stages.explore_workflow(workspace) end)
-
-    for {id, work_item} <- placed,
-        confirmers when not is_nil(confirmers) <- [row_confirmer(scope, work_item, explore)],
+    for {id, work_item} <- placed(workspace, ids),
+        confirmers when not is_nil(confirmers) <- [row_confirmer(scope, work_item)],
         into: %{},
         do: {id, confirmers}
   end
 
-  defp row_confirmer(scope, work_item, explore) do
+  defp row_confirmer(scope, work_item) do
     listed = listed(placed_stage(work_item))
 
     cond do
-      work_item.stage_id != Stages.explore_stage_in(work_item.process_version, explore) ->
+      work_item.stage_id != Stages.explore_stage_in(work_item.process_version) ->
         :left_explore
 
       not match?([_ | _], listed) ->
@@ -598,6 +1005,32 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   defp listed(nil), do: :members
   defp listed(stage), do: Approvers.listed(stage)
+
+  @doc false
+  # row_liveness/2 is, for the Work items list's rows of the public ids `ids`, the liveness
+  # of each work item's running run in its current take in (`View.liveness_of/1`):
+  # `:alive` or `:quiet`, by the row's id. As the work item page follows a run, only a run
+  # of the scope's workspace is read. A row with no such run is left out, and its running
+  # mark stays blue and still. One query for any number of rows; the latest attempt where
+  # two runs run.
+  @spec row_liveness(Scope.t(), [String.t()]) :: %{String.t() => :alive | :quiet}
+  def row_liveness(_scope, []), do: %{}
+
+  def row_liveness(%Scope{workspace: %{id: workspace_id}}, ids) do
+    from(r in Run.registered(),
+      join: d in DispatchRun,
+      on: d.id == r.dispatch_run_id,
+      join: w in WorkItem,
+      on: w.id == d.work_item_id and d.take_in == w.take_in,
+      where: w.workspace_id == ^workspace_id and w.public_id in ^ids,
+      where: r.workspace_id == ^workspace_id and r.state == "running",
+      distinct: w.public_id,
+      order_by: [asc: w.public_id, desc: d.attempt],
+      select: {w.public_id, struct(r, ^ExploreView.heard_fields())}
+    )
+    |> Repo.all()
+    |> Map.new(fn {id, run} -> {id, View.liveness_of(ExploreView.heard(run))} end)
+  end
 
   # The work items of the public ids `ids` that the stage runner placed, by public id, each
   # with its process version loaded (the workspace's current one for a work item with
@@ -639,14 +1072,17 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # (`Apiary.Access`), which only the stage's listed approvers have where it lists them;
   # `{:error, :forbidden}` or `{:error, :not_approver}` otherwise.
   # `page` is the page as the reader saw it, for the stage and the earlier stages.
-  @spec decide(Scope.t(), struct, map, tuple) :: {:ok, term} | {:error, term}
-  def decide(scope, row, page, action) do
-    expect = [expect_stage: page.stage.id]
+  # `criteria` is the ids of the acceptance criteria that the note of a request for
+  # changes, a move or an escalation changes, as the reader ticked them.
+  @spec decide(Scope.t(), struct, map, tuple, [String.t()]) :: {:ok, term} | {:error, term}
+  def decide(scope, row, page, action, criteria \\ []) do
+    expect = [expect_stage: page.stage.id, criteria: criteria]
 
     with :ok <- Access.authorize(scope, :"gate.approve", row),
          {:ok, action} <- checked(action, page) do
       case action do
         {:approve, note} -> Stages.approve(scope, row, note, expect)
+        {:approve, note, track} -> Stages.approve(scope, row, note, [track: track] ++ expect)
         {:request_changes, note, av} -> Stages.request_changes(scope, row, note, av, expect)
         {:resolve, how, note} -> Stages.resolve_escalation(scope, row, how, note, expect)
         {:move, stage_id, note} -> Stages.move(scope, row, stage_id, note, expect)
@@ -660,22 +1096,35 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # At Explore's gate, a member confirms the proposal (`Apiary.WorkItems.confirm/4`),
   # which approves the gate: the page offers no Approve and no Request changes there.
   defp checked({:approve, _note}, %{confirm_gate: true}), do: {:error, :confirm_gate}
+  defp checked({:approve, _note, _track}, %{confirm_gate: true}), do: {:error, :confirm_gate}
 
   defp checked({:request_changes, _note, _id}, %{confirm_gate: true}),
     do: {:error, :confirm_gate}
 
-  # Accept as it is only where the stage has a result: the page offers it nowhere else.
-  defp checked({:resolve, :accept, _note}, %{escalation: %{result: false}}),
+  # Accept as it is only where the card shows it (`accept?/2`).
+  defp checked({:resolve, :accept, _note}, %{escalation: %{accept: false}}),
     do: {:error, :invalid}
 
+  # A switch to a track the card offers; `Apiary.Stages` refuses any other, with the reason.
+  defp checked({:resolve, {:switch, _track}, _note} = action, %{switch: [_ | _]}),
+    do: {:ok, action}
+
+  defp checked({:resolve, {:switch, _track}, _note}, _page), do: {:error, :invalid}
+
   defp checked({:resolve, {:move_back, id}, _note} = action, page), do: back(action, id, page)
+
+  # A person's move resolves the escalation as a move back.
   defp checked({:move, id, _note} = action, page), do: back(action, id, page)
 
   defp checked({:request_changes, _note, nil} = action, _page), do: {:ok, action}
 
   defp checked({:request_changes, _note, id} = action, page),
     do:
-      if(Enum.any?(page.outputs, &(&1.version_id == id)),
+      if(
+        Enum.any?(
+          page.outputs,
+          &(&1.version_id == id or Enum.any?(&1.names, fn named -> named.version_id == id end))
+        ),
         do: {:ok, action},
         else: {:error, :invalid}
       )

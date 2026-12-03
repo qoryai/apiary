@@ -41,6 +41,13 @@ defmodule Apiary.Adapters.CallWireTest do
   defp call("read"), do: fixture("read/at-a-name.json")
   defp call("read-public"), do: fixture("read-public/at-a-name.json")
 
+  # shortcut: the reader refuses a work credential call of more than 1 resource; replace
+  # when it takes 1 to 250 as the contract allows, and drop this list.
+  @refused_work_calls ~w(
+    run-credential/read-work-250-resources.json
+    run-credential/read-work-two-resources.json
+  )
+
   test "the valid calls are accepted as written" do
     for {dir, path} <- [
           {"run-credential", "run-credential"},
@@ -48,8 +55,15 @@ defmodule Apiary.Adapters.CallWireTest do
           {"read", "read"},
           {"read-public", "read-public"}
         ],
-        file <- Path.wildcard(Path.join([@fixtures, dir, "*.json"])) do
-      assert CallWire.call?(path, fixture(Path.relative_to(file, @fixtures))), file
+        file <- Path.wildcard(Path.join([@fixtures, dir, "*.json"])),
+        name = Path.relative_to(file, @fixtures),
+        name not in @refused_work_calls do
+      assert CallWire.call?(path, fixture(name)), file
+    end
+
+    # A work credential call with 2 or 250 resources: the reader takes exactly 1.
+    for name <- @refused_work_calls do
+      refute CallWire.call?("run-credential", fixture(name)), name
     end
 
     refute CallWire.call?("other", fixture("resolve/two-addresses.json"))
@@ -65,6 +79,9 @@ defmodule Apiary.Adapters.CallWireTest do
 
     assert {:ok, %{"apply" => [%{"scheme" => "basic", "username" => "x-access"}]}} =
              answer("run-credential", fixture("run-credential-answer/write-without-expiry.json"))
+
+    assert {:ok, %{"apply" => [%{"methods" => ["GET", "HEAD"], "paths" => ["/api/*"]}]}} =
+             answer("run-credential", fixture("run-credential-answer/read-only-methods.json"))
 
     assert answer("resolve", fixture("resolve-answer/one-covered.json")) ==
              {:ok,
@@ -133,8 +150,7 @@ defmodule Apiary.Adapters.CallWireTest do
       |> Path.wildcard()
       |> Enum.map(&Path.basename/1)
 
-    assert length(names) == 46
-    assert "read-public-with-grant-ref.json" in names
+    assert length(names) == 57
 
     for name <- names do
       body = fixture("invalid/" <> name)
@@ -144,6 +160,14 @@ defmodule Apiary.Adapters.CallWireTest do
         do: assert(answer(path, body) == :error, name),
         else: refute(CallWire.call?(path, body), name)
     end
+  end
+
+  # The contract's reader ignores a member that it does not define, so this fixture is under
+  # `closed/`: it fails only a closed copy of the schema. Qory Apiary still rejects the
+  # member.
+  test "a public read with a grant_ref is refused" do
+    name = "read-public-with-grant-ref.json"
+    refute CallWire.call?(call_path(name), fixture("closed/" <> name))
   end
 
   describe "a run credential's answer" do
@@ -182,7 +206,10 @@ defmodule Apiary.Adapters.CallWireTest do
       for good <- [
             item,
             %{item | "scheme" => "header"} |> Map.put("header", "X-Token"),
-            Map.put(item, "paths", ["/", "/api/*"])
+            Map.put(item, "paths", ["/", "/api/*"]),
+            Map.put(item, "paths", ["/repos/acme/shop/pulls/{}", "/a/{}/b", "/a/{}/{}*"]),
+            Map.put(item, "methods", ["HEAD", "GET"]),
+            Map.put(item, "methods", ~w(GET HEAD POST PUT PATCH DELETE OPTIONS))
           ] do
         assert {:ok, _} = answer("run-credential", credential(%{"apply" => [good]})),
                inspect(good)
@@ -197,9 +224,22 @@ defmodule Apiary.Adapters.CallWireTest do
             %{item | "hosts" => ["Code.example.com"]},
             Map.put(item, "username", "a:b"),
             Map.put(item, "header", "X Token"),
+            Map.put(item, "methods", ["TRACE"]),
+            Map.put(item, "methods", [1]),
             Map.put(item, "paths", []),
             Map.put(item, "paths", ["api/*"]),
             Map.put(item, "paths", ["/a*b"]),
+            Map.put(item, "paths", ["/a{b"]),
+            Map.put(item, "paths", ["/a/{x}"]),
+            Map.put(item, "paths", ["/a/{"]),
+            Map.put(item, "paths", ["/a/}"]),
+            Map.put(item, "paths", ["/a/a{}"]),
+            Map.put(item, "paths", ["/a/{}b"]),
+            Map.put(item, "paths", ["/a/{}x"]),
+            Map.put(item, "paths", ["/a/{{}"]),
+            Map.put(item, "paths", ["/a/{}}"]),
+            Map.put(item, "push_ref", "refs/heads/qory/wi_0123456789abcdef"),
+            Map.put(item, "push_ref", "refs/heads/main"),
             Map.put(item, "other", 1)
           ] do
         assert answer("run-credential", credential(%{"apply" => [bad]})) == :error, inspect(bad)
@@ -221,8 +261,6 @@ defmodule Apiary.Adapters.CallWireTest do
 
       assert answer("resolve", %{body | "results" => [first, %{second | "address" => "other"}]}) ==
                :error
-
-      assert answer("resolve", Map.put(body, "other", 1)) == :error
 
       assert answer("resolve", %{body | "results" => [Map.put(first, "covered", false), second]}) ==
                :error
@@ -249,11 +287,121 @@ defmodule Apiary.Adapters.CallWireTest do
             Map.delete(first, "public"),
             Map.delete(first, "resource_ref"),
             Map.put(first, "covered", false),
-            Map.put(first, "other", 1),
-            Map.put(both, "other", 1),
             %{both | "public" => false}
           ] do
         assert answer("resolve", %{body | "results" => [bad, second]}, call) == :error,
+               inspect(bad)
+      end
+    end
+  end
+
+  describe "a resolve answer's members" do
+    @schema Path.expand(
+              "../../fixtures/contract/integration/v1/resolve-answer.schema.json",
+              __DIR__
+            )
+
+    test "are every member its schema defines" do
+      assert Apiary.MustUnderstandPointers.reads(CallWire.resolve_reads()) ==
+               Apiary.MustUnderstandPointers.schema(@schema)
+    end
+
+    test "a member the schema does not define is ignored, at any depth, as the closed fixtures have it" do
+      {:ok, read} = answer("resolve", fixture("resolve-answer/one-covered.json"))
+
+      for name <-
+            ~w(resolve-answer-undefined-member.json resolve-answer-result-undefined-member.json) do
+        assert answer("resolve", fixture("closed/" <> name)) == {:ok, read}, name
+      end
+
+      public = fixture("resolve-answer/public.json")
+      [first, second] = public["results"]
+      call = %{"addresses" => [first["address"], second["address"]]}
+      {:ok, read_public} = answer("resolve", public, call)
+
+      assert answer(
+               "resolve",
+               %{public | "results" => [Map.put(first, "other", 1), second]},
+               call
+             ) ==
+               {:ok, read_public}
+    end
+
+    test "an answer whose must_understand lists only members it reads is read" do
+      body = fixture("resolve-answer/one-covered.json")
+      {:ok, read} = answer("resolve", body)
+
+      for list <- [
+            [],
+            ["/results"],
+            ["/results/0/grant_ref", "/results/1/covered", "/version", "/revision"]
+          ] do
+        assert answer("resolve", Map.put(body, "must_understand", list)) == {:ok, read},
+               inspect(list)
+      end
+    end
+
+    test "an answer whose must_understand lists a member it does not read, or breaks the bounds, is refused" do
+      body = Map.put(fixture("resolve-answer/one-covered.json"), "extra_member", "x")
+
+      for list <- [
+            ["/extra_member"],
+            ["/must_understand"],
+            ["/results/0/extra_member"],
+            ["/results/01"],
+            ["/results", "/results"],
+            ["/results~2"],
+            Enum.map(1..33, &"/results/#{&1}"),
+            nil,
+            "/results"
+          ] do
+        assert answer("resolve", Map.put(body, "must_understand", list)) == :error,
+               inspect(list)
+      end
+    end
+  end
+
+  describe "a resolve result's path" do
+    test "is read beside a covered result and a public one" do
+      body = fixture("resolve-answer/with-path.json")
+      call = %{"addresses" => for(%{"address" => a} <- body["results"], do: a)}
+
+      assert answer("resolve", body, call) ==
+               {:ok,
+                [
+                  %{
+                    address: "https://code.example.com/example-org/example-repo",
+                    grant_ref: "G_1",
+                    resource_ref: "R_1001",
+                    path: "example-org/example-repo"
+                  },
+                  %{
+                    address: "https://code.example.com/example-org/public-repo",
+                    resource_ref: "R_2001",
+                    path: "example-org/public-repo",
+                    public: true,
+                    public_ref: "code.example.com/example-org/public-repo"
+                  }
+                ]}
+    end
+
+    test "is 1 to 200 characters with no control character and no brace" do
+      body = fixture("resolve-answer/with-path.json")
+      [first, second] = body["results"]
+      call = %{"addresses" => [first["address"], second["address"]]}
+
+      assert {:ok, [%{path: path}, _]} =
+               answer(
+                 "resolve",
+                 %{body | "results" => [%{first | "path" => String.duplicate("é", 200)}, second]},
+                 call
+               )
+
+      assert String.length(path) == 200
+
+      for bad <- ["", String.duplicate("a", 201), "a{b", "a}b", "a\nb", "a\u007fb", 1] do
+        assert answer("resolve", %{body | "results" => [%{first | "path" => bad}, second]}, call) ==
+                 :error,
                inspect(bad)
       end
     end

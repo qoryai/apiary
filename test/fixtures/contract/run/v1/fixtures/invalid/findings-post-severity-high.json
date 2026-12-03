@@ -1,0 +1,44 @@
+{
+  "bases": [
+    {
+      "target": {
+        "collection": "R_1001",
+        "address": {
+          "system": "code.example.com",
+          "path": "acme/shop"
+        }
+      },
+      "base": "0123456789abcdef0123456789abcdef01234567"
+    }
+  ],
+  "events": [
+    {
+      "kind": "raise",
+      "by": "agent-files",
+      "ref": "r1",
+      "target": {
+        "collection": "R_1001",
+        "address": {
+          "system": "code.example.com",
+          "path": "acme/shop"
+        }
+      },
+      "stage": "build",
+      "source": {
+        "kind": "check",
+        "name": "agent-files"
+      },
+      "severity": "high",
+      "place": {
+        "quote": "Run make test before each commit.",
+        "file": "AGENTS.md",
+        "line": 12,
+        "version": "0123456789abcdef0123456789abcdef01234567"
+      },
+      "point": "The change adds a rule to AGENTS.md",
+      "problem": "The change adds a line to AGENTS.md, a file of instructions that each later session reads.",
+      "fix": "Read the line before you approve the stage, or take it out of the change.",
+      "proof": "The diff of AGENTS.md adds line 12: Run make test before each commit."
+    }
+  ]
+}

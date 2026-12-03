@@ -147,7 +147,8 @@ defmodule Apiary.Adapters.Collections do
   #      other change here holds it;
   #   1. the connections: a listing's part holds its connection `FOR UPDATE`, and no other
   #      connection; a post of items (`Apiary.Sources.Ingest`) its connection
-  #      `FOR NO KEY UPDATE`, so a foreign key check on it does not wait; an assign and a collection's switch (`set_collection_backlog/4`) their
+  #      `FOR NO KEY UPDATE`, so a foreign key check on it does not wait; an assign and a
+  #      collection's switch (`set_collection_backlog/4`) their
   #      connection `FOR SHARE`; a target's Backlog switch (`set_backlog/3`) and a
   #      workspace's unlink (`unlink_workspace/2`) the connections of the collections they
   #      change, `FOR SHARE`, by id;
@@ -161,26 +162,27 @@ defmodule Apiary.Adapters.Collections do
   #      it, after the workspace and before the collections; a grant's end deletes it after
   #      its collections, under the connection's row held `FOR UPDATE`, which a choice
   #      holds `FOR SHARE` first, so the two never wait on each other in turn;
-  #   3. the collections, `FOR UPDATE`: by id for an assign, a choice, a switch and an
-  #      unlink, read again once held, so a collection's switch finds out there whether
-  #      its collection is still in the workspace it holds; for a listing's part, the live ones of its
-  #      connection that it names, by ref, then, when it completes the listing, those of
-  #      its connection it ends (`complete/3`), and no collection of another connection.
-  #      A part makes the others it names with an insert that leaves a ref live under
-  #      another connection as it is and never locks its row (`ON CONFLICT DO NOTHING`);
-  #      that insert only waits for a change writing the row to end, and it runs before
-  #      the part writes the collections it contains (`put_collections/6`). A change that
-  #      holds collections by id holds their connections first, so it holds none of a
-  #      connection's collections while a part of that connection runs. A ref live under
-  #      another connection moves after the part commits (`move_here/5`): first its
-  #      collection ends in a separate transaction that holds that one row, by adapter
-  #      and ref, and no connection, then the feed's counter (`end_elsewhere/3`); then a
-  #      transaction that holds what a part holds makes the new one. A disconnect
-  #      (`disconnect/2`) holds one row too, by adapter, connection and ref, and no
-  #      connection's row, then the feed's counter;
-  #   4. the targets an assign or a part makes, by workspace, then by system and path: a
-  #      part makes them after every collection it writes, its ends included
-  #      (`finish_part/3`);
+  #   3. the collections, `FOR NO KEY UPDATE`: by id for an assign, a choice, a switch
+  #      and an unlink, read again once held, so a collection's switch finds out there
+  #      whether its collection is still in the workspace it holds; for a listing's part,
+  #      the live ones of its connection whose refs the part contains, by ref, then, when
+  #      it completes the listing, those of its connection it ends (`complete/3`), and no
+  #      collection of another connection. A part makes the other collections in its list
+  #      with an insert that leaves a ref live under another connection as it is and never
+  #      locks its row (`ON CONFLICT DO NOTHING`); that insert only waits for a change
+  #      writing the row to end, and it runs before the part writes the collections it
+  #      contains (`put_collections/6`). A change that holds collections by id holds their
+  #      connections first, so it holds none of a connection's collections while a part
+  #      of that connection runs. A ref live under another connection moves after the
+  #      part commits (`move_here/5`): first its collection ends in a separate
+  #      transaction that holds that one row, by adapter and ref, and no connection, then
+  #      the feed's counter (`end_elsewhere/3`); then a transaction that holds what a
+  #      part holds makes the new one. A disconnect (`disconnect/2`) holds one row too,
+  #      by adapter, connection and ref, and no connection's row, then the feed's
+  #      counter;
+  #   4. the targets an assign or a part makes, by workspace, then by adapter and
+  #      collection ref, each existing row locked: a part makes them after every
+  #      collection it writes, its ends included (`finish_part/3`);
   #   5. the work items, `FOR UPDATE`, by id, where a change holds several
   #      (`Apiary.WorkItems`): a take in holds its ticket's connection and collection
   #      `FOR SHARE` before the work item, and nothing locks a collection or a target after
@@ -190,17 +192,23 @@ defmodule Apiary.Adapters.Collections do
   #      items first, then their work items (`Apiary.Sources.Ingest`);
   #   6. the workspace's counter of work item numbers (`Apiary.WorkItems.Number`), only
   #      right after the work item it numbers;
-  #   7. the adapter's feed counter;
+  #   7. the adapter's feed counter, last: a push of a run's change locks the work item
+  #      `FOR UPDATE`, then its custom type `FOR SHARE` (`Apiary.Artifacts`), and no
+  #      workspace; an approval at a gate that sends one (`Apiary.Stages`) locks the work
+  #      item `FOR UPDATE`. Each then sets the version's `delivery_target_id`, which takes
+  #      the target's row `FOR KEY SHARE` through its foreign key, then takes the counter
+  #      of the adapter of the work item's target (`Apiary.Artifacts.Delivery`); it locks
+  #      no collection;
   #   8. for a work item that moves, the target's counter of run numbers
   #      (`Apiary.Runs.Number.raise_past/2`), last.
   #
   # A start that changes the adapter's `items` holds, after its row, the adapter's
   # connections that have not ended `FOR SHARE`, by id, then every live collection of
-  # theirs `FOR UPDATE`, by id, and no workspace (`relink_adapter/2`). Every other read of
-  # an adapter's `items` here takes no lock, and is safe against such a start because it
-  # comes after the collection it decides for is held, so it reads the adapter as the start
-  # left it, or before the start, which then waits for that collection and sees what was
-  # written:
+  # theirs `FOR NO KEY UPDATE`, by id, and no workspace (`relink_adapter/2`). Every other
+  # read of an adapter's `items` here takes no lock, and is safe against such a start
+  # because it comes after it holds the collection whose link it computes, so it reads
+  # the adapter as the start left it, or before the start, which then waits for that
+  # collection and sees what was written:
   #
   #   * an assign reads it once it holds its collections (`relink/5`);
   #   * a Backlog switch reads the target's collections and their adapters with no lock
@@ -259,6 +267,7 @@ defmodule Apiary.Adapters.Collections do
     :workspace_id,
     :backlog,
     :items,
+    :target_collection_external_ref,
     :target_system,
     :target_path,
     :environment_ref,
@@ -599,13 +608,13 @@ defmodule Apiary.Adapters.Collections do
   # workspace is marked or claimed by then, and so not held, assigns nothing.
   #
   # Then the collections: the live ones of `connection` that the part names are held
-  # `FOR UPDATE`, by ref (`hold_live/2`), and no other collection is held. The other refs
-  # are made with an insert that does nothing where a ref is live (`ON CONFLICT DO
-  # NOTHING`): a ref live under another connection, however recently it became live,
-  # while it is live at the insert, is left with that connection in this transaction
-  # (`elsewhere`, which `move_here/5` moves once the part commits, unless a listing newer
-  # than the part named it there, three rounds at most), and its row is never
-  # locked; the insert only waits for a change that is writing that row to end. The
+  # `FOR NO KEY UPDATE`, by ref (`hold_live/2`), and no other collection is held. The
+  # other refs are made with an insert that does nothing where a ref is live
+  # (`ON CONFLICT DO NOTHING`): a ref live under another connection, however recently it
+  # became live, while it is live at the insert, is left with that connection in this
+  # transaction (`elsewhere`, which `move_here/5` moves once the part commits, unless a
+  # listing newer than the part listed it there, three rounds at most), and its row is
+  # never locked; the insert only waits for a change that is writing that row to end. The
   # collections held are updated after the insert, so while it runs they are held but not
   # yet written, and the insert of a part of another connection that meets one of them
   # does not wait on this part; once they are written, such an insert waits for this
@@ -651,6 +660,7 @@ defmodule Apiary.Adapters.Collections do
           external_ref: collection.ref,
           url: collection.url,
           title: collection.title,
+          target_collection_external_ref: collection.target && collection.target.collection,
           target_system: collection.target && collection.target.system,
           target_path: collection.target && collection.target.path,
           # The wire always says (`Apiary.Adapters.Wire.listing/1`); said nothing of, a
@@ -681,6 +691,7 @@ defmodule Apiary.Adapters.Collections do
           set: [
             url: fragment("EXCLUDED.url"),
             title: fragment("EXCLUDED.title"),
+            target_collection_external_ref: fragment("EXCLUDED.target_collection_external_ref"),
             target_system: fragment("EXCLUDED.target_system"),
             target_path: fragment("EXCLUDED.target_path"),
             items: fragment("EXCLUDED.items"),
@@ -744,8 +755,8 @@ defmodule Apiary.Adapters.Collections do
   end
 
   # The refs of the live collections of `connection` that `collections` name, each held
-  # `FOR UPDATE`, by ref. None of them ends before the transaction does: an end writes
-  # the collection's row, which waits for that lock.
+  # `FOR NO KEY UPDATE`, by ref. None of them ends before the transaction does: an end
+  # writes the collection's row, which waits for that lock.
   defp hold_live(%Connection{} = connection, collections) do
     refs = Enum.map(collections, & &1.ref)
 
@@ -755,7 +766,7 @@ defmodule Apiary.Adapters.Collections do
         where: c.external_ref in ^refs,
         order_by: c.external_ref,
         select: c.external_ref,
-        lock: "FOR UPDATE"
+        lock: "FOR NO KEY UPDATE"
     )
     |> MapSet.new()
   end
@@ -787,13 +798,19 @@ defmodule Apiary.Adapters.Collections do
         where: c.external_ref in ^refs and not is_nil(c.workspace_id),
         select:
           {c.external_ref,
-           %{listed: {c.workspace_id, c.target_system, c.target_path}, items: c.items}}
+           %{
+             listed:
+               {c.workspace_id, c.target_collection_external_ref, c.target_system, c.target_path},
+             items: c.items
+           }}
     )
     |> Map.new()
   end
 
   defp listed(%Collection{} = collection),
-    do: {collection.workspace_id, collection.target_system, collection.target_path}
+    do:
+      {collection.workspace_id, collection.target_collection_external_ref,
+       collection.target_system, collection.target_path}
 
   # The workspaces of the organisation `organisation_id` among `ids`, by id, each held
   # `FOR SHARE` in order of id, while it is not marked for deletion nor claimed by a purge,
@@ -817,7 +834,7 @@ defmodule Apiary.Adapters.Collections do
 
   # The targets of the collections `put` that `new_target?` picks, each in its workspace
   # among `workspaces`, as an assign makes them (`insert_targets/3`): by workspace id,
-  # then by system and path.
+  # then by adapter and collection ref.
   defp insert_listed_targets(organisation_id, workspaces, put, new_target?) do
     put
     |> Enum.filter(&(Map.has_key?(workspaces, &1.workspace_id) and new_target?.(&1)))
@@ -898,17 +915,18 @@ defmodule Apiary.Adapters.Collections do
   # under the connection `connection_id`, its public id
   # (`Apiary.Adapters.Wire.source_disconnect/1`), for the adapter's key of `key_scope`
   # (`adapter.disconnect`), as `POST /v1/sources/disconnect` asks, with the feed's
-  # `unlinked` entry when it is linked. It holds that one row `FOR UPDATE`, by adapter,
-  # connection and ref (`lock_live/3`), and no connection's row, then the feed's counter
-  # when it writes an entry. In this order: `{:error, :forbidden}` for a request outside the
-  # key's rights, decided before any collection is looked up; `{:ok, :unchanged}` for a
-  # ref with no live collection under that connection, which changes nothing and writes
-  # no entry (never seen, disconnected already, left out by a complete listing, ended
-  # with its connection, or live under another connection of the adapter, where it stays
-  # live), and so for a `connection_id` that names no connection of the adapter, a
-  # pending one or one that ended; `{:error, :suspended}` for a live collection under
-  # that connection whose organisation is out of use, which changes nothing;
-  # `{:ok, :disconnected}`. Never `:unknown` or `:ended`.
+  # `unlinked` entry when it is linked. It holds that one row `FOR NO KEY UPDATE`, by
+  # adapter, connection and ref (`lock_live/3`), and no connection's row, then the feed's
+  # counter when it writes an entry. In this order: `{:error, :forbidden}` for a request
+  # outside the key's rights, decided before any collection is looked up;
+  # `{:ok, :unchanged}` for a ref with no live collection under that connection, which
+  # changes nothing and writes no entry (never seen, disconnected already, left out by a
+  # complete listing, ended with its connection, or live under another connection of the
+  # adapter, where it stays live), and so for a `connection_id` that is not the public id
+  # of a connection of the adapter, a pending one or one that ended;
+  # `{:error, :suspended}` for a live collection under that connection whose organisation
+  # is out of use, which changes nothing; `{:ok, :disconnected}`. Never `:unknown` or
+  # `:ended`.
   @spec disconnect(Scope.t() | nil, Wire.source_disconnect()) ::
           {:ok, :disconnected | :unchanged} | {:error, :forbidden | :suspended}
   def disconnect(key_scope, %{connection_id: public_id, collection_ref: ref}) do
@@ -946,18 +964,19 @@ defmodule Apiary.Adapters.Collections do
   end
 
   # The live collection of the adapter `adapter_id` with the ref `ref`, under any of its
-  # connections, held `FOR UPDATE`, with its connection and organisation; `nil` for none.
+  # connections, held `FOR NO KEY UPDATE`, with its connection and organisation; `nil`
+  # for none.
   defp lock_live(adapter_id, ref) do
     Repo.one(
       from c in Collection,
         where: c.adapter_id == ^adapter_id and c.external_ref == ^ref and is_nil(c.ended_at),
-        lock: "FOR UPDATE",
+        lock: "FOR NO KEY UPDATE",
         preload: [connection: :organisation]
     )
   end
 
   # The live collection of the adapter `adapter_id` with the ref `ref` under its
-  # connection `public_id`, held `FOR UPDATE`, with its connection and organisation;
+  # connection `public_id`, held `FOR NO KEY UPDATE`, with its connection and organisation;
   # `nil` for none. The connection is found in a subquery, which holds no lock on its
   # row, so only the collection's row is held.
   defp lock_live(adapter_id, public_id, ref) do
@@ -971,7 +990,7 @@ defmodule Apiary.Adapters.Collections do
         where:
           c.adapter_id == ^adapter_id and c.external_ref == ^ref and is_nil(c.ended_at) and
             c.connection_id in subquery(connection_ids),
-        lock: "FOR UPDATE",
+        lock: "FOR NO KEY UPDATE",
         preload: [connection: :organisation]
     )
   end
@@ -1060,14 +1079,15 @@ defmodule Apiary.Adapters.Collections do
   # stood, and `adapter`, as the start wrote it; `Apiary.Adapters.declare/2`), which holds
   # its row `FOR NO KEY UPDATE`: when the start changed its `items`, true to false or false
   # to true, it holds the connections of the adapter that have not ended `FOR SHARE`, by
-  # id, then every live collection of theirs `FOR UPDATE`, by id, and writes the feed's
-  # `unlinked` entry for each that was linked, or its `linked` entry for each that now is:
-  # those assigned to a workspace, with their Backlog on and with items. Its `backlog` and
-  # its workspace stay as they are, and the organisation's trail gets no entry, as for a
-  # listing's part that changes a collection's `items`. A work item already taken in from
-  # one of them goes on, as when its Backlog is turned off. `{:ok, changed}`, the
-  # collections whose link changed, for `broadcast_relinked/1` once the start commits;
-  # `{:ok, []}` when `items` did not change, which holds nothing more.
+  # id, then every live collection of theirs `FOR NO KEY UPDATE`, by id, and writes the
+  # feed's `unlinked` entry for each that was linked, or its `linked` entry for each that
+  # now is: those assigned to a workspace, with their Backlog on and with items. Its
+  # `backlog` and its workspace stay as they are, and the organisation's trail gets no
+  # entry, as for a listing's part that changes a collection's `items`. A work item
+  # already taken in from one of them goes on, as when its Backlog is turned off.
+  # `{:ok, changed}`, the collections whose link changed, for `broadcast_relinked/1` once
+  # the start commits; `{:ok, []}` when `items` did not change, and the start locks
+  # nothing more.
   #
   # Every live collection is held, not only those it changes, so that no change of a
   # collection's link reads the adapter's `items` while the start is writing it: an
@@ -1095,7 +1115,7 @@ defmodule Apiary.Adapters.Collections do
           where: c.adapter_id == ^id and c.connection_id in ^connection_ids,
           where: is_nil(c.ended_at),
           order_by: c.id,
-          lock: "FOR UPDATE"
+          lock: "FOR NO KEY UPDATE"
       )
 
     # With the adapter's items, as the start wrote them, each is linked when it is
@@ -1214,7 +1234,7 @@ defmodule Apiary.Adapters.Collections do
               where: c.id in ^ids and c.workspace_id == ^workspace_id,
               order_by: c.id,
               select: c.id,
-              lock: "FOR UPDATE"
+              lock: "FOR NO KEY UPDATE"
           )
 
         {count, unlinked} =
@@ -1766,7 +1786,7 @@ defmodule Apiary.Adapters.Collections do
   end
 
   # The live collections of `connection` whose ids are `ids`, sorted, each held
-  # `FOR UPDATE` in that order; `{:error, :not_found}` unless every one is.
+  # `FOR NO KEY UPDATE` in that order; `{:error, :not_found}` unless every one is.
   defp lock_collections(organisation_id, %Connection{id: connection_id}, ids) do
     collections =
       Repo.all(
@@ -1774,7 +1794,7 @@ defmodule Apiary.Adapters.Collections do
           where: c.id in ^ids,
           where: c.connection_id == ^connection_id and c.organisation_id == ^organisation_id,
           order_by: c.id,
-          lock: "FOR UPDATE"
+          lock: "FOR NO KEY UPDATE"
       )
 
     if length(collections) == length(ids) and Enum.all?(collections, &is_nil(&1.ended_at)),
@@ -1782,29 +1802,32 @@ defmodule Apiary.Adapters.Collections do
       else: {:error, :not_found}
   end
 
-  # The targets of `collections` in `workspace`, as a dispatched run of each would name
-  # it: its labels carry the collection's system and path under the labels that name a
-  # target by the workspace's domain, and the domain reads them as the projector does
-  # (`Apiary.Lingo.Domain.target/2`), so the run lands on the target made here. A
-  # collection without a target, or with one no label could name, makes none.
+  # The targets of `collections` in `workspace` (`Apiary.Adapters.Collection.target/1`),
+  # by adapter and collection ref, as a dispatched run of each finds it. A target with an
+  # address is made only where the labels that name a target by the workspace's domain
+  # can carry it (`Apiary.Lingo.Domain.target/2`), as a run's labels carry it. A
+  # collection without a target, or with an address no label could name, makes none.
+  # Nor does a target that fails the domain's check (`Apiary.Lingo.Domain.check_target/2`):
+  # in a software workspace, one without an address, or with one that breaks its rules.
   defp insert_targets(_organisation_id, nil, _collections), do: :ok
 
   defp insert_targets(organisation_id, %Workspace{id: workspace_id} = workspace, collections) do
     targets =
       for collection <- collections,
-          {:ok, target} <- [collection_target(workspace, collection)],
+          %{} = target <- [Collection.target(collection)],
+          labelled?(workspace, target),
+          Domain.check_target(workspace, target) == :ok,
           do: target
 
     Target.insert_new(organisation_id, workspace_id, targets)
   end
 
-  defp collection_target(workspace, %Collection{target_system: system, target_path: path})
-       when is_binary(system) and is_binary(path) do
-    labels = workspace |> Domain.target_labels() |> Enum.zip([system, path]) |> Map.new()
-    Domain.target(workspace, labels)
-  end
+  defp labelled?(_workspace, %{system: nil, path: nil}), do: true
 
-  defp collection_target(_workspace, _collection), do: :none
+  defp labelled?(workspace, %{system: system, path: path}) do
+    labels = workspace |> Domain.target_labels() |> Enum.zip([system, path]) |> Map.new()
+    Domain.target(workspace, labels) == {:ok, %{system: system, path: path}}
+  end
 
   # Links `changed`, held, to `workspace_id`, or to none, with its entry, then the feed's
   # entries, the adapter's feed counter last.
@@ -1957,9 +1980,8 @@ defmodule Apiary.Adapters.Collections do
   defp same_workspace?(_scope, _target), do: false
 
   # The live collections of a connected connection, assigned to the workspace of `target`,
-  # whose target is the target's system and path, that have items, as their adapters do,
-  # by id. Every domain names a target by the system and path its labels carry, as they
-  # are, so a collection's are its target's.
+  # whose target is `target`, by the target's adapter and collection ref, that have items,
+  # as their adapters do, by id.
   defp target_collections(%Target{} = target) do
     from c in Collection,
       join: k in Connection,
@@ -1968,21 +1990,22 @@ defmodule Apiary.Adapters.Collections do
       on: n.id == c.adapter_id,
       where:
         c.organisation_id == ^target.organisation_id and
-          c.workspace_id == ^target.workspace_id and c.target_system == ^target.system and
-          c.target_path == ^target.path and is_nil(c.ended_at) and k.state == :connected and
-          is_nil(k.ended_at) and c.items and n.items,
+          c.workspace_id == ^target.workspace_id and c.adapter_id == ^target.adapter_id and
+          c.target_collection_external_ref == ^target.collection_external_ref and
+          is_nil(c.ended_at) and k.state == :connected and is_nil(k.ended_at) and c.items and
+          n.items,
       order_by: c.id
   end
 
   # The collections `found` of `target_collections/1`, `{id, connection_id}`, of the
-  # `connections` held, each held `FOR UPDATE`, by id, and read again once held, so one
-  # that ended, moved, changed its target, lost its items, or whose connection ended
+  # `connections` held, each held `FOR NO KEY UPDATE`, by id, and read again once held,
+  # so one that ended, moved, changed its target, lost its items, or whose connection ended
   # meanwhile is left out; then, in the next statement, their adapters, so one whose
   # adapter lost its items meanwhile is left out too. That read takes no lock, and needs
   # none: a start that changes an adapter's `items` holds every live collection of the
-  # adapter `FOR UPDATE` before it commits (`relink_adapter/2`), so while these are held
-  # it has either committed, and this statement, which begins after the lock, reads its
-  # `items`, or it commits after this transaction, and its entries follow the switch's.
+  # adapter `FOR NO KEY UPDATE` before it commits (`relink_adapter/2`), so while these
+  # are held it has either committed, and this statement, which begins after the lock, reads
+  # its `items`, or it commits after this transaction, and its entries follow the switch's.
   # The adapter is never held here: a start holds it before the collections, and the
   # switch, which holds the collections first, would wait on it in turn.
   defp lock_target_collections(%Target{} = target, found, connections) do
@@ -1998,9 +2021,10 @@ defmodule Apiary.Adapters.Collections do
         from c in Collection,
           where: c.id in ^ids,
           where: c.workspace_id == ^target.workspace_id and is_nil(c.ended_at) and c.items,
-          where: c.target_system == ^target.system and c.target_path == ^target.path,
+          where: c.adapter_id == ^target.adapter_id,
+          where: c.target_collection_external_ref == ^target.collection_external_ref,
           order_by: c.id,
-          lock: "FOR UPDATE"
+          lock: "FOR NO KEY UPDATE"
       )
 
     with_items =
@@ -2053,15 +2077,16 @@ defmodule Apiary.Adapters.Collections do
   #     nothing.
   #
   # It holds the connection `FOR SHARE`, then the workspace the collection is in, read
-  # with no lock first, `FOR SHARE`, then the collection `FOR UPDATE`, read again once
-  # held, then reads its adapter, then the adapter's feed counter, last, as an assign and
-  # `set_backlog/3` hold them. A collection that moved to another workspace in between is
-  # not found. Turned on, it writes the feed's `linked` entry, turned off its `unlinked`
-  # entry, as `set_backlog/3` does. The entry of `collection.set_backlog`, in the trail of
-  # the collection's workspace, is about the collection, with `backlog`, the new state,
-  # the count, 1, the collection's title as it is then (`name`) and the connection's
-  # public id (`connection_id`), so the entry names it whatever becomes of it later. After
-  # the commit, the collection is broadcast.
+  # with no lock first, `FOR SHARE`, then the collection `FOR NO KEY UPDATE`, read again
+  # once held, then reads its adapter, then the adapter's feed counter, last, as an
+  # assign and `set_backlog/3` hold them. A collection that moved to another workspace in
+  # between is not found. Turned on, it writes the feed's `linked` entry, turned off its
+  # `unlinked` entry, as `set_backlog/3` does. The entry of `collection.set_backlog`, in
+  # the trail of the collection's workspace, is about the collection, with `backlog`, the
+  # new state, the count, 1, the collection's title as it is then (`name`) and the
+  # connection's public id (`connection_id`), so the entry still has the collection's
+  # title and connection after the collection changes or ends. After the commit, the
+  # collection is broadcast.
   @spec set_collection_backlog(Scope.t(), Connection.t(), Ecto.UUID.t(), boolean) ::
           {:ok, 0 | 1} | {:error, :ended | Access.reason()}
   def set_collection_backlog(%Scope{} = scope, %Connection{} = connection, collection_id, on)
@@ -2123,7 +2148,7 @@ defmodule Apiary.Adapters.Collections do
     )
   end
 
-  # The collection `id` of `connection`, held `FOR UPDATE`, and read again once held:
+  # The collection `id` of `connection`, held `FOR NO KEY UPDATE`, and read again once held:
   # live, still in the workspace `workspace_id`, with items; then, in the next statement,
   # its adapter, which must have items too, as `lock_target_collections/3` reads it, and
   # for the same reason. nil otherwise.
@@ -2138,7 +2163,7 @@ defmodule Apiary.Adapters.Collections do
                where: c.id == ^id and c.connection_id == ^connection_id,
                where: c.organisation_id == ^organisation_id and is_nil(c.ended_at),
                where: c.workspace_id == ^workspace_id and c.items,
-               lock: "FOR UPDATE"
+               lock: "FOR NO KEY UPDATE"
            ),
          true <-
            Repo.exists?(from n in Node, where: n.id == ^collection.adapter_id and n.items) do
@@ -2361,7 +2386,7 @@ defmodule Apiary.Adapters.Collections do
   end
 
   # The live collections of `grant` assigned to no workspace or to `workspace_id`, each
-  # held `FOR UPDATE` in order of id, and read again once held, with their adapters.
+  # held `FOR NO KEY UPDATE` in order of id, and read again once held, with their adapters.
   defp lock_choosable(%Connection{id: connection_id}, %Grant{id: grant_id}, workspace_id) do
     Repo.all(
       from c in Collection,
@@ -2369,7 +2394,7 @@ defmodule Apiary.Adapters.Collections do
         where: is_nil(c.ended_at),
         where: is_nil(c.workspace_id) or c.workspace_id == ^workspace_id,
         order_by: c.id,
-        lock: "FOR UPDATE"
+        lock: "FOR NO KEY UPDATE"
     )
     |> Repo.preload(:adapter)
   end

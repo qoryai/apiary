@@ -102,16 +102,39 @@ defmodule ApiaryWeb.StagesLive.Draft do
     %{stage | "sequence" => stage["sequence"] ++ [loop]}
   end
 
-  # Removes the loop at `at` and keeps its workflows in its place, in order.
+  # Removes the loop at `at` and keeps its workflows in its place, in order. The loop's
+  # `when` and `unless` move onto each workflow, so they run on the tracks the loop ran on;
+  # a loop with such a condition and a workflow that has a condition already stays
+  # (`loop_blocker/2`).
   @doc false
   def remove_loop(stage, at) do
-    case Enum.at(stage["sequence"], at) do
-      %{"loop" => %{"body" => body}} ->
+    case {Enum.at(stage["sequence"], at), loop_blocker(stage, at)} do
+      {%{"loop" => %{"body" => body}} = loop, nil} ->
         {before, [_loop | rest]} = Enum.split(stage["sequence"], at)
-        %{stage | "sequence" => before ++ body ++ rest}
+        condition = Map.take(loop, ["when", "unless"])
+        %{stage | "sequence" => before ++ Enum.map(body, &Map.merge(&1, condition)) ++ rest}
+
+      _blocked_or_none ->
+        stage
+    end
+  end
+
+  # The workflow that stops the removal of the loop at `at`: the first of its workflows that
+  # has a `when` or an `unless` where the loop has one too, since an entry takes one
+  # condition. nil where the removal can go on.
+  @doc false
+  def loop_blocker(stage, at) do
+    case Enum.at(stage["sequence"], at) do
+      %{"loop" => %{"body" => body}} = loop ->
+        if Enum.any?(["when", "unless"], &Map.has_key?(loop, &1)) do
+          entry =
+            Enum.find(body, &Enum.any?(["when", "unless"], fn key -> Map.has_key?(&1, key) end))
+
+          entry && entry["workflow"]
+        end
 
       _other ->
-        stage
+        nil
     end
   end
 
@@ -232,18 +255,53 @@ defmodule ApiaryWeb.StagesLive.Draft do
         do: %{entry | "workflow" => p["workflow"]},
         else: entry
 
-    case p["machine"] do
-      nil ->
-        entry
+    entry =
+      case p["machine"] do
+        nil ->
+          entry
 
-      text ->
-        if String.trim(text) == "",
-          do: Map.delete(entry, "machine"),
-          else: Map.put(entry, "machine", String.trim(text))
-    end
+        text ->
+          if String.trim(text) == "",
+            do: Map.delete(entry, "machine"),
+            else: Map.put(entry, "machine", String.trim(text))
+      end
+
+    merge_return(entry, p)
   end
 
   defp merge_entry(entry, _p), do: entry
+
+  # An entry's return key (choice 10), from the fields of its fold, which an entry outside
+  # a loop has in a stage with an earlier stage (`ApiaryWeb.StagesLive.Inspector`): "Do
+  # not return", sent as "", removes the key; a stage sets its `stage`, and makes the key
+  # for an entry with none, with the default limit; "Returns at most" from 1 to 10 sets
+  # its `limit`, which the key leaves out while it is the default. A number outside 1 to
+  # 10 keeps the limit the key has. Every other field of the key stays.
+  defp merge_return(%{"return" => %{} = key} = entry, p) do
+    case p["return"] do
+      "" ->
+        Map.delete(entry, "return")
+
+      stage_id when is_binary(stage_id) ->
+        %{entry | "return" => key |> Map.put("stage", stage_id) |> put_limit(p["returns"])}
+
+      _none ->
+        %{entry | "return" => put_limit(key, p["returns"])}
+    end
+  end
+
+  defp merge_return(entry, %{"return" => stage_id}) when is_binary(stage_id) and stage_id != "",
+    do: Map.put(entry, "return", %{"stage" => stage_id})
+
+  defp merge_return(entry, _p), do: entry
+
+  defp put_limit(key, text) do
+    cond do
+      not rounds?(text) -> key
+      String.to_integer(text) == Apiary.Stages.Runner.returns_limit(key) -> key
+      true -> Map.put(key, "limit", String.to_integer(text))
+    end
+  end
 
   # Whether `text` is a workflow name the process schema takes
   # (`priv/schemas/process/v1.schema.json`, `workflow_name`): a lower-case letter, then up
@@ -334,8 +392,9 @@ defmodule ApiaryWeb.StagesLive.Draft do
 
   defp merge_artifacts(list, _params), do: list
 
+  # A gate with no approval offers no track (`priv/schemas/process/v1.schema.json`, `gate`).
   defp merge_gate(gate, %{"kind" => "none"}),
-    do: gate |> Map.put("kind", "none") |> Map.delete("approvers")
+    do: gate |> Map.put("kind", "none") |> Map.drop(["approvers", "tracks"])
 
   defp merge_gate(gate, %{"kind" => "person"} = p) do
     approvers =

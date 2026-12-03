@@ -4,7 +4,8 @@ defmodule Apiary.Secrets.Secret do
   unique whatever its case among the workspace's secrets or among the organisation's, a
   public id (`sec_` and 16 lowercase Crockford base32 characters, `Apiary.PublicId`),
   a note on what it is used for, and its values (`Apiary.Secrets.Value`): one without a
-  value id, or several, each with a value id.
+  value id, or several, each with a value id. A workspace's secret with one value may be
+  marked as a package source (`Apiary.Secrets.PackageSource`).
 
   The row holds no value, and the values a listing loads hold no ciphertext. Changed only
   through `Apiary.Secrets`.
@@ -26,12 +27,14 @@ defmodule Apiary.Secrets.Secret do
     field :public_id, :string
     field :name, :string
     field :note, :string
+    field :last_key_number, :integer, default: 0
 
     belongs_to :organisation, Apiary.Organisations.Organisation
     belongs_to :workspace, Apiary.Organisations.Workspace
     belongs_to :created_by, Apiary.Accounts.User
     belongs_to :updated_by, Apiary.Accounts.User
     has_many :values, Apiary.Secrets.Value, preload_order: [asc: :value_id]
+    has_one :package_source, Apiary.Secrets.PackageSource
 
     timestamps(type: :utc_datetime_usec)
   end

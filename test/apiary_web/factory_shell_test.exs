@@ -39,7 +39,6 @@ defmodule ApiaryWeb.FactoryShellTest do
     ApiaryWeb.WorkItemLive.Show,
     ApiaryWeb.TargetLive.FurtherRepositories,
     ApiaryWeb.ProviderLive.Index,
-    ApiaryWeb.ProviderLive.Show,
     ApiaryWeb.ProviderLive.Key,
     ApiaryWeb.ModelChoiceLive,
     ApiaryWeb.HarnessLive,
@@ -90,6 +89,7 @@ defmodule ApiaryWeb.FactoryShellTest do
   # starter are no page of the shell: `ApiaryWeb.Contract.AdapterRequestTest`,
   # `ApiaryWeb.Contract.ChangesControllerTest`,
   # `ApiaryWeb.Contract.ChangesFailedControllerTest`,
+  # `ApiaryWeb.Contract.ChangesReportControllerTest`,
   # `ApiaryWeb.Contract.SourceCollectionsControllerTest`,
   # `ApiaryWeb.Contract.SourceItemsTest`, `ApiaryWeb.Contract.SourceItemCommentsTest`,
   # `ApiaryWeb.Contract.AppValuesControllerTest`,
@@ -103,6 +103,7 @@ defmodule ApiaryWeb.FactoryShellTest do
     ApiaryWeb.Contract.AdapterController,
     ApiaryWeb.Contract.ChangesController,
     ApiaryWeb.Contract.ChangesFailedController,
+    ApiaryWeb.Contract.ChangesSubmittedController,
     ApiaryWeb.Contract.SourceCollectionsController,
     ApiaryWeb.Contract.SourcesDisconnectController,
     ApiaryWeb.Contract.SourceItemsController,
@@ -238,7 +239,7 @@ defmodule ApiaryWeb.FactoryShellTest do
                  for(
                    rest <-
                      ~w(/backlog /backlog/x1 /work /work/1 /work/1/ticket /work/1/explore
-                        /work/1/stages/x1 /work/1/thread /targets/x1/also-read /settings/work-sources
+                        /work/1/stages/x1 /work/1/questions /work/1/thread /targets/x1/also-read /settings/work-sources
                         /settings/destinations /settings/choose /settings/harness),
                    do: {:get, workspace_path(scope, rest)}
                  )

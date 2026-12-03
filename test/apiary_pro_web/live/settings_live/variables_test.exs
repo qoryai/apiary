@@ -11,12 +11,12 @@ defmodule ApiaryProWeb.SettingsLive.VariablesTest do
   # suite's one instance organisation.
   use ApiaryWeb.ConnCase, async: false
 
+  import Ecto.Query, only: [from: 2]
   import Phoenix.LiveViewTest
   import Apiary.OrganisationsFixtures
   import ApiaryPro.OperatorsFixtures
 
   alias Apiary.{Features, Repo, Variables}
-  alias Apiary.Runs.Target
   alias ApiaryPro.{OrganisationVariables, Suspensions}
   alias ApiaryPro.OrganisationVariables.Variable
 
@@ -24,7 +24,10 @@ defmodule ApiaryProWeb.SettingsLive.VariablesTest do
   # The organisation's variables need `secrets`: they run only where both are on.
   @moduletag needs: :organisation_variables
 
-  @not_in_runs "A run receives only its security policy."
+  # The page's sentence in a software workspace, which says "repository" for the engine's
+  # "target", and in a workspace of another domain, which keeps the engine's word.
+  @not_in_runs "A run receives the variables that its workspace and repository inherit from this organisation, as they are when it starts. A later change reaches the next run."
+  @not_in_runs_engine "A run receives the variables that its workspace and target inherit from this organisation, as they are when it starts. A later change reaches the next run."
 
   setup :register_and_log_in_user
 
@@ -38,7 +41,7 @@ defmodule ApiaryProWeb.SettingsLive.VariablesTest do
   end
 
   defp target!(workspace, path) do
-    Repo.insert!(%Target{
+    Apiary.NodesFixtures.target_fixture(%{
       organisation_id: workspace.organisation_id,
       workspace_id: workspace.id,
       system: "github.example",
@@ -70,6 +73,22 @@ defmodule ApiaryProWeb.SettingsLive.VariablesTest do
 
   # The browser's title, without the suffix the root layout adds as the page loads.
   defp title(view), do: String.replace_suffix(page_title(view), " · Qory Apiary", "")
+
+  # The line that says which variables the agent reads, on every view of the page.
+  @agent_words "The agent reads only variables whose names start with AGENT_, without the prefix. " <>
+                 "For example, it reads AGENT_TEST_USER as TEST_USER."
+
+  # The words of the element `selector`, without its markup, on one line: a code chip
+  # keeps the punctuation after it.
+  defp words(view, selector),
+    do:
+      view
+      |> element(selector)
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.text()
+      |> String.split()
+      |> Enum.join(" ")
 
   defp text(view, selector) do
     view
@@ -220,6 +239,24 @@ defmodule ApiaryProWeb.SettingsLive.VariablesTest do
       assert has_element?(
                lv,
                "#variable-#{region.id}-delete[aria-label='Delete variable REGION']"
+             )
+    end
+
+    test "says the engine's word for a repository in a workspace of another domain", ctx do
+      Repo.update_all(
+        from(w in Apiary.Organisations.Workspace, where: w.id == ^ctx.scope.workspace.id),
+        set: [domain: "example"]
+      )
+
+      {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope))
+
+      assert has_element?(lv, "#variables-not-in-runs", @not_in_runs_engine)
+      refute has_element?(lv, "#variables-not-in-runs", @not_in_runs)
+
+      assert has_element?(
+               lv,
+               "#variables-not-in-runs",
+               "Qory Apiary keeps the variables and works out what each workspace and target inherits."
              )
     end
 
@@ -469,7 +506,7 @@ defmodule ApiaryProWeb.SettingsLive.VariablesTest do
 
       Repo.insert_all(
         Variable,
-        for n <- 1..127 do
+        for n <- 1..125 do
           %{
             id: Ecto.UUID.generate(),
             organisation_id: ctx.scope.organisation.id,
@@ -482,7 +519,7 @@ defmodule ApiaryProWeb.SettingsLive.VariablesTest do
         end
       )
 
-      # Main's own name, and the organisation's 127: one more is over in Main.
+      # Main's own name, and the organisation's 125: one more is over in Main.
       own!(ctx.scope.workspace, nil, "OWN", "x")
       {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope) <> "/new")
 
@@ -493,10 +530,12 @@ defmodule ApiaryProWeb.SettingsLive.VariablesTest do
       assert has_element?(
                lv,
                "#variable-form",
-               "would raise a repository's variables in #{ctx.scope.workspace.name} above 128"
+               "Remove variables at any level until each repository has at most 126." <>
+                 " A run takes at most 126 variables, and this change would raise a repository's" <>
+                 " variables in #{ctx.scope.workspace.name} above 126."
              )
 
-      # And the organisation's own 128, with no workspace to blame.
+      # And the organisation's own 126, with no workspace to blame.
       Repo.delete_all(Variables.Variable)
       create!(ctx.scope, "ONE_MORE", "x")
       {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope) <> "/new")
@@ -505,7 +544,13 @@ defmodule ApiaryProWeb.SettingsLive.VariablesTest do
       |> form("#variable-form", variable: %{name: "TWO_MORE", value: "x"})
       |> render_submit()
 
-      assert has_element?(lv, "#variable-form", "would raise a repository's variables above 128")
+      assert has_element?(
+               lv,
+               "#variable-form",
+               "Remove variables at any level until each repository has at most 126." <>
+                 " A run takes at most 126 variables, and this change would raise a repository's" <>
+                 " variables above 126."
+             )
     end
 
     test "the back end's refusal naming a workspace shows under its field", ctx do
@@ -520,6 +565,57 @@ defmodule ApiaryProWeb.SettingsLive.VariablesTest do
 
       assert html =~ "is log_level in #{ctx.scope.workspace.name}: use the same spelling"
       assert has_element?(lv, "#variable-form")
+      assert Repo.all(Variable) == []
+    end
+  end
+
+  describe "the agent's variables" do
+    test "every view says which variables the agent reads, and New variable's name hint how to name one",
+         ctx do
+      # Empty.
+      {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope))
+      assert has_element?(lv, "#variables-empty")
+      assert words(lv, "#variables-agent") == @agent_words
+
+      for name <- ["AGENT_", "AGENT_TEST_USER", "TEST_USER"],
+          do: assert(has_element?(lv, "#variables-agent code", name))
+
+      # With variables, and on Change value.
+      variable = create!(ctx.scope, "AGENT_TEST_USER", "tester")
+      {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope))
+      assert has_element?(lv, "#variables td", "AGENT_TEST_USER")
+      assert words(lv, "#variables-agent") == @agent_words
+
+      {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope) <> "/#{variable.id}/change")
+      assert has_element?(lv, "#variable-page")
+      assert words(lv, "#variables-agent") == @agent_words
+
+      # New variable.
+      {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope) <> "/new")
+      assert words(lv, "#variables-agent") == @agent_words
+
+      assert words(lv, "#variable_name-hint") ==
+               "Letters, digits and _, starting with a letter or _. " <>
+                 "If the agent needs the value, start the name with AGENT_."
+
+      assert has_element?(lv, "#variable_name-hint code", "AGENT_")
+      assert has_element?(lv, "#variable_name[aria-describedby=variable_name-hint]")
+    end
+
+    test "an AGENT_ name the agent could not read is refused under Name", ctx do
+      {:ok, lv, _html} = live(ctx.conn, list_path(ctx.scope) <> "/new")
+
+      for {name, message} <- [
+            {"AGENT_QORY_X", "names beginning AGENT_QORY_ are reserved for Qory"},
+            {"AGENT_", "needs a name after AGENT_"},
+            {"AGENT_1X", "must continue after AGENT_ with a letter or _"}
+          ] do
+        lv |> form("#variable-form", variable: %{name: name, value: "x"}) |> render_submit()
+        assert has_element?(lv, "#variable_name-error", message)
+        refute has_element?(lv, "#variable_name-hint")
+        assert has_element?(lv, "#variable_name[aria-describedby=variable_name-error]")
+      end
+
       assert Repo.all(Variable) == []
     end
   end

@@ -18,8 +18,9 @@ defmodule Apiary.Processes.ExportTest do
 
   @moduletag with_features: Apiary.Features.all()
 
-  # Every standard type no workspace has to show, in Core's order.
-  @seven ~w(acceptance-criteria explainer decision-record mockup screenshot demo-video change)
+  # Every standard type, in Core's order: a workspace with no template shows them all.
+  @standard ~w(acceptance-criteria walkthrough decision-record mockup screenshot demo-video
+               proposal questions review-comments verdict verification)
 
   @schema ["contract", "harness", "v1", "process.schema.json"]
 
@@ -106,7 +107,7 @@ defmodule Apiary.Processes.ExportTest do
       assert template.name == workspace.name
       assert template.type == "qory.software"
       assert template.stack == "core"
-      assert Enum.map(template.artifact_types, & &1["name"]) == @seven
+      assert Enum.map(template.artifact_types, & &1["name"]) == @standard
       assert Enum.all?(template.artifact_types, &(map_size(&1) == 1))
     end
 
@@ -125,7 +126,7 @@ defmodule Apiary.Processes.ExportTest do
                |> Enum.reject(& &1.standard)
                |> Enum.map(& &1.name)
 
-      assert "branch" in Enum.map(template.artifact_types, & &1["name"])
+      assert "submission" in Enum.map(template.artifact_types, & &1["name"])
     end
 
     test "for a workspace with hidden types, with custom types after the shown ones", %{
@@ -144,7 +145,7 @@ defmodule Apiary.Processes.ExportTest do
       })
 
       assert exported(workspace).artifact_types ==
-               Enum.map(@seven -- ["screenshot", "demo-video"], &%{"name" => &1}) ++
+               Enum.map(@standard -- ["screenshot", "demo-video"], &%{"name" => &1}) ++
                  [
                    %{
                      "name" => "bid-set",
@@ -803,9 +804,34 @@ defmodule Apiary.Processes.ExportTest do
     end
   end
 
-  test "the types leave out what no workspace can hide", %{workspace: workspace} do
-    names = Enum.map(exported(workspace).artifact_types, & &1["name"])
+  describe "the types no workspace can hide" do
+    test "are listed", %{workspace: workspace} do
+      names = Enum.map(exported(workspace).artifact_types, & &1["name"])
 
-    assert names -- Type.always_on() == names
+      assert Type.always_on() -- names == []
+    end
+
+    test "are listed for a stage that outputs them, and the file reads back", %{
+      scope: scope,
+      workspace: workspace
+    } do
+      outputs = [
+        %{"type" => "questions", "required" => false},
+        %{"type" => "proposal", "required" => false}
+      ]
+
+      saved!(scope, with_stage_field(current(workspace), "outputs", outputs))
+
+      bytes = Processes.export(workspace)
+      assert {:ok, template} = Reader.template(bytes)
+      assert TemplateTypes.check(template) == :ok
+
+      [stage | _rest] = template.process["stages"]
+      assert stage["outputs"] == outputs
+
+      names = Enum.map(template.artifact_types, & &1["name"])
+      assert "questions" in names
+      assert "proposal" in names
+    end
   end
 end

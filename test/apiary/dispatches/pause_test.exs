@@ -38,6 +38,10 @@ defmodule Apiary.Dispatches.PauseTest do
   }
   @path "~/.claude/projects/-workspace/5f2c9a1e.jsonl"
 
+  # The catalogue's runtime, read from the list rather than named here: a claim with no
+  # model choice runs on it.
+  @runtime hd(Apiary.Kinds.Runtimes.list()).name
+
   setup do
     %{scope: scope} = sign_up_fixture()
     pool = pool_fixture(scope)
@@ -46,25 +50,30 @@ defmodule Apiary.Dispatches.PauseTest do
     keys = for id <- ~w(main spare), do: %{value_id: id, value: "sk-ant-fixture-#{id}-0123456789"}
     {:ok, provider} = Connections.create_provider(scope, %{provider: "anthropic", keys: keys})
 
-    # A run that took a key of the provider (`runs_provider_check`).
-    given = %{
-      provider_connection_id: provider.id,
-      provider_secret_id: provider.secret_id,
-      provider_chain: "organisation",
-      provider_api: %{
-        "format" => "anthropic-messages",
-        "endpoint" => "https://api.model.example/anthropic",
-        "auth" => %{"scheme" => "x-api-key"}
-      },
-      model_keys: [],
-      run_settings: %{}
-    }
+    # A run claimed on the provider, with no key row: its sessions run on the provider
+    # (`Apiary.Runs.Run.session_provider_ids/2`).
+    given = %{provider_connection_id: provider.id, run_settings: %{"runtime" => @runtime}}
 
     %{scope: scope, key: key, provider: provider, given: given}
   end
 
-  defp exit!(run, data, sequence \\ 9) do
-    event_fixture(run, sequence, "run.exited", data)
+  # The run exits with `data` after its session 1 started on the runtime of its run
+  # settings, as Forager reports it (`runs.runtime`); with `started: false`, no session
+  # started.
+  defp exit!(run, data, opts \\ []) do
+    started? =
+      Repo.exists?(
+        from(e in Apiary.Runs.Event,
+          where: e.run_id == ^run.id and e.type == "dev.qory.session.started"
+        )
+      )
+
+    if Keyword.get(opts, :started, true) and not started? do
+      runtime = (run.run_settings || %{})["runtime"]
+      event_fixture(run, 1, "session.started", session_started_data(%{"runtime" => runtime}))
+    end
+
+    event_fixture(run, 9, "run.exited", data)
     assert {:ok, %Run{exited_at: %DateTime{}}} = Projector.project(run)
   end
 
@@ -144,12 +153,43 @@ defmodule Apiary.Dispatches.PauseTest do
     assert Pause.of_run(paused) == %{
              provider: ctx.provider.name,
              other_organisation: false,
+             new_key: false,
              until: nil,
              number: continuation.number,
              workspace_id: ctx.scope.workspace.id
            }
 
     assert Pause.of_public_ids([paused.public_id]) == %{paused.public_id => Pause.of_run(paused)}
+  end
+
+  test "the continuation of a run paused with model_key_switch is claimed only once its report window ends",
+       ctx do
+    %{dispatch_run: dispatch_run, run: run} = handed_over_fixture(ctx.scope, ctx.key, ctx.given)
+    exit!(run, %{@paused | "reason" => "model_key_switch"})
+
+    assert %Run{state: "paused", exit_reason: "model_key_switch"} = Repo.get!(Run, run.id)
+    assert runs_of(dispatch_run.work_item_id) == [{1, :ended, :run_ended}, {2, :waiting, nil}]
+
+    # The window ends Report.after_exit_seconds/0 after the end of the paused run.
+    next = run_of(dispatch_run.work_item_id, 2)
+    assert %DateTime{} = wait = next.report_wait_until
+    window = Apiary.ModelKeys.Report.after_exit_seconds()
+    assert DateTime.diff(wait, DateTime.utc_now()) in (window - 10)..window
+
+    # A claim one second before the window ends takes no run; a claim at its end takes the
+    # continuation.
+    assert {:ok, :none} = walked_claim(ctx.key, DateTime.add(wait, -1, :second))
+    assert %DispatchRun{state: :waiting} = Repo.get!(DispatchRun, next.id)
+
+    assert {:ok, %{run: %DispatchRun{id: id}}} = walked_claim(ctx.key, wait)
+    assert id == next.id
+  end
+
+  test "the continuation of a run paused at the limit has no report window", ctx do
+    %{dispatch_run: dispatch_run, run: run} = handed_over_fixture(ctx.scope, ctx.key, ctx.given)
+    exit!(run, @paused)
+
+    assert %DispatchRun{report_wait_until: nil} = run_of(dispatch_run.work_item_id, 2)
   end
 
   @tag needs: [:factory, :secrets, :observability]
@@ -233,6 +273,54 @@ defmodule Apiary.Dispatches.PauseTest do
              "Paused: a key of #{ctx.provider.name} reached its limit or its Use up to percentage. It continues in run #{number}."
   end
 
+  test "a key that needs a new key beside the cooldown is in the line", ctx do
+    %{dispatch_run: dispatch_run, run: run} = handed_over_fixture(ctx.scope, ctx.key, ctx.given)
+    exit!(run, @paused)
+
+    until = DateTime.add(DateTime.utc_now(), 3_600, :second)
+
+    {1, _rows} =
+      Repo.update_all(from(d in DispatchRun, where: d.id == ^dispatch_run.id),
+        set: [paused_until: until]
+      )
+
+    number = registered(run_of(dispatch_run.work_item_id, 2)).number
+    time = ApiaryWeb.PreparationComponents.cooldown_time(until)
+
+    line = fn pause ->
+      pause |> ApiaryWeb.PauseWords.line(nil) |> ApiaryWeb.RichText.plain_text()
+    end
+
+    # No key needs a new key: the line is as it was.
+    assert %{new_key: false} = pause = Pause.of_run(Repo.get!(Run, run.id))
+
+    assert line.(pause) ==
+             "Paused: every key of #{ctx.provider.name} is in cooldown until #{time}. It continues in run #{number}."
+
+    # The provider rejected the value of `spare`.
+    spare = key_value!(ctx.provider, "spare")
+
+    {1, _rows} =
+      Repo.insert_all("model_key_rejections", [
+        %{
+          organisation_id: Ecto.UUID.dump!(spare.organisation_id),
+          secret_value_id: Ecto.UUID.dump!(spare.id),
+          rejected_at: DateTime.utc_now(),
+          value_set_at: spare.value_set_at,
+          updated_at: DateTime.utc_now()
+        }
+      ])
+
+    assert %{new_key: true} = pause = Pause.of_run(Repo.get!(Run, run.id))
+
+    assert line.(pause) ==
+             "Paused: every key of #{ctx.provider.name} is in cooldown until #{time} or needs a new key. It continues in run #{number}."
+
+    # With no end time, the line is about the limit, as before.
+    assert line.(%{pause | until: nil}) ==
+             "Paused: a key of #{ctx.provider.name} reached its limit or its Use up to percentage. It continues in run #{number}."
+  end
+
   test "a provider deleted since has no name in the line", ctx do
     %{dispatch_run: dispatch_run, run: run} = handed_over_fixture(ctx.scope, ctx.key, ctx.given)
     exit!(run, @paused)
@@ -274,11 +362,7 @@ defmodule Apiary.Dispatches.PauseTest do
     # operator managed whole organisations.
     {1, _rows} =
       Repo.update_all(from(r in Run, where: r.id == ^run.id),
-        set: [
-          provider_connection_id: theirs.id,
-          provider_secret_id: theirs.secret_id,
-          provider_chain: "operator"
-        ]
+        set: [provider_connection_id: theirs.id]
       )
 
     until = DateTime.add(DateTime.utc_now(), 3_600, :second)
@@ -290,7 +374,21 @@ defmodule Apiary.Dispatches.PauseTest do
 
     number = registered(run_of(dispatch_run.work_item_id, 2)).number
 
-    assert %{provider: nil, other_organisation: true} =
+    # The other organisation's key needs a new value: the run's organisation is not told.
+    theirs_value = key_value!(theirs, "main")
+
+    {1, _rows} =
+      Repo.insert_all("model_key_rejections", [
+        %{
+          organisation_id: Ecto.UUID.dump!(theirs_value.organisation_id),
+          secret_value_id: Ecto.UUID.dump!(theirs_value.id),
+          rejected_at: DateTime.utc_now(),
+          value_set_at: theirs_value.value_set_at,
+          updated_at: DateTime.utc_now()
+        }
+      ])
+
+    assert %{provider: nil, other_organisation: true, new_key: false} =
              pause = Pause.of_run(Repo.get!(Run, run.id))
 
     line = fn pause ->
@@ -468,8 +566,8 @@ defmodule Apiary.Dispatches.PauseTest do
 
   test "the continuation's input counts the paused run once: attempt 1", ctx do
     %{dispatch_run: dispatch_run, run: run} = handed_over_fixture(ctx.scope, ctx.key, ctx.given)
-    target = %{system: "forge.example.com", path: "acme/shop"}
     work_item = Repo.get!(WorkItem, dispatch_run.work_item_id)
+    target = WorkItem.target(work_item)
 
     attempt = fn queued ->
       {:ok, inputs} =
@@ -606,7 +704,7 @@ defmodule Apiary.Dispatches.PauseTest do
       }
 
       queued = run_of(dispatch_run.work_item_id, 2)
-      assert Transcript.resume_at_claim(queued) == resume
+      assert Transcript.resume_at_claim(queued, @runtime) == resume
 
       # The claim stores it, and each run configuration reads what it stored.
       %{run: continuation} = handed_over(ctx.scope, ctx.key, queued, %{})
@@ -631,7 +729,121 @@ defmodule Apiary.Dispatches.PauseTest do
 
       # The paused run itself, and a run that continues nothing, resume nothing.
       assert Transcript.resume(Repo.get!(Run, run.id)) == nil
-      assert Transcript.resume_at_claim(dispatch_run) == nil
+      assert Transcript.resume_at_claim(dispatch_run, @runtime) == nil
+    end
+
+    test "is resumed only by a continuation on the runtime of the session that paused", ctx do
+      %{dispatch_run: dispatch_run, run: run} =
+        handed_over_fixture(ctx.scope, ctx.key, ctx.given)
+
+      # The run's settings have the catalogue's runtime, and the session that paused ran
+      # on another one, as a later session of a shared stage can.
+      other = @runtime <> "-second"
+      event_fixture(run, 1, "session.started", session_started_data(%{"runtime" => other}))
+      event_fixture(run, 3, "session.transcript", chunk(0, "{\"a\":1}\n"))
+      exit!(run, @paused)
+      assert %Run{runtime: ^other, run_settings: %{"runtime" => @runtime}} = Repo.reload(run)
+
+      queued = run_of(dispatch_run.work_item_id, 2)
+
+      # The runtime of the session that paused resumes the transcript.
+      assert %{"run_id" => run_id, "session_id" => "5f2c9a1e", "path" => @path} =
+               Transcript.resume_at_claim(queued, other)
+
+      assert run_id == run.node_run_id
+
+      # Another runtime, or none, starts a new session.
+      assert Transcript.resume_at_claim(queued, @runtime) == nil
+      assert Transcript.resume_at_claim(queued, nil) == nil
+
+      # The claim of the continuation has no model choice, so it runs on the catalogue's
+      # runtime: it stores no resume.
+      %{run: continuation} = handed_over(ctx.scope, ctx.key, queued, %{})
+      assert continuation.run_settings["runtime"] == @runtime
+      assert continuation.resume == nil
+      assert Transcript.resume(continuation) == nil
+    end
+
+    test "is not resumed when no session of the paused run reported its runtime", ctx do
+      %{dispatch_run: dispatch_run, run: run} =
+        handed_over_fixture(ctx.scope, ctx.key, ctx.given)
+
+      event_fixture(run, 3, "session.transcript", chunk(0, "{\"a\":1}\n"))
+      exit!(run, @paused, started: false)
+      assert %Run{runtime: nil} = Repo.reload(run)
+      assert Transcript.last(run.id) == %{session_id: "5f2c9a1e", path: @path}
+
+      queued = run_of(dispatch_run.work_item_id, 2)
+      assert Transcript.resume_at_claim(queued, @runtime) == nil
+      assert Transcript.resume_at_claim(queued, nil) == nil
+
+      %{run: continuation} = handed_over(ctx.scope, ctx.key, queued, %{})
+      assert continuation.run_settings["runtime"] == @runtime
+      assert continuation.resume == nil
+    end
+
+    test "is not resumed by a continuation claimed on a fallback of another runtime, which keeps the pushed commits",
+         ctx do
+      release = Apiary.Kinds.Runtimes.list() |> Enum.find(&(&1.name == "claude"))
+
+      # A runtime that takes only a bearer key, which OpenRouter's API has and Anthropic's
+      # does not.
+      bearer = %{
+        release
+        | name: release.name <> "-bearer",
+          title: release.title <> " bearer",
+          model_keys: Enum.filter(release.model_keys, &(&1["auth"] == %{"scheme" => "bearer"}))
+      }
+
+      :ok = Apiary.Kinds.Runtimes.put_test_list([release, bearer])
+
+      {:ok, router} =
+        Connections.create_provider(ctx.scope, %{
+          provider: "openrouter",
+          keys: [%{value_id: "main", value: "sk-or-fallback-0123456789"}]
+        })
+
+      tiers = Map.new(Apiary.ModelChoices.Resolution.tiers(), &{&1, "anthropic/claude-opus-5.5"})
+
+      {:ok, _choice} =
+        Apiary.ModelChoicesFixtures.put_choice(ctx.scope, :workspace, %{
+          provider: ctx.provider.public_id,
+          runtime: release.name,
+          tiers: Map.new(Apiary.ModelChoices.Resolution.tiers(), &{&1, "claude-opus-5-5"}),
+          fallbacks: [%{provider: router.public_id, runtime: bearer.name, tiers: tiers}]
+        })
+
+      # A run that takes model keys is claimed through a gateway that may receive secrets.
+      %{key: key} = handover_place_fixture(ctx.scope, allow_secrets: true)
+      %{dispatch_run: dispatch_run, run: run} = handed_over_fixture(ctx.scope, key)
+      assert run.run_settings["runtime"] == release.name
+      assert run.provider_connection_id == ctx.provider.id
+
+      # The paused run pushed a commit and kept a transcript of its session.
+      work_item = Repo.get!(WorkItem, dispatch_run.work_item_id)
+      commit = %{system: "forge", path: "acme/shop", commit: String.duplicate("a1", 20)}
+      :ok = Apiary.Runs.PushedCommit.record(work_item, run, [commit])
+      event_fixture(run, 3, "session.transcript", chunk(0, "{\"a\":1}\n"))
+      exit!(run, @paused)
+      assert %Run{runtime: "claude"} = Repo.reload(run)
+
+      # Every key of the choice's provider is in cooldown, so the claim takes the fallback.
+      for key <- ["main", "spare"], do: key_state!(ctx.provider, key, until: in_seconds(3600))
+      queued = run_of(dispatch_run.work_item_id, 2)
+      assert queued.continues_id == dispatch_run.id
+
+      %{run: continuation} = handed_over(ctx.scope, key, queued, %{})
+      assert continuation.provider_connection_id == router.id
+      assert continuation.run_settings["runtime"] == bearer.name
+
+      # It starts a new session, from the commits the paused run pushed.
+      assert continuation.resume == nil
+      assert Transcript.resume(continuation) == nil
+
+      assert [%{commit: pushed, run_id: run_id}] =
+               Apiary.Runs.PushedCommit.for_run(work_item, continuation)
+
+      assert {pushed, run_id} == {commit.commit, run.node_run_id}
     end
 
     test "lists the paused runs a continuation continues, oldest first", ctx do
@@ -695,7 +907,7 @@ defmodule Apiary.Dispatches.PauseTest do
       assert %Run{} = Transcript.paused_run(queued)
       other = workspace_fixture(ctx.scope.organisation)
       assert Transcript.paused_run(%{queued | workspace_id: other.id}) == nil
-      assert Transcript.resume_at_claim(%{queued | workspace_id: other.id}) == nil
+      assert Transcript.resume_at_claim(%{queued | workspace_id: other.id}, @runtime) == nil
     end
 
     test "a gap in its offsets is never resumed, and the log line has no byte of it", ctx do
@@ -711,7 +923,7 @@ defmodule Apiary.Dispatches.PauseTest do
       log =
         capture_log(fn ->
           assert Transcript.check(run.id, @path) == {:error, :gap}
-          assert Transcript.resume_at_claim(queued) == nil
+          assert Transcript.resume_at_claim(queued, @runtime) == nil
         end)
 
       assert log =~ "transcript not restorable run=#{run.id} reason=gap"
@@ -859,6 +1071,107 @@ defmodule Apiary.Dispatches.PauseTest do
       assert Repo.aggregate(from(c in SessionChunk, where: c.run_id == ^run.id), :count) == 0
       refute log =~ "zq9"
       refute log =~ Base.encode64("hidden-zq9\n")
+    end
+  end
+
+  describe "the session that paused" do
+    # Each session of a run writes its transcript at a path of its session id.
+    @session_ids %{1 => "a1b2c3d4", 2 => "e5f6a7b8"}
+
+    defp session_path(session), do: "~/.claude/projects/-workspace/#{@session_ids[session]}.jsonl"
+
+    defp session_chunk(session, offset, bytes),
+      do: %{
+        "session" => session,
+        "session_id" => @session_ids[session],
+        "path" => session_path(session),
+        "offset" => offset,
+        "bytes" => Base.encode64(bytes)
+      }
+
+    defp session_exited(session, state, reason \\ nil),
+      do:
+        %{"session" => session, "state" => state, "exit_code" => 1}
+        |> Map.merge(if(reason, do: %{"reason" => reason}, else: %{}))
+
+    test "is resumed when chunks of an earlier session arrive after its chunks", ctx do
+      %{dispatch_run: dispatch_run, run: run} =
+        handed_over_fixture(ctx.scope, ctx.key, ctx.given)
+
+      # Session 2 pauses after session 1; a chunk of session 1 has a higher sequence than
+      # session 2's chunk.
+      event_fixture(run, 3, "session.transcript", session_chunk(1, 0, "{\"s\":1}\n"))
+      event_fixture(run, 4, "session.transcript", session_chunk(2, 0, "{\"s\":2}\n"))
+      event_fixture(run, 5, "session.transcript", session_chunk(1, 8, "{\"t\":1}\n"))
+      event_fixture(run, 6, "session.exited", session_exited(1, "succeeded"))
+      event_fixture(run, 7, "session.exited", session_exited(2, "paused", "model_key_limit"))
+      exit!(run, @paused)
+
+      assert %Run{paused_session: 2} = Repo.get!(Run, run.id)
+      assert Transcript.last(run.id) == %{session_id: @session_ids[1], path: session_path(1)}
+      assert Transcript.last(run.id, 2) == %{session_id: @session_ids[2], path: session_path(2)}
+
+      resume = %{
+        "run_id" => run.node_run_id,
+        "session_id" => @session_ids[2],
+        "path" => session_path(2),
+        "runs" => [run.node_run_id]
+      }
+
+      queued = run_of(dispatch_run.work_item_id, 2)
+      assert Transcript.resume_at_claim(queued, @runtime) == resume
+
+      %{run: continuation} = handed_over(ctx.scope, ctx.key, queued, %{})
+      assert continuation.resume == resume
+
+      # A rebuild clears a stale value and folds the same session again.
+      {1, _rows} =
+        Repo.update_all(from(r in Run, where: r.id == ^run.id), set: [paused_session: 5])
+
+      {:ok, rebuilt} = Projector.rebuild(Repo.get!(Run, run.id))
+      assert rebuilt.paused_session == 2
+    end
+
+    test "with no chunk is not resumed: the continuation starts it afresh", ctx do
+      %{dispatch_run: dispatch_run, run: run} =
+        handed_over_fixture(ctx.scope, ctx.key, ctx.given)
+
+      event_fixture(run, 3, "session.transcript", session_chunk(1, 0, "{\"s\":1}\n"))
+      event_fixture(run, 4, "session.exited", session_exited(1, "succeeded"))
+      event_fixture(run, 5, "session.exited", session_exited(2, "paused", "model_key_limit"))
+      exit!(run, @paused)
+
+      assert %Run{paused_session: 2} = Repo.get!(Run, run.id)
+      assert Transcript.last(run.id, 2) == nil
+
+      queued = run_of(dispatch_run.work_item_id, 2)
+      assert Transcript.resume_at_claim(queued, @runtime) == nil
+
+      %{run: continuation} = handed_over(ctx.scope, ctx.key, queued, %{})
+      assert continuation.resume == nil
+    end
+
+    test "decides the provider whose keys the paused run waits for", ctx do
+      soon = in_seconds(3_600)
+      key_state!(ctx.provider, "main", until: in_seconds(7_200))
+      key_state!(ctx.provider, "spare", until: soon)
+
+      %{dispatch_run: dispatch_run, run: run} =
+        handed_over_fixture(ctx.scope, ctx.key, ctx.given)
+
+      event_fixture(run, 4, "session.exited", session_exited(1, "succeeded"))
+      event_fixture(run, 5, "session.exited", session_exited(2, "paused", "model_key_limit"))
+      exit!(run, @paused)
+
+      paused = Repo.get!(Run, run.id)
+
+      # Each session runs on the run's one provider, so the paused session's is that one.
+      assert Run.session_provider_ids(paused, paused.paused_session) == [ctx.provider.id]
+      assert Run.session_provider_ids(paused, nil) == [ctx.provider.id]
+      assert Run.session_provider_ids(%{paused | provider_connection_id: nil}, 2) == []
+
+      assert DateTime.compare(Repo.get!(DispatchRun, dispatch_run.id).paused_until, soon) ==
+               :eq
     end
   end
 end

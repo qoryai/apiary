@@ -38,9 +38,20 @@ defmodule Apiary.Runs.Projector do
   which this server never receives. A step exit folded later sets the step's state
   as the exit says.
 
+  A session's record (`Apiary.Runs.SessionRecord`) is written, or replaced, after the pass
+  that folded one of the run's `dev.qory.session.started`, `dev.qory.session.exited`,
+  `dev.qory.runtime.started` or `dev.qory.runtime.result` events has committed, in a
+  separate transaction, from all the run's events of those types (`Apiary.Runs.Sessions`),
+  and once more after the end of the run's place in the queue has committed, whichever end
+  it is. A rebuild does not delete the records: the key windows that hang on them come from
+  the gateway's reports, not from the events, and the records stay when retention deletes
+  the events. A run whose events retention has deleted, or is due to delete
+  (`Apiary.Retention.due_or_pruned?/1`), keeps its records and its cost: a pass over it
+  writes neither, because the results they come from are partly gone.
+
   A write's row (`Apiary.Runs.TargetWrite`) is one `dev.qory.run.target_write`, kept by
-  its sequence, with the workspace's target of its system and path when the workspace has
-  one: a write links to a target that exists, and creates none.
+  its sequence, with the workspace's target at its system and path when the workspace has
+  exactly one there: a write links to a target that exists, and creates none.
 
   Once its passes have committed, a projection records the run's `last_heartbeat_at` as
   its access key's last heartbeat when it is later than the key's
@@ -60,7 +71,7 @@ defmodule Apiary.Runs.Projector do
   alias Apiary.Repo
   alias Apiary.Runs
   alias Apiary.Runs.{Connection, Event, Fold, LeakedSecrets, LogChunk, Run, SessionChunk}
-  alias Apiary.Runs.{Step, Target, TargetWrite, Transcript, TranscriptPath}
+  alias Apiary.Runs.{Sessions, Step, Target, TargetWrite, Transcript, TranscriptPath}
 
   # What the fold may change on the run's row. The registration's fields
   # (`Apiary.Runs.Registration`) are not among them, so a rebuild keeps them.
@@ -72,6 +83,7 @@ defmodule Apiary.Runs.Projector do
     signal reason duration_ms last_heartbeat_at elapsed_seconds heartbeat_interval_seconds
     clock_offset_ms
     policy_digest run_configuration_digest lost_at cost_usd peak_memory_bytes cpu_time_ms
+    paused_session
   )a
 
   # What `rebuild/1` puts back before projecting again: everything the fold writes,
@@ -103,11 +115,13 @@ defmodule Apiary.Runs.Projector do
       {:ok, run, nil} ->
         {:ok, run}
 
-      {:ok, run, {first, last}} ->
+      {:ok, run, {first, last, sessions?}} ->
         touch_heartbeat(run)
+        write_sessions(run, sessions?)
         if built == :store_built, do: record_built(run, first, last)
         end_handed_over(run)
         end_refused(run)
+        write_sessions_after_end(run)
         settle_dispatched(run, first, last)
         Runs.broadcast_projected(run, first, last)
         {:ok, run}
@@ -272,15 +286,26 @@ defmodule Apiary.Runs.Projector do
   # of one, is not held in memory or in one transaction.
   defp passes(id, span) do
     case guarded_pass(id) do
-      {:ok, {run, nil}} -> {:ok, run, span}
-      {:ok, {_run, {first, last, @pass_size}}} -> passes(id, widen(span, first, last))
-      {:ok, {run, {first, last, _count}}} -> {:ok, run, widen(span, first, last)}
-      {:error, reason} -> {:error, reason}
+      {:ok, {run, nil}} ->
+        {:ok, run, span}
+
+      {:ok, {_run, {first, last, @pass_size, sessions?}}} ->
+        passes(id, widen(span, first, last, sessions?))
+
+      {:ok, {run, {first, last, _count, sessions?}}} ->
+        {:ok, run, widen(span, first, last, sessions?)}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
-  defp widen(nil, first, last), do: {first, last}
-  defp widen({a, b}, first, last), do: {min(a, first), max(b, last)}
+  # The span of the sequences the passes projected, and whether one of them folded a
+  # session event (`session_pass?/1`).
+  defp widen(nil, first, last, sessions?), do: {first, last, sessions?}
+
+  defp widen({a, b, was?}, first, last, sessions?),
+    do: {min(a, first), max(b, last), was? or sessions?}
 
   defp guarded_pass(id) do
     Repo.transact(fn -> pass(id, &unprojected/1) end)
@@ -321,7 +346,9 @@ defmodule Apiary.Runs.Projector do
       {events, run} ->
         sequences = Enum.map(events, &elem(&1, 1))
         run = advance(run)
-        {:ok, {run, {Enum.min(sequences), Enum.max(sequences), length(events)}}}
+        # The events' types are not read here. `Sessions.write/1` reads them and writes no
+        # record for a run with no session events.
+        {:ok, {run, {Enum.min(sequences), Enum.max(sequences), length(events), true}}}
     end
   end
 
@@ -348,7 +375,9 @@ defmodule Apiary.Runs.Projector do
       # The fold reads no database: the workspace it names the target by comes with the
       # run, carrying the domain whose labelling rule names it.
       workspace = %Workspace{id: run.workspace_id, domain: domain}
-      projected = projected(run, events)
+      kept? = session_pass?(events) and Apiary.Retention.due_or_pruned?(run)
+      session_events = if kept?, do: nil, else: session_events(run, events)
+      projected = run |> projected(events) |> put_results(session_events)
 
       fold =
         fold_module().fold(
@@ -360,7 +389,7 @@ defmodule Apiary.Runs.Projector do
 
       run =
         run
-        |> Ecto.Changeset.change(Map.take(fold.run, @folded_fields))
+        |> Ecto.Changeset.change(folded(fold.run, kept?))
         |> Ecto.Changeset.change(denied_count: run.denied_count + denied(fold.connections))
         |> put_target(fold.run)
         |> Repo.update!(log: false)
@@ -400,7 +429,9 @@ defmodule Apiary.Runs.Projector do
       end
 
       sequences = Enum.map(events, & &1.sequence)
-      {:ok, {run, {Enum.min(sequences), Enum.max(sequences), length(events)}}}
+
+      {:ok,
+       {run, {Enum.min(sequences), Enum.max(sequences), length(events), session_pass?(events)}}}
     else
       nil -> {:error, :not_found}
       {:events, run, []} -> {:ok, {run, nil}}
@@ -491,6 +522,57 @@ defmodule Apiary.Runs.Projector do
     else
       %{beat: beat}
     end
+  end
+
+  # The run's session events, projected or not, for a pass that has one of them, else nil:
+  # the fold reads the results already projected (`Apiary.Runs.Fold`), and the records of
+  # the run's sessions are written from all of them (`Apiary.Runs.Sessions`).
+  defp session_events(%Run{id: id}, events) do
+    if session_pass?(events), do: Sessions.events(id)
+  end
+
+  # The records of the run's sessions, after the passes have committed, for events that
+  # folded a session's start, runtime, result or exit: written in a separate transaction
+  # (`Apiary.Runs.Sessions.write/1`), so the pass does not hold the run's row while the
+  # records' foreign keys lock the queue's rows. A failure is logged by the run's id and
+  # the exception's module, and the events stay projected: the next pass that folds a
+  # session event, or a rebuild, writes the records again. The pass itself can still
+  # wait for the queue's rows: its second update of the run re-checks the run's foreign
+  # keys (`pass/2`).
+  defp write_sessions(%Run{id: id}, true) do
+    Sessions.write(id)
+  rescue
+    error -> Sessions.log_failure(id, error)
+  end
+
+  defp write_sessions(%Run{}, false), do: :ok
+
+  # The records once more, for a run a workspace's queue handed over that the passes folded
+  # an exit or a refusal of, after its end committed (`end_handed_over/1`, `end_refused/1`)
+  # (`Apiary.Runs.Sessions.write_after_end/1`). The write in `project/2` before the end is
+  # the first try; when it failed, and was logged, this is the second.
+  defp write_sessions_after_end(%Run{dispatch_run_id: queue_id, id: id} = run)
+       when is_binary(queue_id) and
+              (is_struct(run.exited_at, DateTime) or is_struct(run.refused_at, DateTime)),
+       do: Sessions.write_after_end(id)
+
+  defp write_sessions_after_end(_run), do: :ok
+
+  defp session_pass?(events), do: Enum.any?(events, &(&1.type in Sessions.types()))
+
+  # What the fold sets on the run. A run whose events retention has deleted, or is deleting,
+  # keeps its cost: the results the fold would sum are partly gone (`Apiary.Retention`).
+  defp folded(fold_run, true), do: fold_run |> Map.take(@folded_fields) |> Map.delete(:cost_usd)
+  defp folded(fold_run, false), do: Map.take(fold_run, @folded_fields)
+
+  defp put_results(projected, nil), do: projected
+
+  defp put_results(projected, session_events) do
+    results =
+      for %{type: "dev.qory.runtime.result", projected?: true} = event <- session_events,
+          do: event
+
+    Map.put(projected, :results, results)
   end
 
   defp projected_starts(%Run{id: id}) do
@@ -671,24 +753,29 @@ defmodule Apiary.Runs.Projector do
     connections |> Map.values() |> Enum.map(& &1.denied) |> Enum.sum()
   end
 
+  # The run's target. A run of a workspace's queue has its work item's target, or a
+  # prebuild its collection's, by adapter and collection ref (`Target.dispatched/1`),
+  # made in the run's workspace where it has no row yet (`Target.id_of/3`). A target seen
+  # before keeps its row, its public id and its address. Any other run has the one target
+  # at the address as the run's labels contain it (`Apiary.Runs.Target.id_at/3`), none
+  # where no target or more than one has it.
+  defp put_target(%Ecto.Changeset{data: %Run{dispatch_run_id: id} = run} = changeset, _folded)
+       when is_binary(id) do
+    case Target.dispatched(id) do
+      %{} = target ->
+        Ecto.Changeset.change(changeset,
+          target_id: Target.id_of(run.organisation_id, run.workspace_id, target)
+        )
+
+      nil ->
+        changeset
+    end
+  end
+
   defp put_target(changeset, %{target_system: system, target_path: path})
        when is_binary(system) and is_binary(path) and system != "" and path != "" do
     run = changeset.data
-
-    # A target seen before keeps its row, and so its public id.
-    :ok =
-      Target.insert_new(run.organisation_id, run.workspace_id, [%{system: system, path: path}])
-
-    target_id =
-      Repo.one!(
-        from(t in Target,
-          where: t.workspace_id == ^run.workspace_id and t.system == ^system and t.path == ^path,
-          select: t.id
-        ),
-        log: false
-      )
-
-    Ecto.Changeset.change(changeset, target_id: target_id)
+    Ecto.Changeset.change(changeset, target_id: Target.id_at(run.workspace_id, system, path))
   end
 
   defp put_target(changeset, _run), do: changeset
@@ -716,26 +803,7 @@ defmodule Apiary.Runs.Projector do
   defp insert_target_writes(_run, []), do: :ok
 
   defp insert_target_writes(run, writes) do
-    places = writes |> Enum.map(&{&1.system, &1.path}) |> Enum.uniq()
-    systems = Enum.map(places, &elem(&1, 0))
-    paths = Enum.map(places, &elem(&1, 1))
-
-    targets =
-      Repo.all(
-        from(t in Target,
-          join:
-            p in fragment(
-              "SELECT * FROM unnest(?::text[], ?::text[]) AS p(system, path)",
-              ^systems,
-              ^paths
-            ),
-          on: t.system == p.system and t.path == p.path,
-          where: t.workspace_id == ^run.workspace_id,
-          select: {{t.system, t.path}, t.id}
-        ),
-        log: false
-      )
-      |> Map.new()
+    targets = Target.ids_at(run.workspace_id, Enum.map(writes, &{&1.system, &1.path}))
 
     rows =
       for write <- writes do
@@ -771,7 +839,7 @@ defmodule Apiary.Runs.Projector do
   #   * none once the stored chunks pass `Transcript.max_file/0` bytes: the chunk that
   #     passes it is kept, so the check of the file (`Apiary.Runs.Transcript.check/2`)
   #     refuses it;
-  #   * none once `Transcript.max_chunks/0` are stored, as many as the check refuses;
+  #   * none once `Transcript.max_chunks/1` are stored, as many as the check refuses;
   #   * none once the stored chunks up to the run's projected sequence, before which every
   #     event is in, have a gap in `offset`: no chunk that arrives later can fill it. A
   #     chunk above that sequence is kept, as an event that arrives late may fill a gap
@@ -790,12 +858,14 @@ defmodule Apiary.Runs.Projector do
     chunks = new_chunks(run, chunks)
     paths = chunks |> Enum.map(& &1.path) |> Enum.uniq()
     checked = checked_paths(run, paths)
+    max_chunks = Transcript.max_chunks(run.id)
 
     {rows, states} =
       chunks
       |> Enum.group_by(& &1.path)
       |> Enum.map(fn {path, path_chunks} ->
-        kept(run, path_chunks, Map.get_lazy(checked, path, fn -> new_path(run, path) end))
+        state = Map.get_lazy(checked, path, fn -> new_path(run, path) end)
+        kept(run, path_chunks, state, max_chunks)
       end)
       |> Enum.unzip()
 
@@ -894,9 +964,9 @@ defmodule Apiary.Runs.Projector do
   end
 
   # The chunks of one path that are kept, in sequence order, given what is stored of it,
-  # and the path's row with them counted.
-  defp kept(run, chunks, state) do
-    case keep(Enum.sort_by(chunks, & &1.sequence), state, []) do
+  # and the path's row with them counted, at most `max_chunks` of the path in all.
+  defp kept(run, chunks, state, max_chunks) do
+    case keep(Enum.sort_by(chunks, & &1.sequence), state, max_chunks, []) do
       {kept, state, nil} ->
         {kept, state}
 
@@ -909,9 +979,9 @@ defmodule Apiary.Runs.Projector do
     end
   end
 
-  defp keep([], state, acc), do: {Enum.reverse(acc), state, nil}
+  defp keep([], state, _max_chunks, acc), do: {Enum.reverse(acc), state, nil}
 
-  defp keep([chunk | rest] = chunks, state, acc) do
+  defp keep([chunk | rest] = chunks, state, max_chunks, acc) do
     cond do
       state.gap ->
         {Enum.reverse(acc), state, {:gap, length(chunks)}}
@@ -919,12 +989,12 @@ defmodule Apiary.Runs.Projector do
       state.bytes > Transcript.max_file() ->
         {Enum.reverse(acc), state, {:too_large, length(chunks)}}
 
-      state.chunks >= Transcript.max_chunks() ->
+      state.chunks >= max_chunks ->
         {Enum.reverse(acc), state, {:too_many, length(chunks)}}
 
       true ->
         state = %{state | chunks: state.chunks + 1, bytes: state.bytes + byte_size(chunk.bytes)}
-        keep(rest, state, [chunk | acc])
+        keep(rest, state, max_chunks, [chunk | acc])
     end
   end
 

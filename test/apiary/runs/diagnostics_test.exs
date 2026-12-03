@@ -10,6 +10,7 @@ defmodule Apiary.Runs.DiagnosticsTest do
   import Ecto.Query, only: [from: 2]
   import Apiary.AccountsFixtures, only: [user_fixture: 0]
   import Apiary.DispatchedRunsFixtures
+  import Apiary.NodesFixtures, only: [target_fixture: 1]
   import Apiary.OrganisationsFixtures
   import Apiary.RunEventsFixtures
 
@@ -85,6 +86,15 @@ defmodule Apiary.Runs.DiagnosticsTest do
         {2, "run.exited", %{"exit_code" => 0}}
       ])
 
+      target =
+        target_fixture(%{
+          organisation_id: run.organisation_id,
+          workspace_id: run.workspace_id,
+          collection_external_ref: "R_1001",
+          system: "forge.example.com",
+          path: "acme/example"
+        })
+
       run =
         run
         |> Ecto.Changeset.change(
@@ -92,6 +102,7 @@ defmodule Apiary.Runs.DiagnosticsTest do
           exit_state: "completed",
           exit_code: 0,
           reason: "Not A Code",
+          target_id: target.id,
           target_system: "forge.example.com",
           target_path: "acme/example",
           started_at: at(1),
@@ -121,7 +132,10 @@ defmodule Apiary.Runs.DiagnosticsTest do
                "exited_at" => "2026-09-16T12:00:02Z",
                "organisation" => %{"slug" => scope.organisation.slug},
                "workspace" => %{"id" => scope.workspace.public_id},
-               "target" => %{"system" => "forge.example.com", "path" => "acme/example"}
+               "target" => %{
+                 "collection" => "R_1001",
+                 "address" => %{"system" => "forge.example.com", "path" => "acme/example"}
+               }
              }
 
       assert [%{"sequence" => 1, "type" => "dev.qory.run.started"}, %{"sequence" => 2}] =
@@ -130,6 +144,53 @@ defmodule Apiary.Runs.DiagnosticsTest do
       assert document["events"] |> hd() |> Map.fetch!("time") == "2026-09-16T12:00:01.000000Z"
       assert document["events_omitted"] == 0
       assert document["log"] == %{"text" => "", "truncated" => false}
+    end
+
+    test "has the target's collection, and an address only where it matches the contract",
+         %{schema: schema, run: run} do
+      target =
+        target_fixture(%{
+          organisation_id: run.organisation_id,
+          workspace_id: run.workspace_id,
+          collection_external_ref: "Q_support"
+        })
+
+      target_of = fn system, path ->
+        run
+        |> Ecto.Changeset.change(target_id: target.id, target_system: system, target_path: path)
+        |> Repo.update!()
+        |> then(&valid!(schema, Diagnostics.document(&1, :instance)))
+        |> get_in(["run", "target"])
+      end
+
+      assert target_of.(nil, nil) == %{"collection" => "Q_support"}
+
+      assert target_of.("forge.example.com", String.duplicate("p", 200)) == %{
+               "collection" => "Q_support",
+               "address" => %{
+                 "system" => "forge.example.com",
+                 "path" => String.duplicate("p", 200)
+               }
+             }
+
+      for {system, path} <- [
+            {"Forge.Example.com", "acme/shop"},
+            {"forge.example.com:8443", "acme/shop"},
+            {"forge.example.com", String.duplicate("p", 201)},
+            {"forge.example.com", "acme\tshop"}
+          ] do
+        assert target_of.(system, path) == %{"collection" => "Q_support"}, inspect(path)
+      end
+
+      without =
+        run
+        |> Ecto.Changeset.change(target_id: nil, target_system: "forge.example.com")
+        |> Repo.update!()
+
+      refute Map.has_key?(
+               valid!(schema, Diagnostics.document(without, :instance))["run"],
+               "target"
+             )
     end
 
     test "leaves out the machine logs for a person who is no instance admin",
@@ -453,7 +514,7 @@ defmodule Apiary.Runs.DiagnosticsTest do
 
       document = valid!(schema, Diagnostics.document(run, :instance))
 
-      assert %{"state" => "pending", "id" => id, "step" => "explore"} = document["run"]
+      assert %{"state" => "pending", "id" => id, "step" => "workflow"} = document["run"]
       assert id == run.public_id
       assert document["run"]["work_item"] == work_item.public_id
       assert document["queue"] == %{"state" => "waiting"}
@@ -646,12 +707,12 @@ defmodule Apiary.Runs.DiagnosticsTest do
       run_fields = Map.keys(document["run"])
 
       for redacted <- ~w(run_key run_key_payload run_code_sha256 registry_credential_sha256
-                         provider_secret_id model_keys provider_api) do
+                         model_keys) do
         refute redacted in run_fields
       end
     end
 
-    test "has the machine type: the claim's key, else the queued run's, with the type's name",
+    test "has the machine type: the claim's type, else the queued run's, with its name",
          %{schema: schema, scope: scope, run: run, dispatch: dispatch} = ctx do
       machine = fn ->
         valid!(schema, Jason.decode!(Diagnostics.encode(run, scope)))["run"]["machine"]
@@ -667,15 +728,15 @@ defmodule Apiary.Runs.DiagnosticsTest do
 
       set.(Apiary.Dispatches.Dispatch, dispatch.id, "browser")
       set.(Apiary.Dispatches.DispatchRun, ctx.dispatch_run.id, "standard")
-      assert machine.() == %{"key" => "browser", "name" => "Browser tests"}
+      assert machine.() == %{"type" => "browser", "name" => "Browser tests"}
 
-      # A dispatch of an answer with no offers has no key; the queued run has one.
+      # A dispatch of an answer with no offers has no type; the queued run has one.
       set.(Apiary.Dispatches.Dispatch, dispatch.id, nil)
-      assert machine.() == %{"key" => "standard", "name" => "Standard"}
+      assert machine.() == %{"type" => "standard", "name" => "Standard"}
 
-      # A key no type has today: the key alone.
+      # A type that no machine type has today: the type alone.
       set.(Apiary.Dispatches.DispatchRun, ctx.dispatch_run.id, "gone")
-      assert machine.() == %{"key" => "gone"}
+      assert machine.() == %{"type" => "gone"}
 
       # A run queued before machine types: no record of the type.
       set.(Apiary.Dispatches.DispatchRun, ctx.dispatch_run.id, "default")

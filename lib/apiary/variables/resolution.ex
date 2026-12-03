@@ -17,20 +17,25 @@ defmodule Apiary.Variables.Resolution do
   Names are compared without case: `NODE_ENV` and `node_env` are one name, and it keeps
   the spelling of the highest level that sets it. A level locks a name only against the
   levels below it; a lock of the lowest level holds nothing. A name Forager keeps for
-  itself (`Apiary.Variables.Denied.refused?/1`) or that breaks the name rule is left out,
+  itself (`Apiary.Variables.Denied.refused?/1`), an `AGENT_` name that a save refuses
+  (`Apiary.Variables.Agent.refusal/1`), or a name that breaks the name rule is left out,
   from whichever level it comes, so a level above that sets one does not pass it on.
 
-  `values/1` maps each name to its value, `%{NAME => value}`. Nothing puts them in the run
-  configuration: a run receives only its security policy. A holder's resolved variables
-  are at most #{128} names and #{65_536} bytes of names and values (`check_limits/1`), the
-  limits of the run configuration's `variables`
-  (`priv/contract/run-configuration.schema.json`); `Apiary.Variables` refuses a save that
-  would take any holder over them.
+  `values/1` maps each name to its value, `%{NAME => value}`. A run receives its workspace's
+  and its repository's resolution, less the names Forager leaves out of a run
+  (`Apiary.Variables.for_run/2`), in its run configuration's `variables`. A holder's
+  resolved variables are at most 126 names and #{65_536} bytes of names and values
+  (`check_limits/1`). The run configuration's `variables` take 128 names and 64 KiB
+  (`priv/contract/run-configuration.schema.json`), and 2 of the names are the run's own,
+  `QORY_RUN_SYSTEM` and `QORY_RUN_REPOSITORIES`, so a run takes at most 126 of a holder's.
+  `Apiary.Variables` refuses a save that would take any holder over them, and the claim
+  that registers a run refuses a run whose levels together pass them.
   """
 
-  alias Apiary.Variables.{Denied, Variable}
+  alias Apiary.Variables.{Agent, Denied, Variable}
 
-  @max_names 128
+  # 128 names in the run configuration, less the run's two.
+  @max_names 126
   @max_bytes 65_536
 
   @typedoc "A level of the chain."
@@ -50,7 +55,7 @@ defmodule Apiary.Variables.Resolution do
 
   defstruct entries: []
 
-  @doc "The most names a holder's resolution has."
+  @doc "The most names a holder's resolution has, and a run takes: 126."
   @spec max_names() :: pos_integer
   def max_names, do: @max_names
 
@@ -105,7 +110,9 @@ defmodule Apiary.Variables.Resolution do
   defp take(_level, _variable, acc), do: acc
 
   defp valid_name?(name),
-    do: Regex.match?(Variable.name_format(), name) and not Denied.refused?(name)
+    do:
+      Regex.match?(Variable.name_format(), name) and not Denied.refused?(name) and
+        is_nil(Agent.refusal(name))
 
   @doc """
   values/1 is the resolution as a map of each name to its value, `%{NAME => value}`.

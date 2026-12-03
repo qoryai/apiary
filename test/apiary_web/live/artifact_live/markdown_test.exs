@@ -1,8 +1,8 @@
 defmodule ApiaryWeb.ArtifactLive.MarkdownTest do
   # The Markdown of a document artifact as its view shows it
-  # (`ApiaryWeb.ArtifactLive.Markdown`): no raw HTML, links of http, https and mailto
-  # only, no image loaded, headings two levels down, Mermaid blocks marked for the hook,
-  # and texts past the bounds as written.
+  # (`ApiaryWeb.ArtifactLive.Markdown`): no raw HTML, links of http, https and mailto and
+  # of the pages of this Qory Apiary only, no image loaded, headings two levels down,
+  # Mermaid blocks marked for the hook, and texts past the bounds as written.
   use ExUnit.Case, async: true
 
   alias ApiaryWeb.ArtifactLive.Markdown
@@ -31,7 +31,8 @@ defmodule ApiaryWeb.ArtifactLive.MarkdownTest do
     out =
       html("""
       [web](https://example.com/a) [plain](http://example.com/b) [mail](mailto:dana@example.com)
-      [js](javascript:alert(1)) [data](data:text/html,x) [rel](/admin) [user](https://a:b@example.com)
+      [js](javascript:alert(1)) [data](data:text/html,x) [user](https://a:b@example.com)
+      [word](admin) [dot](./admin) [query](?q=1) [frag](#f)
       """)
 
     assert out =~ ~s(href="https://example.com/a")
@@ -39,10 +40,189 @@ defmodule ApiaryWeb.ArtifactLive.MarkdownTest do
     assert out =~ ~s(href="mailto:dana@example.com")
     refute out =~ "javascript:"
     refute out =~ "data:"
-    refute out =~ ~s(href="/admin")
+    refute out =~ ~s(href="admin")
+    refute out =~ ~s(href="./admin")
+    refute out =~ ~s(href="?q=1")
+    refute out =~ ~s(href="#f")
     refute out =~ "a:b@"
     assert out =~ "js"
     assert out =~ ~s(rel="nofollow noopener noreferrer")
+  end
+
+  @path "/acme/main/work/7/artifacts/av_1"
+
+  test "a link to a page of this Qory Apiary is a plain link with no icon and no new tab" do
+    out = html("[submission v1](#{@path}?a=1&b=2#top) and [site](https://example.com/x)")
+
+    assert out =~ ~s(<a href="#{@path}?a=1&amp;b=2#top">submission v1</a>)
+    refute out =~ "qint"
+    refute out =~ ".invalid"
+
+    # The link to another site keeps its icon, its new tab and its words for a reader.
+    assert out =~
+             ~s(<a href="https://example.com/x" target="_blank" rel="nofollow noopener noreferrer">site<span class="q-ticket-ext)
+
+    assert out =~ "(opens in a new tab)"
+
+    assert length(String.split(out, "q-ticket-ext")) == 2
+  end
+
+  test "a link to the host of this Qory Apiary is a link to its path, with no icon" do
+    own = ApiaryWeb.Endpoint.struct_url()
+    base = "#{own.scheme}://#{own.host}:#{own.port}"
+
+    other = "#{own.scheme}://#{own.host}.example.com:#{own.port}"
+
+    out = html("[a](#{base}#{@path}) [b](#{base}) [c](#{other}/x) [d](#{base}1/x)")
+
+    assert out =~ ~s(<a href="#{@path}">a</a>)
+    assert out =~ ~s(<a href="/">b</a>)
+    # Another host, though its name starts with this one's, and another port, are other sites.
+    assert out =~ ~s(href="#{other}/x")
+    assert out =~ ~s(href="#{base}1/x")
+    assert length(String.split(out, "q-ticket-ext")) == 3
+  end
+
+  test "a link of this Qory Apiary has no icon in a list, a heading and under emphasis" do
+    out = html("# [h](#{@path})\n\n- *[e](#{@path}/files/a.md)*\n- [x](https://example.com)")
+
+    assert out =~ ~s(<h3><a href="#{@path}">h</a></h3>)
+    assert out =~ ~s(<em><a href="#{@path}/files/a.md">e</a></em>)
+    assert length(String.split(out, "q-ticket-ext")) == 2
+  end
+
+  test "a link or text with the marker host of a render is no link of this Qory Apiary" do
+    # The renderer's token is random per render, so a document cannot write the marker
+    # host: a link to an address like it is a link to another site, and text is text.
+    fake = "qint" <> String.duplicate("0", 32) <> ".invalid"
+
+    out = html("[a](https://#{fake}/x) https://#{fake}/y and `#{fake}` and #{fake}/z")
+
+    assert out =~ ~s(<a href="https://#{fake}/x" target="_blank")
+    assert out =~ "q-ticket-ext"
+    assert out =~ "<code>#{fake}</code>"
+    assert out =~ " and #{fake}/z"
+    refute out =~ ~s(<a href="/x")
+    refute out =~ ~s(<a href="/y")
+  end
+
+  test "a path with a character outside the allowed set, or an encoded slash, stays text" do
+    for url <- [
+          "/x>y",
+          "/x'y",
+          "/x\0y",
+          "/x\x7Fy",
+          "/x%2F%2Fevil",
+          "/x%2fevil",
+          "/x%5Cevil",
+          "/x%5cevil",
+          "/%2F%2Fevil.example",
+          "/%5Cevil.example"
+        ] do
+      assert Markdown.site_path(url) == nil, inspect(url)
+      refute html("[a](<#{url}>)") =~ "<a ", inspect(url)
+    end
+  end
+
+  test "a path with a dot segment stays text, also as %2e" do
+    for url <- [
+          "/.//evil.example",
+          "/./x",
+          "/a/./b",
+          "/a/../b",
+          "/..",
+          "/.",
+          "/%2e//evil.example",
+          "/%2E%2E/x",
+          "/.%2e/x",
+          "/a/%2e%2E",
+          "/a/..?q=1",
+          "/a/.#f"
+        ] do
+      assert Markdown.site_path(url) == nil, inspect(url)
+      refute html("[a](<#{url}>)") =~ "<a ", inspect(url)
+    end
+
+    # A dot inside a name, or in the query or fragment, is no dot segment.
+    for url <- ["/a.b/c", "/a/...", "/a/b.", "/a?q=/../x", "/a#/./x", "/.well-known/x"] do
+      assert Markdown.site_path(url) == url, inspect(url)
+    end
+  end
+
+  test "an absolute URL of this host and port keeps the rules of a path, the host exactly" do
+    own = ApiaryWeb.Endpoint.struct_url()
+    base = "#{own.scheme}://#{own.host}:#{own.port}"
+
+    # A path of `//` start, a dot segment, a host with a trailing dot, or another scheme's
+    # default port is another site: it keeps its icon.
+    out =
+      html(
+        "[a](#{base}//evil.example) [b](#{base}/./x) [c](#{own.scheme}://#{own.host}.:#{own.port}/x) " <>
+          "[d](#{own.scheme}://#{own.host}/x)"
+      )
+
+    assert length(String.split(out, "q-ticket-ext")) == 5
+    refute out =~ ~s(<a href="/)
+
+    # The host in another case is the same host.
+    upper = "#{own.scheme}://#{String.upcase(own.host)}:#{own.port}"
+    assert html("[a](#{upper}/x)") =~ ~s(<a href="/x">a</a>)
+  end
+
+  test "an entity in a link address is decoded before the check" do
+    for text <- ["[a](/x&quot;y)", "[a](/x&#10;y)", "[a](/x&#9;y)", "[a](/x&#92;y)"] do
+      out = html(text)
+      refute out =~ "<a ", inspect(text)
+    end
+
+    # The same address with an entity that is a safe character is a link.
+    assert html("[a](/x&amp;y)") =~ ~s(<a href="/x&amp;y">a</a>)
+  end
+
+  test "an image with a path is its words, never a link of this Qory Apiary" do
+    out = html("![Form](/acme/main/work/7/artifacts/av_1/files/form.png)")
+
+    refute out =~ "<a "
+    refute out =~ "<img"
+    assert out =~ "Image: Form"
+  end
+
+  test "site_path/1 takes a path that starts with one slash and the host of this Qory Apiary" do
+    own = ApiaryWeb.Endpoint.struct_url()
+
+    assert Markdown.site_path("/a") == "/a"
+    assert Markdown.site_path("/a/b?x=1&y=2#f") == "/a/b?x=1&y=2#f"
+    assert Markdown.site_path("/") == "/"
+    assert Markdown.site_path("http://#{own.host}:#{own.port}/a?b#c") == "/a?b#c"
+    assert Markdown.site_path("HTTP://#{String.upcase(own.host)}:#{own.port}") == "/"
+
+    for url <- [
+          "//example.com",
+          "//example.com/x",
+          "/\\example.com",
+          "\\/example.com",
+          "/\texample.com",
+          "/ a",
+          "/a\nb",
+          "/a\"b",
+          "/<a",
+          "/é",
+          "./x",
+          "../x",
+          "x",
+          "",
+          "?q",
+          "#f",
+          "javascript:alert(1)",
+          "data:text/html,x",
+          "mailto:a@example.com",
+          "https://example.com/a",
+          "https://a:b@#{own.host}:#{own.port}/a",
+          "ftp://#{own.host}:#{own.port}/a",
+          nil
+        ] do
+      assert Markdown.site_path(url) == nil, inspect(url)
+    end
   end
 
   test "loads no image: it is a link with its words" do
@@ -180,6 +360,196 @@ defmodule ApiaryWeb.ArtifactLive.MarkdownTest do
     refute out =~ "<b>"
     assert out =~ "<pre><code>IO.puts(1)"
     refute out =~ "language-"
+  end
+
+  describe "a diff block" do
+    @picture """
+    ```diff
+    --- a/src/components/CourtCard.tsx
+    +++ b/src/components/CourtCard.tsx
+    @@ -12,3 +12,3 @@
+           <button className="btn-primary">
+    -        Book now
+    +        Book this court
+           </button>
+    ```
+    """
+
+    test "is the diff box of the harness update page, with its path and one line changed" do
+      out = html(@picture)
+
+      assert out =~
+               ~s(<div class="q-diffbox q-diffbox-flat"><div class="q-dpanel">) <>
+                 ~s(<div><span>src/components/CourtCard.tsx</span><span>1 line changed</span></div>) <>
+                 ~s(<div class="q-dlines" tabindex="0">)
+
+      assert out =~
+               ~s(<div class="q-ctx"><i></i>      &lt;button className=&quot;btn-primary&quot;&gt;</div>)
+
+      assert out =~ ~s(<div class="q-del"><i>-</i>        Book now</div>)
+      assert out =~ ~s(<div class="q-add"><i>+</i>        Book this court</div>)
+      assert out =~ ~s(<div class="q-ctx"><i></i>      &lt;/button&gt;</div>)
+      refute out =~ "@@"
+      refute out =~ "+++"
+      refute out =~ "<pre"
+      refute out =~ "<p>"
+    end
+
+    test "counts the added and the removed lines, in the plural for several" do
+      out = html("```diff\n+++ b/a.txt\n-one\n-two\n+three\n four\n+five\n+six\n```")
+
+      assert out =~ "<span>a.txt</span><span>4 lines changed</span>"
+      assert out =~ ~s(<div class="q-ctx"><i></i>four</div>)
+    end
+
+    test "has the path of the +++ header, or the --- header, without a/ or b/" do
+      assert html("```diff\n+++ plain/x.ex\n+a\n```") =~ "<span>plain/x.ex</span>"
+      assert html("```diff\n--- a/old/y.ex\n+++ /dev/null\n-a\n```") =~ "<span>old/y.ex</span>"
+
+      assert html("```diff\n--- a/old/z.ex\n+++ b/new/z.ex\n-a\n+b\n```") =~
+               "<span>new/z.ex</span>"
+    end
+
+    test "has an empty path where the block has no header" do
+      out = html("```diff\n-old\n+new\n```")
+
+      assert out =~ "<span></span><span>1 line changed</span>"
+      assert out =~ ~s(<div class="q-del"><i>-</i>old</div>)
+    end
+
+    test "shows a removed line of dashes as a row, not as a header" do
+      out = html("```diff\n--- a/f.md\n+++ b/f.md\n--- old rule\n+new\n```")
+
+      assert out =~ ~s(<div class="q-del"><i>-</i>-- old rule</div>)
+      assert out =~ "1 line changed"
+    end
+
+    @two_files """
+    ```diff
+    diff --git a/a.ex b/a.ex
+    index 111..222 100644
+    --- a/a.ex
+    +++ b/a.ex
+    @@ -1 +1 @@
+    -a
+    +b
+    diff --git a/b.ex b/b.ex
+    index 333..444 100644
+    --- a/b.ex
+    +++ b/b.ex
+    @@ -1 +1 @@
+    -c
+    +d
+    +e
+    ```
+    """
+
+    test "is one box for a block of several files, with an empty path and one count" do
+      out = html(@two_files)
+
+      assert length(String.split(out, "q-diffbox q-diffbox-flat")) == 2
+      assert out =~ "<span></span><span>3 lines changed</span>"
+      assert length(String.split(out, ~s(<div class="q-del">))) == 3
+      assert length(String.split(out, ~s(<div class="q-add">))) == 4
+      refute out =~ "diff --git"
+      refute out =~ "index 111"
+      refute out =~ "q-ctx"
+    end
+
+    test "keeps a --- and a +++ line among the rows as a removed and an added line" do
+      out = html("```diff\n--- a/f.ex\n+++ b/f.ex\n@@ -1 +1 @@\n a\n--- drop\n+++ add\n```")
+
+      assert out =~ "<span>f.ex</span><span>1 line changed</span>"
+      assert out =~ ~s(<div class="q-del"><i>-</i>-- drop</div>)
+      assert out =~ ~s(<div class="q-add"><i>+</i>++ add</div>)
+    end
+
+    test "has a file header after a diff line anywhere in the block" do
+      out = html("```diff\n-a\ndiff --git a/g.ex b/g.ex\n--- a/g.ex\n+++ b/g.ex\n+b\n```")
+
+      assert out =~ "<span>g.ex</span><span>1 line changed</span>"
+      refute out =~ "diff --git"
+      refute out =~ "--- a/g.ex"
+    end
+
+    test "ends a run of changed lines at a hunk header" do
+      assert html("```diff\n-a\n+b\n```") =~ "1 line changed"
+
+      out = html("```diff\n-a\n@@ -9 +9 @@\n+b\n```")
+
+      assert out =~ "2 lines changed"
+      refute out =~ "@@"
+    end
+
+    test "has the path of a quoted header without its quotes and without a/ or b/" do
+      out = html(~s(```diff\n--- "a/x y.ex"\n+++ "b/x y.ex"\n+a\n```))
+
+      assert out =~ "<span>x y.ex</span>"
+    end
+
+    test "drops only the No newline note, and keeps another line that starts with a backslash" do
+      out = html("```diff\n-a\n\\ No newline at end of file\n+b\n\\ other note\n```")
+
+      refute out =~ "No newline"
+      assert out =~ ~s(<div class="q-ctx"><i></i>\\ other note</div>)
+      assert out =~ "1 line changed"
+    end
+
+    test "has the count with the language's grouping" do
+      out = html("```diff\n" <> String.duplicate("+x\n", 1234) <> "```")
+
+      assert out =~ "<span>1,234 lines changed</span>"
+    end
+
+    test "is an empty box for an empty block" do
+      out = html("```diff\n```")
+
+      assert out =~ "<span></span><span>0 lines changed</span>"
+      assert out =~ ~s(<div class="q-dlines" tabindex="0"></div>)
+    end
+
+    test "leaves a forged placeholder as plain text" do
+      forged = "QDIFF" <> String.duplicate("0", 32) <> Base.encode16("+a", case: :lower) <> "Z"
+      out = html(forged)
+
+      refute out =~ "q-diffbox"
+      assert out =~ forged
+    end
+
+    test "is a plain code block where the language word is not exactly diff" do
+      out = html(~s(```diff" onclick=x\n+a\n```))
+
+      refute out =~ "q-diffbox"
+      refute out =~ "onclick"
+      assert out =~ "<pre><code>+a"
+    end
+
+    test "escapes the HTML of a line and of the path" do
+      out =
+        html(
+          "```diff\n+++ b/<img src=x onerror=alert(1)>.ex\n-<script>alert(1)</script>\n+<b onclick=\"x()\">&</b>\n```"
+        )
+
+      refute out =~ "<script"
+      refute out =~ "<img"
+      refute out =~ "<b "
+      assert out =~ "&lt;script&gt;alert(1)&lt;/script&gt;"
+      assert out =~ "&lt;b onclick=&quot;x()&quot;&gt;&amp;&lt;/b&gt;"
+      assert out =~ "&lt;img src=x onerror=alert(1)&gt;.ex"
+    end
+
+    test "is a box inside a list item and a quote too" do
+      assert html("- item\n\n  ```diff\n  +a\n  ```") =~ "q-diffbox"
+      assert html("> ```diff\n> +a\n> ```") =~ "q-diffbox"
+    end
+
+    test "leaves a block of another language as it was" do
+      out = html("```elixir\nIO.puts(1)\n```\n\n```\n+not a diff\n```")
+
+      assert out =~ "<pre><code>IO.puts(1)"
+      assert out =~ "<pre><code>+not a diff"
+      refute out =~ "q-diffbox"
+    end
   end
 
   test "moves headings down two levels" do

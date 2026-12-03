@@ -15,8 +15,8 @@ defmodule Apiary.Stacks.Document do
   #      reductions of the budget, the work of one 50 ms interval between two reads of
   #      the reductions, or whose read runs past the reader's backstop of 10 seconds,
   #      may get a different answer there than at the save.
-  #   2. A key the run contract's harness section does not take, such as a machine key
-  #      (`runtime`, `model`) or `git`, `env`, `worktree`, `exports` or `target`.
+  #   2. A key the run contract's harness section does not take, such as a machine
+  #      harness setting (`runtime`, `model`) or `git`, `env`, `worktree`, `exports` or `target`.
   #   3. The kind of document: one with `extends` has no `workflows`, and one without
   #      `extends` has `modules`. The run contract's schema refuses both too, in words
   #      that name neither key.
@@ -35,12 +35,14 @@ defmodule Apiary.Stacks.Document do
   #      address's shape. Then each text `ref` of those sources (`ref_error/1`).
   #   6. The run contract's `harness_section` (`documents.schema.json` beside this file,
   #      vendored from the integrations contract at the commit in `.contract-ref`
-  #      beside it),
-  #      validated with JSV: git sources and exports only, no `{path}` source, no module
-  #      by name alone, no `link`. A bare `{git, ref}` source, the root of a remote
-  #      source, is allowed. A document with `extends` extends that base and has no
-  #      `workflows`; one without `extends` defines a stack: it lists at least one module
-  #      and may contain `workflows`.
+  #      beside it), validated with JSV: git sources and exports only, no `{path}`
+  #      source, no module by name alone. A bare `{git, ref}` source, the root of a
+  #      remote source, is allowed. A document with `extends` extends that base and has
+  #      no `workflows`; one without `extends` defines a stack: it lists at least one
+  #      module and may contain `workflows`, each with `access`, `plan`, `tier`,
+  #      `judges`, `review_group`, `runs_locked_checks` and `before_session`. A workflow
+  #      with `plan` has `access: write`. The schema refuses no member that it does not
+  #      define below the top level, such as a module's `link`.
   @moduledoc false
 
   @behaviour JSV.Resolver
@@ -475,6 +477,7 @@ defmodule Apiary.Stacks.Document do
           JSV.normalize_error(error)
 
         bind_refusal(section, pointer(place))
+        workflow_refusal(section, pointer(place))
 
         refuse("does not follow the harness format at %{place}: %{rule}",
           place: place,
@@ -483,34 +486,14 @@ defmodule Apiary.Stacks.Document do
     end
   end
 
-  # The kinds of a `bind` in the run contract's harness section.
-  @bind_kinds ~w(agents commands skills)
+  # The kinds of a `bind` whose roles take one name only: an agents role takes one name or
+  # a list of 1 or more.
+  @single_name_kinds ~w(commands skills)
 
-  # A schema refusal under `bind` in words that start with the fix: a flat key such as
-  # `agents/developer`, a kind the contract does not define, or a list of names for one
-  # role. Any other refusal, such as a name's pattern, keeps the schema's words.
-  defp bind_refusal(_section, ["bind", key]) when key not in @bind_kinds do
-    if String.contains?(key, "/"),
-      do:
-        refuse(
-          dgettext_noop(
-            "errors",
-            "Write bind by kind, then by role, such as " <>
-              "bind: {agents: {developer: web-developer}}: %{key} is a flat key."
-          ),
-          key: key
-        ),
-      else:
-        refuse(
-          dgettext_noop(
-            "errors",
-            "Use agents, commands or skills under bind: %{key} is not a kind."
-          ),
-          key: key
-        )
-  end
-
-  defp bind_refusal(%{"bind" => bind}, ["bind", kind, role]) when kind in @bind_kinds do
+  # A schema refusal under `bind` in words that start with the fix: a list of names for a
+  # commands or skills role, or an empty list for an agents role. Any other refusal, such
+  # as a name's pattern, keeps the schema's words.
+  defp bind_refusal(%{"bind" => bind}, ["bind", kind, role]) when kind in @single_name_kinds do
     case bind do
       %{^kind => %{^role => names}} when is_list(names) ->
         refuse(dgettext_noop("errors", "Give one name per role: %{place} is a list."),
@@ -522,7 +505,48 @@ defmodule Apiary.Stacks.Document do
     end
   end
 
+  defp bind_refusal(%{"bind" => %{"agents" => agents}}, ["bind", "agents", role]) do
+    case agents do
+      %{^role => []} ->
+        refuse(dgettext_noop("errors", "Give 1 or more agents for %{place}: the list is empty."),
+          place: "bind.agents.#{role}"
+        )
+
+      _other ->
+        :ok
+    end
+  end
+
   defp bind_refusal(_section, _pointer), do: :ok
+
+  # A schema refusal of a workflow of a stack the document defines, in words that start
+  # with the fix: a plan on a workflow without `access: write`. Any other refusal keeps
+  # the schema's words.
+  defp workflow_refusal(%{"workflows" => workflows}, ["workflows", name]) do
+    case workflows do
+      %{^name => %{"plan" => _plan} = workflow} when not is_map_key(workflow, "access") ->
+        plan_refusal(name)
+
+      %{^name => %{"plan" => _plan, "access" => access}} when access != "write" ->
+        plan_refusal(name)
+
+      _other ->
+        :ok
+    end
+  end
+
+  defp workflow_refusal(_section, _pointer), do: :ok
+
+  defp plan_refusal(name) do
+    refuse(
+      dgettext_noop(
+        "errors",
+        "Set access: write on workflow %{workflow}, or remove its plan: " <>
+          "only a workflow with access: write takes a plan."
+      ),
+      workflow: name
+    )
+  end
 
   # The keys of a JSON pointer such as `#/bind/agents~1developer`: `["bind",
   # "agents/developer"]`.

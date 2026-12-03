@@ -12,11 +12,807 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Added
 
+<!-- feature: workflow_model -->
+- A finding can have the severity `needs-approval`. It never refuses a run's `passed`
+  verdict; the gate card lists the open ones above Approve, and Approve, Confirm or Accept
+  as it is accepts them as the member. A run cannot close one (400 `invalid_request`).
+  While one is open, a move forward is refused and a gate `none` waits.
+<!-- /feature -->
+<!-- feature: factory -->
+- A run that composes a harness from private sources gets a read-only token for each linked
+  account, from that account's integration. The run's gateway sets the token only while it
+  fetches the harness, before the first session. Each token sent or refused has an Activity
+  entry. A private harness source assigned to an organisation gives a run a read token only
+  when Qory Apiary provides both the run's gateway and its machine.
+<!-- /feature -->
+<!-- feature: factory -->
+- An adapter's apply item may list `methods`, the HTTP methods that the credential's value
+  is set on, such as `GET` and `HEAD`. Qory Apiary copies the list unchanged into the items
+  of `work-1`, `push-1` and the harness entries in the run configuration, and into the
+  sealed value. An item of the adapter's answer to the run-credential call must lie inside
+  one item of the entry on every member, its methods included: an answer item with a
+  method that the entry item does not list, or with no `methods` where the entry item has
+  some, is refused (`method_outside_entry`). The integration and run contract copies move
+  to `f00e38a`, and the copy of Forager's contract to `42f0a41`, whose run configuration
+  and sealed value take `methods` on an apply item, written after `paths`.
+<!-- /feature -->
+<!-- feature: factory -->
+- An organisation's connection to an adapter has one external account. The server returns
+  409 `connection_held` for a grant report with another ref than the connection's grant
+  that has not ended, and nothing changes: no grant, no pass spent, no feed entry. A report
+  of the same ref replaces the grant, and once that grant ends, a report of another ref is
+  accepted. The check comes after `pass_unknown` and `grant_taken`. A unique index allows
+  one grant that has not ended per connection; its migration fails on a database where a
+  connection has two. When a connect return has the outcome `refused` and the reason
+  `connection_held`, the page shows: “Uninstall the app from the account you just chose, in
+  that account's Acme settings. To use that account here, disconnect the connected account
+  first, then install again.”
+<!-- /feature -->
+- Each session of a run has a record, which Qory Apiary keeps when the run's events are
+  deleted. The record has the session's work item, target, stage, workflow, attempt,
+  session number, start and end, duration, turns, tokens in and out with cache reads and
+  writes, cost and model, and whether a result line was an error. The attempt is that of the
+  run of the queue: a run that continues a paused run has the paused run's attempt plus 1,
+  and the paused run keeps its record as attempt 1. A value that the runtime did not report
+  is empty, never 0. No page shows the records yet. A run's events written before this
+  change have no record until the run is projected again. A record is written after the
+  run's events are projected, and once more after the end of the run of the queue it belongs
+  to is committed, whichever end it is (exit, refusal, lost, machine stopped, or an input
+  that could not be formed), so a write that failed before the end is made good. A run whose
+  events are deleted, or are due to be, gets no new record and keeps its cost.
+<!-- feature: factory, secrets -->
+- A key report that names a session also counts into that session's record, for each key and
+  limit window, the first and the last utilization that the gateway reported and their
+  difference, the share. A report with no session changes no record. The key states that
+  decide which key a run uses are as before.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- On **Workspace settings › Artifact types**, a type that the process marks `deliver` has
+  the mark **Set by the harness** and no **Edit** and no **Delete**. The page shows a line
+  under the table with the reason and the step to change the schema, which is a link to
+  **Harness settings**. With the `operator_infrastructure` flag on, the step for the
+  organisation's owners and admins in a workspace that an operator operates is to ask the
+  operator. With the flag off, the link shows. The change and the delete are refused on
+  the server too. A type that an older process version in use marks `deliver` stays
+  locked. A run cannot withdraw a name of a type that its process version or the work
+  item's marks `deliver`: the run API returns `422` `type_not_withdrawable`. No version
+  saved earlier is changed: a version saved before this change has `submit` and no
+  delivered entries in its template record, so it locks no type. A type is locked only
+  by a version saved later from a template whose entry of that type has `deliver`. A
+  run's version of a delivered type is checked against the `json_schema` of the type's
+  entry in the record of the run's process version, not against the workspace's type, so
+  two runs on two process versions each use their version's schema.
+- The JSON Schema of a custom structured type may refer to the primitives of the harness,
+  `https://qory.dev/contracts/harness/v1/primitives.schema.json#/$defs/<name>`, as the
+  type `pull-request` of the Qory harness does. Qory Apiary keeps a copy of qory's
+  `primitives.schema.json` in `priv/contract/harness/v1/`, at the qory commit of its copy
+  of `process.schema.json`, and resolves that address from the copy: at **Update from
+  harness**, at a start from a harness source, on the Artifact types page and at each
+  push. No schema is fetched over the network. A `$ref` to a name that the primitives
+  lack, or to another remote address, other than the JSON Schema meta-schemas that JSV
+  has, cannot be built. A template with such a type is refused at **Update from
+  harness** and at a start from a harness source; the Qory start at sign-up saves the
+  types of the Qory template without that check.
+<!-- /feature -->
+<!-- feature: factory -->
+- **OpenAI API key** and **OpenAI subscription** are model providers, and **Codex** is a
+  runtime. Under **Organisation settings › Model providers › New model provider**, the
+  provider choice lists both, and the API key's help reads “Get the key from the provider
+  first: create an API key in the OpenAI Platform.” **OpenAI API key** lists 6 models and
+  **OpenAI subscription** 10, each with its effort values, which Workspace settings › Model
+  offers in the tiers when **Provider** is one of them. **Runtime** then shows **Codex**,
+  with the line “Codex is the only runtime that works with OpenAI API key.” A run with an
+  OpenAI subscription key sets the key only under `/backend-api/codex/*` on `chatgpt.com`,
+  and with the header `chatgpt-account-id`, as the entries below say.
+- The link to a vendor's terms in a provider's help names that provider's vendor, such as
+  “Anthropic's terms”.
+<!-- /feature -->
+<!-- feature: secrets -->
+- **Add an integration** has a card for **Codex**, “OpenAI's coding agent.”, beside
+  **Claude Code**. A custom service's declaration may no longer use `OPENAI_API_KEY` as a
+  placeholder name, as Codex reads its key from that variable (`placeholder_conflict`).
+- A workspace variable named `OPENAI_API_KEY` or `CODEX_API_KEY` is left out of every run,
+  as Forager's deny list names both as model keys. The save works, and the variable form
+  and list say “OPENAI_API_KEY is on Forager's deny list.”
+<!-- /feature -->
+<!-- feature: observability -->
+- On a run's page, a Codex session shows its session events and the version it started
+  with, and no note that it sends none. The note “Only Claude Code and Codex send session
+  events.” stays for a program that is no runtime of the catalogue, and names the runtimes
+  of the catalogue.
+<!-- /feature -->
+<!-- feature: factory, secrets -->
+- A key of an **OpenAI subscription** is made with a device sign-in. Each key form
+  (**Add key**, **Edit key**, **New model provider**, the set-up's Model step, and a
+  secret's **Add value** and **Change value**) has the button **Sign in with ChatGPT**. The
+  form shows the page to open, the code with **Copy**, the time it works until, the line
+  “Approve only a code you started yourself.”, and **Cancel**. Qory Apiary polls, at most
+  once every 5 seconds whatever interval OpenAI sends, until the person approves, cancels
+  or leaves, or the code expires, and **Save** stores the tokens encrypted. A code of more
+  than 64 characters is a bad response from OpenAI and fails the sign-in. A failed sign-in
+  (an expired code, device code sign-in off, a failed call to OpenAI, a response with no
+  account id, a sign-in that cannot be saved) shows a fix line and a cause line. A save
+  before the sign-in shows what to click. A key that needs a new sign-in has the button in
+  **Edit key** and in its row. An entry without `oauth_device` has no button. No token or
+  code appears in a page, a log line or an audit entry. A run that claims the key gets its
+  access token, as a later entry says.
+- The description of the **OpenAI subscription** provider says “Runs use your ChatGPT
+  subscription through a sign-in that Qory Apiary makes with OpenAI's device code.” in
+  place of “… through the sign-in that `codex login` creates.” The rest of the text is as
+  before.
+- Qory Apiary refreshes the sign-in of an **OpenAI subscription** key, one refresh at a time
+  for each key, in the way `codex` does: when the access token's `exp` is near, or, for a
+  token whose `exp` cannot be read, 8 days after the last refresh. A run's request refreshes
+  within 330 seconds of `exp`, and one that the schedule starts within 300 seconds, as
+  `codex` does. The run's lead is 30 seconds longer because the gateway renews a run's token
+  5 minutes before it expires, and a request a few seconds earlier would get the same token
+  and make the gateway call again 30 seconds later. A separate job, every 6 hours, refreshes
+  each sign-in that has not been refreshed for 7 days; a pass reads at most 20 pages of 50
+  sign-ins and starts after the last sign-in that the previous pass read; at the end of the
+  list it goes on from the oldest sign-in. The position is per node, kept in memory, and
+  lost when the node restarts: the next pass then starts at the oldest sign-in. A sign-in is
+  not refreshed again within 60 seconds of a refresh. The refresh is one HTTPS call to the
+  token address of the provider's catalogue entry, `https://auth.openai.com/oauth/token`,
+  with the refresh token, the client id of the entry and the reason (`proactive_expiry` or
+  `scheduled`); the server needs outbound HTTPS to `auth.openai.com`. A refresh keeps the
+  key's states and the copies that runs hold. The call and the write of its result run in a
+  task that is linked to no caller, so the new refresh token is stored even when the caller
+  stops waiting; a caller that stops waiting gets the old access token while it is valid. A
+  key renamed while a call is in flight keeps the result under its new name. A new
+  sign-in, or a key deleted, while a call is in flight keeps what the key has, and the result
+  is dropped. A new refresh token that the key cannot store, such as one past the size of a
+  value, is written once more at once; if that fails too, the key shows **Needs a new
+  sign-in** with the cause `token_not_stored` and the line “Qory Apiary could not save the
+  new sign-in on <time>.”, because the stored refresh token is replaced. A refresh whose new
+  access token has no account id keeps the stored sign-in, drops the new tokens and shows
+  **Needs a new sign-in** with the cause `no_account` and the line “OpenAI returned no
+  account id on <time>.”; a run that needs the key waits with the sign-in line until a new
+  sign-in is made with the device sign-in. The check of the `model_key_logins` table lists
+  the seventh cause. A node that is stopping starts no refresh and takes no lease, and a caller gets the stored token while it
+  is valid, else no token. A refresh that is already running when the node stops has 40
+  seconds from the SIGTERM with the grace that a deploy has (the endpoint stops for 20
+  seconds, Oban for 15, then the process is killed); the 75 seconds that the write is
+  allowed apply only with a longer grace. The call ends within 20 seconds. A call that is
+  ended before OpenAI returns a response counts as no failure, writes no Activity line and
+  leaves the key as it was. After a stop between OpenAI's response and the write, the next
+  refresh uses the stored, replaced refresh token; OpenAI accepted it in a check on
+  2026-11-18, and if it no longer does, the key shows **Needs a new sign-in** with the cause
+  `refresh_token_reused`. The deploy recipe is not changed. When OpenAI rejects the refresh
+  token for good (an expired, used or revoked token, `invalid_grant`, or a 401), the key
+  shows **Needs a new sign-in**, with the time of the rejection, and no further call is made
+  until a new sign-in is made. When a call fails for a reason that may pass (a 5xx or 429
+  answer, a timeout, a network error or an answer that is no refresh), the next call is made
+  30 seconds later at the earliest, then twice as long for each failure in a row, up to 10
+  minutes, and the key keeps its access token while that token is valid. The organisation's
+  Activity has one line when a key's refresh starts to fail and one when it works again:
+  “Qory Apiary refreshed the sign-in of the key … of …”. The failure line has the cause in
+  words and the code in brackets: “Sign in again on the key … of …” for a refusal that
+  stays, and, for a failure that may pass, the time of the next call. The failed calls
+  between the two leave no line. An organisation without the `secrets` feature, or marked
+  for deletion, makes no call. No Activity line contains a token or a part of OpenAI's
+  answer.
+- A run that uses an **OpenAI subscription** key gets the key's access token, not the
+  stored sign-in, and its refresh token never leaves the vault. A run's secrets request is
+  answered the access token with the time it expires, and the gateway asks again 5 minutes
+  before. A refresh that is due at the request is made first, and the request waits for it
+  until 2 seconds before its 8-second deadline, which leaves that time for the seal and the
+  answer. When the provider returns 401 to the token, the
+  gateway lists the key in `unauthorized` of its next request, and the request refreshes
+  the token with the reason `unauthorized_recovery`, at most once in 5 minutes for each
+  key; inside those 5 minutes the answer is `unavailable` (503) and the gateway asks again.
+  When the 401 was for a token older than the one the key holds now, because a refresh
+  came between, the answer is the newer token, with no refresh. A key that needs a new
+  sign-in, or a new value, is answered `credential_unavailable` (409), with no call.
+  The run keeps `paths` from the provider's catalogue entry (up to 32) and the header and
+  the claim of the account id in its API, once for the run; the claim is a JSON pointer
+  into the access token. The server reads the account id and the expiry from the access
+  token with no call to OpenAI: a stored access token with no account id counts as a
+  sign-in that needs a new one. The account id is read by the rules of the Forager
+  gateway, so a run waits where its gateway would refuse the token: a payload over 8 KiB,
+  a member name twice on the way to the account id, and an account id that is empty, has a
+  space or a tab at either end, or has a control character count as no account id; a
+  padded base64 payload is read.
+- A claim treats a key that needs a new sign-in as a cooldown with no end: the run waits,
+  and starts on another key of its provider or a fallback, if it has one that is free. A
+  sign-in whose access token expires before the end of the run's longest time limit,
+  counted from the claim, is refreshed in the background (a job, refresh reason
+  `proactive_expiry`), and the run waits until the refresh ends; the claim makes no call to
+  OpenAI. While the run waits, its page says “Waiting for a model key: sign in to ChatGPT
+  again on the page of <key>.”, “Waiting for a model key: refreshing the ChatGPT sign-in of
+  <key>.”, or, while the server stops, “Waiting for a model key: the server is restarting;
+  the ChatGPT sign-in of <key> refreshes after it starts.”; the key's name links to the
+  key's page. A run that waits because every API key needs a new value says “Waiting for a
+  model key: enter a new value for <key>.”, with the key's name linked to its **Edit key**
+  page. When keys wait for a sign-in and for a new value, the line is that of the first of
+  them in the order the claim sends the keys, the model providers in the run's order. A run that is already running and loses its only sign-in pauses as for any
+  key at its limit, and its continuation waits until the key has a new sign-in.
+<!-- /feature -->
+<!-- feature: factory, secrets -->
+- When a gateway's model keys report lists a key in `unauthorized`, because the model
+  provider returned 401 to the key's value, the key needs a new value. Runs skip it, as a
+  key in cooldown with no end, until a member saves a new value for it: also a value
+  equal to the stored one. If the provider rejects the new value, the key needs a new value
+  again. On the provider's page the key's row and the key's **Edit key** page show **Needs
+  a new key**, “Anthropic rejected it on <time>.” (the provider's vendor) and the provider's
+  help to get a key; **Edit key** says under **New value**: “Enter a new value: the stored
+  one no longer works.” A key of an OpenAI subscription shows **Needs a new sign-in**, as
+  when OpenAI rejects its refresh, unless a refresh can still renew its token: the gateway
+  lists such a key while its renewal is pending. The key is marked only when the run has the
+  key's current token and that token is less than 5 minutes old by the database's clock; a
+  401 for an older token marks nothing. The report's `unauthorized` list is checked
+  as the contract has it: 1 to 6 entries with `credential` and `at`, each credential once;
+  an entry for a credential that is not one of the run's is ignored, as is one whose `at` is
+  more than 5 minutes before the run was registered, and one for a key that no secrets
+  request sent to the run. A run marks a key once for each value: a second entry for the key
+  from the same run, in the same report or a later one, is ignored and does not change the
+  time that the key's page shows, and a request that seals a new value of the key for the
+  run lets the run mark that value. The report is answered the same way when an entry is
+  ignored. A run's gateway can mark any key sent to its run, and a key belongs to the whole
+  organisation (or the provider), so one run marks the key for every run that uses it. The
+  run that continues a run after such a 401 starts on the next key of the provider.
+<!-- /feature -->
+<!-- feature: factory -->
+- A work item has a **Questions** tab, before **Thread**, once an agent has asked a
+  question that is not a decision. The tab label shows the number of open questions. The
+  frame **Open questions** comes first. Each question shows “Asked in Verify, Run 9”,
+  with the run linked where the reader may open it; “Asked in” names the run that
+  reopened a question, and that run's stage. A member who may answer picks an option or
+  writes an answer there, or in the same frame on the tab of the stage that waits. The
+  frame **Answered questions** follows, in groups under the names of the stages in the
+  process order, and “Explore” where there is no stage card. A withdrawn question has the
+  badge “Withdrawn”. The form shows the stage that waits. The caption reads “Run another
+  round of Verify starts Verify's next run. That run reads your answers and your comment,
+  and updates Verify's outputs.”, the field “Comment on Verify's outputs”, the button
+  **Run another round of Verify**, and its confirmation dialog “Run another round of
+  Verify?”. At Explore the caption ends “updates Explore's proposal.” and the field is
+  “Comment on the whole proposal”. While a question is open, the decisions of the stage
+  that waits, which a member may change, are in the frame **Open questions**.
+- The tab of the stage that waits for answers, and Explore's tab at Explore, have the
+  frame **Open questions** of the Questions tab below the stage's outputs, its decisions
+  and its gate, with the same form. Both forms show one draft: an answer picked or
+  written on one tab shows on the other until the page loads again, and **Run another
+  round of Verify** sends it from either tab. The tab of another stage shows that stage's
+  open questions as text. A work item that needs answers opens on the tab of the stage
+  that waits, and the stage card's “Answer the questions” and the step card's link go to
+  that tab's frame **Open questions**. The tab of a stage lists the output **Questions**
+  again, in the process's output order. Where agents of a stage asked questions and none
+  is open, its tab shows one line: “The agents of this stage asked 3 questions. See them
+  on the Questions tab.”, or “The agents of this stage asked 1 question. See it on the
+  Questions tab.”, which counts only the questions of that stage. The runs fold, the gate
+  card's list of outputs and the **About** list of **Request changes** do not list
+  “questions v5”; the list of **Artifacts** lists the questions artifact. “Answer
+  question 4.” in the wait block and “Asked as question 2” go to the Questions tab.
+  “Follows question 1” goes to that question on the same tab, so in a stage tab's frame
+  **Open questions** to the question on that tab. “Follows question 1” and “Asked as
+  question 2” are links only where the tab shows that question, else plain text.
+- An option of a question about an acceptance criterion (its `criterion`, such as `ac-4`)
+  may have a `proposal`, the new wording of the criterion that the agent proposes, 1 to
+  2,000 characters. The questions format, as qory's harness contract v1 has it since qory
+  `006a194`, allows it only on a question with a `criterion`; for a `proposal` elsewhere,
+  the push fails with `422` `invalid_artifact`. The first option with a `proposal` shows
+  as “Change AC-4:”, which Qory Apiary builds from the question's `criterion`, not from
+  the option's title, with the proposal in a field the member may edit. An edit of the
+  field with no option picked picks that option. Other options, with a `proposal` or not,
+  have no field. An answer with another wording keeps the option, and its note starts
+  with “Change AC-4: ” and that wording. Where that note would pass 2,000 characters, the
+  field shows “Shorten the new wording to at most 1,885 characters, or shorten your
+  note.”, with the number that the note leaves, and the round does not start. Where that
+  option is picked with the field empty, the field shows “Write the new wording of AC-4,
+  or pick another option.”, and the round does not start.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- The tab of a stage shows the result of the full test suite in one line under the build
+  report's frame. The line comes from the `full_suite` member of the newest verdict that has
+  one among the verdicts of the run that wrote that report. On the Standard track it reads
+  "The full test suite passed on that commit: 412 passed, 0 failed, 3 skipped, in 6
+  minutes." (or "failed", and "in 1 minute" for exactly 1). On the Fast track it reads the
+  same without "on that commit" and the minutes. A result with no counts reads "The full
+  test suite passed on that commit, in 6 minutes." or "The full test suite failed on that
+  commit, in 6 minutes." on the Standard track, and "The full test suite passed." or "The
+  full test suite failed." on the Fast track. For a suite that did not run it reads "The full test
+  suite did not run: <reason>.", where the reason is the one the run sent with white space
+  trimmed and one final full stop dropped, and the line ends in a full stop unless the
+  reason ends in "?" or "!". A run with no verdict that has a `full_suite` has no line.
+<!-- /feature -->
+- A run's verdict may have the optional member `full_suite`, the result of the full test
+  suite: `state` (`passed`, `failed` or `not_run`); with `passed` or `failed`, the number
+  `minutes` and the counts `passed`, `failed` and `skipped`, all three or none; with
+  `not_run`, a `reason` of one line and no counts. A member, state, type or negative count
+  the schema does not allow is `422` `invalid_artifact`. A verdict with no `full_suite` is
+  valid as before.
+<!-- feature: workflow_model -->
+- A condition in `when` or `unless` on a workflow entry, in a loop's body too, can be
+  `{input: <type>, changed: true}`. It is met when the type has a version and the entry has no
+  run on the work item that ended `passed`, or that version was stored after the newest such
+  run was queued. The entry's runs are the runs of its workflow at its position in the stage
+  (and in the loop's body). The version is the one the stage reads, whatever the size of its
+  files, and a version that a run of the stage stored, for example triage-review's, counts
+  too, except one that a run of the entry stored. A save refuses `changed` with any value but
+  `true`, refuses the type like any input condition (no earlier stage outputs it), and
+  refuses `changed: true` on a stage, a loop, an input and an output: "Move `changed: true`
+  to a workflow entry: only an entry has runs to compare with." `stage_skips.changed` is true
+  for the record of such an entry. The tab of a stage says why an entry did not run:
+  "<workflow> did not run: the <type> did not change since it last passed." for a `when`, and
+  "<workflow> did not run: the <type> changed since it last passed." for an `unless`.
+- A condition in `when` or `unless` on a workflow entry, in a loop's body too, can be
+  `{feedback: new}`. It is met while a member's feedback on the work item is open, or a
+  run returned the work item to the stage, and no run handled it. Feedback is the note
+  of Request changes, the note of a move, an answer, a review comment or a reply, the
+  comment of Run another round, the note of an escalation that a member resolved by any
+  choice but Accept as it is, and the return of a later stage's run to the stage,
+  whether or not a member wrote a note; a move with no note is no feedback. A run of the
+  stage handles the feedback that is older than its start when it runs an entry with
+  `{feedback: new}` and ends with a verdict `passed` or `changes-requested`; in a stage
+  with `shared_run: true`, the session of that entry handles it. An answer given while
+  no escalation is open is handled by any run of the stage, or session, that starts
+  after it and ends with such a verdict. A run that stops, escalates or ends with no
+  verdict handles nothing. Saving a process fails with any value but `new`, and with
+  `{feedback: new}` on a stage, a loop, an input or an output, where the error is "Move
+  `feedback: new` to a workflow entry: only an entry starts a run." The tab of a stage
+  shows why such an entry did not run: "<workflow> did not run: no member wrote new
+  feedback." for a `when`, and "<workflow> did not run: a member wrote new feedback."
+  for an `unless`.
+- In a stage with an entry that has `{feedback: new}`, feedback starts the stage again
+  at its first entry, round 1: Run another round while feedback other than an answer
+  given while no escalation is open is unhandled, a comment with Run another round, a
+  member's answer to the question of an open escalation, Request changes, and a move
+  into the stage with a note. An answer given while no escalation is open starts nothing
+  again: it stays unhandled until a run of the stage handles it. The stage starts as
+  Request changes starts it, with no check that its workflows are listed first: if the
+  harness does not list the first workflow, the member's feedback is kept and the stage
+  waits for the workflow. Run another round with no such feedback runs as before: the
+  workflow of a run that stopped, in a loop as the loop's next round; after another
+  escalation in a loop, the loop's next round from its first workflow; at the end of the
+  sequence, its last loop again, or with no loop its start. Each reads the condition of
+  the entry it starts again, as before. Request changes at the gate of a stage whose
+  entry has a `return` key returns the work item to that key's stage, and its note stays
+  open feedback for the stage the work item returns to. A stage with no such entry runs
+  as before. These rules hold in a stage with `shared_run: true` too, where
+  `changes-requested` in a loop starts the loop's next round as the run's next session.
+  The confirmation of Request changes, a move, a switch, Run another round and answers
+  shows the workflow that starts: with a note or a comment, the first workflow of the
+  stage that the act starts; the line changes as the member types the note in the
+  confirmation. Entering a stage again keeps the records of entries passed over for a
+  condition, for `{feedback: new}` too.
+- Request changes needs a note in every stage: with no note, or a note of only spaces,
+  it fails with "Add a note that says what to change." and changes nothing. The page
+  asked for the note before too.
+- When a verdict `changes-requested` with points ends a loop's last round, the
+  round-limit point's text is "3 of 3 rounds ran, and 2 review findings are still open."
+  followed by the text of each of the verdict's points, and its fix is "Read the 2 open
+  findings, then pick Accept as it is or Run another round." With 1 point: "3 of 3 rounds
+  ran, and 1 review finding is still open." and "Read the open finding, then pick Accept
+  as it is or Run another round." With no points the point is "3 of 3 rounds ran." as
+  before.
+<!-- /feature -->
+- With the `registry` feature, Instance settings › Configuration has a part Prebuilds,
+  between Retention and Deletion, with the setting Largest prebuilt image: how large an
+  image a prebuild may keep, a whole number of GB from 1 to 10,000, or empty for no
+  limit, the default. A change applies to prebuilds that start after it. A prebuild's run
+  documents have the member `largest_prebuilt_image_bytes`, the setting at the claim
+  times 1,000,000,000. When the setting is empty, the member is absent. No other run has
+  the member. The run contract is vendored at integrations `f00e38a`.
+<!-- feature: factory -->
+- Providers whose description lists no models, such as LiteLLM, are hidden where a
+  provider is offered, unless the feature `model_proxies` is on (off by default). With
+  it off, a request that adds one is refused with "Turn on the feature Model proxies to
+  add LiteLLM: it lists no models."; a provider added before stays, and its edits are
+  not refused.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- On **Workspace settings › Workflows**, each workflow's settings fold has a **Provider**
+  after the time limit. "Use workspace default", the default, shows the line "Uses the
+  workspace default: <Provider>.", or the organisation's default, or "No default is set.
+  Set one in Workspace settings › Model." **Provider** lists every model provider, by its
+  name. A provider that works with no runtime shows “<Provider> works with no runtime
+  in this version of Qory. Pick another provider.” under **Provider**, and **Save
+  model choice** stays disabled. A model provider shows **Model and effort per tier**, as
+  on Workspace settings › Model, then **Runtime**, as there, and **Save model choice**,
+  enabled once every tier has a model and something changed. "Use workspace default"
+  shows no **Runtime**: the default's runtime applies. A new override starts from the
+  default's runtime: a change of **Provider** from the default to a provider keeps it
+  while the provider works with it. The save writes
+  the workflow's model choice at once, with no fallbacks, and makes no version of the
+  process; "Use workspace default" saved removes it. A refusal shows under its field, and
+  the button is enabled again for the next save. A workflow the saved process does not
+  have yet has **Provider** disabled, with "Save the stage first to set this workflow's
+  model choice." Whoever may not change model choices sees the fields disabled and no button.
+  This needs the features `factory` and `secrets`.
+- A workflow's model choice and time limit in a workspace are deleted when neither the
+  workspace's current process version nor the version of an open work item has the
+  workflow, and no run of the workflow is left that has not ended. A save of the process,
+  a trial made current or dropped, and a work item moved to another version delete them
+  at once; a work item closed or undone, and a run that ends, delete them right after.
+  So an open work item on an older version keeps them until it closes, and a queued run
+  keeps its workflow's model choice and time limit until it ends. Each delete is in the
+  audit trail, with the cause `workflow_not_in_use`. A model provider that only such a
+  choice used can be deleted, and the choice goes with it. A save checks what is kept
+  after it writes the new version, so a choice or limit for a workflow the save adds
+  stays. Such choices and limits made before this change stay until the next save of the
+  process without their workflow, a close, or deletion of their provider. With `workflow_model` off, none is deleted.
+- A stage of a process takes `shared_run`, default `false`: with `true`, its workflows run
+  one after the other as sessions of one run, on one machine. A save of such a stage fails
+  when two of its workflows, those in a loop included, differ in access level or machine
+  type.
+- After each session of such a run, its gateway sends `POST /v1/runs/<run_id>/next-session`
+  with `{"session", "state", "reason"}`. Qory Apiary steps the stage and returns `200` with
+  the next session's `workflow`, `time_limit_minutes`, `type_settings` and `inputs`, or
+  `{"next": "end"}`, at most 1 MiB; a repeat for the same session returns the same body.
+- A save of a stage with `shared_run: true` compares the access each workflow runs with:
+  the lower of the entry's `access` and the level the workflow's harness sets. When they
+  differ, the save fails with "Move plan-the-build to a separate stage in Workspace
+  settings › Workflows, or ask whoever keeps the harness to give it write access.
+  plan-the-build runs with read access, because its harness sets read." Update from
+  harness reads the levels at the commit it updates to and, before a save, shows "Ask
+  whoever keeps the harness to give plan-the-build write access, or to move it to a
+  separate stage. plan-the-build runs with read access, because its harness sets read."
+  It saves nothing then. If that read of the levels fails, the update goes on without
+  them. Keep the process at the latest, a change of a level in the harness alone, or a
+  failed read of the levels can still make the levels differ after a save. The claim
+  then compares the levels again and ends such a run before it starts, with the end
+  cause `shared_access_differs` and the outcome error. Owners and admins see
+  an escalation with the save's fix and "then run the round again" after it.
+- A save of a stage with `shared_run: true` fails when its workflows, their later steps
+  included (the default step under a workflow's override, then the fallbacks), use more
+  than 6 model providers, as one run takes keys of at most 6. The error is "Use at most
+  6 model providers in one stage. Its workflows use 7: Northwind, …". The save also
+  fails when a workflow has no model choice and the stage's runs can start on a provider
+  that the default runtime cannot use. That error is "Choose a model for workflow
+  review. Without one it runs on Claude Code, and this stage's runs can start on
+  Northwind, which Claude Code cannot use." Update from harness shows the same lines.
+  Making a workspace from a template shows the line alone, checked against the
+  organisation's default. The claim checks both again, as a changed default provider, a
+  cleared model choice or a harness change can break them after the save. It ends such a
+  run before it starts, with the end cause `too_many_providers` or
+  `model_choice_missing` and the outcome error. The work item and the stop line show the
+  same fix while the fault remains, and "Run the round again." once it is gone.
+- A save of a stage with `shared_run: true` also fails, in three cases, where a later
+  session would get no model key in the run. First, a later workflow's provider has no
+  model key, and neither has a provider of its later steps (the default step under a
+  workflow's override, then the fallbacks). The error is "Add a model key to Checkout,
+  or choose a model of another provider for workflow review. Checkout has no model key."
+  Second, a workflow's runtime uses another API of a provider that an earlier workflow
+  uses, as one run uses one API of each provider. The error is "Choose a model for
+  workflow review that uses the Anthropic Messages API of Northwind, as workflow plan
+  does, or a model of another provider. One run uses one API of each provider." Third,
+  the first workflow has no model choice, and a later workflow's choice is on a model
+  provider. The error is "Choose a model for workflow plan, or remove the model choices
+  of the later workflows. Without a model, plan runs on the machine's local model
+  provider credential, so later workflows get no model provider credential." A later
+  workflow with no model choice, which runs on the default runtime, never fails the
+  save. The claim checks all three again and ends such a run before it starts, with the
+  end cause `session_key_missing` and the outcome error. The work item and the stop line
+  show the same fix while the fault remains, and "Run the round again." once it is gone.
+- The run documents and the next-session answer have `type_settings`, the type settings
+  of the workspace's domain. Only a software factory has them: `{"full_suite": ...}`,
+  `true` for a run with access `write` of an entry in a loop's body, of a loop, or of an
+  entry with `first_attempt: true`, whether the stage has `shared_run` or not, and `false`
+  for every other run. A run with access `read` or `write-no-push` gets `false` for every
+  session. A workspace of another domain gets no `type_settings`.
+- A save of a process whose `type_settings.json_schema` in process.yaml fails a value the
+  workspace's runs can have is refused: a workspace made from a template, Update from
+  harness of a harness repository, and a save on the Workflows page. The error is
+  "Change type_settings.json_schema in process.yaml so that it accepts {"full_suite":
+  false}. The schema fails it: value should be true.", with the value that failed and
+  why. On the Qory harness, Update from harness and the Workflows page show "Contact
+  support. The Qory harness has a process that Qory Apiary cannot use, so you cannot save
+  changes until support fixes it." A process with no such schema saves.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- The gate card of a stage starts with the draft of the work item's newest submission,
+  the type in `submit.type` of a process version saved with a submit step, one line per
+  repository that has one: “Submission: the draft in example/shop”, a link that opens
+  the draft in a new tab. A submission with no draft, a draft with no number or a link
+  that is not `https` shows no line.
+- The tab of a stage with a `verification` output, such as Verify, shows the run's
+  verification as a table of the acceptance criteria with the columns Criterion, State
+  and Evidence and the states Met and Not met, another state as the run wrote it; the
+  list “Not verified”, each item with its reason under it; and the model families after
+  the version, such as “Version 1 · Model families: Build claude · Verify deepseek”, as
+  the run wrote them.
+  When a member accepted the stage's escalation as it is after the run wrote the
+  verification, the frame starts with “Accepted as it is by dana”; the criteria keep the
+  states the run wrote. A verification with no such table shows as its Markdown, after
+  the same line. An Evidence cell links the phrases “Demo video: scenario 1”, “Pictures:
+  scenario 2” and “the pictures of scenario 2” to that scenario of the Scenarios frame.
+- On that tab, one frame “Scenarios” has the films and pictures of the verified commit,
+  in scenario order, in place of one frame per type: each film with its file name and
+  its captions, which start off, and, beside it, the scenario's title, each step with
+  its expected result, and the artifact row; for a pictures scenario, one picture per
+  step, each with the step's title and expected result. A scenario whose name is withdrawn
+  is left out, and so are the scenarios of an earlier take in.
+- On that tab, a **Watch** button under each film, and under each set of pictures above
+  its artifact row, opens that scenario's page. A film's button opens the page at the
+  time and the speed of the film on the tab, and does not start it.
+- The page of a scenario's film or pictures is a player page. Under the player it shows
+  the scenario's title and each step with its expected result, and the right column
+  starts with the work item's scenarios, “Scenarios 1 of 3”, in the order of the Verify
+  tab. Each scenario has a thumbnail, its title, and “Demo video · 0:10” or “3 pictures”;
+  a click opens that scenario's page, and the scenario you are on is marked. A film has
+  **Cinema**, which puts the player above both columns at the width of the page and stays
+  on from one page to the next, and **Full screen**, which shows the player alone until
+  you press **Esc** or **Leave full screen**. A scenario's pictures show one at a time,
+  with **Previous picture**, “Picture 2 of 3”, **Next picture**, then the step, its
+  expected result and the file name. No film starts by itself, and the next scenario does
+  not start when a film ends. A film or pictures that no scenario has show no queue, and
+  a set of pictures that no scenario has stays a stack of pictures.
+- On that tab, every output frame is open, the other outputs' frames, such as Demo
+  evidence and Walkthrough, show the version and the artifact rows only, and a row names
+  the artifact as the gate card does, such as “demo video scenario-1 v1”. The gate card lists the
+  films and pictures together, in scenario order.
+- On that tab, an output frame lists the artifact row of each name of its type, `main`
+  first, and an output with only other names has a frame too.
+- A run's page shows a withdrawal as “Withdrew demo script scenario-2 (version 3)” in
+  place of “Pushed”, and a version page's History shows it in place of “Version 3”,
+  with the artifact in the plain form of the gate card (the type with spaces, then the
+  name). The page of a withdrawn version shows that line in place of an empty view and
+  an empty list of files.
+- An escalation of a work item on a track that is not the first track of the gate that
+  recorded it offers the gate's other tracks by name, as **Switch to `<track>`**. A switch
+  records the track as a move at that gate, so `Stages.track/1` stays the only reader of the
+  track, and enters the stage after that gate: the runner passes over each stage that does
+  not run on the new track and starts the first one that does. Its dialog names the run it
+  starts. The card then offers only the switches, Run another round and Close: Accept as it
+  is and Move back are refused (`Stages.resolve_escalation/5`, `:invalid`). A track that the
+  gate does not offer, or the track the work item is on, is refused and nothing is written.
+  A work item on the gate's first track, or on none, keeps the card as it was. The
+  resolution is `switch`, and the audit entry `escalation_switch` has the track.
+- On an escalation that offers a switch, the block "What the run needs from you" lists the
+  versions that the escalated run pushed, under "The run's outputs", each as its artifact
+  page shows it: a document as its text and a structured file as its table of values. The
+  versions of the verdict and of other runs are not listed. The block shows those outputs
+  first, then the points, then the note and Run another round. A line under each action
+  says what it does: under **Switch to `<track>`**, the stage it starts and the stages after
+  it that run on the track; under **Run another round**, the entry it runs again; under
+  **Close**, "Ends the work item. No draft is sent." These texts are drafts. A refused
+  switch to a track that the gate does not offer names the gate that recorded the track.
+  One component takes a run and lists its versions, so another page can show them.
+- A `diff` code block in a run's Markdown shows as a diff box with the file and the count of
+  changed lines, on every page that renders a run's Markdown. In the block "What the run
+  needs from you" and in the text of the frames of a stage's tab, the headings of the
+  run's report show as small bold lines. The tab's question context, review comments and
+  option proposals keep their headings.
+- After a person moves a work item to an earlier stage, `inputs` in `GET work-item` also
+  lists, for each output of the stage the work item left, the newest version made in that
+  stage from the time the work item last entered it to the time it left, with
+  `"from": "move"` and `"required": false`. A person's move back and an escalation's move
+  back count (the escalation's move back now also writes a `move` decision with no note and
+  the id of the escalation, `gate_decisions.escalation_id`; `notes` lists the escalation and
+  leaves that decision out). The entries stay until the left stage's gate
+  passes again (an approval of the stage, by a person or automatic) or a later move goes
+  to a stage after it, and are scoped to the take in. No approval lists such a version,
+  unless it has a `decision`: then it is a change. The page's missing inputs, the stage's checks
+  and the other entries of `inputs` stay as they were. A `move` decision keeps the stage it
+  moved to and when the work item last entered the stage it left
+  (`gate_decisions.to_stage_id`, `left_stage_entered_at`).
+- A run reports the commits it pushed with `POST /v1/runs/<run_id>/pushed-commits`, a body
+  of `{"repositories": [{"system", "path", "commit"}]}` with 1 to 64 repositories and a
+  full 40 or 64 character commit id each. Qory Apiary keeps them in the order it recorded
+  them, stores a repeated commit once, and answers `204`. A run that ended gets `409`
+  `run_ended`, a run that has no write access or no target `409` `not_writable`, a body
+  over 64 KiB `413` `payload_too_large`, and a body outside the contract `400`
+  `invalid_request`. A cancel that a member requested does not refuse a report; the report
+  is refused once the run has ended. `GET work-item` has a new member, `pushed_commits`:
+  the commits that the work item's earlier runs reported, from every stage, ordered by run
+  number and then by when they were recorded, each with `collection`, `run_id`,
+  `cancelled` and `at`. `collection` is the collection of the target of the run that
+  reported the commit, as it was when the run reported it. `cancelled` is true only when a
+  member cancelled that run, not when it ended at its time limit, was released or lost its
+  machine. The migration adds the table `run_pushed_commits`.
+- A run of any stage but Explore's has the work item's track in its inputs, such as
+  `standard` or `fast-track`, at the claim and in each later session of a shared run. A
+  work item with no track gets no `track` member, and a run of Explore's stage has none.
+  A run cannot set the track: the track in a verdict takes effect only when a person
+  approves a gate with it.
+<!-- /feature -->
+- A question in a run's questions may have a `criterion`: the id of the acceptance
+  criterion it is about, such as `ac-3`. Qory Apiary stores it with the question and
+  refuses a value that is not such an id. A run can change the criterion of an open
+  question. While a question stays answered, its criterion stays as it was, set or absent.
+<!-- feature: workflow_model -->
+- A run of a later stage can store a new version of an approved output, and every later
+  run reads that version in place of the approved one. A run's
+  `POST artifacts` takes an optional `decision`: the `id` of the person's note that asked
+  for the version, also on a withdrawal. In `notes` of `GET work-item`, a request for
+  changes and a move have an `id` `gd_…`, an escalation an `id` `es_…`, an answer to a
+  run's question an `id` `an_…`, and the comment of **Run another round** an `id` `rc_…`
+  unless it is an escalation's note; another review comment, a reply and a check have
+  `id` null and cannot be a `decision`. An answer's or a comment's `id` is the same at
+  every read, also after its note closes, and a new answer to a reopened question has a
+  new `id`. For an answer or a comment, `decision_at` is the time the member gave it. A
+  `decision` that is not one of these ids on the run's work item is `422`
+  `unknown_decision`. The next approval by a person at
+  a gate lists the new version; a gate `none` lists no version that has a `decision`. Once
+  a person's approval lists it, it is the approved version for every later run, also after
+  a move back to a stage at or before that approval; the gate of that stage then shows and
+  approves it, in `outputs` of `GET work-item` and on the stage's tab of the work item
+  page. An approval at a gate records a version of each name of each output type, and
+  the gate card lists one row for each name. The tab of a stage with no
+  `verification` output has a frame for every version that an approval at its gate
+  records: one for each name of a type, one of an earlier take in, and a change. A frame
+  of an artifact not named `main` has the name after the type in its heading. Once the
+  work item has left a stage that a person approved, the stage's tab shows a frame for
+  each version that approval recorded. The tab of a stage
+  with a `verification` output keeps the frames of the Verify tab, which show only the
+  versions that the take in's runs wrote. In a stage that started no run, the input frames
+  follow the output frames, folded; with no output frame, the first input frame is open.
+  An input version that a run made has the caption "Version <n> · from <stage>, Attempt <a>
+  (Run <r>)", or "Version <n> · from <stage>, Attempt <a>" when the run has no registered
+  number; another input version has "Version <n>".
+  When another input remains, the version of the type in `submit.type` of a process
+  version saved with a submit step has no frame in this tab; it stays in the stage's
+  artifacts. Where it is the only input, it has the frame. On the stage card, each
+  output's version at the gate links to that version's page, and the gate also links
+  every further version that an approval would record. In `GET artifacts`, each version
+  has `decision` and `decision_at`, the time of that note.
+- The work item page marks a version that a run stored with a `decision` until a person's
+  approval lists it: "Changed on your request" for the person who wrote the note, "Changed
+  on sam's request" for any other reader, with the part of the writer's email before "@",
+  and "Changed on a member's request" where the writer's account is gone. The mark shows on
+  the version's line of the gate card ("acceptance criteria v2 · Changed on your request"),
+  after an output's check ("acceptance criteria v2 · Passed · Changed on your request",
+  then " · " and the approval marks the line shows, such as "Approved v1; v2 is newer"),
+  and on the caption of the version's frame on the stage's tab ("Version 2 · Changed on
+  your request"). For acceptance criteria approved before, the gate card compares each
+  criterion by its id with the version that a person approved, else with the one that a
+  gate `none`'s approval lists, and lists each changed, added or removed one: its id with
+  the mark, then "**Earlier:**" and "**New:**" with the two texts, then "**Earlier
+  check:**" and "**New check:**" where its check changed. An added criterion shows
+  "**Earlier:** none. This criterion is new." and its new check; a removed one shows
+  "**New:** Removed. Reason: …" and no check line; a criterion whose check alone changed
+  shows "**Text:**" and the two check lines. "AC-1 is unchanged." (or "AC-1 and AC-5 are
+  unchanged.") follows the list. Above the list, a reader who may approve sees "Check that
+  these 3 changes to the acceptance criteria match your request, then pick **Approve** or
+  **Request changes**." ("Check that this change to the acceptance criteria matches your
+  request, …" for one), or, where the card shows only **Request changes**, "Check that
+  these 3 changes to the acceptance criteria match your request. If they do not, pick
+  **Request changes**." The line contains only controls that the card shows, and does not
+  show while the form of Request changes is open. A reader who may not approve sees who
+  decides, such as "An approver of Build decides: sam and alex.", in place of that line and
+  of "Only the members this stage lists can approve." A changed version of any other type
+  shows the mark only.
+- The mark of a change reads "Changed after sam's answer" or "Changed after sam's comment"
+  for a version made after a member's answer or **Run another round** comment, and the
+  line above the changed criteria shows the instruction to check that they match "your
+  answer" or "your comment". When the member's account is gone, the mark reads "Changed
+  after a member's answer" or "…comment".
+- Explore's gate lists the tracks it offers above Approve, each with its description, in the
+  gate's order, under "Track to run after you approve". The track that the stage's runs
+  proposed is selected and has the badge "Proposed by <stage>" and, where the run gave a
+  reason, the line "<stage>'s reason: <reason>"; with none proposed, the track the
+  work item is on is selected, else the gate's first. The member keeps it or picks another, and
+  Approve records the track that is selected on the page when the member confirms, never a
+  value an earlier click carried. A pick ends when the gate's stage or the take in changes,
+  and after Approve or Run another round. Typing a comment is no pick. The line in the gate's
+  card reads "Pick a track and approve the proposal, or add a comment and run another
+  round." A gate that offers no track is as before.
+- The stage track under the work item's title marks a stage that a track passed over whole
+  with "not run", in place of its number. The card's line "Read the inputs below, then
+  approve." (the build report line in a software workspace) is small and muted.
+- The tab of a stage of a work item on a track, where the runner passed over an entry, starts
+  with the table "Workflows": each entry of the stage's sequence in order, with its state
+  (Passed, Not run, Paused, Did not pass, Questions, Queued, Running, Undone or Ended without a
+  verdict) and why. The line above it reads "Track: <track>, approved at <stage>'s gate",
+  where an approval chose the track. An entry that has a name shows it, with its
+  workflow under it; a loop reads "Loop of up to <n> rounds", with its workflows under it. Why
+  is the reason when an earlier entry's first attempt passed over the entry ("Did not run,
+  because <entry> passed on its first attempt."), else the entry's condition ("Runs on
+  <track>.", "Runs on <track> only."), else the reason the record of the skip gives. Under the
+  table, a gate that needs no member reads "Approved without a member: <stage>'s gate needs
+  no member." The runs fold of that tab no longer repeats the entries. A sequence that names
+  one workflow twice keeps the fold's rows and has no table.
+- The gate of a later stage for a work item on a track shows "Track" and the track's name on
+  one row, and offers no choice. For a stage of a work item on a track that started no run,
+  the card reads "Read the inputs below, then approve." (in a software workspace, "Read the
+  build report below, then approve.") and leaves out the list of outputs, and the stage's tab
+  shows the newest version of each of the stage's inputs. A work item on no track keeps both
+  as before.
+- A gate card that every member may decide has no line about who approves; for a stage that
+  lists its approvers it reads "Only the members this stage lists can approve."
+- On the current stage's tab, at the gate of any stage after Explore, **Run another round**
+  shows only where the stage has a workflow entry that runs on the work item's track (an
+  entry whose condition on the track, "Runs on <track> only", is not met does not run); a
+  work item on no track keeps **Run another round**. **Comment on the stage's outputs**,
+  which that button sends, shows only with it and where the tab has an output frame. Where
+  the tab has no output frame, **Run another round** shows only while a review comment is
+  open or the gate has a decision a reader may change; a refused move's error shows in any
+  case. The runs fold shows where the stage has a run, a skipped entry that the table does
+  not list, or an artifact. The table of entries stays.
+- A table in the text of a frame of a stage's tab, a run's report among them, spans the
+  width of its frame. A table with columns too wide for the frame scrolls sideways in the
+  frame, and its words stay whole. Tables in Markdown on other pages, and in the tab's
+  question context, review comments and option proposals, keep their width.
+- A link in a run's Markdown to a page of this Qory Apiary shows as a plain link in the
+  same tab, with no icon for a link out. A page of this Qory Apiary is a path that starts
+  with one `/`, or an `http` or `https` address of this instance's host and port, with no
+  user name or password. A path with a character outside letters, digits and
+  `-._~!$&()*+,;=:@%/?#`, with an encoded `/` or `\`, or with a `.` or `..` segment stays
+  text, as do other relative links and `javascript:` and `data:` links. Links to other
+  sites keep the icon and open in a new tab.
+- A workflow entry outside a loop takes `first_attempt: true`, default false. When the
+  run of that entry ends `passed`, the stage passes over the rest of its sequence and goes
+  on to its output checks and its gate. Another verdict acts as for any entry. A save is
+  refused when a loop's body has the key. Each workflow after the first attempt that passed
+  gets a record of being passed over, with the reason `first_attempt_passed` and the name of
+  the first attempt's entry, else its workflow (`stage_skips.reason` and `cause_entry`), and
+  the work item page lists it: "Did not run, because <entry> passed on its first attempt."
+  The records go when the stage is entered again, and when Request changes runs its sequence
+  again. Another round after a failed check runs only the last loop, so it deletes the
+  records of the entries in that loop and keeps the others.
+- An output takes `when` and `unless` with `{track: <id>}` or `{input: <type>}`, as an
+  input does, and the stage runner evaluates it the way it does any other condition. An
+  output whose condition holds it back is not required: its Exists check does not fail the
+  stage, so the stage goes on to its gate. The work item page shows such an output as
+  "Optional, none" while it has no version, and "Passed" once it has one; the Run API gives
+  it `required: false`. A save is refused for a track that no earlier gate offers, a type
+  that no earlier stage makes, and both keys on one output. A Verify stage whose entries
+  are all passed over on the fast track, with `verification` set to
+  `unless: {track: fast}`, starts no run and opens its gate without `verification`; on the
+  standard track `verification` is still required.
+- The tab of a stage that a track passed over whole reads "<stage> did not run", with the
+  reason: "You approved <track> at <stage>'s gate on <date>. <track> skips <stage>."; for a
+  track that a person's move recorded, "You moved the work item past <stage>'s gate on
+  <date>, so it runs <track>. <track> skips <stage>." Another reader sees the member's
+  name in place of "You". On Shape's tab, where Explore's approval lists a proposal version,
+  a second line reads "Proposal v<n>, as approved, is what the next stages work to." (in a
+  software workspace, "The exact change in proposal v<n> is the work item's one
+  criterion."); with no version listed, there is no second line. The
+  record of a stage lists an entry that a track or an `unless` passed over, with its reason.
+- A verdict can propose a track: `POST verdict` takes `track`, with `id` and `reason`, and
+  the verdict's schema checks it. A `track.id` that the gate of the run's stage does not
+  offer is `422` `invalid_artifact` with `names` `["track"]`, also for a push of the artifact
+  `verdict` with `POST artifacts`. A body with `"track": null` has none.
+- An approval at a gate records a track. `gate_decisions.track` is the id, and only an
+  approval or a move has one. With no track chosen, the approval records the track that the runs of
+  the stage proposed in their verdicts, if the gate offers it, else the track the work
+  item is on, if the gate offers it, else the gate's first track, else none. An approval
+  with a track that the gate does not offer is refused. A process with no tracks records
+  none. A person's move forward past a gate that offers tracks records the track the same
+  way, on the move. The runs that propose a track are the runs since the work item last
+  entered the stage. `Stages.track/1` is the track of a work item: the track of its newest
+  approval or move that has one, made in its current take in, so a work item taken in again
+  starts with none. `gate_decisions.take_in` is the take-in. An approval is refused when a
+  verdict of the stage cannot be read from the artifact store, and no track is guessed.
+  `stage_skips` can record the condition that
+  passed an entry or a whole stage over as `input` or `track`, with `negated` for an
+  `unless`; the record of a stage goes when the stage is entered again.
+- A process can declare `tracks`, each with an `id`, a `name` and a `description`, for
+  example Standard and Fast track. A gate lists the track ids it offers in `tracks`, and
+  a gate of kind `none` offers none. A stage, a loop, a workflow entry and an input take
+  `when` and `unless`, each with one condition: `{input: <type>}` or `{track: <id>}`. A
+  save is refused for a track id twice, a gate that offers an undeclared track, a `{track}`
+  condition that no earlier gate offers, an item with both `when` and `unless`, and any other
+  key on an input or a loop. A process
+  without `tracks` is saved as before. The stage runner follows the conditions: a stage whose
+  condition holds it back is passed over when the work item enters it, before it waits for
+  anything, with no run and no gate, and a record of the condition. A loop or an entry held
+  back starts no run. A required input held back is not waited for. A person's move into
+  a stage runs it whatever its condition. A later approval with another track changes the
+  stages that come after it.
+- The Workflows page shows the tracks and conditions of a process, read-only. A stage's card
+  and its Gate section show `Offers: ...` when its gate offers tracks. A stage, a loop or a
+  workflow entry with a condition on a track shows it on its card and in its panel (`Skipped
+  on Fast track`, `Runs on Fast track.`, `Runs on Standard only.`, `Runs on Standard or Slow
+  only.`), and so does a workflow in a loop. A workflow entry takes an optional `name` of 1 to
+  60 characters with at least one letter or sign, shown as `Name: ...` under its row in the
+  stage panel. The Details tab lists the tracks, and for a process that declares tracks its
+  line reads "Every work item of <workspace> goes through these stages in order, except a
+  stage that its track skips. Each save makes a new version." The History says `Tracks
+  changed.` when the tracks change, `<stage>: condition changed.` when the `when` or
+  `unless` of a stage changes, and `Changed the gate of <stage>: ... Offers: ...` when a gate's tracks
+  change, or `... Offers no track.` when a gate stops offering tracks. A change to the
+  condition of an input, a loop or an entry shows as a change of the inputs or the sequence.
+<!-- /feature -->
+- An artifact page that shows videos has a Speed row under each video, with the buttons
+  0.5x, 1x, 1.5x and 2x: a click plays the video at that speed, and the pressed button
+  shows the speed.
 - A test run with `MIX_TEST_PARTITION` set drops its database when it ends, also after a
   failed migration. `scripts/test-run.sh` runs the tests on a new database and drops it
   after a pass, a failure or an interrupt.
 - A changes-requested verdict may list run_again points for the next round, and a
   continuation's run configuration lists the paused runs it continues in `resume.runs`.
+- A run_again point of a run's verdict may have `fix`, one line on what a person does
+  about it: the work item page shows it in place of "Run another round."
 - After a gateway restarts, its runs continue: while a run shows Lost and has not ended,
   Qory Apiary accepts requests for it from the gateway that started it, on the same node
   and instance. A run of a workspace's queue still ends 600 seconds after its last
@@ -75,8 +871,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   show `:token` in the token's place. After an hour, reload the page.
   A run's push of a mockup page that runs a script, loads an outside address, sends a
   form or links to a page that is not a screen fails with `422` `invalid_artifact`,
-  and its message has the file and the fix. A version of pictures, and
-  every version added on **Add a version**, shows as before, under “Image”.
+  and its message has the file and the fix. A version of pictures shows as before, under
+  “Image”.
 - On an integration's page in **Organisation settings › Integrations**, each collection
   assigned to a workspace, such as a repository, has **Unassign** for owners and admins.
   **Unassign** shows a confirmation in the row's place, then unassigns the collection:
@@ -147,6 +943,53 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   text of at most 500 characters, with line breaks. A stage's card on the canvas shows it
   under the name, cut to three lines. A template's `process.yaml` may set `description` on
   a stage.
+- A workflow entry outside a loop may have a `return` key: `stage`, an earlier stage, and
+  `limit`, 1 to 10, 2 by default. When the entry's run asks for changes, the work item
+  returns to that stage and starts at its first entry. After `limit` returns of the
+  stage's runs in one take in, the next run that asks for changes escalates to a member,
+  with the member's action, the count of returns and the run's points; the escalation's
+  **Move back** offers the return's stage first. **Request changes** at the gate of the
+  entry's stage also returns the work item to that stage's first entry, and is not
+  counted. The stage editor shows the return under every workflow outside a loop, in a
+  stage that has an earlier stage: **On changes requested, return to** offers **Do not
+  return** and each earlier stage by name. With **Do not return** the fold shows only the
+  select (`On changes requested: do not return`); picking a stage sets **Returns at most**
+  to 2. The editor shows an error for a number outside 1 to 10 and for a stage that is
+  not earlier. A workflow with a return reads `returns to <stage> at most <n> times` in a
+  member's Sequence box, and its card on the canvas has the line `Returns to <stage>, at
+  most <n> times` under its name.
+- After a run's return (the `return` key above), `inputs` in `GET work-item` also lists,
+  for each run of the stage it returned the work item to, the newest `verdict` and the
+  newest `verification` made in the stage that returned it, with `"from": "return"` and
+  `"required": false`; a type with no version has no entry. The entries stay until the
+  returned stage's gate passes again (an approval of that stage) or the work item leaves
+  that stage by a move, after the return; a Request changes at its gate and a decision in
+  another stage end nothing. A later return lists its newer versions. No approval lists
+  these versions, an entry is left out when an input above it already has that version,
+  and the findings are not a person's note: `notes` is the same as before.
+- A workflow entry or an output of a stage may set `when: {input: <type>}`. The entry
+  runs only when the version of that type that the stage reads has a file of more than
+  0 bytes; otherwise no run starts for it, and the stage's tab lists it in the runs fold
+  with the reason, such as “No demo scenarios: capture-demos did not run.”, also in an
+  earlier take in's fold. An output with the key is then not required. A loop whose every
+  entry is passed over is passed over too, and a stage does not wait for an undeclared
+  workflow whose entry is passed over. A save is refused where the type is no output of
+  an earlier stage, with the entry or output, the stage and the type in the message.
+- A workflow has a third access level, `write-no-push`: a run with a writable checkout
+  and no push credential, for a workflow that starts the app and runs checks on a branch
+  it must not change. A stack's `workflows.<name>.access` may be `read`, `write-no-push`
+  or `write`, and the run's documents have it as `access`. The run's work credential has
+  read access, as for `read`. A workflow entry of a stage in `process.yaml` may set
+  `access: read` or `access: write-no-push` to lower the level the stack declares; the run
+  has the lower of the two. A run of a stage whose version has no entry for its workflow
+  has `read`. The run contract and the integration contract are vendored at integrations
+  `f00e38a`.
+- Workspace settings › Workflows: under the Machine type line, the row of a workflow the
+  harness lists has one line with the access level of its runs, with no **Change**:
+  “Access: Read only (set by the harness)”, or Write, no push or Write and push for the
+  level the harness declares. Where the stage's entry in `process.yaml` has a lower level,
+  the line is “Access: Read only (set for this stage; the harness allows Write and
+  push)”. The row of a workflow the harness does not list has no Access line.
 <!-- /feature -->
 - An address under an organisation that matches no workspace the person reaches, such as
   an old address after a rename, shows inside the app's layout, with status 404: “You
@@ -222,14 +1065,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   report, its first failed removal and the removal.
 - **Copy diagnostics**, in the menu of a run's page, copies the run's diagnostics as
   JSON, for owners, admins and members who may read the run's log. The diagnostics
-  contain the run with its machine type's key and name, its queue entry and claim, how
-  its machine was prepared, its latest 5,000 events at most, the output that belongs to
-  no step, its last 1 MiB, the output of each step, and the secrets found printed in the
-  run, at most 8 MiB in all. Only an instance admin's copy contains the machine logs. A
-  copy contains no key, no run code and no variable value, only the variables' names.
-  Text is copied as Qory Apiary stored it, so a secret a run printed is in the copy.
-  When the copy fails, the menu shows the fix first, such as “Sign in again, then copy
-  again. Your session ended.”
+  contain the run with its machine type and that type's name, its queue entry and
+  claim, how its machine was prepared, its latest 5,000 events at most, the output that
+  belongs to no step, its last 1 MiB, the output of each step, and the secrets found
+  printed in the run, at most 8 MiB in all. Only an instance admin's copy contains the
+  machine logs. A copy contains no key, no run code and no variable value, only the
+  variables' names. Text is copied as Qory Apiary stored it, so a secret a run printed is
+  in the copy. When the copy fails, the menu shows the fix first, such as “Sign in again,
+  then copy again. Your session ended.”
 - Instance settings › **Diagnostics keys**, for instance admins, lists the diagnostics
   keys. With a diagnostics key, a computer lists the runs on this instance, with their
   organisation, workspace and work item title, and reads the diagnostics of any of them,
@@ -334,7 +1177,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   steps.
 - Where the edition shows the setting “Available to every workspace in Acme”, **Model**,
   and **Harness** for a harness repository, list first what the organisation shares,
-  under “Shared in Acme”, each marked “· every workspace”. On **Model**, **Key** lists
+  under “Shared in Acme”, each marked “· every workspace”. On **Model**, **Provider** lists
   each model provider with a key that applies to every workspace, then the providers of
   the workspace alone and **Add a key**; the first is chosen while the workspace has no
   model choice. On **Harness**, a harness repository the organisation shares comes
@@ -419,22 +1262,38 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   destination assigns it to the workspace, with its Backlog off unless it is chosen as a
   work source. Unticking a destination removes it from the workspace and stops its
   tickets. Owners and admins choose; owners, admins and members read the settings pages.
-- **Model**, “Which model do runs in Main use?”, has three fields. **Key** lists each
+- **Model**, “Which models do runs in Main use?”, has three fields. **Provider** lists each
   model provider with a key that reaches the workspace, by its name, then **Add a key**.
+  A provider that works with no runtime shows “<Provider> works with no runtime in
+  this version of Qory. Pick another provider.” under **Provider**, and **Continue** is
+  disabled.
   **Add a key** is the one option where there is no provider to reuse. It opens
-  **Provider**, **Key**, and an address for a provider that needs one, as **Organisation
-  settings › Model providers** does. It adds the provider for the workspace: its key is
-  a secret of the workspace, and the provider reaches that workspace alone. Under
-  **Key**: “Qory Apiary stores the key encrypted, and nobody can view it again. You can
-  replace it in Settings › Secrets and variables.” **Runtime** lists the runtimes the
-  provider serves, as text where there is one. **Default model** suggests the provider's
-  models for it. **Continue** saves the workspace's model choice, with the provider's
-  default key; **Workspace settings › Model** shows that choice. Where the edition shows
-  “Available to every workspace in Acme”, two workspaces can reuse one key and choose
-  different models. The step is done once the workspace has a model choice whose
-  provider reaches the workspace and has a key. Owners and admins fill it in. For a
-  Claude subscription, **About models** shows `claude setup-token` on a separate
-  line, with **Copy command**.
+  **Kind of provider**, **Key**, and an address for a provider that needs one, as **Organisation
+  settings › Model providers** does. It adds the provider for the workspace: its key is a
+  secret of the workspace, and the provider reaches that workspace alone. Under **Key**:
+  “Qory Apiary stores the key encrypted, and nobody can view it again. You can replace it
+  in Settings › Secrets and variables.” **Model and effort per tier**, as on **Workspace
+  settings › Model**, has a **Model** and an **Effort** for each of Thinking, Balanced and
+  Light, from the provider's suggested models; with the feature `model_proxies` on, a
+  provider whose description lists no models, such as LiteLLM, shows **Model per tier**,
+  with a text field per tier and no **Effort**; a workspace's choice of such a provider
+  shows the same with the feature off. **Runtime** follows the tiers, as on **Workspace
+  settings › Model**. A change of provider empties the tiers. A tier whose model id or
+  effort a save refuses shows the refusal under its field.
+  **Continue**, enabled once every tier has a model and no tier is refused, saves the
+  workspace's model choice: the provider, whose keys runs take, the runtime the step
+  shows, and the tiers,
+  with the Thinking tier's model and effort as the choice's; with nothing changed it saves
+  nothing. Add a key adds the provider and saves the choice together: when the save of the
+  choice is refused, no provider and no key are added. **Workspace settings › Model**
+  shows that choice. Where the edition shows “Available to every workspace in Acme”, two
+  workspaces can reuse one key and choose different models. The step is done once the
+  workspace has a model choice whose provider reaches the workspace and has a key. Where
+  **Continue** is refused for a fallback kept on **Workspace settings › Model**, the step
+  shows one line under its form: “Change a fallback in Workspace settings › Model. Choose
+  another provider: Northwind Claude is not used in this workspace.”, the place a link
+  to that page. Owners and admins fill it in. For a Claude subscription, **About
+  models** shows `claude setup-token` on a separate line, with **Copy command**.
 - **Harness**, “Which harness do runs in Main use?”, sets the harness of the
   workspace's runs. **About harnesses** explains what a harness is, which harness a run
   uses, and the versions. The choices are two: **Qory harness**, with **Version**,
@@ -569,7 +1428,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   **Runs**, open whatever the state of its set-up.
 - **Organisation settings › Model providers** lists the organisation's model providers,
   and **New model provider** adds one with its key, and an address for a provider that
-  needs one, such as LiteLLM; no page shows a key once it is saved. Under **Key**: “Qory
+  needs one, such as LiteLLM, which it lists only with the feature `model_proxies` on;
+  no page shows a key once it is saved. Under **Key**: “Qory
   Apiary stores the key encrypted, and nobody can view it again.” The provider is added
   for one workspace, the one in the help beside the form: “After you save, choose the
   model for Main in Workspace settings › Model.” Its key is a secret of that workspace,
@@ -577,14 +1437,32 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   page shows “Set up a workspace first, then add a model provider in its Model step.” in
   place of the form, and adds nothing. For a Claude subscription, **About model
   providers** shows `claude setup-token` on a separate line, with **Copy command**.
-  **Workspace settings › Model** sets the model of the workspace's runs. Its field
-  suggests each provider's models from the models.dev list in the release, which the
-  Mix task
-  `apiary.models.update` writes before a release; Qory Apiary downloads nothing while it
-  runs. **Another model** takes any model id, and a model provider keeps no list of
-  models. A model choice also has a runtime: the **Runtime** field shows only while the
-  runtime catalogue has more than one, and the catalogue of this release has one,
-  `claude`. When the gateway had no model key for a run, the work item page puts “Add a
+  **Workspace settings › Model** sets the default models of the workspace's runs under
+  **Default models**: **Provider**, each model provider by its name, such as “Northwind
+  Claude”, whose keys runs take, then **Model and effort per tier**, a **Model** and an
+  **Effort** for each of Thinking, Balanced and Light, then **Runtime**. **Model**
+  suggests the provider's models from the
+  models.dev list in the release, which the Mix task `apiary.models.update` writes
+  before a release; Qory Apiary downloads nothing while it runs. With the feature
+  `model_proxies` on, a provider whose description lists no models, such as
+  LiteLLM, shows **Model per tier**, with a text field per tier for any model id and no
+  **Effort**. **Save** is enabled once every tier has a model. **Runtime** lists the
+  runtimes that work with the provider. Its line has the provider's title in the
+  catalogue, not the provider's name. Where one does, it shows its name and
+  “Claude Code is the only runtime that works with Anthropic API key.”; where several do,
+  a select, set to the saved runtime, else the first, and “These runtimes work with
+  OpenRouter.”. **Provider** lists every model provider, whichever runtime is chosen,
+  also one that works with no runtime. A change of **Provider** keeps the runtime while
+  the new provider works with it, else takes the first that does. A change of
+  **Runtime** keeps the models, and an effort the runtime does not accept goes back to
+  “Not set”. A provider that works with no runtime shows “<Provider> works with no
+  runtime in this version of Qory. Pick another provider.” under **Provider**, and
+  **Save** writes nothing until another provider is chosen. A saved choice whose
+  provider's settings no longer fit keeps its provider in **Provider**, with the line of
+  why under it; no other provider is chosen in its place, and **Save** writes nothing
+  until another provider is chosen. With no model provider, the page shows “Add a model provider in
+  Organisation settings › Model providers.” to whoever may add one, and who adds one to
+  anyone else. The catalogue of this release has two runtimes, `claude` and `codex`. When the gateway had no model key for a run, the work item page puts “Add a
   model key in Organisation settings › Model providers.” first on the step card,
   Explore's tab and the Thread, in place of “The run ended with an error.”
 - **Workspace settings › Secrets and variables** lists the key of each model provider
@@ -652,15 +1530,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   written under “Qory Apiary does not draw this diagram, so it is shown as written.”,
   and one with an error under “This diagram has an error, so it is shown as written.”
   One fold at the foot of the tab lists each of Explore's runs in the take in; its first
-  line shows how many there are and the versions of the newest proposal and questions.
+  line shows how many there are and the version of the newest proposal.
   An earlier run that wrote a proposal opens to that version. The fold also lists the
   work item's artifacts under **Artifacts**, where, at the Explore stage, a version a run
   made reads “Run 14”, without its round; artifact pages keep “Run 14 · round 2”.
   At the Explore stage, the stage's runs and artifacts no longer show above the tabs; its
   notes stay there. At every stage after Explore, the runs and artifacts move to one
   closed fold at the foot of the **Ticket** tab and the **Thread**: its first line shows
-  how many runs the take in has and the versions of the current stage's outputs, each
-  attempt links to its run, and **Add a version** is inside it. A stage's tab has the
+  how many runs the take in has and the versions of the current stage's outputs, and
+  each attempt links to its run. A stage's tab has the
   same fold for that stage's runs and outputs. Each row of the fold, on every tab, shows
   the attempt, the workflow, the round, the verdict and the time, for example
   “Attempt 2 (Run 14) · shape-a-ticket · round 1 · passed · 12 hours ago”. Until a run has
@@ -670,22 +1548,24 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   on the tab scrolls in a frame with a visible bar, as on the **Document** view, and its
   words stay whole.
 - An open work item whose current stage is Explore opens on the **Explore** tab from
-  every link that names no tab, and the **Ticket** tab has the address
-  `/work/<number>/ticket`.
+  every link that names no tab, or on the **Questions** tab while it needs answers, and
+  the **Ticket** tab has the address `/work/<number>/ticket`.
 - A work item has a tab for each stage of its process that runs a workflow, once the
   stage is the current one or has a run. The tab has the stage's name and the address
   `/work/<number>/stages/<stage id>`, which stays when the stage is renamed. An open
   work item opens on its current stage's tab from every link that names no tab, and on
   the **Ticket** tab at a stage with no workflow. `/work/<number>/explore` goes to the
   tab of the first stage with a proposal output. A stage's tab shows a frame for each
-  of the stage's outputs that has a version, the first one open, and the questions, runs
-  and artifacts of that stage's runs.
-- On the current stage's tab after Explore, **Run another round** works as on the
-  **Explore** tab. Where the stage waits for answers, it sends your answers; at the
-  stage's gate, the decisions of the stage's runs that you changed. It also sends one
+  of the stage's outputs that has a version, the first one open, then the runs and
+  artifacts of that stage's runs. Where agents of the stage asked questions, a line says
+  so and links to the **Questions** tab.
+- At the gate on the current stage's tab after Explore, **Run another round** works as on
+  the **Explore** tab. It sends the decisions of the stage's runs that you changed, one
   comment on the whole round, from the field **Comment on the stage's outputs**, and the
   open comments of that stage. The stage's next run reads them and updates the outputs.
-  The questions and comments of another stage stay on that stage's tab.
+  Where the stage waits for answers, **Run another round of Verify** on the **Questions**
+  tab sends the answers and the comment instead. The comments of another stage stay on
+  that stage's tab.
 - On a work item's **Explore** tab, step card and **Details**, a text about one run
   links to that run's page, and the link ends with the run's number in the workspace: a
   line with no attempt number, such as “Explore is running again, with your comments
@@ -705,41 +1585,42 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   Explore tab, those of a running Explore run are amber once the heartbeat is late, and
   so is the word of a later stage's run in the fold at the foot. The dot changes with the
   page open, as on the run's page: on each heartbeat, and within 5 seconds once the
-  heartbeat is late. On the Work items list, a running row and the stages strip's “N
-  exploring” have the same blue dot, still.
+  heartbeat is late. On the Work items list, the stages strip's “N exploring” has the
+  same blue dot, still.
 - The **Document** view of an artifact draws Mermaid diagrams as the **Explore** tab
   does: the same five types in the same looks, each with its source in the fold “Diagram
   source”, and any other diagram as written, under the same lines. On that view, a table
   wider than the text column scrolls in a frame, and a long word wraps, so neither runs
   under **Details**. A proposal's **Sources** on that view are a closed fold under the
   text, as on the tab.
-- The **Questions** frame under the proposal lists the questions that a run of this take
-  in wrote or reopened. For a member who may answer, the first line is “Run another
-  round starts the next run. That run reads your answers and your comment, and updates
-  the proposal.”, or “Run another round starts the next run. That run reads your answers
-  and updates the proposal.” where the tab has no comment field. Answered questions fold
-  to one line; the open ones follow under “Open questions”. Each question shows the
-  options the run wrote as cards, up to 4, then the card “Give your own option”, and one
-  field with the placeholder “Add details (optional)”, or “Your option” while **Give
-  your own option** is picked. That field is then required: “Write your option, or pick
-  one above.” A question with no options shows the field alone, with the placeholder
-  “Give your own option”. The option a run recommends has the mark “Recommended by the
-  agent” on its card, and on a closed answer that chose it. A reopened question shows
-  its earlier answer under “Earlier answer”, a question that follows another links to it
-  with “Follows question 1”, and a withdrawn one has the badge “Withdrawn”. Under the
-  last question, a member who may write comments, where a proposal exists, has the field
-  **Comment on the whole proposal**. **Run another round** sends every answer given, the
-  comment and the open comments to one run, at any count of runs. It is enabled once an
-  answer, a comment or an open comment the member may send is there. A question with no
-  option and no text stays open. With every answer blank, a member who may send comments
-  (with the workflow model, only the stage's approvers, where the stage lists them)
-  sends the open comments of this take in instead. With none open, or for any other
-  member, the form shows “Choose an option or write an answer. If nobody knows, say so:
-  Explore reads that too.” Questions that changed after the page showed them get no
-  answer, and the form shows “Check the questions and your answers, then click Run
-  another round again. The questions changed after the page showed them, so no answer
-  was sent.” While a run runs, and to a person who may not answer, the open questions
-  show as text.
+- The frames of the **Questions** tab list the questions that a run of this take in wrote
+  or reopened. For a member who may answer, the frame **Open questions** starts with the
+  line “Run another round of Verify starts Verify's next run. That run reads your answers
+  and your comment, and updates Verify's outputs.” (at Explore, “…and updates Explore's
+  proposal.”), or the same line without “and your comment” where the tab has no comment
+  field. Answered questions are in the frame **Answered questions**, each folded to one
+  line. Each open question shows the options the run wrote as cards, up to 4, then the
+  card “Give your own option”, and one field with the placeholder “Add details
+  (optional)”, or “Your option” while **Give your own option** is picked. That field is
+  then required: “Write your option, or pick one above.” A question with no options shows
+  the field alone, with the placeholder “Give your own option”. The option a run
+  recommends has the mark “Recommended by the agent” on its card, and on a closed answer
+  that chose it. A reopened question shows its earlier answer under “Earlier answer”, a
+  question that follows another links to it with “Follows question 1”, and a withdrawn
+  one has the badge “Withdrawn”. Under the last question, a member who may write
+  comments, where a proposal exists, has the field **Comment on Verify's outputs**
+  (**Comment on the whole proposal** at Explore). **Run another round of Verify** sends
+  every answer given, the comment and the open comments to one run, at any count of runs.
+  It is enabled once an answer, a comment or an open comment the member may send is
+  there. A question with no option and no text stays open. With every answer blank, a
+  member who may send comments (with the workflow model, only the stage's approvers,
+  where the stage lists them) sends the open comments of this take in instead. With none
+  open, or for any other member, the form shows “Choose an option or write an answer. If
+  nobody knows, say so: Explore reads that too.” Questions that changed after the page
+  showed them get no answer, and the form shows “Check the questions and your answers,
+  then click Run another round of Verify again. The questions changed after the page
+  showed them, so no answer was sent.” While a run runs, and to a person who may not
+  answer, the open questions show as text.
 - Each card under **Comments** shows who wrote it and on which version (“You, on version
   1”), or, for a comment on the whole round, on which attempt (“You, on the round of
   attempt 3”). The card also has the badge “Open” or “Reopened”, the text, its replies,
@@ -797,10 +1678,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   approval, a close or an undo by another member, and that page has no button to send
   it; “Try again in a minute. The artifact store cannot be reached.”; “Check the page,
   then send again. The work item changed after the page showed it, so nothing was sent.”
-  (the questions form shows its changed-questions text instead); “Reload the page. Your
-  access or the work item changed, so nothing was sent.”; “Send again. Qory Apiary could
-  not save it.” for any other error. At the run limit, no line shows. **Approve** shows
-  no line when it fails.
+  (the form on the **Questions** tab shows its changed-questions text instead); “Reload
+  the page. Your access or the work item changed, so nothing was sent.”; “Send again.
+  Qory Apiary could not save it.” for any other error. At the run limit, no line shows.
+  **Approve** shows no line when it fails.
 - A comment on the whole proposal shows in the work item's Thread as “Dana wrote a
   comment on the proposal”, or “You wrote a comment on the proposal”, with its text, and
   answers sent with a comment as “You answered 1 question and wrote a comment”, and a
@@ -832,24 +1713,26 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   it was stored.
 - A work item's permanent address, `/work-items/<id>`, opens the work item.
 - Explore's tab has one field, **Comment on the whole proposal**, and one button, **Run
-  another round**. The button sends the answers, the comment and the open comments to
-  one run. A proposal's Background shows its first paragraph, **Read more** shows the
+  another round**. The button sends the comment and the open comments to one run; a
+  member answers the questions on the **Questions** tab. A proposal's Background shows its first paragraph, **Read more** shows the
   rest, and **Read less** closes it again. The field replaces the **Add review comment**
   page; its address, `…/explore?review=new`, opens the **Explore** tab.
 - Explore's tab shows the questions a run chose an option for without a member, as
   **Decisions**: one line each, with the question, the option the run chose and its
   reason. Opened, a decision shows the full reason, “Run 2 chose it 25 minutes ago” and
   the options, with “Chosen by the agent” on the run's option. A member who may answer
-  picks another option or writes one, and **Run another round** sends the change as that
-  member's answer; until then the change shows only to that member, and **Approve** is
-  disabled with “Run another round to apply your change.” A sent change shows
-  **Changed**, the member's option, who changed it and when, and under “Changed from”,
-  the run's option and reason. A note sent with the run's option shows under the
-  options, with who added it and when, and the decision shows no **Changed**. While
-  questions are open, the decisions sit in the questions frame, above the open
-  questions; otherwise in a **Decisions** frame above the comment field. Explore's rows
-  are numbered top to bottom, as they show; **Follows question** and **Asked as
-  question** use those numbers.
+  picks another option or writes one, and **Run another round** (on the **Questions** tab,
+  **Run another round of Verify**) sends the change as that member's answer; until then
+  the change shows only to that member, and **Approve** is disabled with “Run another
+  round to apply your change.” A sent change shows **Changed**, the member's option, who
+  changed it and when, and under “Changed from”, the run's option and reason. A note sent
+  with the run's option shows under the options, with who added it and when, and the
+  decision shows no **Changed**. While a question is open, the decisions of the stage that
+  waits sit in the frame **Open questions** of the **Questions** tab, above the open
+  questions; otherwise they are in a **Decisions** frame of the stage's tab or Explore's
+  tab, above the comment field. A question's number is its place in the order closed
+  questions, decisions, then open questions, or decisions then closed questions where
+  none is open; **Follows question** and **Asked as question** use those numbers.
 <!-- /feature -->
 - The Policy page's **Rules** tab lists **Allowed for every run**: the hosts Qory Apiary
   allows for every run of the workspace, by group, such as **Harness sources**,
@@ -902,15 +1785,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   workflow, shows that workflow and where the harness comes from on the run's page and
   on the work item.
 - In Workspace settings › Artifact types, owners and admins switch each standard type on
-  or off, and each change is an audit entry. Forms and the stage editor offer only the
-  types that are on. A push of a type that is off returns `422 unknown_type`, and the
-  message says to switch the type on. `proposal`, `questions`, `review-comments` and
-  `verdict` are always on. A person adds no version of `questions` or `review-comments` by
-  hand: members write them on the **Explore** tab. A type stays on while an artifact of
-  the workspace has it, or while the current process or a process version in use includes
-  it. A workspace keeps every standard type until a person switches one off.
-- The version page of a questions or review-comments artifact has no **Add a version**
-  button. People answer questions and write comments in the work item's Explore tab.
+  or off, and each change is an audit entry. The stage editor offers only the types that
+  are on. A push of a type that is off returns `422 unknown_type`, and the message says
+  to switch the type on. `proposal`, `questions`, `review-comments` and `verdict` are
+  always on. No form adds a version: a member's answers on the **Questions** tab and
+  comments on the **Explore** tab write the versions of `questions` and
+  `review-comments`. A type stays on
+  while an artifact of the workspace has it, or while the current process or a process
+  version in use includes it. A workspace keeps every standard type until a person
+  switches one off.
 - A stage's workflow runs at the level its harness declares. A stage entry's `access`, or
   a **Workflow** page row with that workflow, lowers it.
 - In the notes for the next run, a comment on Explore's proposal is labelled “Comment ·
@@ -919,6 +1802,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   run failed after it wrote proposal version 2.” Questions wait for answers at any count
   of runs and in any round: a stage no longer escalates them at its last round.
 - `GET work-item` returns the run's number in `run.number`.
+- In `GET artifacts`, the `writer` of a version that a run wrote has `workflow`: the
+  workflow of the run's session that pushed the version. It is null for a run with no
+  workflow and for a version stored before this change. The `writer` of a person's version
+  has no `workflow`.
+- In `GET artifacts`, the `writer` of a version that a run wrote has `target_version`: the
+  target version of that run's documents. A later run with another target version does not
+  change it. The member is absent for a run with no target version and for a person's
+  version.
 <!-- /feature -->
 - The **Run** list in a run's Timeline shows the run's `push` steps under **Save the
   outputs**, as they happen. A failed push opens its row with the step's output, and it does
@@ -1108,24 +1999,43 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   spaces, tabs or newlines is empty: **Key** shows “can't be blank”, and an empty **New
   value** keeps the key's value. The value of any other secret stays as you typed it,
   its last newline included.
-- **Workspace settings › Model** has the part **Fallbacks** under Runtime, Model and
-  Effort: “When every key of Northwind Claude is in cooldown, runs use these, in order,
-  from the next run.” Each fallback has Provider, Model, Another model and Effort, with
-  **Move up**, **Move down** and **Remove**. **Add fallback** adds a provider that
-  applies to the workspace, serves the chosen runtime, and is neither the chosen
-  provider nor a fallback already, with the chosen model where the provider has a model
-  of the same id. **Save** saves the fallbacks with the model choice. With no such
-  provider left, the part shows “Add another model provider that serves Claude Code in
-  Organisation settings › Model providers, then add it here as a fallback.” A save that
-  changes the chosen provider to a fallback's provider drops that fallback.
+- **Workspace settings › Model** has the part **Fallbacks** under Provider, the tiers and
+  Runtime: “When every key of this provider is in cooldown, runs use these, in order,
+  from the next run.” Each fallback has **Provider**, **Model and effort per tier**, as
+  the default models have, and **Runtime**, with **Move up**, **Move down** and
+  **Remove**. **Runtime** lists the runtimes that work with the fallback's provider: one
+  as text, with “Claude Code is the only runtime that works with Anthropic API key.”, or
+  several in a select, with “These runtimes work with OpenRouter.”. A fallback's
+  **Provider** lists every provider that applies to the workspace, also one that works
+  with no runtime, but the chosen provider and the other fallbacks' providers. A
+  fallback whose provider works with no runtime shows “<Provider> works with no runtime
+  in this version of Qory. Pick another provider.” under its **Provider**, and
+  **Save** is disabled while it shows. **Add fallback** adds the first provider left that
+  works with a runtime, else the first provider left. A new fallback, and a fallback
+  whose provider changes, starts with no models and on the chosen runtime where its
+  provider works with it, else on the first runtime that does. A change of a fallback's
+  **Runtime** keeps its models, and an effort the runtime does not accept goes back to
+  “Not set”. **Save** is enabled once every tier of the default models and of each
+  fallback has a model and each fallback's provider works with a runtime, and saves the
+  fallbacks with the model choice. With no provider left, the part shows
+  “Add another model provider in Organisation settings › Model providers, then add it here
+  as a fallback.” A save that changes the chosen provider to a fallback's provider drops
+  that fallback.
+- On **Workspace settings › Model**, **Provider** has a red border while the chosen
+  provider works with no runtime, and a fallback's **Provider** while the fallback's
+  provider does, as a workflow's **Provider** on **Workspace settings › Workflows** has.
+  On the set-up's **Model** step, a red ring goes around the **Provider** group while the
+  chosen provider works with no runtime.
 - Only a run of Explore uses a model key. Such a run gets up to 6 keys of its model
   provider at its claim, each a separate credential of the run, named after the
-  provider's public id: `con_…-1` to `con_…-6`. The run starts with the key chosen in the
-  model choice while that key is out of cooldown, else a key with no known reset, the
-  default key first, else the key whose known reset is closest. Forager's gateway moves
+  provider's public id: `con_…-1` to `con_…-6`. The run starts with a key with no known
+  reset, the default key first, else the key whose known reset is closest. Forager's gateway moves
   to the next key when a key reaches its limit. Where every key of the provider is in
   cooldown, the run gets the keys of the first fallback with a key out of cooldown, and
-  that fallback's model and effort. Where every key of the provider and of each
+  that fallback's runtime and tiers. A run that continues a paused run on another
+  runtime than the session that paused, as one that takes such a fallback, starts a new
+  session instead of resuming that session's transcript, and continues from the commits
+  the paused run pushed. Where every key of the provider and of each
   fallback is in cooldown, the run waits in the queue, and its page shows “Waiting for a
   model key: every key of Northwind Claude is in cooldown until 14:00.”, for the
   provider whose key leaves its cooldown first. The first claim after that time takes
@@ -1176,6 +2086,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   deletes a run's transcript with the run's log output, by **Keep a run's log output
   for**, or by **Keep a run's events for** when the log setting is empty; a paused
   run's transcript stays until the run that continues it ends.
+- The run that continues a paused run resumes the transcript of the session that
+  paused, also when transcript chunks of an earlier session were sent later. If the
+  session that paused sent no transcript, the run that continues it starts that
+  session's workflow in a new agent session.
+- The page of a run that continues a paused run reads "This run started again without its
+  earlier conversation." in its header when the run's last `dev.qory.session.resume` has
+  the state `not_restored` or `not_asked`. The line never shows the event's `fix` or
+  `cause`.
 - **Use up to**, optional, on **Add key** and **Edit key** of a Claude subscription's key,
   and on **Add value** and **Change value** of such a key on **Workspace settings ›
   Secrets and variables**: a whole percentage from 1 to 99, else “Enter a percentage from
@@ -1200,9 +2118,677 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   saves its features.
 - A switch on that page, off by default: **Features by person**. Where the server's
   config turned it on, the first start after the upgrade saves it on.
+- A template's `process.yaml` may have the submit step of a run, `submit: {type, send}`,
+  as qory's harness contract v1 has it since qory `c0184bd`. Qory Apiary reads the
+  template without it: it checks no part of it, and keeps none. A run's documents have no
+  `submit`, and storing a version adds no `watch` entry to an adapter's change feed. The
+  work item's pages have no Submissions list, and a run's page has no Submission block.
+- An entry of a template's `artifact_types` may set `withdrawable: false`, for a custom
+  type or, with `name` alone beside it, a standard type. A run cannot then withdraw a name
+  of that type, and it cannot withdraw a name whose newest version a member approved at a
+  gate: the run API returns `422` `type_not_withdrawable`.
+- `DocumentsCheck.check/1` checks the three rules of a run's documents that the schema
+  cannot check: no `deliver` type twice, no `collection` twice across `target` and
+  `read_targets`, and no destination id twice in `inputs.destinations`. It returns the
+  message of the integrations' `Documents.Check()`. The claim calls it on the documents
+  of every run, in `lib/apiary/dispatches/handover.ex`.
+- `ChangeRequest.validate/1` checks a `change_request` entry against the
+  integrations contract's `changes.schema.json`, vendored under `priv/contract/integration/`.
+  It refuses a title that is empty, only spaces, over 256 characters or on more than one
+  line. It refuses a title with a hidden character, a text with U+0000 or over 20,000
+  characters, and a `data` that is not an object or that is over 786,432 bytes serialized
+  (`#/data`). A text with a `<!-- qory:start -->` line is valid.
+- A version stores where its delivery to an adapter stands: `delivery` (`sent`,
+  `delivered` or `failed`), the adapter's reply, the reason of a failure, a detail of 1 to
+  1000 characters on one line, the target it went to, and the time.
+  `previous_address/1` reads the address of the newest reply of the version's artifact,
+  for the `previous.address` of the next entry.
+- A delivery may fail with a second reason of Qory Apiary beside `invalid`:
+  `target_removed`, when no collection of the adapter with the target is live, connected
+  and assigned to the workspace, or the workspace has no row of the target, when the
+  entry is sent. An adapter's report with that reason is refused.
+- `record_invalid/2` stores a failed delivery with the reason `invalid` on a version whose
+  entry failed `ChangeRequest.validate/1`, and sends nothing. The detail is the first
+  member of the entry that failed, such as `#/title`. A version that has a delivery is
+  left as it is.
+- `ChangeReport.submitted/1` and `failed/1` read an adapter's reply to a change request
+  and its report that one failed, by the integrations contract. A reply with a `data` over
+  786432 bytes serialized, or an `address.url` off the system of its target, is refused.
+  `find_sent/3`, `delivered/2` and `failed/2` find the version that a report is about and
+  store the first result only.
+- `POST /v1/work-items/changes/submitted` takes an adapter's reply to a change request,
+  and `POST /v1/work-items/changes/failed` takes a body with `change_request_id` as its
+  report that one failed. Each needs `change_request.report` and answers a signed `204`.
+  The result is stored with the version, once: a report for an unknown id, another
+  adapter's version, a version not sent or one with a result already changes nothing.
+- `change_request.report`, an action of an adapter's key, covers the adapter's report of
+  what became of a change request: its reply and its failure.
+- An adapter's reply to a change request may have `applied`, the things the adapter
+  changed at the target, each with its value before and now. Qory Apiary stores it with
+  the version as sent, beside `action`, `address` and `data`, and accepts a reply whose
+  `must_understand` lists a member of `applied`. No page shows it yet.
+<!-- feature: workflow_model -->
+- Qory Apiary writes a version of a delivered type, pushed by a run whose access level is
+  `write`, as a `change_request` entry to the change feed of the adapter of the work
+  item's target: at the push for `send: end_of_run`, and when a member or a gate `none`
+  approves it at a gate for `send: after_gate`. A version pushed by a run with a lower
+  level gets no entry. The entry's `target` is the run's target, never the version's
+  text, and a version whose `target.collection` is another collection is stored as
+  `invalid` at `#/target`. The entry's title and text are the content's members whose
+  schema refers to the harness primitives `title` and `text`; without a title member,
+  the title is the work item's title. Its `data` is the content, with the newest 100
+  pushed commits kept and the count of the others in its left-out member. Where the
+  file of the version sent before cannot be read, the entry has no previous title, and
+  a warning is logged. A version is sent once, and only when the adapter's source role
+  lists its kind in `change_kinds`; Qory Apiary stores the list at each start of the
+  adapter. An entry that fails `ChangeRequest.validate/1`, or whose members take more
+  than 1,400,000 bytes as jsonb text, is stored as `invalid` and not sent. Where the
+  file of a version cannot be read when a gate `none` approves it, the approval is not
+  stored, and a member's accept gets the store's error.
+- The run API answers a push of a delivered type with `409` `collection_clash` when the
+  artifact has a version from a run for a target of another adapter: "Give the targets
+  different collections."
+- The documents of a run of the step `workflow` with access `write` list in `deliver`
+  each type that the run's process version delivers, with its `send`. A run with a lower
+  level, a run with no target, and a run of a process that delivers no type, get no
+  `deliver`. The claim checks the documents as integrations' `Documents.Check` does
+  (`deliver` types, `read_targets` collections and the ids of `inputs.destinations`,
+  each listed once) and is refused, `503`, with an error logged, for documents that
+  fail.
+- A work item keeps the findings of its reviews and checks, and a stage passes only when
+  none of its blocking findings is open.
+- `POST findings` of the run API takes `bases` with `"events": []`, so that a run with no
+  event stores the base of its target. The answer is the usual one, with `created`
+  empty. A body with no events and no bases is `400` `invalid_request` with `bases` in
+  `names`. The same base again changes nothing; another base in one take in is `409`
+  `base_changed`, and the stored base stays.
+- `GET work-item` of the run API has `work_item.take_in.number`: the take in that the work
+  item is in at the read, from 1.
+- Each start of an adapter stores the `applied_titles` of its description's source role,
+  the title of the things it changes for each kind of change request, as the description
+  has them. A description whose `must_understand` lists `/roles/source/applied_titles`
+  or a title under it is read. Nothing shows the titles yet.
+<!-- /feature -->
+<!-- feature: factory, secrets -->
+- A workspace's secret can be a package source, so that a run's checks can install
+  packages from a private registry. On **Workspace settings › Secrets and variables**,
+  **New secret** and **Edit name and note** have **Package source for checks**, with
+  **Hosts**, **Paths** and **Sign-in**: **Bearer token**, **User name and password** with
+  **User name**, or **Header** with **Header name**. The list marks the secret **Package
+  source**. A package source has one value, so its menu has no **Add value**. Each run of
+  the workspace gives its gateway one credential for each package source, `package-1` to
+  `package-N` in the order of the secrets' names, with `steps: read`. The gateway sets
+  the value on a step's GET and HEAD requests to those hosts and paths, and for the run's
+  sessions. The value reaches the gateway sealed, in the answer to its secrets request,
+  and no step or session holds it. A run keeps the package sources it was claimed with: a
+  later change reaches the next run. A secrets request for a package source is refused
+  `credential_unavailable` when its secret is gone or its value was written after the
+  claim. With a package source in the workspace, a run whose gateway has an access key
+  without stored secrets ends `secrets_not_allowed` at the claim. Use a token that can
+  only read packages, and leave the registry's sign-in and token paths out of **Paths**.
+<!-- /feature -->
 
 ### Changed
 
+- The save of a harness document checks it against the run contract's documents schema
+  at integrations `f00e38a`. A workflow of a stack that the document defines may have
+  `judges`, `review_group`, `runs_locked_checks` and `before_session`, as in
+  `qory-stack.yaml`. Below the top level, the schema leaves a member that it does not
+  define open, so the save no longer refuses one, such as a flat key or another kind
+  under `bind`, a module's `link` or a workflow's `time_limit`.
+<!-- feature: secrets -->
+- The Forager contract is vendored at a later commit. `NODE_USE_ENV_PROXY` is on Forager's
+  deny list of variables: a run receives no variable of that name, and the form and the
+  list say so. The contract also has `dev.qory.session.resume`, whether a session restored
+  the conversation of the paused run that its run continues, and `with_prefix` on a
+  variable that `dev.qory.run.policy_applied` lists as lost. Qory Apiary reads neither, so
+  no run changes.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- A run outside a loop that ends with no verdict, or such a session of a run of a stage
+  with `shared_run: true`, goes on to the stage's next entry when a later entry runs and
+  its workflow sets `judges: false` in the stack of the run's harness: in the stack file
+  at the run's harness commit, or in a harness section without `extends`.
+  Before, it stopped the stage with “The run stopped before its verdict.” Otherwise, as
+  before, such a run stops the stage: when no later entry runs, or when its workflow has no
+  `judges` or sets `judges: true`.
+- A verdict that a workflow with `judges: false` pushes proposes no track, even when it
+  has a `track`. When a person approves the gate with no track chosen, the approval
+  records the track of the newest verdict with a `track` that a judging workflow pushed.
+  Before, it recorded the track of the newest verdict with a `track` of any workflow.
+- A stage with `shared_run: true` may have `read` workflows beside `write-no-push`
+  workflows, as it may beside `write` workflows. `write-no-push` beside `write` is still
+  refused. The save refusal reads “Give the workflows in Build one access level, or read
+  beside one other level. They run one after the other on one machine.”, and a run that
+  the claim stops for the mix shows “Set one access level for the workflows of this stage
+  in the harness, or read beside one other level, then run the round again.”
+- An escalation that offers **Switch to `<track>`** also offers the list of earlier stages
+  and **Move back**, between the switches and **Close**. The line under **Move back**
+  follows the stage picked: “Shape runs again with your note. You pick the track again at
+  its gate.”, or “Explore runs again with your note.” where that stage's gate offers no
+  tracks. The return limit's point there reads “Pick Switch to Full, or pick Move back to
+  return the work item to Shape once more.” Before, the card had no **Move back** beside a
+  switch, and the server refused a move back. Every other move there is still refused.
+<!-- /feature -->
+<!-- feature: factory -->
+- A node pool's starter may send a member that the provisioner contract does not define.
+  Qory Apiary ignores it, at any depth, unless the request's `must_understand` lists it. A
+  request whose `must_understand` lists a member Qory Apiary does not read gets `400`
+  `invalid_request`.
+- An adapter, a source or a run may send a member its contract does not define in these
+  bodies: an adapter's declaration, listing of collections, sources disconnect, grant
+  report, grant end, secrets upload and the secrets sealed in it, connect return token and
+  answer to `resolve`; a source's items, comments and failure reports; and a run's
+  next-session request. Qory Apiary ignores the member, at any depth. A request whose
+  `must_understand` lists a member Qory Apiary does not read gets `400` `invalid_request`;
+  a connect return token or an answer to `resolve` with such a list is refused. An
+  adapter's answers to `run-credential`, `read` and `read-public`, and a run's push,
+  verdict and repositories bodies, still refuse a member they do not define. Of a run
+  credential, Qory Apiary keeps and passes on to the run only the members it reads.
+- A description whose top-level `must_understand` lists a member Qory Apiary does not
+  read, such as `/links`, is refused.
+- An API's `auth` in an integration's description may have a member that the contract
+  does not define. Qory Apiary reads the description and leaves the member out of the
+  run's configuration. A description whose `auth` lists such a member in
+  `must_understand` is refused, and Qory Apiary sends no key for it.
+<!-- /feature -->
+<!-- feature: factory -->
+- A run's deadline follows its session time limits: the first session's limit plus 2 hours
+  from the attach, then each later session's limit plus 2 hours from the end of the session
+  before. Before, every run had 24 hours and 15 minutes. The machine lifetime in the claim
+  answer is the most the run's sessions can take, at most 7 days.
+<!-- /feature -->
+<!-- feature: secrets -->
+- In a walled run, the agent reads only the variables whose names start with `AGENT_`,
+  without the prefix: it reads `AGENT_TEST_USER` as `TEST_USER`. To give the agent a
+  variable it read before, add it again with `AGENT_` in front. The run's setup receives
+  every variable, with `AGENT_` removed from the names. A save refuses `AGENT_` alone,
+  `AGENT_` followed by a digit, and names beginning `AGENT_QORY_`. Both Variables pages
+  say which variables the agent reads. A name that no run receives now says “No run
+  receives it”, in place of “On Forager's deny list”, and a save of a name beginning
+  `QORY_` says “names beginning QORY_ are reserved for Qory”, in place of “… reserved for
+  Forager”.
+<!-- /feature -->
+<!-- feature: factory, secrets -->
+- **Organisation settings › Model providers** is now **Model provider keys**, a list with
+  one row per key, in the order the keys were added. A row has the key's name, such as
+  `key-2`, as a link to **Edit key**; its provider, such as “Claude subscription token”;
+  its workspaces; its state; and **Edit** and **Remove**. Workspaces show “Every
+  workspace”, “Checkout”, “Checkout, Storefront, Billing” or, for more than three, “Checkout,
+  Storefront and 3 more”. A key that the provider rejected shows “Needs a new key”, and a
+  sign-in that needs renewing shows “Needs a new sign-in”, in place of the state. A member
+  who is not an owner or an admin sees no **New model provider key**, **Edit** or
+  **Remove**, and reads “Only owners and admins add model provider keys.” With no key, the
+  page shows “No model provider key yet” and “Add a model provider key, so agents can
+  run.” A provider's page and its **Add key** are gone; their addresses open the list.
+- **New model provider** is now **New model provider key**. It adds one key and asks for
+  **Provider**; an address, for a provider that needs one, such as LiteLLM; **Key**
+  (**Sign in with ChatGPT** for a provider whose keys are sign-ins); **Workspaces**;
+  **Resets**; **Pause for**; and, for a provider with limit windows, **Use up to**.
+  **Workspaces** shows when the organisation has two or more workspaces: “Every workspace
+  in Northwind” or “Only these workspaces”, with a checkbox per workspace and the current
+  workspace ticked. With none ticked, the save shows “Choose at least one workspace.”
+  Without **Workspaces**, the key serves the current workspace. A person with access to
+  only some workspaces adds a key for those, and for every workspace only when they have
+  access to all of them. A save returns to the list with “key-3 is added.”
+- A new key is named `key-<n>`, the number after the highest among the organisation's keys
+  of that provider kind. **Edit key** has no **Name**: a key keeps the name it was given.
+  **Edit key** has **Workspaces** as **New model provider key** has. A save with other
+  workspaces moves the key, with its name, value, settings and state, to a provider of its
+  key group that serves them, or to a new one, under the rules of **Remove** for a
+  provider's last key. Where the keys of that provider already use the key's name, the key
+  gets the next free name, such as `key-3`.
+  The message “Northwind Claude has 32 keys, the most it can have. Delete a key to add
+  another.” is gone: a 33rd key is added like the others.
+- A run uses every key of its key group: the keys of the organisation's model providers
+  with the same provider kind, chain and settings (such as a LiteLLM address) that serve
+  the run's workspace, as one list in the order that applied to one provider's keys, with
+  the default key of the provider the model choice points at first. A run gets at most 6
+  keys. When every key of the choice's key group is in cooldown, the run moves to the
+  first fallback that has a key outside cooldown; it waits for a model key only when no
+  step has a key outside cooldown. The waiting line shows the provider whose key leaves
+  its cooldown first, of any provider of those key groups. In the run configuration, every
+  key of a key group has the same `group`: the public id of the provider that the choice
+  points at. The gateway then rotates and cools them together. A stage whose workflows use more than 6 key groups fails to save
+  with “Use at most 6 model providers in one stage. Its workflows use 7: Northwind, …”; the
+  providers of one key group count as one.
+- The set-up's **Model** step lists one entry per key group in one list, with no “Shared in
+  Northwind” heading and no “every workspace” mark. The workspaces of each key are on
+  **Model provider keys**. **Add a key** on that step adds the key as **New model provider
+  key** does, for the workspace being set up, or for every workspace when “Available to
+  every workspace in Northwind” is on.
+- A model choice and a fallback keep their provider. **Workspace settings › Model** lists
+  one entry per key group, by the title of its kind and, for LiteLLM, its address
+  (“LiteLLM at https://litellm.example.com”). A fallback in the choice's key group, or in
+  the key group of an earlier fallback, shows “Choose another provider:
+  Checkout subscription uses the keys of Northwind subscription, which is chosen already.”
+- A save on **Workspace settings › Model** that drops a fallback, because the model now uses
+  the fallback's keys, says so: “Model saved. Northwind Claude is no longer a fallback,
+  because it uses the same keys as the model.”, and for two or more, “Model saved.
+  Northwind Claude and Checkout Claude are no longer fallbacks, because they use the same
+  keys as the model.” Before, the page showed “Model saved.” and one fallback fewer.
+- **Remove** on a row asks inline, “Remove key-2? Runs in Checkout stop using it.” (“Runs in
+  every workspace stop using it.” for a key of every workspace), with **Remove key** and
+  **Cancel**, and removes the key. When the key is its provider's default, the key added
+  first of the others becomes the default. When it is the provider's last key, each model
+  choice and fallback that uses the provider moves to another provider of the key group
+  that has a key and serves the choice's workspace; the organisation's default moves
+  only to a provider whose keys are a secret of the organisation and that serves every
+  workspace the removed provider served. A fallback that then equals its choice's provider
+  or another fallback of the choice is removed. When the key group has no such provider,
+  the page shows “Add another key, or choose another provider in Workspace settings ›
+  Model, then remove key-2. It is the last Claude subscription token key for Checkout.”,
+  or, for the organisation's default, “Add another key for every workspace in Northwind,
+  then remove key-2. The organisation's default model uses Claude subscription token.”,
+  and nothing is removed. While a run uses the provider, the page shows “Wait until the
+  runs that use key-2 end, then remove it.”
+- A waiting run counts a sign-in that is being refreshed in the background in its reason
+  only for the keys it would get, the first 6 in order and none that needs a new key or a
+  new sign-in.
+<!-- /feature -->
+
+- The harness contract's `process.schema.json` is vendored at a qory commit that has
+  delivered artifact types, `type_settings`, and `when`, `unless` and `check` on a stage's
+  outputs, and no `submit`. An entry of `artifact_types` may have
+  `deliver: {send}`, and only a custom structured type has it; such a type has a
+  `size_limit` of at most 786432 bytes. A process version made from such a template keeps
+  the entries that have `deliver`, as the file has them, in its template record
+  (`artifact_types`). The record has no entry of a type without `deliver`, so a read of
+  the record finds no schema of such a type. A stage name, a workflow and `stack` are one
+  line: a template with a control character, U+2028, U+2029 or a format character other
+  than U+200C and U+200D in one of them is refused. An entry of a stage's `outputs` has
+  `type` and, where it has them, a boolean `required`, `when`, `unless` and `check`, with
+  the values the process schema of Qory Apiary takes, and no other member: a template
+  with another member, or with a `required` that is not a boolean, is refused. A
+  template's artifact type name, in `artifact_types` and in an output, must now start with
+  a letter: a template with a type such as `3d-model` is refused. A custom type's name may
+  still start with a digit, so the export of a workspace with such a type is a file that
+  Qory Apiary refuses to read back; before, it read the file. A `submit` is dropped before
+  the check, as before.
+- When Qory Apiary reads a template from a harness source, and at **Update from
+  harness**, it refuses a template whose stage lists one type twice in its `outputs`, with
+  the fix first: "list each output type of stage Answer once: mockup appears twice". qory
+  refuses such a template too. No JSON Schema keyword expresses this rule. A workspace
+  made from the Qory harness's template does not get this check.
+- Each value once called "machine key" or "start key" is renamed for what it is. The key
+  that `qory access-key enrol` makes is a machine's access key; a setting of the harness
+  section of a machine's `qory.yaml`, such as `runtime` or `model`, is a machine harness
+  setting; a type such as `browser` is a machine type; and a model provider credential
+  in a machine's `forager.yaml` is a local model provider credential. The Access key tab
+  shows "Only owners and admins add a machine's access keys.", "Only owners and admins
+  manage a machine's access keys." and "Reload the page: this machine's access keys
+  changed, and that access key or code is gone."
+- In a run's diagnostics, the machine type is `run.machine.type`, in place of
+  `run.machine.key`. A harness document without `extends` may set `plan` and `tier` on a
+  workflow, as in `qory-stack.yaml`, and a workflow with `plan` has `access: write`. The
+  copies of the integrations run and diagnostics contracts are at the commits that make
+  these changes; the run contract there allows a session time limit of 1 to 1440 minutes,
+  and Qory Apiary still saves a time limit of 15 minutes or more. A save whose workflow
+  sets `plan` without `access: write` fails with a message that starts with the fix and
+  contains the workflow's name.
+<!-- feature: workflow_model -->
+- Qory Apiary checks a next-session request in the order of the run contract's refusals.
+  A run of Explore gets `404` `not_found`, and a run whose stage no longer runs it gets
+  `409` `run_ended`, before Qory Apiary reads the body. A repeat of the newest session
+  still gets its stored answer. `names` contains an unknown member at any length of its
+  name. Without `workflow_model`, the request gets `404` `not_found` as JSON.
+- In a stage whose workflows share one run, Run another round after a run that stopped
+  in a loop starts the loop's first workflow.
+<!-- /feature -->
+<!-- feature: factory, secrets -->
+- The run configuration's `model_credential` is now
+  `default_model_provider_credential_name`, the default model provider credential, as in
+  Forager's contract (`contracts/forager/v1`), which Qory Apiary copies at the commit that
+  renames it; an API credential there has no `chosen`.
+- The same copy of Forager's contract adds the `runtime.result` event of a Codex launch,
+  and `agent` under the `codex` runtime's `model` and its `effort` in `runtimes.json`,
+  which Qory Apiary keeps with the runtime's `model` and does not read.
+<!-- /feature -->
+<!-- feature: factory -->
+- The claim builds an Explore run's `run_settings`, a stage's runs among them, with the
+  feature `factory` or `secrets` off too: the choice's runtime and model, no model key,
+  and, with `factory` off, no `time_limit_minutes`. A pool claims a run only with
+  `factory` on, and `factory` needs `secrets`, so a claimed run gets the same
+  `run_settings` as before. The runtime and model come from the first model choice in
+  this order: a locked choice of the workspace, the workflow's choice at the run's
+  target, the target's choice, the workflow's choice at the workspace, the workspace's on
+  Workspace settings › Model, and the organisation's default. With no choice,
+  `run_settings` has the catalogue's default runtime alone, and the run uses the
+  gateway's key. A prebuild gets no `run_settings`.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- The answer to a next-session request has `model_choice`, the runtime and model of the
+  session's workflow, resolved in the same order at the claim. Each session runs on the
+  runtime of its workflow, or on the run's runtime where `model_choice` is the run's
+  `run_settings`. The claim keeps the result for each workflow of the stage, so a model
+  choice saved after the claim changes nothing for the run. `model_choice` has the
+  choice's model on its provider where that provider has a key out of cooldown, else on
+  its first fallback with one, else on its provider; and the run's `run_settings` where
+  the choice's runtime or model is no longer valid, or its runtime is no longer in the
+  catalogue. It has the default runtime alone where the workflow resolves to no model
+  choice at any level: the session uses that runtime's default model. A choice whose
+  provider was removed ends the claim `provider_gone`. Where the session's provider has
+  no key and the keys of its later steps are all in cooldown, the claim leaves the run
+  waiting for those steps' providers. A run takes the keys of each provider its sessions
+  run on, each kept as a row of `run_model_keys`. The claim picks at most 6 keys in this
+  order: the default model provider credential's provider's keys, then one key of each
+  other provider, then the rest; `credentials` lists them provider by provider, the
+  default model provider credential's provider first. Each key's entry in the run
+  configuration has `group`, its provider's public id, so the gateway rotates each
+  provider's keys apart from the others. For a session on a key of a provider other than
+  the default model provider credential's, the answer has
+  `model_provider_credential_name`, the key that session starts on; without it, the
+  session joins the group of the run's default model provider credential.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- The walk of a run records the plan type that the stack entry of the run's workflow sets
+  (`plan`, under `workflows` in `qory-stack.yaml`) in the column
+  `run_harnesses.plan_type`, which migration 20261119162000 adds. A run walked before the
+  change, or whose stack entry sets none, has no plan type.
+- **Accept as it is** and **Approve** need every required output. Where an accept takes
+  the stage to its gate, after the last entry of its sequence, **Accept as it is**
+  shows, and works, only while every required output of the stage has a version. An
+  accept before the last entry starts the next entry, as before. While a required output
+  is missing, the gate of every stage shows no **Approve** and takes no approval. For a
+  stage with a workflow, a sent approval then reads "Pick Request changes to write the
+  acceptance criteria. Approve needs the acceptance criteria.", or, where Request
+  changes returns the work item to an earlier stage, "Pick Request changes to send the
+  work item back to Build. Approve needs the verification." The gate's line and the line
+  of a queued or running stage put "the" before each output type: "Shape needs the
+  acceptance criteria", "then writes the spec and the mockup". Before, a member could
+  accept a stage whose run stored no acceptance criteria, and only the gate of a stage
+  with no workflow checked its outputs. The point of a missing output reads "Run another
+  round: the run stored no acceptance criteria.", with the output type's words; before,
+  it read "No acceptance-criteria was stored in this stage. Run another round." Where
+  the page shows no **Accept as it is**, the round limit's fix reads "Read the open
+  finding, then pick Run another round." and the return limit's point reads "Pick Move
+  back to return the work item to Build once more."; where the page shows a switch in
+  place of **Move back**, it reads "Pick Switch to Standard.", with the label of each
+  switch button; where the page shows neither, it has only the count of returns. An
+  optional output never stops either action. A member who may not decide the escalation
+  sees, in place of that action and of the round limit's fix, "An approver of Verify
+  decides: ann and ben.", with the names of the stage's listed approvers who are
+  workspace members; "A member who may approve Verify decides." where the stage lists no
+  approvers; and "Nobody may approve Verify. Ask an admin to list its approvers in
+  Workspace settings › Workflows." where it lists no workspace member. For that member,
+  the point of a missing output reads "The run stored no acceptance criteria." followed
+  by that sentence.
+- Where an accept of an escalation starts a run of the stage, or an entry whose workflow
+  the stage then waits for, the escalation card's button reads Start and the name of that
+  entry, in place of **Accept as it is**: "Start %{workflow}", such as **Start
+  capture-demo**. Its dialog's title reads "Start %{workflow}?" in place of "Accept as it
+  is?", and its button "Start %{workflow}". The dialog's line is as before: "Starts a run
+  of %{workflow} on %{machine}. The run uses model tokens.", such as "Starts a run of
+  capture-demo on a machine. The run uses model tokens.", with the run's workflow. The
+  entry's name is its `name` in the stage's `sequence` in the process version, else its
+  workflow, read when the page is drawn and again at the click, after loops and
+  `when`/`unless` conditions: for a loop, its first workflow; a later entry whose
+  condition is not met is passed over; where every later entry is passed over and a
+  required output is missing, the first workflow of the loop that the accept starts again;
+  where the harness does not list the entry's workflow, that entry, which the stage then
+  waits for. Qory Apiary's code and texts contain no workflow name. Where the accept takes
+  the stage to its gate, the button reads **Accept as it is**, as before, while every
+  required output has a version; where the stage escalates again, as when its checks fail
+  at a loop's round limit, the button stays **Accept as it is**. Where the button reads
+  Start and the entry's name, the round limit's fix reads "Read the open finding, then
+  pick Start %{workflow} or Run another round." or "Read the %{count} open findings, then
+  pick Start %{workflow} or Run another round.", and the return limit's point "Pick Move
+  back to return the work item to %{to} once more, or pick Start %{workflow}." The
+  Accepted findings frame ("Accepted as it is in Build by …") and the activity log line
+  are as before. A round limit's point stored before this change has no count of its open
+  findings: where the button reads Start and the entry's name, its fix reads "Read the 2
+  open findings, then pick Run another round."
+- On the tab of a stage with `shared_run: true`, each run of the stage is a fold in the
+  runs fold: "Attempt 3 (Run 3) · 4 workflows · round 2 of 3 · passed · 2 minutes ago", or
+  "round 1" for a run with no loop. Inside it, one row for each session in the order it
+  ran: its workflow, "round 2" for a session in a loop, and "passed", "did not pass" or
+  "ended without a verdict"; a session that runs reads "running · started …". The latest
+  run's fold is open, earlier ones closed. The row of capture-demos reads how many demo
+  videos and pictures the session wrote, such as "recorded 2 demo videos and 3 pictures":
+  a demo video counts once and a picture counts each file. A workflow entry that the runner
+  passed over while the run ran, or before the run's start and after the run before it, is
+  a row in the run, with its round in a loop, also where the table of the stage's entries
+  shows; it counts as one of the run's workflows. A session that reported failed or
+  cancelled reads that state. The run's line and its rows show the state of a run that
+  stopped in lower case, like "passed": failed, lost, cancelled, paused or
+  "time limit reached". The Ticket tab and the Thread show the run as before.
+- In the list of a work item's outputs and on an artifact's page, a version that a run of a
+  stage with `shared_run: true` wrote shows the round of the session that wrote it, "Run 3 ·
+  round 2", and "Run 3 · round 1" for a run of a stage with no loop. In a stage with a
+  loop, a version written outside the loop shows "Run 3", also before the loop starts.
+- `acceptance-criteria` and `verification` are structured types: a version is one JSON
+  file that matches `acceptance-criteria.schema.json` or `verification.schema.json`, and
+  any other file, Markdown too, is `422` `invalid_artifact`. A criterion's id is once in
+  the criteria. Qory Apiary reads no output's Markdown for data.
+- A verification has a fifth member, `failed_scenarios`, required: each demo scenario
+  that failed, `{"scenario": "scenario-2", "cause": "The total stays at 40."}`, and `[]`
+  when none failed. The copy of qory's verification format moves to the contract's
+  current one, so a push of a verification without `failed_scenarios` is `422`
+  `invalid_artifact`, "at #, property 'failed_scenarios' is required". With it, a text
+  or a line of a verification has no format character (Unicode category Cf) other than
+  U+200C and U+200D, as in the questions format.
+- The standard artifact type `explainer` is now `walkthrough`, a document of one Markdown
+  file of up to 1 MiB. A run's push of `explainer`, or a template that lists `explainer`
+  by name alone, fails, as with any type that is not standard.
+- A work item has one set of acceptance criteria, under the name `main`. A run's push of
+  `acceptance-criteria` under another name is `422` `invalid_artifact`, with `name` in
+  `names` and a message that starts "Name the acceptance criteria main: a work item has
+  one set of acceptance criteria, and this push has the name" and ends with the pushed
+  name, such as "… this push has the name other."
+- A question has `about` in place of `criterion`: `{"work_item": true}`, or the type and
+  name of an output of the work item, with an `item` such as `ac-4`. A pushed question
+  whose `about` points at an output the work item lacks, or at a criterion that no version
+  of the acceptance criteria has, is `422` `invalid_artifact` with the fix first. Each
+  question shows an About line under its asked line: "About the ticket", "About
+  screenshot scenario-1", or "About acceptance criteria, AC-4" with the criterion's text
+  as a quote. The field of a proposed wording is labelled from `about.item`, such as
+  **Change AC-4:**. A question about an output with no `item` may propose the wording of
+  a new entry of that output, such as a new criterion: its field is labelled **Add:**,
+  and an answer with another wording keeps the option, with a note that starts with
+  "Add: " and that wording. Where that option is picked with the field empty, the field
+  shows "Write the wording to add, or pick another option.", and the round does not
+  start. A `proposal` on a question about the work item is still `422`
+  `invalid_artifact`. The copy of qory's questions format also has two other rules of
+  qory's: the `type` in `about` starts with a letter, and a text has no format character
+  (Unicode category Cf) other than U+200C and U+200D. A member's answer, note and edited
+  wording, and a review comment or a reply, are held to the same rule, so one with such a
+  character, such as the tag characters in the flag of England, is not sent: an answer
+  shows "Remove the control or invisible characters.", a comment "Remove the invisible or
+  control characters from the comment." and a reply "Remove the invisible or control
+  characters from the reply.".
+- Acceptance criteria show as a table: the summary, then **Id**, **Criterion** and
+  **Check**, the ids in upper case. A removed criterion is struck through, with the badge
+  **Removed** and its reason.
+- The Verify matrix shows each criterion's id and its text from the newest acceptance
+  criteria, as **Met** or **Not met**, and no verified commit. The caption is "Model
+  families: …". A row whose criterion has an open question links to it: "Answer question
+  4.".
+- While a run runs, an option's proposed wording shows as a quote under its explanation.
+  An answered question shows the proposed wording of the option chosen as a quote under
+  the answer.
+- Under **Not verified**, **Accepted findings** lists the findings that a member accepted
+  as they are at an earlier stage's round limit in this take in: "Accepted as it is in
+  Build by dana, 18 Nov 2026, 10:42.", then each finding. Where Verify's tab shows no
+  verification frame, such as while its run has pushed none, the findings show in a
+  separate frame, **Accepted findings**, open, after the stage's outputs, with that line
+  as its caption.
+<!-- /feature -->
+- A run's cost, the **Cost** on the run page that every spend total reads, is the sum, over
+  the run's sessions, of the `cost_usd` of each session's last result line. It was the sum of
+  all the result lines. A Claude Code launch with a subagent in the background writes up to
+  three result lines, and each line has the launch's total so far, so a cost of 0.0129 showed
+  as 0.0387. A run projected before this change keeps its cost until it is projected again.
+<!-- feature: factory, secrets -->
+- The tier `fast` is now `balanced`.
+- A model choice for the workspace or the organisation's default needs a provider and a
+  model for each tier: Thinking, Balanced and Light. A tier's model is one of the
+  provider's models or suggestions.
+- A run takes its tiers from the model choice in effect alone, and its model and effort from
+  the Thinking tier.
+- A model provider's key has no name that a person gives. **Add key** and **Edit key** have
+  no **Name** field, and Qory Apiary sets the key's value ID to `key-<n>` (one more than the
+  last number it gave the provider's secret, so a deleted key's number is not given
+  again), which no page shows. A key shows as its
+  identity line: for an API key, the provider's name and the last 4 characters of the key,
+  “Northwind Claude · …9c2e”, or the provider's name alone when the key has fewer than 12
+  characters, when its last 4 characters hold a control character, a format character or a
+  line or paragraph separator, or when it was saved before this change; for an OpenAI
+  sign-in, the provider's name and the email of the ChatGPT account, “Northwind OpenAI · dana@example.com”, or, when the
+  sign-in has no email, the name and “account …” with the last 4 characters of the account
+  ID. The line shows on the provider's page, as the title of **Edit key** (“Edit key” stays
+  in the breadcrumb), in “%{identity} is added.” and “%{identity} is saved.”, on Workspace
+  settings and Organisation settings › Secrets and variables, in the Activity and audit
+  lines of a key, and in the four waiting lines of a run, where it links to the key's **Edit
+  key** page. The page of **Edit key** is at `…/keys/<row id>/edit`, with the key's row id,
+  and a value ID in that address is not found.
+- On a model provider's secret under **Secrets and variables**, a key's line shows the
+  identity line in place of the value ID and the mask. The secret's menu has no **Add
+  value**, and a key's menu has no **Rename value**. **Change value** and **Delete value**
+  of a key are at the key's row id. The search over the secrets matches a key's identity
+  line as the page shows it: the provider's name, the last 4 characters or the email find
+  it, and `key-1` does not. A secret of any other kind keeps its value IDs, **Add value**
+  and **Rename value**.
+- The waiting lines of a run for a model key read “Waiting for a model key: sign in to
+  ChatGPT again for %{identity}.”, “…refreshing the ChatGPT sign-in of %{identity}.”, “…the
+  server is restarting; the ChatGPT sign-in of %{identity} refreshes after it starts.” and
+  “…enter a new value for %{identity}.” The Activity line for a refresh that OpenAI
+  answered with no account ID reads “Sign in to ChatGPT again for %{identity}: Qory Apiary
+  could not refresh the sign-in, because OpenAI returned no account id (%{code}).” Entries
+  written before this change keep their text.
+<!-- /feature -->
+<!-- feature: factory, secrets -->
+- A run receives the variables of its workspace. When a claim registers a run, Qory
+  Apiary resolves the variables of the organisation, the workspace, and the target (a
+  repository, in a software workspace) as they are then, and sends them in the run
+  configuration's `variables` and, for a run with a target, beside `QORY_RUN_SYSTEM` and
+  `QORY_RUN_REPOSITORIES`. The more specific level wins, and a lock of a broader level
+  holds. The organisation's level is included while the feature `organisation_variables`
+  is on. A later change reaches the next run: a run keeps what it received at its start,
+  and its run configuration, and the digest of it, do not change. A run registered
+  outside the workspace's queue, with `qory run register`, receives none, and a prebuild
+  receives none of the workspace's variables, because its image is shared by the
+  organisation's workspaces. The Variables tab of **Workspace settings › Secrets
+  and variables** and its pages read “A run receives these variables when it starts. A
+  change reaches the next run.” The organisation's **Variables** page reads “A run
+  receives the variables that its workspace and target inherit from this organisation, as
+  they are when it starts. A later change reaches the next run.” The Secrets tab and the
+  integration pages still read “A run receives only its security policy.”
+<!-- /feature -->
+<!-- feature: factory, secrets -->
+- Forager's deny list, `denied-variables.json`, is vendored, and a run receives no
+  variable of a name on it, whatever the case: its names, such as `PATH`, `HOME` and
+  `BUN_OPTIONS`, its patterns, `*_PROXY` and `QORY_*`, its forge tokens, such as
+  `GH_TOKEN`, and its model keys, such as `ANTHROPIC_API_KEY`. A save of such a name still
+  works, except a name beginning `QORY_`, which stays refused, and the form and the list
+  say “GH_TOKEN is on Forager's deny list.” and “On Forager's deny list”, which they could
+  not show before. A connection's placeholder may still take the name of a forge token.
+  The names and patterns of the list are now refused on save for a placeholder, in a tool
+  role's `placeholders` of an integration's description and in a service declaration's
+  `name`: `PATH`, `HOME`, `DOCKER_HOST` and a name ending in `_PROXY` are examples. Before,
+  only a name beginning `QORY_` was refused there.
+<!-- /feature -->
+<!-- feature: factory, secrets -->
+- A run takes at most 126 variables and 64 KiB of names and values, which the run
+  configuration's limit of 128 names leaves after its two names. A run whose workspace and
+  target set more does not start. Its stop cause reads “The run did not start: it has 129
+  variables, and a run takes at most 126.” or “The run did not start: its variables take
+  65 KiB, and a run takes at most 64 KiB.”, then “Owners and admins of <workspace> remove
+  variables on the Variables page of the workspace or its organisation, then start the run
+  again.” Its work item reads “Remove variables in the workspace or its organisation, then
+  start the run again. The run has more than 126 variables.” or “... The run's variables
+  take more than 64 KiB.” A save of a variable is refused where it would leave a workspace or a
+  repository with more than 126 variables, all levels together, and says “Remove variables
+  at any level until each repository has at most 126. A run takes at most 126 variables,
+  and this change would raise a repository's variables above 126.” Before, a save allowed
+  128 names. The claim still refuses a run whose variables pass either limit, such as
+  variables saved before.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- A workflow's model choice needs a provider and a model for each tier, as the workspace's
+  does, and has no fallbacks. While every key of a workflow's choice is in cooldown, the
+  run uses the workspace's choice, then that choice's fallbacks.
+<!-- /feature -->
+<!-- feature: factory -->
+- The run configuration of a run with `write` access has two credentials for its target:
+  `work-1`, with `purpose` `work` and read access, and `push-1`, with `purpose` `push` and
+  write access. An apply item of `push-1` has `push_ref`, `refs/heads/qory/` and the work
+  item's public id, for example `refs/heads/qory/wi_0123456789abcdef`, so a push through
+  that item may create, update or delete only that ref. Each item of `push-1`'s value,
+  sealed for the gateway, has the same `push_ref`. `work-1` has none. A run with `read` or
+  `write-no-push` access has `work-1` alone, a read credential. The adapter's
+  run-credential call is the same for both entries, with `purpose` `work` and `access`
+  `read` for `work-1` or `write` for `push-1`. The call and the answer have no `push_ref`,
+  and an answer item that has one is refused. A run configuration takes up to 16
+  credentials, where it took 8, so a run with 6 model keys, the registry credential,
+  `work-1` and `push-1` is served. The adapter calls of one secrets request run together
+  under one deadline of 8 seconds from its start.
+<!-- /feature -->
+<!-- feature: factory -->
+- A secrets request for a `work` entry that has write access gets `409`
+  `credential_unavailable`, with no call to the adapter. Only `push-1` has write access.
+<!-- /feature -->
+<!-- feature: factory -->
+- When a credential of a secrets request is refused, because its adapter call or its
+  check fails, the Activity entry of each other credential of the request, issued or
+  cancelled, shows the text “the request failed for another credential of the run, so this
+  one was not sent”. A seal or record failure shows another text. The request is refused
+  as a whole, and nothing is sealed or kept.
+<!-- /feature -->
+<!-- feature: factory -->
+- A run with `write` access and no work item ends before it starts, with the stop cause
+  `write_without_work_item`, because it has no branch to limit its push credential to. The
+  run's page reads: "Contact support: a run that writes needs a work item.", and in a
+  software workspace: "Contact support: a run that writes needs a branch, which comes from
+  its work item."
+<!-- /feature -->
+<!-- feature: factory -->
+- A target path with `{` or `}` ends the run `target_access_gone`, as one with `*`, `?`
+  or `#` does. Forager's path grammar reads a segment written `{}` as a wildcard for one
+  segment, so a brace in a target path could widen a run's access. A template of an
+  adapter's apply item has no brace either, but `{target.path}`. A path in an adapter's
+  answer, and in a sealed item, may have a segment that is exactly `{}`, as Forager reads
+  it, such as `/repos/acme/shop/pulls/{}`. Any other brace in them is refused.
+<!-- /feature -->
+<!-- feature: factory, secrets -->
+- A gateway's report of its model keys may have `session`, an integer of 1 or more, the
+  number of the session open when the gateway made the report. The report is stored and
+  answered as one without it. A `session` of 0, or one that is not an integer, is
+  `400` `invalid_request` with `names` `["session"]`.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- An approval at a stage's gate covers the newest version of each name of each output
+  type, such as one demo video per scenario, in place of only the newest version of each
+  type. The gate card lists one row per name, such as “demo video scenario-2 v1”, in the
+  order of the names, and **Request changes** offers each of them.
+- A version that a run a member cancelled wrote no longer counts as an artifact's newest
+  version: the work item's artifact list shows the newest version that counts, and the
+  approval marks show no “v2 is newer” or “Changed after approval” for it. In the run
+  API's artifact index, `newest_version` and `changed_after_approval` leave such
+  versions out too.
+- The gate button of a stage read "Approve" and the stage's name, for example "Approve
+  Shape". It reads **Approve** now. The confirmation dialog is titled "Approve this
+  stage?" and its button reads **Approve**. The line about a missing output reads "In
+  Workspace settings › Workflows, give this stage a workflow that writes <outputs>.
+  Approve needs <outputs>." for a member who may edit the process, and "Ask an admin
+  to give this stage a workflow in Workspace settings › Workflows. Approve needs
+  <outputs>." for another member, where it ended with the stage's name.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- The notes for the next run, on the work item and in `GET work-item`, list only open
+  notes. A note leaves the list once its stage is approved after it, by a member or
+  automatically, and a move once the stage it moved to is approved after it. A move
+  that resolves an open escalation is listed once, as the move.
+- A stage whose gate is **No gate** records an approval of the newest version of each
+  of its outputs when its sequence ends, then the work item moves on. Up to this change
+  it moved on with no approval, so a later stage's input from that stage had no version,
+  and a required one stopped the later stage. The approval has no member, and the
+  stage's tab shows on its first output “Approved” and “Version 2 · Approved
+  automatically · 15 Nov, 14:20”. When a member accepts the escalation that ends such a
+  stage, the approval has that member: “Accepted by Dana”. In the run API's artifact
+  index, an approval has `automatic`, and one a gate `none` recorded with no member has
+  `"by": null`. The stage form says under **No gate**: “Recorded as approved
+  automatically, with the time. At the round limit, a member decides.”
+<!-- /feature -->
 <!-- feature: managed_organisations -->
 - An operator's people reach only the workspaces the operator operates
   (`workspace_operators`). No screen starts or ends such a link. In an operated
@@ -1227,6 +2813,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   hidden from it. Up to this change they were shown the operator's features, so they could
   see more than the organisation was granted. An instance admin who reaches an
   organisation through the instance is shown every feature.
+<!-- /feature -->
+<!-- feature: managed_organisations, workflow_model -->
+- On the Artifact types page of a workspace an operator operates, the organisation's
+  owners and admins read one line under the table for the types the harness sets: "Set by
+  the harness. To change it, ask the operator of this workspace." Before, they read "To
+  change the schema, ask the operator of this workspace." under the line of each such
+  type.
 <!-- /feature -->
 
 <!-- feature: factory, secrets -->
@@ -1259,8 +2852,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - When a run escalates, the work item page shows the block “What the run needs from
   you”, with one numbered item for each point: the run's sentence on what is wrong or
   missing, then what you can do, “Answer question 4.”, with “question 4” linked to the
-  question, or “Run another round.” A stop cause that has a fix, such as “Owners and
-  admins choose a harness.”, shows that fix in place of “Run another round.” The block
+  **Questions** tab, or “Run another round.” A stop cause that has a fix, such as
+  “Owners and admins choose a harness.”, shows that fix in place of “Run another round.”
+  The block
   takes the place of the red banner “The run ended without a result” at the top of the
   Explore tab or of the stage's area, and the stage's note field and **Run another
   round** sit in it. In the side panel, the line “Waits for you: 2 points” links to the
@@ -1274,10 +2868,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   After a failed check whose outputs were all stored since, it shows no point. An
   `answer` point whose question the run withdrew asks for another round instead. A run
   that leaves questions open and escalates waits for answers first: its escalation is
-  kept, the block shows its points above the questions, and the answers run the next
-  round and resolve it; **Accept as it is**, **Move back** and **Close** are refused
-  while the answers wait. “Waiting on you” counts an escalated work item for the
-  approvers its gate lists who may resolve the escalation, else for its owner. A work
+  kept, the block shows its points, the **Questions** tab shows the questions, and the
+  answers run the next round and resolve it; **Accept as it is**, **Move back** and
+  **Close** are refused while the answers wait. “Waiting on you” counts an escalated work
+  item for the approvers its gate lists who may resolve the escalation, else for its
+  owner. A work
   item that left Explore while its proposal still waits, as after Explore's gate `none`,
   is not highlighted in the Work items list and is not counted in “Waiting on you”.
   Where a run ends without a result, with an error, lost or cancelled, and a proposal of
@@ -1404,9 +2999,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   workflows it lists: a stack that does not list it gets a cross on Stages, and Explore
   waits. A workspace on the Qory harness gets the same cross when its stack does not
   list it: `core` lists no workflows, so Explore waits there.
-- The copies of the run, explore, integration and provisioner contracts are at
-  integrations commit `e33240a`, and the copy of the diagnostics contract at `8178d27`,
-  which adds the run's machine type, `run.machine`. A workflow name has at most 55
+- The copy of the diagnostics contract adds the run's machine type, `run.machine`.
+  A workflow name has at most 55
   characters: a lower-case letter, then lower-case letters, digits and hyphens.
   Workflows shows “Write a workflow name of lower-case letters, digits and hyphens that
   starts with a letter, at most 55 characters.”
@@ -1424,7 +3018,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   stage card's Run another round and Rebuild open it on every click. Explore's **Run
   another round** opens it where it sends an answer, a comment or open comments; Run the
   test opens it for a line that is not blank while no test run is running. Approve,
-  Request changes, Accept as it is, Move back, Check again and Add version open it only
+  Request changes, Accept as it is, Move back and Check again open it only
   where they start a run: a stage with no workflow starts none.
 <!-- feature: factory -->
 - Take in, Take in again and Take in here open a wide dialog before anything starts:
@@ -1446,12 +3040,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   permission.
 <!-- /feature -->
 - A harness document's `bind`, in Workspace settings › Harness and the set-up's Harness
-  step, is set by kind, then by role: `bind: {agents: {developer: web-developer}}`. Only
-  the kinds `agents`, `commands` and `skills` are taken, with one name per role. A save
-  of a flat key fails with “Write bind by kind, then by role, such as bind: {agents:
-  {developer: web-developer}}: agents/developer is a flat key.”, of another kind with
-  “Use agents, commands or skills under bind: tools is not a kind.”, and of a list of
-  names with “Give one name per role: bind.agents.reviewer is a list.”
+  step, is set by kind, then by role: `bind: {agents: {developer: web-developer}}`. The
+  kinds are `agents`, `commands` and `skills`. An agents role takes one name
+  or a list of 1 or more; a commands or skills role takes one name. A save of a list for a
+  commands or skills role fails with “Give one name per role: bind.commands.ship is a
+  list.”, and of an empty agents list with “Give 1 or more agents for
+  bind.agents.reviewer: the list is empty.”
 - The pages people in an organisation read no longer contain “instance”, “instance admin”
   or “this server”. Where only support can fix a case, the page shows “Contact support”,
   which links to the support address where one is set, and what Qory Apiary offers is
@@ -1679,7 +3273,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The Backlog has two tabs, **Open** and **Taken in**. A ticket closed at its source
   leaves the Backlog: it is in neither tab, and its filter values go with it. Its ticket
   page still opens at its address.
-- Explore's contract follows integrations commit `e33240a`. A run of Explore returns no
+- In the copy of Explore's contract, a run of Explore returns no
   result: `result.schema.json` is removed, and the run pushes `proposal`, `questions` and
   `review-comments` through the run API, where it reads them too. The run's inputs no
   longer have `answers`, `proposal`, `changes` or `run.of`, and `attempt` has no maximum.
@@ -1781,13 +3375,57 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- feature: factory, secrets -->
 - The Keys column of **Organisation settings › Model providers** shows how many keys each
   provider has and how many of them are in cooldown, such as “3 keys, 1 in cooldown”, in
-  place of a number. A provider's page shows each key's state in place of a mask.
+  place of a number, and, after that, how many need a new key (the provider rejected the
+  key's value, or its sign-in needs a new one), such as “3 keys, 1 in cooldown, 1 needs a
+  new key” or “3 keys, 2 need a new key”. A count of 0 is not shown. A provider's page
+  shows each key's state in place of a mask.
+- Where the keys that a run can use are each in cooldown or need a new key, with at least
+  one of each, the run page says “Waiting for a model key: every key of Northwind Claude
+  is in cooldown until 14:00 or needs a new key.” (“every model key”, with no name, where
+  the run has the keys of several providers). A key of another organisation's provider
+  that needs a new value does not count. The time is when the first key leaves its
+  cooldown. A paused run says the same in its
+  paused line: “Paused: every key of Northwind Claude is in cooldown until Fri 14:00 or
+  needs a new key. It continues in run 15.” Where all keys are in cooldown, or all need a
+  new key, the lines are as before.
 <!-- /feature -->
 - `observability` is always on: `QORY_FEATURES` no longer turns it off.
 - A feature that a later release adds starts at its default, even on an instance whose
   features were saved.
+- The integration contract and the data descriptions are vendored at integrations
+  `f00e38a`. Its schemas leave an undefined member open. A
+  description with a `publisher`, or a data description with a `program`, is read. The
+  `document` of the description keeps the member. The adapter declaration, the bodies of
+  calls to an adapter and source items still refuse an undefined member. So do the grant
+  end, the sources disconnect and the feed writer, and their tests keep that. The
+  `openai-subscription` description has the text of `f00e38a`. A description may have
+  `links`, 1 to 16 entries of a `system` and a `template` (a link with placeholders for a
+  path). The schema refuses a template that is not `https`, has a port, a query, a
+  fragment, an unknown placeholder or more than 2048 characters. The `document` of a
+  description keeps `links`. No page reads it yet. The contract states that the control
+  plane writes no `watch` entry; the kind stays defined. The reply to a change request
+  is checked against its `applied` list, and a source description against its
+  `applied_titles`: a reply or a description whose list breaks the contract is refused,
+  where before the member was not read. The run contract, with its findings records and
+  the check fixtures of `DocumentsCheck`, and the integration definitions that it refers
+  to are at `f00e38a`, and so are the run documents schema that the harness save reads,
+  the diagnostics contract and the provisioner contract. The explore contract is at
+  `4ad23d9`.
+- The reply to a change request (`changes-submitted.schema.json`) and the reports of a
+  change request (`changes-failed.schema.json`) are vendored with their fixtures.
+  `POST /v1/work-items/changes/submitted` reads the reply.
+- A `qory.yaml` or `harness.yaml` with `hooks` and no `extends` stops the run, and the run
+  page shows the fix. Before, when the file listed modules, the run stopped later on the
+  machine, where qory refused the hooks; when it listed none, the run took the next
+  harness.
 
 ### Removed
+
+- The standard artifact type `change`, with its JSON Schema and its view, which showed a
+  change's `url` as a link. The type `submission` of the software factory template
+  replaces it. A run's push of `change` now gets `422` `unknown_type`, as any type the
+  workspace does not have, and **Artifact types** no longer lists `change`. Stored
+  versions of `change` stay, and their page has a download link for the file.
 
 <!-- feature: managed_organisations -->
 - An operator relates only to the workspaces it operates (under Changed), not to whole
@@ -1812,6 +3450,112 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+<!-- feature: workflow_model -->
+- A run's version of a custom structured type that the harness defines with a JSON Schema
+  is checked against the schema in the run's process version, as a delivered type's is.
+  After Update from harness changes that schema, work items taken in after it get the new
+  schema, and work items in progress keep the old one. Before, every run was checked
+  against the workspace's type, which Update from harness does not change, so a run's
+  version of the new shape was refused. On the Artifact types page such a type shows Set
+  by the harness and has no Edit and no Delete. A type made on that page is checked
+  against its row and can be edited, as before. Under the table, one line covers every
+  type the harness sets, with a link to Harness settings: "Set by the harness. To change
+  it, change the harness, then use Update from harness." Before, the page showed a line
+  for each such type.
+- A version or a verdict that a session of a shared run sent, and that arrived after the
+  run's next session started, has the workflow of the session that sent it.
+- A failed output check or Run another round that starts a loop again counts as that loop's
+  next round, so two loops that start each other again stop at the loop's round limit.
+<!-- /feature -->
+<!-- feature: factory, workflow_model -->
+- An exported `process.yaml` lists the standard artifact types every workspace has
+  (`proposal`, `questions`, `review-comments` and `verdict`), so qory accepts a file whose
+  stages output them.
+<!-- /feature -->
+<!-- feature: factory -->
+- On a work item's page, the status words and the links to a running run are blue, and
+  amber with the dot once the run is quiet. The dot under the title pulses for a running
+  run of any stage, not only of Explore, and is amber once that run is quiet. On the Work
+  items list, a running row's dot pulses while the run is alive and is amber and still
+  once it is quiet.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- `GET work-item` of the run API has `stage.slug`: the stage's name as `POST findings`
+  takes it, null for a work item in no stage. A name that a run made from `stage.name`
+  was refused by `POST findings` when two stages' names gave the same name, or when a
+  name had letters outside a to z.
+- A stage with two workflows that each return the work item to an earlier stage counts the
+  return limit of each workflow apart. Before, a return of one counted against the limit of
+  the other, so the stage escalated too early. A capture-demos session whose verdict asks
+  for changes reads "did not pass" in the run's rows, in place of what it recorded. A
+  process version that moves such a workflow to another place in the sequence keeps its
+  count, and another workflow put at its old place counts from 0.
+- After a run returns the work item to an earlier stage, the runs of that stage get only
+  the verdict and the verification that the returning run made, before or after a pause.
+  Before, they got the newest verification of the returning stage, so a run that returned
+  with no verification used an earlier round's verification, and Build raised rows it had
+  already fixed.
+- A track that skips a stage the work item already went through in its take in is no
+  longer offered. After a move back, a gate refuses it with the line "Choose another
+  track. Fast track skips Shape, which this work item already went through." The track
+  picker leaves such a track out and says why, and an approval with no track chosen does
+  not take it from the run's verdict. An escalation offers no switch to it. A work item
+  taken in again chooses its track afresh.
+- At a loop's round limit, each point of the run's verdict, and each open review finding
+  that takes its place, keeps its fix after its text. Before, the round limit's point
+  showed the text alone.
+- At a gate, a demo script that a run changed after a person's answer, comment or request
+  shows its title and steps under its line, as a changed acceptance criterion shows its
+  texts. Before, the line showed only the mark, so the person approved a scenario they
+  could not see.
+<!-- /feature -->
+<!-- feature: factory -->
+- A claim that queues a build no longer fails when a member's Rebuild of the same target
+  runs at the same time. The two waited on each other, and Postgres aborted the claim
+  (`deadlock_detected`). Both now lock the workspace's run counter before they write an
+  environment record or a waiting prebuild, so the second waits for the first. Run
+  numbers stay in order, without gaps.
+- A claim that frees a lapsed prebuild no longer fails when a listing of the prebuild's
+  connection, an assign, an unlink, a disconnect, a Backlog switch, a choice or an
+  adapter's start writes the same collections at the same time. Those changes now lock
+  collections `FOR NO KEY UPDATE`, which the claim's foreign key check on a collection
+  does not wait for, so Postgres no longer aborts the claim (`deadlock_detected`).
+- A claim of the instance's node pool that queues a build no longer fails, and the sweep
+  of lapsed leases no longer fails, when the two run at the same time with lapsed runs in
+  two workspaces. They locked the workspaces' run counters in opposite orders, and
+  Postgres aborted one of them (`deadlock_detected`). The claim now locks the run
+  counters of its builds and of the runs it puts back in the queue in one pass, in the
+  sweep's order.
+<!-- /feature -->
+
+<!-- feature: factory, secrets -->
+- A Codex run that Forager ends `paused` with `model_key_switch`, as its key is out while
+  another key of the run is usable, is Paused, where it read as failed. The run that
+  continues it resumes the session that paused, once 60 seconds have passed after the
+  exit, so that the run's model keys report is recorded first, or at once when that
+  report marked a key in `unauthorized`: the continuation then starts on the next key. A
+  paused run waits for the
+  keys of the provider of the session that paused, and its Paused line shows that
+  provider.
+<!-- /feature -->
+
+<!-- feature: factory -->
+- When an Explore run ends at its time limit, the work item page reads that the time
+  limit was reached, where it read that the run was cancelled. The header and the step
+  read “Explore's run reached its time limit”, the step has the badge **Time limit**,
+  the Explore tab reads “The run reached its time limit.”, and the Thread reads “Attempt
+  1 reached its time limit, so Explore has no result”. A run's line reads “Time limit
+  reached”, in place of “Cancelled”, and at the run limit the step reads “Attempt 3
+  reached its time limit, so Explore has no result. That was attempt 3 of 3, the last
+  attempt of this take in.” **Run Explore again** is offered as after a run with no
+  result, and “Cancelled” stays for a run that a member cancelled.
+<!-- /feature -->
+- A question that was reopened after a decision and then answered is no longer refused
+  as too large.
+<!-- feature: secrets -->
+- A run that stops because its gateway's key does not allow stored secrets now shows
+  who adds an allowed key and where, in place of Contact support.
+<!-- /feature -->
 - A run's notes on missing session events sit inside or after the run's steps, never
   above them. Each Claude Code session's **Run the agent** has the note about the wall
   or the hooks, and each session on another runtime the note about its runtime. A run
@@ -1861,6 +3605,22 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   with no wall”, in place of its code. Its work item shows the fix, then the cause. On an
   installed pool, “Contact support.” replaces a fix in the machine's forager.yaml.
 <!-- /feature -->
+<!-- feature: factory -->
+- A run that writes (access `write` or `write-no-push`) and that qory closes because it
+  has no wall shows “write run with no wall” on its run page, in place of
+  `write_needs_wall`. Its work item shows the fix, then the cause. On an installed pool,
+  “Contact support.” replaces a fix in the machine's forager.yaml.
+<!-- /feature -->
+<!-- feature: factory -->
+- A run that reaches its time limit shows “Attempt 3 reached its time limit, so Build has
+  no result.” on its work item, after “The run stopped:”. Before, it read “The run ended
+  without a result.”
+<!-- /feature -->
+<!-- feature: factory -->
+- A run that qory closes with `next_session_failed`, `outputs_invalid` or `run_api_failed`
+  shows its cause on its work item, such as “The run stopped: it lost contact with Qory
+  Apiary.” Before, it read “The run stopped: it ended without a result.”
+<!-- /feature -->
 <!-- feature: workflow_model -->
 - Explore starts on a work item of a software workspace made before the upgrade that
   added `workspaces.qory_stack`. This covers a work item taken in after this upgrade, and
@@ -1890,6 +3650,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - While the stage card at Explore shows **Waits for a person**, whatever the cause, the page
   shows no **Confirm**, and a confirmation from a page opened earlier writes nothing.
   **Confirm** shows again once the stage reaches its gate.
+- In a stage with `shared_run: true`, each session that ended `passed` counts as a run of
+  its entry for `{input: <type>, changed: true}`. Before, only the run's first session
+  counted, so an entry of a later session, such as write-acceptance-checks, ran again
+  although its input had not changed.
+- At a gate `none`, a stage that waits at its gate with an open blocking finding passes the
+  gate when a run closes the last one, once each required output passes its check. Before,
+  the stage waited for a member's **Approve**.
 <!-- /feature -->
 <!-- feature: factory -->
 - **Take in again** on a Backlog row brings the work item back and opens its page, or
@@ -1917,6 +3684,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Security
 
+<!-- feature: workflow_model -->
+- A person ticks the acceptance criteria that the note of Request changes, Move back or
+  an escalation changes, and the run API sends their ids in `criteria` on those notes,
+  until a run of the stage ends with a result and within the take in, so that a harness
+  lets the next run change only those criteria. Up to this change, such a note let the
+  run change every criterion.
+<!-- /feature -->
 <!-- feature: factory, secrets -->
 - A gateway made in a workspace receives a run's work credential, or a model key of
   either chain, only for runs of that workspace. Up to this change, a gateway made in one
@@ -1936,6 +3710,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   any other time, every member answers them.
 - Run another round on Explore's proposal starts no round of a later stage that waits for
   its inputs or its workflow.
+- A run cannot withdraw an artifact name when an approval at a gate covers any version of
+  it, a member's approval or the automatic approval of a gate `none`. Before, only a
+  member's approval of the newest version stopped the withdrawal.
+- A gate `none` approves and delivers only versions that a workflow of the stage pushed:
+  of each name, the newest such version. Before, it took the newest version whoever
+  pushed it, so a session of another stage's workflow could replace an approved build
+  plan. Another workflow of the same stage can still push one: in the software factory,
+  the harness's push check of `build-plan` refuses a build plan from any workflow but
+  plan-the-build before the push reaches Qory Apiary.
 <!-- /feature -->
 - By default the release starts no Erlang distribution: before, every instance listened for
   other nodes with a cookie that every copy of the image holds, so anything that could reach
@@ -2024,18 +3807,313 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+<!-- feature: factory, secrets -->
+- `secret_package_sources` and `run_package_sources` (20261130090000): two new tables,
+  both empty. `secret_package_sources` has one row for each secret marked as a package
+  source, with its hosts, paths and sign-in, and goes with the secret.
+  `run_package_sources` has the package sources a run was claimed with, each with the
+  fingerprint of the secret's value and no value, and goes with the run. Rolling back
+  drops both.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- `run_harnesses` (20261127120000): a nullable column `non_judging_workflows`, the names
+  of the workflows whose entry in the stack the run's walk read, a stack file or a harness
+  section without `extends`, has `judges: false`.
+  It changes no row: a walk made before this change has none, and its workflows judge.
+  Rolling back drops the column.
+- `findings` (20261128163800): the check `findings_severity_check` also takes the severity
+  `needs-approval`. The new check scans the table as it is added, under a lock that blocks
+  reads and writes. It changes no row. Rolling back turns each `needs-approval` finding
+  into a `blocking` one, so its stage still waits for a person.
+- `work_items` (20261128163700): a column `stage_loop_rounds`, jsonb, `NOT NULL` with the
+  default `{}`, the round that each loop of the stage ended with in this pass of the
+  stage's sequence. It changes no row: a work item placed before this change has `{}`, and
+  a restart of its loop counts from `stage_round`, as before. Rolling back drops the
+  column.
+- `gate_decisions`, `escalations` (20261128120000): a column `criteria`, an array of
+  text, `NOT NULL` with the default `{}`, which fills every existing row. Rolling back
+  drops the columns.
+- `run_pushed_commits` (20261117150000, 20261128093700): a new table, one row for each
+  commit and place that a run reported it pushed, with the column `collection`
+  (`NOT NULL`): the collection of the target of the run that reported the commit, as it
+  was when the run reported it. The second migration adds `collection` to the table that
+  the first one creates. Nothing exists to fill. Rolling back the second drops the
+  column, and rolling back the first drops the table.
+<!-- /feature -->
+<!-- feature: factory -->
+- `dispatches` (20261127140000): Adds `dispatches.machine_lifetime_minutes`.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- `dispatch_runs` (20261128153100): a nullable column `returned_entry`, the place in the
+  stage's sequence of the workflow whose run returned the work item to an earlier stage.
+  It changes no row. Rolling back drops the column.
+- `artifact_versions` (20261126120000): a nullable column `workflow`, the workflow of the
+  run's session that pushed the version. It changes no row: a version stored before this
+  change has none, and `GET artifacts` returns `workflow: null` for such a version that a
+  run wrote. Rolling back drops the column.
+<!-- /feature -->
+<!-- feature: factory, secrets -->
+- `secrets` (20261120090000): a column `last_key_number`, `NOT NULL` with the default 0,
+  the number of the last `key-<n>` value ID given to the secret's key. Adding the
+  provider sets it to the highest `key-<n>` its keys start with. The migration changes no
+  value. Rolling back drops the column.
+- `model_key_copies` (20261119090000, 20261119090100, 20261119090400): the nullable columns
+  `login_at` (the time of the sign-in or of its last refresh when the run's token was
+  sealed), `login_sealed_at` (the database's UTC time at which the run's copy took that
+  token) and `marked_at` (the UTC time at which a report of the run marked the key as
+  rejected, cleared when a request seals another value for the run). They change no row, and
+  a run registered before the change has none, so a report of its keys marks no sign-in.
+  Rolling back drops the columns.
+- `secret_values` (20261119090200): a nullable column `hint`, the last 4 characters of a
+  model provider's API key, written when the key has at least 12 characters. It changes no
+  row, and a key saved before this change has none until its value is saved again. Rolling
+  back drops the column.
+- `model_key_logins` (20261119090300): a nullable column `email`, the email of the ChatGPT
+  account, read from the sign-in's ID token when a person signs in. It changes no row, and a
+  sign-in made before this change has none until the person signs in again. Rolling back
+  drops the column.
+<!-- /feature -->
+<!-- feature: factory, secrets -->
+- `model_key_rejections` (20261118160200): a new table, one row for each model key whose
+  provider returned 401 to a run's request, by the value's row id, with the time of the
+  401, the value's `value_set_at` when the row was written, and the organisation. A row
+  goes with its value. Nothing exists to fill. Rolling back drops the table.
+- `model_key_logins` (20261118140000): a new table with a row for each model key whose
+  provider's API has `oauth_refresh`, by the value's row id, with the account, the time the
+  access token expires (empty for a token whose `exp` cannot be read), the sign-in's state,
+  with a check that lists the 6 causes of a needed sign-in, the time of the first failure of
+  a streak (`failing_since`), and the columns a refresh needs. It holds no token, and its
+  rows go with the key's value. Nothing exists to fill. Rolling back drops the table.
+- `dispatch_runs` and `dispatches` (20261118162000): the checks on `end_cause` and on
+  `dispatch_runs.result_outcome` take the causes `model_choice_missing` and
+  `too_many_providers`. Each new check scans its table as it is added, under a lock that
+  blocks reads and writes. It changes no row.
+- `dispatch_runs` and `dispatches` (20261118162400): the checks on `end_cause` and on
+  `dispatch_runs.result_outcome` take the cause `session_key_missing`. Each new check
+  scans its table as it is added, under a lock that blocks reads and writes. It changes
+  no row.
+- `run_model_keys` (20261118162100): a new table, one row for each model key a run's
+  claim stored, at most 6 per run, with its foreign keys to `runs`,
+  `organisation_connections` and `secrets`, and its indexes and checks. It changes no
+  existing table.
+- `runs` (20261118162200): the columns `provider_secret_id`, `provider_chain`,
+  `provider_api` and `model_keys` and their checks are dropped; `provider_connection_id`
+  stays. No run's keys are copied, so a run claimed before the upgrade and still running
+  has no key rows: its run configuration no longer has its model keys, and its gateway's
+  secrets request is refused `410` `run_configuration_superseded`. Rolled back, the
+  columns come back, filled from the key rows of each run's default model provider
+  credential's provider.
+- `run_model_keys` (20261119161000): the column `start` is renamed `default_credential`,
+  and its index `run_model_keys_start_index` is renamed
+  `run_model_keys_default_credential_index`. It changes no row.
+- `dispatch_runs` (20261118162300): a nullable column `report_wait_until`, the end of the
+  report window of a run that continues a run paused with `model_key_switch`. It changes
+  no row.
+- `runs` (20261118151000): a nullable column `paused_session`, the number of the session
+  where a run paused at its keys' limit. It changes no row.
+- `model_choices` and `model_choice_fallbacks` (20261118163000): `model_choices` drops
+  the column `value_id`, the key a choice chose, with its check; runs take the keys of
+  the chosen provider. `model_choice_fallbacks` drops `model_id` and `effort`, with their
+  checks, and gains `runtime` and `tiers`, both `NOT NULL`, with a check of each as
+  `model_choices` has. The migration deletes every fallback first and moves no data. The
+  migration is short. Rolling back adds the dropped columns back empty and drops
+  `runtime` and `tiers`.
+- `run_model_keys` (20261119100000, 20261119100100): the check on `api` takes `paths`,
+  1 to 32 paths that each start with `/`. The check is added `NOT VALID` and validated by
+  the second migration, so neither takes a lock that blocks writes while it scans the
+  table. It changes no row: a key stored before has no paths. Rolling back removes `paths`
+  from every key that has them.
+<!-- /feature -->
+- `session_records` and `session_key_windows` (20261118161000): two new tables, with their
+  foreign keys to `organisations`, `workspaces`, `runs`, `dispatch_runs`, `work_items`,
+  `targets` and each other, their indexes and their checks. The migration changes no
+  existing table and no row. Each foreign key takes a short lock on the table it points to
+  that blocks writes while the key is added, and the new tables are empty, so no table is
+  scanned. Rolling back drops both tables with the records in them.
+<!-- feature: workflow_model -->
+- `shared_run_sessions` (20261118130000): a new table, one row for each session of a run of
+  a stage with `shared_run: true`, with its foreign keys to `organisations`, `workspaces`
+  and `dispatch_runs`, and its indexes and checks. It changes no existing table.
+- `runs` (20261118130100): a nullable column `session_settings`, the settings of each
+  workflow entry of a shared run's stage as the claim read them. It changes no row.
+- `dispatch_runs` and `dispatches` (20261118130200): the checks on `end_cause` and on
+  `dispatch_runs.result_outcome` take the cause `shared_access_differs`. Each new check
+  scans its table as it is added, under a lock that blocks reads and writes. It changes no
+  row.
+<!-- /feature -->
 - 19 migrations, versions 20260927100100 to 20261025170000 in
   `priv/repo/migrations`, which run although their versions are older than migrations
   an instance has run already. They only add 15 tables, with their foreign keys to
   `organisations`, `workspaces`, `memberships`, `invitations` and `users`, and change no
   existing table. Among them are `workspace_access`, `feature_grants`,
   `organisation_policies`, `organisation_variables` and `instance_sign_up`.
+<!-- feature: factory -->
+- `dispatch_runs` (20261118110000): the check on `end_detail` takes the cause
+  `variables_invalid`, with a code such as `names_129` or `bytes_70000`, the count or the
+  size of the variables a run did not start for. The new check scans the table as it is
+  added, under a lock that blocks reads and writes. It changes no row. Rolling back sets
+  `end_detail` to NULL on the runs ended `variables_invalid`, and their work items then
+  read that one of the run's variables breaks its rule.
+<!-- /feature -->
+<!-- feature: factory, secrets -->
+- `model_choices` and `model_choice_fallbacks` (20261118120000): the function
+  `model_choice_tiers_valid`, which the check `model_choices_tiers_check` calls, accepts
+  the tier `balanced` in place of `fast`. The migration deletes each model choice whose
+  tier map has `fast`, with its fallbacks, and moves no data. The delete scans
+  `model_choices`; the function change locks no table. The migration is short. Rolling
+  back restores the function with `fast` and deletes each model choice whose tier map
+  has `balanced`, with its fallbacks.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- `stage_skips` (20261118100000): a column `changed`, false by default, true for the record
+  of a condition `{input: <type>, changed: true}`. It is not null with a constant default,
+  so adding it rewrites no row. Rolling back drops the column and the rows keep their
+  `input`.
+- `stage_skips` (20261118130300, 20261118130400): the check `stage_skips_condition_check`
+  takes the reason `feedback`, for the record of a condition `{feedback: new}`, which has
+  no input, track or cause entry. The first migration adds the check NOT VALID, and the
+  second validates it in a scan that does not block writes. It changes no row. Rolling
+  back deletes the rows with the reason `feedback`.
+<!-- /feature -->
+- `instance_settings` (20261117170000): a nullable column `prebuilt_image_max_gb`, the
+  largest prebuilt image in GB, with a check that a value is from 1 to 10000. The check
+  scans the table, which has one row, as it is added, under a lock that blocks reads and
+  writes. It changes no row.
+<!-- feature: factory -->
+- `run_credentials` (20261118090000): the check on its entries takes the purpose `push`,
+  with access `write` and the name `push-<n>`; the check on `issued_apply` takes a `push`
+  entry; a new check requires a `push_ref` on every apply item of a `push` entry; a unique
+  index allows one `push` entry per run.
+<!-- /feature -->
+<!-- feature: factory -->
+- `dispatch_runs` and `dispatches` (20261117130000): the checks on `end_cause` and on
+  `dispatch_runs.result_outcome` take the cause `write_without_work_item`. Each new check
+  scans its table as it is added, under a lock that blocks reads and writes. It changes no
+  row.
+<!-- /feature -->
+<!-- feature: factory -->
+- `adapter_feed` (20261117120000 and 20261117120100): the check `adapter_feed_kind_check`
+  takes a sixth kind, `watch`, with data up to 4,096 bytes. The first migration adds the
+  new check without a scan, and the second validates it with a scan that does not block
+  writes. It changes no row.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- `gate_decisions` and `stage_skips` (20261116120050 and 20261116120100): a nullable
+  column `gate_decisions.track`, the track an approval chose, with a check that only an
+  approval has one; and, on `stage_skips`, `input` now nullable, a column `track`, a column
+  `negated`, false by default, and a check that a row has exactly one of `input` and
+  `track`. The columns are nullable or have a constant default, so adding them rewrites no
+  row. The first migration adds the checks without a scan, and the second validates them
+  with a scan that does not block writes. No stored row breaks them. Rolling back drops
+  `gate_decisions.track`, with every track that approvals recorded, and deletes the
+  `stage_skips` rows that a track condition wrote, which have no `input`, before it drops
+  `track` and `negated` and restores `input` as not null.
+- `stage_skips` (20261116120200 and 20261116120300): `workflow` and `stage_entry` now
+  nullable, so a row can record a stage passed over whole, with a check that a row has a
+  workflow and an entry or neither, and no loop entry without a workflow. Dropping a NOT
+  NULL takes no scan; the first migration adds the check without a scan, and the second
+  validates it with a scan that does not block writes. It changes no row. Rolling back
+  deletes every row with no workflow, each record of a stage passed over whole, and
+  restores the two columns as not null.
+- `stage_skips` (20261116150000 and 20261116150100): nullable columns `reason` and
+  `cause_entry`, so a row can record an entry that a passed first attempt passed over, with
+  a check that a row has exactly one of `input`, `track` and `reason`, that `reason` is
+  `first_attempt_passed`, and that `cause_entry` is set with it. The columns are nullable,
+  so adding them rewrites no row. The first migration replaces the check without a scan, and
+  the second validates it with a scan that does not block writes. No stored row breaks it.
+  Rolling back deletes the rows with a `reason` and drops the two columns.
+- `gate_decisions` (20261116130000): a nullable column `take_in`, the take in of the work
+  item that a decision was made in. It has no default, so adding it rewrites no row, and a
+  decision stored before has none. Rolling back drops the column, with the take in of every
+  decision.
+- `work_items` (20261116140000): a nullable column `stage_entered_at`, when the stage
+  runner last entered the work item into its stage. It has no default, so adding it
+  rewrites no row. Rolling back drops the column, with that time of every work item.
+- `gate_decisions` (20261116140100 and 20261116140200): the check on `track` also allows a
+  `move`, so a person's move forward records a track. The first migration replaces the
+  check and adds it without a scan, and the second validates it with a scan that does not
+  block writes. It changes no row. Rolling back sets the track of every move to null, then
+  restores the check for an approval alone.
+- `dispatch_runs` and `escalations` (20261116180000 and 20261116180100): nullable
+  columns `dispatch_runs.returned_to`, the stage a run returned its work item to, with a
+  check that it is a stage id, and `dispatch_runs.returned_at`, when it did; and the check
+  on `escalations.cause` takes `return_limit`. The columns have no default, so adding them
+  rewrites no row. The first migration adds both
+  checks without a scan, and the second validates them with scans that do not block
+  writes. It changes no row. Rolling back drops the two columns and sets the
+  cause of each `return_limit` escalation to `escalate`.
+- `escalations` (20261117100000 and 20261117100100): `resolution` may be `switch`, a work
+  item switched to another track. The first migration replaces the check
+  `escalations_resolution_check` and adds it without a scan, and the second validates it
+  with a scan that does not block writes. It changes no row. Rolling back deletes the
+  escalations resolved with `switch`; the work items stay where the switch put them, and
+  the gate decision of each switch stays with its track and loses its `escalation_id`.
+- `gate_decisions` (20261117090000, 20261117090100 and 20261117090200): nullable columns
+  `left_stage_entered_at` and `escalation_id` (a foreign key to `escalations`), kept on a
+  `move`: when the work item had last entered the stage it left, and the escalation it
+  resolves. The stage it moved to is `to_stage_id`, from 20261116170000. The columns have
+  no default, so adding them rewrites no row, and a move written before has none. The
+  first migration adds the key without a scan. The second indexes `escalation_id` for the
+  rows that have one, concurrently, outside a transaction. The third validates the key with
+  a scan that does not block writes. Rolling back drops the index, the key and the two
+  columns.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- `gate_decisions` (20261116170000 and 20261116170100): a nullable column
+  `to_stage_id`, the stage a move went to, with a check that only a move has one. The
+  column has no default, so adding it rewrites no row. The first migration adds the
+  check without a scan, and the second validates it with a scan that does not block
+  writes. The migration changes no row. A move made before has no `to_stage_id` and
+  stays in the notes for the next run. A gate none that passed on before 20261116100000
+  recorded no approval, so the notes of its stage stay there until the stage passes its
+  gate again. Rolling back drops `to_stage_id`.
+- `gate_decisions` (20261116100000 and 20261116100100): a column `automatic`, false by
+  default, true for an approval that a gate `none` recorded with no member, with a check
+  that such a row is an approval with no `user_id`. The default is a constant, so adding
+  the column rewrites no row. The first migration adds the check without a scan, and the
+  second validates it with a scan that does not block writes. It changes no row. Rolling
+  back drops the column; the approvals a gate `none` recorded stay, with no member.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- `artifact_types` and `workspaces` (20261116190000): a column `artifact_types.withdrawable`,
+  true by default, false for a custom type whose template sets `withdrawable: false`, and a
+  column `workspaces.locked_standard_types`, the standard types whose template entry sets
+  it, an empty list by default. Each default is a constant, so adding the columns rewrites
+  no row, and every type and workspace stored before has the default. Rolling back drops
+  both columns, with every `withdrawable: false` and every locked standard type that a
+  template set.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- `run_harnesses` and `workspaces` (20261116160000): the check on `run_harnesses.access_level`
+  takes `write-no-push` besides `read` and `write`, and `workspaces` gets a nullable column
+  `declared_access`, the access level each workflow of the harness declares at its last
+  read. The new check scans `run_harnesses` under a lock that blocks reads and writes, and
+  changes no row. Adding the column rewrites no row; a workspace has a value after the
+  next read of its harness. Rolling back drops the column and makes each `write-no-push`
+  run `read`.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- `gate_decisions`, `escalations` and `artifact_versions` (20261117140000 and
+  20261117140100): a column `public_id` on `gate_decisions` (`gd_…`) and on `escalations`
+  (`es_…`), unique, with a check of its shape, and a nullable column
+  `artifact_versions.decision_id`, the id of the note that asked for a version, with a
+  check of its shape. The default of `public_id` is a function that makes a new id, so
+  adding the column sets an id on every stored decision and escalation and rewrites both
+  tables under a lock that blocks reads and writes. `decision_id` is nullable, so adding it
+  rewrites no row; the first migration adds its check without a scan, and the second
+  validates it with a scan that does not block writes. Rolling back drops the three
+  columns, with the decision of every version.
+<!-- /feature -->
 <!-- feature: managed_organisations -->
 - `workspace_operators` (20261115120000), a table of the operator of a workspace: at
   most one per workspace, of the kind operator, never of the workspace's organisation.
   No row is written, and no existing table changes. Rolling back drops it.
 <!-- /feature -->
 <!-- feature: factory, secrets -->
+- `stage_skips` (20261116110000): a new table, the workflow entries that the stage runner
+  passed over because their `when` condition was not met, with the organisation keys and a
+  foreign key to `work_items` and `process_versions`. It changes no existing table.
+  Rolling back drops the table, with every record of a passed-over entry.
 - `model_key_settings` (20261112100000): a nullable column `use_up_to_percent`, a model
   key's Use up to percentage, with a check that it is from 1 to 99. The column has no
   default, so adding it rewrites no row; the check scans `model_key_settings` under a
@@ -2383,6 +4461,45 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   built inside the migration, so writes to `work_items` wait until the build ends.
 - Three migrations add the saved features to the instance's settings (20261112120000,
   20261112140000) and the features each run started with (20261112120100).
+<!-- feature: workflow_model -->
+- `artifact_versions` (20261122093000 and 20261122093100): six nullable columns,
+  `delivery`, `delivery_reply`, `delivery_failure`, `delivery_detail`,
+  `delivery_target_id` and `delivery_at`. They have no default, rewrite no row and are
+  empty on every stored version. `delivery_target_id` is a foreign key to `targets` of the
+  same workspace, set to NULL when the target is deleted. Four checks keep their values.
+  The first migration adds them without a scan. The second validates them with a scan that
+  does not block writes. Rolling back drops the columns and what they stored.
+- `artifact_versions` (20261122120000 and 20261122120100): the check of
+  `delivery_failure` also takes `target_removed`. The first migration replaces the check
+  without a scan; the second validates it with a scan that does not block writes. They
+  rewrite no row. Rolling back puts back the earlier check, NOT VALID, with no scan. A
+  version that has `target_removed` keeps it and stays readable, but every write that
+  changes that row, whatever column it sets, then fails the check, until the value is
+  cleared or the migrations run again.
+- `findings`, `finding_events` and `finding_bases` (20261122150000): three new tables.
+- `nodes` (20261122160000 and 20261122160100): a nullable column, `change_kinds`, the
+  kinds of change request that an adapter's source role lists, with a check that only an
+  adapter has it, with 1 to 16 kinds of 1 to 64 lower-case letters, digits and single
+  hyphens. The first migration adds them without a scan; the second validates the check
+  with a scan that does not block writes. Rolling back drops the column.
+- `adapter_feed` (20261122160200 and 20261122160300): `adapter_feed_kind_check` takes a
+  seventh kind, `change_request`, and `adapter_feed_data_check` lets its data reach
+  1,400,000 bytes as text. The first migration replaces both checks without a scan; the
+  second validates them with a scan that does not block writes. They rewrite no row.
+  Rolling back puts back the earlier checks and fails while the feed has a
+  `change_request` entry.
+- `artifact_versions` (20261125120000 and 20261125120100): the check of `decision_id`
+  also takes an answer's id (`an_…`) and the id of the comment of Run another round
+  (`rc_…`). The first migration replaces the check without a scan; the second validates
+  it with a scan that does not block writes. They rewrite no row. Rolling back sets
+  `decision_id` to null on each version that has such an id, then puts back the earlier
+  check, NOT VALID, with no scan.
+- `nodes` (20261202120000 and 20261202120100): a nullable column, `applied_titles`, the
+  titles that an adapter's source role gives for each kind of change request, with a
+  check that only an adapter has it, as a JSON object. The first migration adds them
+  without a scan; the second validates the check with a scan that does not block writes.
+  Rolling back drops the column.
+<!-- /feature -->
 
 ## [0.1.0] - 2026-10-13
 

@@ -3,13 +3,15 @@ defmodule Apiary.Adapters.WireTest do
   # (`adapter.schema.json`): the contract's fixtures accepted, the declaration with a
   # setup_url among them, its invalid ones refused, each setup_url one for its setup_url
   # alone, and each field refused in turn, with every value that is not exactly what the
-  # contract allows.
+  # contract allows; a member the contract does not define ignored, and `must_understand`.
   use ExUnit.Case, async: true
 
   import Apiary.DescriptionFixtures, only: [contract_description: 0, contract_description: 1]
 
   alias Apiary.Adapters.Wire
+  alias Apiary.Contract.MustUnderstand
   alias Apiary.Integrations.Description
+  alias Apiary.MustUnderstandPointers, as: Pointers
 
   @fixtures Path.expand("../../fixtures/integration-contract/adapter", __DIR__)
 
@@ -84,8 +86,11 @@ defmodule Apiary.Adapters.WireTest do
     end
 
     test "the schema's refusals and the control plane's are refused" do
+      # The `invalid/adapter-secrets-*.json` bodies are those of `POST /v1/adapter/secrets`,
+      # not of a start-up.
       names =
-        Path.wildcard(Path.join(@fixtures, "invalid/adapter-*.json")) ++
+        (Path.wildcard(Path.join(@fixtures, "invalid/adapter-*.json")) --
+           Path.wildcard(Path.join(@fixtures, "invalid/adapter-secrets-*.json"))) ++
           Path.wildcard(Path.join(@fixtures, "refused-by-control-plane/adapter-*.json"))
 
       assert Enum.map(names, &Path.relative_to(&1, @fixtures)) == [
@@ -94,6 +99,7 @@ defmodule Apiary.Adapters.WireTest do
                "invalid/adapter-call-url-query.json",
                "invalid/adapter-call-url-without-final-slash.json",
                "invalid/adapter-description-item-noun-upper-case.json",
+               "invalid/adapter-description-secrets-twice.json",
                "invalid/adapter-description-string.json",
                "invalid/adapter-description-version-2.json",
                "invalid/adapter-description-without-roles.json",
@@ -371,21 +377,21 @@ defmodule Apiary.Adapters.WireTest do
     assert Wire.decode(nil) == :error
   end
 
-  test "exactly the members the contract names, at the top and in sync" do
-    assert {:ok, _} = declaration(valid())
+  test "every member the contract requires, at the top and in sync; any other is ignored" do
+    assert {:ok, read} = declaration(valid())
 
     for key <- Map.keys(valid()) do
       assert declaration(Map.delete(valid(), key)) == :error, "without #{key}"
     end
 
-    assert declaration(Map.put(valid(), "name", "Acme")) == :error
+    assert declaration(Map.put(valid(), "name", "Acme")) == {:ok, read}
 
     for key <- Map.keys(valid()["sync"]) do
       assert declaration(update_in(valid(), ["sync"], &Map.delete(&1, key))) == :error,
              "without sync.#{key}"
     end
 
-    assert declaration(put_sync("full_listing", 86_400)) == :error
+    assert declaration(put_sync("full_listing", 86_400)) == {:ok, read}
   end
 
   test "version is the integer 1" do
@@ -832,6 +838,31 @@ defmodule Apiary.Adapters.WireTest do
     end
   end
 
+  describe "submit_module" do
+    @module %{
+      "name" => "forge-submit",
+      "source" => %{
+        "git" => "https://code.example.com/example-org/forge-module",
+        "ref" => "3f2a91c4d5e6f708192a3b4c5d6e7f8091a2b3c4",
+        "module" => "forge-submit"
+      }
+    }
+
+    test "a body with a submit_module is read as without it, whatever its value, unless must_understand lists it" do
+      assert {:ok, read} = declaration(valid())
+
+      for module <- [@module, nil, "forge-submit", [], %{}] do
+        assert declaration(Map.put(valid(), "submit_module", module)) == {:ok, read},
+               inspect(module)
+      end
+
+      listed =
+        Map.merge(valid(), %{"submit_module" => @module, "must_understand" => ["/submit_module"]})
+
+      assert declaration(listed) == :error
+    end
+  end
+
   describe "sync" do
     test "the intervals are integers from 60 to 86,400, the minimum at most the default" do
       for {default, minimum} <- [{60, 60}, {86_400, 86_400}, {86_400, 60}, {900, 900}] do
@@ -939,7 +970,6 @@ defmodule Apiary.Adapters.WireTest do
 
       assert listing("invalid/source-collections-without-grant-ref.json") == :error
 
-      assert source_disconnect("invalid/sources-disconnect-with-reason.json") == :error
       assert source_disconnect("invalid/sources-disconnect-without-connection-id.json") == :error
       assert Wire.listing([]) == :error
       assert Wire.source_disconnect(nil) == :error
@@ -1097,12 +1127,10 @@ defmodule Apiary.Adapters.WireTest do
             %{"pass_nonce" => "AAECAwQFBgcICQoLDA0ODx"},
             %{"pass_nonce" => "AAECAwQFBgcICQoLDA0ODw=="},
             %{"pass_nonce" => "AAECAwQFBgcICQoLDA0ODwAA"},
-            %{"title" => "Acme"},
             %{"account" => nil},
             %{"account" => "acme"},
             %{"account" => %{"ref" => "1001"}},
             %{"account" => %{"title" => "acme"}},
-            %{"account" => %{"ref" => "1001", "title" => "acme", "url" => "https://a.example"}},
             %{"account" => %{"ref" => "", "title" => "acme"}},
             %{"account" => %{"ref" => String.duplicate("r", 201), "title" => "acme"}},
             %{"account" => %{"ref" => 1001, "title" => "acme"}},
@@ -1148,7 +1176,6 @@ defmodule Apiary.Adapters.WireTest do
                 }}
 
       assert grant_end("invalid/grant-end-without-grant-ref.json") == :error
-      assert grant_end("invalid/grant-end-with-pass-nonce.json") == :error
       assert Wire.grant_end(nil) == :error
     end
 
@@ -1164,8 +1191,7 @@ defmodule Apiary.Adapters.WireTest do
             %{"grant_ref" => ""},
             %{"grant_ref" => String.duplicate("g", 201)},
             %{"grant_ref" => "G" <> <<0>>},
-            %{"grant_ref" => 1},
-            %{"reason" => "ended"}
+            %{"grant_ref" => 1}
           ] do
         assert Wire.grant_end(Map.merge(body, change)) == :error, inspect(change)
       end
@@ -1178,6 +1204,157 @@ defmodule Apiary.Adapters.WireTest do
                Wire.grant_end(Map.put(body, "grant_ref", String.duplicate("😀", 200)))
 
       assert ref == String.duplicate("😀", 200)
+    end
+  end
+
+  describe "must_understand" do
+    @contract Path.expand("../../fixtures/contract/integration/v1", __DIR__)
+
+    @schemas %{
+      declaration: "adapter",
+      listing: "source-collections",
+      source_disconnect: "sources-disconnect",
+      grant_report: "grant",
+      grant_end: "grant-end",
+      secrets_upload: "adapter-secrets"
+    }
+
+    # A body each reader reads, decoded, and the reader of a decoded body.
+    defp body(:declaration), do: valid()
+    defp body(:secrets_upload), do: fixture("adapter-secrets/upload.json") |> Jason.decode!()
+
+    defp body(kind) do
+      path =
+        %{
+          listing: "source-collections/code-host.json",
+          source_disconnect: "sources-disconnect/code-host.json",
+          grant_report: "grant/linked.json",
+          grant_end: "grant-end/ended.json"
+        }[kind]
+
+      path |> fixture() |> Jason.decode!()
+    end
+
+    defp read_body(:declaration, body), do: declaration(body)
+    defp read_body(:secrets_upload, body), do: Wire.secrets_upload(Jason.encode!(body))
+    defp read_body(kind, body), do: apply(Wire, kind, [body])
+
+    test "each reader reads every member its schema defines" do
+      # Below `/description`, the description reader decides (`Description.reads?/1`).
+      for {kind, name} <- @schemas do
+        assert Pointers.reads(Wire.reads(kind)) ==
+                 Pointers.schema(Path.join(@contract, name <> ".schema.json")),
+               name
+      end
+    end
+
+    test "a body whose list has only the reader's members is read as without the list" do
+      for kind <- Map.keys(@schemas), body = body(kind) do
+        assert {:ok, read} = read_body(kind, body), inspect(kind)
+
+        every =
+          for pointer <- Wire.reads(kind),
+              not Enum.any?(pointer, &is_tuple/1),
+              do: MustUnderstand.write(pointer)
+
+        assert read_body(kind, Map.put(body, "must_understand", every)) == {:ok, read},
+               inspect(kind)
+      end
+    end
+
+    test "a body whose list has a member its reader does not read, or breaks the bounds, is refused" do
+      for kind <- Map.keys(@schemas),
+          body = body(kind),
+          list <- [
+            ["/zz"],
+            ["/must_understand"],
+            ["/Time"],
+            ["/time", "/time"],
+            ["/time\n"],
+            ["/time~2"],
+            ["/" <> String.duplicate("t", 256)],
+            Enum.map(1..33, &"/time#{&1}"),
+            nil,
+            "/time"
+          ] do
+        assert read_body(kind, Map.put(body, "must_understand", list)) == :error,
+               inspect({kind, list})
+      end
+    end
+
+    test "a pointer below /description counts only where the description reader reads it" do
+      assert {:ok, read} = declaration(valid())
+
+      for pointer <- Description.read_pointers() do
+        pointer =
+          "/description" <>
+            (pointer
+             |> String.replace("/**", "/a/b")
+             |> String.replace("#", "0")
+             |> String.replace("*", "a"))
+
+        assert declaration(Map.put(valid(), "must_understand", [pointer])) == {:ok, read},
+               pointer
+      end
+
+      for pointer <- [
+            "/description/links",
+            "/description/links/0/template",
+            "/description/roles/model_provider/key_lifetime_days",
+            "/description/roles/model_provider/apis/0/oauth_refresh/scope",
+            "/description/roles/source/connect",
+            "/description/roles/source/credential_scope",
+            "/description/roles/source/description",
+            "/description/roles/source/disconnect",
+            "/description/roles/source/program",
+            "/description/roles/source/setup",
+            "/description/roles/source/setup/command",
+            "/description/roles/source/setup/help",
+            "/description/roles/source/start",
+            "/description/settings/zz",
+            "/description/settings/required",
+            "/description/zz",
+            "/description/"
+          ] do
+        assert declaration(Map.put(valid(), "must_understand", [pointer])) == :error, pointer
+      end
+    end
+
+    test "a secrets upload with the secrets in clear is refused, as the schema refuses values" do
+      assert {:ok, _} = Wire.secrets_upload(fixture("adapter-secrets/upload.json"))
+
+      assert Wire.secrets_upload(fixture("invalid/adapter-secrets-value-in-clear.json")) ==
+               :error
+    end
+
+    test "each closed fixture of these bodies is read as the fixture without its undefined member" do
+      readers = [
+        {"adapter-undefined-member.json", :declaration},
+        {"adapter-sync-undefined-member.json", :declaration},
+        {"adapter-secrets-undefined-member.json", :secrets_upload},
+        {"adapter-secrets-sealed-undefined-member.json", :secrets_upload},
+        {"grant-account-undefined-member.json", :grant_report},
+        {"grant-undefined-member.json", :grant_report},
+        {"grant-end-with-pass-nonce.json", :grant_end},
+        {"source-collections-collection-undefined-member.json", :listing},
+        {"source-collections-undefined-member.json", :listing},
+        {"sources-disconnect-with-reason.json", :source_disconnect}
+      ]
+
+      for {name, kind} <- readers do
+        document = fixture("closed/" <> name) |> Jason.decode!()
+        reads = Enum.reject(Wire.reads(kind), &Enum.any?(&1, fn segment -> is_tuple(segment) end))
+        defined = Pointers.defined(document, reads)
+
+        defined =
+          if kind == :declaration,
+            do: Map.put(defined, "description", document["description"]),
+            else: defined
+
+        assert defined != document, name
+        assert {:ok, read} = read_body(kind, document), name
+        assert read_body(kind, defined) == {:ok, read}, name
+      end
     end
   end
 end

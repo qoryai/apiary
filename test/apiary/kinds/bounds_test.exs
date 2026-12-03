@@ -99,13 +99,49 @@ defmodule Apiary.Kinds.BoundsTest do
           },
           "c" => %{"type" => "array", "maxItems" => 7, "items" => %{"const" => 1}}
         },
-        "$defs" => %{"b" => %{"type" => "string"}},
+        "$defs" => %{"b" => %{"type" => "integer", "minimum" => 0, "maximum" => 9}},
         "anyOf" => [%{"required" => ["a"]}, %{"required" => ["c"]}],
         "oneOf" => [%{"properties" => %{"a" => %{"const" => 1}}}, true],
         "not" => %{"required" => ["d"]}
       }
 
       assert Bounds.from_schema(schema) == [list: 7, members: 2]
+    end
+
+    test "dependentRequired is read and adds no list or member bound and loosens none" do
+      schema = %{
+        "type" => "object",
+        "additionalProperties" => false,
+        "properties" => %{
+          "a" => %{"type" => "string"},
+          "b" => %{"type" => "array", "maxItems" => 3, "items" => %{"const" => 1}},
+          "c" => %{"type" => "string"}
+        }
+      }
+
+      with_dependency =
+        Map.put(schema, "dependentRequired", %{"a" => ["b", "c"], "c" => ["a", "b", "c", "d"]})
+
+      assert Bounds.from_schema(schema) == [list: 3, members: 3]
+      assert Bounds.from_schema(with_dependency) == Bounds.from_schema(schema)
+
+      # Inside a member, it makes no unbounded array bounded and no bounded array larger.
+      nested =
+        put_in(schema, ["properties", "a"], %{
+          "type" => "object",
+          "additionalProperties" => false,
+          "properties" => %{"x" => %{"type" => "string"}},
+          "dependentRequired" => %{"x" => ["x"]}
+        })
+
+      assert Bounds.from_schema(nested) == [list: 3, members: 3]
+
+      assert_raise ArgumentError, fn ->
+        Bounds.from_schema(%{
+          "type" => "array",
+          "dependentRequired" => %{"a" => ["b"]}
+        })
+      end
     end
 
     test "a $ref into another document is followed, and that document is read as a schema" do
@@ -136,6 +172,27 @@ defmodule Apiary.Kinds.BoundsTest do
 
     test "the service definition's schema gives lists of 32 and objects of 8 members" do
       assert Apiary.Kinds.ServiceDefinition.bounds() == [list: 32, members: 8]
+    end
+
+    # The contract's auth takes any member at its root. Bounds refuses it as it is, and
+    # the service definition's auth copies its members without referring to it, so a
+    # definition validates.
+    test "the contract's auth, open at its root, raises; a service definition validates" do
+      read = fn path ->
+        Application.app_dir(:apiary, ["priv" | path]) |> File.read!() |> Jason.decode!()
+      end
+
+      auth = read.(["contract", "auth.schema.json"])
+      refute Map.has_key?(auth, "additionalProperties")
+      url = auth["$id"]
+      schema = %{"type" => "object", "additionalProperties" => false, "properties" => %{}}
+
+      assert_raise ArgumentError, ~r/an object that takes any member/, fn ->
+        Bounds.from_schema(schema, %{url => auth})
+      end
+
+      definition = read.(["services", "npm.json"])
+      assert Apiary.Kinds.ServiceDefinition.validate(definition) == {:ok, definition}
     end
 
     test "a schema whose bounds cannot be told raises" do

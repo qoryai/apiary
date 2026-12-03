@@ -38,13 +38,6 @@ defmodule Apiary.Dispatches.HarnessReads do
   #   * a run whose walk the claim did not read before its transaction, queued since:
   #     the run stays queued for the next claim, with no failure recorded.
   #
-  # **No read for a run not known to be a run of Explore.** While no files of the Qory
-  # harness are kept, `prefetch/3` leaves out the walks of runs at the step `explore`
-  # with a workflow whose `explore` is not set: only the kept files tell whether such a
-  # run is a run of Explore, the claim leaves it queued anyway, and a read stores no
-  # files. A run with `explore` not set at another step, or with no workflow, is known
-  # without the files, and is read.
-  #
   # **No read again within 30 seconds.** `prefetch/3` leaves out an address and ref whose
   # walks all have a failed read, the last one less than 30 seconds before: their runs
   # stay queued, as runs the claim did not read.
@@ -87,7 +80,7 @@ defmodule Apiary.Dispatches.HarnessReads do
   def prefetch(query, max, now) do
     walks =
       Repo.all(
-        from [run: r] in known_runs(exclude(exclude(query, :lock), :limit)),
+        from [run: r] in exclude(exclude(query, :lock), :limit),
           join: h in RunHarness,
           on: h.dispatch_run_id == r.id,
           where: h.state == :resolved and h.origin in [:setting, :builtin],
@@ -122,21 +115,6 @@ defmodule Apiary.Dispatches.HarnessReads do
           end
         )
     end
-  end
-
-  # The runs of `query` a claim may take: with no files of the Qory harness kept, a run at
-  # the step `explore` with a workflow and `explore` not set is not known to be a run of
-  # Explore, and stays queued (`Apiary.Stages.known_explore/1`); a read of its walk
-  # stores no files, so the claim leaves its walk out.
-  defp known_runs(query) do
-    git = Qory.git()
-
-    if Repo.exists?(from f in "qory_harness_files", where: f.git == ^git),
-      do: query,
-      else:
-        from([run: r] in query,
-          where: not (is_nil(r.explore) and r.step == "explore" and not is_nil(r.workflow))
-        )
   end
 
   @doc false
@@ -202,12 +180,39 @@ defmodule Apiary.Dispatches.HarnessReads do
   defp failed_lately?(%RunHarness{updated_at: at}, now),
     do: DateTime.diff(now, at) < @again_seconds
 
+  @doc false
+  # version_commit/2 is `{:ok, commit}` where the run `run` composes the commit of
+  # `template`, the harness record of its process version
+  # (`Apiary.Processes.harness_template/1`): its walk's base follows a branch of the
+  # harness that `template` is of (`process_commit/4`), from a harness setting. `:none` for
+  # a base at a tag or a commit, a record of another harness, a walk from a file or of the
+  # built-in harness, and a run with no resolved walk: the claim may have read another
+  # commit for those.
+  @spec version_commit(DispatchRun.t(), map | nil) :: {:ok, String.t()} | :none
+  def version_commit(%DispatchRun{id: id}, template) do
+    walk =
+      Repo.one(from h in RunHarness, where: h.dispatch_run_id == ^id and h.state == :resolved)
+
+    with %RunHarness{origin: :setting, document: %{"extends" => %{"git" => git} = base}} <- walk,
+         commit when is_binary(commit) <-
+           process_commit(walk, git, base["ref"] || Qory.default_branch(), template) do
+      {:ok, commit}
+    else
+      _none -> :none
+    end
+  end
+
   # What a claim reads for `walk`, of a run whose process version has the harness record
   # `template` (nil for none): `{:commit, commit}` for a base that follows a branch of the
   # harness `template` records (the moduledoc), with that record's commit;
   # `{:read, {git, ref}}` for a base of the built-in harness, or of the Qory harness at a
   # branch or a tag; `{:commit, commit}` for one at a full commit id; `:none` for any
   # other walk, whose base is at the commit its pin records.
+  # shortcut: a run whose base is at a tag or a commit composes a commit other than the
+  # one whose schema of type settings the save of its process checked
+  # (`Apiary.Processes.check_type_settings/2`), and qory checks no run's type settings
+  # against a schema; replace when a run's type settings are checked against the schema of
+  # the commit it composes.
   defp read_of(
          %RunHarness{origin: origin, document: %{"extends" => %{"git" => git} = base}} = walk,
          template

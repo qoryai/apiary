@@ -159,6 +159,75 @@ test("a card draws its description under the name, as text with its line breaks,
   assert.equal(byKey(drawn({...data, description: ""}), "description"), undefined)
 })
 
+test("a card draws a stage's condition and the tracks its gate offers as text, and none when it has none", () => {
+  const plain = stages(view)[1].data
+  assert.equal(byKey(drawn(plain), "condition"), undefined)
+  assert.equal(drawn(plain).children.some(child => child?.props?.key === "o"), false)
+
+  const tracked = {...plain, condition: "Skipped on <b>Fast track</b>", offers: "Offers: Standard, Fast track"}
+  const card = drawn(tracked)
+  const condition = byKey(card, "condition")
+  assert.equal(card.children.indexOf(condition), card.children.indexOf(byKey(card, "name")) + 1)
+  assert.deepEqual(condition.children, ["Skipped on <b>Fast track</b>"])
+
+  const gate = byKey(card, "gate")
+  assert.deepEqual(
+    gate.children.map(child => child.children[0]),
+    [tracked.gate, "Offers: Standard, Fast track"],
+  )
+})
+
+test("a workflow and a loop draw their condition under them, and the layout keeps it as text", () => {
+  const conditioned = {
+    ...view,
+    stages: [
+      {
+        ...view.stages[1],
+        condition: "Runs on Fast track.",
+        offers: "Offers: A, B",
+        sequence: [
+          {workflow: "make", condition: "Runs on Fast track."},
+          {
+            loop: "at most 2 rounds",
+            workflows: ["a", "b"],
+            conditions: ["Runs on Fast track.", null],
+            condition: "Runs on Standard only.",
+          },
+          {workflow: "plain"},
+        ],
+      },
+    ],
+  }
+  const data = stages(conditioned)[0].data
+  assert.equal(data.condition, "Runs on Fast track.")
+  assert.equal(data.offers, "Offers: A, B")
+  assert.equal(data.sequence[0].condition, "Runs on Fast track.")
+  assert.equal(data.sequence[1].condition, "Runs on Standard only.")
+  assert.deepEqual(data.sequence[1].conditions, ["Runs on Fast track.", ""])
+  assert.equal("condition" in data.sequence[2], false)
+  assert.equal("conditions" in data.sequence[2], false)
+
+  const card = drawn(data)
+  const group = card.children.find(child => child?.props?.key === "s0")
+  assert.equal(group.children.length, 2)
+  const loop = card.children.find(child => child?.props?.key === "s1")
+  assert.deepEqual(loop.children.at(-1).children, ["Runs on Standard only."])
+  const inner = loop.children.find(child => child?.props?.key === "w0")
+  assert.equal(inner.type, "div")
+  assert.deepEqual(inner.children.at(-1).children, ["Runs on Fast track."])
+  assert.equal(loop.children.find(child => child?.props?.key === "w1").type, "p")
+
+  // The estimate of a card not measured yet: a line of condition adds 20 px and the 2 px gap
+  // of its group, except the stage's own, which is a row of the card (8 px gap, 20 px line).
+  const bare = {
+    ...data,
+    condition: "",
+    offers: "",
+    sequence: [{workflow: "make"}, {loop: "x", workflows: ["a", "b"]}, {workflow: "plain"}],
+  }
+  assert.equal(estimateHeight(data) - estimateHeight(bare), 28 + 22 + 22 + 22 + 22)
+})
+
 test("each workflow's mark reaches the card as text, and a card with none has no marks", () => {
   const marked = {
     ...view,
@@ -189,6 +258,44 @@ test("a loop is a group of its workflows with its label inside one card; a workf
   assert.deepEqual(stages(view)[1].data.sequence, [{workflow: "build"}])
   assert.deepEqual(stages(view)[2].data.sequence, [])
   assert.equal(stages(view).length, 3)
+})
+
+test("a workflow with a return reaches the card with its line, as text; one with none has no line", () => {
+  const v = {
+    ...view,
+    stages: [{...view.stages[1], sequence: [{workflow: "build"}, {workflow: "verify", returns: "Returns to <b>Build</b>, at most 2 times"}]}],
+  }
+  assert.deepEqual(stages(v)[0].data.sequence, [
+    {workflow: "build"},
+    {workflow: "verify", returns: "Returns to <b>Build</b>, at most 2 times"},
+  ])
+  // An empty line is no line.
+  const empty = {...view, stages: [{...view.stages[1], sequence: [{workflow: "build", returns: ""}]}]}
+  assert.deepEqual(stages(empty)[0].data.sequence, [{workflow: "build"}])
+})
+
+test("a card draws a workflow's return under the workflow, 14 px and muted, and adds its height", () => {
+  const line = "Returns to Build, at most 2 times"
+  const data = {...stages(view)[1].data, sequence: [{workflow: "build"}, {workflow: "verify", returns: line}]}
+  const card = drawn(data)
+  const step = byKey(card, "s1")
+  const returns = byKey(step, "r")
+
+  assert.equal(returns.type, "p")
+  assert.deepEqual(returns.children, [line])
+  assert.equal(returns.props.title, line)
+  const classes = returns.props.className.split(" ")
+  for (const name of ["text-[14px]/5", "text-muted"]) assert.ok(classes.includes(name), name)
+  assert.equal(step.children.indexOf(returns), step.children.indexOf(byKey(step, "w")) + 1)
+
+  // Under a check or a cross the line starts where the name does; a workflow with none has no line.
+  assert.ok(!classes.includes("pl-5"))
+  const marked = drawn({...data, marks: {verify: {listed: true, label: "verify: a stage can run it"}}})
+  assert.ok(byKey(byKey(marked, "s1"), "r").props.className.split(" ").includes("pl-5"))
+  assert.equal(byKey(drawn({...data, sequence: [{workflow: "build"}]}), "s0").props.key, "s0")
+
+  const without = {...data, sequence: [{workflow: "build"}, {workflow: "verify"}]}
+  assert.ok(estimateHeight(data) > estimateHeight(without))
 })
 
 test("a + sits above the first card, in each gap and below the last, and adds a stage there", () => {

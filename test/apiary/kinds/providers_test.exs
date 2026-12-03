@@ -32,7 +32,8 @@ defmodule Apiary.Kinds.ProvidersTest do
   describe "the catalogue" do
     test "lists one provider per vendored description, in the order of its name" do
       assert Enum.map(Providers.list(), & &1.name) ==
-               ~w(anthropic claude-subscription deepseek litellm openrouter)
+               ~w(anthropic claude-subscription deepseek litellm openai openai-subscription
+                  openrouter)
 
       assert {:ok, %Provider{name: "deepseek"}} = Providers.fetch("deepseek")
       assert Providers.fetch("nothing") == :error
@@ -58,6 +59,73 @@ defmodule Apiary.Kinds.ProvidersTest do
         assert provider.apis == role["apis"]
         assert provider.models == role["models"]
         assert provider.egress_hosts == document["egress_hosts"]
+        assert provider.vendor == document["vendor"]
+      end
+    end
+
+    test "each provider names its vendor" do
+      assert Map.new(Providers.list(), &{&1.name, &1.vendor}) == %{
+               "anthropic" => "Anthropic",
+               "claude-subscription" => "Anthropic",
+               "deepseek" => "DeepSeek",
+               "litellm" => "your LiteLLM proxy",
+               "openai" => "OpenAI",
+               "openai-subscription" => "OpenAI",
+               "openrouter" => "OpenRouter"
+             }
+    end
+
+    test "an API that lists runtimes lists only runtimes of the catalogue" do
+      catalogue = Enum.map(Runtimes.list(), & &1.name)
+
+      for provider <- Providers.list(), api <- provider.apis, name <- api["runtimes"] || [] do
+        assert name in catalogue, "#{provider.name}: #{name}"
+      end
+
+      assert {:ok, subscription} = Providers.fetch("openai-subscription")
+      assert [%{"runtimes" => ["codex"]}] = subscription.apis
+    end
+
+    test "openai lists its API, its models and their efforts" do
+      assert {:ok, provider} = Providers.fetch("openai")
+
+      assert provider.apis == [
+               %{
+                 "format" => "openai-responses",
+                 "endpoint" => "https://api.openai.com/v1",
+                 "auth" => %{"scheme" => "bearer"},
+                 "key_prefixes" => ["sk-"]
+               }
+             ]
+
+      assert provider.egress_hosts == ["api.openai.com"]
+
+      assert Enum.map(provider.models, & &1["id"]) ==
+               ~w(gpt-6-astra gpt-6.2-astra gpt-6.2-sol gpt-6.1-sol gpt-6.1-terra gpt-6-luna)
+
+      assert Enum.find(provider.models, &(&1["id"] == "gpt-6-luna"))["effort"] ==
+               ~w(none low medium high xhigh max)
+    end
+
+    test "openai-subscription has a login with an account header and a refresh" do
+      assert {:ok, provider} = Providers.fetch("openai-subscription")
+      assert [api] = provider.apis
+      assert api["auth"]["oauth"] == true
+      assert api["auth"]["account_header"] == "chatgpt-account-id"
+      assert api["paths"] == ["/backend-api/codex/*"]
+      assert api["oauth_refresh"]["url"] == "https://auth.openai.com/oauth/token"
+      assert provider.limit_windows == ~w(five_hour seven_day)
+      assert length(provider.models) == 10
+    end
+
+    test "every model's efforts are values the runtime that serves the provider accepts" do
+      for provider <- Providers.list(),
+          runtime <- Runtimes.list(),
+          Providers.serves?(provider, runtime) do
+        for model <- provider.models, effort <- model["effort"] || [] do
+          assert effort in runtime.effort_values,
+                 "#{provider.name} #{model["id"]}: #{effort} is no effort of #{runtime.name}"
+        end
       end
     end
 
@@ -142,6 +210,78 @@ defmodule Apiary.Kinds.ProvidersTest do
                    end
     end
 
+    test "load!/1 raises for paths past 256 octets each or 3,072 together", %{tmp_dir: dir} do
+      path = Path.join(dir, "anthropic.json")
+      document = Jason.decode!(description("anthropic"))
+      [api] = document["roles"]["model_provider"]["apis"]
+
+      write = fn paths ->
+        File.write!(
+          path,
+          document
+          |> put_in(["roles", "model_provider", "apis"], [Map.put(api, "paths", paths)])
+          |> Jason.encode!()
+        )
+      end
+
+      refused = fn paths ->
+        write.(paths)
+
+        assert_raise ArgumentError, ~r/has paths past 256 octets each/, fn ->
+          Provider.load!(path)
+        end
+      end
+
+      # A path of 256 octets fits, 257 do not. Each path takes 258 octets with its quotes
+      # and 2 for its comma and space, so 11 paths take 2,860 and 12 take 3,120.
+      ascii = fn n -> "/" <> String.duplicate("p", 252) <> String.pad_leading("#{n}", 3, "0") end
+      write.(for n <- 1..11, do: ascii.(n))
+      assert %Provider{} = Provider.load!(path)
+      refused.(["/" <> String.duplicate("p", 256)])
+      refused.(for n <- 1..12, do: ascii.(n))
+    end
+
+    test "load!/1 counts the octets of a path, not its characters", %{tmp_dir: dir} do
+      path = Path.join(dir, "anthropic.json")
+      document = Jason.decode!(description("anthropic"))
+      [api] = document["roles"]["model_provider"]["apis"]
+
+      write = fn paths ->
+        File.write!(
+          path,
+          document
+          |> put_in(["roles", "model_provider", "apis"], [Map.put(api, "paths", paths)])
+          |> Jason.encode!()
+        )
+      end
+
+      # "/" and 63 characters of 4 octets are 64 characters and 253 octets: within 256.
+      fits = "/" <> String.duplicate("\u{1F600}", 63)
+      write.([fits])
+      assert %Provider{} = Provider.load!(path)
+
+      # "/" and 64 of them are 65 characters and 257 octets: past 256 octets only.
+      write.(["/" <> String.duplicate("\u{1F600}", 64)])
+
+      assert_raise ArgumentError, ~r/has paths past 256 octets each/, fn ->
+        Provider.load!(path)
+      end
+
+      # A path of 253 octets takes 257 with its quotes, comma and space: 11 take 2,827, which
+      # fits, and 12 take 3,084, which does not, though 12 x 66 = 792 characters is few.
+      wide = fn n ->
+        "/" <> String.duplicate("\u{1F600}", 62) <> String.pad_leading("#{n}", 4, "0")
+      end
+
+      write.(for n <- 1..11, do: wide.(n))
+      assert %Provider{} = Provider.load!(path)
+      write.(for n <- 1..12, do: wide.(n))
+
+      assert_raise ArgumentError, ~r/has paths past 256 octets each/, fn ->
+        Provider.load!(path)
+      end
+    end
+
     test "load!/1 raises for a URL endpoint the endpoint rule refuses", %{tmp_dir: dir} do
       path = Path.join(dir, "anthropic.json")
       document = Jason.decode!(description("anthropic"))
@@ -211,7 +351,7 @@ defmodule Apiary.Kinds.ProvidersTest do
   end
 
   describe "serve/2 against the vendored claude runtime" do
-    # At Forager 893cb7e1, the claude runtime reads a model key from ANTHROPIC_API_KEY
+    # At Forager 42f0a413, the claude runtime reads a model key from ANTHROPIC_API_KEY
     # (header x-api-key), ANTHROPIC_AUTH_TOKEN (bearer) and CLAUDE_CODE_OAUTH_TOKEN
     # (bearer, oauth), each for anthropic-messages. Every vendored provider sends
     # anthropic-messages with a header x-api-key or a bearer without oauth.
@@ -220,6 +360,8 @@ defmodule Apiary.Kinds.ProvidersTest do
       "claude-subscription" => :ok,
       "deepseek" => :ok,
       "litellm" => :ok,
+      "openai" => {:error, :format},
+      "openai-subscription" => {:error, :format},
       "openrouter" => :ok
     }
 
@@ -251,8 +393,29 @@ defmodule Apiary.Kinds.ProvidersTest do
     test "api/2 is the one API of each provider" do
       assert {:ok, claude} = Runtimes.fetch("claude")
 
-      for provider <- Providers.list() do
+      for provider <- Providers.list(), provider.name not in ~w(openai openai-subscription) do
         assert Providers.api(provider, claude) == {:ok, hd(provider.apis)}, provider.name
+      end
+    end
+  end
+
+  describe "serve/2 against the vendored codex runtime" do
+    test "serves the two OpenAI providers and no other provider" do
+      assert {:ok, codex} = Runtimes.fetch("codex")
+
+      assert Map.new(Providers.list(), &{&1.name, Providers.serve(&1, codex)}) == %{
+               "anthropic" => {:error, :format},
+               "claude-subscription" => {:error, :format},
+               "deepseek" => {:error, :format},
+               "litellm" => {:error, :format},
+               "openai" => :ok,
+               "openai-subscription" => :ok,
+               "openrouter" => {:error, :format}
+             }
+
+      for name <- ~w(openai openai-subscription) do
+        assert {:ok, provider} = Providers.fetch(name)
+        assert Providers.api(provider, codex) == {:ok, hd(provider.apis)}
       end
     end
   end
@@ -393,6 +556,41 @@ defmodule Apiary.Kinds.ProvidersTest do
       assert Providers.api(provider, runtime) == {:ok, chat}
     end
 
+    test "keeps an API whose runtimes list the runtime, and one with no runtimes for every runtime" do
+      runtime = runtime(model_keys: [key(%{"scheme" => "bearer"})])
+      listed = Map.put(api("anthropic-messages", %{"scheme" => "bearer"}), "runtimes", ["runner"])
+      open = api("anthropic-messages", %{"scheme" => "bearer"}, "https://open.example.com")
+
+      assert Providers.api(provider(apis: [listed]), runtime) == {:ok, listed}
+      assert Providers.api(provider(apis: [open]), runtime) == {:ok, open}
+      assert Providers.api(provider(apis: [open]), %{runtime | name: "other"}) == {:ok, open}
+    end
+
+    test "drops an API whose runtimes omit the runtime, and the next API is the one used" do
+      runtime = runtime(model_keys: [key(%{"scheme" => "bearer"})])
+      other = Map.put(api("anthropic-messages", %{"scheme" => "bearer"}), "runtimes", ["other"])
+      open = api("anthropic-messages", %{"scheme" => "bearer"}, "https://open.example.com")
+
+      assert Providers.api(provider(apis: [other, open]), runtime) == {:ok, open}
+    end
+
+    test "a provider whose every API omits the runtime serves it with {:error, :format}" do
+      runtime = runtime(model_keys: [key(%{"scheme" => "bearer"})])
+      other = Map.put(api("anthropic-messages", %{"scheme" => "bearer"}), "runtimes", ["other"])
+      provider = provider(apis: [other])
+
+      assert Providers.api(provider, runtime) == {:error, :format}
+      assert Providers.serve(provider, runtime) == {:error, :format}
+      refute Providers.serves?(provider, runtime)
+    end
+
+    test "the OpenAI subscription is for codex alone, even for a runtime with the same format and key" do
+      assert {:ok, codex} = Runtimes.fetch("codex")
+      assert {:ok, subscription} = Providers.fetch("openai-subscription")
+      assert Providers.serves?(subscription, codex)
+      refute Providers.serves?(subscription, %{codex | name: "runner"})
+    end
+
     test "is the first in the description's order when more than one matches" do
       runtime =
         runtime(
@@ -422,6 +620,43 @@ defmodule Apiary.Kinds.ProvidersTest do
                ),
                runtime
              ) == {:error, :key_variable}
+    end
+  end
+end
+
+defmodule Apiary.Kinds.ProvidersOfferedTest do
+  # Providers.offered?/1 and offered/0: a provider whose description lists no models, such
+  # as LiteLLM, is offered only with the feature `model_proxies`. Not async: the features
+  # are the whole node's.
+  use Apiary.DataCase, async: false
+
+  alias Apiary.Kinds.Providers
+
+  @tag with_features: Apiary.Features.all() -- [:model_proxies]
+  test "without model_proxies, only a provider whose description lists models is offered" do
+    {:ok, litellm} = Providers.fetch("litellm")
+    assert litellm.models == []
+    refute Providers.offered?(litellm)
+
+    {:ok, anthropic} = Providers.fetch("anthropic")
+    assert Providers.offered?(anthropic)
+
+    assert Providers.offered() == Enum.filter(Providers.list(), &(&1.models != []))
+
+    assert Enum.map(Providers.offered(), & &1.name) ==
+             ~w(anthropic claude-subscription deepseek openai openai-subscription openrouter)
+  end
+
+  describe "with model_proxies" do
+    # with_model_proxies/1 turns it on over a set without it.
+    @describetag needs: :factory
+    @describetag with_features: Apiary.Features.all() -- [:model_proxies]
+    setup {Apiary.DataCase, :with_model_proxies}
+
+    test "every provider of the catalogue is offered" do
+      {:ok, litellm} = Providers.fetch("litellm")
+      assert Providers.offered?(litellm)
+      assert Providers.offered() == Providers.list()
     end
   end
 end

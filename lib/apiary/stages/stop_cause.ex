@@ -12,6 +12,7 @@ defmodule Apiary.Stages.StopCause do
   import Ecto.Query
 
   alias Apiary.Adapters.Collection
+  alias Apiary.Connections.Connection
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Gateways
   alias Apiary.Harnesses.{Qory, RunHarness, Walk, WorkflowGap}
@@ -19,18 +20,31 @@ defmodule Apiary.Stages.StopCause do
   alias Apiary.Lingo.Domain
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.{Organisation, Workspace}
+  alias Apiary.Processes
+  alias Apiary.Processes.Version
   alias Apiary.Repo
-  alias Apiary.Runs.{ReadNeeds, Run, Target}
+  alias Apiary.Runs.{ReadNeeds, Run, RunVariables, Target, WriteNeeds}
   alias Apiary.Targets
+  alias Apiary.Variables.Resolution
   alias Apiary.WorkItems.WorkItem
 
   @prebuild "prebuild"
 
+  # Why a run stopped that sent no result, and a session of a shared run that failed or
+  # was cancelled with no verdict (`no_result/0`).
+  @no_result "The run ended without a result."
+
   # The walk failures whose fix is on the set-up step Harness.
   @harness_step_failures ~w(no_harness scp_form credential_in_address too_many ref_missing)
 
-  @typedoc "What a claim knew when it ended a run: its gateway and the gateway's keys."
-  @type context :: %{optional(:gateway) => Node.t(), optional(:keys) => [map]}
+  @typedoc """
+  What a claim knew when it ended a run: its gateway and the gateway's keys, as
+  `Apiary.Dispatches.Handover.gateway/1` returns them, the gateway with the claim's workspace.
+  """
+  @type context :: %{
+          optional(:gateway) => {Node.t(), Workspace.t() | nil},
+          optional(:keys) => [map]
+        }
 
   # text/3 is why `run` stopped: one line for a run that started, two for one that ended
   # before it started.
@@ -39,6 +53,7 @@ defmodule Apiary.Stages.StopCause do
   def text(run, work_item, context \\ %{}) do
     case split(run, work_item, context) do
       {:one, cause} -> cause
+      {:whole, line} -> line
       {:point, cause, _point} -> cause
       {:then, cause, fix} -> cause <> " " <> fix
       {:lines, cause, fix} -> cause <> "\n" <> fix
@@ -47,13 +62,16 @@ defmodule Apiary.Stages.StopCause do
   end
 
   # parts/3 is why `run` stopped as an escalation's point takes it
-  # (`Apiary.Stages.Points.run_stopped/2`), after "The run stopped:": the cause, and what
-  # fixes it, nil where only another round does.
+  # (`Apiary.Stages.Points.stopped/1`): the cause after "The run stopped:", and what fixes
+  # it, nil where only another round does; or `{:whole, line}`, a line that is the whole
+  # point, with "The run stopped:" inside it.
   @doc false
-  @spec parts(DispatchRun.t(), WorkItem.t(), context) :: {String.t(), String.t() | nil}
+  @spec parts(DispatchRun.t(), WorkItem.t(), context) ::
+          {String.t(), String.t() | nil} | {:whole, String.t()}
   def parts(run, work_item, context \\ %{}) do
     case split(run, work_item, context) do
       {:one, cause} -> {cause, nil}
+      {:whole, line} -> {:whole, line}
       {:point, _cause, point} -> {point, nil}
       {:then, cause, fix} -> {cause, fix}
       {:lines, cause, fix} -> {cause, fix}
@@ -61,12 +79,14 @@ defmodule Apiary.Stages.StopCause do
     end
   end
 
-  # The cause and its fix: `{:one, cause}` with no fix; `{:point, cause, point}` with no
+  # The cause and its fix: `{:one, cause}` with no fix; `{:whole, line}` for a line that
+  # has the fix first and "The run stopped:" inside it, as the stop line and as the whole
+  # point, such as for a harness file with hooks and no `extends`; `{:point, cause, point}` with no
   # fix, where a point says the cause in other words after "The run stopped:";
   # `{:then, cause, fix}` for a cause whose second sentence follows on the same line;
   # `{:lines, cause, fix}` for a run that ended before it started; and
-  # `{:fix_first, fix, cause}` for a read-only run that could not go on, whose text has the
-  # fix first.
+  # `{:fix_first, fix, cause}` for a read-only run that could not go on, or a run that writes
+  # and has no wall, whose text has the fix first.
   #
   # A run a member cancelled (`Apiary.Runs.Cancel`) stopped because they did, whatever it
   # ended by: "<person> cancelled it.", after "The run stopped:".
@@ -81,7 +101,7 @@ defmodule Apiary.Stages.StopCause do
   # (`ApiaryWeb.Lingo.default_locale/0`) whatever the calling process's locale, as the
   # escalation stores it.
   defp cancelled(run) do
-    Gettext.with_locale(ApiaryWeb.Gettext, ApiaryWeb.Lingo.default_locale(), fn ->
+    in_default_locale(fn ->
       gettext("%{person} cancelled it.", person: Apiary.Runs.Cancel.canceller(run))
     end)
   end
@@ -96,7 +116,9 @@ defmodule Apiary.Stages.StopCause do
   # A run that sent no result: qory closed it with `workflow_not_in_harness` when the
   # harness it composed has no skill for the run's workflow (`Apiary.Harnesses.WorkflowGap`),
   # and with a `read_needs_*` reason when a read-only run could not go on
-  # (`Apiary.Runs.ReadNeeds`).
+  # (`Apiary.Runs.ReadNeeds`), or `write_needs_wall` when a run that writes has no wall
+  # (`Apiary.Runs.WriteNeeds`), or `timeout` when it reached its time limit; or with
+  # `next_session_failed`, `outputs_invalid` or `run_api_failed` (`end_code/3`).
   defp stopped_split(%DispatchRun{end_cause: :run_ended} = run, %WorkItem{} = work_item, _context) do
     case WorkflowGap.of_dispatch_run(run, work_item) do
       %{} = facts -> workflow_gap(facts, work_item)
@@ -105,7 +127,7 @@ defmodule Apiary.Stages.StopCause do
   end
 
   defp stopped_split(%DispatchRun{end_cause: :run_ended}, _work_item, _context),
-    do: {:one, "The run ended without a result."}
+    do: {:one, @no_result}
 
   defp stopped_split(%DispatchRun{end_cause: :lost}, _work_item, _context),
     do:
@@ -113,9 +135,18 @@ defmodule Apiary.Stages.StopCause do
        "Qory Apiary got no report from it and marked it lost."}
 
   defp stopped_split(%DispatchRun{} = run, %WorkItem{} = work_item, context) do
-    {cause, fix} = lines(run, work_item |> names() |> Map.put(:run, run), context)
-    {:lines, cause, fix}
+    case lines(run, work_item |> names() |> Map.put(:run, run), context) do
+      {:whole, line} -> {:whole, line}
+      {cause, fix} -> {:lines, cause, fix}
+    end
   end
+
+  # no_result/0 is why a run stopped that ended without a result: the cause of a session
+  # of a shared run that failed or was cancelled (`Apiary.Stages.next_session/2`), as for
+  # a run that ended so.
+  @doc false
+  @spec no_result() :: String.t()
+  def no_result, do: @no_result
 
   # failed_after_proposal/1 is why a run of Explore stopped whose registered run failed
   # after it pushed version `version` of its proposal: one line, in the default locale's
@@ -124,7 +155,7 @@ defmodule Apiary.Stages.StopCause do
   @doc false
   @spec failed_after_proposal(pos_integer) :: String.t()
   def failed_after_proposal(version) when is_integer(version) do
-    Gettext.with_locale(ApiaryWeb.Gettext, ApiaryWeb.Lingo.default_locale(), fn ->
+    in_default_locale(fn ->
       gettext("The run failed after it wrote proposal version %{version}.", version: version)
     end)
   end
@@ -194,11 +225,137 @@ defmodule Apiary.Stages.StopCause do
 
   ## The causes
 
+  # The registered run is read once; ReadNeeds and WriteNeeds read their facts from it.
   defp no_gap(run, work_item) do
-    case ReadNeeds.of_dispatch_run(run) do
+    registered = registered_run(run)
+
+    case ReadNeeds.of_run(registered) do
       %{} = facts -> read_needs(facts, work_item)
-      nil -> {:one, "The run ended without a result."}
+      nil -> no_read_needs(registered, run, work_item)
     end
+  end
+
+  defp no_read_needs(registered, run, work_item) do
+    case WriteNeeds.of_run(registered) do
+      %{} = facts -> write_needs(facts, work_item)
+      nil -> timed_out_or_no_result(registered, run, work_item)
+    end
+  end
+
+  # The reason and the node of the dispatch run's registered run; nil for none.
+  defp registered_run(%DispatchRun{id: id}) do
+    Repo.one(
+      from r in Run.registered(),
+        where: r.dispatch_run_id == ^id,
+        select: map(r, [:reason, :node_id])
+    )
+  end
+
+  # A run whose registered run ended with the reason `timeout` reached its time limit. The
+  # words follow "Attempt 2 ended with an error, so Build has no result"
+  # (`ApiaryWeb.WorkItemComponents`); no fix, only another round helps.
+  defp timed_out_or_no_result(%{reason: "timeout"}, run, work_item),
+    do:
+      {:one,
+       "Attempt #{run.attempt} reached its time limit, so #{stage_name(run, work_item)} has no result."}
+
+  defp timed_out_or_no_result(%{reason: reason}, run, work_item)
+       when reason in ~w(next_session_failed outputs_invalid run_api_failed),
+       do: end_code(reason, run, work_item)
+
+  defp timed_out_or_no_result(_registered, _run, _work_item),
+    do: {:one, @no_result}
+
+  # The end codes qory closes a run with for a cause it knows. Each cause follows "The run
+  # stopped:" on the work item page (`Apiary.Stages.Points.run_stopped/2`), so two of them
+  # open in lower case; no fix, only another round helps.
+  defp end_code("next_session_failed", run, _work_item) do
+    case Apiary.Stages.ended_after_session(run) do
+      nil ->
+        {:one, @no_result}
+
+      n ->
+        {:one,
+         in_default_locale(fn ->
+           gettext(
+             "after session %{n}, Qory Apiary refused or did not answer the request to start session %{next}.",
+             n: n,
+             next: n + 1
+           )
+         end)}
+    end
+  end
+
+  # The outputs are those the stage declares, which qory checks before it sends the run's
+  # work; the run's end does not say which one failed.
+  defp end_code("outputs_invalid", run, work_item) do
+    types =
+      for %{"type" => type} when is_binary(type) <- stage_outputs(run, work_item), do: type
+
+    {:one,
+     in_default_locale(fn ->
+       case types do
+         [name] ->
+           gettext(
+             "before sending its work, because the output %{name} is missing or does not match its type.",
+             name: name
+           )
+
+         [] ->
+           gettext(
+             "before sending its work, because an output is missing or does not match its type."
+           )
+
+         names ->
+           gettext(
+             "before sending its work, because one of its outputs (%{names}) is missing or does not match its type.",
+             names: Enum.join(names, ", ")
+           )
+       end
+     end)}
+  end
+
+  defp end_code("run_api_failed", _run, _work_item),
+    do: {:one, in_default_locale(fn -> gettext("The run lost contact with Qory Apiary.") end)}
+
+  # The words of `fun` in the default locale (`ApiaryWeb.Lingo.default_locale/0`) whatever
+  # the calling process's locale, as the escalation stores them.
+  defp in_default_locale(fun),
+    do: Gettext.with_locale(ApiaryWeb.Gettext, ApiaryWeb.Lingo.default_locale(), fun)
+
+  # The name of the stage the run was in (`run_stage/2`); "the stage" for a run placed in
+  # no stage or no version.
+  defp stage_name(run, work_item) do
+    case run_stage(run, work_item) do
+      %{"name" => name} when is_binary(name) and name != "" -> name
+      _none -> "the stage"
+    end
+  end
+
+  # The outputs the stage the run was in declares (`run_stage/2`); [] for none.
+  defp stage_outputs(run, work_item) do
+    case run_stage(run, work_item) do
+      %{"outputs" => outputs} when is_list(outputs) -> outputs
+      _none -> []
+    end
+  end
+
+  # The stage the run was in, from the process version the run started under, else the
+  # work item's; nil for a run placed in no stage or no version. Only the version's
+  # document is read.
+  defp run_stage(run, work_item) do
+    stage_id = run.stage_id || work_item.stage_id
+
+    document =
+      case run.process_version_id || work_item.process_version_id do
+        id when is_binary(id) ->
+          Repo.one(from v in Version, where: v.id == ^id, select: v.document)
+
+        nil ->
+          nil
+      end
+
+    document && Processes.stage(document, stage_id)
   end
 
   # The words of `read_needs_words/1` in `ApiaryWeb.WorkItemComponents`, stored once in
@@ -226,8 +383,7 @@ defmodule Apiary.Stages.StopCause do
        "A read-only run cannot run its setup inside the agent's container."}
 
   defp read_needs(%{code: "read_needs_no_nested_docker"}, work_item) do
-    workspace = Repo.get!(Workspace, work_item.workspace_id)
-    word = if Domain.name(workspace) == "software", do: "repository", else: "target"
+    word = Domain.target_noun(Repo.get!(Workspace, work_item.workspace_id))
 
     {:fix_first,
      "Choose an image without nested Docker in the #{word}'s environment, then start the run again.",
@@ -238,6 +394,19 @@ defmodule Apiary.Stages.StopCause do
     do:
       {:fix_first, "Start the run again.",
        "The setup container was not removed, so a process in it could still write the files."}
+
+  # What a person does about a run that writes and has no wall. The target's copy has its
+  # domain's word (`Apiary.Lingo.Domain.copy_noun/1`). A person in an organisation cannot
+  # edit the forager.yaml of the instance's pool, so that pool's run has "Contact support.".
+  defp write_needs(%{installed: installed}, work_item) do
+    copy = Domain.copy_noun(Repo.get!(Workspace, work_item.workspace_id))
+    cause = "A run that writes to the #{copy} needs a wall, and this machine has none."
+
+    if installed,
+      do: {:fix_first, "Contact support.", cause},
+      else:
+        {:fix_first, "Set a wall in the machine's forager.yaml, then start the run again.", cause}
+  end
 
   # The words of `ApiaryWeb.HarnessComponents.workflow_gap_words/1`, stored once in
   # English: the target is a repository in a software workspace.
@@ -254,8 +423,7 @@ defmodule Apiary.Stages.StopCause do
   end
 
   defp gap_source({:target, target}, work_item) do
-    workspace = Repo.get!(Workspace, work_item.workspace_id)
-    word = if Domain.name(workspace) == "software", do: "repository", else: "target"
+    word = Domain.target_noun(Repo.get!(Workspace, work_item.workspace_id))
     "The harness comes from the harness file at the root of #{word} #{target}."
   end
 
@@ -300,20 +468,51 @@ defmodule Apiary.Stages.StopCause do
 
   defp lines(%DispatchRun{end_cause: :variables_invalid} = run, n, _ctx), do: variables(run, n)
 
-  defp lines(%DispatchRun{end_cause: :ticket_gone}, _n, _ctx),
-    do:
-      {"The run did not start, because the work item's ticket is no longer in Qory Apiary.",
-       "Close the work item, or take the ticket in again."}
+  # A run of a stage with `shared_run: true` also ends `ticket_gone` or `inputs_invalid`
+  # after a session, when the input of its next session cannot be formed
+  # (`Apiary.Stages.next_session/2`); `Apiary.Stages.ended_after_session/1` is then the
+  # session that ended.
+  defp lines(%DispatchRun{end_cause: :ticket_gone} = run, _n, _ctx) do
+    cause =
+      case Apiary.Stages.ended_after_session(run) do
+        nil ->
+          "The run did not start, because the work item's ticket is no longer in Qory Apiary."
 
-  defp lines(%DispatchRun{end_cause: :inputs_invalid}, _n, _ctx),
-    do:
-      {"The run did not start, because a value in the ticket or the work item breaks a rule for the agent's input, such as its size limit.",
-       "Whoever can edit the ticket where it comes from shortens or corrects it, then takes it in again."}
+        session ->
+          "The work item's ticket is no longer in Qory Apiary, so the run ended after session #{session}."
+      end
+
+    {cause, "Close the work item, or take the ticket in again."}
+  end
+
+  defp lines(%DispatchRun{end_cause: :inputs_invalid} = run, _n, _ctx) do
+    cause =
+      case Apiary.Stages.ended_after_session(run) do
+        nil ->
+          "The run did not start, because a value in the ticket or the work item breaks a rule for the agent's input, such as its size limit."
+
+        session ->
+          "A value in the ticket or the work item breaks a rule for the input of the next session, such as its size limit, so the run ended after session #{session}."
+      end
+
+    {cause,
+     "Whoever can edit the ticket where it comes from shortens or corrects it, then takes it in again."}
+  end
 
   defp lines(%DispatchRun{end_cause: :provider_gone}, n, _ctx),
     do:
       {"The run did not start, because the model provider of its model choice was removed, or no longer applies to #{n.workspace}.",
        "Owners and admins of #{n.workspace} choose another model provider in Workspace settings › Model."}
+
+  # A run of a stage whose workflows share one run, whose model choices did not fit the
+  # one run at its claim. While the fault remains, the fix has the values of the check run
+  # again (`Apiary.Stages.shared_models/1`); once it is fixed, or the check finds the other
+  # fault, the fix is to run the round again.
+  defp lines(%DispatchRun{end_cause: cause} = run, _n, _ctx)
+       when cause in [:model_choice_missing, :too_many_providers, :session_key_missing] do
+    {stage, detail} = shared_models(run)
+    {shared_models_cause(cause, stage), shared_models_fix(cause, detail)}
+  end
 
   defp lines(%DispatchRun{end_cause: :runtime_unserved}, n, _ctx),
     do:
@@ -322,8 +521,8 @@ defmodule Apiary.Stages.StopCause do
 
   defp lines(%DispatchRun{end_cause: :key_gone}, n, _ctx),
     do:
-      {"The run did not start, because the chosen model provider no longer has the chosen key.",
-       "Owners and admins of #{n.workspace} choose another key on the set-up step Model."}
+      {"The run did not start, because the chosen model provider has no key.",
+       "Owners and admins of #{n.workspace} choose another provider on the set-up step Model, or add a key to that provider in Organisation settings › Model provider keys."}
 
   defp lines(%DispatchRun{end_cause: :model_gone}, n, _ctx),
     do:
@@ -346,6 +545,29 @@ defmodule Apiary.Stages.StopCause do
       nil ->
         {"The run did not start, because no integration of #{n.organisation} reaches target #{n.target}.",
          "Owners and admins of #{n.organisation} connect one in Organisation settings › Integrations."}
+    end
+  end
+
+  defp lines(%DispatchRun{end_cause: :write_without_work_item}, _n, _ctx),
+    do:
+      {"The run did not start, because it writes and has no work item to take its branch from.",
+       "Contact support."}
+
+  defp lines(%DispatchRun{end_cause: :shared_access_differs} = run, _n, _ctx) do
+    {stage, detail} = shared_access(run)
+
+    case detail do
+      {:access, workflow, level, other} ->
+        {"The run did not start, because the workflows of #{stage} mix access levels that cannot share one run. #{workflow} runs with #{level} access, because its harness sets #{level}.",
+         shared_access_fix(workflow, other)}
+
+      :access ->
+        {"The run did not start, because the workflows of #{stage} mix access levels that cannot share one run.",
+         "Move one of the workflows to a separate stage in Workspace settings › Workflows, then run the round again."}
+
+      nil ->
+        {"The run did not start, because the workflows of #{stage} mix access levels that cannot share one run.",
+         "Run the round again."}
     end
   end
 
@@ -417,25 +639,34 @@ defmodule Apiary.Stages.StopCause do
   end
 
   # A gateway that may not receive the run's secrets: one of its keys was made without
-  # stored secrets, or the model key may not be sealed for it.
-  # No run matches this head: the claim and `Apiary.Stages.claim_context/1` set
-  # `gateway:` to the tuple `Apiary.Dispatches.Handover.gateway/1` returns, not to a
-  # `%Node{}`, so the next clause returns the support line instead.
-  defp secrets(n, %{gateway: %Node{} = gateway} = ctx) do
+  # stored secrets, or the model key may not be sealed for it. The claim passes its keys;
+  # the stage sweep reads them again when it acts on the end (`Apiary.Stages.claim_context/1`).
+  # A gateway of the run's organisation, or one made in the run's workspace, may receive
+  # the model key, so when every key of that gateway read now allows stored secrets, a key
+  # changed after the claim.
+  defp secrets(n, %{gateway: {%Node{} = gateway, _workspace}} = ctx) do
     cond do
       # The instance's gateway: the person sees neither it nor its keys.
       Gateways.level(gateway) == :instance ->
         secrets(n, %{})
 
-      Enum.all?(Map.get(ctx, :keys, []), & &1.allow_secrets) ->
-        {"The run did not start, because the model key of its model choice may not be sent to gateway #{gateway.name}, which belongs to another organisation.",
-         "Owners and admins of #{n.workspace} choose a model provider of #{n.organisation} in Workspace settings › Model."}
-
-      true ->
+      not Enum.all?(Map.get(ctx, :keys, []), & &1.allow_secrets) ->
         {who, page} = gateway_fixer(gateway, n)
 
         {"The run did not start, because gateway #{gateway.name} is not allowed to receive the run's secrets.",
          "#{who} an access key for #{gateway.name} with stored secrets allowed, on #{page}."}
+
+      # A provider whose key is never sealed for a gateway: another round ends the same way.
+      of_run?(gateway, n.run) and not organisation_chain?(n.run) ->
+        secrets(n, %{})
+
+      of_run?(gateway, n.run) ->
+        {"The run did not start, because the access key of gateway #{gateway.name} changed after the run was claimed.",
+         "Run another round. It then uses the current access key of #{gateway.name}."}
+
+      true ->
+        {"The run did not start, because the model key of its model choice may not be sent to gateway #{gateway.name}, which belongs to another organisation.",
+         "Owners and admins of #{n.workspace} choose a model provider of #{n.organisation} in Workspace settings › Model."}
     end
   end
 
@@ -443,6 +674,20 @@ defmodule Apiary.Stages.StopCause do
     do:
       {"The run did not start, because its gateway is not allowed to receive the run's secrets.",
        support(n)}
+
+  # Whether `gateway` lives at the organisation of `run`, the run of the queue, or at its
+  # workspace.
+  defp of_run?(gateway, %DispatchRun{organisation_id: organisation_id, workspace_id: workspace_id}),
+       do:
+         gateway.organisation_id == organisation_id and
+           (is_nil(gateway.workspace_id) or gateway.workspace_id == workspace_id)
+
+  # Whether every model provider of `run` that still exists is of the organisation's
+  # chain, the only chain whose key may be sealed for a gateway of the organisation
+  # (`Apiary.Runs.ProviderCredential.sealable_to?/3`).
+  defp organisation_chain?(%DispatchRun{model_provider_ids: ids}) do
+    not Repo.exists?(from c in Connection, where: c.id in ^ids and c.chain != "organisation")
+  end
 
   defp gateway_fixer(gateway, n) do
     case Gateways.level(gateway) do
@@ -456,50 +701,112 @@ defmodule Apiary.Stages.StopCause do
 
   # A run variable that breaks its rule, found again from the work item's target as the
   # claim formed it (`Apiary.Dispatches.Handover`).
+  defp variables(%DispatchRun{end_detail: "names_" <> count}, n),
+    do: variables_over(count, n, &too_many_names/1)
+
+  defp variables(%DispatchRun{end_detail: "bytes_" <> bytes}, n),
+    do: variables_over(bytes, n, &too_large/1)
+
   defp variables(run, n) do
     case variable_rule(n) do
-      :system_invalid ->
+      {:system_invalid, target} ->
         integration =
           case reach(run, n) do
             {_state, title} -> "the integration " <> title
             nil -> "the integration that brings in target #{n.target}"
           end
 
-        {"The run did not start, because its variable QORY_RUN_SYSTEM, the system #{n.work_item.target_system} of target #{n.target}, is not a host name: a-z, 0-9, dots and dashes, with no dot at either end and no two dots in a row.",
+        {"The run did not start, because its variable QORY_RUN_SYSTEM, the system #{target.system} of target #{target.path}, is not a host name: a-z, 0-9, dots and dashes, with no dot at either end and no two dots in a row.",
          "Owners and admins of #{n.organisation} check #{integration} in Organisation settings › Integrations."}
 
       nil ->
         {"The run did not start, because one of its variables breaks its rule.", support(n)}
 
-      _repositories ->
+      {:not_a_collection, _target} ->
+        {in_domain_words(n, fn ->
+           gettext(
+             "The run did not start, because the runs of target %{target} also read a target that its integration does not list.",
+             target: n.target
+           )
+         end), further_fix(n)}
+
+      {:itself, _target} ->
+        {in_domain_words(n, fn ->
+           gettext(
+             "The run did not start, because target %{target} is among the targets its runs also read.",
+             target: n.target
+           )
+         end), further_fix(n)}
+
+      {_repositories, _target} ->
         {"The run did not start, because its variable QORY_RUN_REPOSITORIES breaks its rule: each entry owner/name, all of the target's owner, none twice, and at most 256 bytes together.",
-         "Owners and admins of #{n.workspace} correct the targets its runs also read, on the page of target #{n.target}, under Targets."}
+         further_fix(n)}
     end
   end
 
-  defp variable_rule(%{work_item: %WorkItem{target_system: system, target_path: path}} = n)
-       when is_binary(system) do
-    target = %{system: system, path: path}
+  # `fun` in English, in the words of the domain of the run's workspace: the text is
+  # written once. The software catalogue (`priv/gettext/en@software`) has "repository"
+  # where a source string has "target".
+  defp in_domain_words(n, fun),
+    do: Gettext.with_locale(ApiaryWeb.Gettext, "en@" <> Domain.name(n.workspace_struct), fun)
 
-    found =
-      Repo.one(
-        from t in Target,
-          where: t.workspace_id == ^n.workspace_struct.id,
-          where: t.system == ^system and t.path == ^path
-      )
+  defp further_fix(n),
+    do:
+      "Owners and admins of #{n.workspace} correct the targets its runs also read, on the page of target #{n.target}, under Targets."
 
-    picked =
-      if found && Domain.paths_label(n.workspace_struct),
-        do: Targets.further_repositories(found),
-        else: []
+  # The variables of the run's workspace and target that a run takes no more of: the
+  # claim kept their count, or their size in bytes, as the end's detail
+  # (`Apiary.Dispatches.Handover`); a detail that is no number reads as a rule broken.
+  defp variables_over(number, n, words) do
+    case Integer.parse(number) do
+      {number, ""} when number > 0 ->
+        {words.(number),
+         "Owners and admins of #{n.workspace} remove variables on the Variables page of the workspace or its organisation, then start the run again."}
 
-    case Domain.run_variables(n.workspace_struct, target, picked) do
-      {:error, rule} -> rule
-      _ok -> nil
+      _none ->
+        {"The run did not start, because one of its variables breaks its rule.", support(n)}
+    end
+  end
+
+  defp too_many_names(count),
+    do:
+      "The run did not start: it has #{count} variables, and a run takes at most #{RunVariables.max_resolved()}."
+
+  # The size in whole KiB, rounded up, so a size over the limit never reads as the limit.
+  defp too_large(bytes),
+    do:
+      "The run did not start: its variables take #{div(bytes + 1023, 1024)} KiB, and a run takes at most #{div(Resolution.max_bytes(), 1024)} KiB."
+
+  # The rule a run variable of the work item's target breaks, with the target row it was
+  # read from, nil for none: a work item without a target, or whose target has no
+  # address, has no run variables to break one. As the claim does, the further paths are
+  # checked first (`Apiary.Targets.further_collections/2`): `:not_a_collection` or
+  # `:itself` where one of them breaks that check.
+  defp variable_rule(%{work_item: %WorkItem{} = work_item} = n) do
+    with %{} = target <- WorkItem.target(work_item) do
+      found = Repo.one(Target.by_key(n.workspace_struct.id, target))
+
+      picked =
+        if found && Domain.paths_label(n.workspace_struct),
+          do: Targets.further_repositories(found),
+          else: []
+
+      with :ok <- further_collections(found, picked),
+           {:ok, _variables} <- Domain.run_variables(n.workspace_struct, target, picked) do
+        nil
+      else
+        {:error, {rule, _n}} when rule in [:not_a_collection, :itself] -> {rule, target}
+        {:error, rule} -> {rule, target}
+      end
     end
   end
 
   defp variable_rule(_n), do: nil
+
+  defp further_collections(_found, []), do: :ok
+
+  defp further_collections(%Target{} = found, picked),
+    do: Targets.further_collections(found, picked)
 
   # A harness walk that failed: what Qory Apiary could not read, and why, then the fix.
   defp harness(%RunHarness{} = walk, n) do
@@ -507,6 +814,7 @@ defmodule Apiary.Stages.StopCause do
     source = walk.failed_source || "of #{n.workspace}"
 
     case harness_reason(walk.failure, walk, n) do
+      {:whole, line} -> {:whole, line}
       {:line, cause, fix} -> {cause, fix}
       {reason, fix} -> {"Qory Apiary could not read the harness #{source} (#{reason}).", fix}
     end
@@ -518,6 +826,19 @@ defmodule Apiary.Stages.StopCause do
     do:
       {"the target has no harness file, and the workspace sets no harness",
        "Owners and admins of #{n.workspace} choose a harness on the set-up step Harness."}
+
+  # A harness file with hooks and no `extends`: the fix first, then the cause after "The
+  # run stopped:", as one line of plain text.
+  defp harness_reason(
+         "invalid",
+         %RunHarness{
+           failure_rule: %{"rule" => "hooks_without_extends", "values" => %{"file" => file}}
+         },
+         _n
+       ),
+       do:
+         {:whole,
+          "Add extends: with the workspace's stack to #{file}. The run stopped: hooks run only in a harness file that extends a stack."}
 
   defp harness_reason("invalid", _walk, _n),
     do:
@@ -550,10 +871,44 @@ defmodule Apiary.Stages.StopCause do
       {"its address contains a user name or a password",
        "Owners and admins of #{n.workspace} remove them from the address on the set-up step Harness."}
 
-  defp harness_reason("too_many", _walk, n),
-    do:
-      {"it takes harness sources from more than #{Walk.max_links()} accounts",
-       "Owners and admins of #{n.workspace} take the harness sources from at most #{Walk.max_links()} accounts, on the set-up step Harness."}
+  defp harness_reason("too_many", _walk, _n), do: {:whole, too_many_words(:take_in)}
+
+  defp harness_reason(code, walk, _n) when code in ["assigned_without_token", "assigned_gateway"],
+    do: {:whole, harness_token_words(String.to_existing_atom(code), walk.failed_source)}
+
+  defp harness_reason(
+         "source_case",
+         %RunHarness{failure_rule: %{"values" => %{"canonical" => canonical}}},
+         _n
+       )
+       when is_binary(canonical),
+       do: {:whole, source_case_words(canonical)}
+
+  defp harness_reason("source_case", _walk, n),
+    do: {:whole, hidden_source_case_words(n.workspace)}
+
+  defp harness_reason(
+         "source_moved",
+         %RunHarness{failure_rule: %{"values" => %{"canonical" => canonical}}},
+         _n
+       )
+       when is_binary(canonical),
+       do: {:whole, source_moved_words(canonical)}
+
+  defp harness_reason("source_moved", _walk, n),
+    do: {:whole, hidden_address_words(n.workspace)}
+
+  defp harness_reason("integration_hosts", walk, _n),
+    do: {:whole, integration_words(integration_host(walk.failure_rule))}
+
+  # Entries the run configuration cannot take: by the reason, or with the code for a
+  # reason with no words.
+  defp harness_reason("harness_entries" = code, walk, n) do
+    case harness_entries_words(walk.failure_rule, walk.failed_source, n.workspace) do
+      nil -> unknown_reason(code, n)
+      words -> {:whole, words}
+    end
+  end
 
   defp harness_reason("adapter_unavailable", _walk, n),
     do: {"three calls to read it failed", support(n)}
@@ -584,12 +939,459 @@ defmodule Apiary.Stages.StopCause do
   defp harness_reason("walk_error", _walk, n),
     do: {"the harness walk stopped on an error in Qory Apiary", support(n)}
 
-  defp harness_reason(code, _walk, n),
+  # A run with no workflow, ended when it was queued (`Apiary.Harnesses.WalkJob.queue/2`):
+  # the words of the run's page.
+  defp harness_reason("many_stacks", _walk, _n),
+    do:
+      {:whole,
+       "No workflow to start: more than one stack has a workflow. Keep the workflow in one stack."}
+
+  defp harness_reason("no_stage_run", _walk, _n),
+    do:
+      {:whole,
+       "No workflow to start: no stage started this run, and no stack has a workflow. Add a workflow to a stack, or start the work item from a stage."}
+
+  defp harness_reason("no_process", _walk, _n),
+    do:
+      {:whole,
+       "No workflow to start: the workspace has no process. Set up a process for the workspace."}
+
+  defp harness_reason("no_first_workflow", _walk, _n),
+    do:
+      {:whole,
+       "No workflow to start: the first stage of the process has no workflow. Add a workflow to that stage."}
+
+  defp harness_reason(code, _walk, n), do: unknown_reason(code, n)
+
+  defp unknown_reason(code, n),
     do:
       {"a failure Qory Apiary has no description for#{if code, do: ", with the code #{code}", else: ""}",
        support(n)}
 
+  # The fixes of a harness walk that failed below end with the action of their surface,
+  # `ending`: `:take_in` on the stop cause, taking the work item in again; `:explore` on
+  # the Explore tab, whose harness lines all end with running Explore again.
+
+  @doc false
+  # harness_token_words/3 is the fix of a walk that failed because the run gets no read
+  # token for the assigned private harness source `source`, nil for a hidden harness:
+  # `:assigned_without_token`, whose adapter gives one token for its whole grant, and
+  # `:assigned_gateway`, on a gateway or a node pool the run's organisation controls
+  # (`Apiary.Dispatches.Handover`), ending with `ending`.
+  @spec harness_token_words(
+          :assigned_without_token | :assigned_gateway,
+          String.t() | nil,
+          :take_in | :explore
+        ) :: String.t()
+  def harness_token_words(code, source, ending \\ :take_in)
+
+  def harness_token_words(_code, nil, :take_in),
+    do:
+      gettext(
+        "Connect an account that can read the workspace's private harness sources to this organisation, then take the work item in again."
+      )
+
+  def harness_token_words(_code, nil, :explore),
+    do:
+      gettext(
+        "Connect an account that can read the workspace's private harness sources to this organisation, then run Explore again."
+      )
+
+  def harness_token_words(:assigned_without_token, source, :take_in),
+    do:
+      gettext(
+        "Connect an account that can read %{source} to this organisation, then take the work item in again. %{source} is a private harness source, and the access assigned to this organisation gives runs no read token for it.",
+        source: source
+      )
+
+  def harness_token_words(:assigned_without_token, source, :explore),
+    do:
+      gettext(
+        "Connect an account that can read %{source} to this organisation, then run Explore again. %{source} is a private harness source, and the access assigned to this organisation gives runs no read token for it.",
+        source: source
+      )
+
+  def harness_token_words(:assigned_gateway, source, :take_in),
+    do:
+      gettext(
+        "Connect an account that can read %{source} to this organisation, then take the work item in again.",
+        source: source
+      )
+
+  def harness_token_words(:assigned_gateway, source, :explore),
+    do:
+      gettext(
+        "Connect an account that can read %{source} to this organisation, then run Explore again.",
+        source: source
+      )
+
+  @doc false
+  # hidden_source_case_words/2 is the fix of a walk that failed `source_case` for a hidden
+  # harness, which shows no address: owners and admins of `workspace` write the sources,
+  # ending with `ending`.
+  @spec hidden_source_case_words(String.t(), :take_in | :explore) :: String.t()
+  def hidden_source_case_words(workspace, ending \\ :take_in)
+
+  def hidden_source_case_words(workspace, :take_in),
+    do:
+      gettext(
+        "Ask an owner or admin of %{workspace} to write the harness sources in the case the system names them, then take the work item in again.",
+        workspace: workspace
+      )
+
+  def hidden_source_case_words(workspace, :explore),
+    do:
+      gettext(
+        "Ask an owner or admin of %{workspace} to write the harness sources in the case the system names them, then run Explore again.",
+        workspace: workspace
+      )
+
+  @doc false
+  # too_many_words/1 is the fix of a walk that failed `too_many`, more entries than a run
+  # takes (`Apiary.Harnesses.Walk.max_links/0`): an account of the organisation counts
+  # once, and an account through an assignment once for each assigned repository,
+  # ending with `ending`.
+  @spec too_many_words(:take_in | :explore) :: String.t()
+  def too_many_words(:take_in),
+    do:
+      gettext(
+        "Take the private harness sources from at most %{n} accounts and assigned targets, then take the work item in again.",
+        n: Walk.max_links()
+      )
+
+  def too_many_words(:explore),
+    do:
+      gettext(
+        "Take the private harness sources from at most %{n} accounts and assigned targets, then run Explore again.",
+        n: Walk.max_links()
+      )
+
+  @doc false
+  # harness_entries_words/4 is the fix of a walk that failed `harness_entries` at the
+  # claim (`Apiary.Dispatches.Handover`), by the reason in its rule's values, ending with
+  # `ending`: `overlap` and `too_many_paths` with the host, or, with none (a hidden
+  # harness), what owners and admins of `workspace` do; `path_refused` with `source`, the
+  # source the walk kept, or with none the same; `nested_sources` with the host and the
+  # two nested sources, or with none the same; `integration_overlap`, which the
+  # integration of the host causes, with the host, or with none the integration for the
+  # workspace's harness sources. Nil for any other rule.
+  @spec harness_entries_words(map | nil, String.t() | nil, String.t(), :take_in | :explore) ::
+          String.t() | nil
+  def harness_entries_words(rule, source, workspace, ending \\ :take_in)
+
+  def harness_entries_words(
+        %{
+          "values" => %{
+            "reason" => "nested_sources",
+            "host" => host,
+            "first" => first,
+            "second" => second
+          }
+        },
+        _source,
+        _ws,
+        ending
+      )
+      when is_binary(host) and is_binary(first) and is_binary(second),
+      do: nested_words(host, first, second, ending)
+
+  def harness_entries_words(%{"values" => %{"reason" => reason} = values}, source, ws, ending) do
+    entries_words(reason, values["host"], source, ws, ending)
+  end
+
+  def harness_entries_words(_rule, _source, _workspace, _ending), do: nil
+
+  defp entries_words("overlap", host, _source, _ws, :take_in) when is_binary(host),
+    do:
+      gettext(
+        "Take the private harness sources on %{host} through one account, then take the work item in again. A run reads each system through one account.",
+        host: host
+      )
+
+  defp entries_words("overlap", host, _source, _ws, :explore) when is_binary(host),
+    do:
+      gettext(
+        "Take the private harness sources on %{host} through one account, then run Explore again. A run reads each system through one account.",
+        host: host
+      )
+
+  defp entries_words("overlap", nil, _source, ws, :take_in),
+    do:
+      gettext(
+        "Ask an owner or admin of %{workspace} to take the private harness sources on each system through one account, then take the work item in again.",
+        workspace: ws
+      )
+
+  defp entries_words("overlap", nil, _source, ws, :explore),
+    do:
+      gettext(
+        "Ask an owner or admin of %{workspace} to take the private harness sources on each system through one account, then run Explore again.",
+        workspace: ws
+      )
+
+  defp entries_words("too_many_paths", host, _source, _ws, :take_in) when is_binary(host),
+    do:
+      gettext(
+        "Take fewer private harness sources from %{host}, then take the work item in again.",
+        host: host
+      )
+
+  defp entries_words("too_many_paths", host, _source, _ws, :explore) when is_binary(host),
+    do:
+      gettext("Take fewer private harness sources from %{host}, then run Explore again.",
+        host: host
+      )
+
+  defp entries_words("too_many_paths", nil, _source, ws, :take_in),
+    do:
+      gettext(
+        "Ask an owner or admin of %{workspace} to take fewer private harness sources from one system, then take the work item in again.",
+        workspace: ws
+      )
+
+  defp entries_words("too_many_paths", nil, _source, ws, :explore),
+    do:
+      gettext(
+        "Ask an owner or admin of %{workspace} to take fewer private harness sources from one system, then run Explore again.",
+        workspace: ws
+      )
+
+  defp entries_words("path_refused", _host, source, _ws, :take_in) when is_binary(source),
+    do:
+      gettext(
+        "Write the path of %{source} without spaces or any of * ? # { } // .., then take the work item in again.",
+        source: source
+      )
+
+  defp entries_words("path_refused", _host, source, _ws, :explore) when is_binary(source),
+    do:
+      gettext(
+        "Write the path of %{source} without spaces or any of * ? # { } // .., then run Explore again.",
+        source: source
+      )
+
+  defp entries_words("path_refused", _host, nil, ws, ending),
+    do: hidden_address_words(ws, ending)
+
+  defp entries_words("integration_overlap", host, _source, _ws, ending),
+    do: integration_words(host, ending)
+
+  defp entries_words("nested_sources", _host, _source, ws, :take_in),
+    do:
+      gettext(
+        "Ask an owner or admin of %{workspace} to take only one of the nested private harness sources on each system, then take the work item in again.",
+        workspace: ws
+      )
+
+  defp entries_words("nested_sources", _host, _source, ws, :explore),
+    do:
+      gettext(
+        "Ask an owner or admin of %{workspace} to take only one of the nested private harness sources on each system, then run Explore again.",
+        workspace: ws
+      )
+
+  defp entries_words(_reason, _host, _source, _ws, _ending), do: nil
+
+  defp nested_words(host, first, second, :take_in),
+    do:
+      gettext(
+        "Take only one of %{first} and %{second}, which nest on %{host}, then take the work item in again.",
+        first: first,
+        second: second,
+        host: host
+      )
+
+  defp nested_words(host, first, second, :explore),
+    do:
+      gettext(
+        "Take only one of %{first} and %{second}, which nest on %{host}, then run Explore again.",
+        first: first,
+        second: second,
+        host: host
+      )
+
+  @doc false
+  # hidden_address_words/2 is the fix of a walk whose harness source addresses need
+  # correcting, for a hidden harness or a rule with no address: what owners and admins of
+  # `workspace` do, ending with `ending`.
+  @spec hidden_address_words(String.t(), :take_in | :explore) :: String.t()
+  def hidden_address_words(workspace, ending \\ :take_in)
+
+  def hidden_address_words(workspace, :take_in),
+    do:
+      gettext(
+        "Ask an owner or admin of %{workspace} to correct the harness source addresses, then take the work item in again.",
+        workspace: workspace
+      )
+
+  def hidden_address_words(workspace, :explore),
+    do:
+      gettext(
+        "Ask an owner or admin of %{workspace} to correct the harness source addresses, then run Explore again.",
+        workspace: workspace
+      )
+
+  @doc false
+  # integration_host/1 is the host in the values of the rule `rule`, nil for none.
+  @spec integration_host(map | nil) :: String.t() | nil
+  def integration_host(%{"values" => %{"host" => host}}) when is_binary(host), do: host
+  def integration_host(_rule), do: nil
+
+  @doc false
+  # integration_words/2 is the fix of a walk whose harness sources the integration of
+  # `host` gives the run no token for as they are, nil for a hidden harness or a rule with
+  # no host, ending with `ending`: an overlap the adapter's items cause (`harness_entries`,
+  # `integration_overlap`), and an item the run's harness entry drops
+  # (`integration_hosts`).
+  @spec integration_words(String.t() | nil, :take_in | :explore) :: String.t()
+  def integration_words(host, ending \\ :take_in)
+
+  def integration_words(host, :take_in) when is_binary(host),
+    do:
+      gettext(
+        "Ask your Qory Apiary admin to update the %{host} integration, then take the work item in again.",
+        host: host
+      )
+
+  def integration_words(host, :explore) when is_binary(host),
+    do:
+      gettext(
+        "Ask your Qory Apiary admin to update the %{host} integration, then run Explore again.",
+        host: host
+      )
+
+  def integration_words(nil, :take_in),
+    do:
+      gettext(
+        "Ask your Qory Apiary admin to update the integration for this workspace's harness sources, then take the work item in again."
+      )
+
+  def integration_words(nil, :explore),
+    do:
+      gettext(
+        "Ask your Qory Apiary admin to update the integration for this workspace's harness sources, then run Explore again."
+      )
+
+  @doc false
+  # source_moved_words/2 is the fix of a walk that failed `source_moved`: a harness source
+  # whose address is not the current one of its repository, `canonical`, ending with
+  # `ending`. The run's page and its stop cause show the same words.
+  @spec source_moved_words(String.t(), :take_in | :explore) :: String.t()
+  def source_moved_words(canonical, ending \\ :take_in)
+
+  def source_moved_words(canonical, :take_in),
+    do:
+      gettext(
+        "Write the harness source as %{canonical}, its current address on the system, then take the work item in again.",
+        canonical: canonical
+      )
+
+  def source_moved_words(canonical, :explore),
+    do:
+      gettext(
+        "Write the harness source as %{canonical}, its current address on the system, then run Explore again.",
+        canonical: canonical
+      )
+
+  @doc false
+  # source_case_words/2 is the fix of a walk that failed `source_case`: a harness source
+  # written in another letter case than the forge names it, `canonical`, ending with
+  # `ending`. The run's page and its stop cause show the same words.
+  @spec source_case_words(String.t(), :take_in | :explore) :: String.t()
+  def source_case_words(canonical, ending \\ :take_in)
+
+  def source_case_words(canonical, :take_in),
+    do:
+      gettext(
+        "Write the harness source as %{canonical}, the case the system names it in, then take the work item in again.",
+        canonical: canonical
+      )
+
+  def source_case_words(canonical, :explore),
+    do:
+      gettext(
+        "Write the harness source as %{canonical}, the case the system names it in, then run Explore again.",
+        canonical: canonical
+      )
+
   ## Names
+
+  # The name of the stage of `run`, a run whose stage's workflows would run with access
+  # levels that one run cannot have, and the difference as the run's harness resolves the
+  # levels (`Apiary.Stages.shared_access/1`); nil where the levels fit one run.
+  defp shared_access(%DispatchRun{} = run) do
+    case Apiary.Stages.shared_access(run) do
+      {:error, %{stage: stage, detail: detail}} ->
+        {stage, detail}
+
+      :ok ->
+        stage =
+          run.process_version_id &&
+            Apiary.Processes.stage(
+              Apiary.Processes.get_version!(run.process_version_id),
+              run.stage_id
+            )
+
+        {(stage && stage["name"]) || "the stage", nil}
+    end
+  end
+
+  defp shared_models(%DispatchRun{} = run) do
+    case Apiary.Stages.shared_models(run) do
+      {:error, %{stage: stage, detail: detail}} -> {stage, detail}
+      :ok -> {elem(shared_access(run), 0), nil}
+    end
+  end
+
+  defp shared_models_cause(:model_choice_missing, stage),
+    do:
+      "The run did not start, because a workflow of #{stage} had no model, and that workflow's runtime could not use the provider that the run would start on."
+
+  defp shared_models_cause(:session_key_missing, stage),
+    do:
+      "The run did not start, because a workflow of #{stage} would run on a provider that has no key in the run, or on a second API of a provider that an earlier workflow uses."
+
+  defp shared_models_cause(:too_many_providers, stage),
+    do:
+      "The run did not start, because the workflows of #{stage} used more than 6 model providers."
+
+  defp shared_models_fix(
+         :model_choice_missing,
+         {:model_choice_missing, workflow, runtime, provider}
+       ),
+       do:
+         "Choose a model for workflow #{workflow}. Without one it runs on #{runtime}, and this stage's runs can start on #{provider}, which #{runtime} cannot use."
+
+  defp shared_models_fix(:too_many_providers, {:too_many_providers, count, providers}),
+    do:
+      "Use at most 6 model providers in one stage. Its workflows use #{count}: #{Enum.join(providers, ", ")}."
+
+  defp shared_models_fix(:session_key_missing, {:session_key_missing, :machine, first}),
+    do:
+      "Choose a model for workflow #{first}, or remove the model choices of the later workflows. Without a model, #{first} runs on the machine's local model provider credential, so later workflows get no model provider credential."
+
+  defp shared_models_fix(
+         :session_key_missing,
+         {:session_key_missing, :no_key, workflow, provider}
+       ),
+       do:
+         "Add a model key to #{provider}, or choose a model of another provider for workflow #{workflow}. #{provider} has no model key."
+
+  defp shared_models_fix(
+         :session_key_missing,
+         {:session_key_missing, :other_api, workflow, api, provider, earlier}
+       ),
+       do:
+         "Choose a model for workflow #{workflow} that uses the #{api} API of #{provider}, as workflow #{earlier} does, or a model of another provider. One run uses one API of each provider."
+
+  defp shared_models_fix(_cause, _fixed_or_other), do: "Run the round again."
+
+  # The fix for a run whose stage's workflows would run with access levels that one run
+  # cannot have, because the harness sets `workflow` a lower level than `other`, the level
+  # another workflow of the stage runs with.
+  defp shared_access_fix(workflow, other),
+    do:
+      "Move #{workflow} to a separate stage in Workspace settings › Workflows, or ask whoever keeps the harness to give it #{other} access, then run the round again."
 
   defp names(%WorkItem{} = work_item) do
     workspace = Repo.get!(Workspace, work_item.workspace_id)

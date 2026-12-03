@@ -96,7 +96,9 @@ defmodule Apiary.Adapters.Calls do
   @doc false
   # call/4 calls `adapter` at `path` with `members`, the call's members after `version`
   # and `time`, in order. `{:ok, body}`, the answer's decoded object, or
-  # `{:error, %CallFailure{}}`.
+  # `{:error, %CallFailure{}}`. The option `until` is a time on the monotonic clock, in
+  # milliseconds, at which the call ends at the latest, as `total` limits it from its
+  # start: a request that makes several calls gives each the one `until`.
   @spec call(Node.t(), String.t(), [{String.t(), term}], keyword) ::
           {:ok, map} | {:error, CallFailure.t()}
   def call(%Node{kind: :adapter} = adapter, path, members, opts \\ [])
@@ -104,10 +106,20 @@ defmodule Apiary.Adapters.Calls do
     settings = :apiary |> Application.get_env(__MODULE__, []) |> Keyword.merge(opts)
     started = now()
     deadline = started + Keyword.get(settings, :total, @total)
+    deadline = if until = Keyword.get(settings, :until), do: min(deadline, until), else: deadline
 
     result =
       with {:ok, target} <- address(adapter, deadline, settings) do
-        attempt(adapter, target, answer_keys(adapter), path, members, nil, deadline, settings)
+        attempt(
+          adapter,
+          target,
+          answer_keys(adapter, settings),
+          path,
+          members,
+          nil,
+          deadline,
+          settings
+        )
       end
 
     case result do
@@ -171,7 +183,9 @@ defmodule Apiary.Adapters.Calls do
   @doc false
   # resolve/3 asks `adapter` which of its grants and resources cover `addresses`
   # (`resolve`). `{:ok, results}`, one for each address, in order: `%{address:,
-  # grant_ref:, resource_ref:}`, or `%{address:, covered: false}`; or
+  # grant_ref:, resource_ref:}`, with `path:`, the resource's path as the adapter writes
+  # it, where the result has one, or `%{address:, covered: false}`, among the forms
+  # `Apiary.Adapters.CallWire` reads; or
   # `{:error, %CallFailure{}}`. Whether the run may use a grant is the caller's to check
   # (`Apiary.Adapters.Grants.live_for_organisation/3`).
   @spec resolve(Node.t(), [String.t()], keyword) :: {:ok, [map]} | {:error, CallFailure.t()}
@@ -238,9 +252,18 @@ defmodule Apiary.Adapters.Calls do
   # call's time: the lookup has no time limit of its own, so it runs in a task, and one
   # still running when the call's time ends is `:timeout`.
   defp address(adapter, deadline, settings) do
+    # This task is linked to the process that makes the call: when that process is stopped,
+    # as a request that gives up its calls stops it, the task ends with it. The task ends
+    # in a value, never in a crash, which would take that process too.
     task =
-      Task.Supervisor.async_nolink(__MODULE__.Supervisor, fn ->
-        CallAddress.check(adapter, Keyword.take(settings, [:resolver]))
+      Task.Supervisor.async(__MODULE__.Supervisor, fn ->
+        try do
+          CallAddress.check(adapter, Keyword.take(settings, [:resolver]))
+        rescue
+          _exception -> {:error, :unresolved}
+        catch
+          _kind, _reason -> {:error, :unresolved}
+        end
       end)
 
     case Task.yield(task, max(deadline - now(), 0)) || Task.shutdown(task, :brutal_kill) do
@@ -253,8 +276,21 @@ defmodule Apiary.Adapters.Calls do
     end
   end
 
-  # The public keys of the adapter's access keys in use, read once per call.
-  defp answer_keys(adapter) do
+  # The public keys of the adapter's access keys in use, read once per call, or the
+  # `answer_keys` the caller read (`answer_keys/1`), so that a call that runs in a process
+  # the caller may stop at any moment reads no row.
+  defp answer_keys(adapter, settings) do
+    case Keyword.fetch(settings, :answer_keys) do
+      {:ok, keys} -> keys
+      :error -> answer_keys(adapter)
+    end
+  end
+
+  @doc false
+  # answer_keys/1 is the public keys of `adapter`'s access keys in use, as the call
+  # checks an answer's signature against them: pass them as the option `answer_keys`.
+  @spec answer_keys(Node.t()) :: [binary]
+  def answer_keys(adapter) do
     for %AccessKey{public_key: <<_::binary-size(32)>> = key} <- AccessKeys.active_keys(adapter),
         do: key
   end
@@ -363,9 +399,16 @@ defmodule Apiary.Adapters.Calls do
     if budget <= 0 do
       :timeout
     else
+      # Linked to the caller and ending in a value, as in `address/3`.
       task =
-        Task.Supervisor.async_nolink(__MODULE__.Supervisor, fn ->
-          request(target, adapter_public_id, path, body, signature, budget, settings)
+        Task.Supervisor.async(__MODULE__.Supervisor, fn ->
+          try do
+            request(target, adapter_public_id, path, body, signature, budget, settings)
+          rescue
+            _exception -> :unreachable
+          catch
+            _kind, _reason -> :unreachable
+          end
         end)
 
       case Task.yield(task, budget) || Task.shutdown(task, :brutal_kill) do
@@ -428,9 +471,12 @@ defmodule Apiary.Adapters.Calls do
   defp transport_opts([]), do: []
   defp transport_opts(tls), do: [transport_opts: tls]
 
-  # The answer's body, kept only up to `max_bytes`: a declared length over it, or a body
-  # that grows past it, stops the read.
-  defp collect(max_bytes) do
+  # collect/1 is the `into:` of a request that keeps the answer's body only up to
+  # `max_bytes`: a declared length over it, or a body that grows past it, stops the read and
+  # marks the response `:too_large` (`Req.Response.get_private/2`). `Apiary.ModelKeys.LoginRefresh`
+  # reads its answer the same way.
+  @doc false
+  def collect(max_bytes) do
     fn {:data, data}, {request, response} ->
       body = if is_binary(response.body), do: response.body, else: ""
 

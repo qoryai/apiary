@@ -154,6 +154,28 @@ defmodule Apiary.Integrations.ApplyTemplatesTest do
                filled(items, "other")
     end
 
+    test "copies an item's methods unchanged, after paths, and keeps two items that differ only in methods" do
+      read = %{
+        "paths" => ["/repos/{target.path}/*"],
+        "methods" => ["HEAD", "GET"],
+        "scheme" => "bearer",
+        "hosts" => ["api.example.com"]
+      }
+
+      write = %{read | "methods" => ["POST"]}
+      every = Map.delete(read, "methods")
+
+      assert {:ok, [first, _second, third]} = ApplyTemplates.fill([read, write, every], "acme")
+      assert Enum.map(first.values, &elem(&1, 0)) == ~w(hosts scheme paths methods)
+      assert Enum.map(third.values, &elem(&1, 0)) == ~w(hosts scheme paths)
+
+      assert filled([read, write, every], "acme") == [
+               %{read | "paths" => ["/repos/acme/*"]},
+               %{write | "paths" => ["/repos/acme/*"]},
+               %{every | "paths" => ["/repos/acme/*"]}
+             ]
+    end
+
     test "keeps an item without paths as it is" do
       items = [%{"hosts" => ["10.0.0.5"], "scheme" => "header", "header" => "X-Api-Key"}]
 
@@ -162,17 +184,22 @@ defmodule Apiary.Integrations.ApplyTemplatesTest do
              ]
     end
 
-    test "refuses a target path with .., //, *, ?, # or a space character, before filling" do
+    test "refuses a target path with .., //, *, ?, #, { or } or a space character, before filling" do
       items = [item(["/{target.path}/*"])]
 
       refused =
         ["a/../b", "..", "a//b", "a*", "a?b", "a#b", "", <<0xFF>>] ++
+          ["acme/sh{op", "acme/{}", "{}/{}", "}", "{", "a}b"] ++
           for(code <- @spaces, do: "a" <> <<code::utf8>> <> "b")
 
       for path <- refused do
         assert ApplyTemplates.fill(items, path) == {:error, :path_refused}, inspect(path)
         refute ApplyTemplates.target_path?(path), inspect(path)
       end
+
+      assert ApplyTemplates.refused_in("acme/sh{op") == {:character, "{"}
+      assert ApplyTemplates.refused_in("acme/}") == {:character, "}"}
+      assert ApplyTemplates.refused_in("acme/{}") == {:character, "{"}
 
       for path <- ["a.b", "a/.b", "a./b", "/a", "a/", "Ä/ö", "a%2F.b"] do
         assert {:ok, _items} = ApplyTemplates.fill(items, path), inspect(path)

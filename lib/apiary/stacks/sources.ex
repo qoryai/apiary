@@ -46,11 +46,11 @@ defmodule Apiary.Stacks.Sources do
   # the result's lists. A module whose file has a `stack` the `exports` do not list, a
   # `type` that is the key of no domain's type (`Apiary.Lingo.Domain.known_type?/1`), a
   # `process` that does not pass `Apiary.Processes.validate/1` or an `artifact_types` that
-  # does not pass `Apiary.Artifacts.TemplateTypes.check/2`, and a module whose file is not
-  # read, is in `not_readable` with the reason (`t:not_readable/0`), and the other modules
-  # are read. The file's checks run in that order, the costly check of the types last. The
-  # schema of the file comes before them, so an entry of `artifact_types` it refuses is
-  # reported first.
+  # does not pass `Apiary.Artifacts.TemplateTypes.check/2`, and a module
+  # whose file is not read, is in `not_readable` with the reason (`t:not_readable/0`), and
+  # the other modules are read. The file's checks run in that order, the costly check of
+  # the types last. The schema of the file comes before them, so an entry of
+  # `artifact_types` it refuses is reported first.
   # A failed read of one file fails the source only where the failure is about the
   # source (`source_failed?/1`), such as an adapter out of reach or no time left. A name
   # listed twice counts once.
@@ -92,8 +92,9 @@ defmodule Apiary.Stacks.Sources do
   # `save/3` is `harness.save` (owners and admins): the workspace-level document that
   # extends the chosen stack, `Apiary.Stacks.put_stack/3` at the workspace with the
   # workflow, under `Apiary.Stacks.Document`'s save rules. In the same transaction it
-  # removes the workspace's rows of other workflows with no target, since a run takes the
-  # workflow of the one row with a workflow at its places (`Apiary.Stacks.workflow/2`).
+  # removes the workspace's rows of other workflows with no target, since a run queued
+  # with the workflow model off takes the workflow of the one row with a workflow at its
+  # places (`Apiary.Stacks.workflow/2`).
   # Saves of one workspace take turns on a transaction-level advisory lock keyed by the
   # workspace, so two at the same time leave one row.
   # It writes no audit entry, as `put_stack/3` writes none.
@@ -221,7 +222,12 @@ defmodule Apiary.Stacks.Sources do
   @type start :: %{source: source, commit: String.t(), template: template}
 
   @typedoc "A stack of a source: its export name, nil for none, the base a document extends, and its workflows."
-  @type stack :: %{name: String.t() | nil, base: map, workflows: [String.t()]}
+  @type stack :: %{
+          name: String.t() | nil,
+          base: map,
+          workflows: [String.t()],
+          access: %{String.t() => :read | :write_no_push | :write}
+        }
 
   @typedoc """
   A template of a source: `module`, the name of the module whose folder has its
@@ -246,8 +252,9 @@ defmodule Apiary.Stacks.Sources do
     * `{:unknown_type, type}`: the file's `type` is the key of no domain's workspace type
       (`Apiary.Lingo.Domain.known_type?/1`), so a workspace cannot be made from it;
     * `{:invalid, errors}`: its `process` does not pass `Apiary.Processes.validate/1`;
-    * `{:types, refusals}`: its `artifact_types` do not pass the check of a template's
-      types, or the schema refuses an entry with a name (`{:schema, type}`);
+    * `{:types, refusals}`: its `artifact_types` or its stages' `outputs` do not pass the
+      check of a template's types, or the schema refuses an entry with a name
+      (`{:schema, type}`);
       `TemplateTypes.message/1` returns each refusal's text;
     * `:unreadable`: the module's folder is at no path a read takes, a read of the file
       failed, or the file does not pass `Apiary.Harnesses.Reader.template/1` for a reason
@@ -809,8 +816,15 @@ defmodule Apiary.Stacks.Sources do
       |> Enum.take(@max_stacks)
       |> Enum.reduce_while([], fn stack, read ->
         case workflows(location, stack.file, version, deadline) do
-          {:ok, workflows} ->
-            {:cont, [%{name: stack.name, base: base(source, stack), workflows: workflows} | read]}
+          {:ok, access} ->
+            listed = %{
+              name: stack.name,
+              base: base(source, stack),
+              workflows: access |> Map.keys() |> Enum.sort(),
+              access: access
+            }
+
+            {:cont, [listed | read]}
 
           {:error, reason} ->
             {:halt, {:error, reason}}
@@ -1305,7 +1319,8 @@ defmodule Apiary.Stacks.Sources do
     end
   end
 
-  # The workflows of the stack file `file` at `location`, read at `at`, by name.
+  # The workflows of the stack file `file` at `location`, read at `at`, with the access
+  # level each declares, by name.
   defp workflows(location, file, at, deadline) do
     case read_file(location, file, at, deadline) do
       {:ok, nil, _version} ->
@@ -1313,7 +1328,7 @@ defmodule Apiary.Stacks.Sources do
 
       {:ok, content, _version} ->
         case Reader.stack(content) do
-          {:ok, %{workflows: workflows}} -> {:ok, workflows |> Map.keys() |> Enum.sort()}
+          {:ok, %{workflows: workflows}} -> {:ok, Reader.workflow_levels(workflows)}
           {:error, reason} -> {:error, refused_file(file, reason)}
         end
 
@@ -1525,27 +1540,38 @@ defmodule Apiary.Stacks.Sources do
   end
 
   @doc false
-  # chosen_workflows/2 is the workflow names the harness the workspace chose lists, read
-  # as the scope's person (`chosen_source/1`, `read/2`): of its stack, or of every stack
-  # where the choice has none. A harness that follows a branch is read at the commit
-  # the runs of the workspace's current version compose, where it has one
-  # (`Apiary.Processes.HarnessUpdate.in_use_commit/2`). The Qory harness is not read: its
-  # names are those of its stored files (`Apiary.Processes.qory_workflows/2`). The
-  # Workflows page, the Harness page and Check again on a work item read the snapshot
-  # (`Apiary.Processes.record_declared/2`) from here. `{:ok, names}`, or the read's
+  # chosen_declared/2 is the workflows the harness the workspace chose lists, with the
+  # access level each declares, read as the scope's person (`chosen_source/1`, `read/2`):
+  # of its stack, or of every stack where the choice has none. A harness that follows a
+  # branch is read at the commit the runs of the workspace's current version compose,
+  # where it has one (`Apiary.Processes.HarnessUpdate.in_use_commit/2`). The Qory harness
+  # is not read: its workflows are those of its stored files
+  # (`Apiary.Processes.qory_workflows/2`). The Workflows page, the Harness page and Check
+  # again on a work item keep the result as the snapshot
+  # (`Apiary.Processes.record_declared/2`). `{:ok, %{name => level}}`, or the read's
   # `{:error, reason}`.
-  @spec chosen_workflows(Scope.t(), Workspace.t()) :: {:ok, [String.t()]} | {:error, term}
-  def chosen_workflows(%Scope{} = scope, %Workspace{} = workspace) do
+  @spec chosen_declared(Scope.t(), Workspace.t()) ::
+          {:ok, %{String.t() => :read | :write_no_push | :write}} | {:error, term}
+  def chosen_declared(%Scope{} = scope, %Workspace{} = workspace) do
     case chosen(workspace) do
       %{choice: :qory} = qory ->
-        {:ok, Apiary.Processes.qory_workflows(qory, workspace)}
+        {:ok, Apiary.Processes.qory_workflow_levels(qory, workspace)}
 
       repository ->
         with {:ok, source, stack} <- chosen_source(workspace),
              {:ok, stacks} <- read(scope, at_in_use(source, workspace, repository)) do
-          {:ok, workflows_of(stacks, stack)}
+          {:ok, levels_of(stacks, stack)}
         end
     end
+  end
+
+  @doc false
+  # chosen_workflows/2 is the workflow names `chosen_declared/2` lists, sorted:
+  # `{:ok, names}`, or the read's `{:error, reason}`.
+  @spec chosen_workflows(Scope.t(), Workspace.t()) :: {:ok, [String.t()]} | {:error, term}
+  def chosen_workflows(%Scope{} = scope, %Workspace{} = workspace) do
+    with {:ok, levels} <- chosen_declared(scope, workspace),
+         do: {:ok, levels |> Map.keys() |> Enum.sort()}
   end
 
   # `source` at the commit the runs of the workspace's current version compose, where
@@ -1558,14 +1584,23 @@ defmodule Apiary.Stacks.Sources do
   end
 
   @doc false
-  # workflows_of/2 is the workflow names of `stacks`, as `read/2` returns them: of the
-  # stack named `stack`, or of every stack for nil.
-  @spec workflows_of([map], String.t() | nil) :: [String.t()]
-  def workflows_of(stacks, stack) do
+  # levels_of/2 is the access level of each workflow of `stacks`, as `read/2` returns
+  # them, by name: of the stack named `stack`, or of every stack for nil. A workflow that
+  # two stacks list takes the lower level.
+  @spec levels_of([map], String.t() | nil) :: %{
+          String.t() => :read | :write_no_push | :write
+        }
+  def levels_of(stacks, stack) do
+    rank = %{read: 0, write_no_push: 1, write: 2}
+
     stacks
     |> Enum.filter(&(is_nil(stack) or &1.name == stack))
-    |> Enum.flat_map(& &1.workflows)
-    |> Enum.uniq()
+    |> Enum.flat_map(&Map.to_list(&1.access))
+    |> Enum.reduce(%{}, fn {name, level}, levels ->
+      Map.update(levels, name, level, fn kept ->
+        if rank[level] < rank[kept], do: level, else: kept
+      end)
+    end)
   end
 
   @doc false
@@ -1940,15 +1975,16 @@ defmodule Apiary.Stacks.Sources do
           | {:stack, source, stack, String.t()}
 
   @doc false
-  # choose_target/3 saves `choice` as the stack chosen for `target`, a `%{system, path}`
-  # of a destination of the scope's workspace (the moduledoc): `:default` removes the
+  # choose_target/3 saves `choice` as the stack chosen for `target`
+  # (`Apiary.Lingo.Domain.target/0`) of a destination of the scope's workspace (the
+  # moduledoc): `:default` removes the
   # target's choice. `{:ok, stack}`, `{:ok, nil}` for `:default`; `{:error, :forbidden}`
   # or `{:error, :not_found}` from the access check, asked first; `{:error, :not_found}`
   # for a target no destination of the workspace has; `{:error, {:limited, seconds}}`,
   # `{:error, {:walk, failure}}`, `{:error, :invalid}` or `{:error, changeset}`, as for
   # `choose/3`; `{:error, :invalid}` also for a stack of the workspace's harness that the
   # Qory harness does not export.
-  @spec choose_target(Scope.t(), %{system: String.t(), path: String.t()}, target_choice) ::
+  @spec choose_target(Scope.t(), Apiary.Lingo.Domain.target(), target_choice) ::
           {:ok, Stack.t() | nil}
           | {:error,
              Ecto.Changeset.t()
@@ -1958,10 +1994,10 @@ defmodule Apiary.Stacks.Sources do
              | {:walk, Walk.failure()}}
   def choose_target(
         %Scope{workspace: %Workspace{} = workspace} = scope,
-        %{system: system, path: path},
+        %{adapter_id: adapter_id, collection_external_ref: ref, system: system, path: path},
         choice
       ) do
-    target = %{system: system, path: path}
+    target = %{adapter_id: adapter_id, collection_external_ref: ref, system: system, path: path}
 
     with :ok <- Access.authorize(scope, :"harness.save", workspace),
          true <- destination?(workspace, target) || {:error, :not_found},
@@ -1988,14 +2024,7 @@ defmodule Apiary.Stacks.Sources do
 
   defp save_target(scope, workspace, target, chosen, harness, version) do
     :ok = Target.insert_new(workspace.organisation_id, workspace.id, [target])
-
-    row =
-      Repo.get_by!(Target,
-        organisation_id: workspace.organisation_id,
-        workspace_id: workspace.id,
-        system: target.system,
-        path: target.path
-      )
+    row = Repo.one!(Target.by_key(workspace.id, target))
 
     Stacks.put_stack(scope, {:target, row}, harness, choice: chosen, version: version)
   end
@@ -2061,9 +2090,12 @@ defmodule Apiary.Stacks.Sources do
   defp stack_base(_git, _stack), do: {:error, :invalid}
 
   # Whether a live collection of a connected connection, assigned to `workspace`, has
-  # `target`: a destination of the workspace, as the set-up's Destinations list has one
-  # (`Apiary.WorkspaceSetup.collections/3`).
-  defp destination?(%Workspace{} = workspace, %{system: system, path: path}) do
+  # `target`, of its adapter by collection ref: a destination of the workspace, as the
+  # set-up's Destinations list has one (`Apiary.WorkspaceSetup.collections/3`).
+  defp destination?(%Workspace{} = workspace, %{
+         adapter_id: adapter_id,
+         collection_external_ref: ref
+       }) do
     Repo.exists?(
       from c in Collection,
         join: k in Connection,
@@ -2072,7 +2104,7 @@ defmodule Apiary.Stacks.Sources do
         on: n.id == c.adapter_id,
         where: c.organisation_id == ^workspace.organisation_id,
         where: c.workspace_id == ^workspace.id and is_nil(c.ended_at),
-        where: c.target_system == ^system and c.target_path == ^path,
+        where: c.adapter_id == ^adapter_id and c.target_collection_external_ref == ^ref,
         where: k.state == :connected and is_nil(k.ended_at),
         where: n.kind == :adapter and is_nil(n.deleted_at) and n.targets == true
     )
@@ -2093,9 +2125,9 @@ defmodule Apiary.Stacks.Sources do
         }
 
   @doc false
-  # targets_chosen/1 is the stacks chosen for the targets of `workspace`, by `{system,
-  # path}` (`t:target_chosen/0`). Read without a lock.
-  @spec targets_chosen(Workspace.t()) :: %{{String.t(), String.t()} => target_chosen}
+  # targets_chosen/1 is the stacks chosen for the targets of `workspace`, by `{adapter_id,
+  # collection_external_ref}` (`t:target_chosen/0`). Read without a lock.
+  @spec targets_chosen(Workspace.t()) :: %{{Ecto.UUID.t(), String.t()} => target_chosen}
   def targets_chosen(%Workspace{id: id, organisation_id: organisation_id} = workspace) do
     organisation = %Organisation{id: organisation_id}
 
@@ -2105,12 +2137,12 @@ defmodule Apiary.Stacks.Sources do
         on: t.id == s.target_id,
         where: s.organisation_id == ^organisation_id and s.workspace_id == ^id,
         where: is_nil(s.workflow) and not is_nil(s.choice),
-        select: {t.system, t.path, s}
+        select: {t.adapter_id, t.collection_external_ref, s}
     )
-    |> Map.new(fn {system, path, %Stack{choice: choice, harness: harness} = row} ->
+    |> Map.new(fn {adapter_id, ref, %Stack{choice: choice, harness: harness} = row} ->
       base = extended(harness)
 
-      {{system, path},
+      {{adapter_id, ref},
        %{
          choice: choice,
          git: row_git(choice, base),
@@ -2150,8 +2182,12 @@ defmodule Apiary.Stacks.Sources do
   # source that offers no template, a connected or an assigned source that is not the
   # entry of its list, read from the database (`listed?/2`), or a template of a type that
   # is the key of no domain's type, which a page read before can still send
-  # (`Apiary.Lingo.Domain.known_type?/1`); or `{:error, errors}` for a process
-  # `Apiary.Processes.validate/1` refuses.
+  # (`Apiary.Lingo.Domain.known_type?/1`); or `{:error, errors}` for a schema of type
+  # settings that fails a value the template type's runs can have
+  # (`Apiary.Processes.check_type_settings/2`), or for a process
+  # `Apiary.Processes.validate/3` refuses, its stages with `shared_run: true` checked
+  # against the organisation's default model choice, the one level a workspace not yet
+  # made reaches (`Apiary.ModelChoices.default_models/1`).
   @spec check_start(Scope.t(), start) ::
           :ok | {:error, Access.reason() | :invalid | [Apiary.Processes.error()]}
   def check_start(
@@ -2161,8 +2197,17 @@ defmodule Apiary.Stacks.Sources do
       when is_binary(commit) do
     with :ok <- source_allowed(scope, source),
          true <- listed?(scope, source),
-         true <- not narrowed?(narrowing) and Domain.known_type?(template.type) do
-      Apiary.Processes.validate(template.process)
+         true <- not narrowed?(narrowing) and Domain.known_type?(template.type),
+         :ok <-
+           Apiary.Processes.check_type_settings(
+             Domain.for_type(template.type),
+             Map.get(template, :type_settings)
+           ) do
+      Apiary.Processes.validate(
+        template.process,
+        %{},
+        Apiary.ModelChoices.default_models(scope)
+      )
     else
       false -> {:error, :invalid}
       {:error, reason} -> {:error, reason}
@@ -2225,7 +2270,9 @@ defmodule Apiary.Stacks.Sources do
          "stack" => template.stack,
          "type" => template.type,
          "version" => nil
-       }}
+       }
+       |> Apiary.Processes.with_type_entries(template)
+       |> Apiary.Processes.with_type_settings(template)}
     end
   end
 

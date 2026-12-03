@@ -108,6 +108,13 @@ defmodule ApiaryWeb.AdapterRedirectController do
   defp refused(:grant_taken, _name),
     do: gettext("That account is already connected to another organisation.")
 
+  defp refused(:connection_held, name) do
+    gettext(
+      "Uninstall the app from the account you just chose, in that account's %{integration} settings. To use that account here, disconnect the connected account first, then install again.",
+      integration: name
+    )
+  end
+
   defp refused(:grant_not_confirmed, name) do
     gettext(
       "%{integration} couldn't confirm that installation for you. Install it again from Integrations.",

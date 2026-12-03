@@ -168,13 +168,18 @@ defmodule Apiary.Artifacts.FormatTest do
   describe "a document" do
     test "is UTF-8 Markdown text in a file whose name ends in .md", context do
       assert {:ok, "text/markdown; charset=utf-8"} =
-               check(context, "explainer", "a.md", "# Gift cards\n\n```mermaid\ngraph TD\n```\n")
+               check(
+                 context,
+                 "walkthrough",
+                 "a.md",
+                 "# Gift cards\n\n```mermaid\ngraph TD\n```\n"
+               )
 
-      assert {:ok, _type} = check(context, "explainer", "A.Md", "")
-      assert {:error, :extension} = check(context, "explainer", "a.markdown", "# A")
-      assert {:error, :extension} = check(context, "explainer", "md", "# A")
-      assert {:error, :format} = check(context, "explainer", "a.md", <<0xC3, 0x28>>)
-      assert {:error, :format} = check(context, "explainer", "a.md", "a\u0000b")
+      assert {:ok, _type} = check(context, "walkthrough", "A.Md", "")
+      assert {:error, :extension} = check(context, "walkthrough", "a.markdown", "# A")
+      assert {:error, :extension} = check(context, "walkthrough", "md", "# A")
+      assert {:error, :format} = check(context, "walkthrough", "a.md", <<0xC3, 0x28>>)
+      assert {:error, :format} = check(context, "walkthrough", "a.md", "a\u0000b")
     end
   end
 
@@ -188,7 +193,7 @@ defmodule Apiary.Artifacts.FormatTest do
   test "a file that cannot be read is unreadable", context do
     missing = Path.join(context.tmp_dir, "missing")
 
-    for type <- ~w(explainer mockup demo-video verdict) do
+    for type <- ~w(walkthrough mockup demo-video verdict) do
       assert {:error, :unreadable} = Format.check(standard(type), "a.md", missing)
     end
   end
@@ -212,14 +217,15 @@ defmodule Apiary.Artifacts.FormatTest do
 
   test "a standard type's text bounds count code points, not graphemes", context do
     # 501 letters, each with a combining accent: 1002 code points, 501 graphemes.
-    title = String.duplicate("e\u0301", 501)
-    change = %{"url" => "https://forge.example.com/acme/shop/pull/4", "title" => title}
+    point = %{"text" => String.duplicate("e\u0301", 501), "action" => "run_again"}
+    verdict = %{"verdict" => "changes-requested", "points" => [point]}
 
-    assert {:error, {:schema, %{path: "#/title"}}} =
-             check(context, "change", "a", Jason.encode!(change))
+    assert {:error, {:schema, %{path: "#/points/0/text"}}} =
+             check(context, "verdict", "a", Jason.encode!(verdict))
 
-    change = %{change | "title" => String.duplicate("e\u0301", 250)}
-    assert {:ok, _type} = check(context, "change", "a", Jason.encode!(change))
+    point = %{point | "text" => String.duplicate("e\u0301", 250)}
+    verdict = %{verdict | "points" => [point]}
+    assert {:ok, _type} = check(context, "verdict", "a", Jason.encode!(verdict))
   end
 
   describe "the questions format" do
@@ -232,6 +238,7 @@ defmodule Apiary.Artifacts.FormatTest do
           "question" => "Which basket keeps the price?",
           "options" => [],
           "state" => "open",
+          "about" => %{"work_item" => true},
           "asked" => %{"run" => 12, "at" => @at}
         },
         attrs
@@ -315,6 +322,121 @@ defmodule Apiary.Artifacts.FormatTest do
 
     test "an open question with no option is taken: the member writes the answer", context do
       assert {:ok, _} = questions(context, [question(%{"options" => []})])
+    end
+
+    test "an about is the work item or an output, with an item where it has one", context do
+      criterion = %{"type" => "acceptance-criteria", "name" => "main"}
+
+      for about <- [
+            %{"work_item" => true},
+            %{"type" => "proposal", "name" => "main"},
+            %{"type" => "screenshot", "name" => "scenario-1", "item" => "step 2"},
+            Map.put(criterion, "item", "ac-1"),
+            Map.put(criterion, "item", "ac-9999")
+          ] do
+        assert {:ok, "application/json"} = questions(context, [question(%{"about" => about})]),
+               inspect(about)
+      end
+
+      assert {:error, {:schema, %{path: "#/questions/0"}}} =
+               questions(context, [Map.delete(question(), "about")])
+
+      # The item of the acceptance criteria is a criterion's id. The about is one of two
+      # shapes (`oneOf`); the refusal is at the item, the place in the shape of an output.
+      for id <- ["AC-3", "ac-0", "ac-03", "ac-10000", "ac-", "3", "q1"] do
+        assert questions(context, [question(%{"about" => Map.put(criterion, "item", id)})]) ==
+                 {:error,
+                  {:schema,
+                   %{
+                     path: "#/questions/0/about/item",
+                     error: "value does not conform to pattern /^ac-[1-9][0-9]{0,3}\\z/"
+                   }}},
+               inspect(id)
+      end
+
+      # A value of neither shape keeps the refusal at the about: no shape fits it better.
+      assert {:error,
+              {:schema,
+               %{
+                 path: "#/questions/0/about",
+                 error: "value did not conform to one of the given schemas"
+               }}} = questions(context, [question(%{"about" => %{"type" => "proposal"}})])
+
+      # A value closer to the work item's shape fails at its place in that shape.
+      assert {:error, {:schema, %{path: "#/questions/0/about/work_item"}}} =
+               questions(context, [question(%{"about" => %{"work_item" => false}})])
+
+      for about <- [
+            %{"work_item" => false},
+            %{"type" => "Proposal", "name" => "main"},
+            %{"type" => "proposal"},
+            %{"type" => "proposal", "name" => ""},
+            %{"type" => "screenshot", "name" => "a", "item" => String.duplicate("x", 33)},
+            %{"type" => "proposal", "name" => "main", "work_item" => true}
+          ] do
+        assert {:error, {:schema, %{path: "#/questions/0" <> _rest}}} =
+                 questions(context, [question(%{"about" => about})]),
+               inspect(about)
+      end
+    end
+
+    test "an option's proposal is optional text, only on a question about an output",
+         context do
+      option = %{
+        "title" => "Change AC-3",
+        "explanation" => "Why.",
+        "proposal" => "AC-3 Demo: new."
+      }
+
+      about = %{"type" => "acceptance-criteria", "name" => "main", "item" => "ac-3"}
+
+      assert {:ok, "application/json"} =
+               questions(context, [question(%{"about" => about, "options" => [option]})])
+
+      # With no item, the proposal is the wording of a new entry of the output.
+      assert {:ok, "application/json"} =
+               questions(context, [
+                 question(%{"about" => Map.delete(about, "item"), "options" => [option]})
+               ])
+
+      # The run reads what to fix: a proposal needs an output, not the work item.
+      assert {:error,
+              {:schema, %{path: "#/questions/0/about", error: "property 'type' is required"}}} =
+               questions(context, [
+                 question(%{"about" => %{"work_item" => true}, "options" => [option]})
+               ])
+
+      for value <- [3, nil, ["AC-3"]] do
+        assert {:error, {:schema, %{path: "#/questions/0/options/0/proposal"}}} =
+                 questions(context, [
+                   question(%{
+                     "about" => about,
+                     "options" => [%{option | "proposal" => value}]
+                   })
+                 ]),
+               inspect(value)
+      end
+    end
+
+    test "a question with each of its 11 members is taken", context do
+      option = %{"title" => "Yes", "explanation" => "Why."}
+      answer = %{"option" => "Yes", "by" => %{"name" => "Ann"}, "at" => @at}
+
+      full =
+        question(%{
+          "id" => "q2",
+          "context" => "The checkout.",
+          "options" => [option],
+          "state" => "answered",
+          "answer" => answer,
+          "decision" => %{"option" => "Yes", "reason" => "Why.", "run" => 12, "at" => @at},
+          "follows" => ["q1"],
+          "history" => [Map.put(answer, "reopened", %{"run" => 13, "at" => @at})],
+          "about" => %{"type" => "acceptance-criteria", "name" => "main", "item" => "ac-3"}
+        })
+
+      assert map_size(full) == 11
+      assert {:ok, "application/json"} = questions(context, [question(), full])
     end
 
     test "an option's recommended is an optional boolean", context do
@@ -439,8 +561,27 @@ defmodule Apiary.Artifacts.FormatTest do
 
       assert error =~ "not the title"
 
-      assert {:error, {:schema, %{path: "#/questions/0" <> _}}} =
+      # An answer with option null and no note names the missing note, in the answer and
+      # in the history.
+      assert {:error,
+              {:schema, %{path: "#/questions/0/answer", error: "property 'note' is required"}}} =
                questions(context, [answered.(%{"option" => nil, "by" => by, "at" => @at})])
+
+      assert {:error,
+              {:schema, %{path: "#/questions/0/history/0", error: "property 'note' is required"}}} =
+               questions(context, [
+                 question(%{
+                   "options" => options,
+                   "history" => [
+                     %{
+                       "option" => nil,
+                       "by" => by,
+                       "at" => @at,
+                       "reopened" => %{"run" => 13, "at" => @at}
+                     }
+                   ]
+                 })
+               ])
 
       # An earlier answer in the history too.
       reopened = %{"run" => 13, "at" => @at}
@@ -624,7 +765,7 @@ defmodule Apiary.Artifacts.FormatTest do
     end
   end
 
-  describe "the rules of the formats at qory b03f2e8c" do
+  describe "the rules of the questions and review-comments formats" do
     test "a closed review comment has a reply by a run", context do
       comment = fn attrs -> review_comment(Map.put(attrs, "state", "closed")) end
       member = reply(%{"by" => %{"name" => "Ann Example"}})
@@ -734,7 +875,7 @@ defmodule Apiary.Artifacts.FormatTest do
 
       # Another document type keeps its rule: its size limit bounds the version.
       assert {:ok, _type} =
-               check(context, "explainer", "notes.md", String.duplicate("a", 262_145))
+               check(context, "walkthrough", "notes.md", String.duplicate("a", 262_145))
     end
 
     test "checks sources.json against the proposal sources format, up to 1 MiB", context do

@@ -12,7 +12,16 @@ defmodule Apiary.WorkspaceSetupTest do
   import Apiary.OrganisationsFixtures
   import Apiary.WorkItemsFixtures
 
-  alias Apiary.{Connections, Edition, EditionStubs, ModelChoices, Repo, WorkItems, WorkspaceSetup}
+  alias Apiary.{
+    Connections,
+    Edition,
+    EditionStubs,
+    ModelChoicesFixtures,
+    Repo,
+    WorkItems,
+    WorkspaceSetup
+  }
+
   alias Apiary.Adapters.{Collection, Connection}
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Nodes.Node
@@ -340,11 +349,17 @@ defmodule Apiary.WorkspaceSetupTest do
 
       # The organisation's default is no choice of the workspace.
       {:ok, _} =
-        ModelChoices.put_choice(ctx.scope, :organisation, %{provider: provider.public_id})
+        ModelChoicesFixtures.put_choice(ctx.scope, :organisation, %{
+          provider: provider.public_id
+        })
 
       refute WorkspaceSetup.model_key?(ctx.workspace)
 
-      {:ok, _} = ModelChoices.put_choice(ctx.scope, :workspace, %{provider: provider.public_id})
+      {:ok, _} =
+        ModelChoicesFixtures.put_choice(ctx.scope, :workspace, %{
+          provider: provider.public_id
+        })
+
       assert Edition.model_key_ready?(ctx.workspace)
 
       # Another workspace has no choice.
@@ -553,11 +568,15 @@ defmodule Apiary.WorkspaceSetupTest do
       refute done?.(main)
 
       # The organisation's default (level 6) is no choice of the workspace.
-      {:ok, _} = ModelChoices.put_choice(scope, :organisation, %{provider: provider.public_id})
+      {:ok, _} =
+        ModelChoicesFixtures.put_choice(scope, :organisation, %{
+          provider: provider.public_id
+        })
+
       refute done?.(main)
 
       {:ok, _} =
-        ModelChoices.put_choice(scope, :workspace, %{provider: provider.public_id, key: "main"})
+        ModelChoicesFixtures.put_choice(scope, :workspace, %{provider: provider.public_id})
 
       assert done?.(main)
       assert WorkspaceSetup.model_key?(main)
@@ -604,11 +623,17 @@ defmodule Apiary.WorkspaceSetupTest do
       assert WorkspaceSetup.destinations?(main, @software)
 
       # A collection with no target is in no destination list.
-      set!(Collection, collection.id, target_system: nil, target_path: nil)
+      set!(Collection, collection.id,
+        target_collection_external_ref: nil,
+        target_system: nil,
+        target_path: nil
+      )
+
       refute WorkspaceSetup.destinations?(main, @software)
 
       # A collection of another workspace counts for that workspace alone.
       set!(Collection, collection.id,
+        target_collection_external_ref: "acme/repo",
         target_system: "code.example.com",
         target_path: "acme/repo",
         backlog: true
@@ -729,6 +754,22 @@ defmodule Apiary.WorkspaceSetupTest do
       # A person who may not read the instance's adapters gets no row.
       :ok = Edition.put_test_stub(NoAdapterRead)
       assert WorkspaceSetup.collections(scope, @software, :sources) == []
+    end
+
+    test "collections/3: a collection whose target has no address is a destination only where the domain takes such a target",
+         ctx do
+      bare = collection_fixture(ctx.scope, external_ref: "support-queue")
+      set!(Collection, bare.id, target_system: nil, target_path: nil)
+      targets!(bare.adapter_id)
+
+      ids = fn domain ->
+        for {_adapter, rows} <- WorkspaceSetup.collections(ctx.scope, domain, :destinations),
+            row <- rows,
+            do: row.collection.id
+      end
+
+      assert ids.(@software) == []
+      assert ids.(Apiary.Lingo.Domain.Example) == [bare.id]
     end
 
     test "tick/5: changes a row of the list as it stands; refuses one elsewhere or gone", ctx do

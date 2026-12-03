@@ -1,28 +1,56 @@
 defmodule ApiaryWeb.Contract.RunApi.Body do
   @moduledoc false
 
-  # The bodies of the run API's two POSTs, read from the raw bytes the request was signed
+  # The bodies of the run API's four POSTs, read from the raw bytes the request was signed
   # over, each held to its size before it is decoded.
   #
-  # - `push/1`: `{"type", "name"?, "note"?, "files": [{"filename", "content_type",
-  #   "content_base64"}]}`, at most `max_bytes(:push)` bytes. The file contents stay
-  #   base64 here; `decode_files/1` decodes them once the type's limits have been checked
-  #   against their decoded sizes (`decoded_size/1`).
-  # - `verdict/1`: `{"verdict", "points"?}`, at most `max_bytes(:verdict)` bytes. The
-  #   points pass as they are: the schema of the type `verdict` checks them
+  # - `push/1`: `{"type", "name"?, "note"?, "decision"?, "files": [{"filename",
+  #   "content_type", "content_base64"}], "withdraw"?}`, at most `max_bytes(:push)` bytes.
+  #   `decision` is text, the id of a person's note that the caller checks. The file
+  #   contents stay base64 here; `decode_files/1` decodes them once the type's limits have
+  #   been checked against their decoded sizes (`decoded_size/1`). With `withdraw` true,
+  #   `files` may be absent, null or empty, which reads as no files; files sent with it are
+  #   read as without it, and the caller refuses them.
+  # - `verdict/1`: `{"verdict", "points"?, "track"?, "full_suite"?}`, at most
+  #   `max_bytes(:verdict)` bytes. The points, the track and the full suite pass as they are:
+  #   the schema of the type `verdict` checks them
   #   (`priv/schemas/artifacts/verdict.schema.json`).
+  # - `pushed_commits/1`: `{"repositories": [{"system", "path", "commit"}]}`, at most
+  #   `max_bytes(:pushed_commits)` bytes, else `{:error, :too_large}`, and at most
+  #   `max_repositories/0` repositories, else `{:error, :invalid_request, "repositories"}`.
+  # - `next_session/1`: `{"session", "state", "reason"}`, at most `max_bytes(:next_session)`
+  #   bytes, as the run contract's `next-session-request.schema.json` has it: `session` an
+  #   integer from 1, `state` `succeeded`, `failed` or `cancelled`, and `reason` null or a
+  #   code of a lower-case letter, then lower-case letters, digits and `_`, up to 64
+  #   characters; a `cancelled` session has a reason, `timeout` and `interrupted` are for
+  #   a `cancelled` session only, and `gateway_lost` for a `failed` one only, else
+  #   `{:error, :invalid_request, "reason"}`. A member the schema does not define is
+  #   ignored, at any depth. A `must_understand` that lists a member other than these
+  #   three, or breaks the schema's bounds (`Apiary.Contract.MustUnderstand`), is
+  #   `{:error, :invalid_request, "must_understand"}`.
   #
-  # A member the body does not define, a member of the wrong form or a body that is not a
-  # JSON object is `{:error, :invalid_request, member}`, where `member` is the path of the
-  # first member that failed, such as `files[0].filename`. A body over its size is
-  # `{:error, :too_large}`.
+  # In the other three bodies, a member the body does not define is
+  # `{:error, :invalid_request, member}`. In every body, a member of the wrong form or a
+  # body that is not a JSON object is `{:error, :invalid_request, member}`, where `member`
+  # is the path of the first member that failed, such as `files[0].filename`. A body over
+  # its size is `{:error, :too_large}`.
 
+  alias Apiary.Contract.MustUnderstand
   alias ApiaryWeb.Contract.RunApi.Boundary
 
   # A push of base64 JSON: at most 32 MiB encoded, about 24 MiB of files decoded. A larger
   # version cannot be pushed through this API, whatever the type's size limit.
   @push_max_bytes 32 * 1024 * 1024
   @verdict_max_bytes 64 * 1024
+  @pushed_commits_max_bytes 64 * 1024
+  @max_repositories 64
+  # The gateway's limit of the next-session request's body.
+  @next_session_max_bytes 4 * 1024
+  @session_states ["succeeded", "failed", "cancelled"]
+  @reason ~r/\A[a-z][a-z0-9_]{0,63}\z/
+  # The members of a next-session request that its reader reads: every member the
+  # request's schema defines.
+  @next_session_reads [["reason"], ["session"], ["state"]]
 
   # A media type: `type/subtype`, without parameters.
   @content_type ~r/\A[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}\z/
@@ -36,43 +64,167 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
 
   @verdicts ["passed", "changes-requested", "escalate"]
 
-  @spec max_bytes(:push | :verdict) :: pos_integer
+  @spec max_bytes(:push | :verdict | :pushed_commits | :next_session) :: pos_integer
   def max_bytes(:push), do: @push_max_bytes
   def max_bytes(:verdict), do: @verdict_max_bytes
+  def max_bytes(:pushed_commits), do: @pushed_commits_max_bytes
+  def max_bytes(:next_session), do: @next_session_max_bytes
+
+  @doc "The most repositories one report of pushed commits has."
+  @spec max_repositories() :: pos_integer
+  def max_repositories, do: @max_repositories
 
   @spec verdicts() :: [String.t()]
   def verdicts, do: @verdicts
 
   @spec push(binary) ::
-          {:ok, %{type: String.t(), name: String.t(), note: String.t() | nil, files: [map]}}
+          {:ok,
+           %{
+             type: String.t(),
+             name: String.t(),
+             note: String.t() | nil,
+             decision: String.t() | nil,
+             files: [map],
+             withdraw: boolean
+           }}
           | {:error, :too_large}
           | {:error, :invalid_request, String.t()}
   def push(raw_body) when byte_size(raw_body) > @push_max_bytes, do: {:error, :too_large}
 
   def push(raw_body) do
     with {:ok, body} <- object(raw_body),
-         :ok <- members(body, ~w(type name note files)),
+         :ok <- members(body, ~w(type name note decision files withdraw)),
          {:ok, type} <- required(body, "type", &name?/1),
          {:ok, name} <- optional(body, "name", &name?/1, "main"),
          {:ok, note} <- optional(body, "note", &note?/1, nil),
-         {:ok, files} <- files(body["files"]) do
-      {:ok, %{type: type, name: name, note: note, files: files}}
+         {:ok, decision} <- optional(body, "decision", &is_binary/1, nil),
+         {:ok, withdraw} <- optional(body, "withdraw", &is_boolean/1, false),
+         {:ok, files} <- push_files(body["files"], withdraw) do
+      {:ok,
+       %{
+         type: type,
+         name: name,
+         note: note,
+         decision: decision,
+         files: files,
+         withdraw: withdraw
+       }}
     end
   end
 
+  # A withdrawal's files: none, as `files` absent, null or empty.
+  defp push_files(files, true) when files in [nil, []], do: {:ok, []}
+  defp push_files(files, _withdraw), do: files(files)
+
   @spec verdict(binary) ::
-          {:ok, %{verdict: String.t(), points: term}}
+          {:ok, %{verdict: String.t(), points: term, track: term, full_suite: term}}
           | {:error, :too_large}
           | {:error, :invalid_request, String.t()}
   def verdict(raw_body) when byte_size(raw_body) > @verdict_max_bytes, do: {:error, :too_large}
 
   def verdict(raw_body) do
     with {:ok, body} <- object(raw_body),
-         :ok <- members(body, ~w(verdict points)),
+         :ok <- members(body, ~w(verdict points track full_suite)),
          {:ok, verdict} <- required(body, "verdict", &(&1 in @verdicts)) do
-      {:ok, %{verdict: verdict, points: Map.get(body, "points")}}
+      {:ok,
+       %{
+         verdict: verdict,
+         points: Map.get(body, "points"),
+         track: Map.get(body, "track"),
+         full_suite: Map.get(body, "full_suite")
+       }}
     end
   end
+
+  @spec pushed_commits(binary) ::
+          {:ok, [%{system: String.t(), path: String.t(), commit: String.t()}]}
+          | {:error, :too_large}
+          | {:error, :invalid_request, String.t()}
+  def pushed_commits(raw_body) when byte_size(raw_body) > @pushed_commits_max_bytes,
+    do: {:error, :too_large}
+
+  def pushed_commits(raw_body) do
+    with {:ok, body} <- object(raw_body),
+         :ok <- members(body, ~w(repositories)) do
+      repositories(body["repositories"])
+    end
+  end
+
+  @spec next_session(binary) ::
+          {:ok, %{session: pos_integer, state: String.t(), reason: String.t() | nil}}
+          | {:error, :too_large}
+          | {:error, :invalid_request, String.t()}
+  def next_session(raw_body) when byte_size(raw_body) > @next_session_max_bytes,
+    do: {:error, :too_large}
+
+  def next_session(raw_body) do
+    with {:ok, body} <- object(raw_body),
+         :ok <- next_session_understood(body),
+         {:ok, session} <- required(body, "session", &(is_integer(&1) and &1 >= 1)),
+         {:ok, state} <- required(body, "state", &(&1 in @session_states)),
+         {:ok, reason} <- required(body, "reason", &reason?/1),
+         :ok <- reason_of(state, reason) do
+      {:ok, %{session: session, state: state, reason: reason}}
+    end
+  end
+
+  @doc false
+  # The members of a next-session request that `next_session/1` reads, as
+  # `Apiary.Contract.MustUnderstand.check/2` takes them.
+  @spec next_session_reads() :: [MustUnderstand.pointer()]
+  def next_session_reads, do: @next_session_reads
+
+  defp next_session_understood(body) do
+    case MustUnderstand.check(Map.get(body, "must_understand", :absent), @next_session_reads) do
+      :ok -> :ok
+      :error -> invalid("must_understand")
+    end
+  end
+
+  defp reason?(nil), do: true
+  defp reason?(reason), do: is_binary(reason) and Regex.match?(@reason, reason)
+
+  defp reason_of("cancelled", nil), do: invalid("reason")
+
+  defp reason_of(state, reason)
+       when reason in ["timeout", "interrupted"] and state != "cancelled",
+       do: invalid("reason")
+
+  defp reason_of(state, "gateway_lost") when state != "failed", do: invalid("reason")
+  defp reason_of(_state, _reason), do: :ok
+
+  defp repositories([_ | _] = repositories) when length(repositories) <= @max_repositories do
+    repositories
+    |> Enum.with_index()
+    |> Enum.reduce_while({:ok, []}, fn {repository, index}, {:ok, read} ->
+      case repository(repository, index) do
+        {:ok, repository} -> {:cont, {:ok, [repository | read]}}
+        error -> {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, read} -> {:ok, Enum.reverse(read)}
+      error -> error
+    end
+  end
+
+  defp repositories(_repositories), do: invalid("repositories")
+
+  defp repository(%{} = repository, index) do
+    member = &"repositories[#{index}].#{&1}"
+
+    with :ok <- prefixed(members(repository, ~w(system path commit)), member),
+         {:ok, system} <- prefixed(required(repository, "system", &label?/1), member),
+         {:ok, path} <- prefixed(required(repository, "path", &label?/1), member),
+         {:ok, commit} <-
+           prefixed(required(repository, "commit", &Apiary.Runs.PushedCommit.commit?/1), member) do
+      {:ok, %{system: system, path: path, commit: commit}}
+    end
+  end
+
+  defp repository(_repository, index), do: invalid("repositories[#{index}]")
+
+  defp label?(value), do: Apiary.Runs.Target.label(value) != nil
 
   # decoded_size/1 is the size in bytes of a file's content once decoded, read from the
   # length of its base64 alone.
@@ -117,10 +269,12 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
     end
   end
 
+  # The first member of `body` that is not `known`, by name, and `body` for a name over 64
+  # bytes.
   defp members(body, known) do
     case Enum.sort(Map.keys(body) -- known) do
       [] -> :ok
-      [member | _] when byte_size(member) <= 64 -> {:error, :invalid_request, member}
+      [member | _] when byte_size(member) <= 64 -> invalid(member)
       [_long | _] -> {:error, :invalid_request, "body"}
     end
   end

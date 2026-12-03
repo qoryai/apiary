@@ -56,17 +56,18 @@ defmodule Apiary.Deletion.Tables do
   # and the workspaces they name; an adapter's collections, the
   # bookkeeping of their listings, the grants and the linked passes before the connections
   # they name; a work item's events, answers, confirmations and comments before the work
-  # item, and so are its artifacts, the workspace's artifact types, the decisions at its
-  # gates and its stages' failed checks; its escalations before the runs of the queue they
-  # name; the work items and the runs of the queue before the process versions they run
-  # under, and a work item or a run of another workspace that still links to one has that
-  # link set to null (`ON DELETE SET NULL`); a model choice's fallbacks before the choice
-  # and the connections they name, and a workspace's purge deletes them with its choices
-  # (`ON DELETE CASCADE`); a connection's workspaces before the
-  # connection, and the connections before the releases, the service definitions and the
-  # secrets they name; a model key's states and settings before the secret's value they
-  # name, which a workspace's purge deletes with them (`ON DELETE CASCADE`); everything
-  # of a workspace before the workspace.
+  # item, and so are its findings, whose events go with them (`ON DELETE CASCADE`), the
+  # bases of its targets, its artifacts, the workspace's artifact types, the decisions at its
+  # gates (before the escalations a move names) and its stages' failed checks; its
+  # escalations before the runs of the queue they name; the work items and the runs of the
+  # queue before the process versions they run under, and a work item or a run of another
+  # workspace that still links to one has that link set to null (`ON DELETE SET NULL`); a
+  # model choice's fallbacks before the choice and the connections they name, and a
+  # workspace's purge deletes them with its choices (`ON DELETE CASCADE`); a connection's
+  # workspaces before the connection, and the connections before the releases, the service
+  # definitions and the secrets they name; a model key's states and settings before the
+  # secret's value they name, which a workspace's purge deletes with them
+  # (`ON DELETE CASCADE`); everything of a workspace before the workspace.
   #
   # A run of the queue names its work item by the organisation, not the workspace: it
   # stays in the workspace it was queued in when its work item moves to another. So a
@@ -83,6 +84,10 @@ defmodule Apiary.Deletion.Tables do
     {"connections", :workspace},
     {"run_steps", :workspace},
     {"run_target_writes", :workspace},
+    # A session record's key windows go before it, and both before the run they name.
+    {"session_key_windows", :workspace},
+    {"session_records", :workspace},
+    {"run_pushed_commits", :workspace},
     {"deliveries", :workspace},
     {"composed_run_configurations", :workspace},
     {"run_configurations", :workspace},
@@ -96,6 +101,8 @@ defmodule Apiary.Deletion.Tables do
     {"gate_decisions", :workspace},
     {"escalations", :workspace},
     {"stage_checks", :workspace},
+    {"stage_skips", :workspace},
+    {"shared_run_sessions", :workspace},
     {"dispatch_runs", :workspace},
     {"environments", :workspace},
     {"work_item_events", :workspace},
@@ -106,6 +113,8 @@ defmodule Apiary.Deletion.Tables do
     {"time_limits", :workspace},
     {"stacks", :workspace},
     {"artifact_types", :workspace},
+    {"findings", :organisation},
+    {"finding_bases", :organisation},
     {"work_items", :workspace},
     {"process_versions", :workspace},
     {"work_item_counters", :workspace},
@@ -118,6 +127,8 @@ defmodule Apiary.Deletion.Tables do
     {"integration_releases", :organisation},
     {"variables", :workspace},
     {"model_key_states", :organisation},
+    {"model_key_logins", :organisation},
+    {"model_key_rejections", :organisation},
     {"model_key_settings", :organisation},
     {"secret_values", :workspace},
     {"secrets", :workspace},

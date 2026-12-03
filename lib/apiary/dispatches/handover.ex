@@ -64,12 +64,25 @@ defmodule Apiary.Dispatches.Handover do
   #      its target are read, never its Backlog switch or whether it has items. Run
   #      variables of the target, and of the further paths its runs also read where the
   #      workspace's domain has a label for them (`Apiary.Targets.further_repositories/1`),
-  #      that break the domain's rules (`Apiary.Lingo.Domain.run_variables/3`) end it
-  #      `variables_invalid`; an explore run whose work item's ticket is no longer kept,
-  #      `ticket_gone`; one whose input cannot be formed (`Apiary.Dispatches.Inputs`), or
+  #      that break the domain's rules (`Apiary.Lingo.Domain.run_variables/3`), or a
+  #      further path that is not one of the collections of the target's adapter
+  #      (`Apiary.Targets.further_collections/2`), end it `variables_invalid`. So do the
+  #      variables of a run that is not a prebuild, from its workspace and target
+  #      (`Apiary.Variables.for_run/2`), when they are more than 126, or take more than
+  #      64 KiB, with the count or the size kept as `end_detail`; a prebuild gets none
+  #      of them, and no refusal for them; an explore run whose
+  #      work item's ticket is no longer kept, `ticket_gone`; one whose input cannot be
+  #      formed (`Apiary.Dispatches.Inputs`), or
   #      whose work item has no target in a domain that requires one
   #      (`Apiary.Lingo.Domain.target_required?/1`) and is no test work item,
-  #      `inputs_invalid`; an explore run of the Qory harness or of the built-in one,
+  #      `inputs_invalid`; a run of a stage whose workflows share one run, whose
+  #      workflows would run with access levels that one run cannot have, with the levels
+  #      their harness declares now (`Apiary.Stages.shared_access/1`),
+  #      `shared_access_differs`; a run
+  #      of such a stage whose workflows' model choices no longer fit one run
+  #      (`Apiary.Stages.shared_models/1`), `too_many_providers`,
+  #      `model_choice_missing` or `session_key_missing`; an
+  #      explore run of the Qory harness or of the built-in one,
   #      whose read of the harness for the claim failed (`at_claim/4`),
   #      `harness_unresolved`; an explore run whose model choice cannot be formed
   #      (`Apiary.Dispatches.RunSettings`):
@@ -83,11 +96,15 @@ defmodule Apiary.Dispatches.Handover do
   #      nobody chose. Before that check, a run whose work entry comes from a collection
   #      of an adapter that declares apply items, while the collection ended, its
   #      connection is not connected, or the target path is one the apply items refuse,
-  #      ends `target_access_gone` (`Apiary.Runs.RunCredentials.form_work/3`, which picks
-  #      that collection: a prebuild's, or one that can change the run's target). A run
+  #      ends `target_access_gone` (`Apiary.Runs.RunCredentials.form_work/4`, which picks
+  #      that collection: a prebuild's, or one that can change the run's target). The
+  #      same check ends a run with write access and no work item `write_without_work_item`,
+  #      as it has no branch to limit its push credential to. A run
   #      with a work credential entry also ends `secrets_not_allowed` when one of those
   #      keys was made without `allow_secrets`, whatever the features and its model
-  #      choice;
+  #      choice, and so does a run whose workspace has a secret marked as a package
+  #      source (`Apiary.Runs.RunPackageSources.form/1`), with the features `factory` and
+  #      `secrets` on;
   #   2. the run key cannot be made for the gateway's address
   #      (`Apiary.Runs.Registration.issue_grant/3`), the run settings take more than 64
   #      KiB, the input does not fit 1 MiB with every comment left out, the run's model
@@ -105,35 +122,48 @@ defmodule Apiary.Dispatches.Handover do
   # target's (`Apiary.Lingo.Domain.target_labels/1`) and, where the domain has one and
   # gives the run variables, the label of its paths (`Apiary.Lingo.Domain.paths_label/1`)
   # with its QORY_RUN_REPOSITORIES as the value, `about` the step and, for an explore run,
-  # its work item, its run variables (`registration_variables`), none where the domain
-  # gives none, for a continuation of a paused run its `resume`
-  # (`Apiary.Runs.Transcript.resume_at_claim/1`), its registration digest the SHA-256 of
-  # the claim's body, with no heartbeat interval, no answer digest and no contract version
-  # until its attach; with the gateway and a run code in place of a run key
-  # (`Apiary.Runs.RunCode`): the code's SHA-256, its expiry 15 minutes after the claim,
-  # the grant its run key will be made from at the code's redemption, `run_key_issued_at`
-  # the claim and `attach_by` the code's expiry. A run key of the grant is made all the
-  # same, and given to nobody, so a grant no run key can be made for refuses the claim as
-  # step 2 says. The run key's instance id is the run's id. A run with a work credential
-  # entry has it stored with the run (`Apiary.Runs.RunCredentials.insert!/2`). The
+  # its work item, its run variables (`registration_variables`: the domain's, and for a
+  # run that is not a prebuild the variables of its workspace and target as they are at
+  # the claim, `Apiary.Variables.for_run/2`; none where there are none), for a
+  # continuation of a paused run its `resume` (`Apiary.Runs.Transcript.resume_at_claim/2`,
+  # none where the run's runtime is not that of the session that paused), its registration
+  # digest the SHA-256 of the claim's body, with no heartbeat interval, no answer digest
+  # and no contract version until its attach; with the gateway and a run code in place of
+  # a run key (`Apiary.Runs.RunCode`): the code's SHA-256, its expiry 15 minutes after the
+  # claim, the grant its run key will be made from at the code's redemption,
+  # `run_key_issued_at` the claim and `attach_by` the code's expiry. A run key of the
+  # grant is made all the same, and given to nobody, so a grant no run key can be made for
+  # refuses the claim as step 2 says. The run key's instance id is the run's id. A run
+  # with a work credential entry has it stored with the run
+  # (`Apiary.Runs.RunCredentials.insert!/2`). With the features `factory` and `secrets`
+  # on, a run has one package source stored with it for each secret its workspace has
+  # marked as one (`Apiary.Runs.RunPackageSources.insert_all!/2`), a prebuild too. The
   # dispatch stays claimed, and so does the run of the queue.
   #
   # A prebuild's documents have its destinations in the registry: `image_destination`,
   # and `environment_destination` or `environment_image`
-  # (`Apiary.Registry.RunAccess.destinations/1`). Its target is made in its workspace
+  # (`Apiary.Registry.RunAccess.destinations/1`), and `largest_prebuilt_image_bytes`
+  # where the instance has a largest prebuilt image. Its target is made in its workspace
   # where the workspace has no row of it.
   #
-  # An explore run has `run_settings` with the features `factory` and `secrets` on
-  # (`Apiary.Dispatches.RunSettings`), and keeps them on its registered run, with the
-  # provider's row id, its keys' secret's row id, its model keys in their order, the
-  # provider's chain and the API of the provider the run uses; later reads take those,
-  # never the choices. Where every key of the choice's provider and of each fallback that
-  # forms is in cooldown, the claim registers nothing once the checks of step 1 pass:
-  # `register/2` returns `{:wait, provider_ids}`, and the run waits again for those
-  # providers and each fallback whose settings check ran out of time or crashed
+  # An explore run has `run_settings` (`Apiary.Dispatches.RunSettings`), and keeps them on
+  # its registered run, with, where it is given its provider's key, the provider's row id,
+  # its keys' secret's row id, its model keys in their order, the provider's chain and the
+  # API of the provider the run uses; later reads take those,
+  # never the choices. Where every key of the choice's provider, of the default step
+  # under a workflow's override, and of each fallback that forms is in cooldown, the
+  # claim registers nothing once the checks of step 1 pass: `register/2` returns
+  # `{:wait, provider_ids}`, and the run waits again for those providers and each later
+  # step whose settings check ran out of time or crashed
   # (`Apiary.Dispatches`). Where the check of the settings of the choice's provider ran
   # out of time or crashed, `register/2` returns `{:wait, provider_ids}` with the run's
-  # `model_provider_ids` as they were, and the run waits again too. Its input is
+  # `model_provider_ids` as they were, and the run waits again too. After `run_settings`,
+  # its documents have the members about its first session (`session_members/3`):
+  # `time_limit_minutes`, its workflow's time limit, `shared_run` where true, and
+  # `type_settings`, the type settings of the workspace's domain, where the domain has
+  # type settings. For a run of a stage with `shared_run: true`, the claim keeps the settings
+  # of each entry of the stage on the run it registers and writes the run's first session
+  # (`Apiary.Stages.claim_sessions!/3`), which each later session reads. Its input is
   # formed with the name of the workspace's domain (`Apiary.Lingo.Domain.name/1`) and the
   # run's target, or none for an explore run whose work item has none, and takes what the
   # rest of the run's documents leave of their limit: it leaves out its oldest comments
@@ -153,6 +183,11 @@ defmodule Apiary.Dispatches.Handover do
   # follows a branch has in its documents, in place of either, the commit its version was
   # made from (`Apiary.Processes.harness_template/1`), with no read, and its walk's pin
   # records that commit.
+  #
+  # The documents of a run of the step workflow with access `write` have `deliver`: the
+  # types that the run's process version delivers (`delivered/1`). The claim checks the
+  # documents with `ApiaryWeb.Contract.DocumentsCheck.check/1` before it keeps them
+  # (`checked/1`).
   #
   # **The registered run lives as long as the claim.** While its run of the queue is
   # claimed, a registered run has neither attached nor had its code redeemed. When the run
@@ -180,9 +215,23 @@ defmodule Apiary.Dispatches.Handover do
   # row, the gateway's row `FOR SHARE`, the records a lapse needs, the run of the queue it
   # took, and the dispatch it wrote): the rows of the model providers an explore run's
   # choices name `FOR SHARE`, then the rows of their keys' secrets `FOR SHARE`
-  # (`Apiary.Dispatches.RunSettings`), then the run record `FOR UPDATE`, updated. A change of a
-  # provider or of its keys locks nothing of the queue, so it and a claim take turns at
-  # the provider's row alone. Nothing else is locked: not the pool's connection, its
+  # (`Apiary.Dispatches.RunSettings`), then the rows of the secrets the run's workspace has
+  # marked as a package source `FOR SHARE`, by id
+  # (`Apiary.Secrets.claim_package_sources/1`), then the run record `FOR UPDATE`, updated,
+  # then the run's key rows inserted (`run_model_keys`), whose foreign keys take the
+  # provider and secret rows `FOR KEY SHARE`, already held, and its package sources
+  # (`run_package_sources`), whose foreign keys take those secrets' rows `FOR KEY SHARE`,
+  # already held. A write of a secret takes the secret's row alone of all these rows, so
+  # it and a claim take turns at that row. A change of a provider or of its keys
+  # locks nothing of the queue, so it and a claim take turns at the provider's row alone.
+  # A provider's deletion (`Apiary.Connections.delete_provider/2`) takes the organisation
+  # `FOR SHARE` and the integrations lock, neither of which a claim takes, then the
+  # provider `FOR UPDATE`; both take the provider's row before its secret's. The one
+  # existing `runs` row a claim locks is its queued run, which has no key until the claim
+  # writes them, and the deletion's set-null writes touch only rows of ended runs, as a
+  # live run fails the deletion: so no deadlock, and only the deletion waits, at the
+  # provider's row. The check of a continuation's report window reads key states without
+  # a lock and writes nothing. Nothing else is locked: not the pool's connection, its
   # collection, the work item or the workspace.
 
   import Ecto.Query, only: [from: 2]
@@ -194,16 +243,17 @@ defmodule Apiary.Dispatches.Handover do
     AccessKeys,
     Dispatches,
     Gateways,
+    InstanceConfig,
     Nodes,
-    PublicId,
     Repo,
     Runs,
-    Targets
+    Targets,
+    Variables
   }
 
   alias Apiary.AccessKeys.AccessKey
   alias Apiary.Accounts.Scope
-  alias Apiary.Adapters.Collection
+  alias Apiary.Adapters.{Collection, Grant}
 
   alias Apiary.Dispatches.{
     Dispatch,
@@ -223,25 +273,33 @@ defmodule Apiary.Dispatches.Handover do
 
   alias Apiary.Runs.{
     About,
-    Number,
+    ModelKey,
     ProviderCredential,
     Registration,
     Run,
     RunCode,
     RunCredential,
     RunCredentials,
+    RunPackageSources,
     RunVariables,
-    Target
+    Target,
+    WorkCredential
   }
 
   alias Apiary.Stacks.Document
   alias Apiary.WorkItems.WorkItem
-  alias ApiaryWeb.Contract.DispatchAnswer
+  alias ApiaryWeb.Contract.{DispatchAnswer, DocumentsCheck}
 
   @prebuild DispatchRun.prebuild()
   # The causes a claimed run ends for when the claim cannot form what it is made from.
   @unformed [:variables_invalid, :ticket_gone, :inputs_invalid] ++
-              RunSettings.causes() ++ [:secrets_not_allowed, :target_access_gone]
+              RunSettings.causes() ++
+              [
+                :secrets_not_allowed,
+                :target_access_gone,
+                :write_without_work_item,
+                :shared_access_differs
+              ]
   # What the log says when an action's transaction fails.
   @failed %{
     "dispatch.dispatched": "a dispatched could not be recorded",
@@ -258,14 +316,16 @@ defmodule Apiary.Dispatches.Handover do
 
   @typedoc """
   A run registered at its claim: the registered run, its run code, the address of the
-  gateway the claim resolved to, and what the run's documents are made from
-  (`ApiaryWeb.Contract.DispatchAnswer.documents/1`).
+  gateway the claim resolved to, what the run's documents are made from
+  (`ApiaryWeb.Contract.DispatchAnswer.documents/1`), and the minutes its machine may live,
+  kept on the dispatch.
   """
   @type registered :: %{
           run: Run.t(),
           run_code: String.t(),
           gateway_url: String.t(),
-          documents: map
+          documents: map,
+          machine_lifetime_minutes: pos_integer
         }
 
   @type refusal ::
@@ -315,9 +375,10 @@ defmodule Apiary.Dispatches.Handover do
   # register/2 registers the run of the queue `claimed.run`, which the claim took, with a
   # run code, through the gateway `claimed.gateway`, inside the claim's transaction:
   # `{:ok, registered}`, `{:ended, workspace_ids}` when the run could not be formed and
-  # ended, `{:wait, provider_ids}` when every key of its model choice's provider and of
-  # each fallback that forms is in cooldown (`Apiary.Dispatches.RunSettings`), with those
-  # providers and each fallback whose settings check ran out of time or crashed, and no
+  # ended, `{:wait, provider_ids}` when every key of its model choice's provider, of the
+  # default step under a workflow's override, and of each fallback that forms is in
+  # cooldown (`Apiary.Dispatches.RunSettings`), with those providers and each later step
+  # whose settings check ran out of time or crashed, and no
   # run registered, or with the run's `model_provider_ids` when the check of its
   # provider's settings ran out of time or crashed, or `{:error, :unavailable}` (the
   # moduledoc). `claimed` has the key, the dispatch, the run of the queue, the gateway and
@@ -365,7 +426,11 @@ defmodule Apiary.Dispatches.Handover do
     issued = Registration.issue_grant(grant, locked.now, @attach_seconds)
     locked = Map.put(locked, :documents_limit, documents_limit(locked.run, issued))
 
-    case locked |> formed(workspace) |> with_work() |> sealable(gateway, locked.run, keys) do
+    case locked
+         |> formed(workspace)
+         |> with_work()
+         |> with_packages(locked.run)
+         |> sealable(gateway, locked.run, keys) do
       {:end, cause} ->
         {:ended, end_claimed(locked.run, cause, locked.now)}
 
@@ -405,6 +470,7 @@ defmodule Apiary.Dispatches.Handover do
         documents = formed.answer |> DispatchAnswer.documents() |> Jason.encode!()
 
         with {:ok, _given_to_nobody} <- issued,
+             :ok <- checked(documents),
              :ok <- within(documents, locked.documents_limit) do
           %{code: code, through: through} = RunCode.issue(grant, locked.now)
 
@@ -415,12 +481,54 @@ defmodule Apiary.Dispatches.Handover do
               through |> Map.put(:gateway_id, gateway.id) |> Map.put(:run_documents, documents)
             )
 
+          insert_keys!(run, formed.settings)
+
           if formed.work, do: RunCredentials.insert!(formed.work, run)
+          if formed.push, do: RunCredentials.insert!(formed.push, run)
+          for entry <- Map.get(formed, :harness, []), do: RunCredentials.insert!(entry, run)
+          :ok = RunPackageSources.insert_all!(formed.packages, run)
+
+          :ok =
+            Apiary.Stages.claim_sessions!(
+              locked.run,
+              time_limits(locked),
+              session_models(formed)
+            )
+
+          lifetime = keep_lifetime(locked)
 
           {:ok,
-           %{run: run, run_code: code, gateway_url: grant.gateway_url, documents: formed.answer}}
+           %{
+             run: run,
+             run_code: code,
+             gateway_url: grant.gateway_url,
+             documents: formed.answer,
+             machine_lifetime_minutes: lifetime
+           }}
         end
     end
+  end
+
+  # The lifetime of the claim's machine, from the time limits the claim read for the run
+  # (`RunEnd.lifetime_minutes/2`), kept on its dispatch, which the claim answer gives.
+  defp keep_lifetime(%{run: %DispatchRun{step: step} = run, dispatch: %Dispatch{id: id}} = locked) do
+    seconds =
+      case locked.held do
+        %{time_limit: limit, time_limits: limits} ->
+          Apiary.Stages.session_seconds(run, limit, limits)
+
+        nil ->
+          nil
+      end
+
+    lifetime = RunEnd.lifetime_minutes(step, seconds)
+
+    {1, _rows} =
+      Repo.update_all(from(d in Dispatch, where: d.id == ^id),
+        set: [machine_lifetime_minutes: lifetime]
+      )
+
+    lifetime
   end
 
   # The most bytes the run's documents take, encoded: what the 201 to the code's
@@ -440,6 +548,25 @@ defmodule Apiary.Dispatches.Handover do
   end
 
   defp documents_limit(_dispatch_run, _not_issued), do: answer_limit() - @answer_margin
+
+  # The encoded run documents pass `DocumentsCheck.check/1`, or the claim is refused as
+  # for documents over their limit (`within/2`). A process that lists a type twice fails
+  # the check of its types (`Apiary.Artifacts.TemplateTypes.check/2`), and the claim
+  # writes no `read_targets` and no `destinations`, so documents that fail are a defect
+  # of this writer.
+  defp checked(documents) do
+    case documents |> Jason.decode!() |> DocumentsCheck.check() do
+      :ok ->
+        :ok
+
+      {:error, message} ->
+        Logger.error(
+          "a claim could not be made: the run's documents fail their check: #{message}"
+        )
+
+        {:error, :unavailable}
+    end
+  end
 
   defp within(documents, limit) when byte_size(documents) <= limit, do: :ok
 
@@ -730,60 +857,113 @@ defmodule Apiary.Dispatches.Handover do
   @spec serves?(Node.t(), Workspace.t() | nil) :: boolean
   def serves?(gateway, workspace), do: Access.may_serve?(gateway, workspace)
 
-  # A run formed with a work credential entry ends `secrets_not_allowed` when one of
-  # `keys`, the gateway's keys its run key lists, was made without `allow_secrets`, as
-  # either key may attach the run and ask for the entry's value. A run formed with a model
+  # A run formed with a work credential entry, a harness credential entry or a package
+  # source ends `secrets_not_allowed` when one of `keys`, the gateway's keys its run key lists, was
+  # made without `allow_secrets`, as either key may attach the run and ask for the entry's
+  # value, and a key without it never receives a stored secret. A run formed with a model
   # provider, with the features under which it is given its credential
   # (`Apiary.Runs.ProviderCredential.applies?/0`), ends `secrets_not_allowed` on the same
-  # keys, or when the provider's key may not be sealed for the gateway
+  # keys, or when the key of one of its providers may not be sealed for the gateway
   # (`Apiary.Runs.ProviderCredential.sealable_to?/3`). `run` is the run of the queue, read
   # under lock at the claim.
-  defp sealable({:ok, %{work: %RunCredential{}}} = ok, gateway, run, keys) do
-    if Enum.all?(keys, & &1.allow_secrets),
-      do: model_sealable(ok, gateway, run, keys),
-      else: {:end, :secrets_not_allowed}
+  defp sealable({:ok, formed} = ok, gateway, run, keys) do
+    stored? =
+      match?(%{work: %RunCredential{}}, formed) or Map.get(formed, :harness, []) != [] or
+        Map.get(formed, :packages, []) != []
+
+    if stored? and not Enum.all?(keys, & &1.allow_secrets),
+      do: {:end, :secrets_not_allowed},
+      else: model_sealable(ok, gateway, run, keys)
   end
 
   defp sealable(formed, gateway, run, keys), do: model_sealable(formed, gateway, run, keys)
 
   @doc false
-  # model_sealable/4 is `formed` when the run's model key may be sealed for `gateway`, else
-  # `{:end, :secrets_not_allowed}`. The seal is checked for the organisation and the
-  # workspace of `dispatch_run`, the run of the queue read under lock at the claim, not
-  # for the workspace of the claiming pool.
+  # model_sealable/4 is `formed` when every model key of the run, of each of its
+  # providers, may be sealed for `gateway`, else `{:end, :secrets_not_allowed}`. The seal
+  # is checked for the organisation and the workspace of `dispatch_run`, the run of the
+  # queue read under lock at the claim, not for the workspace of the claiming pool.
   @spec model_sealable(term, Node.t(), DispatchRun.t(), [AccessKey.t()]) :: term
   def model_sealable(
-        {:ok, %{settings: %{columns: %{provider_chain: chain}}}} = ok,
+        {:ok, %{settings: settings}} = ok,
         %Node{} = gateway,
         %DispatchRun{organisation_id: organisation_id, workspace_id: workspace_id},
         keys
       ) do
     run = %{organisation_id: organisation_id, workspace_id: workspace_id}
+    chains = model_chains(settings)
 
     cond do
+      # A run formed with no model key: nothing to seal.
+      chains == [] -> ok
       not ProviderCredential.applies?() -> ok
       not Enum.all?(keys, & &1.allow_secrets) -> {:end, :secrets_not_allowed}
-      ProviderCredential.sealable_to?(chain, gateway, run) -> ok
+      Enum.all?(chains, &ProviderCredential.sealable_to?(&1, gateway, run)) -> ok
       true -> {:end, :secrets_not_allowed}
     end
   end
 
-  # A run formed with no model provider, or not formed: nothing to seal. Any gateway or
-  # run of the queue of another shape raises `FunctionClauseError`, so the seal is not
-  # skipped.
+  # A run not formed: nothing to seal. Any gateway or run of
+  # the queue of another shape raises `FunctionClauseError`, so the seal is not skipped.
   def model_sealable(formed, %Node{}, %DispatchRun{}, _keys), do: formed
 
-  # The run's work credential entry, formed from what the run is formed from
-  # (`Apiary.Runs.RunCredentials.form_work/3`): nil for none, or the cause its run of the
-  # queue ends for.
+  # The chains of the run's keys; for a run whose keys are all in cooldown, which waits
+  # for them, the chain of its choice's provider, so that such a run ends before it waits.
+  defp model_chains(%{keys: [_ | _] = model_keys}),
+    do: model_keys |> Enum.map(& &1.chain) |> Enum.uniq()
+
+  defp model_chains(%{columns: %{provider_chain: chain}}) when is_binary(chain), do: [chain]
+  defp model_chains(_settings), do: []
+
+  # The run's work credential entry, formed from what the run is formed from, with the
+  # access level its documents have (`Apiary.Runs.RunCredentials.work_from/5`): nil for
+  # none, or the cause its run of the queue ends for. A run with access `write` has a push
+  # entry beside it (`Apiary.Runs.RunCredentials.push_from/3`). An explore run's entry
+  # comes from the collection the claim read once (`work_collection/3`), which
+  # `with_collection/2` puts in the formed run; a prebuild's from the collection it builds,
+  # and reads.
   defp with_work({:ok, %{answer: answer} = formed}) do
-    case RunCredentials.form_work(answer.dispatch_run, answer.work_item, answer.target) do
-      {:ok, work} -> {:ok, Map.put(formed, :work, work)}
-      {:end, _cause} = ended -> ended
+    level = Map.get(answer, :access, :read)
+
+    work =
+      case formed do
+        %{work_collection: collection} ->
+          RunCredentials.work_from(
+            answer.dispatch_run,
+            answer.work_item,
+            collection,
+            answer.target,
+            level
+          )
+
+        _prebuild ->
+          RunCredentials.form_work(answer.dispatch_run, answer.work_item, answer.target, level)
+      end
+
+    case work do
+      {:ok, work} ->
+        push = RunCredentials.push_from(work, level, answer.work_item)
+        {:ok, formed |> Map.put(:work, work) |> Map.put(:push, push)}
+
+      {:end, _cause} = ended ->
+        ended
     end
   end
 
   defp with_work(not_formed), do: not_formed
+
+  # The run's package sources, one per secret the workspace of its run of the queue has
+  # marked as one, with the features under which a run is given a stored secret
+  # (`Apiary.Runs.ProviderCredential.applies?/0`); none without them. The secrets' rows
+  # stay locked until the claim's transaction ends.
+  defp with_packages({:ok, formed}, %DispatchRun{} = dispatch_run) do
+    packages =
+      if ProviderCredential.applies?(), do: RunPackageSources.form(dispatch_run), else: []
+
+    {:ok, Map.put(formed, :packages, packages)}
+  end
+
+  defp with_packages(not_formed, _dispatch_run), do: not_formed
 
   # What the run is formed from, or the cause its run of the queue ends for. A prebuild
   # has its destinations in the registry (`destinations/3`).
@@ -791,7 +971,7 @@ defmodule Apiary.Dispatches.Handover do
     case collection(dispatch_run) do
       {:ok, target} ->
         dispatch_run
-        |> formed(workspace, target, nil, nil, nil, fn _domain ->
+        |> formed(workspace, target, nil, {nil, []}, nil, fn _domain ->
           {:ok, Inputs.prebuild(dispatch_run.environment_ref)}
         end)
         |> destinations(dispatch_run, target)
@@ -809,17 +989,25 @@ defmodule Apiary.Dispatches.Handover do
   # (`Apiary.Dispatches.RunSettings`), which can end it with one of the causes
   # `RunSettings.causes/0` lists, or refuse the claim. The run's documents and the input
   # get the same target and the same domain, and the input the bytes of the documents'
-  # limit that the rest of the documents leave.
+  # limit that the rest of the documents leave. The input of a run of a stage other than
+  # Explore's has the work item's track (`Apiary.Stages.input_track/2`).
   defp formed(%{run: %DispatchRun{} = dispatch_run, held: held} = locked, workspace) do
     work_item = Repo.get!(WorkItem, dispatch_run.work_item_id)
-    target = target(work_item)
+    target = WorkItem.target(work_item)
 
     with false <- is_nil(target) and not test?(work_item) and Domain.target_required?(workspace),
+         :ok <- shared_access(dispatch_run),
+         :ok <- shared_models(dispatch_run),
          {:ok, harness} <- harness(dispatch_run, target, locked.harness_read, locked.now),
-         harness = lowered_access(harness, dispatch_run),
+         {:ok, entries} <- harness_entries(dispatch_run, locked),
+         level = RunCredentials.run_access(dispatch_run),
+         collection = RunCredentials.work_collection(dispatch_run, work_item, target),
+         harness = with_level(harness, level),
          {:ok, settings, cooling} <- cooling(RunSettings.build(held, locked.now)) do
+      session = session_members(dispatch_run, held, level)
+
       dispatch_run
-      |> formed(workspace, target, work_item, settings, harness, fn domain ->
+      |> formed(workspace, target, work_item, {settings, session}, harness, fn domain ->
         rest = %{
           dispatch_run: dispatch_run,
           documents_limit: locked.documents_limit,
@@ -827,12 +1015,23 @@ defmodule Apiary.Dispatches.Handover do
           target: target,
           work_item: work_item,
           run_settings: settings && settings.wire,
-          harness: harness
+          session: session,
+          harness: harness,
+          deliver: delivered(dispatch_run)
         }
 
-        Inputs.explore(work_item, dispatch_run, %{domain: domain, target: target}, budget(rest))
+        run = %{
+          domain: domain,
+          target: target,
+          track: Apiary.Stages.input_track(dispatch_run, work_item)
+        }
+
+        Inputs.explore(work_item, dispatch_run, run, budget(rest))
       end)
+      |> answer_level(level)
       |> with_cooling(cooling)
+      |> with_collection(collection)
+      |> with_harness(entries)
     else
       true -> {:end, :inputs_invalid}
       {:end, _cause} = ended -> ended
@@ -841,6 +1040,56 @@ defmodule Apiary.Dispatches.Handover do
       {:unchecked, _provider} = unchecked -> unchecked
     end
   end
+
+  # A run of a stage whose workflows share one run, whose workflows would run with access
+  # levels that one run cannot have, ends `shared_access_differs`
+  # (`Apiary.Stages.shared_access/1`).
+  defp shared_access(dispatch_run) do
+    case Apiary.Stages.shared_access(dispatch_run) do
+      :ok -> :ok
+      {:error, _differs} -> {:end, :shared_access_differs}
+    end
+  end
+
+  # A run of a stage whose workflows share one run, whose model choices no longer fit the
+  # one run, ends before its keys are stored (`Apiary.Stages.shared_models/1`): with more
+  # than 6 model providers, `too_many_providers`; with a workflow with no model choice
+  # whose runtime cannot use the provider the run starts on, `model_choice_missing`; with
+  # a workflow whose session would have no key in the run, `session_key_missing`.
+  defp shared_models(dispatch_run) do
+    case Apiary.Stages.shared_models(dispatch_run) do
+      :ok -> :ok
+      {:error, %{detail: detail}} -> {:end, elem(detail, 0)}
+    end
+  end
+
+  # The members of an explore run's documents about its first session, after
+  # `run_settings`: `time_limit_minutes`, the time limit of the run's workflow as
+  # `RunSettings.hold/1` read it, where the run has a workflow and run settings; then
+  # `shared_run`, only where it is true, and `type_settings`, only where the workspace's
+  # domain has type settings, for the run's access level `level`
+  # (`Apiary.Stages.session_flags/2`). `{name, value}` members, in order.
+  defp session_members(dispatch_run, held, level) do
+    flags = Apiary.Stages.session_flags(dispatch_run, level)
+
+    [
+      {"time_limit_minutes", held && held.time_limit},
+      {"shared_run", flags.shared_run || nil},
+      {"type_settings", flags.type_settings}
+    ]
+    |> Enum.reject(fn {_name, value} -> is_nil(value) end)
+  end
+
+  # The time limits the claim read for the run's workflows (`RunSettings.hold/1`), none
+  # for a run with no run settings.
+  defp time_limits(%{held: %{time_limits: limits}}), do: limits
+  defp time_limits(_locked), do: %{}
+
+  # The runtimes and models of the later sessions of a shared run as the claim formed
+  # them (`RunSettings.build/2`): every shared run has them; none for a run with no run
+  # settings.
+  defp session_models(%{settings: %{sessions: sessions}}), do: sessions
+  defp session_models(_formed), do: %{}
 
   # The run settings, and the providers whose keys are all in cooldown, nil where the run
   # has keys: a run whose keys are all in cooldown is formed with the choice's settings,
@@ -851,6 +1100,143 @@ defmodule Apiary.Dispatches.Handover do
 
   defp with_cooling({:ok, formed}, cooling), do: {:ok, Map.put(formed, :cooling, cooling)}
   defp with_cooling(not_formed, _cooling), do: not_formed
+
+  # The collection the run's work entry comes from, as the claim read it once, so
+  # `with_work/1` forms the entry from it.
+  defp with_collection({:ok, formed}, collection),
+    do: {:ok, Map.put(formed, :work_collection, collection)}
+
+  defp with_collection(not_formed, _collection), do: not_formed
+
+  defp with_harness({:ok, formed}, entries), do: {:ok, Map.put(formed, :harness, entries)}
+  defp with_harness(not_formed, _entries), do: not_formed
+
+  # The harness entries of an explore run (`Apiary.Runs.RunCredentials.form_harness/2`),
+  # from its resolved walk, for the claim's gateway: `{:ok, entries}`, `[]` for a run
+  # with no resolved walk, or the walk failed at the claim, the first point where the
+  # gateway is known, so the run ends `harness_unresolved` before it fetches anything:
+  #
+  #   * `assigned_gateway`, for a link through an assignment, a grant of another
+  #     organisation than the run's, on a machine that Qory Apiary does not provide: a
+  #     gateway that is not the instance's (`Apiary.Gateways.level/1`), or a claiming
+  #     pool of an organisation or a workspace (`WorkCredential.assigned_machine?/2`).
+  #     The run's machine reaches the gateway's stack proxy with the run key, so the read
+  #     token of a source assigned from another organisation goes only to machines that
+  #     Qory Apiary provides;
+  #   * `harness_entries`, for entries the run configuration cannot take, with the
+  #     reason in the rule's values: `path_refused`, a path the templates refuse, with
+  #     the source as the failed source; `too_many_paths`, an item with more than 32
+  #     paths; `overlap`, the paths of the entries of two links that claim one host
+  #     overlap; `nested_sources`, the paths of two resources of one assigned link
+  #     overlap, with the address of each one's first source as `first` and `second`; or
+  #     `integration_overlap`, the adapter's items overlap. The last four have the host
+  #     in the values. A hidden harness shows neither a source nor the host.
+  defp harness_entries(%DispatchRun{id: id} = dispatch_run, locked) do
+    %{gateway: {gateway, _workspace}, key: %{node: pool}, now: now} = locked
+
+    case Repo.one(from h in RunHarness, where: h.dispatch_run_id == ^id and h.state == :resolved) do
+      %RunHarness{} = walk ->
+        with :ok <- assigned_gateway(walk, dispatch_run, {gateway, pool}, now) do
+          case RunCredentials.form_harness(
+                 dispatch_run,
+                 Apiary.Policy.ComposedConfiguration.stack_hosts(walk.pins)
+               ) do
+            {:ok, entries} ->
+              {:ok, entries}
+
+            {:error, reason, at} ->
+              {source, values} =
+                case at do
+                  {:source, git} when is_binary(git) and walk.harness_hidden != true ->
+                    {Document.shown(git), %{}}
+
+                  {:host, host} when walk.harness_hidden != true ->
+                    {nil, %{"host" => host}}
+
+                  {:nested, host, first, second} when walk.harness_hidden != true ->
+                    {nil,
+                     for(
+                       {key, git} <- [{"first", first}, {"second", second}],
+                       is_binary(git),
+                       into: %{"host" => host},
+                       do: {key, git |> Document.shown() |> cut()}
+                     )}
+
+                  _hidden ->
+                    {nil, %{}}
+                end
+
+              values = Map.put(values, "reason", Atom.to_string(reason))
+              walk_failed(walk, :harness_entries, source, values, now)
+          end
+        end
+
+      nil ->
+        {:ok, []}
+    end
+  end
+
+  defp assigned_gateway(walk, dispatch_run, {gateway, pool}, now) do
+    assigned =
+      Enum.filter(walk.harness_links, fn link ->
+        case Repo.get(Grant, link["grant_id"]) do
+          %{organisation_id: id} -> id != dispatch_run.organisation_id
+          nil -> link["assigned"] == true
+        end
+      end)
+
+    if assigned == [] or WorkCredential.assigned_machine?(gateway, pool) do
+      :ok
+    else
+      source =
+        assigned
+        |> Enum.flat_map(fn link -> link |> Map.get("sources", %{}) |> Map.values() end)
+        |> List.flatten()
+        |> Enum.find_value(fn
+          %{"git" => git} when is_binary(git) -> git
+          _source -> nil
+        end)
+
+      shown = if source && not walk.harness_hidden, do: Document.shown(source)
+      walk_failed(walk, :assigned_gateway, shown, nil, now)
+    end
+  end
+
+  # The walk failed at the claim with `code`: the run ends `harness_unresolved` with that
+  # code (`end_claimed/3`), and the run's page shows `source`, at most 512 code points as
+  # the row's check counts them (`Apiary.Harnesses.Walk`, `cut/1`), and the rule's values.
+  defp walk_failed(walk, code, source, values, now) do
+    Logger.warning(
+      "a claim ended a run before it started end_cause=harness_unresolved failure=#{code}"
+    )
+
+    {:ok, _walk} =
+      walk
+      |> Ecto.Changeset.change(
+        state: :failed,
+        origin: nil,
+        document: nil,
+        failure: Atom.to_string(code),
+        failed_source: source && cut(source),
+        failure_rule: values && %{"rule" => Atom.to_string(code), "values" => values},
+        updated_at: now
+      )
+      |> Repo.update()
+
+    {:end, {:harness_unresolved, code}}
+  end
+
+  # A source address the run's page shows: at most 512 code points.
+  defp cut(source), do: source |> String.to_charlist() |> Enum.take(512) |> List.to_string()
+
+  # The `deliver` entries of a run's documents, `{type, send}` objects: the types that the
+  # run's process version delivers (`Apiary.Processes.delivered_entries/1`), in the order
+  # of its record. `DispatchAnswer.documents/1` writes them only on a run with access
+  # `write`.
+  defp delivered(%DispatchRun{process_version_id: id}) do
+    for entry <- id |> Apiary.Processes.harness_template() |> Apiary.Processes.delivered_entries(),
+        do: Jason.OrderedObject.new([{"type", entry["name"]}, {"send", entry["deliver"]["send"]}])
+  end
 
   # The bytes of the documents' limit that the rest of the run's documents leave its
   # input: the limit less the documents encoded with an empty input.
@@ -879,8 +1265,9 @@ defmodule Apiary.Dispatches.Handover do
   # target; `workflow` and `harness_hidden`; `access`, the level the walk resolved; and
   # `harness`, the document of a harness choice or of the Qory harness, for a walk of the
   # origin `:setting`, or the built-in one of a test work item's run (`:builtin`), at the
-  # commit the claim read (`at_claim/4`). `{:ok, nil}` for a run with no workflow, and
-  # for a run with no walk, queued before walks were kept: such a run reads
+  # commit the claim read (`at_claim/4`). `{:ok, nil}` for a run with no workflow, queued
+  # before such a run ended at its queue (`Apiary.Harnesses.WalkJob.queue/2`), and for a
+  # run with no walk, queued before walks were kept: such a run reads
   # (`ApiaryWeb.Contract.DispatchAnswer.access/1`). `{:end, cause}` where the claim's
   # read failed. `read` is that read (`Apiary.Dispatches.HarnessReads.at_claim/3`).
   defp harness(%DispatchRun{id: id}, target, read, now) do
@@ -1005,32 +1392,36 @@ defmodule Apiary.Dispatches.Handover do
     {:end, {:harness_unresolved, code}}
   end
 
-  # Hand-over: with the workflow model, a run the stage runner queued with the access
-  # level `read` (`Apiary.Stages.limits/1`) reads its target, whatever its walk resolved.
-  defp lowered_access(%{access: :write} = harness, dispatch_run) do
-    case Apiary.Stages.limits(dispatch_run) do
-      %{access: :read} -> %{harness | access: :read}
-      _none -> harness
-    end
-  end
+  # Hand-over: the run's documents and its work entry get one access level, read once
+  # (`Apiary.Runs.RunCredentials.run_access/1`): the lower of the level its harness walk
+  # resolved and its stage entry's, `read` for a run of a stage with no entry for its
+  # workflow. A run of a stage that shares one run gets the highest level of the stage's
+  # entries, each no higher than its workflow resolves, for every session. A run with no
+  # harness members has no level in its documents (read).
+  defp with_level(nil, _level), do: nil
+  defp with_level(harness, level), do: %{harness | access: level}
 
-  defp lowered_access(harness, _dispatch_run), do: harness
+  defp answer_level({:ok, formed}, level), do: {:ok, put_in(formed, [:answer, :access], level)}
+  defp answer_level(not_formed, _level), do: not_formed
 
   # `target` is nil for a run without one: no run variables, labels or further paths.
-  # `inputs` is given the name of the workspace's domain.
-  defp formed(dispatch_run, workspace, target, work_item, settings, harness, inputs) do
-    picked = further_repositories(workspace, target)
+  # `inputs` is given the name of the workspace's domain. `session` is the members of the
+  # documents about the run's first session (`session_members/3`).
+  defp formed(dispatch_run, workspace, target, work_item, {settings, session}, harness, inputs) do
     domain = Domain.name(workspace)
 
-    with {:variables, {:ok, variables}} <-
+    with {:further, {:ok, picked}} <- {:further, further_repositories(workspace, target)},
+         {:variables, {:ok, own}} <-
            {:variables, Domain.run_variables(workspace, target, picked)},
+         {:resolved, {:ok, variables}} <-
+           {:resolved, resolved(dispatch_run, workspace, target, own)},
          {:inputs, {:ok, inputs}} <- {:inputs, inputs.(domain)} do
-      about = about(dispatch_run, work_item)
+      about = about(dispatch_run, harness, work_item)
       :ok = About.validate(about)
 
       {:ok,
        %{
-         labels: labels(workspace, target, variables),
+         labels: labels(workspace, target, own),
          about: about,
          variables: variables,
          workspace: workspace,
@@ -1042,15 +1433,52 @@ defmodule Apiary.Dispatches.Handover do
            target: target,
            work_item: work_item,
            run_settings: settings && settings.wire,
+           session: session,
            harness: harness,
+           deliver: delivered(dispatch_run),
            inputs: inputs
          }
        }}
     else
+      {:further, {:error, rule}} -> variables_ended(dispatch_run, work_item, target, rule)
       {:variables, {:error, rule}} -> variables_ended(dispatch_run, work_item, target, rule)
+      {:resolved, {:error, refusal}} -> resolved_ended(dispatch_run, work_item, refusal)
       {:inputs, {:error, :answer_too_large}} -> :unavailable
       {:inputs, {:error, cause}} -> {:end, cause}
     end
+  end
+
+  # The run's variables: `own`, its two names (nil without a target or in a domain that
+  # sets none), and what its workspace and target resolve to (`Apiary.Variables.for_run/2`),
+  # read now and kept with the run, within the contract's limits. A prebuild has `own`
+  # only: its image is shared by the organisation's workspaces, so no workspace's value
+  # goes into it, and it is never refused for their count or size.
+  defp resolved(%DispatchRun{step: @prebuild}, _workspace, _target, own), do: {:ok, own}
+
+  defp resolved(_dispatch_run, workspace, target, own) do
+    row = target && target_row(workspace, target)
+    RunVariables.with_resolved(own, Variables.for_run(workspace, row))
+  end
+
+  # A run whose resolved variables are too many, too large, or break the contract's rule
+  # for a variable ends `variables_invalid`. Its `end_detail` is `names_<count>` or
+  # `bytes_<bytes>`, which the stop cause and the work item's words read; a broken rule
+  # has none, and the log names the variable, never its value.
+  defp resolved_ended(dispatch_run, work_item, refusal) do
+    {detail, found} =
+      case refusal do
+        {:too_many_names, count} -> {"names_#{count}", "names=#{count}"}
+        {:too_large, bytes} -> {"bytes_#{bytes}", "bytes=#{bytes}"}
+        {:invalid, name} -> {nil, "variable=#{name}"}
+      end
+
+    Logger.warning(
+      "a claim ended a run before it started, because its variables break a limit " <>
+        "end_cause=variables_invalid run_id=#{dispatch_run.run_id} " <>
+        "work_item=#{work_item && work_item.public_id} #{found}"
+    )
+
+    {:end, if(detail, do: {:variables_invalid, detail}, else: :variables_invalid)}
   end
 
   # A run whose run variables break a rule ends `variables_invalid`, with one line in the
@@ -1073,7 +1501,8 @@ defmodule Apiary.Dispatches.Handover do
 
   # A prebuild's destinations in the registry, the documents' `image_destination`, then
   # `environment_destination` or `environment_image`: the names its tokens grant, read
-  # for its collection's target row (`Apiary.Registry.RunAccess.destinations/1`). The
+  # for its collection's target row (`Apiary.Registry.RunAccess.destinations/1`); then
+  # `largest_prebuilt_image_bytes` (`largest_prebuilt_image/0`). The
   # target image's name is made from the target's public id, so the target is made in the
   # workspace first where the workspace has no row of it, as an assign makes it
   # (`Apiary.Runs.Target.insert_new/3`). A claim takes a prebuild only on an instance with
@@ -1088,7 +1517,7 @@ defmodule Apiary.Dispatches.Handover do
       organisation_id: dispatch_run.organisation_id,
       workspace_id: dispatch_run.workspace_id,
       dispatch_run_id: dispatch_run.id,
-      target_id: target_row_id(dispatch_run, target)
+      target_id: Target.id_of(dispatch_run.organisation_id, dispatch_run.workspace_id, target)
     }
 
     case RunAccess.destinations(run) do
@@ -1099,8 +1528,8 @@ defmodule Apiary.Dispatches.Handover do
             {:image, existing} -> {"environment_image", existing}
           end
 
-        {:ok,
-         put_in(formed, [:answer, :destinations], [{"image_destination", image}, environment])}
+        members = [{"image_destination", image}, environment | largest_prebuilt_image()]
+        {:ok, put_in(formed, [:answer, :destinations], members)}
 
       nil ->
         :no_destination
@@ -1109,21 +1538,13 @@ defmodule Apiary.Dispatches.Handover do
 
   defp destinations(not_formed, _dispatch_run, _target), do: not_formed
 
-  # The id of the row of `target` in the prebuild's workspace, made where there is none.
-  defp target_row_id(%DispatchRun{} = dispatch_run, %{system: system, path: path} = target) do
-    query =
-      from t in Target,
-        where: t.workspace_id == ^dispatch_run.workspace_id,
-        where: t.system == ^system and t.path == ^path,
-        select: t.id
-
-    case Repo.one(query) do
-      nil ->
-        :ok = Target.insert_new(dispatch_run.organisation_id, dispatch_run.workspace_id, [target])
-        Repo.one!(query)
-
-      id ->
-        id
+  # The largest image a prebuild may keep, in bytes, as the instance has it at the claim
+  # (`Apiary.InstanceConfig`, saved in GB, a GB being 1,000,000,000 bytes); none for no
+  # limit.
+  defp largest_prebuilt_image do
+    case InstanceConfig.value(:prebuilt_image_max_gb) do
+      nil -> []
+      gb -> [{"largest_prebuilt_image_bytes", gb * 1_000_000_000}]
     end
   end
 
@@ -1132,17 +1553,13 @@ defmodule Apiary.Dispatches.Handover do
   defp test?(%WorkItem{test: true, connection_id: nil}), do: true
   defp test?(%WorkItem{}), do: false
 
-  # A work item's target, or nil for one without.
-  defp target(%WorkItem{target_system: nil}), do: nil
-
-  defp target(%WorkItem{target_system: system, target_path: path}),
-    do: %{system: system, path: path}
-
-  # The run's labels: the target's (`Apiary.Lingo.Domain.target_labels/1`) and, where the
-  # domain has one and gives run variables, the label of the run's paths
+  # The run's labels: the target's address (`Apiary.Lingo.Domain.target_labels/1`) and,
+  # where the domain has one and gives run variables, the label of the run's paths
   # (`Apiary.Lingo.Domain.paths_label/1`), whose value is the run variables'
-  # QORY_RUN_REPOSITORIES, the same list in the same order. None without a target.
+  # QORY_RUN_REPOSITORIES, the same list in the same order. None without a target, nor for
+  # a target without an address.
   defp labels(_workspace, nil, _variables), do: %{}
+  defp labels(_workspace, %{system: nil, path: nil}, _variables), do: %{}
 
   defp labels(workspace, target, variables) do
     labels = Map.new(Enum.zip(Domain.target_labels(workspace), [target.system, target.path]))
@@ -1156,30 +1573,41 @@ defmodule Apiary.Dispatches.Handover do
 
   # The further paths the run's target's runs also read, in order
   # (`Apiary.Targets.further_repositories/1`), read without a lock: none where the
-  # workspace has no target of that system and path yet, where the run has no target, or
-  # where the workspace's domain has no label for them (`Apiary.Lingo.Domain.paths_label/1`).
-  defp further_repositories(_workspace, nil), do: []
+  # workspace has no row of the target yet, where the run has no target, or where the
+  # workspace's domain has no label for them (`Apiary.Lingo.Domain.paths_label/1`).
+  # `{:error, :not_a_collection}` where one of them is no longer one of the collections of
+  # the target's adapter, `{:error, :itself}` where one is the target's collection
+  # (`Apiary.Targets.further_collections/2`): the rule is logged.
+  defp further_repositories(_workspace, nil), do: {:ok, []}
 
-  defp further_repositories(
-         %Workspace{id: workspace_id, organisation_id: organisation_id} = workspace,
-         %{system: system, path: path}
-       ) do
-    found =
-      Repo.one(
-        from t in Target,
-          where: t.organisation_id == ^organisation_id and t.workspace_id == ^workspace_id,
-          where: t.system == ^system and t.path == ^path
-      )
+  defp further_repositories(workspace, %{} = target) do
+    found = target_row(workspace, target)
 
-    if found && Domain.paths_label(workspace),
-      do: Targets.further_repositories(found),
-      else: []
+    with %Target{} <- found,
+         label when is_binary(label) <- Domain.paths_label(workspace),
+         paths = Targets.further_repositories(found),
+         :ok <- Targets.further_collections(found, paths) do
+      {:ok, paths}
+    else
+      {:error, {rule, _n}} -> {:error, rule}
+      _none -> {:ok, []}
+    end
+  end
+
+  # The workspace's row of the run's target, by its adapter and collection ref, nil where
+  # it has none yet: read without a lock.
+  defp target_row(%Workspace{id: workspace_id, organisation_id: organisation_id}, target) do
+    Repo.one(
+      from t in Target.by_key(workspace_id, target),
+        where: t.organisation_id == ^organisation_id
+    )
   end
 
   # A prebuild's collection's target, while the collection is live, assigned to the run's
-  # workspace and has a target: its assignment, its workspace, its end and its target,
-  # read without a lock. Its Backlog switch and whether it has items are not read: neither
-  # ends a prebuild.
+  # workspace and has a target with an address, which a prebuild needs: its assignment,
+  # its workspace, its end and its target, of the collection's adapter, read without a
+  # lock. Its Backlog switch and whether it has items are not read: neither ends a
+  # prebuild.
   defp collection(%DispatchRun{source_collection_id: id, workspace_id: workspace_id}) do
     found =
       Repo.one(
@@ -1188,27 +1616,48 @@ defmodule Apiary.Dispatches.Handover do
           select: %{
             ended_at: c.ended_at,
             workspace_id: c.workspace_id,
+            adapter_id: c.adapter_id,
+            ref: c.target_collection_external_ref,
             system: c.target_system,
             path: c.target_path
           }
       )
 
     case found do
-      %{ended_at: nil, workspace_id: ^workspace_id, system: system, path: path}
+      %{ended_at: nil, workspace_id: ^workspace_id, system: system, path: path} = found
       when is_binary(system) and is_binary(path) ->
-        {:ok, %{system: system, path: path}}
+        {:ok,
+         %{
+           adapter_id: found.adapter_id,
+           collection_external_ref: found.ref,
+           system: system,
+           path: path
+         }}
 
       _ended_moved_or_without_target ->
         :ended
     end
   end
 
-  # The step, and for an explore run its work item by its public id: nothing of its
-  # ticket's text.
-  defp about(%DispatchRun{step: step}, nil), do: %{"kind" => step}
+  # The run's kind, and for a run of a work item its work item by its public id: nothing
+  # of its ticket's text. The kind is the workflow the run runs, the one its documents
+  # have (`harness`, else its stage entry's), which the run page shows; for a run with no
+  # workflow, such as a prebuild, its step (`about_kind/2`).
+  defp about(%DispatchRun{} = dispatch_run, harness, nil),
+    do: %{"kind" => about_kind(dispatch_run, harness)}
 
-  defp about(%DispatchRun{step: step}, %WorkItem{public_id: public_id}),
-    do: %{"kind" => step, "subjects" => [%{"type" => "work_item", "ref" => public_id}]}
+  defp about(%DispatchRun{} = dispatch_run, harness, %WorkItem{public_id: public_id}),
+    do: %{
+      "kind" => about_kind(dispatch_run, harness),
+      "subjects" => [%{"type" => "work_item", "ref" => public_id}]
+    }
+
+  defp about_kind(_dispatch_run, %{workflow: workflow}) when is_binary(workflow), do: workflow
+
+  defp about_kind(%DispatchRun{workflow: workflow}, _harness) when is_binary(workflow),
+    do: workflow
+
+  defp about_kind(%DispatchRun{step: step}, _harness), do: step
 
   # end_claimed/3 ends the run of the queue, claimed, and its dispatch with `cause`; a
   # stale dispatch of it `run_ended`; the slot freed once. A run that is not a prebuild,
@@ -1216,7 +1665,11 @@ defmodule Apiary.Dispatches.Handover do
   # write (`Apiary.Dispatches.Settle`). The workspaces whose queue or slots changed.
   # Inside the transaction that holds the run of the queue.
   @doc false
-  @spec end_claimed(DispatchRun.t(), atom | {:harness_unresolved, atom}, DateTime.t()) ::
+  @spec end_claimed(
+          DispatchRun.t(),
+          atom | {:harness_unresolved, atom} | {:variables_invalid, String.t()},
+          DateTime.t()
+        ) ::
           [Ecto.UUID.t()]
   def end_claimed(%DispatchRun{id: id, workspace_id: workspace_id} = run, cause, now) do
     {cause, ended} =
@@ -1225,6 +1678,11 @@ defmodule Apiary.Dispatches.Handover do
         # end's detail, and the run gave an error.
         {:harness_unresolved, code} ->
           {:harness_unresolved, [end_detail: Atom.to_string(code), result_outcome: :error]}
+
+        # Variables of a run beyond a limit (`resolved_ended/3`): the count or the size is
+        # the end's detail.
+        {:variables_invalid, detail} ->
+          {:variables_invalid, [end_detail: detail] ++ gave(run, :variables_invalid)}
 
         cause ->
           {cause, gave(run, cause)}
@@ -1266,12 +1724,10 @@ defmodule Apiary.Dispatches.Handover do
   # The registered run, pending, with its run code, and, for an explore run, the image the
   # claim read for it (`Apiary.Environments.claim_image/2`), nil for the pool's default.
   # The run's record written when it was queued (`Apiary.Dispatches.Queued`) is updated,
-  # locked `FOR UPDATE`, and keeps its id, its number and when it was queued. A run of
-  # the queue with no record, queued by the previous release, gets one, with the next
-  # number, as before.
+  # locked `FOR UPDATE`, and keeps its id, its number and when it was queued.
   defp insert_run(%{run: dispatch_run} = locked, formed, through) do
     queued =
-      Repo.one(
+      Repo.one!(
         from r in Run,
           where: r.dispatch_run_id == ^dispatch_run.id,
           lock: "FOR UPDATE"
@@ -1279,31 +1735,25 @@ defmodule Apiary.Dispatches.Handover do
 
     fields = registered(locked, formed, through)
 
-    case queued do
-      %Run{} = run ->
-        run
-        |> Ecto.Changeset.change(Map.drop(fields, [:inserted_at]))
-        |> Repo.update!()
-
-      # A run queued by the previous release has no record. Its counter can come after the
-      # counters `Slots.free/3` and a build's queue took in this claim, in another order;
-      # one sorted pass over a claim's counters needs a larger change.
-      nil ->
-        %Run{
-          public_id: Run.new_public_id(),
-          number:
-            Number.next(
-              %Workspace{
-                id: dispatch_run.workspace_id,
-                organisation_id: dispatch_run.organisation_id
-              },
-              locked.key.node
-            )
-        }
-        |> struct!(fields)
-        |> PublicId.Insert.insert!()
-    end
+    queued
+    |> Ecto.Changeset.change(Map.drop(fields, [:inserted_at]))
+    |> Repo.update!()
   end
+
+  # The run's model keys as the claim formed them (`Apiary.Dispatches.RunSettings.build/2`),
+  # one `run_model_keys` row each, after the run's row, which the claim has locked
+  # `FOR UPDATE`. Their foreign keys take the provider and secret rows `FOR KEY SHARE`,
+  # which `Apiary.Dispatches.RunSettings.hold/1` has already locked `FOR SHARE`, so the insert
+  # waits for no lock that a provider's deletion takes first (`Apiary.Connections`). None
+  # for a run with no key.
+  defp insert_keys!(%Run{id: run_id}, %{keys: [_ | _] = keys}) do
+    rows = Enum.map(keys, &Map.put(Map.take(&1, ModelKey.fields()), :run_id, run_id))
+    {count, _rows} = Repo.insert_all(ModelKey, rows)
+    ^count = length(rows)
+    :ok
+  end
+
+  defp insert_keys!(_run, _settings), do: :ok
 
   # What the claim sets on the run it registers.
   defp registered(%{key: key, run: dispatch_run, now: now, body: body} = locked, formed, through) do
@@ -1318,7 +1768,11 @@ defmodule Apiary.Dispatches.Handover do
       registration_about: formed.about,
       registration_digest: :crypto.hash(:sha256, body),
       registration_variables: formed.variables,
-      resume: Apiary.Runs.Transcript.resume_at_claim(dispatch_run),
+      resume:
+        Apiary.Runs.Transcript.resume_at_claim(
+          dispatch_run,
+          formed.settings && formed.settings.stored["runtime"]
+        ),
       run_settings: formed.settings && formed.settings.stored,
       projected_sequence: Run.projected_from(%{registered_at: now}),
       dispatch_run_id: dispatch_run.id,

@@ -367,7 +367,7 @@ defmodule Apiary.Access do
     # Stored secrets and variables.
     Action.new(
       :"secret.read",
-      "read the stored secrets: their names, notes and value IDs, never a value",
+      "read the stored secrets: their names, notes and value IDs, and of a model provider's key the last 4 characters of a pasted key or the email of a sign-in, never the value",
       feature: :secrets,
       roles: @members,
       audited: {:not, @read}
@@ -425,6 +425,16 @@ defmodule Apiary.Access do
       "add, change and remove a runtime, and where and how it applies",
       feature: :secrets,
       roles: @admins,
+      asked_of: :organisation
+    ),
+    # The sign-in of a model key whose provider has an `oauth_refresh`, refreshed when a run
+    # needs its access token or the sweep finds it old: one entry for each call to the
+    # provider, about the provider (`Apiary.ModelKeys.Login`).
+    Action.new(
+      :"model_key.refresh",
+      "refresh the sign-in of a model key, such as an OpenAI subscription's, at its provider: the instance, by itself, when a run needs the key's access token or the sweep finds the sign-in old (Apiary.ModelKeys.Login)",
+      feature: :secrets,
+      roles: [:instance],
       asked_of: :organisation
     ),
     # The model a run uses: the choices of the workspace and its targets, which need the
@@ -655,9 +665,10 @@ defmodule Apiary.Access do
       feature: :workflow_model,
       roles: @members
     ),
-    Action.new(:"artifact.write", "store a version of an artifact on a work item",
-      feature: :workflow_model,
-      roles: @members
+    Action.new(
+      :"artifact.write",
+      "store a member's answer or review comment as a version on a work item: recorded in the audit; no role takes it, because work_item.answer or work_item.review_comment allows it",
+      feature: :workflow_model
     ),
     Action.new(:"artifact_type.edit", "add, change or remove the workspace's artifact types",
       feature: :workflow_model,
@@ -695,6 +706,16 @@ defmodule Apiary.Access do
       roles: [:adapter_key],
       asked_of: :organisation,
       audited: {:not, "the items an adapter posts are kept as they are, not in the audit trail"}
+    ),
+    # An adapter's report of what became of a change request entry: its reply
+    # (`changes-submitted.schema.json`) and its failure (`changes-failed.schema.json`).
+    Action.new(:"change_request.report", "report what became of a change request",
+      feature: :factory,
+      roles: [:adapter_key],
+      asked_of: :organisation,
+      audited:
+        {:not,
+         "an adapter's report is kept on the version it is about, in its delivery columns, not in the audit trail"}
     ),
     Action.new(:"work_item.read_changes", "read what changed of the work items",
       feature: :factory,
@@ -1052,11 +1073,14 @@ defmodule Apiary.Access do
   only.
 
   An action taken on the strength of something other than a role, a sign-up, an
-  invitation's token or a release command run on the instance's machine, is in the list
-  for the audit trail (`Apiary.Audit`), whose entries name the actions of this list, and
-  no role of the core has it: the context function checks the sign-up or the token, and
-  asks nothing here; whoever runs a release command controls the instance already. A
+  invitation's token, a release command run on the instance's machine or another action,
+  is in the list for the audit trail (`Apiary.Audit`), whose entries contain the actions
+  of this list, and no role of the core has it. The context function checks the sign-up
+  or the token, or calls `authorize/3` for the other action, and makes no check for the
+  action itself; whoever runs a release command controls the instance already. A
   sign-up's `organisation.create` is one: the account does not exist yet.
+  `artifact.write` is another: `work_item.answer` or `work_item.review_comment` allows
+  it.
 
   ## The levels a person may be given
 

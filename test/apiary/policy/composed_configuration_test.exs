@@ -14,7 +14,7 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
 
   alias Apiary.Policy
   alias Apiary.Policy.{ComposedConfiguration, Render, RunConfiguration, Schema, Serving}
-  alias Apiary.Runs.{Batch, RunCredentials}
+  alias Apiary.Runs.{Batch, RunCredential, RunCredentials, RunPackageSources}
   alias ApiaryWeb.ConnectionLive.Rules
 
   @image "registry.example.com/acme/shop-env@sha256:" <> String.duplicate("3b9d", 16)
@@ -390,6 +390,44 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
     end
   end
 
+  # The run configuration a reload gives the gateway of a sealed run, without the members
+  # the answer adds around it, and its digest.
+  defp fetched(ctx) do
+    {key, _seed} = ctx.secrets_key
+
+    {:ok, %{settings: settings, digest: digest}} =
+      Apiary.Runs.Registration.fetch(
+        key,
+        ctx.run.node_run_id,
+        Apiary.ContractFixtures.instance_id()
+      )
+
+    document =
+      settings
+      |> Jason.decode!(objects: :ordered_objects)
+      |> Map.get(:values)
+      |> Enum.reject(fn {name, _value} -> name in ["labels", "about"] end)
+      |> Jason.OrderedObject.new()
+      |> Jason.encode!(escape: :json)
+
+    %{document: document, digest: digest}
+  end
+
+  # For `before_claim` of a sealed run: stores a secret marked as a package source for
+  # each `{name, source}`, its value a text with the name.
+  defp marked!(scope, sources) do
+    fn _provider ->
+      for {name, source} <- sources do
+        {:ok, _secret} =
+          Apiary.Secrets.create_secret(scope, %{
+            name: name,
+            value: "token-of-" <> name,
+            package_source: source
+          })
+      end
+    end
+  end
+
   describe "a run with a work credential entry" do
     @describetag needs: :factory
 
@@ -406,10 +444,11 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
     # A sealed run (`Apiary.SealedRunsFixtures.sealed_run_fixture/1`) of a workspace in
     # `mode`, whose ticket's adapter declares `@apply` and whose ticket's collection can
     # change its target, with the work entry its claim would record
-    # (`Apiary.Runs.RunCredentials.form_work/3`), and the document its reload gives.
-    defp work_run!(scope, mode) do
+    # (`Apiary.Runs.RunCredentials.form_work/4`) and, for the level `:write`, its push entry
+    # (`push_from/3`), and the document its reload gives.
+    defp work_run!(scope, mode, level \\ nil, fixture_opts \\ []) do
       {:ok, _mode} = Policy.set_mode(scope, mode)
-      ctx = Apiary.SealedRunsFixtures.sealed_run_fixture(scope)
+      ctx = Apiary.SealedRunsFixtures.sealed_run_fixture(scope, fixture_opts)
       dispatch_run = Repo.get!(Apiary.Dispatches.DispatchRun, ctx.run.dispatch_run_id)
       work_item = Repo.get!(Apiary.WorkItems.WorkItem, dispatch_run.work_item_id)
 
@@ -422,31 +461,19 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
       Apiary.WorkItemsFixtures.target_candidate!(work_item)
 
       {:ok, entry} =
-        RunCredentials.form_work(dispatch_run, work_item, %{
-          system: work_item.target_system,
-          path: work_item.target_path
-        })
+        RunCredentials.form_work(
+          dispatch_run,
+          work_item,
+          %{system: work_item.target_system, path: work_item.target_path},
+          level
+        )
 
       RunCredentials.insert!(entry, ctx.run)
 
-      {key, _seed} = ctx.secrets_key
+      if push = RunCredentials.push_from(entry, level, work_item),
+        do: RunCredentials.insert!(push, ctx.run)
 
-      {:ok, %{settings: settings, digest: digest}} =
-        Apiary.Runs.Registration.fetch(
-          key,
-          ctx.run.node_run_id,
-          Apiary.ContractFixtures.instance_id()
-        )
-
-      document =
-        settings
-        |> Jason.decode!(objects: :ordered_objects)
-        |> Map.get(:values)
-        |> Enum.reject(fn {name, _value} -> name in ["labels", "about"] end)
-        |> Jason.OrderedObject.new()
-        |> Jason.encode!(escape: :json)
-
-      Map.merge(ctx, %{document: document, digest: digest, work_item: work_item})
+      ctx |> Map.merge(fetched(ctx)) |> Map.put(:work_item, work_item)
     end
 
     test "is given work-1 last in credentials, and its hosts in allow_first and allow under enforce",
@@ -494,6 +521,159 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
       assert work.digest == Render.digest(document)
     end
 
+    # The registry credential is in the run's credentials only where `registry` is on.
+    @tag needs: [:factory, :registry]
+    test "a write run is given push-1 after work-1, with the branch and the same hosts", ctx do
+      %{document: document, work_item: work_item} = work_run!(ctx.scope, "enforce", :write)
+      decoded = Jason.decode!(document)
+      branch = "refs/heads/qory/" <> work_item.public_id
+
+      # The model key and the registry credential come first.
+      assert [model, %{"name" => "registry"}, work, push] = decoded["credentials"]
+      assert model["name"] =~ ~r/-1\z/
+      assert %{"name" => "work-1", "purpose" => "work"} = work
+      refute inspect(work) =~ "push_ref"
+
+      assert push == %{
+               "name" => "push-1",
+               "purpose" => "push",
+               "apply" => [
+                 %{
+                   "hosts" => ["git.example.com"],
+                   "scheme" => "basic",
+                   "username" => "token-user",
+                   "paths" => ["/acme/shop.git/*", "/acme/shop/*"],
+                   "push_ref" => branch
+                 },
+                 %{"hosts" => ["api.git.example.com"], "scheme" => "bearer", "push_ref" => branch}
+               ]
+             }
+
+      {"credentials", entries} =
+        document
+        |> Jason.decode!(objects: :ordered_objects)
+        |> Map.get(:values)
+        |> List.keyfind("credentials", 0)
+
+      assert Enum.map(List.last(entries).values, &elem(&1, 0)) == ~w(name purpose apply)
+
+      # The hosts are the same for both entries, each once.
+      egress = decoded["security_policy"]["egress"]
+      assert egress["allow"] == Enum.uniq(egress["allow"])
+      assert egress["allow_first"] == Enum.uniq(egress["allow_first"])
+      assert "git.example.com" in egress["allow"]
+      assert "api.git.example.com" in egress["allow_first"]
+
+      assert Schema.validate(document) == :ok
+      assert Apiary.ForagerSchemas.validate("run-configuration.schema.json", document) == :ok
+    end
+
+    # The registry credential is in the run's credentials only where `registry` is on.
+    @tag needs: [:factory, :registry]
+    test "a write run with 6 model keys has 9 credentials, and its documents are composed",
+         ctx do
+      keys = for n <- 1..6, do: %{value_id: "k#{n}", value: "sk-ant-fixture-key-#{n}-0123456789"}
+      %{document: document, run: run} = work_run!(ctx.scope, "enforce", :write, keys: keys)
+
+      names = for entry <- Jason.decode!(document)["credentials"], do: entry["name"]
+      assert length(names) == 9
+      assert Enum.take(names, -3) == ["registry", "work-1", "push-1"]
+      assert length(Enum.uniq(names)) == 9
+      assert %{name: "push-1"} = RunCredentials.push(run)
+    end
+
+    for level <- [nil, :read, :write_no_push] do
+      test "a run with the level #{inspect(level)} has no push entry", ctx do
+        %{document: document, run: run} = work_run!(ctx.scope, "enforce", unquote(level))
+        names = for entry <- Jason.decode!(document)["credentials"], do: entry["name"]
+        assert List.last(names) == "work-1"
+        refute "push-1" in names
+        refute document =~ "push_ref"
+        assert RunCredentials.push(run) == nil
+      end
+    end
+
+    test "a run's harness entries come after push-1, with their hosts in no egress list",
+         ctx do
+      work = work_run!(ctx.scope, "enforce", :write)
+      run = work.run
+
+      [work_row] =
+        Repo.all(from c in RunCredential, where: c.run_id == ^run.id and c.purpose == :work)
+
+      connection = Repo.get!(Apiary.Adapters.Connection, work_row.connection_id)
+
+      grant =
+        Apiary.HarnessReadsFixtures.live_grant_fixture(
+          connection.organisation_id,
+          %{id: connection.adapter_id},
+          connection,
+          "G_harness"
+        )
+
+      harness = [
+        %{
+          "hosts" => ["code.example.org"],
+          "scheme" => "basic",
+          "username" => "x-access",
+          "paths" => ["/acme/harness.git/*"]
+        }
+      ]
+
+      for {name, apply} <- [
+            {"harness-1", harness},
+            {"harness-2", [%{"hosts" => ["tools.example.org"], "scheme" => "bearer"}]}
+          ] do
+        Repo.insert!(%{
+          Ecto.put_meta(work_row, state: :built)
+          | id: nil,
+            name: name,
+            purpose: :harness,
+            access: :read,
+            connection_id: nil,
+            grant_id: grant.id,
+            resources: [%{"resource_ref" => "R_" <> name, "sources" => []}],
+            apply: apply,
+            placeholders: nil
+        })
+      end
+
+      {key, _seed} = work.secrets_key
+
+      {:ok, %{settings: settings}} =
+        Apiary.Runs.Registration.fetch(
+          key,
+          run.node_run_id,
+          Apiary.ContractFixtures.instance_id()
+        )
+
+      decoded = Jason.decode!(settings)
+      names = for entry <- decoded["credentials"], do: entry["name"]
+      assert Enum.take(names, -4) == ["work-1", "push-1", "harness-1", "harness-2"]
+
+      assert List.last(decoded["credentials"]) == %{
+               "name" => "harness-2",
+               "purpose" => "harness",
+               "apply" => [%{"hosts" => ["tools.example.org"], "scheme" => "bearer"}]
+             }
+
+      assert Enum.at(decoded["credentials"], -2)["apply"] == harness
+
+      egress = decoded["security_policy"]["egress"]
+
+      for host <- ["code.example.org", "tools.example.org"] do
+        refute host in egress["allow_first"]
+        refute host in egress["allow"]
+      end
+
+      assert Apiary.ForagerSchemas.validate("run-configuration.schema.json", settings) == :ok
+
+      assert [%{name: "harness-1", hosts: ["code.example.org"]}, %{name: "harness-2"}] =
+               RunCredentials.harness(run)
+
+      assert RunCredentials.harness(nil) == []
+    end
+
     test "under observe has its hosts in allow_first alone", ctx do
       %{document: document} = work_run!(ctx.scope, "observe")
       egress = Jason.decode!(document)["security_policy"]["egress"]
@@ -513,6 +693,8 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
       assert hosts == ["git.example.com", "api.git.example.com"]
       assert RunCredentials.work(%{id: Ecto.UUID.generate()}) == nil
       assert RunCredentials.work(nil) == nil
+      assert RunCredentials.push(%{id: Ecto.UUID.generate()}) == nil
+      assert RunCredentials.push(nil) == nil
     end
 
     test "a secrets request may leave work-1 out, and one that names it is refused", ctx do
@@ -574,6 +756,213 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
     test "are none for no source" do
       assert ComposedConfiguration.stack_hosts([]) == []
       assert ComposedConfiguration.stack_hosts(nil) == []
+    end
+  end
+
+  describe "a run of a workspace with package sources" do
+    @describetag needs: [:factory, :secrets]
+
+    @npm %{
+      hosts: ["npm.example.com", "npm-cdn.example.com"],
+      paths: ["/npm/*", "/tarballs/*"],
+      scheme: "bearer"
+    }
+    @pypi %{
+      hosts: ["pypi.example.com"],
+      paths: ["/simple/*"],
+      scheme: "basic",
+      username: "reader"
+    }
+
+    defp package_run!(scope, mode, sources) do
+      {:ok, _mode} = Policy.set_mode(scope, mode)
+
+      ctx =
+        Apiary.SealedRunsFixtures.sealed_run_fixture(scope, before_claim: marked!(scope, sources))
+
+      Map.merge(ctx, fetched(ctx))
+    end
+
+    test "is given package-N last in credentials, by the secrets' names, with steps read",
+         ctx do
+      %{document: document, run: run} =
+        package_run!(ctx.scope, "enforce", [{"PYPI_TOKEN", @pypi}, {"npm_token", @npm}])
+
+      decoded = Jason.decode!(document)
+
+      # The secrets in the order of their names, whatever their case; no entry has a
+      # `purpose`, so each is a work credential of the contract.
+      assert Enum.take(decoded["credentials"], -2) == [
+               %{
+                 "name" => "package-1",
+                 "steps" => "read",
+                 "apply" => [
+                   %{
+                     "hosts" => ["npm.example.com", "npm-cdn.example.com"],
+                     "scheme" => "bearer",
+                     "paths" => ["/npm/*", "/tarballs/*"]
+                   }
+                 ]
+               },
+               %{
+                 "name" => "package-2",
+                 "steps" => "read",
+                 "apply" => [
+                   %{
+                     "hosts" => ["pypi.example.com"],
+                     "scheme" => "basic",
+                     "username" => "reader",
+                     "paths" => ["/simple/*"]
+                   }
+                 ]
+               }
+             ]
+
+      {"credentials", entries} =
+        document
+        |> Jason.decode!(objects: :ordered_objects)
+        |> Map.get(:values)
+        |> List.keyfind("credentials", 0)
+
+      assert Enum.map(List.last(entries).values, &elem(&1, 0)) == ~w(name steps apply)
+
+      # Neither a value nor a secret's name is in the document.
+      refute document =~ "token-of-"
+      refute document =~ "npm_token"
+      refute document =~ "PYPI_TOKEN"
+
+      egress = decoded["security_policy"]["egress"]
+      assert egress["mode"] == "enforce"
+
+      for host <- ~w(npm.example.com npm-cdn.example.com pypi.example.com) do
+        assert host in egress["allow_first"]
+        assert host in egress["allow"]
+      end
+
+      assert egress["allow_first"] == Enum.uniq(egress["allow_first"])
+      assert Schema.validate(document) == :ok
+      assert Apiary.ForagerSchemas.validate("run-configuration.schema.json", document) == :ok
+
+      # The rows the claim stored: the secret and the fingerprint of its value, no value.
+      assert [%{name: "package-1", row: one}, %{name: "package-2", hosts: ["pypi.example.com"]}] =
+               RunPackageSources.entries(run)
+
+      assert one.position == 1
+      assert byte_size(one.fingerprint) == 32
+      {:ok, secrets} = Apiary.Secrets.list_secrets(ctx.scope)
+      assert one.secret_id == Enum.find(secrets, &(&1.name == "npm_token")).id
+      assert RunPackageSources.entries(%{id: Ecto.UUID.generate()}) == []
+      assert RunPackageSources.entries(nil) == []
+    end
+
+    test "under observe has its hosts in allow_first alone", ctx do
+      %{document: document} = package_run!(ctx.scope, "observe", [{"NPM_TOKEN", @npm}])
+      decoded = Jason.decode!(document)
+      egress = decoded["security_policy"]["egress"]
+
+      assert List.last(decoded["credentials"])["name"] == "package-1"
+      assert egress["mode"] == "observe"
+      assert "npm.example.com" in egress["allow_first"]
+      assert "npm-cdn.example.com" in egress["allow_first"]
+      refute "npm.example.com" in egress["allow"]
+      refute "npm-cdn.example.com" in egress["allow"]
+      assert Apiary.ForagerSchemas.validate("run-configuration.schema.json", document) == :ok
+    end
+
+    test "keeps its entries when the secret changes or goes after the claim", ctx do
+      %{run: run, digest: digest} =
+        ctx = Map.merge(ctx, package_run!(ctx.scope, "enforce", [{"NPM_TOKEN", @npm}]))
+
+      {:ok, secrets} = Apiary.Secrets.list_secrets(ctx.scope)
+      secret = Enum.find(secrets, &(&1.name == "NPM_TOKEN"))
+
+      {:ok, changed} =
+        Apiary.Secrets.mark_package_source(ctx.scope, secret, %{hosts: ["other.example.com"]})
+
+      assert %{digest: ^digest} = fetched(ctx)
+
+      {:ok, _unmarked} = Apiary.Secrets.unmark_package_source(ctx.scope, changed)
+      {:ok, _deleted} = Apiary.Secrets.delete_secret(ctx.scope, secret)
+      assert %{digest: ^digest, document: document} = fetched(ctx)
+      assert document =~ "npm.example.com"
+
+      assert [%{name: "package-1", row: %{secret_id: nil}}] = RunPackageSources.entries(run)
+    end
+
+    test "a run of a workspace with none has no package entry", ctx do
+      {:ok, _secret} = Apiary.Secrets.create_secret(ctx.scope, %{name: "PLAIN", value: "plain"})
+      %{document: document, run: run} = package_run!(ctx.scope, "enforce", [])
+
+      refute document =~ "package-"
+      refute document =~ ~s("steps")
+      assert RunPackageSources.entries(run) == []
+    end
+
+    # The registry credential and the push entry are in the run's credentials only where
+    # `registry` is on.
+    @tag needs: [:factory, :secrets, :registry]
+    test "a write run is given its package sources after push-1", ctx do
+      %{document: document} =
+        work_run!(ctx.scope, "enforce", :write,
+          before_claim: marked!(ctx.scope, [{"NPM_TOKEN", @npm}])
+        )
+
+      names = for entry <- Jason.decode!(document)["credentials"], do: entry["name"]
+      assert Enum.take(names, -4) == ["registry", "work-1", "push-1", "package-1"]
+      assert Schema.validate(document) == :ok
+      assert Apiary.ForagerSchemas.validate("run-configuration.schema.json", document) == :ok
+    end
+  end
+
+  describe "a document composed with credentials" do
+    defp package_members(count) do
+      for n <- 1..count//1 do
+        %{
+          name: "package-#{n}",
+          entry: %{"name" => "package-#{n}"},
+          hosts: ["packages-#{n}.example.com"]
+        }
+      end
+    end
+
+    test "counts the package sources among its 16" do
+      members = Map.put(key_members(6), :package, package_members(10))
+
+      assert {:composed, bytes, nil} =
+               ComposedConfiguration.shape(@document, nil, false, false, members)
+
+      decoded = Jason.decode!(bytes)
+      assert length(decoded["credentials"]) == 16
+      assert List.last(decoded["credentials"]) == %{"name" => "package-10"}
+      assert "packages-10.example.com" in decoded["security_policy"]["egress"]["allow_first"]
+
+      members = Map.put(key_members(6), :package, package_members(11))
+
+      assert ComposedConfiguration.shape(@document, nil, false, false, members) ==
+               {:error, {:credentials_too_many, 17}}
+
+      # Package sources alone compose a document.
+      alone = %{variables: nil, credential: nil, package: package_members(1)}
+
+      assert {:composed, bytes, nil} =
+               ComposedConfiguration.shape(@document, nil, false, false, alone)
+
+      assert Jason.decode!(bytes)["credentials"] == [%{"name" => "package-1"}]
+    end
+
+    defp key_members(count) do
+      keys = for n <- 1..count, do: %{name: "con_1-#{n}", entry: %{"name" => "con_1-#{n}"}}
+      %{variables: nil, credential: %{name: "con_1-1", hosts: [], keys: keys}}
+    end
+
+    test "takes 16 and refuses 17, with credentials_too_many" do
+      assert {:composed, bytes, nil} =
+               ComposedConfiguration.shape(@document, nil, false, false, key_members(16))
+
+      assert length(Jason.decode!(bytes)["credentials"]) == 16
+
+      assert ComposedConfiguration.shape(@document, nil, false, false, key_members(17)) ==
+               {:error, {:credentials_too_many, 17}}
     end
   end
 
@@ -737,9 +1126,9 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
   describe "a run whose harness walk pinned sources" do
     @describetag needs: :factory
 
-    # The run's walk with `pins` and no link, as for a public stack, and the document its
-    # reload gives.
-    defp pinned_run!(scope, pins) do
+    # A sealed run whose walk has `pins` and no link, as for a public stack, and whose
+    # stored documents are `documents`, unchanged for nil; `run` as stored after both.
+    defp walked_run!(scope, pins, documents) do
       ctx = Apiary.SealedRunsFixtures.sealed_run_fixture(scope)
 
       {1, _rows} =
@@ -750,6 +1139,19 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
           set: [pins: pins, harness_links: []]
         )
 
+      if documents do
+        {1, _rows} =
+          Repo.update_all(from(r in Apiary.Runs.Run, where: r.id == ^ctx.run.id),
+            set: [run_documents: documents]
+          )
+      end
+
+      %{ctx | run: Repo.get!(Apiary.Runs.Run, ctx.run.id)}
+    end
+
+    # The run's walk with `pins` and no link, and the document its reload gives.
+    defp pinned_run!(scope, pins, documents \\ nil) do
+      ctx = walked_run!(scope, pins, documents)
       {key, _seed} = ctx.secrets_key
 
       {:ok, %{settings: settings, digest: digest}} =
@@ -798,6 +1200,56 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
     test "with no pin is given no stack_hosts", ctx do
       %{document: document} = pinned_run!(ctx.scope, [])
       refute Map.has_key?(Jason.decode!(document), "stack_hosts")
+    end
+
+    defp pins(count), do: for(n <- 1..count, do: pin("https://git#{n}.example/acme/stack"))
+
+    test "gets the served digest from the events endpoint, which reads the run's row", ctx do
+      %{run: run, document: document, digest: digest, secrets_key: {key, _seed}} =
+        pinned_run!(ctx.scope, [pin("https://git.example/acme/stack")])
+
+      assert Jason.decode!(document)["stack_hosts"] == ["git.example"]
+
+      # A batch of a run the caller does not hold: the run is read by its subject.
+      batch = %Batch{subject: run.node_run_id, events: []}
+      assert Serving.digest_for(key, nil, batch, nil) == digest
+      assert Serving.digest_for(key, run, batch, nil) == digest
+    end
+
+    test "with 33 pins of other hosts composes no document: 33 stack hosts", ctx do
+      %{run: run, secrets_key: {key, _seed}} = walked_run!(ctx.scope, pins(33), nil)
+      assert {:ok, members} = ComposedConfiguration.members(run)
+      assert length(members.stack_hosts) == 33
+
+      assert ComposedConfiguration.shape(@document, nil, false, false, members) ==
+               {:error, {:stack_hosts_too_many, 33}}
+
+      instance_id = Apiary.ContractFixtures.instance_id()
+
+      assert Apiary.Runs.Registration.fetch(key, run.node_run_id, instance_id) ==
+               {:error, :unavailable}
+    end
+
+    test "takes no host from a source in the run's stored documents", ctx do
+      module = %{
+        "name" => "forge-submit",
+        "source" => %{"git" => "https://modules.example.org/acme/m", "ref" => "main"}
+      }
+
+      documents =
+        Jason.encode!(
+          Jason.OrderedObject.new([
+            {"step", "explore"},
+            {"submit_module", module},
+            {"submit", %{"type" => "code-change", "send" => "end_of_run"}},
+            {"inputs", %{"version" => 1}}
+          ])
+        )
+
+      %{document: document} =
+        pinned_run!(ctx.scope, [pin("https://git.example/acme/stack")], documents)
+
+      assert Jason.decode!(document)["stack_hosts"] == ["git.example"]
     end
   end
 end

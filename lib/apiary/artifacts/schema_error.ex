@@ -7,10 +7,27 @@ defmodule Apiary.Artifacts.SchemaError do
   # "First" is in one order for one file and one schema: JSV's errors sorted by their
   # data path, segment by segment, then by keyword, the ties in JSV's order. An error
   # that only points at a deeper one, such as "property 'gaps' did not conform to the
-  # property schema", is passed over while a deeper error exists. With `unwrap: true`, as
-  # for the type `mockup`, an `allOf` error, which a `$ref` to a definition with a limit
-  # on its length makes, is the errors of its schemas that failed, so "value did not
-  # conform to all of the given schemas" is replaced by the failing limit's message.
+  # property schema", is passed over while a deeper error exists. An `if` error is the
+  # errors of its failed `then` or `else` schema, each with its path, so "value validated
+  # 'if' but not 'then'" is replaced by a message such as "property 'fix' is not
+  # allowed"; an `if` error with none keeps its message. An `if` inside an `allOf` is
+  # read so only with `unwrap: true`, or with `unwrap: :conditions` where every failed
+  # schema of the `allOf` is an `if`. Outside an `allOf` are the check on a verdict's
+  # point (`verdict.schema.json`) and the two checks in `questions.schema.json` that an
+  # answer with option null has a note. A verdict's top-level checks, the checks on a
+  # question in `questions.schema.json` (its answer, its decision, and an output in
+  # `about` where an option has `proposal`) and every `if` in `review-comments.schema.json`
+  # sit inside an `allOf`. With `unwrap: :conditions`, as for the type `questions`, a
+  # question with `proposal` and the `about` `{"work_item": true}` fails as "property
+  # 'type' is required" at the question's `about`, and an `allOf` of a length limit keeps
+  # its message. With
+  # `unwrap: true`, as for the type `mockup`, an `allOf` error, which a `$ref` to a
+  # definition with a limit on its length makes, is the errors of its schemas that
+  # failed, so "value did not conform to all of the given schemas" is replaced by the
+  # failing limit's message. With either, a `oneOf` that no schema matched, as a question's
+  # `about` in `questions.schema.json`, is the errors of the schema the value is closest
+  # to (`failed/2`): an `item` of the acceptance criteria that is no criterion id fails at
+  # `#/questions/0/about/item` with its pattern.
   #
   # Both strings come from the file: a member name is part of the path, and a message
   # can quote a member name or a value. Each is cut to at most 1,024 bytes before its
@@ -31,13 +48,16 @@ defmodule Apiary.Artifacts.SchemaError do
   @typedoc "Where a structured file fails its JSON Schema, and why."
   @type t :: %{path: String.t(), error: String.t()}
 
-  # first/2 is the first failing place of JSV's `error`; `opts` is `[]` or
-  # `[unwrap: true]`, which reads the errors inside an `allOf`.
+  # first/2 is the first failing place of JSV's `error`; `opts` is `[]`,
+  # `[unwrap: true]`, which reads the errors inside an `allOf`, or
+  # `[unwrap: :conditions]`, which reads them only where each failed schema of the
+  # `allOf` is an `if`. The errors inside an `if` are read with each.
   @doc false
   @spec first(JSV.ValidationError.t(), keyword) :: t
   def first(%JSV.ValidationError{errors: errors}, opts \\ []) do
-    errors =
-      if Keyword.get(opts, :unwrap, false), do: Enum.flat_map(errors, &failed/1), else: errors
+    all_of? = Keyword.get(opts, :unwrap, false)
+    true = all_of? in [true, false, :conditions]
+    errors = Enum.flat_map(errors, &failed(&1, all_of?))
 
     sorted = Enum.sort_by(errors, &{Enum.reverse(&1.data_path), &1.kind})
 
@@ -62,17 +82,61 @@ defmodule Apiary.Artifacts.SchemaError do
     }
   end
 
-  # An `allOf` error is the errors of its failed schemas, each read the same way.
-  defp failed(%{kind: :allOf, args: args} = error) do
-    nested =
-      for {_index, %{errors: errors}} <- Keyword.get(args, :invalidated, []),
-          error <- errors,
-          do: error
-
-    if nested == [], do: [error], else: Enum.flat_map(nested, &failed/1)
+  # An `allOf` error, where `all_of?` is true, or `:conditions` and each of its failed
+  # schemas is an `if`, is the errors of its failed schemas, and an `if` error the errors
+  # of its failed `then` or `else` schema, each read the same way.
+  defp failed(%{kind: :allOf, args: args} = error, true) do
+    unwrapped(error, all_of_errors(args), true)
   end
 
-  defp failed(error), do: [error]
+  defp failed(%{kind: :allOf, args: args} = error, :conditions) do
+    nested = all_of_errors(args)
+
+    if nested != [] and Enum.all?(nested, &(&1.kind == :jsv@if)),
+      do: unwrapped(error, nested, :conditions),
+      else: [error]
+  end
+
+  defp failed(%{kind: :jsv@if, args: args} = error, all_of?) do
+    nested =
+      case Keyword.get(args, :after_err_vctx) do
+        %{errors: errors} -> :lists.flatten(errors)
+        _none -> []
+      end
+
+    unwrapped(error, nested, all_of?)
+  end
+
+  # A `oneOf` error where no schema matched, read with `unwrap`, is the errors of the one
+  # schema that has an error at a place deeper than the `oneOf`'s, not counting an error
+  # that its parent reports (`message/1`): the shape the value is closest to. Where no
+  # schema's errors, or more than one's, reach deeper, it keeps its message.
+  defp failed(%{kind: :oneOf, args: args, data_path: path} = error, all_of?)
+       when all_of? in [true, :conditions] do
+    deeper =
+      for {_index, %{errors: errors}} <- Keyword.get(args, :invalidated, []),
+          nested = Enum.flat_map(:lists.flatten(errors), &failed(&1, all_of?)),
+          Enum.any?(nested, &(length(&1.data_path) > length(path) and leaf?(&1))),
+          do: nested
+
+    case deeper do
+      [nested] -> nested
+      _none_or_more -> [error]
+    end
+  end
+
+  defp failed(error, _all_of?), do: [error]
+
+  defp all_of_errors(args) do
+    for {_index, %{errors: errors}} <- Keyword.get(args, :invalidated, []),
+        error <- :lists.flatten(errors),
+        do: error
+  end
+
+  defp unwrapped(error, [], _all_of?), do: [error]
+  defp unwrapped(_error, nested, all_of?), do: Enum.flat_map(nested, &failed(&1, all_of?))
+
+  defp leaf?(error), do: match?({:leaf, _message}, message(error))
 
   defp first_pointer([error | _rest]) do
     {_level, message} = message(error)

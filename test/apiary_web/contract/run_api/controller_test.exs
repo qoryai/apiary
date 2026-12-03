@@ -17,10 +17,11 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
   import Apiary.SealedRunsFixtures
 
   alias Apiary.Repo
-  alias Apiary.Artifacts.ArtifactFile
+  alias Apiary.Artifacts.{ArtifactFile, Version}
   alias Apiary.Dispatches.{DispatchRun, Inputs}
+  alias Apiary.Harnesses.RunHarness
   alias Apiary.Runs.Run
-  alias Apiary.Stages.{Check, GateDecision}
+  alias Apiary.Stages.{Check, GateDecision, Session}
   alias Apiary.WorkItems.WorkItem
   alias Apiary.SigningKey
   alias ApiaryWeb.Contract.{RawBody, SignedAnswer}
@@ -165,6 +166,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
           user_id: ctx.scope.user.id,
           stage_id: @explore,
           kind: kind,
+          take_in: work_item.take_in,
           inserted_at: DateTime.utc_now()
         ] ++ fields
       )
@@ -302,7 +304,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
               read(ctx, "/work-item", run_id: "not-a-run"),
               read(ctx, "/artifacts", key: other.key),
               write(ctx, "/verdict", %{"verdict" => "passed"}, key: other.key),
-              write(ctx, "/artifacts", push_body("explainer", [{"a.md", "text/markdown", "x"}]),
+              write(ctx, "/artifacts", push_body("walkthrough", [{"a.md", "text/markdown", "x"}]),
                 run_id: other.run.node_run_id
               )
             ] do
@@ -312,6 +314,33 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
 
       assert Enum.uniq(answers) == [{404, ~s({"error":"not_found"})}]
       assert RunApiStubs.pushed() == []
+    end
+
+    test "a POST with a query is 201 signed with the query, and 401 signed without it", ctx do
+      {key, seed} = ctx.key
+      path = "/v1/runs/#{ctx.run.node_run_id}/verdict"
+      body = Jason.encode!(%{"verdict" => "passed"})
+
+      post = fn signed_target ->
+        build_conn()
+        |> Plug.Conn.assign(:raw_body, body)
+        |> signed_post(key.key_id, seed, body,
+          target: path <> "?session=1",
+          signature: sign_request(seed, key.key_id, instance_id(), "POST", signed_target, body),
+          content_type: "application/json",
+          delivery: nil
+        )
+      end
+
+      conn = post.(path)
+      assert json_response(conn, 401) == %{"error" => "unauthorized"}
+      assert get_resp_header(conn, "x-qory-signature-ed25519") == []
+      assert RunApiStubs.pushed() == []
+
+      conn = post.(path <> "?session=1")
+      assert signed_answer?(conn)
+      assert json_response(conn, 201)["artifact"]["type"] == "verdict"
+      assert [_verdict] = RunApiStubs.pushed()
     end
   end
 
@@ -363,6 +392,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert body["stage"] == %{
                "id" => @explore,
                "name" => "Explore",
+               "slug" => "explore",
                "round" => 1,
                "rounds" => nil,
                "state" => "running"
@@ -380,6 +410,329 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       refute Map.has_key?(body, "domain")
     end
 
+    test "lists, after a move back, a version of the stage left, marked from move", ctx do
+      shape = "st_p9w5cvh311"
+      build = "st_6ns22c4pav"
+      people = %{"inputs" => [], "sequence" => [], "outputs" => []}
+      gate = %{"kind" => "person", "approvers" => "members"}
+
+      stages = [
+        Map.merge(people, %{"id" => @explore, "name" => "Explore", "gate" => gate}),
+        Map.merge(people, %{
+          "id" => shape,
+          "name" => "Shape",
+          "gate" => gate,
+          "inputs" => [%{"type" => "proposal", "required" => true}]
+        }),
+        Map.merge(people, %{
+          "id" => build,
+          "name" => "Build",
+          "gate" => gate,
+          "outputs" => [%{"type" => "screenshot", "required" => false}]
+        })
+      ]
+
+      document = %{"schema" => "qory.process/v1", "machine" => "default", "stages" => stages}
+      {:ok, version} = Apiary.Processes.save(ctx.scope, ctx.work_item_workspace, document)
+      version = Repo.get!(Apiary.Processes.Version, version.id)
+
+      screenshot =
+        store!(ctx, "screenshot", [file("one.png", "image/png", @png)], stage_id: build)
+
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
+          set: [
+            process_version_id: version.id,
+            stage_id: shape,
+            stage_state: :at_gate,
+            stage_round: 0,
+            stage_entry: 0,
+            stage_entered_at: DateTime.utc_now()
+          ]
+        )
+
+      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+
+      assert [] =
+               json_response(read(ctx, "/work-item"), 200)["inputs"] |> Enum.filter(& &1["from"])
+
+      decide!(ctx, :move,
+        stage_id: build,
+        to_stage_id: shape,
+        take_in: work_item.take_in,
+        left_stage_entered_at: DateTime.add(DateTime.utc_now(), -60, :second),
+        inserted_at: DateTime.add(DateTime.utc_now(), 60, :second)
+      )
+
+      conn = read(ctx, "/work-item")
+      body = json_response(conn, 200)
+
+      assert body["inputs"] == [
+               %{"type" => "proposal", "required" => true, "version" => nil},
+               %{
+                 "type" => "screenshot",
+                 "required" => false,
+                 "version" => %{"id" => screenshot.public_id, "number" => 1},
+                 "from" => "move"
+               }
+             ]
+
+      ordered = Jason.decode!(conn.resp_body, objects: :ordered_objects)
+      [_unmarked, marked] = ordered["inputs"]
+      assert Enum.map(marked.values, &elem(&1, 0)) == ~w(type required version from)
+    end
+
+    test "lists, after a return, Verify's newest verdict and verification, marked from return",
+         ctx do
+      build = "st_6ns22c4pav"
+      verify = "st_m1mqbeywdg"
+      people = %{"inputs" => [], "sequence" => [], "outputs" => []}
+      gate = %{"kind" => "person", "approvers" => "members"}
+
+      stages = [
+        Map.merge(people, %{"id" => @explore, "name" => "Explore", "gate" => gate}),
+        Map.merge(people, %{"id" => build, "name" => "Build", "gate" => gate}),
+        Map.merge(people, %{"id" => verify, "name" => "Verify", "gate" => gate})
+      ]
+
+      document = %{"schema" => "qory.process/v1", "machine" => "default", "stages" => stages}
+      {:ok, version} = Apiary.Processes.save(ctx.scope, ctx.work_item_workspace, document)
+
+      verification =
+        store!(
+          ctx,
+          "verification",
+          [
+            file(
+              "verification.json",
+              "application/json",
+              Jason.encode!(Apiary.StagesFixtures.verification_document())
+            )
+          ],
+          stage_id: verify
+        )
+
+      {:ok, verdict} =
+        Apiary.Stages.Artifacts.push_json(
+          {:run, ctx.dispatch_run},
+          ctx.work_item,
+          "verdict",
+          %{"verdict" => "changes-requested"},
+          stage_id: verify
+        )
+
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
+          set: [
+            process_version_id: version.id,
+            stage_id: build,
+            stage_state: :running,
+            stage_round: 1,
+            stage_entry: 0,
+            stage_entered_at: DateTime.utc_now()
+          ]
+        )
+
+      # The run of Verify that ended and returned the work item to Build.
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^ctx.dispatch_run.id),
+          set: [stage_id: verify, returned_to: build, returned_at: DateTime.utc_now()]
+        )
+
+      conn = read(ctx, "/work-item")
+      body = json_response(conn, 200)
+
+      assert body["inputs"] == [
+               %{
+                 "type" => "verdict",
+                 "required" => false,
+                 "version" => %{"id" => verdict.public_id, "number" => 1},
+                 "from" => "return"
+               },
+               %{
+                 "type" => "verification",
+                 "required" => false,
+                 "version" => %{"id" => verification.public_id, "number" => 1},
+                 "from" => "return"
+               }
+             ]
+
+      ordered = Jason.decode!(conn.resp_body, objects: :ordered_objects)
+      [marked, _verification] = ordered["inputs"]
+      assert Enum.map(marked.values, &elem(&1, 0)) == ~w(type required version from)
+      assert body["notes"] == []
+    end
+
+    test "leaves out the move that resolved an escalation, and lists the escalation", ctx do
+      place!(ctx)
+      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+      now = DateTime.utc_now()
+
+      escalation =
+        Repo.insert!(%Apiary.Stages.Escalation{
+          organisation_id: work_item.organisation_id,
+          workspace_id: work_item.workspace_id,
+          work_item_id: work_item.id,
+          process_version_id: Apiary.Processes.version_for(work_item).id,
+          stage_id: @explore,
+          round: 1,
+          cause: :run_stopped,
+          points: [],
+          resolution: :move_back,
+          note: "Start again.",
+          resolved_by_id: ctx.scope.user.id,
+          resolved_at: now,
+          inserted_at: now
+        })
+
+      decide!(ctx, :move, escalation_id: escalation.id, to_stage_id: @explore)
+      decide!(ctx, :move, note: "Back to Explore.")
+
+      assert [%{"kind" => "escalation", "note" => "Start again."}, %{"kind" => "move"} = move] =
+               json_response(read(ctx, "/work-item"), 200)["notes"]
+
+      assert move["note"] == "Back to Explore."
+    end
+
+    test "lists, after a switch of track, the escalation in the notes and not the switch", ctx do
+      shape = "st_p9w5cvh311"
+      build = "st_6ns22c4pav"
+      people = %{"inputs" => [], "sequence" => [], "outputs" => []}
+      gate = %{"kind" => "person", "approvers" => "members"}
+
+      stages = [
+        Map.merge(people, %{
+          "id" => @explore,
+          "name" => "Explore",
+          "gate" => Map.put(gate, "tracks", ["standard", "fast-track"])
+        }),
+        Map.merge(people, %{
+          "id" => shape,
+          "name" => "Shape",
+          "gate" => gate,
+          "when" => %{"track" => "standard"}
+        }),
+        Map.merge(people, %{"id" => build, "name" => "Build", "gate" => gate})
+      ]
+
+      document = %{
+        "schema" => "qory.process/v1",
+        "machine" => "default",
+        "tracks" => [
+          %{"id" => "standard", "name" => "Standard"},
+          %{"id" => "fast-track", "name" => "Fast track"}
+        ],
+        "stages" => stages
+      }
+
+      {:ok, version} = Apiary.Processes.save(ctx.scope, ctx.work_item_workspace, document)
+      version = Repo.get!(Apiary.Processes.Version, version.id)
+
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
+          set: [
+            process_version_id: version.id,
+            stage_id: build,
+            stage_state: :escalated,
+            stage_round: 1,
+            stage_entry: 0,
+            stage_entered_at: DateTime.utc_now()
+          ]
+        )
+
+      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+      decide!(ctx, :approve, track: "fast-track", take_in: work_item.take_in)
+      now = DateTime.utc_now()
+
+      Repo.insert!(%Apiary.Stages.Escalation{
+        organisation_id: work_item.organisation_id,
+        workspace_id: work_item.workspace_id,
+        work_item_id: work_item.id,
+        process_version_id: version.id,
+        stage_id: build,
+        round: 1,
+        cause: :escalate,
+        points: [%{"text" => "The change alters what the product does.", "action" => "run_again"}],
+        inserted_at: now
+      })
+
+      assert {:ok, %WorkItem{stage_id: ^shape}} =
+               Apiary.Stages.resolve_escalation(
+                 ctx.scope,
+                 work_item,
+                 {:switch, "standard"},
+                 "Write a spec first.",
+                 expect_stage: build
+               )
+
+      assert [%{"kind" => "escalation", "note" => "Write a spec first."}] =
+               json_response(read(ctx, "/work-item"), 200)["notes"]
+    end
+
+    test "the stage's slug is the name POST findings takes for it, also for a name two stages share",
+         ctx do
+      review = "st_p9w5cvh311"
+      also_review = "st_6ns22c4pav"
+      turkish = "st_m1mqbeywdg"
+      people = %{"inputs" => [], "sequence" => [], "outputs" => []}
+      gate = %{"kind" => "person", "approvers" => "members"}
+
+      stages =
+        for {id, name} <- [
+              {@explore, "Explore"},
+              {review, "Review"},
+              {also_review, "review!"},
+              {turkish, "İnceleme"}
+            ],
+            do: Map.merge(people, %{"id" => id, "name" => name, "gate" => gate})
+
+      document = %{"schema" => "qory.process/v1", "machine" => "default", "stages" => stages}
+      {:ok, version} = Apiary.Processes.save(ctx.scope, ctx.work_item_workspace, document)
+
+      slug = fn stage_id ->
+        {1, _rows} =
+          Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
+            set: [
+              process_version_id: version.id,
+              stage_id: stage_id,
+              stage_state: :at_gate,
+              stage_round: 0,
+              stage_entry: 0
+            ]
+          )
+
+        json_response(read(ctx, "/work-item"), 200)["stage"]["slug"]
+      end
+
+      names = Apiary.Findings.stage_names(document)
+
+      # Two stages whose names give `review` each take the characters of their id.
+      assert slug.(review) == "p9w5cvh311"
+      assert slug.(also_review) == "6ns22c4pav"
+      assert slug.(turkish) == "i-nceleme"
+      assert slug.(@explore) == "explore"
+
+      for id <- [@explore, review, also_review, turkish],
+          do: assert(slug.(id) == names[id])
+    end
+
+    test "has the take in that the work item is in at each read", ctx do
+      conn = read(ctx, "/work-item")
+      assert json_response(conn, 200)["work_item"]["take_in"] == %{"number" => 1}
+
+      ordered = Jason.decode!(conn.resp_body, objects: :ordered_objects)
+      assert Enum.map(ordered["work_item"].values, &elem(&1, 0)) == ~w(id number url take_in)
+
+      # A take in again ends the work item's runs first, so the column is set here: the
+      # next read of the same run shows the new take in.
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id), set: [take_in: 2])
+
+      assert json_response(read(ctx, "/work-item"), 200)["work_item"]["take_in"] == %{
+               "number" => 2
+             }
+    end
+
     test "a work item the stage runner has not placed has the run's stage id alone", ctx do
       {1, _rows} =
         Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
@@ -391,6 +744,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert body["stage"] == %{
                "id" => @explore,
                "name" => nil,
+               "slug" => nil,
                "round" => nil,
                "rounds" => nil,
                "state" => nil
@@ -398,6 +752,65 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
 
       assert body["inputs"] == []
       assert body["outputs"] == []
+    end
+
+    test "a run with no repository, outside a software factory, has its stage and outputs",
+         ctx do
+      place!(ctx)
+      with_repository = read(ctx, "/work-item")
+
+      %{scope: scope} = sign_up_fixture()
+      scope = with_domain(scope, "example")
+      fixture = sealed_run_fixture(scope, work_item: %{target_system: nil, target_path: nil})
+      dispatch_run = Repo.get!(DispatchRun, fixture.run.dispatch_run_id)
+      work_item = Repo.get!(WorkItem, dispatch_run.work_item_id)
+      # A run's repository is its work item's target: `ctx`'s has one, this run none.
+      assert {ctx.work_item.target_system, ctx.work_item.target_path} ==
+               {"forge.example.com", "acme/shop"}
+
+      assert {work_item.target_system, work_item.target_path} == {nil, nil}
+
+      document = Apiary.Processes.version_for(work_item).document
+      [stage | _later] = document["stages"]
+
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
+          set: [stage_id: stage["id"], stage_state: :running, stage_round: 1, stage_entry: 0]
+        )
+
+      conn = read(%{run: fixture.run, key: fixture.secrets_key}, "/work-item")
+      body = json_response(conn, 200)
+
+      assert body["stage"] == %{
+               "id" => stage["id"],
+               "name" => stage["name"],
+               "slug" => Apiary.Findings.stage_name(document, stage["id"]),
+               "round" => 1,
+               "rounds" => nil,
+               "state" => "running"
+             }
+
+      assert body["outputs"] ==
+               for(
+                 output <- stage["outputs"],
+                 do: %{
+                   "type" => output["type"],
+                   "required" => output["required"] == true,
+                   "version" => nil,
+                   "check" => "missing"
+                 }
+               )
+
+      assert body["outputs"] != []
+
+      # The same members in the same order as a run with repositories has.
+      members = &Enum.map(&1.values, fn {key, _value} -> key end)
+      ordered = Jason.decode!(conn.resp_body, objects: :ordered_objects)
+      expected = Jason.decode!(with_repository.resp_body, objects: :ordered_objects)
+      assert members.(ordered) == members.(expected)
+      assert members.(ordered["stage"]) == members.(expected["stage"])
+      [expected_output | _more] = expected["outputs"]
+      for output <- ordered["outputs"], do: assert(members.(output) == members.(expected_output))
     end
 
     test "has the notes, oldest first, each person by name, a failed check by none", ctx do
@@ -432,22 +845,27 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
 
       assert body["notes"] == [
                %{
+                 "id" => first.public_id,
                  "kind" => "request_changes",
                  "stage_id" => @explore,
                  "by" => %{"name" => name},
                  "note" => "Add the empty cart.",
+                 "criteria" => [],
                  "artifact_version_id" => version.public_id,
                  "at" => at(first.inserted_at)
                },
                %{
+                 "id" => second.public_id,
                  "kind" => "move",
                  "stage_id" => @explore,
                  "by" => %{"name" => name},
                  "note" => "Back to Explore.",
+                 "criteria" => [],
                  "artifact_version_id" => nil,
                  "at" => at(second.inserted_at)
                },
                %{
+                 "id" => nil,
                  "kind" => "check",
                  "stage_id" => @explore,
                  "by" => nil,
@@ -456,6 +874,174 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                  "at" => at(check.inserted_at)
                }
              ]
+    end
+
+    test "has the criteria of a request for changes, a move and an escalation, and none on a check or an answer",
+         ctx do
+      place!(ctx)
+      # After the work item was taken in: an escalation with no run belongs to the take in
+      # it was resolved in.
+      time = fn seconds -> DateTime.add(DateTime.utc_now(), seconds, :second) end
+
+      request =
+        decide!(ctx, :request_changes,
+          note: "Add the empty cart.",
+          criteria: ["ac-1", "ac-3"],
+          inserted_at: time.(1)
+        )
+
+      move = decide!(ctx, :move, note: "Back to Explore.", inserted_at: time.(2))
+      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+
+      Repo.insert!(%Apiary.Stages.Escalation{
+        organisation_id: work_item.organisation_id,
+        workspace_id: work_item.workspace_id,
+        work_item_id: work_item.id,
+        process_version_id: Apiary.Processes.version_for(work_item).id,
+        stage_id: @explore,
+        round: 1,
+        cause: :escalate,
+        points: [],
+        resolution: :another_round,
+        note: "Keep the coupon.",
+        criteria: ["ac-2"],
+        resolved_by_id: ctx.scope.user.id,
+        resolved_at: time.(3),
+        inserted_at: time.(3)
+      })
+
+      Repo.insert!(%Check{
+        organisation_id: work_item.organisation_id,
+        workspace_id: work_item.workspace_id,
+        work_item_id: work_item.id,
+        process_version_id: Apiary.Processes.version_for(work_item).id,
+        stage_id: @explore,
+        round: 2,
+        gaps: "proposal: no version of this stage.",
+        inserted_at: time.(4)
+      })
+
+      notes = json_response(read(ctx, "/work-item"), 200)["notes"]
+
+      assert Enum.map(notes, &{&1["kind"], &1["criteria"]}) == [
+               {"request_changes", ["ac-1", "ac-3"]},
+               {"move", []},
+               {"escalation", ["ac-2"]},
+               {"check", nil}
+             ]
+
+      assert [request.public_id, move.public_id] == notes |> Enum.take(2) |> Enum.map(& &1["id"])
+      refute Map.has_key?(List.last(notes), "criteria")
+
+      # An answer and a review comment have no `criteria` either.
+      {_questions, _review_comments, answer, comment} = given!(ctx)
+      notes = json_response(read(ctx, "/work-item"), 200)["notes"]
+      answers = Enum.filter(notes, &(&1["kind"] == "answer"))
+
+      assert MapSet.new(answers, & &1["id"]) == MapSet.new([answer, comment])
+      refute Enum.any?(answers, &Map.has_key?(&1, "criteria"))
+    end
+
+    test "has only the open notes: a later approval of the stage closes them", ctx do
+      place!(ctx)
+      shape = "st_p9w5cvh311"
+      time = fn seconds -> DateTime.add(DateTime.utc_now(), seconds - 60, :second) end
+
+      # Explore's request and failed check, then Explore's approval.
+      decide!(ctx, :request_changes, note: "Add the empty cart.", inserted_at: time.(1))
+      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+
+      Repo.insert!(%Check{
+        organisation_id: work_item.organisation_id,
+        workspace_id: work_item.workspace_id,
+        work_item_id: work_item.id,
+        process_version_id: Apiary.Processes.version_for(work_item).id,
+        stage_id: @explore,
+        round: 2,
+        gaps: "proposal: no version of this stage.",
+        inserted_at: time.(1)
+      })
+
+      decide!(ctx, :approve, inserted_at: time.(2))
+      # A move from Shape back to Explore, which Explore has not passed since.
+      move =
+        decide!(ctx, :move,
+          stage_id: shape,
+          to_stage_id: @explore,
+          note: "Back to Explore.",
+          inserted_at: time.(3)
+        )
+
+      # Shape's request, then the automatic approval of Shape's gate none.
+      decide!(ctx, :request_changes, stage_id: shape, note: "Split it.", inserted_at: time.(4))
+
+      decide!(ctx, :approve,
+        stage_id: shape,
+        user_id: nil,
+        automatic: true,
+        inserted_at: time.(5)
+      )
+
+      open = decide!(ctx, :request_changes, note: "Keep the coupon.", inserted_at: time.(6))
+
+      body = json_response(read(ctx, "/work-item"), 200)
+      name = Inputs.person_name(ctx.scope.user.id)
+
+      assert body["notes"] == [
+               %{
+                 "id" => move.public_id,
+                 "kind" => "move",
+                 "stage_id" => shape,
+                 "by" => %{"name" => name},
+                 "note" => "Back to Explore.",
+                 "criteria" => [],
+                 "artifact_version_id" => nil,
+                 "at" => at(move.inserted_at)
+               },
+               %{
+                 "id" => open.public_id,
+                 "kind" => "request_changes",
+                 "stage_id" => @explore,
+                 "by" => %{"name" => name},
+                 "note" => "Keep the coupon.",
+                 "criteria" => [],
+                 "artifact_version_id" => nil,
+                 "at" => at(open.inserted_at)
+               }
+             ]
+    end
+
+    test "keeps a move with no stage it went to open, whatever is approved after it", ctx do
+      place!(ctx)
+      shape = "st_p9w5cvh311"
+      time = fn seconds -> DateTime.add(DateTime.utc_now(), seconds - 60, :second) end
+
+      # A move kept before its stage was: no `to_stage_id`.
+      decide!(ctx, :move, stage_id: shape, note: "Back to Explore.", inserted_at: time.(1))
+      decide!(ctx, :approve, stage_id: shape, inserted_at: time.(2))
+      decide!(ctx, :approve, inserted_at: time.(3))
+
+      body = json_response(read(ctx, "/work-item"), 200)
+      assert [%{"kind" => "move", "note" => "Back to Explore."}] = body["notes"]
+    end
+
+    test "keeps a note open beside an approval of its stage at the same time", ctx do
+      place!(ctx)
+      at = DateTime.add(DateTime.utc_now(), -60, :second)
+
+      decide!(ctx, :request_changes, note: "Add the empty cart.", inserted_at: at)
+      decide!(ctx, :approve, inserted_at: at)
+
+      body = json_response(read(ctx, "/work-item"), 200)
+      assert [%{"kind" => "request_changes", "note" => "Add the empty cart."}] = body["notes"]
+    end
+
+    test "the database refuses a stage it went to on a decision that is not a move", ctx do
+      place!(ctx)
+
+      assert_raise Ecto.ConstraintError, ~r/gate_decisions_to_stage_check/, fn ->
+        decide!(ctx, :approve, to_stage_id: @explore)
+      end
     end
 
     test "has the newest verdict with its points", ctx do
@@ -470,7 +1056,15 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                "version" => %{"id" => passed.public_id, "number" => 1}
              }
 
-      points = [%{"text" => "The ticket has no test steps.", "action" => "run_again"}]
+      points = [
+        %{"text" => "The ticket has no test steps.", "action" => "run_again"},
+        %{
+          "text" => "The ledger of the run is full.",
+          "action" => "run_again",
+          "fix" => "Close the work item, or take the ticket in again."
+        }
+      ]
+
       assert write(ctx, "/verdict", %{"verdict" => "escalate", "points" => points}).status == 201
 
       body = json_response(read(ctx, "/work-item"), 200)
@@ -492,7 +1086,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert write(ctx, "/artifacts", push_body("screenshot", [{"one.png", "image/png", @png}])).status ==
                201
 
-      store!(other_run(), "explainer", [file("theirs.md", "text/markdown", "x")])
+      store!(other_run(), "walkthrough", [file("theirs.md", "text/markdown", "x")])
 
       conn = read(ctx, "/artifacts")
       assert signed_answer?(conn)
@@ -514,9 +1108,17 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                      %{
                        "id" => version.public_id,
                        "number" => 1,
-                       "writer" => %{"kind" => "run", "run_id" => ctx.dispatch_run.run_id},
+                       "writer" => %{
+                         "kind" => "run",
+                         "run_id" => ctx.dispatch_run.run_id,
+                         "workflow" => ctx.dispatch_run.workflow
+                       },
+                       "cancelled" => false,
+                       "withdrawn" => false,
                        "stage_id" => @explore,
                        "note" => nil,
+                       "decision" => nil,
+                       "decision_at" => nil,
                        "at" =>
                          version.inserted_at
                          |> DateTime.truncate(:second)
@@ -535,6 +1137,346 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                  }
                ]
              }
+    end
+
+    test "has the workflow of each session of a shared run that pushed a version", ctx do
+      place!(ctx)
+
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^ctx.dispatch_run.id),
+          set: [workflow: "write-acceptance-checks"]
+        )
+
+      # Each session of the shared run pushes a version while it is the newest session.
+      for {workflow, sequence} <- [{"write-acceptance-checks", 1}, {"review-checks", 2}] do
+        Repo.insert!(%Session{
+          organisation_id: ctx.dispatch_run.organisation_id,
+          workspace_id: ctx.dispatch_run.workspace_id,
+          dispatch_run_id: ctx.dispatch_run.id,
+          sequence: sequence,
+          stage_entry: sequence - 1,
+          round: 1,
+          workflow: workflow
+        })
+
+        body = push_body("screenshot", [{"one.png", "image/png", @png <> workflow}])
+        assert write(ctx, "/artifacts", body).status == 201
+      end
+
+      [artifact] = json_response(read(ctx, "/artifacts"), 200)["artifacts"]
+
+      assert Enum.map(artifact["versions"], & &1["writer"]) == [
+               %{
+                 "kind" => "run",
+                 "run_id" => ctx.dispatch_run.run_id,
+                 "workflow" => "review-checks"
+               },
+               %{
+                 "kind" => "run",
+                 "run_id" => ctx.dispatch_run.run_id,
+                 "workflow" => "write-acceptance-checks"
+               }
+             ]
+    end
+
+    # A session of the shared run: `forager_session` is Forager's number, nil while the
+    # session is open.
+    defp session!(ctx, sequence, forager_session, workflow) do
+      Repo.insert!(%Session{
+        organisation_id: ctx.dispatch_run.organisation_id,
+        workspace_id: ctx.dispatch_run.workspace_id,
+        dispatch_run_id: ctx.dispatch_run.id,
+        sequence: sequence,
+        forager_session: forager_session,
+        stage_entry: sequence - 1,
+        round: 1,
+        workflow: workflow
+      })
+    end
+
+    # The workflow stored with the version that the `201` in `conn` returns.
+    defp stored_workflow(conn) do
+      id = json_response(conn, 201)["artifact"]["version"]["id"]
+      Repo.get_by!(Version, public_id: id).workflow
+    end
+
+    defp shot(content, name \\ "main"),
+      do: push_body("screenshot", [{"one.png", "image/png", @png <> content}], %{"name" => name})
+
+    test "has the workflow of the session in the query, for a request that arrives after the next session started",
+         ctx do
+      place!(ctx)
+      session!(ctx, 1, 1, "plan-the-build")
+      session!(ctx, 2, 2, "implement-changes")
+      session!(ctx, 3, nil, "review-changes")
+
+      # A push, a withdrawal and a verdict that session 1 sent.
+      assert stored_workflow(write(ctx, "/artifacts?session=1", shot("a"))) == "plan-the-build"
+
+      withdrawal = %{"type" => "screenshot", "name" => "main", "withdraw" => true}
+      assert stored_workflow(write(ctx, "/artifacts?session=1", withdrawal)) == "plan-the-build"
+
+      assert stored_workflow(write(ctx, "/verdict?session=1", %{"verdict" => "passed"})) ==
+               "plan-the-build"
+
+      assert stored_workflow(write(ctx, "/artifacts?session=2", shot("b", "two"))) ==
+               "implement-changes"
+
+      # The open session has no number stored: a number above every reported one is the
+      # open session's number.
+      assert stored_workflow(write(ctx, "/artifacts?session=3", shot("c", "three"))) ==
+               "review-changes"
+
+      assert stored_workflow(write(ctx, "/artifacts?session=7", shot("d", "seven"))) ==
+               "review-changes"
+
+      index = json_response(read(ctx, "/artifacts"), 200)["artifacts"]
+      screenshots = Enum.filter(index, &(&1["type"] == "screenshot"))
+
+      assert for(a <- screenshots, v <- a["versions"], do: {a["name"], v["writer"]["workflow"]})
+             |> Enum.sort() == [
+               {"main", "plan-the-build"},
+               {"main", "plan-the-build"},
+               {"seven", "review-changes"},
+               {"three", "review-changes"},
+               {"two", "implement-changes"}
+             ]
+    end
+
+    test "has the workflow of the newest session for no session in the query, 0, and a value that is not a decimal number",
+         ctx do
+      place!(ctx)
+      session!(ctx, 1, 1, "plan-the-build")
+      session!(ctx, 2, nil, "implement-changes")
+
+      for {query, n} <-
+            Enum.with_index([
+              "",
+              "?session=0",
+              "?session=abc",
+              "?session=01",
+              "?session=",
+              "?session[]=1",
+              "?session=-1",
+              "?session=%2B1",
+              "?session=1234567890"
+            ]) do
+        conn = write(ctx, "/artifacts" <> query, shot("#{n}", "shot-#{n}"))
+        assert stored_workflow(conn) == "implement-changes", query
+
+        conn = write(ctx, "/verdict" <> query, %{"verdict" => "passed"})
+        assert stored_workflow(conn) == "implement-changes", query
+      end
+    end
+
+    test "has the workflow of the newest session for a number above every reported one of a run with no open session",
+         ctx do
+      place!(ctx)
+      session!(ctx, 1, 1, "plan-the-build")
+      session!(ctx, 2, 2, "implement-changes")
+
+      assert stored_workflow(write(ctx, "/artifacts?session=7", shot("a"))) == "implement-changes"
+    end
+
+    test "has the run's workflow for a run with no sessions, whatever the query", ctx do
+      place!(ctx)
+
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^ctx.dispatch_run.id),
+          set: [workflow: "capture-demo"]
+        )
+
+      assert stored_workflow(write(ctx, "/artifacts?session=1", shot("a"))) == "capture-demo"
+
+      assert stored_workflow(write(ctx, "/verdict?session=1", %{"verdict" => "passed"})) ==
+               "capture-demo"
+    end
+
+    test "has null as the workflow of a run with no workflow", ctx do
+      place!(ctx)
+
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^ctx.dispatch_run.id),
+          set: [workflow: nil]
+        )
+
+      store!(%{ctx | dispatch_run: Repo.get!(DispatchRun, ctx.dispatch_run.id)}, "screenshot", [
+        file("one.png", "image/png", @png)
+      ])
+
+      [artifact] = json_response(read(ctx, "/artifacts"), 200)["artifacts"]
+
+      assert [%{"writer" => %{"kind" => "run", "run_id" => run_id, "workflow" => nil}}] =
+               artifact["versions"]
+
+      assert run_id == ctx.dispatch_run.run_id
+    end
+
+    test "has null as the workflow of a version stored with none, whatever the run's", ctx do
+      place!(ctx)
+
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^ctx.dispatch_run.id),
+          set: [workflow: "capture-demo"]
+        )
+
+      version = store!(ctx, "screenshot", [file("one.png", "image/png", @png)])
+
+      # A version stored before the column existed.
+      {1, _rows} =
+        Repo.update_all(from(v in Version, where: v.id == ^version.id), set: [workflow: nil])
+
+      [artifact] = json_response(read(ctx, "/artifacts"), 200)["artifacts"]
+      assert [%{"writer" => %{"kind" => "run", "workflow" => nil}}] = artifact["versions"]
+    end
+
+    test "has no workflow in the writer of a version a person wrote", ctx do
+      place!(ctx)
+
+      {:ok, _version} =
+        Apiary.Artifacts.push({:member_action, ctx.scope}, ctx.work_item, "questions", [
+          %{
+            filename: "questions.json",
+            content_type: "application/json",
+            binary: Jason.encode!(%{"questions" => []})
+          }
+        ])
+
+      [artifact] = json_response(read(ctx, "/artifacts"), 200)["artifacts"]
+      assert [%{"writer" => writer}] = artifact["versions"]
+      assert writer == %{"kind" => "person", "name" => Inputs.person_name(ctx.scope.user.id)}
+      refute Map.has_key?(writer, "workflow")
+    end
+
+    # A run of the work item after `ctx`'s that continues it, as a run that continues a
+    # paused run (`Apiary.Dispatches.requeue_for_pause/3`), with no harness walk.
+    defp continuing_run!(ctx) do
+      Repo.insert!(%DispatchRun{
+        organisation_id: ctx.dispatch_run.organisation_id,
+        workspace_id: ctx.dispatch_run.workspace_id,
+        work_item_id: ctx.work_item.id,
+        run_id: Ecto.UUID.generate(),
+        step: ctx.dispatch_run.step,
+        take_in: ctx.dispatch_run.take_in,
+        attempt: ctx.dispatch_run.attempt + 1,
+        of: ctx.dispatch_run.of + 1,
+        continues_id: ctx.dispatch_run.id,
+        queued_at: Apiary.Dispatches.now()
+      })
+    end
+
+    # Sets the target version of the harness walk of `dispatch_run`, as a walk that read
+    # the target's harness file records it.
+    defp walked_at!(dispatch_run, target_version) do
+      {1, _rows} =
+        Repo.update_all(from(h in RunHarness, where: h.dispatch_run_id == ^dispatch_run.id),
+          set: [origin: :file, target_version: target_version]
+        )
+    end
+
+    test "has the target version of the run that wrote each version, whatever a later run's",
+         ctx do
+      place!(ctx)
+      first = String.duplicate("a1", 20)
+      later = String.duplicate("b2", 20)
+
+      assert write(ctx, "/artifacts", shot("a")).status == 201
+      walked_at!(ctx.dispatch_run, first)
+
+      # The run that continues `ctx`'s run has another walk, at a later commit of the
+      # target.
+      continuing = continuing_run!(ctx)
+
+      Repo.insert!(%RunHarness{
+        dispatch_run_id: continuing.id,
+        state: :resolved,
+        origin: :file,
+        target_version: later
+      })
+
+      store!(%{ctx | dispatch_run: continuing}, "screenshot", [
+        file("one.png", "image/png", @png <> "b")
+      ])
+
+      conn = read(ctx, "/artifacts")
+      [artifact] = json_response(conn, 200)["artifacts"]
+
+      assert Enum.map(artifact["versions"], &{&1["number"], &1["writer"]}) == [
+               {2,
+                %{
+                  "kind" => "run",
+                  "run_id" => continuing.run_id,
+                  "workflow" => continuing.workflow,
+                  "target_version" => later
+                }},
+               {1,
+                %{
+                  "kind" => "run",
+                  "run_id" => ctx.dispatch_run.run_id,
+                  "workflow" => ctx.dispatch_run.workflow,
+                  "target_version" => first
+                }}
+             ]
+
+      # `target_version` comes after `workflow`.
+      ordered = Jason.decode!(conn.resp_body, objects: :ordered_objects)
+      [artifact] = ordered["artifacts"]
+      [version | _older] = artifact["versions"]
+
+      assert Enum.map(version["writer"].values, &elem(&1, 0)) ==
+               ~w(kind run_id workflow target_version)
+    end
+
+    test "has no target version for a person's version, a run with no walk, or a walk with none",
+         ctx do
+      place!(ctx)
+      target_version = String.duplicate("c3", 20)
+
+      # A run whose walk has a target version, so the index serves the member.
+      assert write(ctx, "/artifacts", shot("a")).status == 201
+      walked_at!(ctx.dispatch_run, target_version)
+
+      # A run queued before walks were kept: no walk.
+      no_walk = continuing_run!(ctx)
+
+      store!(%{ctx | dispatch_run: no_walk}, "screenshot", [
+        file("one.png", "image/png", @png <> "b")
+      ])
+
+      # A run whose walk read no target.
+      no_target = continuing_run!(%{ctx | dispatch_run: no_walk})
+
+      Repo.insert!(%RunHarness{
+        dispatch_run_id: no_target.id,
+        state: :resolved,
+        origin: :setting,
+        document: %{"extends" => %{"git" => "https://example.com/acme/harness"}}
+      })
+
+      store!(%{ctx | dispatch_run: no_target}, "screenshot", [
+        file("one.png", "image/png", @png <> "c")
+      ])
+
+      {:ok, _version} =
+        Apiary.Artifacts.push({:member_action, ctx.scope}, ctx.work_item, "questions", [
+          %{
+            filename: "questions.json",
+            content_type: "application/json",
+            binary: Jason.encode!(%{"questions" => []})
+          }
+        ])
+
+      index = json_response(read(ctx, "/artifacts"), 200)["artifacts"]
+      by_type = Map.new(index, &{&1["type"], &1["versions"]})
+
+      assert Enum.map(by_type["screenshot"], &{&1["number"], &1["writer"]["target_version"]}) ==
+               [{3, nil}, {2, nil}, {1, target_version}]
+
+      for %{"number" => number, "writer" => writer} <-
+            by_type["screenshot"] ++ by_type["questions"],
+          number > 1 or writer["kind"] == "person" do
+        refute Map.has_key?(writer, "target_version")
+      end
     end
 
     test "has the approved version by its id, and who approved it", ctx do
@@ -562,10 +1504,206 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert approved["approvals"] == [
                %{
                  "by" => %{"name" => Inputs.person_name(ctx.scope.user.id)},
+                 "automatic" => false,
                  "stage_id" => @explore,
                  "at" => at(approval.inserted_at)
                }
              ]
+    end
+
+    test "has no approval that a later move back withdrew", ctx do
+      place!(ctx)
+
+      assert write(
+               ctx,
+               "/artifacts",
+               push_body("screenshot", [{"one.png", "image/png", @png <> "back"}])
+             ).status == 201
+
+      [pushed] = RunApiStubs.pushed()
+      now = DateTime.utc_now()
+
+      decide!(ctx, :approve,
+        versions: [pushed.public_id],
+        inserted_at: DateTime.add(now, -1, :second)
+      )
+
+      decide!(ctx, :move, to_stage_id: @explore, inserted_at: now)
+
+      [artifact] = json_response(read(ctx, "/artifacts"), 200)["artifacts"]
+      assert artifact["approved_version"] == nil
+      assert [%{"approvals" => []}] = artifact["versions"]
+    end
+
+    test "has an approval a gate none recorded with no member as by null, automatic", ctx do
+      place!(ctx)
+
+      assert write(
+               ctx,
+               "/artifacts",
+               push_body("screenshot", [{"one.png", "image/png", @png <> "auto"}])
+             ).status == 201
+
+      [pushed] = RunApiStubs.pushed()
+
+      approval =
+        decide!(ctx, :approve, versions: [pushed.public_id], user_id: nil, automatic: true)
+
+      [artifact] = json_response(read(ctx, "/artifacts"), 200)["artifacts"]
+      assert artifact["approved_version"] == pushed.public_id
+      [version] = artifact["versions"]
+
+      assert version["approvals"] == [
+               %{
+                 "by" => nil,
+                 "automatic" => true,
+                 "stage_id" => @explore,
+                 "at" => at(approval.inserted_at)
+               }
+             ]
+    end
+
+    @tag needs: [:workflow_model, :factory, :secrets, :observability]
+    test "marks each version that a run a member cancelled wrote", ctx do
+      # Running, as a member can cancel it.
+      {1, _rows} =
+        Repo.update_all(from(r in Run, where: r.id == ^ctx.run.id),
+          set: [state: "running", started_at: DateTime.utc_now()]
+        )
+
+      for content <- [@png <> "a", @png <> "b"] do
+        assert write(
+                 ctx,
+                 "/artifacts",
+                 push_body("screenshot", [{"one.png", "image/png", content}])
+               ).status == 201
+      end
+
+      # A person, and another run of the work item that a claim registered and no
+      # member cancelled, store a version each.
+      other =
+        Repo.insert!(%DispatchRun{
+          organisation_id: ctx.dispatch_run.organisation_id,
+          workspace_id: ctx.dispatch_run.workspace_id,
+          work_item_id: ctx.work_item.id,
+          run_id: Ecto.UUID.generate(),
+          step: ctx.dispatch_run.step,
+          take_in: ctx.dispatch_run.take_in,
+          attempt: ctx.dispatch_run.attempt + 1,
+          of: ctx.dispatch_run.of + 1,
+          queued_at: Apiary.Dispatches.now()
+        })
+
+      registered =
+        Apiary.RunEventsFixtures.run_fixture(ctx.scope, %{
+          dispatch_run_id: other.id,
+          state: "completed",
+          started_at: DateTime.utc_now(),
+          exited_at: DateTime.utc_now()
+        })
+
+      assert Run.registered?(registered)
+      refute Run.cancel_requested?(registered)
+
+      other_version =
+        store!(%{ctx | dispatch_run: other}, "walkthrough", [
+          file("notes.md", "text/markdown", "x")
+        ])
+
+      # The index reads the mark from that registered run, not from a run with none.
+      assert %{run: %{run: %Run{id: registered_id}}} =
+               Apiary.Artifacts.get_version!(other_version.public_id)
+
+      assert registered_id == registered.id
+
+      {:ok, _cancelled} = Apiary.Runs.cancel(ctx.scope, Repo.get!(Run, ctx.run.id))
+
+      body = json_response(read(ctx, "/artifacts"), 200)
+      by_type = Map.new(body["artifacts"], &{&1["type"], &1["versions"]})
+
+      assert [
+               %{"number" => 2, "cancelled" => true},
+               %{"number" => 1, "cancelled" => true}
+             ] = by_type["screenshot"]
+
+      assert [%{"number" => 1, "writer" => %{"run_id" => run_id}, "cancelled" => false}] =
+               by_type["walkthrough"]
+
+      assert run_id == other.run_id
+    end
+
+    @tag needs: [:workflow_model, :factory, :secrets, :observability]
+    test "newest_version and changed_after_approval leave out a cancelled run's versions",
+         ctx do
+      place!(ctx)
+
+      assert write(
+               ctx,
+               "/artifacts",
+               push_body("screenshot", [{"one.png", "image/png", @png <> "a"}])
+             ).status == 201
+
+      [first] = RunApiStubs.pushed()
+      decide!(ctx, :approve, versions: [first.public_id])
+
+      # Another run of the work item stores version 2 of the screenshot and the only
+      # version of the walkthrough; the work item then moves on to another stage.
+      other =
+        Repo.insert!(%DispatchRun{
+          organisation_id: ctx.dispatch_run.organisation_id,
+          workspace_id: ctx.dispatch_run.workspace_id,
+          work_item_id: ctx.work_item.id,
+          run_id: Ecto.UUID.generate(),
+          step: ctx.dispatch_run.step,
+          take_in: ctx.dispatch_run.take_in,
+          attempt: ctx.dispatch_run.attempt + 1,
+          of: ctx.dispatch_run.of + 1,
+          queued_at: Apiary.Dispatches.now()
+        })
+
+      registered =
+        Apiary.RunEventsFixtures.run_fixture(ctx.scope, %{
+          dispatch_run_id: other.id,
+          state: "running",
+          started_at: DateTime.utc_now()
+        })
+
+      for {type, filename, content_type, binary} <- [
+            {"screenshot", "one.png", "image/png", @png <> "b"},
+            {"walkthrough", "notes.md", "text/markdown", "x"}
+          ] do
+        store!(%{ctx | dispatch_run: other}, type, [file(filename, content_type, binary)],
+          stage_id: @explore
+        )
+      end
+
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
+          set: [stage_id: "st_p9w5cvh311"]
+        )
+
+      by_type = fn ->
+        body = json_response(read(ctx, "/artifacts"), 200)
+        Map.new(body["artifacts"], &{&1["type"], &1})
+      end
+
+      assert %{"newest_version" => 2, "changed_after_approval" => true} =
+               by_type.()["screenshot"]
+
+      assert %{"newest_version" => 1} = by_type.()["walkthrough"]
+
+      {1, _rows} =
+        Repo.update_all(from(r in Run, where: r.id == ^registered.id),
+          set: [cancel_requested_at: DateTime.utc_now()]
+        )
+
+      artifacts = by_type.()
+
+      assert %{"newest_version" => 1, "changed_after_approval" => false} =
+               artifacts["screenshot"]
+
+      assert %{"newest_version" => nil, "changed_after_approval" => false} =
+               artifacts["walkthrough"]
     end
   end
 
@@ -595,7 +1733,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
     end
 
     test "serves a Markdown file with the type its bytes show, the charset included", ctx do
-      version = store!(ctx, "explainer", [file("notes.md", "text/plain", "# Notes\n")])
+      version = store!(ctx, "walkthrough", [file("notes.md", "text/plain", "# Notes\n")])
 
       conn = read(ctx, "/artifacts/#{version.public_id}/files/notes.md")
       assert response(conn, 200) == "# Notes\n"
@@ -1013,7 +2151,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       {1, _rows} =
         Repo.update_all(
           from(w in Apiary.Organisations.Workspace, where: w.id == ^ctx.work_item_workspace.id),
-          set: [shown_standard_types: ["explainer"]]
+          set: [shown_standard_types: ["walkthrough"]]
         )
 
       conn = write(ctx, "/artifacts", push_body("mockup", [{"a.png", "image/png", "x"}]))
@@ -1031,30 +2169,110 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert RunApiStubs.pushed() == []
     end
 
+    test "a submission.json the type's schema takes is stored as a version of submission",
+         ctx do
+      submission = %{
+        "ref" => "qory/wi_example",
+        "verdict" => "passed",
+        "repositories" => [
+          %{
+            "system" => "forge.example.com",
+            "path" => "example/shop",
+            "commit" => String.duplicate("a", 40),
+            "draft" => %{
+              "number" => 4,
+              "url" => "https://forge.example.com/example/shop/pull/4",
+              "title" => "Gift cards",
+              "state" => "draft",
+              "action" => "opened"
+            }
+          }
+        ],
+        "text" => %{"title" => "Gift cards", "description" => "Adds gift cards to checkout."}
+      }
+
+      bytes = Jason.encode!(submission)
+      body = push_body("submission", [{"submission.json", "application/json", bytes}])
+      conn = write(ctx, "/artifacts", body)
+
+      assert %{"artifact" => %{"type" => "submission", "version" => %{"id" => id, "number" => 1}}} =
+               json_response(conn, 201)
+
+      assert Apiary.Artifacts.newest(ctx.work_item, "submission", "main").public_id == id
+      assert [%{files: [%{filename: "submission.json", content: ^bytes}]}] = RunApiStubs.pushed()
+
+      # A submission with no verdict fails the type's schema.
+      bytes = Jason.encode!(Map.delete(submission, "verdict"))
+      body = push_body("submission", [{"submission.json", "application/json", bytes}])
+      conn = write(ctx, "/artifacts", body)
+      assert json_response(conn, 422)["error"] == "invalid_artifact"
+      assert length(RunApiStubs.pushed()) == 1
+    end
+
+    test "change is no standard type: a push of it is 422 unknown_type", ctx do
+      file = {"change.json", "application/json", ~s({"url":"https://forge.example.com/pr/4"})}
+      conn = write(ctx, "/artifacts", push_body("change", [file]))
+
+      assert json_response(conn, 422) == %{
+               "error" => "unknown_type",
+               "type" => "change",
+               "message" =>
+                 "Define the artifact type change in the workspace's Artifact types, " <>
+                   "then run the round again."
+             }
+
+      assert RunApiStubs.pushed() == []
+    end
+
+    test "a submission to a workspace without the type is 422 unknown_type, with the step " <>
+           "to define it",
+         ctx do
+      {1, _rows} =
+        Repo.delete_all(
+          from t in Apiary.Artifacts.Type,
+            where: t.workspace_id == ^ctx.work_item_workspace.id and t.name == "submission"
+        )
+
+      file = {"submission.json", "application/json", ~s({"ref":"qory/wi_example"})}
+      conn = write(ctx, "/artifacts", push_body("submission", [file]))
+
+      assert signed_answer?(conn)
+
+      assert json_response(conn, 422) == %{
+               "error" => "unknown_type",
+               "type" => "submission",
+               "message" =>
+                 "Define the artifact type submission in the workspace's Artifact types, " <>
+                   "then run the round again."
+             }
+
+      assert RunApiStubs.pushed() == []
+    end
+
     test "what the push returns is answered with the type, its limit and the member",
          ctx do
       cases = [
         {{:too_large, 900}, 422,
          %{
            "error" => "too_large",
-           "type" => "explainer",
+           "type" => "walkthrough",
            "limit" => 900,
            "message" =>
-             "Shrink the files of one version of explainer to at most 900 bytes together."
+             "Shrink the files of one version of walkthrough to at most 900 bytes together."
          }},
         {{:too_many_files, 1}, 422,
          %{
            "error" => "too_many_files",
-           "type" => "explainer",
+           "type" => "walkthrough",
            "limit" => 1,
-           "message" => "Push at most 1 file in one version of explainer."
+           "message" => "Push at most 1 file in one version of walkthrough."
          }},
         {{:invalid, {:format, 0}}, 422,
          %{
            "error" => "invalid_artifact",
            "names" => ["files[0]"],
            "message" =>
-             "Fix a.md to match the format of explainer: " <>
+             "Fix a.md to match the format of walkthrough: " <>
                "a document is a Markdown file of UTF-8 text."
          }},
         {{:invalid, {:extension, 0}}, 422,
@@ -1062,7 +2280,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
            "error" => "invalid_artifact",
            "names" => ["files[0]"],
            "message" =>
-             "Fix a.md to match the format of explainer: " <>
+             "Fix a.md to match the format of walkthrough: " <>
                "the filename of a document ends in .md."
          }},
         {{:invalid, {:schema, 0, %{path: "#/summary", error: "value is not of type string"}}},
@@ -1071,7 +2289,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
            "error" => "invalid_artifact",
            "names" => ["files[0]"],
            "message" =>
-             "Fix a.md to match the format of explainer: " <>
+             "Fix a.md to match the format of walkthrough: " <>
                "at #/summary, value is not of type string."
          }},
         {{:invalid, {:unreadable, 0}}, 422,
@@ -1085,18 +2303,18 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
            "error" => "invalid_artifact",
            "names" => ["files"],
            "message" =>
-             "Add an MP4 or WebM video to the version of explainer: " <>
+             "Add an MP4 or WebM video to the version of walkthrough: " <>
                "a WebVTT file goes with a video."
          }},
         {{:invalid, {:filename, 0}}, 400,
          %{"error" => "invalid_request", "names" => ["files[0].filename"]}},
         {{:invalid, :note}, 400, %{"error" => "invalid_request", "names" => ["note"]}},
-        {{:unknown_type, "explainer"}, 422,
+        {{:unknown_type, "walkthrough"}, 422,
          %{
            "error" => "unknown_type",
-           "type" => "explainer",
+           "type" => "walkthrough",
            "message" =>
-             "Switch on the artifact type explainer in the workspace's Artifact types, " <>
+             "Switch on the artifact type walkthrough in the workspace's Artifact types, " <>
                "then run the round again."
          }},
         {:not_found, 404, %{"error" => "not_found"}},
@@ -1112,7 +2330,10 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
 
       for {push_error, status, answer} <- cases do
         RunApiStubs.put(:push_error, push_error)
-        conn = write(ctx, "/artifacts", push_body("explainer", [{"a.md", "text/markdown", "x"}]))
+
+        conn =
+          write(ctx, "/artifacts", push_body("walkthrough", [{"a.md", "text/markdown", "x"}]))
+
         assert signed_answer?(conn)
         assert json_response(conn, status) == answer, inspect(push_error)
       end
@@ -1261,6 +2482,55 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert [_pages, _images] = RunApiStubs.pushed()
     end
 
+    test "a criterion id that an earlier criterion has: the whole line a run gets", ctx do
+      document = Apiary.StagesFixtures.criteria_document()
+      [first | rest] = document["criteria"]
+      criteria = [first | rest] ++ [%{first | "text" => "Again."}]
+      json = Jason.encode!(%{document | "criteria" => criteria})
+
+      conn =
+        write(
+          ctx,
+          "/artifacts",
+          push_body("acceptance-criteria", [
+            {"acceptance-criteria.json", "application/json", json}
+          ])
+        )
+
+      assert json_response(conn, 422) == %{
+               "error" => "invalid_artifact",
+               "names" => ["files[0]"],
+               "message" =>
+                 "Fix acceptance-criteria.json to match the format of acceptance-criteria: " <>
+                   "at #/criteria/3/id, give criterion 4 an id that no earlier criterion has: " <>
+                   "ac-1 is taken."
+             }
+    end
+
+    test "acceptance criteria under a name other than main: the whole line a run gets", ctx do
+      json = Jason.encode!(Apiary.StagesFixtures.criteria_document())
+      files = [{"acceptance-criteria.json", "application/json", json}]
+
+      conn =
+        write(ctx, "/artifacts", push_body("acceptance-criteria", files, %{"name" => "other"}))
+
+      assert json_response(conn, 422) == %{
+               "error" => "invalid_artifact",
+               "names" => ["name"],
+               "message" =>
+                 "Name the acceptance criteria main: a work item has one set of acceptance " <>
+                   "criteria, and this push has the name other."
+             }
+
+      assert RunApiStubs.pushed() == []
+
+      conn =
+        write(ctx, "/artifacts", push_body("acceptance-criteria", files, %{"name" => "main"}))
+
+      assert %{"artifact" => %{"type" => "acceptance-criteria", "name" => "main"}} =
+               json_response(conn, 201)
+    end
+
     test "a proposal takes 10 files and 5 MiB together, and no more", ctx do
       md = {"proposal.md", "text/markdown", "# Gift cards"}
       images = for n <- 1..10, do: {"#{n}.png", "image/png", @png}
@@ -1309,8 +2579,8 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
          "Set reopened.run in the history of each question you reopen in questions.json " <>
            "to this run's number."},
         {"questions", :answered_changed,
-         "Leave question, context and options of each answered question in " <>
-           "questions.json as the newest version of questions has them."},
+         "Leave question, context, options and about of each answered question in " <>
+           "questions.json as the newest version of questions has them, set or absent."},
         {"questions", :follows_changed,
          "Leave follows of each question in questions.json as the newest version of " <>
            "questions has it."},
@@ -1333,8 +2603,9 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
            "question already in it to decided."},
         {"questions", :decided_changed,
          "Leave question and options of each question with a decision in questions.json " <>
-           "as the newest version of questions has them, and its context while it stays " <>
-           "decided or answered: to change them, withdraw the question and add a new one."},
+           "as the newest version of questions has them, and its context and about " <>
+           "while it stays decided or answered: to change them, withdraw the question and " <>
+           "add a new one."},
         {"questions", :decision_changed,
          "Leave the decision of each question in questions.json as the newest version of " <>
            "questions has it, and add none: only the run that adds a question records " <>
@@ -1342,6 +2613,12 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
         {"questions", :decision_run,
          "Set decision.run of each question in questions.json to the question's asked.run: " <>
            "only the run that asked a question records a decision on it."},
+        {"questions", {:about, "q4", "screenshot", "scenario-2"},
+         "Set about of question q4 in questions.json to an output of this work item, " <>
+           "or to {\"work_item\": true}: the work item has no screenshot named scenario-2."},
+        {"questions", {:about_item, "q4", "acceptance-criteria", "main", "ac-9"},
+         "Set about.item of question q4 in questions.json to a criterion id of " <>
+           "acceptance-criteria named main: no version of it has ac-9."},
         {"review-comments", :id_dropped,
          "Keep every review comment of the newest version of review-comments in " <>
            "review-comments.json: the id of a review comment is missing."},
@@ -1388,7 +2665,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       end
 
       # Every reason of each check has its message.
-      assert Enum.sort(for {"questions", reason, _} <- cases, do: reason) ==
+      assert Enum.sort(for {"questions", reason, _} <- cases, is_atom(reason), do: reason) ==
                Enum.sort(Apiary.Explore.Questions.reasons())
 
       assert Enum.sort(for {"review-comments", reason, _} <- cases, do: reason) ==
@@ -1399,7 +2676,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       end_run!(ctx)
 
       for conn <- [
-            write(ctx, "/artifacts", push_body("explainer", [{"a.md", "text/markdown", "x"}])),
+            write(ctx, "/artifacts", push_body("walkthrough", [{"a.md", "text/markdown", "x"}])),
             write(ctx, "/verdict", %{"verdict" => "passed"})
           ] do
         assert signed_answer?(conn)
@@ -1420,7 +2697,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
          ctx do
       lost!(ctx, [])
 
-      push = write(ctx, "/artifacts", push_body("explainer", [{"a.md", "text/markdown", "x"}]))
+      push = write(ctx, "/artifacts", push_body("walkthrough", [{"a.md", "text/markdown", "x"}]))
       assert push.status == 201
       assert write(ctx, "/verdict", %{"verdict" => "passed"}).status == 201
       assert length(RunApiStubs.pushed()) == 2
@@ -1430,7 +2707,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       silenced!(ctx)
 
       for conn <- [
-            write(ctx, "/artifacts", push_body("explainer", [{"a.md", "text/markdown", "x"}])),
+            write(ctx, "/artifacts", push_body("walkthrough", [{"a.md", "text/markdown", "x"}])),
             write(ctx, "/verdict", %{"verdict" => "passed"})
           ] do
         assert json_response(conn, 409)["error"] == "run_ended"
@@ -1454,7 +2731,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       # Queued before the workflow model was on: the run and its work item have no stage.
       {1, _rows} =
         Repo.update_all(from(d in DispatchRun, where: d.id == ^ctx.dispatch_run.id),
-          set: [stage_id: nil, workflow: nil, step: "explore"]
+          set: [stage_id: nil, workflow: nil, step: "workflow"]
         )
 
       {1, _rows} =
@@ -1484,6 +2761,826 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
     end
   end
 
+  describe "POST artifacts with a decision" do
+    test "stores the id of a person's note; the index has it with the note's time", ctx do
+      place!(ctx)
+      note = decide!(ctx, :request_changes, note: "Cover the empty cart.")
+      assert "gd_" <> _random = note.public_id
+
+      body =
+        push_body("screenshot", [{"one.png", "image/png", @png}], %{
+          "decision" => note.public_id
+        })
+
+      assert json_response(write(ctx, "/artifacts", body), 201)
+      [version] = RunApiStubs.pushed()
+      assert version.decision_id == note.public_id
+      assert version.opts[:decision] == note.public_id
+
+      [artifact] = json_response(read(ctx, "/artifacts"), 200)["artifacts"]
+
+      assert [%{"decision" => decision, "decision_at" => decision_at}] = artifact["versions"]
+      assert decision == note.public_id
+      assert decision_at == at(note.inserted_at)
+    end
+
+    test "an id that is not a person's note on this work item is 422 unknown_decision", ctx do
+      place!(ctx)
+      approval = decide!(ctx, :approve, versions: [])
+      theirs = other_run()
+
+      elsewhere =
+        decide!(Map.merge(ctx, %{work_item: theirs.work_item}), :request_changes, note: "Theirs.")
+
+      for id <- [
+            approval.public_id,
+            elsewhere.public_id,
+            "gd_0000000000000000",
+            "es_0000000000000000",
+            "AC-2"
+          ] do
+        body = push_body("screenshot", [{"one.png", "image/png", @png}], %{"decision" => id})
+        conn = write(ctx, "/artifacts", body)
+        assert signed_answer?(conn)
+
+        assert json_response(conn, 422) == %{
+                 "error" => "unknown_decision",
+                 "message" =>
+                   "Set decision to the id of a person's note on this work item, from notes " <>
+                     "in GET work-item, or leave decision out."
+               }
+      end
+
+      assert RunApiStubs.pushed() == []
+    end
+
+    # The work item of `ctx` with what a member's move writes: the questions, with q1
+    # answered, the review comments, with the comment c1 of Run another round, and the
+    # move's event. `{questions, review_comments, answer_id, comment_id}`.
+    defp given!(ctx) do
+      number = ctx.run.number
+      at = "2026-11-25T10:00:00Z"
+
+      question = %{
+        "id" => "q1",
+        "question" => "Which basket?",
+        "options" => [],
+        "state" => "answered",
+        "about" => %{"work_item" => true},
+        "asked" => %{"run" => number, "at" => at},
+        "answer" => %{
+          "option" => nil,
+          "note" => "The main one.",
+          "by" => %{"name" => "ann"},
+          "at" => at
+        }
+      }
+
+      comment = %{
+        "id" => "c1",
+        "on" => %{"run" => number},
+        "text" => "Name the file by date.",
+        "by" => %{"name" => "ann"},
+        "at" => at,
+        "state" => "open"
+      }
+
+      member = {:member_action, ctx.scope}
+      json = &%{filename: &1, content_type: "application/json", binary: Jason.encode!(&2)}
+
+      {:ok, questions} =
+        Apiary.Artifacts.push(member, ctx.work_item, "questions", [
+          json.("questions.json", %{"questions" => [question]})
+        ])
+
+      {:ok, review_comments} =
+        Apiary.Artifacts.push(member, ctx.work_item, "review-comments", [
+          json.("review-comments.json", %{"review_comments" => [comment]})
+        ])
+
+      event =
+        Repo.insert!(%Apiary.WorkItems.WorkItemEvent{
+          organisation_id: ctx.work_item.organisation_id,
+          workspace_id: ctx.work_item.workspace_id,
+          work_item_id: ctx.work_item.id,
+          kind: :answered,
+          actor_kind: :person,
+          actor_id: ctx.scope.user.id,
+          at: DateTime.utc_now(),
+          data: %{
+            "take_in" => ctx.work_item.take_in,
+            "attempt" => ctx.dispatch_run.attempt,
+            "count" => 1,
+            "questions" => ["q1"],
+            "review_comment" => "c1",
+            "round_comment" => true
+          }
+        })
+
+      {questions, review_comments, Apiary.PublicId.derive("an", event.id <> ":q1"),
+       Apiary.PublicId.derive("rc", event.id <> ":c1")}
+    end
+
+    defp unreadable!(%{files: [file]}) do
+      {:ok, path} = Apiary.Artifacts.open_file(file)
+      File.rm!(path)
+    end
+
+    test "stores an answer's and a comment's id; a file that cannot be read is 503", ctx do
+      place!(ctx)
+      {_questions, _review_comments, answer, comment} = given!(ctx)
+
+      for id <- [answer, comment] do
+        body = push_body("screenshot", [{"one.png", "image/png", @png}], %{"decision" => id})
+        assert json_response(write(ctx, "/artifacts", body), 201)
+      end
+
+      assert Enum.map(RunApiStubs.pushed(), & &1.decision_id) == [answer, comment]
+
+      # With the newest review comments, or the newest questions, unreadable, no version
+      # is stored. Each leg writes both documents again first, so only one is unreadable.
+      for leg <- [:review_comments, :questions] do
+        {questions, review_comments, answer, comment} = given!(ctx)
+        unreadable!(if leg == :questions, do: questions, else: review_comments)
+
+        for id <- [answer, comment] do
+          body = push_body("screenshot", [{"one.png", "image/png", @png}], %{"decision" => id})
+          conn = write(ctx, "/artifacts", body)
+          assert signed_answer?(conn)
+          assert %{"error" => "unavailable"} = json_response(conn, 503)
+        end
+      end
+
+      assert length(RunApiStubs.pushed()) == 2
+    end
+
+    test "a decision that is not text is 400 invalid_request", ctx do
+      for value <- [1, true, %{"id" => "gd_0000000000000000"}] do
+        body = push_body("screenshot", [{"one.png", "image/png", @png}], %{"decision" => value})
+
+        assert json_response(write(ctx, "/artifacts", body), 400) == %{
+                 "error" => "invalid_request",
+                 "names" => ["decision"]
+               }
+      end
+
+      # A null decision is none.
+      body = push_body("screenshot", [{"one.png", "image/png", @png}], %{"decision" => nil})
+      assert json_response(write(ctx, "/artifacts", body), 201)
+      assert [%{decision_id: nil}] = RunApiStubs.pushed()
+    end
+  end
+
+  describe "POST artifacts with withdraw" do
+    defp withdrawal(type, name, extra \\ %{}),
+      do: Map.merge(%{"type" => type, "name" => name, "withdraw" => true}, extra)
+
+    defp screenshot(name, content) do
+      push_body("screenshot", [{"one.png", "image/png", content}], %{"name" => name})
+    end
+
+    test "stores a version with no files, which the index marks withdrawn", ctx do
+      assert write(
+               ctx,
+               "/artifacts",
+               push_body("screenshot", [{"one.png", "image/png", @png}], %{"name" => "scenario-2"})
+             ).status == 201
+
+      conn =
+        write(
+          ctx,
+          "/artifacts",
+          withdrawal("screenshot", "scenario-2", %{"note" => "Shape removed scenario-2."})
+        )
+
+      assert signed_answer?(conn)
+      [_pushed, withdrawn] = RunApiStubs.pushed()
+
+      assert json_response(conn, 201) == %{
+               "version" => 1,
+               "artifact" => %{
+                 "type" => "screenshot",
+                 "name" => "scenario-2",
+                 "version" => %{"id" => withdrawn.public_id, "number" => 2}
+               }
+             }
+
+      assert withdrawn.withdrawn
+      assert withdrawn.files == []
+      assert withdrawn.writer == :run
+      assert withdrawn.workflow == "explore-a-ticket"
+      assert withdrawn.note == "Shape removed scenario-2."
+      assert {:run, %DispatchRun{id: id}} = withdrawn.opts[:actor]
+      assert id == ctx.dispatch_run.id
+      assert withdrawn.opts[:stage_id] == ctx.dispatch_run.stage_id
+      refute Repo.exists?(from f in ArtifactFile, where: f.version_id == ^withdrawn.id)
+
+      [artifact] = json_response(read(ctx, "/artifacts"), 200)["artifacts"]
+      assert artifact["newest_version"] == 2
+
+      assert [
+               %{
+                 "number" => 2,
+                 "withdrawn" => true,
+                 "files" => [],
+                 "note" => "Shape removed scenario-2."
+               },
+               %{"number" => 1, "withdrawn" => false, "files" => [_png]}
+             ] = artifact["versions"]
+    end
+
+    test "stores the decision of a withdrawal, which the index lists with its time", ctx do
+      place!(ctx)
+      note = decide!(ctx, :request_changes, note: "Drop scenario-2.")
+      store!(ctx, "screenshot", [file("one.png", "image/png", @png)], name: "scenario-2")
+
+      body = withdrawal("screenshot", "scenario-2", %{"decision" => note.public_id})
+      assert json_response(write(ctx, "/artifacts", body), 201)
+
+      [withdrawn] = RunApiStubs.pushed()
+      assert withdrawn.withdrawn
+      assert withdrawn.decision_id == note.public_id
+
+      [artifact] = json_response(read(ctx, "/artifacts"), 200)["artifacts"]
+
+      assert [%{"withdrawn" => true, "decision" => decision, "decision_at" => decision_at}, _] =
+               artifact["versions"]
+
+      assert decision == note.public_id
+      assert decision_at == at(note.inserted_at)
+    end
+
+    test "refuses a decision that is not a person's note with 422 unknown_decision", ctx do
+      place!(ctx)
+      approval = decide!(ctx, :approve, versions: [])
+      store!(ctx, "screenshot", [file("one.png", "image/png", @png)], name: "scenario-2")
+
+      body = withdrawal("screenshot", "scenario-2", %{"decision" => approval.public_id})
+      conn = write(ctx, "/artifacts", body)
+
+      assert json_response(conn, 422)["error"] == "unknown_decision"
+      assert RunApiStubs.pushed() == []
+
+      [artifact] = json_response(read(ctx, "/artifacts"), 200)["artifacts"]
+      assert [%{"number" => 1, "withdrawn" => false}] = artifact["versions"]
+    end
+
+    test "takes files as an empty list, and withdraw only as true, false or null", ctx do
+      store!(ctx, "screenshot", [file("one.png", "image/png", @png)], name: "scenario-2")
+
+      conn = write(ctx, "/artifacts", withdrawal("screenshot", "scenario-2", %{"files" => []}))
+      assert %{"artifact" => %{"version" => %{"number" => 2}}} = json_response(conn, 201)
+
+      conn = write(ctx, "/artifacts", withdrawal("screenshot", "scenario-2", %{"withdraw" => 1}))
+      assert json_response(conn, 400) == %{"error" => "invalid_request", "names" => ["withdraw"]}
+
+      # Without withdraw, a push needs files as before.
+      for withdraw <- [false, nil] do
+        conn =
+          write(
+            ctx,
+            "/artifacts",
+            withdrawal("screenshot", "scenario-2", %{"withdraw" => withdraw})
+          )
+
+        assert json_response(conn, 400) == %{"error" => "invalid_request", "names" => ["files"]}
+      end
+
+      assert [%{number: 2}] = RunApiStubs.pushed()
+    end
+
+    test "refuses a name with no version, files and a withdrawal", ctx do
+      conn = write(ctx, "/artifacts", withdrawal("screenshot", "scenario-2"))
+      assert signed_answer?(conn)
+
+      assert json_response(conn, 409) == %{
+               "error" => "no_version",
+               "type" => "screenshot",
+               "message" =>
+                 "Withdraw only a stored artifact. screenshot/scenario-2 has no version outside cancelled runs."
+             }
+
+      store!(ctx, "screenshot", [file("one.png", "image/png", @png)], name: "scenario-2")
+
+      conn =
+        write(
+          ctx,
+          "/artifacts",
+          push_body("screenshot", [{"scenario-2.png", "image/png", @png}], %{
+            "name" => "scenario-2",
+            "withdraw" => true
+          })
+        )
+
+      assert json_response(conn, 422) == %{
+               "error" => "withdrawal_with_files",
+               "type" => "screenshot",
+               "message" =>
+                 "Push either files or a withdrawal. A withdrawal of screenshot/scenario-2 " <>
+                   "stores no files, and the push has 1 file."
+             }
+
+      assert write(ctx, "/artifacts", withdrawal("screenshot", "scenario-2")).status == 201
+      conn = write(ctx, "/artifacts", withdrawal("screenshot", "scenario-2"))
+
+      assert json_response(conn, 409) == %{
+               "error" => "already_withdrawn",
+               "type" => "screenshot",
+               "message" =>
+                 "Leave screenshot/scenario-2 as it is. Its newest version, v2, is already a " <>
+                   "withdrawal."
+             }
+
+      # Only the one withdrawal was stored.
+      assert [%{number: 2, withdrawn: true}] = RunApiStubs.pushed()
+
+      numbers =
+        for artifact <- json_response(read(ctx, "/artifacts"), 200)["artifacts"],
+            into: %{},
+            do: {artifact["name"], artifact["newest_version"]}
+
+      assert numbers == %{"scenario-2" => 2}
+    end
+
+    test "refuses each type Qory Apiary reads itself, before the files", ctx do
+      for type <- ~w(questions review-comments verdict proposal) do
+        for body <- [
+              withdrawal(type, "main"),
+              push_body(type, [{"a.json", "application/json", "{}"}], %{"withdraw" => true})
+            ] do
+          conn = write(ctx, "/artifacts", body)
+          assert signed_answer?(conn)
+
+          assert json_response(conn, 422) == %{
+                   "error" => "type_not_withdrawable",
+                   "type" => type,
+                   "message" =>
+                     "Push a new version of #{type} instead. Qory Apiary reads questions, " <>
+                       "review-comments, verdict and proposal itself, so a run cannot " <>
+                       "withdraw them."
+                 }
+        end
+      end
+
+      assert RunApiStubs.pushed() == []
+    end
+
+    test "refuses a custom type with withdrawable false, before the files", ctx do
+      {:ok, _type} =
+        Apiary.Artifacts.insert_template_type(ctx.scope, ctx.work_item_workspace, %{
+          "name" => "demo-script",
+          "base_view" => "file",
+          "withdrawable" => false
+        })
+
+      store!(ctx, "demo-script", [file("one.txt", "text/plain", "a")], name: "scenario-2")
+
+      for body <- [
+            withdrawal("demo-script", "scenario-2"),
+            push_body("demo-script", [{"a.txt", "text/plain", "a"}], %{
+              "name" => "scenario-2",
+              "withdraw" => true
+            })
+          ] do
+        conn = write(ctx, "/artifacts", body)
+        assert signed_answer?(conn)
+
+        assert json_response(conn, 422) == %{
+                 "error" => "type_not_withdrawable",
+                 "type" => "demo-script",
+                 "message" =>
+                   "Push a new version of demo-script instead. The artifact type " <>
+                     "demo-script has withdrawable set to false, so a run cannot withdraw " <>
+                     "its names."
+               }
+      end
+
+      assert RunApiStubs.pushed() == []
+    end
+
+    # The run's process version has the submit step `submit`, as a version saved before
+    # Qory Apiary dropped the step has it.
+    defp submits!(ctx, submit), do: record!(ctx, %{"submit" => submit})
+
+    # The run's process version marks the type `name` `deliver`, with `schema` in the
+    # type's entry where it is given.
+    defp delivers!(ctx, name, schema \\ nil) do
+      entry = %{
+        "name" => name,
+        "base_view" => "structured",
+        "deliver" => %{"send" => "end_of_run"}
+      }
+
+      entry = if schema, do: Map.put(entry, "json_schema", schema), else: entry
+      record!(ctx, %{"artifact_types" => [entry]})
+    end
+
+    # The run's process version, with `fields` in its harness record.
+    defp record!(ctx, fields) do
+      version = Apiary.Processes.version_for(ctx.work_item)
+      template = Map.put(fields, "commit", String.duplicate("a", 40))
+
+      {1, _rows} =
+        Repo.update_all(from(v in Apiary.Processes.Version, where: v.id == ^version.id),
+          set: [template: template]
+        )
+
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^ctx.dispatch_run.id),
+          set: [process_version_id: version.id]
+        )
+
+      :ok
+    end
+
+    test "refuses a type that the run's process version marks deliver, before the files",
+         ctx do
+      file_type!(ctx, "demo-submission", 1000, 2)
+      delivers!(ctx, "demo-submission")
+
+      store!(ctx, "demo-submission", [file("one.txt", "text/plain", "a")], name: "main")
+
+      for body <- [
+            withdrawal("demo-submission", "main"),
+            push_body("demo-submission", [{"a.txt", "text/plain", "a"}], %{
+              "name" => "main",
+              "withdraw" => true
+            })
+          ] do
+        conn = write(ctx, "/artifacts", body)
+        assert signed_answer?(conn)
+
+        assert json_response(conn, 422) == %{
+                 "error" => "type_not_withdrawable",
+                 "type" => "demo-submission",
+                 "message" =>
+                   "Push a new version of demo-submission instead. The process marks " <>
+                     "demo-submission for delivery, so a run cannot withdraw it."
+               }
+      end
+
+      assert RunApiStubs.pushed() == []
+    end
+
+    test "checks a delivered type against its schema in the record, with the same refusal",
+         ctx do
+      owner = %{"type" => "object", "required" => ["owner"]}
+
+      {:ok, type} =
+        Apiary.Artifacts.create_type(ctx.scope, ctx.work_item_workspace, %{
+          "name" => "demo-submission",
+          "base_view" => "structured",
+          "json_schema" => owner
+        })
+
+      body =
+        push_body("demo-submission", [{"submission.json", "application/json", ~s({"a":1})}])
+
+      # The workspace's type refuses the document; the refusal is the one a delivered type
+      # gets from the schema in the record.
+      refusal = json_response(write(ctx, "/artifacts", body), 422)
+
+      {1, _rows} =
+        Repo.update_all(from(t in Apiary.Artifacts.Type, where: t.id == ^type.id),
+          set: [json_schema: %{"type" => "object"}]
+        )
+
+      delivers!(ctx, "demo-submission", owner)
+      assert json_response(write(ctx, "/artifacts", body), 422) == refusal
+      assert refusal["error"] == "invalid_artifact"
+      assert RunApiStubs.pushed() == []
+    end
+
+    # The harness's `pull-request` type, delivered by the run's process version with
+    # `schema` in the record; the workspace's type takes any object.
+    defp delivered_pull_request!(ctx, schema) do
+      {:ok, _type} =
+        Apiary.Artifacts.create_type(ctx.scope, ctx.work_item_workspace, %{
+          "name" => "pull-request",
+          "base_view" => "structured",
+          "json_schema" => %{"type" => "object"}
+        })
+
+      delivers!(ctx, "pull-request", schema)
+    end
+
+    defp pull_request_body(document),
+      do: push_body("pull-request", [{"pull-request.json", "application/json", document}])
+
+    test "checks a delivered type against a record schema with the harness primitives", ctx do
+      delivered_pull_request!(ctx, Apiary.QoryHarnessFixture.pull_request_schema())
+
+      commit = %{
+        "collection" => "example/shop",
+        "address" => %{"system" => "forge.example.com", "path" => String.duplicate("a1", 20)}
+      }
+
+      document = %{
+        "target" => %{"collection" => "example/shop"},
+        "title" => "Keep the sale price in the basket",
+        "text" => "The basket keeps the sale price.",
+        "commits" => [commit],
+        "head" => commit,
+        "base" => commit,
+        "branch" => "sale-price",
+        "base_branch" => "main",
+        "steps" => [],
+        "draft" => true
+      }
+
+      conn = write(ctx, "/artifacts", pull_request_body(Jason.encode!(document)))
+      assert %{"artifact" => %{"type" => "pull-request"}} = json_response(conn, 201)
+
+      broken = Jason.encode!(%{document | "target" => %{"kind" => "branch"}})
+
+      assert json_response(write(ctx, "/artifacts", pull_request_body(broken)), 422) == %{
+               "error" => "invalid_artifact",
+               "names" => ["files[0]"],
+               "message" =>
+                 "Fix pull-request.json to match the format of pull-request: at #/target, " <>
+                   "additional properties are not allowed but found property 'kind'."
+             }
+
+      assert length(RunApiStubs.pushed()) == 1
+    end
+
+    test "refuses a delivered type whose record schema refers to another address", ctx do
+      delivered_pull_request!(ctx, %{
+        "type" => "object",
+        "properties" => %{"target" => %{"$ref" => "https://example.com/primitives.schema.json"}}
+      })
+
+      body = pull_request_body(~s({"target":{"collection":"example/shop"}}))
+
+      assert json_response(write(ctx, "/artifacts", body), 422) == %{
+               "error" => "invalid_artifact",
+               "names" => ["files[0]"],
+               "message" =>
+                 "Fix pull-request.json to match the format of pull-request: " <>
+                   "at #, the JSON Schema cannot be read."
+             }
+
+      assert RunApiStubs.pushed() == []
+    end
+
+    test "answers a push to an artifact with a version for another adapter's target with 409",
+         ctx do
+      delivered_pull_request!(ctx, %{"type" => "object"})
+      body = pull_request_body(~s({"title":"Keep the sale price in the basket"}))
+      assert %{"artifact" => _artifact} = json_response(write(ctx, "/artifacts", body), 201)
+
+      # The run that pushed it is now registered with a target of another adapter, with
+      # the same collection ref.
+      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+      other = Apiary.WorkItemsFixtures.work_item_fixture(ctx.scope)
+      assert other.adapter_id != work_item.adapter_id
+
+      other_target =
+        Apiary.Runs.Target.id_of(
+          work_item.organisation_id,
+          work_item.workspace_id,
+          WorkItem.target(other)
+        )
+
+      {1, _rows} =
+        Repo.update_all(from(r in Run, where: r.id == ^ctx.run.id),
+          set: [target_id: other_target]
+        )
+
+      conn = write(ctx, "/artifacts", body)
+      assert signed_answer?(conn)
+
+      assert json_response(conn, 409) == %{
+               "error" => "collection_clash",
+               "message" => "Give the targets different collections."
+             }
+
+      assert length(RunApiStubs.pushed()) == 1
+    end
+
+    test "withdraws a name of another custom type when the process delivers a type", ctx do
+      file_type!(ctx, "demo-submission", 1000, 2)
+      file_type!(ctx, "demo-script", 1000, 2)
+      delivers!(ctx, "demo-submission")
+
+      store!(ctx, "demo-script", [file("one.txt", "text/plain", "a")], name: "scenario-2")
+
+      conn = write(ctx, "/artifacts", withdrawal("demo-script", "scenario-2"))
+      assert %{"artifact" => %{"version" => %{"number" => 2}}} = json_response(conn, 201)
+    end
+
+    test "withdraws a name of the type that its process version's submit sets", ctx do
+      file_type!(ctx, "demo-submission", 1000, 2)
+      submits!(ctx, %{"type" => "demo-submission", "send" => "end_of_run"})
+
+      store!(ctx, "demo-submission", [file("one.txt", "text/plain", "a")], name: "main")
+
+      conn = write(ctx, "/artifacts", withdrawal("demo-submission", "main"))
+      assert %{"artifact" => %{"version" => %{"number" => 2}}} = json_response(conn, 201)
+    end
+
+    test "withdraws a name of a type that a process with no submit does not name", ctx do
+      file_type!(ctx, "demo-submission", 1000, 2)
+      store!(ctx, "demo-submission", [file("one.txt", "text/plain", "a")], name: "main")
+
+      conn = write(ctx, "/artifacts", withdrawal("demo-submission", "main"))
+      assert %{"artifact" => %{"version" => %{"number" => 2}}} = json_response(conn, 201)
+    end
+
+    test "refuses a standard type its template sets withdrawable false for", ctx do
+      store!(ctx, "mockup", [file("one.png", "image/png", @png)], name: "home")
+
+      # Before the lock, a run withdraws the name; a lock on another name leaves it.
+      {1, _rows} =
+        Repo.update_all(
+          from(w in Apiary.Organisations.Workspace, where: w.id == ^ctx.work_item.workspace_id),
+          set: [locked_standard_types: ["screenshot"]]
+        )
+
+      assert write(ctx, "/artifacts", withdrawal("mockup", "home")).status == 201
+      store!(ctx, "mockup", [file("two.png", "image/png", @png)], name: "home")
+
+      {1, _rows} =
+        Repo.update_all(
+          from(w in Apiary.Organisations.Workspace, where: w.id == ^ctx.work_item.workspace_id),
+          set: [locked_standard_types: ["mockup"]]
+        )
+
+      conn = write(ctx, "/artifacts", withdrawal("mockup", "home"))
+      assert signed_answer?(conn)
+
+      assert json_response(conn, 422) == %{
+               "error" => "type_not_withdrawable",
+               "type" => "mockup",
+               "message" =>
+                 "Push a new version of mockup instead. The artifact type mockup has " <>
+                   "withdrawable set to false, so a run cannot withdraw its names."
+             }
+    end
+
+    test "withdraws a name of a custom type that sets no withdrawable", ctx do
+      file_type!(ctx, "demo-script", 1000, 2)
+      store!(ctx, "demo-script", [file("one.txt", "text/plain", "a")], name: "scenario-2")
+
+      conn = write(ctx, "/artifacts", withdrawal("demo-script", "scenario-2"))
+      assert %{"artifact" => %{"version" => %{"number" => 2}}} = json_response(conn, 201)
+    end
+
+    test "refuses a name whose newest version a person approved, before the other 409s",
+         ctx do
+      version =
+        store!(ctx, "screenshot", [file("one.png", "image/png", @png)], name: "scenario-2")
+
+      decide!(ctx, :approve, versions: [version.public_id])
+
+      conn = write(ctx, "/artifacts", withdrawal("screenshot", "scenario-2"))
+      assert signed_answer?(conn)
+
+      assert json_response(conn, 422) == %{
+               "error" => "type_not_withdrawable",
+               "type" => "screenshot",
+               "message" =>
+                 "Push a new version of screenshot/scenario-2 instead. A member approved its " <>
+                   "newest version, v1, so a run cannot withdraw the name."
+             }
+
+      # A name with no version is still 409 no_version.
+      conn = write(ctx, "/artifacts", withdrawal("screenshot", "scenario-3"))
+      assert json_response(conn, 409)["error"] == "no_version"
+      assert RunApiStubs.pushed() == []
+    end
+
+    test "refuses a name whose approval is automatic or of an older version", ctx do
+      automatic = store!(ctx, "screenshot", [file("a.png", "image/png", @png)], name: "auto")
+      decide!(ctx, :approve, versions: [automatic.public_id], user_id: nil, automatic: true)
+
+      conn = write(ctx, "/artifacts", withdrawal("screenshot", "auto"))
+      assert json_response(conn, 422)["error"] == "type_not_withdrawable"
+
+      older = store!(ctx, "screenshot", [file("b.png", "image/png", @png)], name: "older")
+      decide!(ctx, :approve, versions: [older.public_id])
+      store!(ctx, "screenshot", [file("b.png", "image/png", @png <> "b")], name: "older")
+
+      conn = write(ctx, "/artifacts", withdrawal("screenshot", "older"))
+      assert json_response(conn, 422)["error"] == "type_not_withdrawable"
+      assert json_response(conn, 422)["message"] =~ "v1"
+      assert RunApiStubs.pushed() == []
+    end
+
+    test "withdraws a name when a person only requested changes", ctx do
+      version = store!(ctx, "screenshot", [file("a.png", "image/png", @png)], name: "asked")
+      decide!(ctx, :request_changes, versions: [version.public_id])
+
+      assert write(ctx, "/artifacts", withdrawal("screenshot", "asked")).status == 201
+    end
+
+    test "a withdrawal by a run that ended or that a member cancelled is 409 run_ended",
+         ctx do
+      store!(ctx, "screenshot", [file("one.png", "image/png", @png)], name: "scenario-2")
+
+      # Running, as a member can cancel it, then cancelled.
+      {1, _rows} =
+        Repo.update_all(from(r in Run, where: r.id == ^ctx.run.id),
+          set: [state: "running", started_at: DateTime.utc_now()]
+        )
+
+      {:ok, _cancelled} = Apiary.Runs.cancel(ctx.scope, Repo.get!(Run, ctx.run.id))
+      conn = write(ctx, "/artifacts", withdrawal("screenshot", "scenario-2"))
+
+      assert json_response(conn, 409) == %{
+               "error" => "run_ended",
+               "message" =>
+                 "The run was cancelled, so it can no longer push artifacts or give a verdict."
+             }
+
+      # Ended, with no cancel.
+      {1, _rows} =
+        Repo.update_all(from(r in Run, where: r.id == ^ctx.run.id),
+          set: [cancel_requested_at: nil, cancel_requested_by_id: nil]
+        )
+
+      end_run!(ctx)
+      conn = write(ctx, "/artifacts", withdrawal("screenshot", "scenario-2"))
+
+      assert json_response(conn, 409) == %{
+               "error" => "run_ended",
+               "message" =>
+                 "The run has ended, so it can no longer push artifacts or give a verdict."
+             }
+
+      assert RunApiStubs.pushed() == []
+    end
+
+    test "a type the workspace does not have is refused before the files", ctx do
+      conn =
+        write(
+          ctx,
+          "/artifacts",
+          push_body("demo-findings", [{"a.json", "application/json", "{}"}], %{
+            "withdraw" => true
+          })
+        )
+
+      assert %{"error" => "unknown_type", "type" => "demo-findings"} = json_response(conn, 422)
+    end
+
+    test "the stage's output leaves out a withdrawn name; a push of files lists it again",
+         ctx do
+      # Explore, on a process version whose Explore has the output screenshot too.
+      document = Apiary.Processes.default_document("software")
+      [explore | rest] = document["stages"]
+
+      explore =
+        Map.update!(explore, "outputs", &(&1 ++ [%{"type" => "screenshot", "required" => false}]))
+
+      {:ok, version} =
+        Apiary.Processes.save(ctx.scope, ctx.work_item_workspace, %{
+          document
+          | "stages" => [explore | rest]
+        })
+
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
+          set: [process_version_id: version.id]
+        )
+
+      place!(ctx)
+
+      outputs = fn ->
+        Enum.filter(
+          json_response(read(ctx, "/work-item"), 200)["outputs"],
+          &(&1["type"] == "screenshot")
+        )
+      end
+
+      assert write(ctx, "/artifacts", screenshot("a", @png <> "a")).status == 201
+      assert write(ctx, "/artifacts", screenshot("b", @png <> "b")).status == 201
+      [a, b] = RunApiStubs.pushed()
+
+      assert [%{"type" => "screenshot", "version" => %{"id" => id}, "check" => "passed"}] =
+               outputs.()
+
+      assert id == b.public_id
+
+      # b withdrawn: the output is a's version.
+      assert write(ctx, "/artifacts", withdrawal("screenshot", "b")).status == 201
+      assert [%{"version" => %{"id" => id}, "check" => "passed"}] = outputs.()
+      assert id == a.public_id
+
+      # Both withdrawn: no version, and the Exists check fails.
+      assert write(ctx, "/artifacts", withdrawal("screenshot", "a")).status == 201
+      assert [%{"version" => nil, "check" => "missing"}] = outputs.()
+
+      # A push of files lists b again.
+      assert write(ctx, "/artifacts", screenshot("b", @png <> "c")).status == 201
+      again = List.last(RunApiStubs.pushed())
+      assert again.number == 3
+
+      assert [%{"version" => %{"id" => id, "number" => 3}, "check" => "passed"}] = outputs.()
+      assert id == again.public_id
+    end
+  end
+
   describe "the types a run pushes" do
     defp set_workflow!(ctx, workflow) do
       {1, _rows} =
@@ -1502,18 +3599,18 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert %{name: "explore-a-ticket"} =
                Apiary.Processes.workflow_declaration(ctx.work_item_workspace, "explore-a-ticket")
 
-      conn = write(ctx, "/artifacts", push_body("explainer", [{"a.md", "text/markdown", "x"}]))
+      conn = write(ctx, "/artifacts", push_body("walkthrough", [{"a.md", "text/markdown", "x"}]))
       version = json_response(conn, 201)["artifact"]["version"]["id"]
-      assert stored?(ctx, "explainer", version)
+      assert stored?(ctx, "walkthrough", version)
     end
 
     test "a run of a workflow the harness does not declare stores the type too", ctx do
       set_workflow!(ctx, "capture-demo")
       assert Apiary.Processes.workflow_declaration(ctx.work_item_workspace, "capture-demo") == nil
 
-      conn = write(ctx, "/artifacts", push_body("explainer", [{"a.md", "text/markdown", "x"}]))
+      conn = write(ctx, "/artifacts", push_body("walkthrough", [{"a.md", "text/markdown", "x"}]))
       version = json_response(conn, 201)["artifact"]["version"]["id"]
-      assert stored?(ctx, "explainer", version)
+      assert stored?(ctx, "walkthrough", version)
     end
   end
 
@@ -1559,11 +3656,87 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert Jason.decode!(content) == body
     end
 
+    test "a fix on an answer point is 422 invalid_artifact", ctx do
+      points = [
+        %{
+          "text" => "Which basket gets the sale?",
+          "action" => "answer",
+          "question" => "q2",
+          "fix" => "Answer it on the Explore tab."
+        }
+      ]
+
+      conn = write(ctx, "/verdict", %{"verdict" => "escalate", "points" => points})
+
+      assert json_response(conn, 422) == %{
+               "error" => "invalid_artifact",
+               "names" => ["files[0]"],
+               "message" =>
+                 "Fix verdict.json to match the format of verdict: at #/points/0, " <>
+                   "property 'fix' is not allowed."
+             }
+
+      assert RunApiStubs.pushed() == []
+    end
+
     test "a verdict without points is stored without the member, as its schema takes it",
          ctx do
       assert write(ctx, "/verdict", %{"verdict" => "passed"}).status == 201
       assert [%{files: [%{content: content}]}] = RunApiStubs.pushed()
       assert Jason.decode!(content) == %{"verdict" => "passed"}
+    end
+
+    test "a full_suite is stored in the verdict's file as the run sent it", ctx do
+      suite = %{
+        "state" => "failed",
+        "passed" => 9,
+        "failed" => 2,
+        "skipped" => 0,
+        "minutes" => 12.5
+      }
+
+      assert write(ctx, "/verdict", %{"verdict" => "passed", "full_suite" => suite}).status ==
+               201
+
+      assert [%{files: [%{content: content}]}] = RunApiStubs.pushed()
+      assert Jason.decode!(content) == %{"verdict" => "passed", "full_suite" => suite}
+
+      # Minutes alone are a result: the counts come all three or not at all.
+      only_minutes = %{"state" => "passed", "minutes" => 3}
+
+      assert write(ctx, "/verdict", %{"verdict" => "passed", "full_suite" => only_minutes}).status ==
+               201
+
+      assert [_first, %{files: [%{content: content}]}] = RunApiStubs.pushed()
+      assert Jason.decode!(content) == %{"verdict" => "passed", "full_suite" => only_minutes}
+
+      # A null is stored as no member.
+      assert write(ctx, "/verdict", %{"verdict" => "passed", "full_suite" => nil}).status == 201
+      assert [_first, _second, %{files: [%{content: content}]}] = RunApiStubs.pushed()
+      assert Jason.decode!(content) == %{"verdict" => "passed"}
+    end
+
+    test "a full_suite the schema refuses is 422 invalid_artifact", ctx do
+      counts = %{"passed" => 1, "failed" => 0, "skipped" => 0, "minutes" => 1}
+
+      for suite <- [
+            %{"state" => "not_run"},
+            %{"state" => "not_run", "reason" => "No test command.", "passed" => 1},
+            Map.merge(counts, %{"state" => "passed", "passed" => -1}),
+            Map.merge(counts, %{"state" => "passed", "reason" => "x"}),
+            %{"state" => "passed", "minutes" => 1, "passed" => 1, "failed" => 0},
+            %{"state" => "unknown"},
+            "passed"
+          ] do
+        conn = write(ctx, "/verdict", %{"verdict" => "passed", "full_suite" => suite})
+
+        assert %{"error" => "invalid_artifact", "names" => ["files[0]"], "message" => message} =
+                 json_response(conn, 422)
+
+        assert message =~ "Fix verdict.json to match the format of verdict: at #/full_suite"
+      end
+
+      assert RunApiStubs.pushed() == []
     end
 
     test "a pushed verdict artifact whose value is not one of the three is 422, as Apiary.Artifacts refuses it",
@@ -1667,6 +3840,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
             "question" => "Which basket gets the sale?",
             "options" => [],
             "state" => "open",
+            "about" => %{"work_item" => true},
             "asked" => %{"run" => ctx.run.number, "at" => "2026-11-08T10:00:00Z"}
           }
         ]
@@ -1697,6 +3871,180 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
     end
   end
 
+  describe "POST verdict with a track" do
+    @tracks [
+      %{"id" => "standard", "name" => "Standard"},
+      %{"id" => "fast-track", "name" => "Fast track"}
+    ]
+    @track %{"id" => "fast-track", "reason" => "The change touches one file."}
+
+    # The run placed in Explore, whose gate offers the tracks `ids` of the process.
+    defp offering!(ctx, ids) do
+      document =
+        "software"
+        |> Apiary.Processes.default_document()
+        |> Map.put("tracks", @tracks)
+        |> ApiaryWeb.StagesLive.Draft.update_stage(@explore, fn stage ->
+          %{stage | "gate" => Map.put(stage["gate"], "tracks", ids)}
+        end)
+
+      {:ok, version} = Apiary.Processes.save(ctx.scope, ctx.work_item_workspace, document)
+
+      {1, _rows} =
+        Repo.update_all(from(r in DispatchRun, where: r.id == ^ctx.dispatch_run.id),
+          set: [process_version_id: version.id, stage_id: @explore]
+        )
+
+      # The gate is the one of the work item's version.
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
+          set: [process_version_id: version.id]
+        )
+    end
+
+    test "stores a track the gate offers in the verdict's file", ctx do
+      offering!(ctx, ["standard", "fast-track"])
+      conn = write(ctx, "/verdict", %{"verdict" => "passed", "track" => @track})
+
+      assert conn.status == 201
+      [version] = RunApiStubs.pushed()
+      assert [%{content: content}] = version.files
+      assert Jason.decode!(content) == %{"verdict" => "passed", "track" => @track}
+    end
+
+    test "a track the gate does not offer is 422 invalid_artifact for track, the fix first",
+         ctx do
+      offering!(ctx, ["standard"])
+      conn = write(ctx, "/verdict", %{"verdict" => "passed", "track" => @track})
+
+      assert %{"error" => "invalid_artifact", "names" => ["track"], "message" => message} =
+               json_response(conn, 422)
+
+      assert message ==
+               "Set track.id to a track that the gate of Explore offers (standard), or leave track out of the verdict. The track fast-track is not offered."
+
+      assert RunApiStubs.pushed() == []
+    end
+
+    test "a gate that offers no track, and a run in no stage, refuse a track", ctx do
+      offering!(ctx, [])
+      conn = write(ctx, "/verdict", %{"verdict" => "passed", "track" => @track})
+
+      assert %{"names" => ["track"], "message" => message} = json_response(conn, 422)
+      assert message == "Leave track out of the verdict: the gate of Explore offers no track."
+
+      # A stage the version does not have offers no track.
+      {1, _rows} =
+        Repo.update_all(from(r in DispatchRun, where: r.id == ^ctx.dispatch_run.id),
+          set: [stage_id: "st_zzzzzzzzzz"]
+        )
+
+      conn = write(ctx, "/verdict", %{"verdict" => "passed", "track" => @track})
+
+      assert %{
+               "message" =>
+                 "Leave track out of the verdict: the gate of the run's stage offers no track."
+             } =
+               json_response(conn, 422)
+
+      # A run with no stage is a run of Explore: its gate is Explore's.
+      {1, _rows} =
+        Repo.update_all(from(r in DispatchRun, where: r.id == ^ctx.dispatch_run.id),
+          set: [stage_id: nil]
+        )
+
+      conn = write(ctx, "/verdict", %{"verdict" => "passed", "track" => @track})
+      assert %{"message" => message} = json_response(conn, 422)
+      assert message == "Leave track out of the verdict: the gate of Explore offers no track."
+    end
+
+    test "a verdict pushed as an artifact is checked as POST verdict is", ctx do
+      offering!(ctx, ["standard"])
+
+      file = fn track ->
+        {"verdict.json", "application/json",
+         Jason.encode!(%{"verdict" => "passed", "track" => track})}
+      end
+
+      conn = write(ctx, "/artifacts", push_body("verdict", [file.(@track)]))
+
+      assert %{"error" => "invalid_artifact", "names" => ["track"], "message" => message} =
+               json_response(conn, 422)
+
+      assert message ==
+               "Set track.id to a track that the gate of Explore offers (standard), or leave track out of the verdict. The track fast-track is not offered."
+
+      assert RunApiStubs.pushed() == []
+
+      offered = %{"id" => "standard", "reason" => "The usual change."}
+      assert write(ctx, "/artifacts", push_body("verdict", [file.(offered)])).status == 201
+    end
+
+    test "a track the schema refuses is the schema's, with no id echoed", ctx do
+      offering!(ctx, ["standard"])
+      long = String.duplicate("a", 5_000)
+
+      for id <- [long, "Fast Track", 7] do
+        conn =
+          write(ctx, "/verdict", %{
+            "verdict" => "passed",
+            "track" => %{"id" => id, "reason" => "x"}
+          })
+
+        assert %{"names" => names, "message" => message} = json_response(conn, 422)
+        assert message =~ "verdict.json"
+        refute message =~ long
+        assert names == ["files[0]"]
+      end
+    end
+
+    test "a verdict file that is not JSON is 422 invalid_artifact, as before", ctx do
+      offering!(ctx, ["standard"])
+
+      conn =
+        write(
+          ctx,
+          "/artifacts",
+          push_body("verdict", [{"verdict.json", "application/json", "{not json"}])
+        )
+
+      assert %{"error" => "invalid_artifact", "names" => ["files[0]"]} = json_response(conn, 422)
+      assert RunApiStubs.pushed() == []
+    end
+
+    test "a null track is no track, and is stored without the member", ctx do
+      offering!(ctx, ["standard"])
+      assert write(ctx, "/verdict", %{"verdict" => "passed", "track" => nil}).status == 201
+      [version] = RunApiStubs.pushed()
+      assert [%{content: content}] = version.files
+      assert Jason.decode!(content) == %{"verdict" => "passed"}
+    end
+
+    test "a verdict with no track is stored as before where the gate offers tracks", ctx do
+      offering!(ctx, ["standard", "fast-track"])
+      assert write(ctx, "/verdict", %{"verdict" => "passed"}).status == 201
+      [version] = RunApiStubs.pushed()
+      assert [%{content: content}] = version.files
+      assert Jason.decode!(content) == %{"verdict" => "passed"}
+    end
+
+    test "a track of another form is the schema's to refuse, at files[0]", ctx do
+      offering!(ctx, ["standard", "fast-track"])
+
+      for track <- [
+            %{"id" => "fast-track"},
+            %{"id" => "fast-track", "reason" => ""},
+            %{"id" => "fast-track", "reason" => "ok", "value" => 1},
+            "fast-track"
+          ] do
+        conn = write(ctx, "/verdict", %{"verdict" => "passed", "track" => track})
+
+        assert %{"error" => "invalid_artifact", "names" => ["files[0]"]} =
+                 json_response(conn, 422)
+      end
+    end
+  end
+
   describe "GET resume/transcript" do
     @transcript_path "~/.claude/projects/-workspace/5f2c9a1e.jsonl"
 
@@ -1704,7 +4052,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
     # default), of `ctx`'s work item, take in and stage unless `:same_item` is false, then
     # of another work item of that scope, ended Paused, with the transcript chunks
     # `chunks`, each `{sequence, offset, bytes}`. `ctx`'s run becomes its second attempt,
-    # with the `resume` its claim stores (`Apiary.Runs.Transcript.resume_at_claim/1`).
+    # with the `resume` its claim stores (`Apiary.Runs.Transcript.resume_at_claim/2`).
     defp paused!(ctx, chunks, opts \\ []) do
       scope = Keyword.get(opts, :scope, ctx.scope)
 
@@ -1990,11 +4338,11 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
 
     test "a signed push over 64 KiB is read for a gateway's key id", ctx do
       content = String.duplicate("x", 100_000)
-      body = Jason.encode!(push_body("explainer", [{"a.md", "text/markdown", content}]))
+      body = Jason.encode!(push_body("walkthrough", [{"a.md", "text/markdown", content}]))
       assert byte_size(body) > RawBody.max_bytes(:unauthenticated)
 
       conn = sent(ctx, "/artifacts", body)
-      assert json_response(conn, 201)["artifact"]["type"] == "explainer"
+      assert json_response(conn, 201)["artifact"]["type"] == "walkthrough"
       assert [%{files: [%{content: ^content}]}] = RunApiStubs.pushed()
     end
   end

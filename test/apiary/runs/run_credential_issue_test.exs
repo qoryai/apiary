@@ -268,6 +268,177 @@ defmodule Apiary.Runs.RunCredentialIssueTest do
     end
   end
 
+  describe "push_ref" do
+    @branch "refs/heads/qory/wi_0123456789abcdef"
+
+    defp pushing(items), do: Enum.map(items, &Map.put(&1, "push_ref", @branch))
+
+    test "each item of an accepted answer has the push_ref of the entry item it lies inside" do
+      entry = entry(pushing([@code, @api, @files]))
+      assert {:ok, issue} = RunCredentialIssue.check(entry, answer(), @now)
+      assert issue.apply == pushing([@code, @api, @files])
+    end
+
+    test "an answer item takes the push_ref of the entry item it lies inside, in any order" do
+      other = "refs/heads/qory/wi_ffffffffffffffff"
+      entry = entry([Map.put(@code, "push_ref", @branch), Map.put(@api, "push_ref", other)])
+      code = Map.put(@code, "push_ref", @branch)
+      api = Map.put(@api, "push_ref", other)
+
+      assert {:ok, %{apply: [^api, ^code]}} =
+               RunCredentialIssue.check(entry, items([@api, @code]), @now)
+
+      # An answer that matches only one entry item has only that item's push_ref.
+      assert {:ok, %{apply: [^code]}} = RunCredentialIssue.check(entry, items([@code]), @now)
+      assert {:ok, %{apply: [^api]}} = RunCredentialIssue.check(entry, items([@api]), @now)
+    end
+
+    test "an entry whose items have none gives the answer's items as they are" do
+      assert {:ok, %{apply: [@code, @api, @files]}} = check(answer())
+    end
+
+    test "an item inside an entry item with one has it, one inside an item without has none" do
+      entry = entry([Map.put(@code, "push_ref", @branch), @api, @files])
+      assert {:ok, issue} = RunCredentialIssue.check(entry, answer(), @now)
+      assert issue.apply == [Map.put(@code, "push_ref", @branch), @api, @files]
+    end
+
+    test "an answer item with a push_ref is refused, with the entry's or another" do
+      entry = entry(pushing([@code, @api, @files]))
+
+      for ref <- [@branch, "refs/heads/main"] do
+        refused = Map.put(@code, "push_ref", ref)
+
+        assert refused_with(entry, items([refused, @api, @files]), @now) == :unknown_member
+        assert refused(items([refused, @api, @files])) == :unknown_member
+      end
+    end
+
+    test "an entry item whose push_ref is not a string is refused" do
+      for ref <- [nil, 1, [@branch], %{}] do
+        entry = entry([Map.put(@code, "push_ref", ref)])
+        assert refused_with(entry, items([@code]), @now) == :entry_invalid
+      end
+    end
+  end
+
+  describe "methods" do
+    @read Map.put(@api, "methods", ["GET", "HEAD"])
+    @write Map.put(@api, "methods", ["POST", "PUT"])
+
+    test "an answer item inside an entry item with the same methods, or fewer, is accepted" do
+      entry = entry([@read])
+      assert {:ok, %{apply: [@read]}} = RunCredentialIssue.check(entry, items([@read]), @now)
+
+      reversed = Map.put(@api, "methods", ["HEAD", "GET"])
+
+      assert {:ok, %{apply: [^reversed]}} =
+               RunCredentialIssue.check(entry, items([reversed]), @now)
+
+      fewer = Map.put(@api, "methods", ["GET"])
+      assert {:ok, %{apply: [^fewer]}} = RunCredentialIssue.check(entry, items([fewer]), @now)
+    end
+
+    test "an entry item with no methods takes an answer item with methods or none" do
+      assert {:ok, %{apply: [@read]}} = check(items([@read]))
+      assert {:ok, %{apply: [@api]}} = check(items([@api]))
+    end
+
+    test "a method the entry item does not list, or no methods, is refused" do
+      entry = entry([@read])
+      wider = Map.put(@api, "methods", ["GET", "POST"])
+
+      assert refused_with(entry, items([wider]), @now) == :method_outside_entry
+      assert refused_with(entry, items([@api]), @now) == :method_outside_entry
+    end
+
+    test "an item inside the union of two entry items, and inside neither, is refused" do
+      entry = entry([@read, @write])
+      both = Map.put(@api, "methods", ["GET", "POST"])
+
+      assert refused_with(entry, items([both]), @now) == :method_outside_entry
+      assert {:ok, _issue} = RunCredentialIssue.check(entry, items([@read, @write]), @now)
+    end
+
+    test "the methods of one entry item and the paths of another are refused" do
+      reads_docs = %{@code | "paths" => ["/team/docs/*"]} |> Map.put("methods", ["GET"])
+      writes_app = %{@code | "paths" => ["/team/app/*"]} |> Map.put("methods", ["POST"])
+      entry = entry([reads_docs, writes_app])
+      item = %{@code | "paths" => ["/team/app/x"]} |> Map.put("methods", ["GET"])
+
+      assert refused_with(entry, items([item]), @now) == :path_outside_entry
+    end
+
+    test "methods outside the schema's form are refused" do
+      for methods <- [[], ["GET", "GET"], ["get"], ["FETCH"], ["TRACE"], "GET", [1]] do
+        item = Map.put(@api, "methods", methods)
+        assert refused(items([item])) == :apply_item_invalid, inspect(methods)
+      end
+    end
+
+    test "an entry item whose methods are not a list of strings is refused" do
+      for methods <- [nil, [], "GET", [1]] do
+        entry = entry([Map.put(@api, "methods", methods)])
+        assert refused_with(entry, items([@api]), @now) == :entry_invalid, inspect(methods)
+      end
+    end
+  end
+
+  describe "braces in a path" do
+    test "an answer path with a segment that is exactly {} is inside the entry path that covers it" do
+      entry = entry([%{@code | "paths" => ["/repos/acme/shop/*"]}])
+
+      for path <- [
+            "/repos/acme/shop/pulls/{}",
+            "/repos/acme/shop/{}",
+            "/repos/acme/shop/{}/merge",
+            "/repos/acme/shop/{}/{}",
+            "/repos/acme/shop/{}*"
+          ] do
+        item = %{@code | "paths" => [path]}
+        assert {:ok, %{apply: [^item]}} = RunCredentialIssue.check(entry, items([item]), @now)
+      end
+    end
+
+    test "a {} segment past the entry's prefix is refused where the prefix is another" do
+      entry = entry([%{@code | "paths" => ["/repos/acme/other/*"]}])
+      item = %{@code | "paths" => ["/repos/acme/shop/pulls/{}"]}
+      assert refused_with(entry, items([item]), @now) == :path_outside_entry
+
+      # A {} segment inside the entry's literal prefix is not a prefix of it either.
+      entry = entry([%{@code | "paths" => ["/repos/acme/*"]}])
+      item = %{@code | "paths" => ["/repos/{}/shop"]}
+      assert refused_with(entry, items([item]), @now) == :path_outside_entry
+    end
+
+    test "an exact entry path is not covered by a {} segment" do
+      entry = entry([%{@code | "paths" => ["/repos/acme/shop/pulls/12"]}])
+      item = %{@code | "paths" => ["/repos/acme/shop/pulls/{}"]}
+      assert refused_with(entry, items([item]), @now) == :path_outside_entry
+    end
+
+    test "any other brace in an answer path is refused, though an entry path covers it" do
+      entry = entry([%{@code | "paths" => ["/team/*"]}])
+
+      for path <- [
+            "/team/{x}",
+            "/team/{",
+            "/team/}",
+            "/team/a{}",
+            "/team/{}b",
+            "/team/{}x",
+            "/team/{{}",
+            "/team/{}}",
+            "/team/a{b",
+            "/team/{}/x{y}"
+          ] do
+        assert refused_with(entry, items([%{@code | "paths" => [path]}]), @now) ==
+                 :apply_item_invalid,
+               path
+      end
+    end
+  end
+
   describe "the apply member" do
     test "absent, not a list, empty or over 16 items is refused" do
       assert refused(Map.delete(answer(), "apply")) == :apply_invalid
@@ -458,6 +629,8 @@ defmodule Apiary.Runs.RunCredentialIssueTest do
         token_in_apply_item: refused(items([Map.put(@api, "token", "x")])),
         scheme_outside_entry: refused(items([%{@files | "header" => "X-Other"}])),
         host_outside_entry: refused(items([%{@api | "hosts" => ["x.example.com"]}])),
+        method_outside_entry:
+          refused_with(entry([Map.put(@api, "methods", ["GET"])]), items([@api]), @now),
         path_outside_entry: refused(items([%{@api | "paths" => ["/other"]}])),
         expires_at_invalid: refused(answer(%{"expires_at" => "soon"})),
         expires_at_too_soon: refused(answer(%{"expires_at" => at(360)})),

@@ -13,7 +13,6 @@ defmodule ApiaryPro.OrganisationVariablesTest do
 
   alias Apiary.{Features, Organisations, Variables}
   alias Apiary.Audit.Entry
-  alias Apiary.Runs.Target
   alias Apiary.Variables.Resolution
   alias ApiaryPro.OrganisationVariables
   alias ApiaryPro.OrganisationVariables.Variable
@@ -46,7 +45,7 @@ defmodule ApiaryPro.OrganisationVariablesTest do
   end
 
   defp target!(%{id: workspace_id, organisation_id: organisation_id}, path) do
-    Repo.insert!(%Target{
+    Apiary.NodesFixtures.target_fixture(%{
       organisation_id: organisation_id,
       workspace_id: workspace_id,
       system: "github.example",
@@ -92,6 +91,15 @@ defmodule ApiaryPro.OrganisationVariablesTest do
     Enum.reduce(keys, message, fn {key, value}, acc ->
       String.replace(acc, "%{#{key}}", to_string(value))
     end)
+  end
+
+  # The refusal of too many names, as the settings page shows it: the fix, then the cause.
+  defp too_many(workspace \\ nil) do
+    in_workspace = if workspace, do: " in #{workspace}", else: ""
+
+    "Remove variables at any level until each target has at most 126. " <>
+      "A run takes at most 126 variables, " <>
+      "and this change would raise a target's variables#{in_workspace} above 126."
   end
 
   describe "reading" do
@@ -209,9 +217,16 @@ defmodule ApiaryPro.OrganisationVariablesTest do
             {%{name: "LOG_LEVEL", value: String.duplicate("x", 4097)}, :value,
              "must be at most 4096 bytes"},
             {%{name: "QORY_TOKEN", value: "x"}, :name,
-             "names beginning QORY_ are reserved for Forager"},
+             "names beginning QORY_ are reserved for Qory"},
             {%{name: "qory_anything", value: "x"}, :name,
-             "names beginning QORY_ are reserved for Forager"}
+             "names beginning QORY_ are reserved for Qory"},
+            {%{name: "AGENT_", value: "x"}, :name, "needs a name after AGENT_"},
+            {%{name: "AGENT_1X", value: "x"}, :name,
+             "must continue after AGENT_ with a letter or _"},
+            {%{name: "AGENT_QORY_X", value: "x"}, :name,
+             "names beginning AGENT_QORY_ are reserved for Qory"},
+            {%{name: "AGENT_qory_x", value: "x"}, :name,
+             "names beginning AGENT_QORY_ are reserved for Qory"}
           ] do
         assert {:error, changeset} = OrganisationVariables.create(ctx.owner, attrs)
         assert error(changeset, field) == message
@@ -221,6 +236,10 @@ defmodule ApiaryPro.OrganisationVariablesTest do
 
       # An empty value is a value; a name is trimmed.
       assert %Variable{name: "EMPTY", value: ""} = create!(ctx.owner, "  EMPTY ", "")
+
+      # An AGENT_ name the agent reads, and the lower-case prefix, are saved.
+      for name <- ["AGENT_TEST_USER", "AGENT_AGENT_X", "agent_1x"],
+          do: create!(ctx.owner, name, "x")
     end
 
     test "is one per organisation, compared without case", ctx do
@@ -299,12 +318,12 @@ defmodule ApiaryPro.OrganisationVariablesTest do
   end
 
   describe "the limits" do
-    test "the organisation's own: at most 128 names", ctx do
+    test "the organisation's own: at most 126 names", ctx do
       now = DateTime.utc_now()
 
       Repo.insert_all(
         Variable,
-        for n <- 1..128 do
+        for n <- 1..126 do
           %{
             id: Ecto.UUID.generate(),
             organisation_id: ctx.organisation.id,
@@ -320,11 +339,11 @@ defmodule ApiaryPro.OrganisationVariablesTest do
       assert {:error, changeset} =
                OrganisationVariables.create(ctx.owner, %{name: "ONE_MORE", value: "x"})
 
-      assert error(changeset, :name) == "would raise a target's variables above 128"
+      assert error(changeset, :name) == too_many()
     end
 
     test "a workspace's: its own names and the organisation's together", ctx do
-      own!(ctx.platform, nil, for(n <- 1..127, do: {"OWN_#{n}", "x"}))
+      own!(ctx.platform, nil, for(n <- 1..125, do: {"OWN_#{n}", "x"}))
 
       assert %Variable{} = create!(ctx.owner, "LOG_LEVEL", "info")
 
@@ -334,7 +353,7 @@ defmodule ApiaryPro.OrganisationVariablesTest do
       assert {:error, changeset} =
                OrganisationVariables.create(ctx.owner, %{name: "REGION", value: "eu-west-1"})
 
-      assert error(changeset, :name) == "would raise a target's variables in Platform above 128"
+      assert error(changeset, :name) == too_many("Platform")
       assert {:error, :not_found} = find("REGION", ctx)
     end
 
@@ -411,7 +430,7 @@ defmodule ApiaryPro.OrganisationVariablesTest do
     end
 
     test "a workspace marked for deletion that may be restored is checked", ctx do
-      own!(ctx.platform, nil, for(n <- 1..127, do: {"OWN_#{n}", "x"}))
+      own!(ctx.platform, nil, for(n <- 1..125, do: {"OWN_#{n}", "x"}))
       own!(ctx.platform, nil, [{"log_level", "debug"}])
       {:ok, _} = Apiary.Deletion.delete_workspace(ctx.owner, ctx.platform.id, ctx.platform.slug)
 
@@ -424,7 +443,7 @@ defmodule ApiaryPro.OrganisationVariablesTest do
       assert {:error, changeset} =
                OrganisationVariables.create(ctx.owner, %{name: "REGION", value: "eu-west-1"})
 
-      assert error(changeset, :name) == "would raise a target's variables in Platform above 128"
+      assert error(changeset, :name) == too_many("Platform")
       assert {:ok, []} = OrganisationVariables.list(ctx.owner)
 
       # Restored, it is within the limits and the spellings of the organisation's.
@@ -442,7 +461,7 @@ defmodule ApiaryPro.OrganisationVariablesTest do
       Application.put_env(:apiary, :features, Features.all() -- [:organisation_variables])
 
       owner = Apiary.Access.reload(owner)
-      own!(ctx.main, nil, for(n <- 1..126, do: {"OWN_#{n}", "x"}))
+      own!(ctx.main, nil, for(n <- 1..124, do: {"OWN_#{n}", "x"}))
 
       # Longer than the organisation's "info", so deleting it makes Main no larger: the
       # core refuses a deletion that makes a holder larger and leaves it over a limit.
@@ -450,10 +469,10 @@ defmodule ApiaryPro.OrganisationVariablesTest do
                Variables.create_variable(owner, :workspace, %{name: "LOG_LEVEL", value: "debug"})
 
       assert {:ok, last} =
-               Variables.create_variable(owner, :workspace, %{name: "OWN_127", value: "x"})
+               Variables.create_variable(owner, :workspace, %{name: "OWN_125", value: "x"})
 
       # Switched on again, nothing is checked: Main spells Log_Level otherwise, and with
-      # REGION its names are 129.
+      # REGION its names are 127.
       Application.put_env(:apiary, :features, Features.all())
 
       owner = Apiary.Access.reload(owner)
@@ -471,7 +490,7 @@ defmodule ApiaryPro.OrganisationVariablesTest do
       assert {:error, changeset} =
                OrganisationVariables.update(owner, log_level, %{value: "debug"})
 
-      assert error(changeset, :name) == "would raise a target's variables in Main above 128"
+      assert error(changeset, :name) == too_many("Main")
 
       assert {:ok, _} = Variables.delete_variable(owner, last)
       assert {:ok, _} = OrganisationVariables.update(owner, log_level, %{value: "debug"})

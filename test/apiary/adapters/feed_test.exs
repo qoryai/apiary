@@ -8,7 +8,7 @@ defmodule Apiary.Adapters.FeedTest do
 
   import Apiary.NodesFixtures
 
-  alias Apiary.Adapters.Feed
+  alias Apiary.Adapters.{ChangeRequest, Feed}
   alias Apiary.Repo
 
   @moduletag needs: :factory
@@ -28,16 +28,36 @@ defmodule Apiary.Adapters.FeedTest do
     |> Enum.sort()
   end
 
-  # The contract's refused answers whose entries an answer never has: every one but the
-  # one without `revision`, whose entries are good, and the failure reports, which are no
-  # answer.
+  # The contract's answers whose entries an answer never has: every refused answer under
+  # `invalid/` but the one without `revision`, whose entries are good, and the failure
+  # reports and replies, which are no answer; and five answers that the contract's open
+  # schema accepts, as it ignores a member that it does not define:
+  # `changes/unknown-kind.json`, `closed/changes-watch-with-ref.json` and the three
+  # `closed/changes-change-request-*.json`. This writer raises on the entries of those
+  # five: it has no entry kind `settings` or `change_request`, and no `ref` on a `watch`
+  # entry.
   defp refused_entries do
     Enum.reject(
-      fixtures("invalid/changes-*.json"),
-      &(String.starts_with?(&1, "invalid/changes-failed-") or
-          &1 == "invalid/changes-without-revision.json")
+      fixtures("{closed,invalid}/changes-*.json") ++ ["changes/unknown-kind.json"],
+      &(String.starts_with?(&1, [
+          "closed/changes-failed-",
+          "closed/changes-submitted-",
+          "invalid/changes-failed-",
+          "invalid/changes-submitted-"
+        ]) or &1 == "invalid/changes-without-revision.json")
     )
   end
+
+  # The contract's fixtures of change_request entries.
+  @change_requests ~w(changes/change-request-bid-changes.json
+                      changes/change-request-empty-data.json
+                      changes/change-request-pull-request-another-host.json
+                      changes/change-request-pull-request-earlier-commits.json
+                      changes/change-request-pull-request-one-commit.json
+                      changes/change-request-pull-request-two-versions.json
+                      changes/change-request-pull-request.json
+                      changes/change-request-reply-marker-line.json
+                      changes/change-request-reply.json)
 
   # A change as the contract writes it, as `append/2` takes it.
   defp entry(%{} = change), do: Map.new(change, fn {k, v} -> {String.to_existing_atom(k), v} end)
@@ -64,11 +84,12 @@ defmodule Apiary.Adapters.FeedTest do
     test "every change of changes/ is appended and read back as written, in order", %{
       adapter: adapter
     } do
-      paths = fixtures("changes/*.json")
+      assert fixtures("changes/change-request-*.json") == @change_requests
+      paths = fixtures("changes/*.json") -- ["changes/unknown-kind.json"]
 
-      assert paths ==
+      assert paths -- @change_requests ==
                ~w(changes/comment.json changes/empty.json changes/feed-loopback.json
-                  changes/feed.json changes/grants.json)
+                  changes/feed.json changes/grants.json changes/watch.json)
 
       for path <- paths do
         adapter = if path == "changes/feed.json", do: adapter, else: adapter_fixture()
@@ -86,9 +107,18 @@ defmodule Apiary.Adapters.FeedTest do
     test "the entries of the refused fixtures are refused, and nothing is written", %{
       adapter: adapter
     } do
+      # 31 of these 50 fixtures have change_request entries: the 28 under invalid/ fail
+      # the contract's check, and the 3 under closed/ pass it with a member the contract
+      # does not define.
       paths = refused_entries()
-      assert length(paths) == 15
+      assert length(paths) == 50
       assert "invalid/changes-comment-author-name-unicode-spaces.json" in paths
+      assert "invalid/changes-watch-work-item-id-wrong-prefix.json" in paths
+
+      requests =
+        for path <- paths, String.contains?(path, "change-request"), do: path
+
+      assert length(requests) == 31
 
       for path <- paths do
         assert [_ | _] = fixture(path)["changes"], path
@@ -96,6 +126,11 @@ defmodule Apiary.Adapters.FeedTest do
         for change <- fixture(path)["changes"] do
           entry = Map.new(change, fn {k, v} -> {String.to_atom(k), v} end)
           raises(adapter, entry)
+
+          if path in requests do
+            closed? = String.starts_with?(path, "closed/")
+            assert closed? == (ChangeRequest.validate(change) == :ok), path
+          end
         end
       end
 
@@ -158,12 +193,14 @@ defmodule Apiary.Adapters.FeedTest do
               ref: "r",
               author_name: "\u3000a\u200D",
               body: "a"
-            }
+            },
+            %{kind: "watch", work_item_id: "wi_" <> String.duplicate("a", 64), url: @url},
+            %{kind: "watch", work_item_id: "wi_A-_9", url: "http://127.0.0.1:4000/w"}
           ] do
         assert is_integer(append!(adapter, entry))
       end
 
-      assert length(Feed.entries(adapter)) == 13
+      assert length(Feed.entries(adapter)) == 15
     end
 
     test "refuses a member missing, extra or out of range", %{adapter: adapter} do
@@ -265,10 +302,33 @@ defmodule Apiary.Adapters.FeedTest do
         raises(adapter, bad)
       end
 
+      watch = %{kind: "watch", work_item_id: "wi_x", url: @url}
+
+      for bad <- [
+            Map.delete(watch, :url),
+            Map.delete(watch, :work_item_id),
+            Map.put(watch, :ref, "TRK-1"),
+            Map.put(watch, :status, "taken_in"),
+            %{watch | work_item_id: "wi_"},
+            %{watch | work_item_id: "wi_" <> String.duplicate("a", 65)},
+            %{watch | work_item_id: "ac_x"},
+            %{watch | work_item_id: "wi_a.b"},
+            %{watch | work_item_id: nil},
+            %{watch | url: "http://control.example.com/w"},
+            %{watch | url: "ftp://control.example.com/w"},
+            %{watch | url: "https://user@control.example.com/w"},
+            %{watch | url: "https://control.example.com/a b"},
+            %{watch | url: "https://"},
+            %{watch | url: "https://control.example.com/" <> String.duplicate("a", 2048)},
+            %{watch | url: nil}
+          ] do
+        raises(adapter, bad)
+      end
+
       assert Feed.entries(adapter) == []
     end
 
-    test "the table takes a comment entry's data up to 400,000 bytes, any other up to 4,096",
+    test "the table takes a change_request entry's data up to 1,400,000 bytes, a comment's up to 400,000, any other up to 4,096",
          %{adapter: adapter} do
       insert = fn seq, kind, data ->
         Repo.transaction(fn ->
@@ -289,11 +349,55 @@ defmodule Apiary.Adapters.FeedTest do
       assert {:ok, {1, _}} = insert.(1, "comment", %{"b" => String.duplicate("a", 399_991)})
       assert {:ok, {1, _}} = insert.(2, "sync", %{"b" => String.duplicate("a", 4087)})
 
-      for {seq, kind, size} <- [{3, "comment", 399_992}, {4, "sync", 4088}, {5, "note", 1}] do
+      assert {:ok, {1, _}} =
+               insert.(3, "change_request", %{"b" => String.duplicate("a", 1_399_991)})
+
+      for {seq, kind, size} <- [
+            {4, "comment", 399_992},
+            {5, "sync", 4088},
+            {6, "change_request", 1_399_992},
+            {7, "note", 1}
+          ] do
         assert_raise Postgrex.Error, ~r/adapter_feed_(data|kind)_check/, fn ->
           insert.(seq, kind, %{"b" => String.duplicate("a", size)})
         end
       end
+    end
+
+    test "takes a change_request entry with data at the contract's bound, and reads it back",
+         %{adapter: adapter} do
+      %{"changes" => [change]} = fixture("changes/change-request-reply.json")
+
+      # A string inside a part has at most 20,000 characters: 39 of them, and a last member
+      # `"k49":"…"`, 9 bytes with its comma, whose value makes up the rest.
+      full = Map.new(10..48, &{"k#{&1}", String.duplicate("a", 20_000)})
+      rest = ChangeRequest.max_data() - byte_size(Jason.encode!(full)) - 9
+
+      data =
+        Map.put(
+          full,
+          "k49",
+          String.duplicate("é", div(rest, 2)) <> String.duplicate("a", rem(rest, 2))
+        )
+
+      assert byte_size(Jason.encode!(data)) == ChangeRequest.max_data()
+
+      change = %{change | "data" => data}
+      assert append!(adapter, entry(change)) == 1
+      assert read!(adapter, 0).changes == [change]
+
+      over = %{change | "data" => %{data | "k49" => data["k49"] <> "a"}}
+
+      assert ChangeRequest.validate(over) ==
+               {:error,
+                %{
+                  valid: false,
+                  count: 1,
+                  errors: [%{kind: :maxBytes, instanceLocation: "#/data"}]
+                }}
+
+      raises(adapter, entry(over))
+      assert length(Feed.entries(adapter)) == 1
     end
 
     test "writes only inside a transaction, and only to an adapter's feed", %{adapter: adapter} do

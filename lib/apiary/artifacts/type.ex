@@ -4,8 +4,8 @@ defmodule Apiary.Artifacts.Type do
   # A type is standard, one of the eleven Qory Apiary ships (`standard/0`), or custom, a row
   # of a workspace's `artifact_types`. Both are this struct; `standard` is true for the
   # first, and a standard type has no row, so no id, public id, organisation or
-  # workspace. `view` is the dedicated view of a standard structured type (`:questions`,
-  # `:verdict` or `:change`), nil for every other type. A `proposal` is a document: one
+  # workspace. `view` is the dedicated view of a standard structured type (`:questions`
+  # or `:verdict`), nil for every other type. A `proposal` is a document: one
   # Markdown file of up to 256 KiB, PNG, JPEG, GIF, WebP or SVG images beside it, and at
   # most one `sources.json`, up to 10 files and 5 MiB together
   # (`Apiary.Artifacts.Format`). A `mockup` is pictures, or, pushed by a run with a
@@ -23,7 +23,13 @@ defmodule Apiary.Artifacts.Type do
   # `max_files` the most files of one version; a structured type has exactly one file.
   # `json_schema` is the JSON Schema a structured type's file is validated against: a
   # custom type's in its row, a standard type's under `priv/schemas/artifacts/`
-  # (`schema_path`).
+  # (`schema_path`). A run's version of a custom type that the harness defines is checked
+  # against the schema in the record of the run's process version instead
+  # (`Apiary.Artifacts`). `withdrawable` is false for a type whose template sets it, and then a
+  # run cannot withdraw a name of the type (`Apiary.Artifacts.withdraw/4`); a custom type
+  # has it in its row, set at creation only, and a standard type has it from its
+  # workspace's `locked_standard_types` (`Apiary.Artifacts.type/2`). It is true for every
+  # other type, but the four that Qory Apiary reads itself are refused by name.
   #
   # The name and the base view of a custom type are fixed once it is made, since the
   # artifacts of its name were checked against its base view; its size limit, its most
@@ -68,17 +74,17 @@ defmodule Apiary.Artifacts.Type do
 
   # The standard types: name, base view, size limit, most files, and the dedicated view.
   @standard [
-    {"acceptance-criteria", :document, @mib, 1, nil},
-    {"explainer", :document, @mib, 1, nil},
+    {"acceptance-criteria", :structured, @mib, 1, nil},
+    {"walkthrough", :document, @mib, 1, nil},
     {"decision-record", :document, @mib, 1, nil},
     {"mockup", :image, 10 * @mib, 10, nil},
     {"screenshot", :image, 10 * @mib, 10, nil},
     {"demo-video", :video, 200 * @mib, 5, nil},
-    {"change", :structured, 64 * 1024, 1, :change},
     {"proposal", :document, 5 * @mib, 10, nil},
     {"questions", :structured, @mib, 1, :questions},
     {"review-comments", :structured, @mib, 1, nil},
-    {"verdict", :structured, 64 * 1024, 1, :verdict}
+    {"verdict", :structured, 64 * 1024, 1, :verdict},
+    {"verification", :structured, @mib, 1, nil}
   ]
 
   # The standard types no workspace can hide: Core's stage runner and Explore write and
@@ -95,6 +101,7 @@ defmodule Apiary.Artifacts.Type do
     field :size_limit, :integer
     field :max_files, :integer
     field :json_schema, :map
+    field :withdrawable, :boolean, default: true
     field :standard, :boolean, virtual: true, default: false
     field :view, :any, virtual: true
     field :schema_path, {:array, :string}, virtual: true
@@ -155,6 +162,12 @@ defmodule Apiary.Artifacts.Type do
 
   def name?(_name), do: false
 
+  # words/1 is a type's name in a sentence, with spaces for its hyphens: "acceptance
+  # criteria" for `acceptance-criteria`.
+  @doc false
+  @spec words(String.t()) :: String.t()
+  def words(name) when is_binary(name), do: String.replace(name, "-", " ")
+
   # default_size_limit/1 and max_size_limit/1 are the size limit a custom type of
   # `base_view` gets when the form sets none, and the most it may have.
   @doc false
@@ -179,8 +192,9 @@ defmodule Apiary.Artifacts.Type do
   @spec create_changeset(t, map) :: Ecto.Changeset.t()
   def create_changeset(%__MODULE__{} = type, attrs) do
     type
-    |> cast(attrs, [:name, :base_view, :size_limit, :max_files, :json_schema])
+    |> cast(attrs, [:name, :base_view, :size_limit, :max_files, :json_schema, :withdrawable])
     |> validate_required([:name, :base_view])
+    |> boolean_withdrawable(attrs)
     |> validate_change(:name, fn :name, name ->
       cond do
         not name?(name) -> [name: {"has a form a type's name does not have", validation: :format}]
@@ -203,6 +217,15 @@ defmodule Apiary.Artifacts.Type do
     |> cast(attrs, [:size_limit, :max_files, :json_schema])
     |> limits()
     |> with_constraints()
+  end
+
+  # `withdrawable` is true or false and nothing else: a cast would take "false" or 0 too.
+  defp boolean_withdrawable(changeset, attrs) do
+    value = Map.get(attrs, "withdrawable", Map.get(attrs, :withdrawable, true))
+
+    if is_boolean(value),
+      do: changeset,
+      else: add_error(changeset, :withdrawable, "is not true or false", validation: :boolean)
   end
 
   defp defaults(changeset) do

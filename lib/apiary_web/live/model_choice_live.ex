@@ -1,28 +1,47 @@
 defmodule ApiaryWeb.ModelChoiceLive do
   # Workspace settings › Model, `/:org/:workspace/settings/model`, with the features
-  # `factory` and `secrets`: the workspace's model choice (level 5, `Apiary.ModelChoices`).
+  # `factory` and `secrets`: the workspace's model choice (level 5, `Apiary.ModelChoices`),
+  # under Default models.
   #
-  # Runtime, a select of the runtime catalogue (`Apiary.Kinds.Runtimes`), shown only while
-  # the catalogue has more than one; with one, the choice names none and its runs use that
-  # one (`Apiary.ModelChoices.default_runtime/0`). Model: a choice of the models the page
-  # suggests (`Apiary.ModelChoices.suggestions/2`) for each model provider of the
-  # organisation that applies to the workspace and serves the chosen runtime
-  # (`Apiary.Kinds.Providers.serve/2`), grouped by provider where there are several, each
-  # provider's list ending with Another model, which opens a text field for any model id.
-  # With none, one line per cause says what to do instead (`unserved/3`). Effort shows
-  # where the chosen model has effort values to choose from. With no choice saved, the first provider's first
-  # model is selected. Save writes the choice (`Apiary.ModelChoices.put_choice/4`), keeping
-  # the key and the tiers the place had while its provider stays the same; each refusal
-  # shows its text under the field it is about.
+  # Provider: each key group of the model providers of the organisation that apply to
+  # the workspace and are offered (`Apiary.Kinds.Providers.offered?/1`), as its first
+  # provider, by the group's label (`ApiaryWeb.ModelTiers.key_groups/1`); the saved
+  # choice's provider stays listed while it is not offered. Runs take the keys of the
+  # chosen provider's key group.
+  # A provider that works with no runtime of the catalogue (`Apiary.Kinds.Providers.runtimes/1`)
+  # is listed too: chosen, it shows "<Provider> works with no runtime in this version of
+  # Qory. Pick another provider." under Provider, which has a red border, and Save
+  # writes nothing. With no provider that works with a runtime, one line per cause says
+  # what to do instead (`unserved/1`). Then the tiers of the provider, Thinking, Balanced
+  # and Light, each a Model and an Effort, as `ApiaryWeb.ModelTiers` draws them. Then
+  # Runtime (`ApiaryWeb.ModelTiers.runtime_part/1`): the runtimes the provider serves, as text
+  # where it serves one, else a select, with a line of why. The runtime is the saved
+  # choice's while the provider serves it, else the first it serves; a change of Provider
+  # keeps the runtime while the new provider serves it, else moves to its first. A change
+  # of the runtime keeps the models, and an effort the runtime does not accept goes back
+  # to Not set. With no choice saved, the first provider is chosen and the tiers are
+  # empty. Save is enabled once every tier of the choice and of each fallback has a
+  # model; it writes the provider, the tiers, the runtime and the fallbacks
+  # (`Apiary.ModelChoices.put_choice/4`), and each refusal shows its text under the field
+  # it is about.
   #
-  # Fallbacks, below them: the providers runs use, in order, while every key of the chosen
-  # provider is in cooldown, each a row of Provider, Model, Another model and Effort as
-  # above, with Move up, Move down and Remove. Add fallback adds a row of the first
-  # provider left: one that applies to the workspace and serves the chosen runtime, and is
-  # neither the chosen provider nor in a row. A new row's model, and a row's model after
-  # its provider changes, is the chosen model where the provider has a model of the same
-  # id, else the provider's first. Save writes the rows with the choice; each refusal
-  # shows under its row's field.
+  # Fallbacks, below Runtime: the providers runs use, in order, while every key of the
+  # chosen provider is in cooldown. Each row has Provider, the tiers of its provider, as
+  # the choice's, and Runtime, the runtimes its provider serves, with Move up, Move down
+  # and Remove. A row's Provider lists the providers that are offered, also those that
+  # work with no runtime, but the chosen provider and those of the other rows. Add
+  # fallback adds a row of the first provider left that works with a runtime, else of the
+  # first left. A row whose provider works with no runtime shows "<Provider> works with
+  # no runtime in this version of Qory. Pick another provider." under its Provider,
+  # which has a red border, no tiers and no Runtime, and Save writes nothing while it
+  # shows. A stored row whose provider no longer applies to the workspace, or whose
+  # description cannot be read, shows one line of why under its Provider and no tiers.
+  # A new row, and a row whose provider changes, starts with empty tiers and on the
+  # choice's runtime where its provider serves it, else on the first runtime its provider
+  # serves. A stored row shows its stored runtime. A change of a row's Runtime keeps its
+  # models, and an effort that runtime does not accept goes back to Not set. Save writes
+  # the rows with the choice; each refusal shows under its row's field, a refusal of
+  # Runtime under Provider while the row shows no Runtime.
   #
   # Every member reads it (`connection.read`); owners and admins change it
   # (`model_choice.write`), and anyone else sees the fields disabled, no Save, and one line
@@ -39,9 +58,9 @@ defmodule ApiaryWeb.ModelChoiceLive do
 
   alias Apiary.{Access, Connections, ModelChoices}
   alias Apiary.Connections.Connection
-  alias Apiary.Kinds.{Providers, Runtime, Runtimes}
+  alias Apiary.Kinds.{Providers, Runtimes}
   alias Apiary.ModelChoices.ModelChoice
-  alias ApiaryWeb.{SettingsComponents, UserAuth}
+  alias ApiaryWeb.{ModelTiers, SettingsComponents, UserAuth}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -57,84 +76,252 @@ defmodule ApiaryWeb.ModelChoiceLive do
      |> load()}
   end
 
-  # The providers that apply to the workspace, the runtime of the workspace's choice, and
-  # the form as that choice sets it.
+  # The providers that apply to the workspace, one per key group
+  # (`ApiaryWeb.ModelTiers.key_groups/1`), the runtime of the workspace's choice, and the
+  # form as that choice sets it. A stored choice or fallback on another provider of a
+  # group shows as that group's entry, so a save stores the group's first provider.
   defp load(socket) do
     scope = socket.assigns.current_scope
     {:ok, providers} = Connections.list_providers(scope)
-    choice = workspace_choice(scope)
 
-    runtime =
-      case ModelChoices.runtime(choice && choice.runtime) do
-        {:ok, runtime} -> runtime
-        :error -> ModelChoices.default_runtime()
-      end
+    {applicable, first_of} =
+      providers |> Enum.filter(&applies?(&1, scope.workspace.id)) |> ModelTiers.key_groups()
 
-    applicable = Enum.filter(providers, &applies?(&1, scope.workspace.id))
-    stored = if choice, do: Enum.map(choice.fallbacks, & &1.connection), else: []
+    choice = scope |> workspace_choice() |> on_firsts(applicable, first_of)
+    stored = if choice, do: choice.fallbacks, else: []
+
+    described =
+      for provider <- applicable, do: {provider, Connections.provider(provider)}
 
     socket
     |> assign(
       applicable: applicable,
-      known: Map.new(applicable ++ stored, &{&1.public_id, &1}),
-      runtimes: Runtimes.list(),
-      choice: choice
+      described: described,
+      known: Map.new(applicable ++ Enum.map(stored, & &1.connection), &{&1.public_id, &1}),
+      choice: choice,
+      fallback_stored:
+        Map.new(stored, fn fallback ->
+          {fallback.connection.public_id,
+           %{
+             provider_id: fallback.connection_id,
+             tiers: ModelTiers.values(fallback.tiers),
+             runtime: fallback.runtime
+           }}
+        end)
     )
-    |> assign_runtime(runtime)
-    |> then(&assign_form(&1, choice_params(choice, &1.assigns.providers), []))
-    |> then(&assign_fallbacks(&1, fallback_rows(choice, &1.assigns.providers), %{}))
+    |> assign_entry(choice)
+    |> then(&assign_fallbacks(&1, fallback_rows(stored, &1.assigns.providers), %{}))
   end
 
-  # The runtime the form has chosen, and the providers that serve it, each with its
-  # suggestions; `described` is each applicable provider with its description, or why it
-  # has none (`Apiary.Connections.provider/1`).
-  defp assign_runtime(socket, %Runtime{} = runtime) do
-    described =
-      for provider <- socket.assigns.applicable, do: {provider, Connections.provider(provider)}
+  # The provider of the saved choice and its tiers, or the first provider with no tiers;
+  # the runtime of the saved choice while the provider serves it.
+  defp assign_entry(socket, choice) do
+    name = (choice && choice.runtime) || ModelChoices.default_runtime().name
+    socket = assign_providers(socket, name)
+    entries = socket.assigns.entries
+    entry = ModelTiers.chosen(entries, choice) || List.first(entries)
+    socket = settle(socket, entry, name)
+    entry = entry && ModelTiers.find(socket.assigns.entries, entry.value)
+
+    socket
+    |> assign(
+      entry: entry,
+      tiers: ModelTiers.params(choice, entry),
+      stored: ModelTiers.stored(choice)
+    )
+    |> assign_form(%{}, [])
+  end
+
+  # `providers`: the providers that are offered (`Apiary.Kinds.Providers.offered?/1`),
+  # each with the `runtimes` it serves (`Apiary.Kinds.Providers.runtimes/1`), none for
+  # one that works with no runtime, the one of them the form would run
+  # (`ApiaryWeb.ModelTiers.runtime/2` for `name`), its suggestions for that runtime
+  # (`models`) and for each runtime it serves (`models_by`, by the runtime's name), its
+  # catalogue `title`, whether its description lists no models (`free`), and why it works
+  # with no runtime (`unfit`, nil where it serves one); and their entries
+  # (`ApiaryWeb.ModelTiers.entries/2`). `described` is each applicable provider with its
+  # description, or why it has none (`Apiary.Connections.provider/1`). The provider of
+  # the saved choice, and the provider of each saved fallback, stay listed while they are
+  # not offered, so a save keeps them, with their tiers and runtime, unless the person
+  # chooses another; no other row is offered them (`left/2`), and the choice's Provider
+  # lists only the choice's (`ApiaryWeb.ModelTiers.entries/2`). The choice's provider
+  # stays listed too while its description cannot be read, so Provider keeps it with a
+  # line under it (`provider_line/1`) and no other provider in its place.
+  defp assign_providers(socket, name) do
+    saved = socket.assigns.choice && socket.assigns.choice.connection_id
+
+    kept =
+      MapSet.new(Map.values(socket.assigns.fallback_stored), & &1.provider_id)
+      |> MapSet.put(saved)
 
     providers =
-      for {provider, {:ok, description}} <- described,
-          Providers.serve(description, runtime) == :ok,
-          do: %{provider: provider, models: ModelChoices.suggestions(provider, runtime)}
+      for {provider, read} <- socket.assigns.described,
+          entry <-
+            provider_entries(provider, read, provider.id == saved, provider.id in kept, name),
+          do: entry
 
-    assign(socket, runtime: runtime, providers: providers, described: described)
+    assign(socket,
+      providers: providers,
+      entries: ModelTiers.entries(providers, socket.assigns.choice)
+    )
   end
 
-  # Why no provider serves the chosen runtime, as the lines the page shows: each provider
-  # whose settings no longer fit the catalogue's entry, `{:changed, provider}`, or whose
-  # kind the catalogue no longer has, `{:unknown, provider}` (`Connections.provider/1`);
-  # then, while a provider with its description is left, `:other_runtime` when another
-  # runtime of the catalogue has a provider that serves it, else `:none`. A provider whose
-  # settings check ran out of time or crashed has no line: it serves nothing on this
-  # read, and the next read checks it again.
-  defp unserved(described, runtime, runtimes) do
-    descriptions = for {_provider, {:ok, description}} <- described, do: description
+  defp provider_entries(provider, {:ok, description}, _main?, saved?, name) do
+    runtimes = Providers.runtimes(description)
+    offered = Providers.offered?(description)
+    runtime = ModelTiers.runtime(runtimes, name)
+    models_by = Map.new(runtimes, &{&1.name, ModelChoices.suggestions(provider, &1)})
 
+    if offered or saved? do
+      [
+        %{
+          provider: provider,
+          runtimes: runtimes,
+          runtime: runtime,
+          title: description.title,
+          models: if(runtime, do: models_by[runtime.name], else: []),
+          models_by: models_by,
+          free: Connections.provider_models(description) == [],
+          offered: offered,
+          unfit: if(runtimes == [], do: :no_runtime)
+        }
+      ]
+    else
+      []
+    end
+  end
+
+  defp provider_entries(provider, {:error, why}, true, _saved?, _name),
+    do: [
+      %{
+        provider: provider,
+        runtimes: [],
+        runtime: nil,
+        title: provider.name,
+        models: [],
+        models_by: %{},
+        free: false,
+        offered: false,
+        unfit: why
+      }
+    ]
+
+  defp provider_entries(_provider, {:error, _why}, false, _saved?, _name), do: []
+
+  # The line under Provider while the chosen provider works with no runtime, or, for the
+  # saved choice's provider, its description cannot be read: "<Provider> works with no
+  # runtime in this version of Qory. Pick another provider.", or the page's line of
+  # why the provider serves nothing (`unserved_text/2`); nil for any other provider. A
+  # check that ran out of time or crashed has no line: the next read checks it again.
+  defp provider_line(%{entry: %{provider: provider}, providers: providers} = assigns) do
+    case provider_entry(providers, provider) do
+      %{unfit: :no_runtime, title: title} ->
+        ModelTiers.no_runtime_line(title)
+
+      %{unfit: :provider_changed} ->
+        unserved_text({:changed, provider}, assigns.current_scope)
+
+      %{unfit: :provider_unchecked} ->
+        nil
+
+      %{unfit: why} when not is_nil(why) ->
+        unserved_text({:unknown, provider}, assigns.current_scope)
+
+      _fits ->
+        nil
+    end
+  end
+
+  defp provider_line(_assigns), do: nil
+
+  # Whether the chosen provider works with no runtime: its Provider then has the red
+  # border, and the line of `provider_line/1` describes it.
+  defp no_runtime?(%{entry: %{provider: provider}, providers: providers}),
+    do: match?(%{unfit: :no_runtime}, provider_entry(providers, provider))
+
+  defp no_runtime?(_assigns), do: false
+
+  # The runtime of the form for `entry`: the one named `name` while its provider serves
+  # it, else the first it serves; with no provider, or one that serves no runtime, the
+  # one named `name`, else the default. The providers are listed again for that runtime
+  # where it is another.
+  defp settle(socket, entry, name) do
+    runtime =
+      case entry && provider_entry(socket.assigns.providers, entry.provider) do
+        %{runtime: runtime} when not is_nil(runtime) ->
+          runtime
+
+        _none ->
+          case ModelChoices.runtime(name) do
+            {:ok, runtime} -> runtime
+            :error -> ModelChoices.default_runtime()
+          end
+      end
+
+    socket = if runtime.name == name, do: socket, else: assign_providers(socket, runtime.name)
+    assign(socket, runtime: runtime)
+  end
+
+  defp provider_entry(providers, %Connection{id: id}),
+    do: Enum.find(providers, &(&1.provider.id == id))
+
+  defp provider_entry(_providers, _provider), do: nil
+
+  # Why no provider serves a runtime of the catalogue, as the lines the page shows: each
+  # provider whose settings no longer fit the catalogue's entry, `{:changed, provider}`,
+  # or whose kind the catalogue no longer has, `{:unknown, provider}`
+  # (`Connections.provider/1`); then, while a provider with its description is left,
+  # `:none`. A provider whose settings check ran out of time or crashed has no line: it
+  # serves nothing on this read, and the next read checks it again. A described provider
+  # that is not offered (`Apiary.Kinds.Providers.offered?/1`) serves no runtime here.
+  defp unserved(described) do
     gone =
       for {provider, {:error, why}} <- described,
           why != :provider_unchecked,
           do: {if(why == :provider_changed, do: :changed, else: :unknown), provider}
 
-    served_elsewhere? =
-      Enum.any?(runtimes, fn other ->
-        other.name != runtime.name and
-          Enum.any?(descriptions, &(Providers.serve(&1, other) == :ok))
-      end)
-
-    cond do
-      descriptions == [] -> gone
-      served_elsewhere? -> gone ++ [:other_runtime]
-      true -> gone ++ [:none]
-    end
+    if Enum.any?(described, &match?({_provider, {:ok, _description}}, &1)),
+      do: gone ++ [:none],
+      else: gone
   end
-
-  # Whether the form shows Runtime: while the catalogue has more than one.
-  defp runtimes?(runtimes), do: length(runtimes) > 1
 
   defp applies?(%Connection{applies_to: "all"}, _workspace_id), do: true
 
   defp applies?(%Connection{workspaces: workspaces}, workspace_id),
     do: Enum.any?(workspaces, &(&1.workspace_id == workspace_id))
+
+  # `choice` and its fallbacks with each provider that is not the first of its key group
+  # replaced by that first provider of `firsts`, by `first_of` (`load/1`). A fallback of
+  # the choice's key group, and each after the first of one other key group, as a change
+  # of a provider's settings can leave them, is left out: a save drops it
+  # (`Apiary.ModelChoices.put_choice/4`).
+  defp on_firsts(nil, _firsts, _first_of), do: nil
+
+  defp on_firsts(%ModelChoice{} = choice, firsts, first_of) do
+    by_id = Map.new(firsts, &{&1.id, &1})
+    first = &Map.get(by_id, Map.get(first_of, &1))
+    chosen = first.(choice.connection_id)
+    chosen_id = (chosen && chosen.id) || choice.connection_id
+
+    fallbacks =
+      choice.fallbacks
+      |> Enum.map(fn fallback ->
+        case first.(fallback.connection_id) do
+          %Connection{} = provider ->
+            %{fallback | connection_id: provider.id, connection: provider}
+
+          nil ->
+            fallback
+        end
+      end)
+      |> Enum.reject(&(&1.connection_id == chosen_id))
+      |> Enum.uniq_by(& &1.connection_id)
+
+    case chosen do
+      %Connection{id: id} -> %{choice | connection_id: id, fallbacks: fallbacks}
+      nil -> %{choice | fallbacks: fallbacks}
+    end
+  end
 
   # The workspace's choice at level 5, nil for none.
   defp workspace_choice(scope) do
@@ -146,129 +333,76 @@ defmodule ApiaryWeb.ModelChoiceLive do
     end)
   end
 
-  # The form's values for `choice`: its provider's model, or Another model with its id;
-  # with no choice, or one of a provider not listed, the first provider's first model.
-  defp choice_params(%ModelChoice{} = choice, providers) do
-    case Enum.find(providers, &(&1.provider.id == choice.connection_id)) do
-      nil ->
-        choice_params(nil, providers)
-
-      %{provider: provider, models: models} ->
-        model_id = choice.model_id || Connections.default_model(provider)
-
-        if Enum.any?(models, &(&1.id == model_id)),
-          do: %{"model" => option(provider, model_id), "effort" => choice.effort || ""},
-          else: %{"model" => option(provider, nil), "other" => model_id || "", "effort" => ""}
-    end
-  end
-
-  defp choice_params(nil, [%{provider: provider, models: models} | _rest]) do
-    case models do
-      [%{id: id} | _] -> %{"model" => option(provider, id)}
-      [] -> %{"model" => option(provider, nil)}
-    end
-  end
-
-  defp choice_params(nil, []), do: %{}
-
-  # An option's value: the provider's public id, then a slash and the model id; the
-  # provider's public id alone for its Another model. A public id has no slash.
-  defp option(%Connection{public_id: id}, nil), do: id
-  defp option(%Connection{public_id: id}, model_id), do: id <> "/" <> model_id
-
-  # What an option's value chose: `{provider, model}`, `{provider, :other}`, or nil.
-  defp chosen(value, providers) when is_binary(value) do
-    {id, model_id} =
-      case String.split(value, "/", parts: 2) do
-        [id, model_id] -> {id, model_id}
-        [id] -> {id, :other}
-      end
-
-    case Enum.find(providers, &(&1.provider.public_id == id)) do
-      nil -> nil
-      %{models: models} = entry -> {entry, find_model(models, model_id)}
-    end
-  end
-
-  defp chosen(_value, _providers), do: nil
-
-  defp find_model(_models, :other), do: :other
-  defp find_model(models, model_id), do: Enum.find(models, &(&1.id == model_id))
-
   ## Fallbacks
 
-  # The rows of the place's fallbacks, in their order, as the form sends them: `provider`,
-  # the provider's public id, and `model`, `other` and `effort` as the choice's.
-  defp fallback_rows(nil, _providers), do: []
-
-  defp fallback_rows(%ModelChoice{fallbacks: fallbacks}, providers) do
+  # The rows of the stored fallbacks, in their order, as the form sends them: `provider`,
+  # the provider's public id, `runtime`, the stored runtime's name, or the first runtime
+  # the provider serves where it no longer serves that one, and `tiers`, the tiers'
+  # values (`ApiaryWeb.ModelTiers.values/1`).
+  defp fallback_rows(fallbacks, providers) do
     for fallback <- fallbacks do
-      provider = fallback.connection
-      models = models_of(providers, provider)
-      model_id = fallback.model_id || Connections.default_model(provider)
+      runtime =
+        case provider_entry(providers, fallback.connection) do
+          %{runtimes: runtimes} -> ModelTiers.runtime(runtimes, fallback.runtime)
+          nil -> nil
+        end
 
-      model =
-        if Enum.any?(models, &(&1.id == model_id)),
-          do: %{
-            "model" => option(provider, model_id),
-            "other" => "",
-            "effort" => fallback.effort || ""
-          },
-          else: %{"model" => option(provider, nil), "other" => model_id || "", "effort" => ""}
-
-      Map.put(model, "provider", provider.public_id)
-    end
-  end
-
-  defp models_of(providers, %Connection{id: id}) do
-    case Enum.find(providers, &(&1.provider.id == id)) do
-      %{models: models} -> models
-      nil -> []
+      %{
+        "provider" => fallback.connection.public_id,
+        "runtime" => (runtime && runtime.name) || fallback.runtime,
+        "tiers" => ModelTiers.values(fallback.tiers)
+      }
     end
   end
 
   defp assign_fallbacks(socket, rows, errors),
     do: assign(socket, fallbacks: rows, fallback_errors: errors)
 
-  # The row for `provider`: the chosen model where the provider has a model of the same
-  # id, else its first, else Another model; with the chosen effort where that model has it.
-  defp new_row(socket, %Connection{} = provider) do
-    models = models_of(socket.assigns.providers, provider)
-    params = socket.assigns.form.params
+  # The entry of `providers` of the provider with the public id `public_id`, nil for none.
+  defp entry_of(providers, public_id),
+    do: Enum.find(providers, &(&1.provider.public_id == public_id))
 
-    same =
-      case socket.assigns.chosen do
-        {_entry, %{id: id}} -> Enum.find(models, &(&1.id == id))
-        {_entry, :other} -> Enum.find(models, &(&1.id == blank_to_nil(params["other"])))
-        nil -> nil
-      end
-
-    case same || List.first(models) do
-      nil ->
-        %{
-          "provider" => provider.public_id,
-          "model" => option(provider, nil),
-          "other" => "",
-          "effort" => ""
-        }
-
-      model ->
-        effort = if params["effort"] in model.effort, do: params["effort"], else: ""
-
-        %{
-          "provider" => provider.public_id,
-          "model" => option(provider, model.id),
-          "other" => "",
-          "effort" => effort
-        }
+  # The runtime of `row` among those its provider serves, nil for none.
+  defp row_runtime(page, row) do
+    case entry_of(page.providers, row["provider"]) do
+      %{runtimes: runtimes} -> Enum.find(runtimes, &(&1.name == row["runtime"]))
+      nil -> nil
     end
   end
 
-  # The rows as the form sent them, in their order. A row whose provider changed, or whose
-  # model is not of its provider, takes `new_row/2`'s model. With no rows sent, the rows
-  # are as they were: a form without them, or with them off for a reader.
+  # The provider entry of `row` (`ApiaryWeb.ModelTiers.entry/3`), with its provider's
+  # models for the row's runtime; nil for a provider the page does not list.
+  defp row_entry(page, row) do
+    with %{} = entry <- entry_of(page.providers, row["provider"]) do
+      models = Map.get(entry.models_by, row["runtime"], [])
+      ModelTiers.entry(entry.provider, models, entry.free)
+    end
+  end
+
+  # The row for the provider of `entry`: the choice's runtime where the provider serves
+  # it, else the first it serves, and no models.
+  defp new_row(socket, entry) do
+    runtime = ModelTiers.runtime(entry.runtimes, socket.assigns.runtime.name)
+
+    %{
+      "provider" => entry.provider.public_id,
+      "runtime" => runtime && runtime.name,
+      "tiers" => ModelTiers.blank()
+    }
+  end
+
+  # The rows as the form sent them, in their order. A row whose provider changed takes
+  # `new_row/2`. A row of the same provider takes the runtime sent while the provider
+  # serves it, and the tiers sent, fitted to the provider and that runtime
+  # (`ApiaryWeb.ModelTiers.sent/5`): a change of the runtime keeps the models, and an
+  # effort the runtime does not accept goes back to Not set. A row sent with a provider
+  # the page does not list, which no select of the page offers, is marked `"unknown"`,
+  # and a save returns a refusal on its Provider for it (`unknown_rows/1`). With no
+  # rows sent, the rows are as they were: a form without them, or with them off for a
+  # reader.
   defp sent_rows(socket, %{"fallbacks" => %{} = sent}) do
     old = socket.assigns.fallbacks
+    page = socket.assigns
 
     sent
     |> Enum.flat_map(fn {index, row} ->
@@ -279,45 +413,79 @@ defmodule ApiaryWeb.ModelChoiceLive do
     end)
     |> Enum.sort()
     |> Enum.map(fn {i, row} ->
-      row = Map.merge(Enum.at(old, i, %{}), Map.take(row, ~w(provider model other effort)))
-      row = Map.merge(%{"model" => "", "other" => "", "effort" => ""}, row)
+      was = Enum.at(old, i)
+      provider = if is_binary(row["provider"]), do: row["provider"], else: was["provider"]
 
-      case socket.assigns.known[row["provider"]] do
-        %Connection{public_id: id} = provider ->
-          if String.split(row["model"] || "", "/", parts: 2) |> hd() == id and
-               row["provider"] == (Enum.at(old, i) || %{})["provider"],
-             do: row,
-             else: new_row(socket, provider)
+      entry = entry_of(page.providers, provider)
 
-        nil ->
-          row
+      cond do
+        entry == nil and was != nil and was["provider"] == provider ->
+          was
+
+        entry == nil ->
+          %{
+            "provider" => provider,
+            "runtime" => nil,
+            "tiers" => ModelTiers.blank(),
+            "unknown" => true
+          }
+
+        was == nil or was["provider"] != provider ->
+          new_row(socket, entry)
+
+        true ->
+          name = if is_binary(row["runtime"]), do: row["runtime"], else: was["runtime"]
+          sent_row(page, was, row, ModelTiers.runtime(entry.runtimes, name))
       end
     end)
   end
 
   defp sent_rows(socket, _params), do: socket.assigns.fallbacks
 
-  # The providers a new row may have: those that serve the chosen runtime, but the chosen
-  # provider and those of the rows but `except`.
+  # A row of the same provider as `was`, on `runtime`, with the tiers `row` sent.
+  defp sent_row(_page, was, _row, nil), do: was
+
+  defp sent_row(page, was, row, runtime) do
+    now = Map.put(was, "runtime", runtime.name)
+
+    stored =
+      page.fallback_stored
+      |> Map.get(was["provider"])
+      |> ModelTiers.accepted(runtime)
+
+    tiers =
+      ModelTiers.sent(
+        row_entry(page, now),
+        row_entry(page, was),
+        was["tiers"],
+        row["tiers"],
+        stored
+      )
+
+    Map.put(now, "tiers", tiers)
+  end
+
+  # The providers a row may have: those that are offered, also those that work with no
+  # runtime, but the chosen provider and those of the rows but `except`.
   defp left(assigns, except \\ nil) do
     taken =
       for {row, i} <- Enum.with_index(assigns.fallbacks), i != except, do: row["provider"]
 
     main = main_provider(assigns)
 
-    for %{provider: provider} <- assigns.providers,
+    for %{provider: provider, offered: true} = entry <- assigns.providers,
         provider.public_id not in taken,
         main == nil or provider.id != main.id,
-        do: provider
+        do: entry
   end
 
-  defp main_provider(%{chosen: {%{provider: provider}, _model}}), do: provider
+  defp main_provider(%{entry: %{provider: provider}}), do: provider
   defp main_provider(_assigns), do: nil
 
   # A row's providers: those `left/2` offers it, with the row's provider, in the order of
   # the page.
   defp row_providers(assigns, row, index) do
-    offered = left(assigns, index)
+    offered = Enum.map(left(assigns, index), & &1.provider)
 
     case assigns.known[row["provider"]] do
       %Connection{} = provider ->
@@ -328,56 +496,109 @@ defmodule ApiaryWeb.ModelChoiceLive do
     end
   end
 
-  # What a row's model chose: a model of the provider's list, `:other`, or nil.
-  defp row_model(assigns, row) do
-    with %Connection{public_id: id} = provider <- assigns.known[row["provider"]],
-         [^id | rest] <- String.split(row["model"] || "", "/", parts: 2) do
-      case rest do
-        [] -> :other
-        [model_id] -> Enum.find(models_of(assigns.providers, provider), &(&1.id == model_id))
-      end
-    else
-      _other -> nil
+  # The line under a row's Provider, nil for none: for a provider that works with no
+  # runtime, "<Provider> works with no runtime in this version of Qory. Pick
+  # another provider."; for a stored row's provider that no longer applies to the
+  # workspace, the error a save returns for it; for one whose description cannot be
+  # read, the line the choice's Provider shows for such a provider (`unserved_text/2`).
+  # A check that ran out of time or crashed has no line: the next read checks it again.
+  defp row_line(page, row) do
+    case entry_of(page.providers, row["provider"]) do
+      %{unfit: :no_runtime, title: title} -> ModelTiers.no_runtime_line(title)
+      %{} -> nil
+      nil -> unlisted_line(page, page.known[row["provider"]])
     end
   end
 
-  # The fallbacks a save sends: each row's provider, model and effort, as the choice's.
-  defp fallback_attrs(assigns, rows) do
-    for row <- rows do
-      case row_model(assigns, row) do
-        :other ->
-          %{provider: row["provider"], model: blank_to_nil(row["other"]), effort: nil}
+  defp unlisted_line(_page, nil), do: nil
 
-        %{id: id} ->
-          %{provider: row["provider"], model: id, effort: blank_to_nil(row["effort"])}
+  defp unlisted_line(page, %Connection{id: id} = provider) do
+    case Enum.find(page.described, fn {described, _read} -> described.id == id end) do
+      nil ->
+        translate_error(
+          {dgettext_noop(
+             "errors",
+             "Choose another provider: %{provider} is not used in this workspace."
+           ), provider: provider.name}
+        )
 
-        nil ->
-          %{provider: row["provider"], model: nil, effort: nil}
-      end
+      {_provider, {:error, :provider_unchecked}} ->
+        nil
+
+      {_provider, {:error, :provider_changed}} ->
+        unserved_text({:changed, provider}, page.current_scope)
+
+      {_provider, {:error, _why}} ->
+        unserved_text({:unknown, provider}, page.current_scope)
+
+      {_provider, {:ok, _description}} ->
+        nil
     end
   end
 
-  # The refusals of the fallbacks, by the row's index: each on its row's field, the
-  # model's under Another model when that is chosen.
-  defp fallback_field_errors(assigns, rows, errors) do
+  # Whether a row's provider works with no runtime, so a save writes nothing.
+  defp no_runtime_rows?(page),
+    do:
+      Enum.any?(page.fallbacks, fn row ->
+        match?(%{unfit: :no_runtime}, entry_of(page.providers, row["provider"]))
+      end)
+
+  # The errors of the rows sent with a provider the page does not list, by the row's
+  # index: on its Provider, the refusal a save returns for a fallback whose provider is
+  # not found (`Apiary.ModelChoices`).
+  defp unknown_rows(rows) do
+    refusal =
+      dgettext_noop(
+        "errors",
+        "Choose another provider for this fallback: its provider no longer exists in this organisation."
+      )
+
+    for {%{"unknown" => true}, i} <- Enum.with_index(rows),
+        into: %{},
+        do: {i, [{:provider, {refusal, []}}]}
+  end
+
+  # Whether the form sent a provider that the page does not list.
+  defp unknown_provider?(socket, %{"provider" => sent}) when is_binary(sent),
+    do: ModelTiers.find(socket.assigns.entries, sent) == nil
+
+  defp unknown_provider?(_socket, _params), do: false
+
+  # Whether every row has a model in every tier.
+  defp rows_complete?(rows), do: Enum.all?(rows, &ModelTiers.complete?(&1, &1["tiers"]))
+
+  # The fallbacks a save sends: each row's provider, runtime and tiers.
+  defp fallback_attrs(rows) do
+    for row <- rows,
+        do: %{
+          provider: row["provider"],
+          runtime: row["runtime"],
+          tiers: ModelTiers.saved_tiers(row["tiers"])
+        }
+  end
+
+  # The refusals of the fallbacks, by the row's index, each `{field, error}` on its row's
+  # field: `:provider`, `:runtime`, or a tier's field as
+  # `ApiaryWeb.ModelTiers.field_errors/2` places it.
+  defp fallback_field_errors(rows, errors) do
     errors
     |> Enum.flat_map(fn
       {:fallbacks, {message, opts}} ->
         index = opts[:fallback]
 
-        if is_integer(index) do
-          row = Enum.at(rows, index) || %{}
+        cond do
+          not is_integer(index) ->
+            []
 
-          field =
-            case opts[:field] do
-              :model -> if row_model(assigns, row) == :other, do: :other, else: :model
-              field when field in [:provider, :effort] -> field
-              _other -> :model
-            end
+          Keyword.has_key?(opts, :tier) or opts[:field] not in [:provider, :runtime] ->
+            row = Enum.at(rows, index) || %{}
+            tiers = row["tiers"] || ModelTiers.blank()
 
-          [{index, {field, {message, opts}}}]
-        else
-          []
+            for placed <- ModelTiers.field_errors([tiers: {message, opts}], tiers),
+                do: {index, placed}
+
+          true ->
+            [{index, {opts[:field], {message, opts}}}]
         end
 
       _other ->
@@ -387,53 +608,73 @@ defmodule ApiaryWeb.ModelChoiceLive do
   end
 
   defp row_form(row, index, errors) do
-    to_form(row,
+    to_form(Map.take(row, ["provider"]),
       as: "model_choice[fallbacks][#{index}]",
       id: "model_choice_fallbacks_#{index}",
-      errors: Map.get(errors, index, [])
+      errors: for({:provider, error} <- Map.get(errors, index, []), do: {:provider, error})
     )
   end
 
+  # The form of Runtime and Provider, with `errors`, those of `ModelTiers.field_errors/2`:
+  # each on Runtime or Provider, the tiers' as `tier_errors`.
   defp assign_form(socket, params, errors) do
+    {tier_errors, field_errors} =
+      Enum.split_with(errors, fn {field, _error} -> field == :tiers or is_tuple(field) end)
+
     params =
-      errors
-      |> Enum.reduce(params, fn {field, _}, p -> Map.put_new(p, "#{field}", "") end)
+      params
+      |> Map.take(["runtime", "provider"])
       |> Map.put("runtime", socket.assigns.runtime.name)
+      |> Map.put("provider", (socket.assigns.entry && socket.assigns.entry.value) || "")
 
     assign(socket,
-      form: to_form(params, as: :model_choice, errors: errors),
-      chosen: chosen(params["model"], socket.assigns.providers)
+      form: to_form(params, as: :model_choice, errors: field_errors),
+      tier_errors: tier_errors
     )
+  end
+
+  # The provider, the runtime and the tiers as the form sent them. A provider the page
+  # does not list keeps the provider the page had, else the first. The runtime is the one
+  # sent while the provider serves it, else the first it serves, so a change of Provider
+  # keeps the runtime where the new provider serves it. A change of the runtime keeps the
+  # models, and an effort the new runtime does not accept goes back to Not set
+  # (`ApiaryWeb.ModelTiers.accepted/2`).
+  defp take_sent(socket, params) do
+    %{entries: entries, entry: before, tiers: old, stored: stored} = socket.assigns
+    sent = if is_binary(params["provider"]), do: ModelTiers.find(entries, params["provider"])
+    before = before && ModelTiers.find(entries, before.value)
+    entry = sent || before || List.first(entries)
+
+    name =
+      if is_binary(params["runtime"]),
+        do: params["runtime"],
+        else: socket.assigns.runtime.name
+
+    socket = socket |> assign_providers(name) |> settle(entry, name)
+    entry = entry && ModelTiers.find(socket.assigns.entries, entry.value)
+    stored = ModelTiers.accepted(stored, socket.assigns.runtime)
+    tiers = ModelTiers.sent(entry, before, old, params["tiers"], stored)
+
+    assign(socket, entry: entry, tiers: tiers)
   end
 
   @impl true
-  # A change of the runtime lists the providers that serve it, and keeps the chosen model
-  # while its provider is one of them.
+  # A change of Provider fits the runtime to the provider; a change of the runtime fits
+  # the tiers' efforts to it (`take_sent/2`).
   def handle_event("choose", %{"model_choice" => params}, socket) do
-    socket =
-      with name when name != socket.assigns.runtime.name <- params["runtime"],
-           {:ok, runtime} <- Runtimes.fetch(name) do
-        assign_runtime(socket, runtime)
-      else
-        _same -> socket
-      end
-
-    params =
-      if chosen(params["model"], socket.assigns.providers),
-        do: params,
-        else: Map.merge(params, choice_params(nil, socket.assigns.providers))
-
-    socket = assign_form(socket, params, [])
+    socket = socket |> take_sent(params) |> assign_form(params, [])
     {:noreply, assign_fallbacks(socket, sent_rows(socket, params), %{})}
   end
 
   def handle_event("add_fallback", _params, %{assigns: %{writes: true}} = socket) do
-    case left(socket.assigns) do
-      [provider | _rest] ->
-        rows = socket.assigns.fallbacks ++ [new_row(socket, provider)]
+    left = left(socket.assigns)
+
+    case Enum.find(left, &(&1.runtimes != [])) || List.first(left) do
+      %{} = entry ->
+        rows = socket.assigns.fallbacks ++ [new_row(socket, entry)]
         {:noreply, assign_fallbacks(socket, rows, %{})}
 
-      [] ->
+      nil ->
         {:noreply, socket}
     end
   end
@@ -472,32 +713,46 @@ defmodule ApiaryWeb.ModelChoiceLive do
 
   def handle_event("save", %{"model_choice" => params}, %{assigns: %{writes: true}} = socket) do
     scope = socket.assigns.current_scope
+    socket = take_sent(socket, params)
     rows = sent_rows(socket, params)
     socket = assign_fallbacks(socket, rows, %{})
 
-    case chosen(params["model"], socket.assigns.providers) do
-      nil ->
-        {:noreply, assign_form(socket, params, model: {"is invalid", []})}
+    cond do
+      # No provider, or one sent that no select of the page offers: "is invalid" under
+      # Provider, and nothing is written.
+      socket.assigns.entry == nil or unknown_provider?(socket, params) ->
+        {:noreply, assign_form(socket, params, provider: {"is invalid", []})}
 
-      {%{provider: provider}, model} ->
-        model_id = if model == :other, do: blank_to_nil(params["other"]), else: model && model.id
-        effort = if model == :other, do: nil, else: blank_to_nil(params["effort"])
+      # A provider that works with no runtime, or the saved one whose description cannot
+      # be read: its line under Provider says why, and nothing is written.
+      provider_line(socket.assigns) != nil ->
+        {:noreply, assign_form(socket, params, [])}
 
+      # A row whose provider works with no runtime: its line under Provider says why,
+      # and nothing is written.
+      no_runtime_rows?(socket.assigns) ->
+        {:noreply, assign_form(socket, params, [])}
+
+      unknown_rows(rows) != %{} ->
+        {:noreply,
+         socket
+         |> assign_form(params, [])
+         |> assign_fallbacks(rows, unknown_rows(rows))}
+
+      true ->
         attrs =
-          %{
-            runtime: if(runtimes?(socket.assigns.runtimes), do: socket.assigns.runtime.name),
-            provider: provider.public_id,
-            model: model_id,
-            effort: effort,
-            fallbacks: fallback_attrs(socket.assigns, rows)
-          }
-          |> Map.merge(kept(socket.assigns.choice, provider))
+          socket.assigns.entry
+          |> ModelTiers.attrs(socket.assigns.tiers)
+          |> Map.merge(%{
+            runtime: if(Runtimes.several?(), do: socket.assigns.runtime.name),
+            fallbacks: fallback_attrs(rows)
+          })
 
         case ModelChoices.put_choice(scope, :workspace, attrs) do
-          {:ok, _choice} ->
+          {:ok, choice} ->
             {:noreply,
              socket
-             |> put_flash(:info, gettext("Model saved."))
+             |> put_flash(:info, saved_words(socket.assigns.providers, attrs.fallbacks, choice))
              |> load()}
 
           {:error, %Ecto.Changeset{errors: errors}} ->
@@ -508,8 +763,8 @@ defmodule ApiaryWeb.ModelChoiceLive do
 
             {:noreply,
              socket
-             |> assign_form(params, field_errors(main, model))
-             |> assign_fallbacks(rows, fallback_field_errors(socket.assigns, rows, fallbacks))}
+             |> assign_form(params, ModelTiers.field_errors(main, socket.assigns.tiers))
+             |> assign_fallbacks(rows, fallback_field_errors(rows, fallbacks))}
 
           {:error, :not_found} ->
             {:noreply, UserAuth.reload_scope(socket)}
@@ -525,32 +780,54 @@ defmodule ApiaryWeb.ModelChoiceLive do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
-  # The key and the tiers of the place's choice, kept while its provider stays the same.
-  defp kept(%ModelChoice{connection_id: id} = choice, %Connection{id: id}),
-    do: %{key: choice.value_id, tiers: choice.tiers}
+  @doc false
+  # saved_words/3 is the flash of a save: "Model saved.", with the fallbacks `sent` that the
+  # save dropped because they use the key group of the choice's provider
+  # (`ModelChoices.put_choice/4`), by their providers' names in `providers`, the page's
+  # entries, in the order of the rows. As the page lists one provider per key group, a
+  # save of its rows drops at most one today.
+  @spec saved_words([map], [map], ModelChoice.t()) :: String.t()
+  def saved_words(providers, sent, choice) do
+    kept = Enum.map(choice.fallbacks, & &1.connection.public_id)
 
-  defp kept(_choice, _provider), do: %{}
+    names =
+      for %{provider: public_id} <- sent,
+          public_id not in kept,
+          %{provider: provider} <- [entry_of(providers, public_id)],
+          uniq: true,
+          do: provider.name
 
-  defp blank_to_nil(value) when is_binary(value) do
-    case String.trim(value) do
-      "" -> nil
-      trimmed -> trimmed
+    case names do
+      [] ->
+        gettext("Model saved.")
+
+      [name] ->
+        gettext(
+          "Model saved. %{provider} is no longer a fallback, because it uses the same keys as the model.",
+          provider: name
+        )
+
+      names ->
+        gettext(
+          "Model saved. %{providers} are no longer fallbacks, because they use the same keys as the model.",
+          providers: names_words(names)
+        )
     end
   end
 
-  defp blank_to_nil(_value), do: nil
+  # Two or more names in a sentence: "A and B", "A, B and C".
+  defp names_words(names),
+    do: Enum.join(Enum.drop(names, -1), ", ") <> " and " <> List.last(names)
 
-  # Each refusal on the field it is about: the model's under Another model when that is
-  # chosen, the effort's under Effort, every other under Model.
-  defp field_errors(errors, model) do
-    for {field, error} <- errors do
-      case field do
-        :model when model == :other -> {:other, error}
-        :effort -> {:effort, error}
-        :runtime -> {:runtime, error}
-        _other -> {:model, error}
-      end
-    end
+  defp who_adds(scope) do
+    if Access.reader(scope),
+      do: ApiaryWeb.Access.reads_only(scope),
+      else:
+        ApiaryWeb.Access.who_may(
+          scope,
+          :"provider.write",
+          gettext("Only owners and admins add model providers.")
+        )
   end
 
   defp who_changes(scope) do
@@ -564,89 +841,51 @@ defmodule ApiaryWeb.ModelChoiceLive do
         )
   end
 
-  # The choice's options: each provider's models, its title over its id, then its Another
-  # model, which a search keeps in view, in a group named after the provider where there
-  # are several.
-  defp options([%{provider: provider, models: models}]), do: provider_options(provider, models)
-
-  defp options(providers),
-    do:
-      for(%{provider: p, models: models} <- providers, do: {p.name, provider_options(p, models)})
-
-  defp provider_options(provider, models),
-    do:
-      for(
-        model <- models,
-        do: %{
-          value: option(provider, model.id),
-          title: model.title,
-          subtitle: model.id,
-          mono: :subtitle
-        }
-      ) ++
-        [
-          %{
-            value: option(provider, nil),
-            title: gettext("Another model"),
-            subtitle: gettext("A model id this list leaves out."),
-            keep: true
-          }
-        ]
+  # Whether `line` is of the saved choice's provider, whose line shows under Provider.
+  defp saved_line?({_cause, %Connection{id: id}}, %ModelChoice{connection_id: id}), do: true
+  defp saved_line?(_line, _choice), do: false
 
   defp line_id({cause, %Connection{public_id: id}}), do: "model-#{cause}-#{id}"
   defp line_id(cause), do: "model-#{cause}"
 
-  defp unserved_text({:changed, provider}, scope, _runtime),
+  defp unserved_text({:changed, provider}, scope),
     do:
       rich_gettext(
-        "Add %{provider} again in %{place}: its settings no longer fit this version of Qory Apiary.",
+        "Add a new key for %{provider} in %{place}: its settings no longer fit this version of Qory Apiary.",
         provider: {:b, provider.name},
         place: providers_link(scope)
       )
 
-  defp unserved_text({:unknown, provider}, scope, _runtime),
+  defp unserved_text({:unknown, provider}, scope),
     do:
       rich_gettext(
-        "Add another model provider in %{place}: Qory Apiary no longer has the description %{provider} was added from.",
+        "Add a key of another provider in %{place}: Qory Apiary no longer has the description %{provider} was added from.",
         provider: {:b, provider.name},
         place: providers_link(scope)
       )
 
-  defp unserved_text(:other_runtime, scope, runtime),
-    do:
-      rich_gettext(
-        "Choose another runtime: no model provider of %{organisation} serves %{runtime}.",
-        organisation: scope.organisation.name,
-        runtime: runtime.title
-      )
-
-  defp unserved_text(:none, scope, runtime),
-    do:
-      rich_gettext(
-        "Add a model provider that serves %{runtime} in %{place}. None of the model providers of %{organisation} serves %{runtime}.",
-        runtime: runtime.title,
-        organisation: scope.organisation.name,
-        place: providers_link(scope)
-      )
+  # With no provider at all: where to add one, for whoever may add one there; for anyone
+  # else, who adds one, in the words of Organisation settings › Model provider keys.
+  defp unserved_text(:none, scope) do
+    if Access.can?(scope, :"provider.write", scope.organisation),
+      do: rich_gettext("Add a model provider key in %{place}.", place: providers_link(scope)),
+      else: who_adds(scope)
+  end
 
   defp providers_link(scope),
     do:
       {:link, ~p"/#{scope.organisation}/settings/model-providers",
-       gettext("Organisation settings › Model providers")}
-
-  defp efforts({_entry, %{effort: [_ | _] = effort}}), do: effort
-  defp efforts(_chosen), do: []
+       gettext("Organisation settings › Model provider keys")}
 
   # What the Fallbacks part reads of the page's assigns.
   defp fallback_page(assigns),
     do:
       Map.take(
         assigns,
-        ~w(writes fallbacks fallback_errors providers known chosen runtime current_scope)a
+        ~w(writes fallbacks fallback_errors fallback_stored providers known described entry runtime current_scope)a
       )
 
   attr :page, :map, required: true, doc: "the page's assigns that `fallback_page/1` takes"
-  attr :provider, Connection, required: true, doc: "the chosen provider"
 
   # The Fallbacks part: its line, a row per fallback, Add fallback, or what to add first.
   defp fallbacks(%{page: page} = assigns) do
@@ -661,8 +900,7 @@ defmodule ApiaryWeb.ModelChoiceLive do
     <SettingsComponents.part id="model-fallbacks" title={gettext("Fallbacks")}>
       <p id="model-fallbacks-line" class="text-[13.5px]/5 text-muted">
         {gettext(
-          "When every key of %{provider} is in cooldown, runs use these, in order, from the next run.",
-          provider: @provider.name
+          "When every key of this provider is in cooldown, runs use these, in order, from the next run."
         )}
       </p>
       <ol :if={@rows != []} id="model-fallback-rows" class="grid gap-4">
@@ -686,8 +924,7 @@ defmodule ApiaryWeb.ModelChoiceLive do
         <p :if={@left == []} id="model-fallback-none" class="text-[13.5px]/5 text-muted">
           <.rich text={
             rich_gettext(
-              "Add another model provider that serves %{runtime} in %{place}, then add it here as a fallback.",
-              runtime: @page.runtime.title,
+              "Add a key of another provider in %{place}, then add that provider here as a fallback.",
               place: providers_link(@page.current_scope)
             )
           } />
@@ -702,28 +939,52 @@ defmodule ApiaryWeb.ModelChoiceLive do
   attr :index, :integer, required: true
   attr :last, :boolean, required: true
 
-  # One fallback: Provider, Model, Another model and Effort, as the choice's, then Move up,
-  # Move down and Remove; a group named by its place ("Fallback 2"), for whoever hears it,
-  # with a rule above it from the second row on.
+  # One fallback: Provider, the tiers of its provider and Runtime, as the choice's, then
+  # Move up, Move down and Remove; a group named by its place ("Fallback 2"), for whoever
+  # hears it, with a rule above it from the second row on.
   defp fallback_row(assigns) do
     %{page: page, row: row, index: index} = assigns
-    model = row_model(page, row)
+    errors = Map.get(page.fallback_errors, index, [])
+    entry = entry_of(page.providers, row["provider"])
+    runtime = row_runtime(page, row)
+
+    line = row_line(page, row)
+
+    # Runtime's refusals show under Provider while the row shows no Runtime.
+    shown =
+      if runtime && is_nil(line),
+        do: errors,
+        else:
+          for(
+            {field, error} <- errors,
+            do: {if(field == :runtime, do: :provider, else: field), error}
+          )
 
     assigns =
       assign(assigns,
-        form: row_form(row, index, page.fallback_errors),
+        form: row_form(row, index, %{index => shown}),
+        line: line,
+        line_shown: line && not Enum.any?(shown, &match?({:provider, _error}, &1)),
+        no_runtime: match?(%{unfit: :no_runtime}, entry),
         number: index + 1,
         providers: row_providers(page, row, index),
-        model: model,
-        efforts: if(match?(%{effort: [_ | _]}, model), do: model.effort, else: []),
-        options:
-          case page.known[row["provider"]] do
-            %Connection{} = provider ->
-              provider_options(provider, models_of(page.providers, provider))
-
-            nil ->
-              []
-          end
+        entry: row_entry(page, row),
+        runtimes: (entry && entry.runtimes) || [],
+        runtime: runtime,
+        title: entry && entry.title,
+        stored:
+          if(runtime,
+            do: ModelTiers.accepted(page.fallback_stored[row["provider"]], runtime),
+            else: page.fallback_stored[row["provider"]]
+          ),
+        runtime_errors: for({:runtime, error} <- errors, do: translate_error(error)),
+        tier_errors:
+          for(
+            {field, _error} = placed <- errors,
+            field != :provider,
+            field != :runtime,
+            do: placed
+          )
       )
 
     ~H"""
@@ -731,45 +992,48 @@ defmodule ApiaryWeb.ModelChoiceLive do
       id={"model-fallback-#{@index}"}
       class="border-t border-line pt-4 first:border-t-0 first:pt-0"
     >
-      <fieldset class="grid gap-3 sm:grid-cols-2 sm:items-start">
+      <fieldset class="grid gap-4">
         <legend class="sr-only">{gettext("Fallback %{number}", number: @number)}</legend>
         <.input
           field={@form[:provider]}
           type="select"
           label={gettext("Provider")}
           options={for provider <- @providers, do: {provider.name, provider.public_id}}
+          invalid={@no_runtime}
+          aria-describedby={@no_runtime && @line_shown && "model-fallback-#{@index}-line"}
           disabled={!@page.writes}
         />
-        <.input
-          field={@form[:model]}
-          type="choice"
-          label={gettext("Model")}
-          options={@options}
-          search
-          search_label={gettext("Find a model")}
-          found={gettext("%{shown} of %{total} models", shown: "%{shown}", total: "%{total}")}
+        <p
+          :if={@line_shown}
+          id={"model-fallback-#{@index}-line"}
+          class="flex items-center gap-1.5 text-[12.5px]/[18px] text-error"
+        >
+          <.icon name="hero-exclamation-circle-micro" class="size-4 flex-none" />
+          <span><.rich text={@line} /></span>
+        </p>
+        <ModelTiers.tiers
+          :if={@entry && is_nil(@line)}
+          id={"model-fallback-#{@index}-tiers"}
+          name={"model_choice[fallbacks][#{@index}][tiers]"}
+          entry={@entry}
+          tiers={@row["tiers"]}
+          stored={@stored}
+          errors={@tier_errors}
+          disabled={!@page.writes}
+          fit_effort
+        />
+        <ModelTiers.runtime_part
+          :if={@runtime && is_nil(@line)}
+          id={"model-fallback-#{@index}-runtime"}
+          select_id={"model_choice_fallbacks_#{@index}_runtime"}
+          name={"model_choice[fallbacks][#{@index}][runtime]"}
+          runtimes={@runtimes}
+          runtime={@runtime}
+          provider={@title}
+          errors={@runtime_errors}
           disabled={!@page.writes}
         />
-        <.input
-          :if={@model == :other}
-          field={@form[:other]}
-          type="text"
-          label={gettext("Another model")}
-          autocomplete="off"
-          spellcheck="false"
-          class="font-mono"
-          disabled={!@page.writes}
-        />
-        <.input
-          :if={@efforts != []}
-          field={@form[:effort]}
-          type="select"
-          label={gettext("Effort")}
-          prompt={gettext("Not set")}
-          options={@efforts}
-          disabled={!@page.writes}
-        />
-        <div :if={@page.writes} class="flex flex-wrap gap-2 sm:col-span-2">
+        <div :if={@page.writes} class="flex flex-wrap gap-2">
           <.button
             id={"model-fallback-#{@index}-up"}
             type="button"
@@ -830,10 +1094,10 @@ defmodule ApiaryWeb.ModelChoiceLive do
       >
         <p :if={@applicable == []} id="model-no-provider" class="text-[13.5px]/5 text-muted">
           <.rich text={
-            rich_gettext("Add a model provider in %{place}, then choose its model here.",
+            rich_gettext("Add a model provider key in %{place}, then choose its model here.",
               place:
                 {:link, ~p"/#{@current_scope.organisation}/settings/model-providers",
-                 gettext("Organisation settings › Model providers")}
+                 gettext("Organisation settings › Model provider keys")}
             )
           } />
         </p>
@@ -847,64 +1111,78 @@ defmodule ApiaryWeb.ModelChoiceLive do
           class="q-form"
           novalidate
         >
-          <.input
-            :if={runtimes?(@runtimes)}
-            field={@form[:runtime]}
-            type="select"
-            label={gettext("Runtime")}
-            options={for runtime <- @runtimes, do: {runtime.title, runtime.name}}
-            disabled={!@writes}
-          />
-          <div :if={@providers == []} id="model-unserved" class="space-y-1">
+          <div id="model-default-head" class="grid gap-1">
+            <h2 id="model-default-title" class="q-part-h">{gettext("Default models")}</h2>
+            <p id="model-default-line" class="text-[13.5px]/5 text-muted">
+              {gettext("Runs use this provider and these models when their workflow sets none.")}
+            </p>
+          </div>
+          <div
+            :if={not Enum.any?(@providers, &(&1.runtimes != []))}
+            id="model-unserved"
+            class="space-y-1"
+          >
             <p
-              :for={line <- unserved(@described, @runtime, @runtimes)}
+              :for={line <- Enum.reject(unserved(@described), &saved_line?(&1, @choice))}
               id={line_id(line)}
               class="text-[13.5px]/5 text-muted"
             >
-              <.rich text={unserved_text(line, @current_scope, @runtime)} />
+              <.rich text={unserved_text(line, @current_scope)} />
             </p>
           </div>
           <.input
-            :if={@providers != []}
-            field={@form[:model]}
+            :if={@entries != []}
+            field={@form[:provider]}
             type="choice"
-            label={gettext("Model")}
-            options={options(@providers)}
-            search
-            search_label={gettext("Find a model")}
-            found={gettext("%{shown} of %{total} models", shown: "%{shown}", total: "%{total}")}
+            label={gettext("Provider")}
+            options={ModelTiers.options(@entries)}
+            invalid={no_runtime?(assigns)}
+            aria-describedby={no_runtime?(assigns) && "model-provider-unfit"}
             disabled={!@writes}
           />
-          <.input
-            :if={match?({_, :other}, @chosen)}
-            field={@form[:other]}
-            type="text"
-            label={gettext("Another model")}
-            autocomplete="off"
-            spellcheck="false"
-            class="font-mono"
+          <p
+            :if={provider_line(assigns)}
+            id="model-provider-unfit"
+            class="flex items-center gap-1.5 text-[12.5px]/[18px] text-error"
+          >
+            <.icon name="hero-exclamation-circle-micro" class="size-4 flex-none" />
+            <span><.rich text={provider_line(assigns)} /></span>
+          </p>
+          <ModelTiers.tiers
+            :if={@entry}
+            id="model-tiers"
+            name="model_choice[tiers]"
+            entry={@entry}
+            tiers={@tiers}
+            stored={ModelTiers.accepted(@stored, @runtime)}
+            errors={@tier_errors}
             disabled={!@writes}
           />
-          <.input
-            :if={efforts(@chosen) != []}
-            field={@form[:effort]}
-            type="select"
-            label={gettext("Effort")}
-            prompt={gettext("Not set")}
-            options={efforts(@chosen)}
+          <ModelTiers.runtime_part
+            :if={@entry}
+            id="model-runtime"
+            select_id="model_choice_runtime"
+            name="model_choice[runtime]"
+            runtimes={provider_entry(@providers, @entry.provider).runtimes}
+            runtime={@runtime}
+            provider={provider_entry(@providers, @entry.provider).title}
+            errors={for {:runtime, error} <- @form.errors, do: translate_error(error)}
             disabled={!@writes}
           />
           <.fallbacks
             :if={main_provider(assigns)}
             page={fallback_page(assigns)}
-            provider={main_provider(assigns)}
           />
           <SettingsComponents.save id="model-save">
             <.button
-              :if={@writes and @providers != []}
+              :if={@writes and @entries != []}
               id="model-submit"
               type="submit"
               variant="primary"
+              disabled={
+                !ModelTiers.complete?(@entry, @tiers) or !rows_complete?(@fallbacks) or
+                  no_runtime_rows?(assigns)
+              }
               loading_text={gettext("Saving")}
             >
               {gettext("Save")}
@@ -917,7 +1195,7 @@ defmodule ApiaryWeb.ModelChoiceLive do
         <:context about={gettext("About models")}>
           <p id="model-line">
             {gettext(
-              "The default model for runs in %{workspace}. A workflow or a target can set another model for its runs. If %{workspace} sets none, its runs use the model of %{organisation}.",
+              "The models runs in %{workspace} use: one provider, and a model and an effort for each tier. A workflow can choose another provider and models in its settings on the Workflows page. If %{workspace} sets none, its runs use the models of %{organisation}.",
               workspace: @current_scope.workspace.name,
               organisation: @current_scope.organisation.name
             )}

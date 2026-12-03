@@ -2,11 +2,12 @@ defmodule Apiary.Dispatches.WireTest do
   # The bodies a node pool's starter posts, read as the provisioner contract has them:
   # every request fixture vendored from the commit in
   # `test/fixtures/contract/provisioner/v1/.contract-ref`, valid and invalid, and each
-  # field refused in turn, with members twice, integers written with a fraction, and
-  # members the schema does not define.
+  # field refused in turn, with members twice and integers written with a fraction;
+  # members the schema does not define, ignored; and `must_understand`.
   use ExUnit.Case, async: true
 
   alias Apiary.Dispatches.Wire
+  alias Apiary.MustUnderstandPointers, as: Pointers
 
   @vendored Path.expand("../../fixtures/contract", __DIR__)
   @contract Path.join(@vendored, "provisioner/v1")
@@ -14,11 +15,11 @@ defmodule Apiary.Dispatches.WireTest do
   @base "https://qory.dev/contracts/"
 
   # The vendored schemas, by their URL under the contracts' base: the provisioner
-  # contract's, the run contract's documents under `run/v1/`, and the integration
-  # contract's they refer to under `integration/v1/`; and Forager's, which the documents'
-  # `run_settings` refers to, from Forager's contract directory
-  # (`Apiary.ContractFixtures.contract_dir/0`), so a test that builds the documents'
-  # schema is tagged `:contract`. Nothing is fetched.
+  # contract's, the run contract's documents and next-session call under `run/v1/`, and
+  # the integration contract's they refer to under `integration/v1/`; and Forager's,
+  # which the documents' `run_settings` and the next-session call refer to, from
+  # Forager's contract directory (`Apiary.ContractFixtures.contract_dir/0`), so a test
+  # that builds a run schema is tagged `:contract`. Nothing is fetched.
   defmodule Resolver do
     @moduledoc false
     @behaviour JSV.Resolver
@@ -43,11 +44,14 @@ defmodule Apiary.Dispatches.WireTest do
     def resolve(url, _roots), do: {:error, {:not_vendored, url}}
   end
 
-  # The schema a fixture is held to: its directory's, or, for one under `invalid/`, the
-  # schema its name starts with, the longest that matches.
+  # The schema a fixture is held to: its directory's, or, for one under `invalid/` or
+  # `closed/`, the schema its name starts with, the longest that matches.
   @schemas ~w(claim-answer claim dispatched release machine-log machine-end refusal)
 
   defp schema_of("invalid/" <> name),
+    do: Enum.find(@schemas, &String.starts_with?(name, &1 <> "-"))
+
+  defp schema_of("closed/" <> name),
     do: Enum.find(@schemas, &String.starts_with?(name, &1 <> "-"))
 
   defp schema_of(path), do: path |> Path.split() |> hd()
@@ -78,6 +82,14 @@ defmodule Apiary.Dispatches.WireTest do
     "machine-log" => &Wire.machine_log/1,
     "machine-end" => &Wire.machine_end/1
   }
+  # Each reader's kind, as `Wire.reads/1` takes it.
+  @kinds %{
+    "claim" => :claim,
+    "dispatched" => :dispatched,
+    "release" => :release,
+    "machine-log" => :machine_log,
+    "machine-end" => :machine_end
+  }
 
   defp fixture(path), do: @fixtures |> Path.join(path) |> File.read!()
 
@@ -105,42 +117,104 @@ defmodule Apiary.Dispatches.WireTest do
     "time" => "2026-10-15T12:02:00Z",
     "reason" => "The job could not start."
   }
-  # Every vendored contract is at the integrations `main` commit that has machine types,
-  # but the integration contract, at the later commit that adds a model provider's limit
-  # windows, and the diagnostics contract, at the later commit that adds the machine type
-  # to the run diagnostics, after the run list.
+  # The vendored contracts are at two integrations commits. The explore contract is at
+  # 4ad23d9c, which gives a run of the step workflow a subject, in place of the work
+  # item, and a trigger. Every other contract is at f00e38ad, on integrations'
+  # main, and so is the run contract's documents.schema.json in lib/apiary/stacks/, which
+  # the harness save reads.
+  # shortcut: the explore copy stays at 4ad23d9c, because the explore inputs at f00e38ad
+  # require `destinations`, which the claim does not write; copy the explore contract at
+  # the run contract's commit when the claim writes the destinations of a run.
+  # At f00e38ad:
+  # - The provisioner, run and integration contracts are open: a reader ignores a member
+  #   that a schema does not define unless must_understand lists it. The fixtures with
+  #   such a member are under `closed/`.
+  # - A provisioner claim answer allows max_lifetime_minutes up to 10080.
+  # - In the integration contract, an apply item has `methods`, and the contract states
+  #   what a request with a method outside them gets. A resolve result has `path`.
+  #   test/apiary/contract_copies_test.exs checks the integration copies, and the run
+  #   schemas read its definitions.
+  # - In the run contract, the base of a target is the commit where the work branch of
+  #   the take in was cut from the target's history. A findings post may have bases and
+  #   no events, and one with neither is refused on `bases`. The snapshot has
+  #   work_item.take_in, and the contract states the work item of a next session.
+  # - The run documents define deliver, read_targets, shared_run, type_settings, and
+  #   time_limit_minutes from 1 to 1440. Every run of the step workflow has run_settings,
+  #   whose tiers are light, balanced and thinking.
+  # - A workflow of a stack that a harness section defines has before_session, judges,
+  #   review_group, runs_locked_checks, plan and tier; time_limit is not one of its
+  #   members. A finding may have the severity needs-approval.
+  # - The run contract has the findings calls, the next-session request, its answer with
+  #   model_provider_credential_name and a later session's runtime, and its refusals. A
+  #   run's outcome has its end codes, next_session_failed and outputs_invalid among them.
+  # - The diagnostics contract writes a target as {collection, address?}: the ref of one
+  #   of the adapter's collections and, when the place has one, its system and path. It
+  #   writes a run's machine type, as its type and name.
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
-          {"provisioner/v1", "2fbb74357cec7806d17f77c7b82d7f4ac760b3f9"},
-          {"run/v1", "e33240a984c5dd1a94270f3269b16c5b354dd768"},
-          {"integration/v1", "60db48f49556183e8c760ddb9ed15feb84f34dd6"},
-          {"explore/v1", "e33240a984c5dd1a94270f3269b16c5b354dd768"},
-          {"diagnostics/v1", "8178d27815cb87dea356ccce614254f35deb58f4"}
+          {"provisioner/v1", "f00e38ad03578241f5b177c817866761c00d9930"},
+          {"run/v1", "f00e38ad03578241f5b177c817866761c00d9930"},
+          {"explore/v1", "4ad23d9c3dac160af283e95c184a1b11db293074"},
+          {"diagnostics/v1", "f00e38ad03578241f5b177c817866761c00d9930"},
+          {"integration/v1", "f00e38ad03578241f5b177c817866761c00d9930"}
         ] do
       assert File.read!(Path.join([@vendored, dir, ".contract-ref"])) == ref <> "\n", dir
     end
   end
 
+  # The run contract's schemas, each with a fixture directory of its name.
+  @run_schemas ~w(documents next-session-request next-session-answer next-session-refusal
+                  outcome findings findings-post findings-post-answer findings-refusal)
+
+  defp run_schema_of(name) do
+    @run_schemas
+    |> Enum.filter(&String.starts_with?(name, &1 <> "-"))
+    |> Enum.max_by(&String.length/1, fn -> nil end)
+  end
+
   # A run fixture's schema is its directory's name under `fixtures/`, or, under
-  # `invalid/`, the part of its file name before the first `-`.
+  # `invalid/`, `check/` and `closed/`, the run schema its file name starts with, the
+  # longest that matches. A fixture under `check/` breaks a rule that the schema cannot
+  # state (`ApiaryWeb.Contract.DocumentsCheck` for the documents): the schema accepts it.
+  # A fixture under `closed/` has a member that the schema does not define: it is valid
+  # under the schema, as a reader ignores such a member. The contract's closed copy, which
+  # this test does not build, fails it.
   @tag :contract
   test "every run fixture is valid under its schema, or refused under it under invalid/" do
     fixtures = Path.join(@vendored, "run/v1/fixtures")
-    valid = Path.wildcard(Path.join(fixtures, "documents/*.json"))
-    invalid = Path.wildcard(Path.join(fixtures, "invalid/*.json"))
-    assert length(valid) == 22 and length(invalid) == 89
-    assert Path.wildcard(Path.join(fixtures, "**/*.json")) |> length() == 22 + 89
+    count = &(fixtures |> Path.join(&1) |> Path.wildcard() |> length())
 
-    for path <- valid ++ invalid do
+    counts = %{
+      "documents" => 45,
+      "next-session-request" => 6,
+      "next-session-answer" => 9,
+      "next-session-refusal" => 9,
+      "outcome" => 25,
+      "findings" => 5,
+      "findings-post" => 12,
+      "findings-post-answer" => 2,
+      "findings-refusal" => 5,
+      "invalid" => 251,
+      "closed" => 44,
+      "check" => 11
+    }
+
+    for {dir, n} <- counts, do: assert(count.("#{dir}/*.json") == n, dir)
+    assert count.("**/*.json") == counts |> Map.values() |> Enum.sum()
+
+    for path <- Path.wildcard(Path.join(fixtures, "**/*.json")) do
       relative = Path.relative_to(path, fixtures)
 
       {schema, expected} =
         case Path.split(relative) do
-          ["invalid", name] -> {name |> String.split("-") |> hd(), false}
-          [dir, _name] -> {dir, true}
+          [folder, name] when folder in ["invalid", "check", "closed"] ->
+            {run_schema_of(name), folder != "invalid"}
+
+          [dir, _name] ->
+            {dir, true}
         end
 
-      assert schema == "documents", relative
+      assert schema in @run_schemas, relative
       document = path |> File.read!() |> Jason.decode!()
 
       assert match?({:ok, _}, JSV.validate(document, validator(schema, "run/v1"))) == expected,
@@ -148,14 +222,15 @@ defmodule Apiary.Dispatches.WireTest do
     end
   end
 
-  test "the run contract that saves a harness document is the vendored copy here" do
+  test "the run contract that saves a harness document is the copy at f00e38ad" do
     lib = Path.expand("../../../lib/apiary/stacks", __DIR__)
 
-    for file <- ["documents.schema.json", ".contract-ref"] do
-      assert File.read!(Path.join(lib, file)) ==
-               File.read!(Path.join([@vendored, "run/v1", file])),
-             file
-    end
+    assert File.read!(Path.join(lib, ".contract-ref")) ==
+             "f00e38ad03578241f5b177c817866761c00d9930\n"
+
+    assert :crypto.hash(:sha256, File.read!(Path.join(lib, "documents.schema.json")))
+           |> Base.encode16(case: :lower) ==
+             "b37e489cd0170a6b564e8b8b0645ef53f953fdbf471978e58674e927f6912f91"
   end
 
   @tag :contract
@@ -170,7 +245,29 @@ defmodule Apiary.Dispatches.WireTest do
 
     assert valid?.(nested)
 
-    for name <- ~w(flat list name-slash role-dot unknown-kind) do
+    for name <- ~w(name-slash role-dot) do
+      refute valid?.(read.("invalid/documents-harness-bind-#{name}.json")), name
+    end
+  end
+
+  @tag :contract
+  test "a run's harness binds an agents role to a list of 1 or more agents" do
+    documents = Path.join(@vendored, "run/v1/fixtures")
+    read = &(documents |> Path.join(&1) |> File.read!() |> Jason.decode!())
+    valid? = &match?({:ok, _}, JSV.validate(&1, validator("documents", "run/v1")))
+
+    group = read.("documents/explore-harness-bind-list.json")
+
+    assert %{"agents" => %{"reviewers" => ["copy-reviewer", "legal-reviewer"]}} =
+             group["harness"]["harness"]["bind"]
+
+    assert valid?.(group)
+
+    for name <- ~w(list-one list-duplicate) do
+      assert valid?.(read.("documents/explore-harness-bind-#{name}.json")), name
+    end
+
+    for name <- ~w(list-commands list-skills list-empty list-name-slash) do
       refute valid?.(read.("invalid/documents-harness-bind-#{name}.json")), name
     end
   end
@@ -187,17 +284,17 @@ defmodule Apiary.Dispatches.WireTest do
   end
 
   @tag :contract
-  test "a work item's url in a run's documents is https, or http to a loopback address alone" do
+  test "a subject's url in a run's documents is https, or http to a loopback address alone" do
     documents = Path.join(@vendored, "run/v1/fixtures")
     read = &(documents |> Path.join(&1) |> File.read!() |> Jason.decode!())
     valid? = &match?({:ok, _}, JSV.validate(&1, validator("documents", "run/v1")))
 
     loopback = read.("documents/explore-loopback.json")
-    assert loopback["work_item"]["url"] == "http://127.0.0.1:8080/work-items/wi_8Kx2mQ4vT9"
+    assert loopback["subject"]["url"] == "http://127.0.0.1:8080/work-items/wi_8Kx2mQ4vT9"
     assert valid?.(loopback)
 
-    http = read.("invalid/documents-work-item-url-http.json")
-    assert http["work_item"]["url"] == "http://control.example.com/work-items/wi_8Kx2mQ4vT9"
+    http = read.("invalid/documents-subject-url-http.json")
+    assert http["subject"]["url"] == "http://control.example.com/work-items/wi_8Kx2mQ4vT9"
     refute valid?.(http)
 
     for url <- [
@@ -205,7 +302,7 @@ defmodule Apiary.Dispatches.WireTest do
           "http://[::1]:4000/work-items/wi_8Kx2mQ4vT9",
           "https://control.example.com/work-items/wi_8Kx2mQ4vT9"
         ] do
-      assert valid?.(put_in(loopback, ["work_item", "url"], url)), url
+      assert valid?.(put_in(loopback, ["subject", "url"], url)), url
     end
 
     for url <- [
@@ -213,7 +310,7 @@ defmodule Apiary.Dispatches.WireTest do
           "http://127.0.0.2/work-items/wi_8Kx2mQ4vT9",
           "ftp://127.0.0.1/work-items/wi_8Kx2mQ4vT9"
         ] do
-      refute valid?.(put_in(loopback, ["work_item", "url"], url)), url
+      refute valid?.(put_in(loopback, ["subject", "url"], url)), url
     end
   end
 
@@ -233,20 +330,30 @@ defmodule Apiary.Dispatches.WireTest do
     invalid_requests =
       for "invalid/" <> name = path <- all, not String.contains?(name, "-answer-"), do: path
 
+    closed_requests =
+      for "closed/" <> name = path <- all,
+          not String.contains?(name, "-answer-"),
+          not String.starts_with?(name, "refusal-"),
+          do: path
+
     answers =
       for path <- all,
           String.starts_with?(path, "claim-answer/") or
-            (String.starts_with?(path, "invalid/") and String.contains?(path, "-answer-")),
+            (String.starts_with?(path, ["invalid/", "closed/"]) and
+               String.contains?(path, "-answer-")),
           do: path
 
-    refusals = for "refusal/" <> _ = path <- all, do: path
+    refusals =
+      for path <- all, String.starts_with?(path, ["refusal/", "closed/refusal-"]), do: path
 
-    assert Enum.sort(requests ++ invalid_requests ++ answers ++ refusals) == Enum.sort(all)
+    assert Enum.sort(requests ++ invalid_requests ++ closed_requests ++ answers ++ refusals) ==
+             Enum.sort(all)
 
     assert length(requests) == 16
-    assert length(invalid_requests) == 31
-    assert length(answers) == 19
-    assert length(refusals) == 3
+    assert length(invalid_requests) == 26
+    assert length(closed_requests) == 7
+    assert length(answers) == 21
+    assert length(refusals) == 4
   end
 
   test "each refusal fixture is a code, written as the control plane writes a refusal" do
@@ -384,12 +491,10 @@ defmodule Apiary.Dispatches.WireTest do
                "claim-offers-empty.json",
                "claim-offers-memory-mib-511.json",
                "claim-offers-memory-mib-8388609.json",
-               "claim-offers-undefined-member.json",
                "claim-offers-vcpus-0.json",
                "claim-offers-vcpus-1025.json",
                "claim-offers-without-arch.json",
                "claim-pool-id-node.json",
-               "claim-undefined-member.json",
                "claim-wait-seconds-26.json",
                "dispatched-external-ref-nul.json",
                "dispatched-external-type-upper-case.json",
@@ -398,15 +503,44 @@ defmodule Apiary.Dispatches.WireTest do
                "dispatched-machine-type-empty.json",
                "dispatched-machine-type-non-ascii.json",
                "dispatched-machine-type-space.json",
-               "machine-end-undefined-member.json",
                "machine-end-unknown-state.json",
                "machine-end-version-2.json",
                "machine-end-without-state.json",
                "machine-log-log-nul.json",
-               "machine-log-undefined-member.json",
                "machine-log-version-2.json",
                "machine-log-without-log.json",
-               "release-reason-nul.json",
+               "release-reason-nul.json"
+             ]
+    end
+
+    # Each closed fixture has a member that its schema does not define. The reader ignores
+    # it: the fixture reads as the fixture without that member.
+    @tag :contract
+    test "every closed request fixture is valid under its schema and read without its undefined member" do
+      read =
+        for path <- Path.wildcard(Path.join([@fixtures, "closed", "*.json"])),
+            name = Path.basename(path),
+            # An answer's and a refusal's fixtures are the starter's to read.
+            not String.contains?(name, "-answer-"),
+            not String.starts_with?(name, "refusal-") do
+          kind = Enum.find(Map.keys(@readers), &String.starts_with?(name, &1 <> "-"))
+          reader = Map.fetch!(@readers, kind)
+          document = path |> File.read!() |> Jason.decode!()
+          defined = Pointers.defined(document, Wire.reads(@kinds[kind]))
+          assert valid?(schema_of("closed/" <> name), document), name
+          assert defined != document, name
+          assert {:ok, _} = read(reader, document), name
+          assert read(reader, document) == read(reader, defined), name
+          name
+        end
+
+      assert Enum.sort(read) == [
+               "claim-offers-undefined-member.json",
+               "claim-undefined-member.json",
+               "dispatched-external-undefined-member.json",
+               "dispatched-undefined-member.json",
+               "machine-end-undefined-member.json",
+               "machine-log-undefined-member.json",
                "release-with-retry.json"
              ]
     end
@@ -454,12 +588,37 @@ defmodule Apiary.Dispatches.WireTest do
       end
     end
 
-    test "a member the schema does not define, at any depth" do
-      assert claim(Map.put(@claim, "workspace", "ws_f1xt0re000000000")) == :error
-      assert dispatched(Map.put(@dispatched, "run_id", "x")) == :error
-      assert dispatched(put_in(@dispatched, ["external", "name"], "CI")) == :error
-      assert release(Map.put(@release, "run_id", "x")) == :error
-      assert release(Map.put(@release, "retry", true)) == :error
+    test "a member the schema does not define is ignored, at any depth" do
+      offer = %{
+        "vcpus" => 4,
+        "memory_mib" => 16_384,
+        "disk_gib" => 100,
+        "arch" => "amd64",
+        "virtualization" => false
+      }
+
+      with_offer = Map.put(@claim, "offers", [offer])
+      log = %{"version" => 1, "time" => "2026-10-15T12:10:00Z", "log" => "machine created\n"}
+      gone = %{"version" => 1, "time" => "2026-10-15T12:10:00Z", "state" => "gone"}
+
+      for {body, changed, reader} <- [
+            {@claim, Map.put(@claim, "workspace", "ws_f1xt0re000000000"), &Wire.claim/1},
+            {@claim, Map.put(@claim, "Must_Understand", ["/zz"]), &Wire.claim/1},
+            {with_offer, put_in(with_offer, ["offers"], [Map.put(offer, "gpus", 1)]),
+             &Wire.claim/1},
+            {@dispatched, Map.put(@dispatched, "run_id", %{"a" => [1]}), &Wire.dispatched/1},
+            {@dispatched, put_in(@dispatched, ["external", "name"], "CI"), &Wire.dispatched/1},
+            {@release, Map.put(@release, "retry", true), &Wire.release/1},
+            {log, Map.put(log, "gzip", true), &Wire.machine_log/1},
+            {gone, Map.put(gone, "reason", "removed"), &Wire.machine_end/1}
+          ] do
+        assert {:ok, _} = read(reader, body)
+        assert read(reader, changed) == read(reader, body), inspect(changed)
+      end
+
+      # The offer is stored with the five members of a machine spec alone.
+      assert {:ok, %{offers: [^offer]}} =
+               claim(put_in(with_offer, ["offers"], [Map.put(offer, "gpus", 1)]))
     end
 
     test "a version other than 1, or a time not in whole seconds of UTC" do
@@ -545,22 +704,32 @@ defmodule Apiary.Dispatches.WireTest do
         String.duplicate(~s({"a":), objects) <> "1" <> String.duplicate("}", objects),
         "{" <> Enum.map_join(1..80_000, ",", &~s("k#{&1}":1)) <> "}",
         ~s({"version":1,"labels":[) <> Enum.map_join(1..300_000, ",", fn _ -> "1" end) <> "]}",
-        ~s({"a":[) <> Enum.map_join(1..60_000, ",", fn _ -> ~s({"b":1,"b":1}) end) <> "]}",
-        Jason.encode!(Map.put(@release, "reason", String.duplicate("\u00e9", 170_000)))
+        ~s({"a":[) <> Enum.map_join(1..60_000, ",", fn _ -> ~s({"b":1,"b":1}) end) <> "]}"
       ]
 
       for body <- bodies, {kind, reader} <- @readers do
         assert byte_size(body) <= mib
         assert quick(fn -> read(reader, body) end) == :error, kind
       end
+
+      # A reason of 340,000 bytes: the release reads it and refuses it.
+      long = Jason.encode!(Map.put(@release, "reason", String.duplicate("\u00e9", 170_000)))
+      assert byte_size(long) <= mib
+      assert quick(fn -> release(long) end) == :error
     end
 
-    test "an object of more members than its schema defines is refused before they are compared" do
+    test "an object of 10,000 members the schema does not define is read quickly" do
       many = Map.new(1..10_000, &{"k#{&1}", 1})
 
-      assert quick(fn -> claim(Map.merge(@claim, many)) end) == :error
+      assert {:ok, _} = quick(fn -> claim(Map.merge(@claim, many)) end)
+
+      assert {:ok, _} =
+               quick(fn ->
+                 dispatched(put_in(@dispatched, ["external"], Map.merge(@external, many)))
+               end)
+
+      assert {:ok, _} = quick(fn -> release(Map.merge(@release, many)) end)
       assert quick(fn -> dispatched(put_in(@dispatched, ["external"], many)) end) == :error
-      assert quick(fn -> release(Map.merge(@release, many)) end) == :error
     end
 
     test "a string just over its bound in bytes is refused, and one at it is read" do
@@ -627,7 +796,7 @@ defmodule Apiary.Dispatches.WireTest do
   end
 
   describe "a dispatched" do
-    test "refuses an external that is not exactly type, ref and url, each as the contract has it" do
+    test "refuses an external without type, ref or url, or with one not as the contract has it" do
       for external <- [
             nil,
             [],
@@ -709,7 +878,7 @@ defmodule Apiary.Dispatches.WireTest do
   end
 
   describe "a release" do
-    test "refuses a reason that is not 1 to 200 characters, and any retry" do
+    test "refuses a reason that is not 1 to 200 characters" do
       for change <- [
             &Map.put(&1, "reason", ""),
             &Map.put(&1, "reason", String.duplicate("r", 201)),
@@ -717,9 +886,7 @@ defmodule Apiary.Dispatches.WireTest do
             &Map.put(&1, "reason", 1),
             &Map.put(&1, "reason", "The job\u0000could not start."),
             &Map.put(&1, "reason", "\u0000"),
-            &Map.delete(&1, "reason"),
-            &Map.put(&1, "retry", true),
-            &Map.put(&1, "retry", false)
+            &Map.delete(&1, "reason")
           ] do
         changed = change.(@release)
         assert release(changed) == :error, inspect(changed)
@@ -783,7 +950,6 @@ defmodule Apiary.Dispatches.WireTest do
     test "refuses each body the contract's invalid fixtures have, and every other wrong value" do
       for body <- [
             Map.put(@machine_log, "version", 2),
-            Map.put(@machine_log, "gzip", true),
             Map.delete(@machine_log, "log"),
             Map.put(@machine_log, "log", "machine created\u0000\n"),
             Map.delete(@machine_log, "time"),
@@ -822,7 +988,6 @@ defmodule Apiary.Dispatches.WireTest do
 
       for body <- [
             Map.put(gone, "version", 2),
-            Map.put(gone, "reason", "The machine was removed."),
             Map.delete(gone, "state"),
             Map.delete(gone, "time"),
             Map.delete(gone, "version"),
@@ -843,6 +1008,100 @@ defmodule Apiary.Dispatches.WireTest do
 
       assert machine_end(~s({"version":1.0,"time":"2026-10-15T12:10:00Z","state":"gone"})) ==
                :error
+    end
+  end
+
+  describe "must_understand" do
+    @bodies %{
+      claim: %{
+        "version" => 1,
+        "time" => "2026-10-15T12:00:00Z",
+        "wait_seconds" => 10,
+        "offers" => [
+          %{
+            "vcpus" => 4,
+            "memory_mib" => 16_384,
+            "disk_gib" => 100,
+            "arch" => "amd64",
+            "virtualization" => false
+          }
+        ]
+      },
+      dispatched: %{
+        "version" => 1,
+        "time" => "2026-10-15T12:00:20Z",
+        "external" => %{
+          "type" => "example-ci",
+          "ref" => "run-8812",
+          "url" => "https://ci.example.com/acme/shop/runs/8812"
+        }
+      },
+      release: %{"version" => 1, "time" => "2026-10-15T12:02:00Z", "reason" => "No capacity."},
+      machine_log: %{"version" => 1, "time" => "2026-10-15T12:10:00Z", "log" => "a\n"},
+      machine_end: %{"version" => 1, "time" => "2026-10-15T12:10:00Z", "state" => "gone"}
+    }
+    @reader_of %{
+      claim: &Wire.claim/1,
+      dispatched: &Wire.dispatched/1,
+      release: &Wire.release/1,
+      machine_log: &Wire.machine_log/1,
+      machine_end: &Wire.machine_end/1
+    }
+
+    test "each reader reads every member its schema defines, and no other" do
+      for {name, kind} <- @kinds do
+        schema = Pointers.schema(Path.join(@contract, name <> ".schema.json"))
+        assert Pointers.reads(Wire.reads(kind)) == schema, name
+      end
+    end
+
+    test "a body that lists only members its reader reads is read as without the list" do
+      for {kind, body} <- @bodies, reader = @reader_of[kind] do
+        assert {:ok, _} = read(reader, body)
+
+        for pointer <- Wire.reads(kind) do
+          listed =
+            Map.put(body, "must_understand", [Apiary.Contract.MustUnderstand.write(pointer)])
+
+          assert read(reader, listed) == read(reader, body), inspect({kind, pointer})
+        end
+
+        every = Enum.map(Wire.reads(kind), &Apiary.Contract.MustUnderstand.write/1)
+        assert read(reader, Map.put(body, "must_understand", every)) == read(reader, body)
+      end
+    end
+
+    test "a body whose list has a member its reader does not read, or breaks the bounds, is refused" do
+      for {kind, body} <- @bodies,
+          reader = @reader_of[kind],
+          list <- [
+            ["/zz"],
+            ["/must_understand"],
+            ["/time/zz"],
+            ["/Time"],
+            nil,
+            "x",
+            "/time",
+            Enum.map(1..33, fn _ -> "/time" end) |> Enum.with_index(&"#{&1}#{&2}"),
+            ["/time", "/time"],
+            ["/" <> String.duplicate("t", 256)],
+            ["/time\n"],
+            ["/time~2"],
+            ["/offers/01"],
+            ["/offers/0/gpus"]
+          ] do
+        assert read(reader, Map.put(body, "must_understand", list)) == :error,
+               inspect({kind, list})
+      end
+    end
+
+    test "33 entries are refused, and 32 of the reader's are read" do
+      offers = List.duplicate(hd(@bodies.claim["offers"]), 32)
+      claim = Map.put(@bodies.claim, "offers", offers)
+      pointers = Enum.map(0..32, &"/offers/#{&1}")
+
+      assert {:ok, _} = claim(Map.put(claim, "must_understand", Enum.take(pointers, 32)))
+      assert claim(Map.put(claim, "must_understand", pointers)) == :error
     end
   end
 end

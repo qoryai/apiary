@@ -48,8 +48,12 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
 
   ## The run's columns of the workflow model
 
+  # workflow/1 and round/1 are the run's workflow and round now: for a run of a stage
+  # with `shared_run: true`, those of its newest session (`Apiary.Stages.newest_session/1`;
+  # workflow/1 reads it with `Apiary.Stages.session_workflow/1`), as the run's columns
+  # keep only its first session's.
   @spec workflow(DispatchRun.t()) :: String.t() | nil
-  def workflow(%DispatchRun{workflow: workflow}), do: workflow
+  def workflow(%DispatchRun{} = run), do: Apiary.Stages.session_workflow(run)
 
   @spec stage_id(DispatchRun.t()) :: String.t() | nil
   def stage_id(%DispatchRun{stage_id: stage_id}), do: stage_id
@@ -62,7 +66,12 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
     do: Apiary.Stages.run_stage_id(run, work_item)
 
   @spec round(DispatchRun.t()) :: pos_integer | nil
-  def round(%DispatchRun{round: round}), do: round
+  def round(%DispatchRun{} = run) do
+    case Apiary.Stages.newest_session(run) do
+      nil -> run.round
+      session -> session.round
+    end
+  end
 
   ## Artifacts
 
@@ -88,6 +97,23 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
   def push(actor, work_item, type, files, opts),
     do: artifacts().push(actor, work_item, type, files, opts)
 
+  # withdrawable_type/1 is `:ok` where a run may withdraw a name of `type`, else the
+  # refusal (`Apiary.Artifacts.withdrawable_type/1`).
+  @spec withdrawable_type(map) :: :ok | {:error, {:withdraw, :type | :type_off}}
+  def withdrawable_type(type), do: Apiary.Artifacts.withdrawable_type(type)
+
+  # withdrawable_type/3 is `withdrawable_type/1`, and the refusal for a type that the run's
+  # process version or the work item's marks `deliver`
+  # (`Apiary.Artifacts.withdrawable_type/3`).
+  @spec withdrawable_type(map, struct, struct) ::
+          :ok | {:error, {:withdraw, :type | :type_off | :delivered}}
+  def withdrawable_type(type, dispatch_run, work_item),
+    do: Apiary.Artifacts.withdrawable_type(type, dispatch_run, work_item)
+
+  @spec withdraw(term, struct, String.t(), keyword) :: {:ok, map} | {:error, term}
+  def withdraw(actor, work_item, type, opts),
+    do: artifacts().withdraw(actor, work_item, type, opts)
+
   @spec get_version!(String.t()) :: map
   def get_version!(id), do: artifacts().get_version!(id)
 
@@ -102,6 +128,10 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
   @spec status(WorkItem.t()) :: map | nil
   def status(work_item), do: Apiary.Stages.status(work_item)
 
+  # The document of the process version the work item runs under.
+  @spec process_document(WorkItem.t()) :: map
+  def process_document(work_item), do: Apiary.Processes.version_for(work_item).document
+
   @spec inputs(WorkItem.t()) :: [map]
   def inputs(work_item), do: Apiary.Stages.inputs(work_item)
 
@@ -110,4 +140,8 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
 
   @spec notes(WorkItem.t()) :: [map]
   def notes(work_item), do: Apiary.Stages.notes(work_item)
+
+  # The commits the work item's earlier runs reported pushing (`Apiary.Runs.PushedCommit`).
+  @spec pushed_commits(WorkItem.t(), Apiary.Runs.Run.t()) :: [map]
+  def pushed_commits(work_item, run), do: Apiary.Runs.PushedCommit.for_run(work_item, run)
 end

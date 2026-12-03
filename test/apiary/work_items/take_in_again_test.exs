@@ -83,6 +83,7 @@ defmodule Apiary.WorkItems.TakeInAgainTest do
              "taken_in_by_id" => ctx.scope.user.id,
              "taken_in_at" => DateTime.to_iso8601(ctx.work_item.taken_in_at),
              "owner_id" => ctx.scope.user.id,
+             "target_collection_external_ref" => ctx.work_item.target_collection_external_ref,
              "target_system" => ctx.work_item.target_system,
              "target_path" => ctx.work_item.target_path,
              "workspace_id" => closed.workspace_id,
@@ -104,6 +105,36 @@ defmodule Apiary.WorkItems.TakeInAgainTest do
     assert entry.before == %{"state" => "closed"}
     assert entry.after == %{"state" => "exploring"}
     assert entry.details == %{"again" => true, "take_in" => 2}
+  end
+
+  @tag needs: [:factory, :workflow_model]
+  test "is refused where the first stage has no workflow, and queues no run", ctx do
+    closed = closed!(ctx)
+    runs = Repo.aggregate(from(r in DispatchRun, where: r.work_item_id == ^closed.id), :count)
+
+    {:ok, _version} =
+      Apiary.Processes.save(ctx.scope, ctx.scope.workspace, %{
+        "schema" => "qory.process/v1",
+        "machine" => "default",
+        "stages" => [
+          %{
+            "id" => "st_r79kph11eg",
+            "name" => "Triage",
+            "inputs" => [],
+            "sequence" => [],
+            "outputs" => [],
+            "gate" => %{"kind" => "person", "approvers" => "members"}
+          }
+        ]
+      })
+
+    assert WorkItems.take_in_again(ctx.scope, ctx.ticket.public_id, %{}) ==
+             {:error, {:no_workflow, "Triage"}}
+
+    assert %WorkItem{state: :closed} = Repo.get!(WorkItem, closed.id)
+
+    assert Repo.aggregate(from(r in DispatchRun, where: r.work_item_id == ^closed.id), :count) ==
+             runs
   end
 
   test "takes the owner and the first instruction under the string keys a form gives", ctx do
@@ -211,10 +242,21 @@ defmodule Apiary.WorkItems.TakeInAgainTest do
     scope = with_domain(ctx.scope, "example")
 
     Repo.get!(Collection, ctx.ticket.collection_id)
-    |> Ecto.Changeset.change(target_system: nil, target_path: nil)
+    |> Ecto.Changeset.change(
+      target_collection_external_ref: nil,
+      target_system: nil,
+      target_path: nil
+    )
     |> Repo.update!()
 
-    assert {:ok, %WorkItem{state: :exploring, take_in: 2, target_system: nil, target_path: nil}} =
+    assert {:ok,
+            %WorkItem{
+              state: :exploring,
+              take_in: 2,
+              target_collection_external_ref: nil,
+              target_system: nil,
+              target_path: nil
+            }} =
              WorkItems.take_in_again(scope, ctx.ticket.public_id)
 
     assert %{"target_system" => "forge.example.com"} =
@@ -243,7 +285,11 @@ defmodule Apiary.WorkItems.TakeInAgainTest do
                {:error, :owner}
 
       Repo.get!(Collection, ctx.ticket.collection_id)
-      |> Ecto.Changeset.change(target_system: nil, target_path: nil)
+      |> Ecto.Changeset.change(
+        target_collection_external_ref: nil,
+        target_system: nil,
+        target_path: nil
+      )
       |> Repo.update!()
 
       assert WorkItems.take_in_again(ctx.scope, ctx.ticket.public_id) == {:error, :no_target}
@@ -255,7 +301,11 @@ defmodule Apiary.WorkItems.TakeInAgainTest do
             {"forge.example.com", "acme/-rf"}
           ] do
         Repo.get!(Collection, ctx.ticket.collection_id)
-        |> Ecto.Changeset.change(target_system: system, target_path: path)
+        |> Ecto.Changeset.change(
+          target_collection_external_ref: path,
+          target_system: system,
+          target_path: path
+        )
         |> Repo.update!()
 
         assert WorkItems.take_in_again(ctx.scope, ctx.ticket.public_id) ==

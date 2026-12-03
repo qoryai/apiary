@@ -1,7 +1,8 @@
 defmodule ApiaryWeb.ProviderKeyUseUpToTest do
-  # A model key's Use up to on Add key, Edit key and the workspace's Secrets › Add value
-  # and Change value, only for a provider with limit windows, with its hint and its error;
-  # and a key's row on the provider's page while a window is at the key's percentage.
+  # A model key's Use up to on New model provider key, Edit key and the workspace's
+  # Secrets › Add value and Change value, only for a provider with limit windows, with its
+  # hint and its error; and a key's row on the list of model provider keys while a window
+  # is at the key's percentage.
   use ApiaryWeb.ConnCase, async: true
 
   import Ecto.Query, only: [from: 2]
@@ -23,15 +24,15 @@ defmodule ApiaryWeb.ProviderKeyUseUpToTest do
     {:ok, provider} =
       Connections.create_provider(
         scope,
-        %{provider: kind, keys: [%{value_id: "key-1", value: @key}]},
+        %{provider: kind, keys: [%{value: @key}]},
         reach
       )
 
     provider
   end
 
-  defp page(scope, provider),
-    do: ~p"/#{scope.organisation}/settings/model-providers/#{provider.public_id}"
+  defp list_path(scope), do: ~p"/#{scope.organisation}/settings/model-providers"
+  defp new_path(scope), do: "#{list_path(scope)}/new"
 
   defp value!(provider, value_id) do
     Repo.one!(
@@ -52,28 +53,46 @@ defmodule ApiaryWeb.ProviderKeyUseUpToTest do
   defp secrets_path(scope, rest),
     do: "/#{scope.organisation.slug}/#{scope.workspace.slug}/settings/secrets#{rest}"
 
-  describe "Add key and Edit key" do
+  # The Edit key page of the key `value_id`, at its row id.
+  defp edit_path(scope, provider, value_id),
+    do: "#{list_path(scope)}/#{provider.public_id}/keys/#{value!(provider, value_id).id}/edit"
+
+  # The id of the key `value_id` in the page source: its row id.
+  defp key_dom(provider, value_id), do: "key-#{value!(provider, value_id).id}"
+
+  # The Change value page of the key `value_id` of `secret`, at its row id.
+  defp change_path(scope, provider, secret, value_id),
+    do: secrets_path(scope, "/#{secret.public_id}/values/#{value!(provider, value_id).id}/change")
+
+  describe "New model provider key and Edit key" do
     test "show Use up to for a provider with limit windows, and save it", ctx do
       %{conn: conn, scope: scope} = ctx
-      provider = provider!(scope, "claude-subscription")
 
-      {:ok, lv, _html} = live(conn, "#{page(scope, provider)}/keys/new")
-      assert has_element?(lv, "#key_use_up_to-use-up-to legend", "Use up to")
-      assert has_element?(lv, ~s{#key_use_up_to[type="number"][min="1"][max="99"]})
-      refute has_element?(lv, ~s{#key_use_up_to[value]:not([value=""])})
-      assert has_element?(lv, "#key_use_up_to-use-up-to-hint", @hint)
+      {:ok, lv, _html} = live(conn, new_path(scope))
 
       lv
-      |> form("#key-form", key: %{value_id: "key-2", key: @key <> "-2", use_up_to: "90"})
+      |> form("#new-provider-form", provider: %{provider: "claude-subscription"})
+      |> render_change()
+
+      assert has_element?(lv, "#provider_use_up_to-use-up-to legend", "Use up to")
+      assert has_element?(lv, ~s{#provider_use_up_to[type="number"][min="1"][max="99"]})
+      refute has_element?(lv, ~s{#provider_use_up_to[value]:not([value=""])})
+      assert has_element?(lv, "#provider_use_up_to-use-up-to-hint", @hint)
+
+      lv
+      |> form("#new-provider-form",
+        provider: %{provider: "claude-subscription", key: @key, use_up_to: "90"}
+      )
       |> render_submit()
 
-      assert ModelKeys.setting(value!(provider, "key-2").id).use_up_to_percent == 90
+      assert {:ok, [provider]} = Connections.list_providers(scope)
+      assert ModelKeys.setting(value!(provider, "key-1").id).use_up_to_percent == 90
 
-      {:ok, lv, _html} = live(conn, "#{page(scope, provider)}/keys/key-2/edit")
+      {:ok, lv, _html} = live(conn, edit_path(scope, provider, "key-1"))
       assert has_element?(lv, ~s{#key_use_up_to[value="90"]})
 
       lv |> form("#key-form", key: %{use_up_to: ""}) |> render_submit()
-      assert ModelKeys.setting(value!(provider, "key-2").id).use_up_to_percent == nil
+      assert ModelKeys.setting(value!(provider, "key-1").id).use_up_to_percent == nil
     end
 
     test "show the error of a percentage outside 1 to 99, and save nothing", ctx do
@@ -81,7 +100,7 @@ defmodule ApiaryWeb.ProviderKeyUseUpToTest do
       provider = provider!(scope, "claude-subscription")
 
       for sent <- ["0", "100", "9.5", "abc"] do
-        {:ok, lv, _html} = live(conn, "#{page(scope, provider)}/keys/key-1/edit")
+        {:ok, lv, _html} = live(conn, edit_path(scope, provider, "key-1"))
         lv |> form("#key-form", key: %{use_up_to: sent}) |> render_submit()
 
         assert has_element?(
@@ -104,7 +123,7 @@ defmodule ApiaryWeb.ProviderKeyUseUpToTest do
       value = value!(provider, "key-1")
       stored!(value, 40)
 
-      {:ok, lv, _html} = live(conn, "#{page(scope, provider)}/keys/key-1/edit")
+      {:ok, lv, _html} = live(conn, edit_path(scope, provider, "key-1"))
 
       lv
       |> form("#key-form", key: %{pause_number: "5", pause_unit: "minutes"})
@@ -117,11 +136,13 @@ defmodule ApiaryWeb.ProviderKeyUseUpToTest do
       %{conn: conn, scope: scope} = ctx
       provider = provider!(scope, "anthropic")
 
-      for path <- ["keys/new", "keys/key-1/edit"] do
-        {:ok, lv, html} = live(conn, "#{page(scope, provider)}/#{path}")
-        refute has_element?(lv, "#key_use_up_to"), path
-        refute html =~ "Use up to", path
-      end
+      {:ok, lv, html} = live(conn, new_path(scope))
+      refute has_element?(lv, "#provider_use_up_to")
+      refute html =~ "Use up to"
+
+      {:ok, lv, html} = live(conn, edit_path(scope, provider, "key-1"))
+      refute has_element?(lv, "#key_use_up_to")
+      refute html =~ "Use up to"
     end
   end
 
@@ -158,31 +179,40 @@ defmodule ApiaryWeb.ProviderKeyUseUpToTest do
         DateTime.utc_now()
       )
 
-      {:ok, lv, _html} = live(conn, page(scope, provider))
-      assert has_element?(lv, "#provider-key-key-1-state", "In cooldown until")
-      assert has_element?(lv, "#provider-key-key-1-state", "5-hour at 90%, this key's Use up to")
+      {:ok, lv, _html} = live(conn, list_path(scope))
+      assert has_element?(lv, "##{key_dom(provider, "key-1")}-state", "In cooldown until")
+
+      assert has_element?(
+               lv,
+               "##{key_dom(provider, "key-1")}-state",
+               "5-hour at 90%, this key's Use up to"
+             )
 
       # Above the window's use, the key is available, with its use.
       {:ok, _} = put_key_setting(scope, value, %{"use_up_to_percent" => 95})
-      {:ok, lv, _html} = live(conn, page(scope, provider))
-      assert has_element?(lv, "#provider-key-key-1-state", "Available")
-      assert has_element?(lv, "#provider-key-key-1-state", "5-hour 93%")
+      {:ok, lv, _html} = live(conn, list_path(scope))
+      assert has_element?(lv, "##{key_dom(provider, "key-1")}-state", "Available")
+      assert has_element?(lv, "##{key_dom(provider, "key-1")}-state", "5-hour 93%")
     end
   end
 
   describe "Secrets" do
-    test "Add value and Change value of a provider's key show and save Use up to", ctx do
+    test "Change value of a provider's key shows and saves Use up to; Add value is not found",
+         ctx do
       %{conn: conn, scope: scope} = ctx
       provider = provider!(scope, "claude-subscription", :workspace)
       secret = Repo.get!(Secret, provider.secret_id)
 
-      {:ok, lv, _html} = live(conn, secrets_path(scope, "/#{secret.public_id}/add-value"))
+      assert {:error, {:live_redirect, %{flash: %{"error" => _}}}} =
+               live(conn, secrets_path(scope, "/#{secret.public_id}/add-value"))
+
+      {:ok, _provider} = Connections.add_provider_key(scope, provider, %{value: @key <> "-2"})
+
+      {:ok, lv, _html} = live(conn, change_path(scope, provider, secret, "key-2"))
       assert has_element?(lv, "#secret_value_use_up_to-use-up-to-hint", @hint)
 
       lv
-      |> form("#secret-form",
-        secret_value: %{value_id: "key-2", value: @key <> "-2", use_up_to: "0"}
-      )
+      |> form("#secret-form", secret_value: %{value: "", use_up_to: "0"})
       |> render_submit()
 
       assert has_element?(
@@ -191,17 +221,10 @@ defmodule ApiaryWeb.ProviderKeyUseUpToTest do
                "Enter a percentage from 1 to 99."
              )
 
-      lv
-      |> form("#secret-form",
-        secret_value: %{value_id: "key-2", value: @key <> "-2", use_up_to: "85"}
-      )
-      |> render_submit()
-
+      lv |> form("#secret-form", secret_value: %{value: "", use_up_to: "85"}) |> render_submit()
       assert ModelKeys.setting(value!(provider, "key-2").id).use_up_to_percent == 85
 
-      {:ok, lv, _html} =
-        live(conn, secrets_path(scope, "/#{secret.public_id}/values/key-2/change"))
-
+      {:ok, lv, _html} = live(conn, change_path(scope, provider, secret, "key-2"))
       assert has_element?(lv, ~s{#secret_value_use_up_to[value="85"]})
       lv |> form("#secret-form", secret_value: %{value: "", use_up_to: "70"}) |> render_submit()
       assert ModelKeys.setting(value!(provider, "key-2").id).use_up_to_percent == 70
@@ -214,8 +237,7 @@ defmodule ApiaryWeb.ProviderKeyUseUpToTest do
       value = value!(provider, "key-1")
       stored!(value, 40)
 
-      {:ok, lv, _html} =
-        live(conn, secrets_path(scope, "/#{secret.public_id}/values/key-1/change"))
+      {:ok, lv, _html} = live(conn, change_path(scope, provider, secret, "key-1"))
 
       lv
       |> form("#secret-form",
@@ -231,11 +253,9 @@ defmodule ApiaryWeb.ProviderKeyUseUpToTest do
       provider = provider!(scope, "anthropic", :workspace)
       secret = Repo.get!(Secret, provider.secret_id)
 
-      for rest <- ["/add-value", "/values/key-1/change"] do
-        {:ok, lv, _html} = live(conn, secrets_path(scope, "/#{secret.public_id}#{rest}"))
-        assert has_element?(lv, "#secret_value_pause_number"), rest
-        refute has_element?(lv, "#secret_value_use_up_to"), rest
-      end
+      {:ok, lv, _html} = live(conn, change_path(scope, provider, secret, "key-1"))
+      assert has_element?(lv, "#secret_value_pause_number")
+      refute has_element?(lv, "#secret_value_use_up_to")
     end
   end
 end

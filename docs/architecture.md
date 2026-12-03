@@ -966,17 +966,18 @@ nothing starts or ends a link.
   and admins act there at that level (`operator_role/2` in `ApiaryPro.Access`), and its
   members read. At that level they change only the workspace's time limits, retention,
   process, artifact types and model choices (`@operator_in_workspace`): no node, access
-  key or harness document. The organisation's owners and admins keep every action in the
-  workspace, these included. A
-  person of the operator who holds a membership in the organisation too acts there at
-  that membership's level, and, while the flag is on, at the higher of the two levels for
-  what the operator changes in an operated workspace; they read its secrets and variables
-  only where that membership reaches the workspace. A suspended operator's people reach
-  none of its workspaces; an instance admin reads every organisation they reach neither
-  way, as a `reader` too ([access.md](access.md), Reach). The scope carries how
-  (`Apiary.Accounts.Scope`'s `reach`, `{:operator, operated}` for a person of the
-  operator); `Apiary.Organisations.resolve_scope/4` finds it through the edition's
-  `reach/1`, and `Apiary.Access.reload/2` reads it again.
+  key or harness document. Only the operator's owners and admins set the workspace's
+  time limits there (`@operator_alone`); the organisation's owners and admins keep every
+  other action in the workspace, and a person in both sets them only where their level in
+  the operator is the higher. A person of the operator who holds a membership in the
+  organisation too acts there at that membership's level, and, while the flag is on, at
+  the higher of the two levels for what the operator changes in an operated workspace;
+  they read its secrets and variables only where that membership reaches the workspace. A
+  suspended operator's people reach none of its workspaces; an instance admin reads every
+  organisation they reach neither way, as a `reader` too ([access.md](access.md), Reach).
+  The scope carries how (`Apiary.Accounts.Scope`'s `reach`, `{:operator, operated}` for a
+  person of the operator); `Apiary.Organisations.resolve_scope/4` finds it through the
+  edition's `reach/1`, and `Apiary.Access.reload/2` reads it again.
 - **The instance actions.** The instance organisation's owners list every organisation on
   Instance settings' Organisations, `/instance/organisations`, create an organisation or an
   operator there, whose first owner is the one who creates it, make an organisation an
@@ -1054,8 +1055,23 @@ and `secrets`; [access.md](access.md), The organisation's variables). The core k
 seam (`Apiary.Policy.Above`, its `variables`, which `c:Apiary.Edition.above_workspace/1`
 answers), resolves the level first in every chain (`Apiary.Variables.Resolution`) and
 refuses below it what the level refuses; the edition keeps the rows and makes the writes.
-A run receives only its security policy: the core keeps and resolves variables at every
-level, and the run configuration does not carry them.
+A run receives what its workspace and target inherit: the core resolves the chain, this
+level first (`Apiary.Variables.for_run/2`, with the `secrets` feature), when the claim
+registers the run, and the run configuration carries the result in its `variables`
+(`runs.registration_variables`, kept with the run), each name as typed. A later change
+reaches the next run. In a walled run, Forager gives the agent only the variables whose
+names begin with `AGENT_`, with the prefix removed once: the agent reads `AGENT_TEST_USER`
+as `TEST_USER` (`Apiary.Variables.Agent`). A run without a wall receives none of these
+variables, unless its machine accepts them; then it receives every variable under the name
+as typed. The setup container receives every variable, with `AGENT_` removed from the
+names that begin with it; where a variable without the prefix has the same name, the setup
+container receives that variable's value. A setup inside the agent's container receives
+only the agent's variables. `QORY_RUN_SYSTEM` and `QORY_RUN_REPOSITORIES` reach both,
+unprefixed, as before. A value that a setup command writes into the working folder is
+readable by the agent. A save at any level refuses `AGENT_` alone, `AGENT_` followed by a
+digit, and `AGENT_` followed by `QORY_`, whatever its case.
+A prebuild's image is shared by the organisation's workspaces and keyed by commit and
+environment only, so a prebuild gets none of the workspace's variables.
 
 - **The rows** (`organisation_variables`) are a name, a value and a lock each, with the
   core's checks of `variables` copied: a name's rule, a value of one line of at most 4096
@@ -1089,7 +1105,7 @@ level, and the run configuration does not carry them.
   checked as one in use, since `Apiary.Deletion.restore_workspace/2` checks nothing of its
   variables; it takes the workspace's row as the write does, so the two take turns. A
   name beginning `QORY_` is refused (`Apiary.Variables.Denied`). After the write, in its
-  transaction, the variables as they are now are checked alone, at most 128 names
+  transaction, the variables as they are now are checked alone, at most 126 names
   and 64 KiB, which the core's check does not see where there is no workspace, and
   against every workspace locked with the core's `Apiary.Variables.check_above/2`: a
   workspace or a repository that spells a name otherwise refuses the write, and so does

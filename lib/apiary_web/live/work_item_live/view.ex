@@ -36,7 +36,7 @@ defmodule ApiaryWeb.WorkItemLive.View do
   alias Apiary.Artifacts.ArtifactFile
   alias ApiaryWeb.{ArtifactComponents, People, RunComponents, WorkItemComponents}
 
-  @qory [:started, :asked, :proposed, :replied, :no_result, :lost, :cancelled]
+  @qory [:started, :asked, :proposed, :replied, :no_result, :lost, :time_limit, :cancelled]
 
   ## People
 
@@ -98,7 +98,7 @@ defmodule ApiaryWeb.WorkItemLive.View do
   end
 
   @doc false
-  # shown_output/3 is `read`, a stage's output as `Apiary.WorkItems.ExploreView.output/3`
+  # shown_output/3 is `read`, a stage's output as `Apiary.WorkItems.ExploreView.output/4`
   # reads it, with its Markdown rendered as a proposal's is (`shown/2`), for work item
   # `number`; nil for nil.
   @spec shown_output(Scope.t(), pos_integer, map | nil) :: map | nil
@@ -142,8 +142,9 @@ defmodule ApiaryWeb.WorkItemLive.View do
 
   defp shown(_none, _ctx), do: nil
 
-  # A question of the newest questions, with its context rendered and each answer's
-  # person.
+  # A question of the newest questions, with its context rendered, each answer's person and
+  # the path of the page of the run that asked it, nil where the reader may not read it
+  # (`run_path/2`).
   defp question(question, ctx) do
     %{
       question
@@ -151,6 +152,10 @@ defmodule ApiaryWeb.WorkItemLive.View do
         history: Enum.map(question.history, &answer(&1, ctx))
     }
     |> Map.put(:rendered, WorkItemComponents.markdown(question.context))
+    |> Map.put(
+      :run_path,
+      run_path(ctx, %{number: question.run, workspace_id: question.run_workspace_id})
+    )
   end
 
   defp answer(nil, _ctx), do: nil
@@ -232,7 +237,8 @@ defmodule ApiaryWeb.WorkItemLive.View do
 
     workspace_ids =
       Enum.map(all_runs, & &1.workspace_id) ++
-        for(%{run: %{workspace_id: id}} <- thread, do: id)
+        for(%{run: %{workspace_id: id}} <- thread, do: id) ++
+        for(question <- explore[:questions] || [], do: question.run_workspace_id)
 
     %{
       scope: scope,
@@ -411,12 +417,11 @@ defmodule ApiaryWeb.WorkItemLive.View do
     })
   end
 
-  # The fields to follow of a registered run of Explore that is running or about to run;
-  # nil for any other run.
+  # The fields to follow of a registered run, of any stage, that is running or about to
+  # run; nil for any other run.
   @doc false
-  def live_heard(%{heard: %{state: state} = heard, other_stage: false})
-      when state in ["pending", "running"],
-      do: heard
+  def live_heard(%{heard: %{state: state} = heard}) when state in ["pending", "running"],
+    do: heard
 
   def live_heard(_run), do: nil
 
@@ -444,6 +449,7 @@ defmodule ApiaryWeb.WorkItemLive.View do
 
   defp take_in(take_in, ctx) do
     %{
+      take_in: take_in.take_in,
       taken_in_by: person(ctx.people, take_in.taken_in_by_id),
       taken_in_at: take_in.taken_in_at,
       ended: take_in.ended,
@@ -525,7 +531,7 @@ defmodule ApiaryWeb.WorkItemLive.View do
     }
 
   defp event_fields(%{kind: kind} = entry, _row, _names, ctx)
-       when kind in [:lost, :cancelled, :explore_again],
+       when kind in [:lost, :time_limit, :cancelled, :explore_again],
        do: %{run: run_ref(entry.run, ctx)}
 
   defp event_fields(%{kind: :answered} = entry, _row, _names, ctx),

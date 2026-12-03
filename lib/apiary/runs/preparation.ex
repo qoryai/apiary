@@ -409,6 +409,7 @@ defmodule Apiary.Runs.Preparation do
             }
           ),
         reason: Waiting.reason(queued),
+        organisation: scope.organisation,
         run: run.public_id,
         instance_admin: Access.instance_admin?(scope)
       }
@@ -821,6 +822,7 @@ defmodule Apiary.Runs.Preparation do
           number: v.number,
           at: v.inserted_at,
           public_id: v.public_id,
+          withdrawn: v.withdrawn,
           cancelled: type(^cancelled, :boolean),
           run_number: type(^run.number, :integer),
           round: d.round

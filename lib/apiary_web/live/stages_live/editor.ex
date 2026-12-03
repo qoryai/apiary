@@ -51,8 +51,9 @@ defmodule ApiaryWeb.StagesLive.Editor do
     socket |> assign(selected: selected) |> refresh.()
   end
 
-  # A loop's rounds outside 1 to 10 keep the rounds the loop had, and show an error under
-  # the field: the form is novalidate, so the browser does not check them. A workflow name
+  # A loop's rounds or a workflow's most returns outside 1 to 10 keep the number the entry
+  # had, and show an error under the field: the form is novalidate, so the browser does
+  # not check them. A workflow name
   # that breaks the schema's pattern keeps the entry's workflow the same way.
   #
   # The form's values go to the stage in its `id`, which becomes the selected stage. After a
@@ -100,8 +101,19 @@ defmodule ApiaryWeb.StagesLive.Editor do
   def edit_event("add_loop", _params, socket, refresh),
     do: edit_selected(socket, &Draft.add_loop(&1, first_workflow(socket)), refresh)
 
-  def edit_event("remove_loop", %{"at" => at}, socket, refresh),
-    do: edit_selected(socket, &Draft.remove_loop(&1, at(at)), refresh)
+  # A loop whose condition cannot move onto a workflow that has one stays, with the reason
+  # above the canvas (`Draft.loop_blocker/2`).
+  def edit_event("remove_loop", %{"at" => at}, socket, refresh) do
+    stage = Enum.find(socket.assigns.draft["stages"], &(&1["id"] == socket.assigns.selected))
+
+    case stage && Draft.loop_blocker(stage, at(at)) do
+      workflow when is_binary(workflow) ->
+        socket |> assign(save_errors: [Words.loop_kept(workflow)], notice: nil) |> refresh.()
+
+      _none ->
+        edit_selected(socket, &Draft.remove_loop(&1, at(at)), refresh)
+    end
+  end
 
   def edit_event("add_artifact", %{"key" => key}, socket, refresh)
       when key in ["inputs", "outputs"],
@@ -170,6 +182,9 @@ defmodule ApiaryWeb.StagesLive.Editor do
       end) || if(selected in refused_stages, do: selected) ||
         Enum.find_value(draft["stages"], selected, &(&1["id"] in refused_stages && &1["id"]))
 
+    # Read once per save, and only for a schema of type settings that fails a value.
+    qory? = Enum.any?(rest, &(&1.error == :type_settings_schema)) and qory?(socket)
+
     socket
     |> field_errors_of(first)
     |> assign(
@@ -177,11 +192,23 @@ defmodule ApiaryWeb.StagesLive.Editor do
       refused_machines: refused_machines,
       machine_types: Apiary.MachineTypes.list(),
       save_note: if(unchanged != [], do: Words.refusal(hd(unchanged), draft)),
-      save_errors: rest |> Enum.map(&Words.refusal(&1, draft)) |> Enum.uniq(),
+      save_errors: rest |> Enum.map(&save_words(&1, draft, qory?)) |> Enum.uniq(),
       selected: first
     )
     |> refresh.()
   end
+
+  # A schema of type settings that fails a value, where the version the save starts from
+  # comes from the Qory harness: the person cannot change the Qory harness.
+  defp save_words(%{error: :type_settings_schema}, _draft, true), do: Words.qory_type_settings()
+  defp save_words(error, draft, _qory?), do: Words.refusal(error, draft)
+
+  # The Workspace types page edits a `TypeTemplate`, which no save checks against a schema
+  # of type settings: not the Qory harness.
+  defp qory?(%{assigns: %{base: %Apiary.Processes.Version{} = base}}),
+    do: Apiary.Processes.harness_template(base)["source"] == "qory"
+
+  defp qory?(_socket), do: false
 
   # The error lines above the canvas: those of the last save, then one for each stage whose
   # rows show a refused machine type, so a line goes when its last mark goes.
@@ -288,13 +315,21 @@ defmodule ApiaryWeb.StagesLive.Editor do
   defp workflow_names(i, %{"workflow" => name}), do: [{i, name}]
   defp workflow_names(_i, _entry), do: []
 
+  # A loop's rounds and a workflow's "Returns at most" (choice 10) outside 1 to 10, by the
+  # entry's place: one entry has at most one of the two fields.
   defp rounds_errors(%{"sequence" => %{} = sequence}) do
-    for {i, %{"rounds" => text}} <- sequence, not Draft.rounds?(text), into: %{} do
-      {i, Words.rounds_refused()}
-    end
+    for {i, entry} <- sequence, error = count_refused(entry), into: %{}, do: {i, error}
   end
 
   defp rounds_errors(_params), do: %{}
+
+  defp count_refused(%{"rounds" => text}),
+    do: if(not Draft.rounds?(text), do: Words.rounds_refused())
+
+  defp count_refused(%{"returns" => text}),
+    do: if(not Draft.rounds?(text), do: Words.returns_refused())
+
+  defp count_refused(_entry), do: nil
 
   defp fits?(stage, %{"sequence" => %{} = form}),
     do: Draft.sequence_fits?(stage["sequence"], form)

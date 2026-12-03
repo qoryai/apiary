@@ -244,8 +244,13 @@ place:
   input confirms the spend. Focus stays in the dialog; Cancel, Escape and a click outside
   close it, change nothing and keep what was typed on the page, and focus goes back to
   the button that opened it. An act that starts a run only in some states (Confirm,
-  Approve, Request changes, Accept as it is, Move back, Check again, Add version) opens
-  the dialog only where it starts one, and acts at once otherwise.
+  Approve, Request changes, Accept as it is, Move back, Check again) opens
+  the dialog only where it starts one, and acts at once otherwise. Where an accept of an
+  escalation starts a run of the stage, or an entry whose workflow the stage then waits
+  for, the card's button and its dialog read **Start** and the name of that entry, from
+  the process, else its workflow: "Start capture-demo?" and **Start capture-demo** in
+  place of "Accept as it is?" and **Accept as it is**. Where the accept takes the stage
+  to its gate, or the stage escalates again, the button stays **Accept as it is**.
 
 - **A form is a page** of its section at a separate path, never a dialog over a list:
   Invite people, New machine, a policy's New rule and Edit rule,
@@ -372,10 +377,12 @@ replaces the navigation it is in.
   core's Mail (`/instance/mail`, `ApiaryWeb.InstanceLive.Mail`), the mail server, after a
   recent sign-in, and Configuration (`/instance/configuration`,
   `ApiaryWeb.InstanceLive.Configuration`, its `<h1>` Configuration): the instance's
-  settings. Retention, Deletion and Invitations are each a form with its Save: a field for
-  each setting the environment does not set, with its unit, days, where it has one, and the
-  hint "Empty: …", saved after a recent sign-in with a toast; a setting the environment
-  sets shows read only, with the variable that sets it. Then the edition's parts
+  settings. Retention, Prebuilds, Deletion and Invitations are each a form with its Save: a
+  field for each setting the environment does not set, with its unit, days or GB, where it
+  has one, and the hint "Empty: …", saved after a recent sign-in with a toast; a setting
+  the environment sets shows read only, with the variable that sets it. Prebuilds shows
+  only with the feature `registry`, and has Largest prebuilt image, in GB, which no
+  variable sets: empty, there is no limit. Then the edition's parts
   (`c:ApiaryWeb.Edition.configuration_parts/1`). Features and Run pruning are read only.
   Anyone else is answered not found. The sidebar stays the one
   the person came from, and the sections are the second column (`#instance-tabs`,
@@ -427,95 +434,207 @@ replaces the navigation it is in.
   needs a recent
   sign-in, and the page leads to the log-in page otherwise; anyone else gets a page not
   found.
-- **Organisation settings › Model providers** (`/:org/settings/model-providers`,
+- **Organisation settings › Model provider keys** (`/:org/settings/model-providers`,
   `ApiaryWeb.ProviderLive.Index`, with the features `factory` and `secrets`) lists the
-  organisation's model providers. Its Keys column has how many keys each provider has
-  and how many of them are in cooldown, "3 keys, 1 in cooldown", or "3 keys" while none
-  is (`Apiary.ModelKeys.cooldown_counts/2`). A provider's page
-  (`…/model-providers/:provider_id`, `ApiaryWeb.ProviderLive.Show`) lists its keys, the
-  default key first, then in the order they were added. Each row has the key's name in
-  mono and its state on one line (`ApiaryWeb.ModelKeyComponents.state_line/1`), in the
-  reader's time zone: "Available", then, each after a middle dot, one segment for each
-  limit window with a use or a reset still to come, "Available · 5-hour 89%, resets
-  14:00 · 7-day 40%, resets Mon 09:00"; or, while the key is in cooldown
-  (`Apiary.ModelKeys.cooldown/4`), "In cooldown until Fri 14:00", the latest end of its
-  cooldown, and after a middle dot where that time comes from: "from the provider's
-  response", "from this key's schedule", "no reset time given; paused for 1 hour", the
-  cooldown that applied, from the response that started it to its end, whatever the
-  key's Pause for is when the page shows it, or "5-hour at 90%, this key's Use up to",
-  while a limit window's use is at or above the key's Use up to (Add key, below), until
-  that window resets, with the percentage the key has when the page shows it, which the
-  window's use may be past. A time is the time of day alone on the reader's day, the
-  weekday and the time on one of the six days after it, else the date and the time
+  organisation's model provider keys, one row per key, in the order they were added:
+  Key, the key's value ID in mono ("key-2"), Provider, the provider's title ("Claude
+  subscription token"), Workspaces, "Every workspace", one name ("Checkout"), up to three
+  names ("Checkout, Storefront, Billing") or the first two and how many more
+  ("Checkout, Storefront and 3 more"), and State, then **Edit** and **Remove**. Below a
+  table width of 600 px a row stacks: the key and its state, then "<Provider> ·
+  <Workspaces>", then Edit and Remove. State is the key's state line
+  (`ApiaryWeb.ModelKeyComponents.state_line/1`), in the reader's time zone: "Available",
+  then, each after a middle dot, one segment for each limit window with a use or a reset
+  still to come, "Available · 5-hour 89%, resets 14:00 · 7-day 40%, resets Mon 09:00"; or,
+  while the key is in cooldown (`Apiary.ModelKeys.cooldown/4`), "In cooldown until Fri
+  14:00", the latest end of its cooldown, and after a middle dot where that time comes
+  from: "from the provider's response", "from this key's schedule", "no reset time given;
+  paused for 1 hour", or "5-hour at 90%, this key's Use up to", while a limit window's use
+  is at or above the key's Use up to, until that window resets. A key the provider
+  rejected reads "Needs a new key" and a sign-in that needs renewing "Needs a new
+  sign-in", in place of the state. A time is the time of day alone on the reader's day,
+  the weekday and the time on one of the six days after it, else the date and the time
   (`ApiaryWeb.Format.week_time/2`). The windows read 5-hour, 7-day, 7-day Opus, 7-day
   Sonnet, Extra usage, Requests per minute, Tokens per minute, Input tokens per minute,
   Output tokens per minute, Spend limit and Limit; a window of another code shows its
-  code. The page shows no key and no part of one. Every member reads it
-  (`connection.read`); owners and admins (`provider.write`) have **Add key** in the
-  section's actions and **Edit** at the right of each row, its label "Edit key main", and
-  anyone else neither.
-- **Add key** (`…/model-providers/:provider_id/keys/new`) and **Edit key**
-  (`…/keys/:value_id/edit`), `ApiaryWeb.ProviderLive.Key`, are pages (A form is a page,
-  below), the breadcrumb ending with the provider's name and the act. The form has Name
-  ("Lowercase letters, digits, ., _ and -."); on Add key, Key, a password field that is
-  empty after every save, with "Qory Apiary stores the key encrypted, and nobody can
-  view it again."; on Edit key, New value, an optional password field that is empty
-  after every save, with "Leave it empty to keep the value."; then Resets, Pause for and,
-  for a provider whose catalogue entry lists limit windows, Use up to
+  code. The page shows no key and no token. Every member reads it (`connection.read`);
+  owners and admins (`provider.write`) have **New model provider key** in the section's
+  actions, a link to Edit key on each key, and Edit and Remove on each row; anyone else
+  has none of them, and a line under the table: "Only owners and admins add model
+  provider keys." (the edition's sentence where it has one), or, for a person who reads
+  the organisation without a membership, "You can read this organisation, and change
+  nothing here." With no key the page shows "No model
+  provider key yet" and "Add a model provider key, so agents can run." The paths of the
+  provider's page and of its Add key, which are gone (`…/model-providers/:provider_id`
+  and `…/:provider_id/keys/new`), open the list.
+- **New model provider key** (`…/model-providers/new`) is a page (A form is a page,
+  below) with Provider, Address for LiteLLM, Key, a password field that is empty after
+  every save, with "Qory Apiary stores the key encrypted, and nobody can view it again."
+  (for a provider whose keys are logins, the button Sign in with ChatGPT in its place),
+  then Workspaces, where the edition shows it (`c:Apiary.Edition.scope_setting?/1`) and
+  the organisation has two or more workspaces: "Every workspace in Northwind", or "Only
+  these workspaces" with a checkbox per workspace, the current workspace ticked; with
+  none ticked the save shows "Choose at least one workspace." Without Workspaces the key
+  serves the current workspace. Then Resets, Pause for and, for a provider whose
+  catalogue entry lists limit windows, Use up to
   (`ApiaryWeb.ModelKeyComponents.settings_fields/1`). Resets is a group of Day, Time and
-  Time zone, whose zone is the reader's for a key with no reset, with the hint "The
-  weekly time when this key's allowance resets. Set it if the provider sends no reset
-  time." Pause for is a number and a unit, minutes, hours or days, with the hint
-  "How long runs skip this key after the provider returns a limit error, when no reset
-  time is known. Empty: 1 hour." for a subscription's key, and "Empty: 1 minute." at its
-  end for an API key. Use up to is a number with "%" after it, empty by default, with the
-  hint "Runs skip this key once its 5-hour or 7-day use reaches this percentage of the
-  allowance, until that window resets, so the rest stays for your sessions outside Qory
-  Apiary. Empty: runs use the key up to its limit.", the windows those of the provider's
-  catalogue entry (`Apiary.ModelKeys.limit_windows/1`): a Claude subscription's key has
-  it, an API key does not. A group's error takes its hint's place: "Set the day, the
-  time and the time zone, or leave all three empty.", "Enter a time from 1 minute to 7
-  days." and "Enter a percentage from 1 to 99."
-  The foot has Add key or Save beside Cancel. A save goes back to the provider's page
-  with "main is added." or "main is saved."; a name another key of the provider has
-  shows "Another key of Northwind Claude has this name." under Name, and a key past the
-  32nd "Northwind Claude has 32 keys, the most it can have. Delete a key to add
-  another." under Key. Both pages remove the spaces, tabs and newlines around Key or New
-  value before the save and keep the spaces inside; a Key of only spaces, tabs or
-  newlines shows "can't be blank", as an empty Key does. New model provider and the
-  set-up's Model step trim Key the same way. On Edit key, a New value that is
-  empty after that keeps the key's value and its cooldown; any other replaces the value,
-  even one that differs from it only in those spaces, and ends the key's cooldown. A New
-  value that fails the checks of Key saves nothing and shows the error
-  under New value, such as "must not contain a NUL byte". Add key of a subscription has
-  About model providers beside the form. Workspace settings › Secrets and variables has
-  the same Resets, Pause for and Use up to on Add value and Change value of a model
-  provider's key, and both remove the spaces, tabs and newlines around the key's value,
-  as Add key does. Change value with New value empty, or of only spaces, tabs or newlines,
-  saves the settings and keeps the key's value. Another secret's value is saved as typed,
-  its last newline included.
-- **Workspace settings › Model** (`/settings/model`, `ApiaryWeb.ModelChoiceLive`) has the
-  part Fallbacks (`#model-fallbacks`) under Runtime, Model and Effort: the line "When
-  every key of Northwind Claude is in cooldown, runs use these, in order, from the next
-  run.", then one row for each fallback, in order, from the second on with a rule above
-  it. A row is a group named by its place, "Fallback 2", with Provider, Model, Another
-  model and Effort as the choice has them, then Move up, Move down and Remove, each
-  labelled with the place ("Move fallback 2 up"). Add fallback adds a row of the first
-  provider left: one that applies to the workspace, serves the chosen runtime, and is
-  neither the chosen provider nor in a row. A new row's model, and a row's model after
-  its provider changes, is the chosen model where the provider has a model of that id,
-  else the provider's first. With no provider left, the part shows "Add another model
-  provider that serves Claude Code in Organisation settings › Model providers, then add
-  it here as a fallback.", the place a link. Save writes the rows with the choice, and an
-  error shows under its row's field, such as "Choose another provider: Northwind Claude
-  is chosen already." A save that sends no rows, as the set-up's Model step saves, keeps
-  the rows but one of the chosen provider, which it drops. A save that changes the chosen
-  provider to the provider of a row drops that row. A provider whose saved settings no
-  longer fit the catalogue entry of its kind in the running release serves nothing, and
-  the page shows "Add Northwind Claude again in Organisation settings › Model providers:
-  its settings no longer fit this version of Qory Apiary." A provider whose settings check
-  ran out of time or crashed serves nothing on that read, with no line, and the next read
-  checks it again.
+  Time zone, whose zone is the reader's, with the hint "The weekly time when this key's
+  allowance resets. Set it if the provider sends no reset time." Pause for is a number
+  and a unit, minutes, hours or days, with the hint "How long runs skip this key after
+  the provider returns a limit error, when no reset time is known. Empty: 1 hour." for a
+  subscription's key, and "Empty: 1 minute." at its end for an API key. Use up to is a
+  number with "%" after it, empty by default, with the hint "Runs skip this key once its
+  5-hour or 7-day use reaches this percentage of the allowance, until that window resets,
+  so the rest stays for your sessions outside Qory Apiary. Empty: runs use the key up to
+  its limit." A group's error takes its hint's place: "Set the day, the time and the time
+  zone, or leave all three empty.", "Enter a time from 1 minute to 7 days." and "Enter a
+  percentage from 1 to 99."; the errors of Key or of the sign-in show with them. About
+  model provider keys is beside the form. The person chooses no key name and no
+  provider. A key group is the organisation's providers of one kind, chain and stored
+  settings, such as the address. `Apiary.Connections.add_key/2` adds the key to the
+  provider of its key group that has the same workspaces, while that provider has fewer
+  than 32 keys, else to a new one. A new provider's keys are a secret of the workspace
+  for a key of one workspace, and of the organisation otherwise. The key's value id is
+  `key-<n>`, the number after the highest among the organisation's current keys of that
+  kind and their secrets' key counters: no current key of that kind has that number. A
+  save goes back to the list with "key-3 is added." The spaces, tabs and newlines around
+  Key are removed before the save, and the spaces inside are kept; a Key of only spaces,
+  tabs or newlines shows "can't be blank", as an empty Key does. The set-up's Model step
+  adds its key in the same way and trims Key in the same way.
+- **Remove** on a row turns the row into its confirmation: "Remove key-2? Runs in Checkout
+  stop using it." ("Runs in every workspace stop using it." for a key of every workspace),
+  with **Remove key** and **Cancel**. Removing the default key of a provider makes the key
+  added first of the others the default. Removing the last key of a provider moves each
+  model choice and fallback that uses the provider to another provider of its key group
+  that has at least one key and serves the choice's workspace (for the organisation's
+  default, a provider whose keys are a secret of the organisation and that serves every
+  workspace the removed provider served), then deletes the provider. A fallback that is
+  then the choice's provider, or another fallback of it, is removed. Each moved choice has
+  an entry in the audit trail, as a save of it has. Removing a provider's last key is
+  refused when the group has no other key for a workspace a choice uses, or, for the
+  organisation's default, no other provider whose keys are a secret of the organisation
+  and that serves those workspaces: "Add another key, or choose another provider in
+  Workspace settings › Model, then remove key-2. It is the last Claude subscription token
+  key for Checkout."; for the organisation's default, "Add another key for every workspace
+  in Northwind, then remove key-2. The organisation's default model uses Claude
+  subscription token."; and while a run uses the provider: "Wait until the runs that use
+  key-2 end, then remove it."
+- **Edit key** (`…/model-providers/:provider_id/keys/:key_id/edit`, the row id of the
+  key's value; a value ID is not found), `ApiaryWeb.ProviderLive.Key`, is a page with the
+  breadcrumb ending "Edit key" and titled with the key's identity line
+  (`Apiary.ModelKeys.Identity`): the provider's name and, after a middle dot, for an API
+  key of at least 12 characters the last 4 characters of the key (none when one of them is
+  a control character, a format character such as U+202E, or a line or paragraph
+  separator), "Northwind Claude · …9c2e", for a sign-in the email of the account, or,
+  where the sign-in has none, "account …" and the last 4 characters of the account ID, and
+  the provider's name alone for any other key. The form has New value, an optional
+  password field that is empty after every save, with "Leave it empty to keep the value."
+  (for a provider whose keys are logins, Sign in with ChatGPT), then Workspaces, then
+  Resets, Pause for and Use up to as on New model provider key. Where the organisation has
+  two or more workspaces, Workspaces is the field of New model provider key with the key's
+  workspaces chosen; elsewhere it is the key's workspaces as text in the list's words.
+  Save with other workspaces moves the key, with its name, value, settings and state, to
+  the provider of those workspaces that New model provider key would add it to, or to a
+  new one; where the keys of that provider already use the key's name, the key gets the
+  next free name, such as key-3. A save with the key's workspaces, or with those less the
+  ones marked for deletion, moves nothing. A workspace that the person does not reach
+  stays; when the key moves, one marked for deletion goes. A move that Remove's rules for
+  a provider's last key stop saves nothing and shows above the form: for a workspace's
+  choice, "Add another key, or choose another provider in Workspace settings › Model, then
+  change the workspaces of key-2. It is the last Claude subscription token key for
+  Checkout."; for the organisation's default, "Add another key for every workspace in
+  Northwind, then change the workspaces of key-2. The organisation's default model uses
+  Claude subscription token."; and while a run uses the provider, "Wait until the runs
+  that use key-2 end, then change its workspaces.". A move of a key of a provider whose
+  settings were changed outside Qory Apiary shows "Ask the administrator of this Qory
+  Apiary to check Northwind Claude: its settings were changed outside Qory Apiary, so its
+  keys cannot move.". A move that the settings of the provider it goes to refuse saves
+  nothing. A setting that the provider's form checks, such as the address, shows its
+  refusal under New value, such as "Start the address with https://, such as
+  https://models.example.com."; other refusals show above the form. Only these workspaces
+  with none ticked shows "Choose at least one workspace.", and Only these workspaces for a
+  key of every workspace, from a person who does not reach every workspace, shows "Only
+  owners and admins change the integrations of the organisation.". Save goes back to the
+  list with "… is saved." and the key's identity line, read from the provider the key
+  moved to. Edit key removes the spaces, tabs and newlines around New value before the
+  save; a New value that is empty after that keeps the key's value and its cooldown; any
+  other replaces the value, even one that differs from it only in those spaces, and ends
+  the key's cooldown. A New value that fails the checks of Key saves nothing and shows the
+  error under New value, such as "must not contain a NUL byte". Workspace settings ›
+  Secrets and variables has the same Resets, Pause for and Use up to on Change value of a
+  model provider's key, which removes the spaces, tabs and newlines around the key's value
+  as Edit key does; such a secret has no Add value and no Rename value. Change value with
+  New value empty, or of only spaces, tabs or newlines, saves the settings and keeps the
+  key's value. Another secret's value is saved as typed, its last newline included.
+- **Workspace settings › Secrets and variables › Secrets**
+  (`ApiaryWeb.SecretLive.Index`): with the features `factory` and `secrets`, **New secret**
+  and **Edit name and note** have the part **Package source for checks**, a checkbox with
+  "Verify's checks can install packages from these hosts. Use a token that can only read
+  packages." under it. While it is ticked, the part shows **Hosts** ("One host per line,
+  such as npm.example.com. At most 16."), **Paths** ("The package paths on these hosts,
+  one per line, such as /npm/*. Leave out the sign-in and token paths.") and **Sign-in**,
+  with Bearer token, User name and password, and Header; then **User name** for User name
+  and password, and **Header name** ("Such as X-Api-Key.") for Header. The browser shows
+  and hides these fields with no event, and the page reads them only when the checkbox is
+  ticked. A refused save shows its message under the field and keeps what was typed: "Add
+  at least one host.", "Write a host name, such as npm.example.com, with no https:// or
+  path.", "Add at least one path.", "Write each path from /, such as /npm/*.", "Write the
+  user name.", "Write the header name." and, under the checkbox, for a secret with
+  several values, "A package source takes one value. Remove the others.". The list marks
+  the secret "Package source · One value", and its menu has no Add value. Edit name and
+  note with the checkbox off removes the package source and keeps the secret. The line "A
+  run receives only its security policy." stays: a package source goes to the run's
+  gateway, as a model provider's keys do.
+- **Workspace settings › Model** (`/settings/model`, `ApiaryWeb.ModelChoiceLive`) has
+  Provider, one entry for each key group of the model providers that serve the workspace
+  (the providers of one kind and one address), whose keys runs take: labelled by its
+  kind's title, with its address for a kind whose address is a setting ("LiteLLM at
+  https://litellm.example.com"). A save stores the group's first provider, and a choice
+  on another provider of the group shows as the group's entry. The set-up's Model step
+  lists the key groups the same way, in one list with no heading; the workspaces of each
+  key are on Organisation settings › Model provider keys. A provider that works
+  with no runtime shows under Provider "<Provider> works with no runtime in this version
+  of Qory. Pick another provider.", Provider has a red border, and Save writes nothing
+  while the line shows. The part Fallbacks (`#model-fallbacks`) is under Provider, the
+  tiers and Runtime: the line "When every key of this provider is in cooldown, runs use
+  these, in order, from the next run.", then one row for each fallback, in order, from
+  the second on with a rule above it. A row is a group named by its place, "Fallback 2",
+  with Provider, Model and effort per tier (`ApiaryWeb.ModelTiers.tiers/1`, as the
+  default models have it) and Runtime (`ApiaryWeb.ModelTiers.runtime_part/1`, the
+  runtimes the row's provider works with), then Move up, Move down and Remove, each
+  labelled with the place ("Move fallback 2 up"). A row's Provider lists every key group
+  that applies to the workspace, also one that works with no runtime, but the chosen
+  provider's group and those of the other rows. A row whose provider works with no
+  runtime shows "<Provider> works with no runtime in this version of Qory. Pick another
+  provider." under its Provider, which has a red border, and Save is disabled while the
+  line shows.
+  Add fallback adds a row of the first provider left that works with a runtime, else of
+  the first provider left. A new row, and a row whose provider changes, has no models and
+  starts on the chosen runtime where its provider works with it, else on the first runtime
+  that does; a change of a row's Runtime keeps its models, and an effort that runtime does
+  not accept goes back to "Not set". With no provider left, the part shows "Add a key of
+  another provider in Organisation settings › Model provider keys, then add that provider
+  here as a fallback.", the place a link. Save is enabled once every tier of the default
+  models and of each row has a model and each row's provider works with a runtime. Save
+  writes the rows with the choice, and an error shows under its row's field, such as
+  "Choose another provider: Northwind Claude is chosen already."; a row of another
+  provider of a key group that is chosen already has "Choose another provider: Storefront
+  proxy uses the keys of Northwind proxy, which is chosen already." The page shows no
+  stored row of the chosen provider's key group, and only the first stored row of each
+  other key group. A save that sends no rows, as the set-up's Model step saves, keeps the
+  stored rows that the page shows and drops the others. Where the set-up's save is refused
+  for a kept row, the step shows one line under its form
+  (`#set-up-model-fallback-refused`), "Change a fallback in Workspace settings › Model.
+  Choose another provider: Northwind Claude is not used in this workspace.", the place a
+  link to this page. On the set-up's Model step, a provider that works with no runtime has
+  the same line under Provider (`#set-up-model-no-runtime`), and the Provider group
+  (`#set-up-model-source`) has a red ring, `aria-invalid` and the line as its description.
+  A save that changes the chosen provider to the provider of a row drops that row. A
+  provider whose saved settings no longer fit the catalogue entry of its kind in the
+  running release serves nothing, and the page shows "Add a new key for Northwind Claude
+  in Organisation settings › Model provider keys: its settings no longer fit this version
+  of Qory Apiary." A provider whose settings check ran out of time or crashed serves
+  nothing on that read, with no line, and the next read checks it again.
 
 A workspace's and an organisation's settings keep the scope's sidebar, its Workspace
 settings or Organisation settings the current entry, marked as the parent, and are one
@@ -1305,9 +1424,10 @@ address under `/machines`, with what followed `/nodes` and the query.
   carries `--via` and the gateway's URL before the server's address (`qory access-key
   enrol --via https://edge.example.com https://apiary.example.com` and the code), the
   description reads "The command connects build-01 by itself, through the gateway
-  edge-01: it makes the machine's key there, saves it, and writes Qory Apiary's address
-  and public key and the gateway's address into the Forager file. The secret never leaves
-  the machine.", and a line under the command reads "If edge-01's certificate is signed
+  edge-01: it makes the machine's access key there, saves it, and writes Qory Apiary's
+  address and public key and the gateway's address into the Forager file. The secret
+  never leaves the machine.", and a line under the command reads "If edge-01's
+  certificate is signed
   by a private certificate authority, add --via-ca-file and that authority's PEM file."
   (`NodeComponents.via_ca_line/1`). An address in the command with a character a shell
   acts on is single-quoted (`NodeComponents.shell_word/1`). For a machine or pool that has or had a key, the command carries
@@ -1614,8 +1734,25 @@ needs becomes a component, or an attribute of one, not a copy.
   "About" and the page's topic, such as **About models**, and labelled by that heading,
   in the muted text with no box (A form is a page,
   under No modals); and
-  `not_on_runs/1`, the one plain line a page over data no run receives says, in the
-  page's sentence (`inner_block`, required): the component adds no words.
+  `not_on_runs/1`, the one plain line a page over a workspace's secrets, variables or
+  integrations says, in the page's sentence (`inner_block`, required): the component adds
+  no words. The Secrets tab and the integration pages say "A run receives only its
+  security policy."; the workspace's Variables tab, "A run receives these variables when
+  it starts. A change reaches the next run."; the organisation's Variables page, "A run
+  receives the variables that its workspace and target inherit from this organisation, as
+  they are when it starts. A later change reaches the next run." and the line that Qory
+  Apiary keeps the variables and works out what each workspace and target inherits.
+  A software workspace reads "repository" for "target" in both sentences. Under the line,
+  on every view of both Variables pages (`variables-agent`), a muted line says "The agent
+  reads only variables whose names start with `AGENT_`, without the prefix. For example,
+  it reads `AGENT_TEST_USER` as `TEST_USER`.", the names as code chips; New variable's
+  name hint on both pages says "Letters, digits and _, starting with a letter or _. If
+  the agent needs the value, start the name with `AGENT_`.". On the workspace's New
+  variable, a name on Forager's deny list warns "PATH is on the list of names that no
+  run receives.", and an `AGENT_` name whose name without the prefix is on it warns
+  "GITHUB_TOKEN is on the list of names that no run receives, so no run receives
+  AGENT_GITHUB_TOKEN."; the row of either says "No run receives it".
+  The guides say it so: A run receives the variables when it starts. It receives no secrets.
 - **`<.button>`** has the variants `primary`, `default`, `ghost`, `danger`,
   `danger-ghost` and `link`, and renders a link styled as a button when given `navigate`,
   `patch` or `href`, unless it is `disabled`: a disabled one is a `<button disabled>`
@@ -1837,6 +1974,17 @@ inverted.
 - **Colour marks a state, never a mood,** and is never the only carrier: a badge has its
   word, an error its icon and sentence, a connection in the timeline its glyph and word,
   a destination's denied number the words of its split.
+- **A running run's dot and its words agree.** A running run's dot pulses blue while the
+  run is alive, and is amber and still once it is quiet: no heartbeat for longer than its
+  interval (`ApiaryWeb.RunComponents.quiet_for/2`). On a work item's page, the status
+  words under the title and a block's words that link to a running run (`head_ref/2`,
+  `place_ref/2` of `ApiaryWeb.WorkItemComponents`) are blue, and amber with the dot; the
+  same words for any other run are `accent`. On the Work items list, each row whose mark
+  is running has the same dot, for a run of the workspace the list shows
+  (`ApiaryWeb.WorkItemLive.Workflow.row_liveness/2`). The list listens on no run: while a
+  row's mark is running, it reads the runs' heartbeats again every 5 seconds, in one
+  query, so a run that starts running after the list loaded gets its dot. On a work
+  item's page, the dot under the title follows the run of any stage, as on the list.
 - **Borders on the page, shadows in the air.** What rests on the page has a 1 px border
   and at most `shadow-xs`; only what floats (menus, toasts, tooltips, the palette, the
   drawer) has a real shadow.
@@ -1978,7 +2126,10 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   no "Jump to it" (`ApiaryWeb.PauseWords`): "Paused: every key of Northwind Claude is in
   cooldown until Fri 14:00. It continues in run 15.", the run's number a link to its
   page, while every key of its provider was in cooldown as it ended and that time is
-  still to come, the time as a key's row on Model providers shows it; else "Paused: a
+  still to come, the time as a key's row on Model provider keys shows it, and "Paused: every
+  key of Northwind Claude is in cooldown until Fri 14:00 or needs a new key. It continues
+  in run 15." where a key of the provider needs a new value too (the provider rejected it,
+  or its sign-in needs a new one); else "Paused: a
   key of Northwind Claude reached its limit or its Use up to percentage. It continues in
   run 15."; "Paused: a key of Northwind Claude reached its limit or its Use up to
   percentage." where no run continues it; and, once the provider is deleted, "Paused: a
@@ -1986,9 +2137,11 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   "Paused: a model key reached its limit or its Use up to percentage." where no run
   continues it. A provider of another organisation than the run's, left from when an
   operator managed whole organisations, is not named: "Paused: every model key is in
-  cooldown until Fri 14:00. It continues in run 15." while that time is still to come, else the lines
-  of a deleted provider. On the work item's page, the run's row on Explore and the stage's round
-  show the same line in place of the run's state, the number a link where the reader
+  cooldown until Fri 14:00. It continues in run 15." while that time is still to come,
+  else the lines of a deleted provider. A key of that provider that needs a new value is
+  not told, so the line never has "or needs a new key". On the work item's page, the
+  run's row on Explore and the stage's round show the same line in place of the run's
+  state, the number a link where the reader
   may read the workspace of the run that continues it. For a run that a failed step of its preparation stopped, the line states
   what happened at that step, with no advice, such as "Start the
   wall failed with exit code 125.", on every pool. Else the line is the last result of its
@@ -2004,7 +2157,15 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   image arrived shows that line only when the header has no other line on how the run
   ended: no starter's outcome in place of the state, no end reason beside it, such as
   "stopped responding", and, for a lost run, no line from a failed step, item or push. A
-  step's line wraps whole and has no "Jump to it".
+  step's line wraps whole and has no "Jump to it". After "Why it waits", a run that
+  continues a paused run (`dispatch_runs.continues_id`) reads "This run started again
+  without its earlier conversation." when its last `dev.qory.session.resume` has the
+  state `not_restored` or `not_asked` (`Apiary.Runs.Record.without_conversation?/2`). The
+  last one is read, because the session that tried the restore is the last session with
+  one. A run with `restored` there, with no such event (it ended before its agent
+  started) or that continues no run has no line. The line never shows the event's `fix`
+  or `cause`, and an open page reads the event again when a session's agent starts or a
+  session exits.
 - **The tabs**, Timeline, Terminal and Network access, stick under the top bar; each is a
   live action of the one LiveView, so a tab is a patch. Terminal is the log's
   (`run.read_log`): for a reader who may not read it, as where an edition hides the run's
@@ -2135,8 +2296,8 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   was queued, then Request a machine, Start the machine, Prepare the machine, Agent
   session 1 and Remove the machine as grey rings with no time. A muted line under Queue
   the run shows why the run waits, the first reason that applies (`Apiary.Runs.Waiting`),
-  and is read again when the queue changes, a slot frees, a build ends or a machine's key
-  changes:
+  and is read again when the queue changes, a slot frees, a build ends or a machine's
+  access key changes:
   1. "Waiting until Qory Apiary reads the harness." while its harness walk is not done.
   2. "Waiting: no pool can take the run" while no pool that serves the workspace is ready.
   3. "Waiting for a machine: no pool offers a machine that fits UI tests, large
@@ -2158,10 +2319,19 @@ Forager claimed for the run, when it claimed one, under "Machine id".
      waiting stores again the providers it checked, a change of a model choice or of a
      model provider stores them again from the choice in effect, and the line reads them
      (`Apiary.ModelKeys.first_to_leave/2`): the provider whose key leaves its cooldown
-     first, and when, the time as a key's row on Model providers shows it. For a
+     first, and when, the time as a key's row on Model provider keys shows it. For a
      provider of another organisation than the run's, left from when an operator
      managed whole organisations, the line has no name: "Waiting for a model key: every
-     model key is in cooldown until 14:00." Nothing runs when the cooldown ends: the first claim
+     model key is in cooldown until 14:00." Where, beside the keys in cooldown, a key
+     needs a new value (the provider rejected it, or its sign-in needs a new one), the
+     line reads "Waiting for a model key: every key of Northwind Claude is in cooldown
+     until 14:00 or needs a new key.", and "every model key" in place of "every key of
+     Northwind Claude" for a run with the keys of several providers. A key of a provider
+     of another organisation than the run's that needs a new value does not count, so the
+     line stays the plain cooldown line. Where every key needs a new value, the line is
+     the one for the
+     key (a new value, or a new sign-in), as before. Nothing runs when the cooldown ends:
+     the first claim
      after that time takes the run.
   5. "Waiting for the environment image: a build of northwind/storefront is queued." (or
      "is running."), or "Waiting for the environment image of northwind/storefront." with
@@ -2247,15 +2417,19 @@ Forager claimed for the run, when it claimed one, under "Machine id".
        session with no result; Result, "exit 0 · success · 14 turns · 3 m 49 s · $0.84"
        (an exit code of -1 is no exit status and is left out); and Model, from the
        session's last `dev.qory.runtime.started`. A session whose runtime, the `runtime`
-       of its `dev.qory.session.started`, is not Claude Code (`claude`) then has a note:
-       "Only Claude Code sends session events. This session ran qory: its output is
+       of its `dev.qory.session.started`, is no runtime of the catalogue
+       (`Apiary.Kinds.Runtimes`: Claude Code and Codex) then has a note, which lists the
+       runtimes of the catalogue, all of which send session events:
+       "Only Claude Code and Codex send session events. This session ran qory: its output is
        under Terminal, and its connections under Network access." For a reader without
-       the Terminal, the note ends "its connections are under Network access." A Claude
-       Code session whose hooks sent no event has the note about the wall instead, "This
-       run's session events could not be recorded: the wall it ran behind runs inside a
-       virtual machine.", or, on a run with no wall, "No session events arrived." Each
-       Claude Code session of the run has that note, as the wall and the hook events are
-       counted for the run. In a run of two sessions on different runtimes, each session
+       the Terminal, the note ends "its connections are under Network access." A Codex
+       session has no note: it has no hooks, and its events come from the runtime's output.
+       A Claude Code session whose hooks sent no event has the note about the wall
+       instead, "This run's session events could not be recorded: the wall it ran behind
+       runs inside a virtual machine.", or, on a run with no wall, "No session events
+       arrived." Each Claude Code session of the run has that note, as the wall is the run's
+       and the hook events are counted for the run's Claude Code sessions together, never
+       those of a Codex session. In a run of two sessions on different runtimes, each session
        has the note about its runtime. No note is above the Run list. A run whose Timeline
        follows the list, as one whose sessions ran no agent, has the notes after the
        list, above the Timeline, and a run with no Run list has them above its Timeline.
@@ -2296,7 +2470,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
      image**, between Prepare the machine and Remove the machine, with no Agent session,
      Prepare the session or Run the agent. Build the image opens to the session's join,
      **Start the build**, and its wall, then Started and Finished as Run the agent has
-     them, the note of a runtime that is not Claude Code as Run the agent has it, and the
+     them, the note of a program that is no runtime of the catalogue as Run the agent has it, and the
      session's Timeline. The join of any other run is Start the agent. A
      prebuild's `image` step, which Forager writes in the session's join after the
      session's start, is in Prepare the machine. A prebuild's `dev.qory.run.built` is
@@ -2477,8 +2651,28 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   Docker." ("repository's" in a software workspace); and "Start the
   run again. The setup container was not removed, so a process in it could still write
   the files.". On the Qory Pool, whose forager.yaml a person in an organisation cannot
-  edit, "Contact support." replaces the fix of the first two. Any other code is the
-  run's starter's, shown as given with spaces for underscores: "no longer needed".
+  edit, "Contact support." replaces the fix of the first two. A run that writes, with
+  access `write` or `write-no-push`, that qory closes for want of a wall gives
+  `write_needs_wall`, which reads "write run with no wall"; the work item shows, under
+  "The run ended without a result.", "Set a wall in the machine's forager.yaml, then
+  start the run again. A run that writes to the checkout needs a wall, and this machine
+  has none." ("A run that writes needs a wall, and this machine has none." outside a
+  software workspace), and on the Qory Pool "Contact support." replaces the fix. A run that ended with `timeout` reads "time limit
+  reached" on its run page; the work item shows "Attempt 3 reached its time limit, so
+  Build has no result." ("Attempt" stays capitalised after "The run stopped:"; "Build" is
+  the stage's name, and "the stage" stands for a run with no stage), with no fix: another
+  round is the next step. A run that qory closes with `next_session_failed`,
+  `outputs_invalid` or `run_api_failed` reads "next session failed", "outputs invalid"
+  or "run api failed" on its run page. The work item shows, after "The run stopped:"
+  and with no fix, "after session 2, Qory Apiary refused or did not answer the request
+  to start session 3." (2 is the last session the run reported; a run with no session
+  number shows "it ended without a result."), "before sending its work, because the
+  output walkthrough is missing or does not match its type." ("one of its outputs
+  (walkthrough, decision-record)" for a stage with several outputs, "an output" when
+  none is known), or "it lost contact with Qory Apiary.". A lost run and a run with
+  another end keep their lines. Any
+  other code is the run's starter's, shown as given with spaces for underscores: "no
+  longer needed".
   A run a pool's claim registered whose machine never started it reads its cause in
   the meta line, the rail and the preview: "No machine was made: <the starter's reason>."
   when the starter released its dispatch, "The pool did not start a machine within 10
@@ -2505,7 +2699,9 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   start."; "Run cancelled: time limit reached.", or "Run cancelled." with no reason; "Run
   lost: stopped responding." for a run whose exit's state is `lost`, and "Run lost. No
   heartbeat for 90 s." for one the lost-run check marked; a paused run in the words of
-  its paused line, "Paused: every key of Northwind Claude is in cooldown until Fri 14:00.
+  its paused line, "Paused: every key of Northwind Claude is in cooldown until Fri 14:00
+  or needs a new key. It continues in run 15." where a key of the provider needs a new
+  key too, else "Paused: every key of Northwind Claude is in cooldown until Fri 14:00.
   It continues in run 15."; and "Heartbeats resumed." when a quiet run is heard again. A
   state stored under an older name is said as its new state.
 - **A run through a gateway** looks as any run: its Machine or pool is the machine or pool that registered it,
@@ -2663,6 +2859,32 @@ Workflows, Instance settings › Workspace types and a workspace type's page use
   the runs start on; on Workspace types the notice is the line.
   The check's words are in the fold, and on the row for a screen reader and as a title;
   the cross keeps its words on the row.
+  Under that line a workflow the harness lists has one line, with no Change and no field,
+  with the access level of its runs: **Access: Read only (set by the harness)**; with the
+  levels Write, no push and Write and push, the same line. Where the stage's entry in
+  `process.yaml` has a lower `access` than the harness's stack declares for the workflow,
+  the line shows the lower level first: **Access: Read only (set for this stage; the harness
+  allows Write and push)**. An entry never raises the level. A workflow the harness does not
+  list has no Access line; its row has the mark "Not in the harness". A workflow the harness
+  lists with no access level that Qory Apiary knows has no Access line either. The form
+  writes no `access`, and a save keeps the entry's. Workspace types has no Access line.
+
+## Notes to a stage's next run
+
+A note that goes to a stage's next run is written in **Request changes** at the gate, in
+**Move back** while a stage waits for inputs, and under the points of "What the run needs
+from you" while a stage waits for a person. Under **Note**, each of these forms has the
+group "Criteria this note changes" where the work item has acceptance criteria: a
+`<fieldset>` with that `<legend>`, the hint "The next run can change only the criteria you
+tick. Tick none if your note changes no criterion.", and one checkbox per criterion with
+no `removed`, in their order, labelled "AC-3 · " and the criterion's text
+(`ApiaryWeb.WorkItemLive.StageComponents.note_criteria/1`). The criteria are those of the
+newest version of `acceptance-criteria` `main` that no cancelled run wrote, and there are
+none when that version is a withdrawal. With no such criteria the group is not shown.
+Where the act opens the spend dialog, the dialog shows the group again under its note,
+with the boxes ticked as on the page, and its ticks are the ones the act keeps. The ticks
+go to the next run with the note (`criteria` in the run API's `notes`), until a run of the
+stage ends with a result, and never beyond the take in they were written in.
 
 ## Words
 

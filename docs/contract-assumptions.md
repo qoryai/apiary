@@ -346,44 +346,86 @@ the body, the `time`), the first of these that applies is the answer:
 provisioner contract, `contracts/provisioner/v1` of `qoryai/integrations`). Qory Apiary
 serves revision 1 of that contract alone: a request whose `X-Qory-Contract-Version` names
 any other revision is refused `400` `unsupported_contract_version`, and each claim answer
-has `revision` 1. A claim answer is a request for a machine: `version`, `revision`,
+has `revision` 1. Qory Apiary ignores a member of a request that the contract does not
+define, at any depth, and keeps nothing of it: an offer is kept with its five members
+alone. Qory Apiary reads every member that the contract defines. A request whose
+`must_understand` lists any other member gets `400` `invalid_request`, and so does a list
+that breaks the contract's bounds (Members a reader does not define). A claim answer is a request for a machine: `version`, `revision`,
 `dispatch_id`, `pool_id` (the claiming key's node pool), `lease_until`, `run_code`,
-`gateway_url` and `max_lifetime_minutes`, 90 for a prebuild and 1470 for any other claim,
-sent with `Cache-Control: no-store`, and nothing of the run, neither its `run_id`, its
-`step`, its `access`, its `target` nor its `work_item`. A claim may have `offers`, 1 to
-64 `machine_spec`s: the machines the pool can start. Qory Apiary keeps the offers of the
-pool's latest claim (`nodes.offers`, null for a claim without them). A pool that sends
-offers takes only a run whose machine type one of them fits (each number at least the
+`gateway_url` and `max_lifetime_minutes`, sent with `Cache-Control: no-store`, and nothing of the run, neither its `run_id`, its
+`step`, its `access`, its `target`, its `subject` nor its `trigger`. The machine lifetime,
+`max_lifetime_minutes`, is the most the run's sessions can take, from the time limits the
+claim reads: the attach window of 25 minutes (the run code's 15 minutes from the claim,
+then the run key's 600 seconds from the redemption), then for each session 30 minutes of
+setup, its time limit and a margin of 90 minutes, over the most sessions the run's stage
+can run, at most the most the contract allows. A failed output check starts another round
+of the last loop that conditions do not pass over, and a later loop whose condition a
+session meets starts at round 1, so the count takes each loop in turn as the loop that
+restarts: the entries before it once, an earlier loop's body once per round, then, once per
+round of that loop, its body and the longest count of the entries after it, counted the same
+way. A restart counts as a round of the loop it restarts, also after a later loop ran again on
+a new version of its input, so a loop runs at most its round limit of rounds and this count
+covers every run. The count whose sessions take the longest is the run's. A run of one
+Explore session of 15 minutes has 25 + 30 + 15 + 90 = 160 minutes. A prebuild has 100
+minutes, and a run with no time limit 1480: the attach window and the backstop the attach
+sets, so a run that attaches at the end of the window keeps its whole backstop. The
+dispatch keeps it (`dispatches.machine_lifetime_minutes`). A claim may have
+`offers`, 1 to 64 `machine_spec`s: the machines the pool can start. Qory Apiary keeps the
+offers of the pool's latest claim (`nodes.offers`, null for a claim without them). A pool
+that sends offers takes only a run whose machine type one of them fits (each number at least the
 type's, the same `arch`, and `virtualization` for a type that needs it), and the answer
 adds `machine` and `machine_spec`, the run's type and its spec, after `lease_until`. A
 pool that sends no offers takes only a run of the instance's default type, a run queued on
 the type that was the default then (`dispatch_runs.machine_type_was_default`), or a run
 queued before machine types, and the answer has neither, so the starter uses its default
-machine type. A run queued before machine types has no spec and is of the default type. An
-explore run's `run_settings` has `time_limit_minutes`, an integer from 15 to 1440, after
-its other members, when a time limit resolves for the run's workflow
-(`Apiary.Stacks.workflow/2`): the limit set for that workflow at the run's target, else
-the one set at its workspace (`Apiary.TimeLimits`). With no limit at either place, or no
-workflow for the run, the member is absent, and the run takes the default of the
-workflow's stack, which the machine applies. The claim registers the run, and the run
-endpoint refuses, under any key, a registration whose `run_id` is that of such a run,
-waiting, claimed, handed over or ended, with the signed `409` `run_id_used`, decided
-first: before the stored answer to a repeat and before the instance limit, the Forager
-contract giving the other causes and their order. Qory Apiary reads "first" as the first of
-the run endpoint's checks, so the lookup (`dispatch_runs.run_id`, unique on the instance,
-read across every workspace and organisation) comes after the refusals every signed request
-gets, the body's `400` and the `time`'s `401` included, so nothing is looked up for a
-request that does not verify or is not fresh, and before every answer that depends on the
-key: the `404` of a key that may not open a run, the repeat, the `410`, the resolution's
-`409`s and the instance limit. A node's key, a node pool's and a gateway's, one of a
-workspace or of an organisation, are given that one answer for such an id, and the answer
-never tells which kind of key asked or what the key may do. The refusal stores nothing
-beyond what every verified request leaves, the spent token of the key's rate and the
-instance's sighting (`Apiary.Nodes.seen/3`): no run, no count of the node's instance limit,
-no use recorded on the key. A lookup the database cannot answer is `503` `unavailable`. A
-run of the queue is given its `run_id`, a fresh UUID, when it is queued, before anyone
-outside the instance learns it, and the id never changes, so no registration can come
-between the queue and the lookup.
+machine type. A run queued before machine types has no spec and is of the default type.
+The documents of every run of the step `workflow` have `run_settings`, a stage's runs among
+them, as the run contract requires (`documents.schema.json`); a prebuild's have none.
+`runtime` and `model` come from the first model choice in this order
+(`Apiary.ModelChoices.Resolution`): a locked choice of the workspace, the workflow's choice
+at the run's target, the target's choice, the workflow's choice at the workspace, the
+workspace's (Workspace settings › Model), and the organisation's default. With no choice,
+`run_settings` has `runtime` alone, the catalogue's default, and the run uses the machine's
+local model provider credential. Each later session of a run of a stage with
+`shared_run: true` gets its workflow's runtime and model in the next-session answer's
+`model_choice`, which always has `runtime`, and, for a session on a provider other than
+that of the run's default model provider credential, `model_provider_credential_name`,
+the key the session starts on (`docs/contract/run-api.md`). A pool claims a run only with
+the feature `factory` on (`dispatch.claim`), and `factory` needs `secrets`. The code that
+builds `run_settings` runs with either feature off too: with `factory` or `secrets` off,
+it builds the choice's `runtime`, `model`, `effort`, `provider_models` and `tiers` and no
+key, and checks neither the chosen key nor the provider's endpoint. The documents of a
+run of the step `workflow` have `time_limit_minutes`, an integer from 15 to 1440, after
+`run_settings`, for a run with a workflow (`Apiary.Stacks.workflow/2`, or, with the workflow model, the
+workflow of its stage entry) and `factory` on: the limit set for that workflow at the
+run's target, else the one set at its workspace (`Apiary.TimeLimits`), else 180 minutes.
+A run with no workflow, queued before such runs ended at the queue, has no
+`time_limit_minutes`: Qory Apiary sets no time limit for session 1. After
+`time_limit_minutes` come `shared_run`, `true` for a run of a stage with `shared_run: true`
+and absent where it would be `false`, and `type_settings`, the type settings of the
+workspace's domain (`Apiary.Lingo.Domain.type_settings/2`). A software factory's run of a
+stage entry of its process has `type_settings` with `full_suite`, `true` for a run with
+`write` access of an entry in a loop or with `first_attempt: true`, else `false`. A run of
+no stage entry, and a run of a domain without type settings, have no `type_settings`. The
+claim registers the run, and the run endpoint refuses, under any
+key, a registration whose `run_id` is that of such a run, waiting, claimed, handed over or
+ended, with the signed `409` `run_id_used`, decided first: before the stored answer to a
+repeat and before the instance limit, the Forager contract giving the other causes and
+their order. Qory Apiary reads "first" as the first of the run endpoint's checks, so the
+lookup (`dispatch_runs.run_id`, unique on the instance, read across every workspace and
+organisation) comes after the refusals every signed request gets, the body's `400` and the
+`time`'s `401` included, so nothing is looked up for a request that does not verify or is
+not fresh, and before every answer that depends on the key: the `404` of a key that may
+not open a run, the repeat, the `410`, the resolution's `409`s and the instance limit. A
+node's key, a node pool's and a gateway's, one of a workspace or of an organisation, are
+given that one answer for such an id, and the answer never tells which kind of key asked
+or what the key may do. The refusal stores nothing beyond what every verified request
+leaves, the spent token of the key's rate and the instance's sighting
+(`Apiary.Nodes.seen/3`): no run, no count of the node's instance limit, no use recorded on
+the key. A lookup the database cannot answer is `503` `unavailable`. A run of the queue is
+given its `run_id`, a fresh UUID, when it is queued, before anyone outside the instance
+learns it, and the id never changes, so no registration can come between the queue and the
+lookup.
 
 The events endpoint holds such a run the same way. A batch whose subject is its `run_id`,
 from a key that does not reach a run under that id, is `409` `run_id_used`, before or
@@ -402,58 +444,88 @@ workspace, and a gateway that may not serve the run's workspace, are refused
 The claim registers the run, in the claim's transaction, with the run of the queue and
 its dispatch held, through the gateway the pool's choice resolves to: the run's `run_id`
 is the one the run of the queue was given, and so is its instance id; its labels and its
-run variables come from the target, the work item's or the prebuild's collection's, and
-what it is about from the step and the work item, never from the request; a prebuild's
-input is the `environment_ref` its run of the queue was queued for. The claim encodes
-the run's documents once (the run contract's `documents.schema.json`: `step`, `domain`,
-`access` and `target` together or neither, `work_item`, `run_settings`, `stack`,
-`workflow` and `harness_hidden` together or none, and `inputs`) and keeps the bytes on
-the registered run (`runs.run_documents`); every redemption of the run code answers them as they are. The
-201 of that redemption takes at most 1 MiB, what the gateway's relay passes back: the
-claim measures the rest of the 201 with a run key of the run's grant and the server's
-keys, keeps 1,024 bytes free for a second server key, and gives the documents the rest;
-an explore run's input leaves out its oldest comments to fit, and a claim whose documents
-cannot fit is `503` `unavailable`. A prebuild's documents have its destinations in the
-instance's registry: `image_destination`, `<QORY_REGISTRY>/<instance>/<organisation>/targets/<target>`,
-and `environment_destination`, `<QORY_REGISTRY>/<instance>/<organisation>/environments/<key>`,
-or, where an environment record of the organisation has an image under that name,
-`environment_image`, that image by its digest (`Apiary.Registry.RunAccess`). They are the
-names the run's registry tokens grant. Prebuilds run only on an instance with a registry
+run variables come from the target, the work item's or the prebuild's collection's, with
+the variables its workspace and target resolve to when the claim registers it
+(`Apiary.Variables.for_run/2`; a prebuild gets none of them, because its image is shared by
+the organisation's workspaces), each under the name as typed: in a walled run, Forager
+gives the agent only the names that begin with `AGENT_`, with the prefix removed once
+(`AGENT_TEST_USER` reaches the agent as `TEST_USER`), and gives the setup container every
+variable, with `AGENT_` removed and a variable without the prefix of the same name winning;
+a setup inside the agent's container receives only the agent's variables, and
+`QORY_RUN_SYSTEM` and `QORY_RUN_REPOSITORIES` reach both, unprefixed (the description of
+`variables` in the contract's `run-configuration.schema.json`, at Forager's commit
+`42f0a413`); and what it is about from the step and the work item, never from the request;
+a prebuild's input is the `environment_ref` its run of the queue was queued for. The claim
+encodes the run's documents once (the run contract's `documents.schema.json`: `step`,
+`domain`, `access` (`read`, `write-no-push` or `write`) and `target` together or neither,
+`subject`, the run's work item, `trigger`, set to `take_in` on the run that a take in
+starts and on its requeues after a missing image or a pause, `run_settings`, `workflow` and
+`harness_hidden` together or none, and `inputs`) and keeps the bytes on the registered
+run (`runs.run_documents`); every
+redemption of the run code answers them as they are. The 201 of that redemption takes at
+most 1 MiB, what the gateway's relay passes back: the claim measures the rest of the 201
+with a run key of the run's grant and the server's keys, keeps 1,024 bytes free for a
+second server key, and gives the documents the rest; the input of a run of the step
+`workflow` leaves out its oldest comments to fit, and a claim whose documents cannot fit is
+`503` `unavailable`. A prebuild's documents have its destinations in the instance's registry:
+`image_destination`, `<QORY_REGISTRY>/<instance>/<organisation>/targets/<target>`, and
+`environment_destination`,
+`<QORY_REGISTRY>/<instance>/<organisation>/environments/<key>`, or, where an environment
+record of the organisation has an image under that name, `environment_image`, that image
+by its digest (`Apiary.Registry.RunAccess`). They are the names the run's registry
+tokens grant. Where an instance admin saved a largest prebuilt image in Instance settings
+› Configuration, a prebuild's documents also have `largest_prebuilt_image_bytes`, that
+number of GB at the claim times 1,000,000,000; with none saved, and on any other run, the
+member is absent. Prebuilds run only on an instance with a registry
 (`Apiary.Registry.configured?/0`): the `registry` feature on, and `QORY_REGISTRY` set to
 an address whose host has a dot or a port, or is `localhost`. On any other instance no
-prebuild is queued or claimed, no run waits for one, and an explore run starts in its
-pool's default image; a prebuild queued before stays waiting. The instance's registry
-name, the `<instance>` part, is made at the first claim of a prebuild where it is not
+prebuild is queued or claimed, no run waits for one, and a run of the step `workflow`
+starts in its pool's default image; a prebuild queued before stays waiting. The instance's
+registry name, the `<instance>` part, is made at the first claim of a prebuild where it is not
 made yet; a claim where it cannot be made is `503` `unavailable`. A prebuild of a
 workspace that serves no run configuration is given, at its attach, the workspace's
 default policy, in `observe` with no rules, composed with the registry's members; where
 that document cannot be composed, its attach is `503` `unavailable`. The registered run
-has no run key. The claim answers `run_code`: a run code, `qecr_` and 26 characters, then
-`.` and the fingerprint of the instance's key, which the machine redeems once at
+has no run key. The claim answers `run_code`: a run code, `qecr_` and 26 characters,
+then `.` and the fingerprint of the instance's key, which the machine redeems once at
 enrolment for the run key, within 15 minutes of the claim (Enrolment). The registered
-run keeps the gateway the pool's choice resolved to (`runs.gateway_id`): the code is bound
-to that gateway, and is redeemed only through its relay. The run key names
-the gateway and the pool. It is made at the first redemption, issued then, with its
-attach window of 600 seconds from then; until the redemption the run's attach window is
-the code's 15 minutes, so a run whose code is never redeemed is lost at the code's
-expiry. A claim is `409` `no_gateway` when the pool's choice of gateway resolves to none,
-and claims nothing. A claim Qory Apiary cannot make, a run key that cannot be made for
-the gateway's address among the causes, is `503` `unavailable`, after which nothing was
+run keeps the gateway the pool's choice resolved to (`runs.gateway_id`): the code is
+bound to that gateway, and is redeemed only through its relay. The run key names the
+gateway and the pool. It is made at the first redemption, issued then, with its attach
+window of 600 seconds from then; until the redemption the run's attach window is the
+code's 15 minutes, so a run whose code is never redeemed is lost at the code's expiry. A
+claim is `409` `no_gateway` when the pool's choice of gateway resolves to none, and
+claims nothing. A claim Qory Apiary cannot make, a run key that cannot be made for the
+gateway's address among the causes, is `503` `unavailable`, after which nothing was
 written. When what the run is made from can no longer be formed, Qory Apiary ends the
 run of the queue and its dispatch in the claim's transaction and claims the next run
 that waits: a prebuild's collection ended, moved to another workspace, unassigned or
 left without a target (`collection_ended`), a prebuild of an `environment_ref` its
 collection no longer has (`superseded`), run variables that break their rules for the
-target (`variables_invalid`), a work item whose ticket is no longer kept
+target, or, for a run of a work item, more variables of its workspace and target than a run
+takes, 126 names or 64 KiB (`variables_invalid`), a work item whose ticket is no longer kept
 (`ticket_gone`), or an input that breaks the explore contract's rules for it, or a work
 item with no target in a domain that requires one (`inputs_invalid`).
 
-**The run's harness.** An explore run's documents have `workflow` and `harness_hidden`
-together, or neither; a prebuild's have neither, and none of `target_version` and
-`harness`. `workflow` is the workflow of the one stored stack with a workflow at the
-run's places: its workspace, and its target when it has one
-(`Apiary.Stacks.workflow/2`). With no such stack, or two or more, the run has no
-workflow, so its documents have none of the four members. A run with a workflow waits
+**The run's harness.** The documents of a run of the step `workflow` have `workflow` and
+`harness_hidden` together, or neither; a prebuild's have neither, and none of
+`target_version` and `harness`. A test work item's run has the workflow of the built-in
+harness (`Apiary.Harnesses.Builtin`), whatever the stacks. With the workflow model on, a
+run of a stage has the workflow of its stage entry (`Apiary.Stages.run_workflow/1`),
+whatever the stacks. For any other run, `workflow` is the workflow of the one stored
+stack with a workflow at the run's places: its workspace, and its target when it has one
+(`Apiary.Stacks.workflow/2`). With no such stack and the workflow model off, it is the
+first workflow of the first stage of the workspace's current process version. Any other
+run has no workflow, and the run contract requires one, so the run ends when it is
+queued, before it starts, with the end cause `harness_unresolved` and the case's code,
+and no claim takes it (`Apiary.Harnesses.WalkJob.queue/2`,
+`Apiary.Stacks.workflow_or_cause/2`): `many_stacks` for two or more such stacks;
+`no_stage_run` for no such stack with the workflow model on; `no_process` for no such
+stack with the workflow model off and no process version; and `no_first_workflow` for
+no such stack with the workflow model off and a version with no first stage with a
+workflow. A run with no workflow queued before such a run ended at its queue has a walk
+resolved with no workflow, and its documents have none of the four members. A run with
+a workflow waits
 until a job has walked its harness (`Apiary.Harnesses.Walk`); a claim takes no run whose
 walk has not resolved, and a walk that fails ends the run before it starts, with the end
 cause `harness_unresolved` and the failure's code. The walk takes the first of four.
@@ -497,8 +569,14 @@ the demo (`mix apiary.demo.console`, which stores one for the workspace Main); n
 endpoint sets one. A stored document's `bind` is set by kind, then by role, as the run
 contract's `harness_section` has it: `agents`, `commands` or `skills`, each with its roles
 set to the name of one entry of that kind, such as
-`bind: {agents: {developer: web-developer}}`. The save fails for a flat key such as
-`agents/developer`, for another kind, and for a list of names.
+`bind: {agents: {developer: web-developer}}`. An `agents` role may be set instead to a
+list of 1 or more agents, for a group role, such as
+`reviewers: [copy-reviewer, legal-reviewer]`. The save fails for a list on a `commands`
+or `skills` role, and for an empty list. A flat key such as `agents/developer`, and
+another kind, pass the save: the run contract's schema does not refuse a member that it
+does not define. A list on an `agents` role that is not a group passes the save and
+fails when the machine composes the harness: only the module manifests define which
+roles are groups.
 
 The starter says it started the machine for the dispatch (`dispatched.schema.json`)
 before the dispatch's `lease_until`, and that hands the dispatch over; so does the first
@@ -529,8 +607,7 @@ to come deciding (`Apiary.Dispatches.RunEnd`): its `dev.qory.run.exited` once fo
 whatever its state, ends it `run_ended`; a `dev.qory.run.refused` once folded ends it
 `run_refused`, for a run that is not a prebuild; and the lost-run check ends it `lost`
 when its gateway never attached it by its `attach_by`, when it has no exit by its
-backstop, 87,300 seconds (24 hours and 15 minutes) after its attach for the step
-`explore` and 4500 (1 hour and 15 minutes) for `prebuild` (Liveness), or when it went
+backstop (Liveness), or when it went
 600 seconds without a heartbeat after its attach and before an exit: with the gateway
 down, no exit reaches Qory Apiary, and that end frees the slot. A heartbeat stored and
 not yet folded counts by its arrival. Such a silent run is `lost` for good: its registered
@@ -644,9 +721,9 @@ handed over, by its `dispatched` or by the redemption of its run code; `409`
 `lease_expired` for a dispatch that is stale or past its `lease_until`; and `503`
 `unavailable` last, after which nothing was written. Else the signed `204`, with no body:
 the dispatch ends `released`, its slot is freed, its registered run ends `failed` with
-the reason `machine_not_made`, and the run waits again, as when its lease lapses: an explore run with the
-same `run_id` and `queued_at`, its work item left exploring; a prebuild with its
-`environment_ref`, or it ends `superseded` while another prebuild of its collection,
+the reason `machine_not_made`, and the run waits again, as when its lease lapses: a run of
+the step `workflow` with the same `run_id` and `queued_at`, its work item left exploring; a
+prebuild with its `environment_ref`, or it ends `superseded` while another prebuild of its collection,
 pool and `environment_ref` waits. A release records no failure on a prebuild's environment
 record. Qory Apiary keeps every release's reason in its audit entry and on the
 dispatch, and the page of the failed run shows it. A release holds its run's work item, or a prebuild's environment record, before
@@ -658,8 +735,9 @@ The machine log is what the machine a starter created for a dispatch wrote, uplo
 per dispatch, before or after the dispatch ends, whether or not a run opened
 (`machine-log.schema.json`, `Apiary.Dispatches.MachineLogs`). The body is `version` 1,
 `time`, `log`, text of at most 786,432 characters with no U+0000, and an optional
-`truncated`; anything else is `400` `invalid_request`, and a body over 1 MiB is `413`. The
-refusals come in the contract's order: `403` `forbidden` for an unknown dispatch, another
+`truncated`; a body without one of the first three, or with a value of the wrong form, is
+`400` `invalid_request`, and a body over 1 MiB is `413`. The refusals come in the
+contract's order: `403` `forbidden` for an unknown dispatch, another
 pool's, or a key the action is refused to, one answer; `409` `machine_log_exists` for a
 dispatch with a machine log already; and `503` `unavailable` last, for a file that could
 not be written, after which nothing was kept. It is never `410` `gone` or `409`
@@ -684,13 +762,13 @@ The machine end is what the starter reports about the removal of the machine it 
 a dispatch (`machine-end.schema.json`, `Apiary.Dispatches.MachineEnds`): `deleting`, the
 removal was requested and the machine may still exist; `gone`, the starter confirmed that
 the machine no longer exists; `delete_failed`, the removal failed and the machine still
-exists. The body is exactly `version` 1, `time` and `state`; anything else is `400`
-`invalid_request`. The refusals come in the contract's order: `403` `forbidden` for an
-unknown dispatch, another pool's, or a key the action is refused to, one answer; and `503`
-`unavailable` for a report that could not be stored, after which nothing was written. It is
-never `410` `gone` or `409` `lease_expired`. Else the signed `204`, with no body. Every
-accepted report replaces the state on the dispatch, `machine_end_state`, and its time,
-`machine_end_at`, in the order the reports take the dispatch's row lock; `gone` is final,
+exists. The body is `version` 1, `time` and `state`; a body without one of them, or with a
+value of the wrong form, is `400` `invalid_request`. The refusals come in the contract's
+order: `403` `forbidden` for an unknown dispatch, another pool's, or a key the action is
+refused to, one answer; and `503` `unavailable` for a report that could not be stored,
+after which nothing was written. It is never `410` `gone` or `409` `lease_expired`. Else
+the signed `204`, with no body. Every accepted report replaces the state on the dispatch,
+`machine_end_state`, and its time, `machine_end_at`, in the order the reports take the dispatch's row lock; `gone` is final,
 and a later report changes nothing and is still `204`. The trail keeps three entries of
 `dispatch.machine_end` for a dispatch at most, about the pool: its first report, its first
 `delete_failed` and its `gone`. After each accepted report that the dispatch does not keep
@@ -863,74 +941,170 @@ keeps the results fit and no longer fit by the SHA-256 of the settings and of th
 (`Apiary.Connections.SettingsFit`). The check runs once for each stored settings and entry
 on each node, until the node restarts or the table, at 4,096 results, empties.
 
-**A run's model keys.** An explore run of a workspace's queue whose model choice resolves
-to a model provider gets the provider's keys at its claim
-(`Apiary.Dispatches.RunSettings`, `Apiary.ModelKeys.Order`), at most 6, because the 8
-`credentials` of a run configuration also include the registry's and the work credentials.
-Each key is an API credential named `<provider's public id>-<n>`, from 1, with the
-provider's `format`, `endpoint` and `auth`, so the keys form one key group with the start
-key (the Forager contract, Several model keys). The claim orders the provider's keys at
-its clock: the key chosen in the model choice, while it is out of cooldown; then the keys
-with no known reset, or one already passed; then the keys by their known reset, the
-closest minute first; then the keys in cooldown, the earliest `cooldown_until` first. Ties
-go in tie order: the default key first, then the other keys by when each was added. A
-key's known reset is the earliest `resets_at` that a gateway reported, else the next reset
-of its weekly schedule; a key is in cooldown while one of its windows has a
-`cooldown_until` after the claim's clock, or while one of its provider's limit windows has
-a reported `utilization` at or above the key's Use up to percentage and a `resets_at`
-after the claim's clock (`Apiary.ModelKeys.cooldown/4`). The limit windows are
-`limit_windows` of the provider's model provider role in the integrations contract's
-description, vendored with the catalogue: `five_hour` and `seven_day` for the Claude
-subscription, none for an API key. The first key of that order is the start key,
-`model_credential`, never a key in cooldown. `credentials` lists the keys in the order the
-contract has the server send them: the chosen key while it is out of cooldown, then the
-other keys out of cooldown in tie order, then the keys in cooldown in tie order. Each
-entry has `pause_for_s`, the key's Pause for, else 60 for an API key and 3600 for a
+**A run's model keys.** A run of the step `workflow` whose model choice resolves to a
+model provider gets the keys of that provider's key group at its claim
+(`Apiary.Dispatches.RunSettings`, `Apiary.ModelKeys.Order`), at most 6, so that the 16
+`credentials` of a run configuration hold them, the registry's credential, the work and
+push credentials, and the harness links. A key group (`Apiary.ModelKeys.Group`) is every
+model provider of the organisation with the provider's kind, chain and settings (its
+address) that serves the run's workspace; its head is the provider the choice points at.
+A run of a stage with `shared_run: true` also gets the keys of the key group of each
+provider its later sessions run on, one group per session. The claim picks at most 6
+keys in this order: the keys of the key group of the default model provider credential,
+at most 6 less the number of other groups; then one key of each other group, in session
+order; then the other groups' remaining keys; `credentials` lists them group by group,
+the group of the default model provider credential first. A run whose first session
+runs on the machine's local model provider credential, as its workflow resolves to no
+model choice, gets no key. The run keeps its keys in `run_model_keys`, one row per key.
+Each key is an API credential named `<its provider's public id>-<n>`, `n` from 1 for each
+provider of the group, with the group's `format`, `endpoint` and `auth`, and `group`, the
+public id of the group's head, so the keys of one key group, across its providers, form
+one group, which the gateway rotates, cools and stops apart from every other group (the
+Forager contract, Several model keys). Where the workflows of a stage with
+`shared_run: true`, their later steps included (the default step under a workflow's
+override, then the fallbacks), use more than 6 key groups, a save of the stage fails,
+and a claim of a run of the stage ends `too_many_providers`. A save of the stage
+also fails, and a claim of a run of the stage ends `session_key_missing`, in three
+cases. First, a later workflow's provider has no key, nor another provider of its key
+group, and neither has a provider of its later steps. Second, a workflow's runtime uses
+another API of a key group that an earlier workflow uses: one run uses one API of each
+key group. Third, the first workflow has no
+model choice, and a later workflow's choice is on a model provider. A later workflow
+with no model choice, which runs on the default runtime, never fails the save. The claim
+orders the keys of the key group, across its providers, at its clock: the keys with no
+known reset, or one already passed; then the keys by their known reset, the closest
+minute first; then the keys in cooldown, the earliest `cooldown_until` first. Ties go
+in tie order: the default key of the group's head first, then the other keys by when
+each was added. A key's known reset is the earliest `resets_at` that a gateway
+reported, else the next reset of its weekly schedule; a key is in cooldown while one of
+its windows has a `cooldown_until` after the claim's clock, or while one of its
+provider's limit windows has a reported `utilization` at or above the key's Use up to
+percentage and a `resets_at` after the claim's clock (`Apiary.ModelKeys.cooldown/4`).
+The limit windows are `limit_windows` of the provider's model provider role in the
+integrations contract's description, vendored with the catalogue: `five_hour` and
+`seven_day` for the Claude subscription, none for an API key. The first key of that
+order is the default model provider credential, `default_model_provider_credential_name`,
+never a key in cooldown.
+`credentials` lists the keys in the order the contract has the server send
+them: the keys out of cooldown in tie order, then the keys in cooldown in tie order.
+Each entry has `pause_for_s`, the key's Pause for, else 60 for an API key and 3600 for a
 subscription, written into the run once: by its claim, or, for a run claimed before runs
 kept several keys, by the upgrade (20261111100000). Where the claim had them, an entry
-also has `resets_at`, `schedule_resets_at`, `cooldown_until` and `chosen`. A key's
-`cooldown_until` is the latest end of its cooldown: a window's `cooldown_until`, or the
-`resets_at` of a limit window at the key's Use up to percentage. A key with a Use up to
-percentage, of a provider with limit windows, also has `use_up_to_percent` and
-`use_up_to_windows`, the provider's limit windows. Each key keeps its percentage
-(`runs.model_keys`), and the run keeps the windows once, in `runs.provider_api`, from the
-catalogue entry at the claim, so a later release does not change a live run's windows. An
-entry has both or neither: in a run claimed before runs kept the windows, no key has
-either member. The entries are fixed for the run: a later state reaches the gateway in the
-answer to its model keys report (The model keys report, below). Where every key of the
-provider is in cooldown, the claim takes the first of the choice's fallbacks, in their
-order, with a key out of cooldown, and the fallback's model and effort. Where every key of
-the provider and of each fallback is in cooldown, the claim registers nothing and the run
-of the queue waits again, its `dispatch_runs.model_provider_ids` set to those providers;
-no claim takes a run of the queue while every key of each of its providers is in cooldown
+also has `resets_at`, `schedule_resets_at` and `cooldown_until`. The contract has no
+member for the key of a model choice, since a model choice chooses a provider, not one
+of its keys. A key's `cooldown_until` is
+the latest end of its cooldown: a window's `cooldown_until`, or the `resets_at` of a limit
+window at the key's Use up to percentage. A key with a Use up to percentage, of a provider
+with limit windows, also has `use_up_to_percent` and `use_up_to_windows`, the provider's
+limit windows. Each key keeps its percentage and its provider's windows in its row of
+`run_model_keys`, from the catalogue entry at the claim, so a later release does not
+change a live run's windows. An entry has both or neither. The entries are fixed for the
+run: a later state reaches the gateway in the answer to its model keys report (The model
+keys report, below). Where every key of the provider is in cooldown, the claim takes the
+first of the choice's fallbacks, in their order, with a key out of cooldown, and the
+fallback's runtime and tiers: the run's `runtime` is the fallback's, and its
+`provider_api` the API of the fallback's provider for that runtime. Where every key of the
+provider and of each fallback is in cooldown, the claim registers nothing and the run of
+the queue waits again, its `dispatch_runs.model_provider_ids` set to those providers; no
+claim takes a run of the queue while every key of each of its providers is in cooldown
 (`Apiary.ModelKeys.claimable/1`). A change of a model choice, of its fallbacks, or of a
 model provider sets the providers of each waiting run it may change again, from the choice
 in effect, once the change has committed (`Apiary.Dispatches.refresh_model_providers/1`).
-A gateway's secrets request reveals each key in the request by the key's row id, under the
-value id the key has at the request: a key renamed since the claim is revealed, and a
-request for a key deleted since fails. A run stored before runs kept several keys keeps
-its one key, under the provider's public id, and its run configuration has the key's Pause
-for.
+A key that needs a new value (its sign-in needs a new one, or a gateway's model keys
+report listed it in `unauthorized`, which stays until a new value; a key that no secrets
+request sent to the run is not marked, and a run marks a key once for a value) is a key in
+cooldown with no end for the claim: the run waits while every key of the provider and of
+each fallback is in cooldown or needs a new value, and the paused run's `paused_until` has
+no time for such a key. A sign-in whose access token expires before the end of the run's
+longest time limit, counted from the claim, is not given to the run: a job refreshes it,
+and the run waits for the job. The claim calls no provider. A gateway's secrets request
+reveals each key in the request by the key's row id, from the secret of that key's
+provider alone, under the value id the key has at the request: a key renamed since the
+claim is revealed, and a request for a key deleted since fails. For a key of a provider
+with an `oauth_refresh` it seals the key's access token with `expires_at`, and, for a key
+the request lists in `unauthorized`, renews it first with the refresh reason
+`unauthorized_recovery`, at most once in 5 minutes per sign-in; an access token with no
+account id, the claim named by the API's `auth.account_claim`, is refused as
+`credential_unavailable`. The checks of a provider run for each provider of the keys in
+the request, and one failure fails the whole request. A run claimed before runs kept their
+keys in `run_model_keys` has no key rows: its run configuration no longer has its model
+keys, and its gateway's secrets request is refused `410` `run_configuration_superseded`.
+
+**Package sources.** With the features `factory` and `secrets`, a workspace's secret with
+one value and no value id can be marked as a package source
+(`Apiary.Secrets.PackageSource`): 1 to 16 exact hosts, 1 to 32 paths on them, and how the
+value is set, `bearer`, `basic` with a `username`, or `header` with a `header`. The claim
+of a run stores one row in `run_package_sources` for each marked secret of the run's
+workspace, in the order of the secrets' names, compared in lower case: the entry's name,
+`package-1` to `package-N`, the secret, the apply item, and the fingerprint of the value,
+the SHA-256 of the value's nonce and ciphertext. No row has a value. A mark, a change of
+the hosts, paths or sign-in, or an unmark after the claim changes no run that is already
+claimed. The run configuration lists each row after the push entry in `credentials`, as a
+host credential with `steps` `read`, no `purpose`, and one `apply` item with `paths`:
+
+```json
+{"name":"package-1","steps":"read","apply":[{"hosts":["npm.example.com"],"scheme":"bearer","paths":["/npm/*"]}]}
+```
+
+The gateway sets the value for the run's sessions as it sets a work credential's, and on
+a GET or HEAD from a step's container to those hosts and paths. No session and no step
+holds the value. The entries count among the 16 that `credentials` takes, and a run with
+more composes no document. Their hosts go into `egress.allow_first`, and into
+`egress.allow` only when `egress.mode` is `enforce`, as the work entry's hosts do. A
+claim ends the run `secrets_not_allowed` when its workspace has a package source and one
+of the gateway's keys that the run key lists was made without stored secrets, as for a
+run with a work entry.
+
+A secrets request that names `package-N` is answered the value of that row's secret,
+sealed with the other values, with no `apply` and no `expires_at`. It is refused `409`
+`secrets_not_allowed` for a key not allowed stored secrets, and `409`
+`credential_unavailable` when the secret is gone, is not a secret of the run's workspace,
+has a value that fails its integrity check, or has a value written after the claim: the
+request compares the fingerprint of the value it reads with the one the claim stored. It
+is refused `credential_unavailable` too for a gateway that may not receive the run's work
+credential (`Apiary.Runs.WorkCredential.sealable_to?/2`). The seal of a package source
+writes no Activity entry.
 
 **A run that continues a paused run.** The end of a run of a workspace's queue whose exit
 paused it (How a run ends) queues, in the same transaction, the run that continues it
-(`Apiary.Dispatches.requeue_for_pause/2`): of the same work item, take in and stage, at
-the paused run's place in the queue, its `continues_id` the paused run. It queues none for
-a prebuild, for a work item no longer in Explore, at another take in or placed at another
-stage, when the work item's stage does not run, such as one that waits for a person, or
-while another run of the take in has not ended. The paused run keeps
-`paused_until`, the earliest end of a cooldown among its provider's keys, when every one
-of them is in cooldown then. The claim of the continuation stores its `resume`
-(`Apiary.Runs.Transcript.resume_at_claim/1`): the paused run's id, and `session_id` and
-`path` of the paused run's last `dev.qory.session.transcript` by sequence.
+(`Apiary.Dispatches.requeue_for_pause/3`): of the same work item, take in and stage, at
+the paused run's place in the queue, its `continues_id` the paused run. After an exit
+`paused` with `model_key_switch`, which has no key, a claim takes the continuation only
+once 60 seconds have passed after the exit (`dispatch_runs.report_wait_until`), the time
+in which Qory Apiary still records the run's model keys report, so the report is recorded
+before the claim orders the keys; the claim takes it earlier when that report marked a
+key in `unauthorized` since the window opened, and it then starts on the next key. A mark
+from an earlier pause of the run does not count. The end of a paused run queues no
+continuation for a prebuild, for a work item no longer in Explore, at another take in or
+placed at another stage, when the work item's stage does not run, such as one that waits
+for a person, or while another run of the take in has not ended. The paused run keeps
+`paused_until`, the earliest end of a cooldown among the keys of the provider of the
+session that paused (`Apiary.Runs.Run.session_provider_ids/2`), when every one of them is
+in cooldown then. The session that paused is the one whose `dev.qory.session.exited` is
+`paused` with `model_key_limit` or `model_key_switch`, or `cancelled` with
+`model_key_limit` from a gateway of the earlier contract, which the projection folds into
+the run (`runs.paused_session`);
+Forager pauses only the last session of a run. The claim of the
+continuation stores its `resume` (`Apiary.Runs.Transcript.resume_at_claim/2`): the paused
+run's id, and `session_id` and `path` of the last `dev.qory.session.transcript` by
+sequence of the session that paused, whatever chunks of other sessions arrived after it.
+If the session that paused sent no chunk, the continuation has no `resume` and starts a
+new session. A paused run with no such `dev.qory.session.exited` resumes its last chunk
+of any session.
 `resume.runs` contains every paused run the continuation continues, found through each
 run's `continues_id`, oldest first: the last is `run_id`, the continuation is not among
 them, and of a chain of more than 256 runs only the newest 256 are listed. The registration
 stores it once, so every run configuration of the run has the same `resume`, however
 the chain changes later. A continuation registered before `resume` was stored, or of a
 paused run whose transcript is absent or cannot be restored, has none, and its session
-starts a new session. A continuation registered before `runs` was stored has a `resume`
-without `runs`.
+starts a new session. So does a continuation whose run settings have another `runtime`
+than the session that paused, as one that takes a fallback on another runtime, because a
+runtime cannot resume another runtime's transcript. That session's runtime is the
+paused run's `runs.runtime`, the `runtime` of its last `dev.qory.session.started` that
+is not bare, as Forager pauses only the last session; a paused run with no such event has
+none, and its continuation starts a new session too. A new session continues from the
+commits the paused run pushed (`Apiary.Runs.PushedCommit.for_run/2`). A continuation
+registered before `runs` was stored has a `resume` without `runs`.
 
 **Through a gateway.** A registration whose node's choice resolves to a gateway is
 answered with no run configuration: a signed `200`, `application/json`,
@@ -1081,7 +1255,9 @@ how a run's gateway reports the state of the run's model keys in each limit wind
 `model-keys-report.schema.json` has it: `{"version":1, "run_id", "time", "keys":[…]}`, at
 most 66 items, each `credential`, `window`, `status`, `resets_at`?, `utilization`?,
 `cooldown_until`?, `source` and `observed_at`, with `cooldown_until` when `status` is
-`rejected` and without it otherwise. After the refusals every signed request gets, in
+`rejected` and without it otherwise, and `session`?, the number of the session open when
+the gateway made the report, which is also counted into that session's key windows
+(Assumed, below). After the refusals every signed request gets, in
 order: a body the schema does not match, a member twice, or an `observed_at` more than 300
 seconds after the server's clock is `400 invalid_request`, with the member in `names` and
 never a value; a `time` more than 300 seconds from the server's clock is `401`, unsigned;
@@ -1102,7 +1278,7 @@ has, by the key's row and not its name, for a window of the contract's list:
 `tokens`, `input_tokens`, `output_tokens`, `spend_limit` and `key`. An item of any other
 credential or window is left out, and the report is taken. A `resets_at` or a
 `cooldown_until` more than 31 days after its `observed_at` is stored as that bound. A row
-is replaced only by an item with a later `observed_at` (`Apiary.ModelKeys.record/3`), so
+is replaced only by an item with a later `observed_at` (`Apiary.ModelKeys.record/4`), so
 an earlier state never overwrites a later one, whichever gateway sent it. The answer is
 `200`, `{"version":1,"keys":[…]}` with `X-Qory-Configuration`: the newest state of each
 of the run's keys in each window, from every gateway, under the run's credential names,
@@ -1119,7 +1295,8 @@ Each of these is `404 {"error":"not_found"}`: a run the run API would not find, 
 that ended, a lost run once it is lost for good, a run with no `resume`, a paused run
 that is no longer the one the run continues (of the same organisation, workspace, work
 item and stage, registered, and ended with `model_key_limit`), and a transcript that is gone, has a gap in its offsets,
-is over 64 MiB, or has 100,000 chunks or more. Else the answer is `200`,
+is over 64 MiB, or has as many chunks as the paused run's chunk bound or more (The log
+and the terminal, below). Else the answer is `200`,
 `application/x-ndjson`, the paused run's
 chunks of the path in the run's `resume`, in sequence order, sent in chunks and signed
 over their SHA-256. An exception before the answer starts is
@@ -1268,8 +1445,12 @@ whitespace, is refused and not stored, as a continuation's machine writes the fi
 that path; the projection logs one line per pass with their count. A run's transcript of
 a path is its chunks of that path in sequence order, and it can be restored only when
 they start at offset 0, each starts where the one before it ends, they are at most 64 MiB
-together, and they are fewer than 100,000. The projection keeps no more chunks of a path
-once the stored ones pass 64 MiB, once 100,000 are stored, or once the chunks up to the
+together, and they are fewer than the run's chunk bound: 2,048, the chunks of a full
+file, plus one per second of the machine lifetime its dispatch keeps, one per 120 minutes
+of it, and one, so 90,861 for a lifetime of 1,480 minutes (`Apiary.Runs.Transcript`). A
+run with no handed-over dispatch, such as one no queue handed over, has the bound of
+100,000 chunks. The projection keeps no
+more chunks of a path once the stored ones pass 64 MiB, once the bound is stored, or once the chunks up to the
 run's projected sequence have a gap in `offset`, and logs the chunks it left out, one
 line per pass and path. It checks each stored chunk for a gap once, when the projected
 sequence passes it, against a row per run and path (`transcript_paths`,
@@ -1306,7 +1487,9 @@ else, in a run whose sessions are all bare, the one with the lowest sequence. So
 session such as a git step leaves the agent's values on the run, in any order of arrival.
 Its log chunks are projected as any session's, and its number is stored with the event. The
 projection reads the optional `peak_memory_bytes` and `cpu_time_ms` from each
-`dev.qory.session.exited` (`Apiary.Runs.Fold`). The run's `dev.qory.run.exited`, one per
+`dev.qory.session.exited` (`Apiary.Runs.Fold`), and the `session` of one that is `paused`
+with `model_key_limit`, or `cancelled` with `model_key_limit` from a gateway of the earlier
+contract: the session where the run paused. The run's `dev.qory.run.exited`, one per
 run, has `state` and `exit_code`. A session's
 `dev.qory.run.log`, `dev.qory.run.resized` and runtime events carry its number as
 `session`, which is stored with the event; the projection reads it on a resize alone, to
@@ -1381,8 +1564,10 @@ The states of a git push, as the gateway sends them:
   run ended during the push. The system may have applied the push.
 
 The projection folds each event into `run_target_writes`, one row per event, in every
-workspace (`Apiary.Runs.TargetWrite`), with the workspace's target of that system and path,
-or none: a write creates no target. An event whose `system` or `path` cannot name a target
+workspace (`Apiary.Runs.TargetWrite`), with the workspace's one target at that system and
+path, or none. A target is keyed on its adapter and the adapter's ref of its collection,
+so two collections at one address are two targets, and a write at that address has none.
+A write creates no target. An event whose `system` or `path` cannot name a target
 (`Apiary.Runs.Target.label/1`), or whose `state` is none of the four, is stored and folded
 into nothing; a `request_id` that is not 32 lower-case hexadecimal digits is absent.
 
@@ -1417,7 +1602,8 @@ code, a lower-case letter and then up to 63 lower-case letters, digits and `_`
 (`^[a-z][a-z0-9_]{0,63}$`, matched from `\A` to `\z`). Forager's codes are reserved:
 `timeout`, `interrupted`, `no_session`, `stopped`, `session_lost`, `gateway_lost`,
 `batch_refused`, `run_closed`, `image_missing`, `image_access_denied`, `image_rate_limited`,
-`image_registry_unreachable` and `model_key_limit`, and so are old names Forager no longer
+`image_registry_unreachable`, `model_key_limit`, `model_key_switch` and
+`model_key_unauthorized`, and so are old names Forager no longer
 writes, which records written before may hold: `quiet`, `credential_expired`, `credential_check_unreachable`,
 `credential_check_invalid`, `run_ended_at_issuer`, `issuer_unreachable` and
 `issuer_answer_invalid`. Any other code is the one the run's
@@ -1451,10 +1637,13 @@ The fold maps an exit to a state by the first rule that applies
    run, under The run endpoint). `cancelled` with `model_key_limit`, the shape a gateway
    sent before the contract had `paused` (a gateway built with qoryai/forager#53 and
    before #54), is Paused too, while such gateways run. The contract allows `model_key_limit`
-   with `paused` alone, and `paused` with `model_key_limit` alone: with any other
-   `state`, or none, the reason changes nothing, as an unknown reason does, and `paused`
-   with another reason, or none, is read as an unknown `state`; the rules below apply,
-   and the fold logs one line.
+   with `paused` alone, and `paused` with `model_key_limit` or `model_key_switch` alone:
+   with any other `state`, or none, the reason changes nothing, as an unknown reason
+   does, and `paused` with a reason other than `model_key_limit` or `model_key_switch`,
+   or none, is read as an unknown `state`; the rules below apply,
+   and the fold logs one line. `paused` with `model_key_switch` is Paused too: the
+   gateway ended a Codex session on a key that is out while another key of the run is
+   usable, and the run that continues it resumes that session.
 
    A run of a workspace's queue that pushed its questions or a proposal during the run,
    not during an earlier attempt, and then paused, is Completed instead, with no reason:
@@ -1566,10 +1755,15 @@ all. A `running` run is measured from its last heartbeat, else from the arrival 
 when the workspace first heard of it, its registration for a run that registered. A run
 through a gateway that is never attached is lost at its `attach_by`, and not before; until
 then it holds its node's instance. A run a workspace's queue handed over is also lost at
-its backstop, which its attach sets to the attach and its step's limit, 87,300 seconds for
-`explore` and 4500 for `prebuild` (`runs.backstop_at`), should it have no exit by then,
-however recently it beat; no heartbeat or start that arrives after that brings it back,
-and only its exit changes its state: a run of the queue takes no outcome. A run of the
+its backstop (`runs.backstop_at`), should it have no exit by then, however recently it
+beat. Its attach sets the backstop to the attach and its first session's 30 minutes of
+setup, time limit and 90 minutes of margin; a prebuild's to 4500 seconds after it, and a
+run's with no time limit to 87,300 seconds (24 hours and 15 minutes) after it. Each
+next-session answer of a run of a stage with `shared_run: true` moves it to the answer
+and the next session's setup, time limit and margin, where that is later, unless the run
+is past its backstop or went silent. Neither sets it past the end of the machine lifetime
+the claim gave, from the claim. No heartbeat or start that arrives after the backstop
+brings the run back, and only its exit changes its state: a run of the queue takes no outcome. A run of the
 queue that went 600 seconds without a heartbeat after its attach, before an exit, has its
 backstop moved back to the end of that silence when the lost-run check ends its dispatch,
 so it is lost from then on in the same way. A heartbeat
@@ -1654,6 +1848,34 @@ recorded contract version as it is. The Forager version never decides the answer
 
 No header value makes the endpoint answer `500`.
 
+## Members a reader does not define
+
+These readers of Qory Apiary ignore a member that their schema does not define, at any
+depth: a node pool's requests (A run of the queue), the next-session request
+([run-api.md](contract/run-api.md)), an adapter's declaration, listing of collections,
+sources disconnect, grant report, grant end and secrets upload, the plaintext of its
+sealed secrets, its connect return token, its answer to `resolve` and its reply to a
+change request, and a source's items, comments and failure reports. A sender that needs a member acted on lists the
+member's JSON Pointer in the document's `must_understand`, above all a member that
+narrows something, such as an expiry, a limit or a restriction, since a reader that
+ignored it would allow more than the sender meant. The reader refuses a document whose
+`must_understand` lists a member that the reader does not read, with the refusal it gives
+a document of the wrong form, `400` `invalid_request` for a request. It refuses a list that
+breaks the bounds too: at most 32 pointers, none twice, each at most 256 characters (and
+1,024 bytes), with no line feed, and with `~` only as `~0` or `~1`.
+
+The `auth` of a model provider's API in an integration's description is the Forager
+contract's `auth.schema.json`, open at its root. Qory Apiary reads a description whose
+auth has a member that the contract does not define, and leaves the member out of the
+run's configuration, as it leaves out the auth's `must_understand`: the configuration's
+auth has only `scheme`, `header`, `username`, `oauth`, `account_header` and
+`account_claim` (`Apiary.Runs.ProviderCredential`). An auth whose `must_understand` lists
+any other member, `/must_understand` included, breaks the schema, so the description is
+refused (`description_invalid`): a release with it does not become ready, and an
+adapter's declaration with it gets `400` `invalid_request`. A service definition's auth
+is a separate schema of Qory Apiary, closed to any member it does not define, and takes
+no `must_understand`.
+
 ## Assumed
 
 The contract has not fixed these; Qory Apiary chose, and Forager should match:
@@ -1719,9 +1941,12 @@ The contract has not fixed these; Qory Apiary chose, and Forager should match:
   cleaned nor cut, since either would file the run under a target it did not name. The
   run is kept with its labels as sent, belongs to no target (the console lists it as
   unassigned), and is served the workspace's baseline. One function decides this for the
-  projector, which makes targets from the labels of `run.started`, and for the wire, so
-  a registration, a reload and the digest in an answer always pick the same target as
-  the projector, or none. On the wire the labels are the registration's, compared to the
+  projector and for the wire. A target is keyed on its adapter and the adapter's ref of
+  its collection, and has the address as `system` and `path`. A run of a workspace's queue
+  takes the target of its work item or its prebuild's collection, by adapter and ref. Any
+  other run takes the one target of the workspace at the address in its labels, or none
+  where no target or several have it: labels never make a target. So a registration, a
+  reload and the digest in an answer pick the same target as the projector, or none. On the wire the labels are the registration's, compared to the
   stored ones byte for byte; labels the contract's rules refuse are `400
   invalid_request`, and a target's label that passes them but cannot name a
   target, one with a control character, is the baseline and not an error. Nothing of
@@ -1769,9 +1994,11 @@ The contract has not fixed these; Qory Apiary chose, and Forager should match:
   of the reported digest comes before. Three to four small reads, not one. If a read fails
   the header it decides is absent, which means nothing to the gateway, and the delivery is
   still `202`.
-- A run that registered is answered the digest for the target its registration's
-  labels name, the baseline's when they name none, whatever its events say
-  (`Apiary.Policy.Serving.digest_for/4`). A run that did not register has its target
+- A run of a workspace's queue is answered the digest for its work item's or its
+  collection's target, by adapter and collection ref, the baseline's when it has none.
+  Any other run that registered is answered the digest for the target its
+  registration's labels name, the baseline's when they name none, whatever its events
+  say (`Apiary.Policy.Serving.digest_for/4`). A run that did not register has its target
   known to the server once its `run.started` is projected, which is after the receiver
   answers. Until then the answer's digest is, in this order: that of the target the
   batch's `run.started` labels name; else, when the request's
@@ -1779,16 +2006,73 @@ The contract has not fixed these; Qory Apiary chose, and Forager should match:
   or any target's newest), that digest; else the baseline's. A gateway told a digest it
   does not hold reloads once and remembers the answer it tried, so the worst case is one
   reload that changes nothing.
-- The `cost_usd` of `dev.qory.runtime.result` is the runtime's total for the session:
-  what Claude Code prints as `total_cost_usd` in its result line, which counts the tokens of
-  the subagents the session ran as well as the session's. `dev.qory.runtime.subagent_finished`
-  carries no cost. So Qory Apiary folds a run's cost as the sum of `cost_usd` over the run's
-  result events, once each (`runs.cost_usd`), and never adds anything for a subagent: a
-  result whose cost already includes its subagents is counted once, and a second result in
-  the same run (a second session) is a second total. A result without a cost adds nothing;
-  a run whose results carried none has no cost (null), which the console reads as
-  unrecorded, not as free. A value that is not a JSON number, negative or absurd (a billion
-  dollars or more) is read as absent.
+- A launch of Claude Code can write several `dev.qory.runtime.result` lines: a subagent that
+  runs in the background adds one when it hands back and one when it notifies. The
+  `cost_usd` and the `usage` of each line count the launch so far, subagents included, so
+  they are totals and not parts: Forager's descriptor sums `usage` from `modelUsage`, and
+  `cost_usd` is `total_cost_usd`. `dev.qory.runtime.subagent_finished` carries no cost. So
+  Qory Apiary takes a session's cost and tokens from the last line that has them, and never
+  adds those of the lines of one session together. The last line is the
+  one with the highest `line`, the number of the line of the session's standard output; the
+  lines with no `line` come after those with one, and lines with the same `line`, or none,
+  are ordered by event sequence. A session is a `session` number, from 1; a result with no
+  `session` is of session 1. `turns` and `duration_ms` are summed over the lines, up to the
+  bound of the column, because each line counts its own turns and its own time (the three
+  lines of one fixture have 9501, 1490 and 3 ms); and the session is an error when any line
+  has `is_error` true. A run's cost (`runs.cost_usd`) is the sum, over its sessions, of each
+  session's cost: a second session is a second total. A line without a cost leaves the cost
+  of the line before it, and a run whose results carried none has no cost (null), which the
+  console reads as unrecorded, not as free. A value that is not a JSON number, negative or
+  absurd (a billion dollars or more) is read as absent, and so is a count that is not an
+  integer of 0 or more. The fold reads all the run's results again at each pass that has
+  one, the ones already projected included, so a rebuild and a run projected in many passes
+  have the same cost (`Apiary.Runs.Sessions`). Runs projected while the fold still summed
+  the lines of a session keep that sum as their cost until they are rebuilt.
+- A session's record (`session_records`, `Apiary.Runs.SessionRecord`) is written, one for
+  each session number of a run, after the pass that projected one of the session's
+  `dev.qory.session.started`, `dev.qory.runtime.started`, `dev.qory.runtime.result` or
+  `dev.qory.session.exited` has committed, in a separate transaction, and again after every
+  later such pass, to the same row. For a run that a workspace's queue handed over, the
+  records are written once more after the end of its run of the queue has committed,
+  whichever end it is: its exit or refusal folded by the projector, the lost-run check, a
+  machine that stopped, or an input that could not be formed. The write runs outside the
+  end's transaction, so the end's locks are not held, and a write that failed before the end
+  is made good; it writes nothing for a run with no session event. A failure of a write is
+  logged and the records stay as they are. The write holds the run's projection lock and,
+  `FOR KEY SHARE`, the run's work item, run of the queue and run, in the order the end of a
+  run locks them, so the end and the write lock in one order. It has a row for a session
+  with a start that is not `bare` or with a result; a session with no runtime, and a refused
+  join, which has an exit and no start, have none. Its work item, target, stage, workflow
+  and attempt come from Qory Apiary, not from the events: the attempt is
+  `dispatch_runs.attempt`, so the run that continues a paused run has the paused run's
+  attempt plus 1, while the paused run keeps its record as attempt 1; the stage and workflow
+  are those of the run of the queue, and, for a shared run, those of the row of
+  `shared_run_sessions` that Forager's session number is: the row whose reported
+  `forager_session` is the number, else, for a session that no report ended, such as the one
+  open when a run paused, the newest row with none, else the row of that sequence. A run the
+  queue did not start has none of the five. The model is that of the session's
+  `dev.qory.runtime.started` in the main conversation, and none when no such event says it:
+  the run's `run_settings` are not proof of what ran. A step that a rerun keeps is not run
+  again, so it has no session and no record; its record stays on the run where it ran. The
+  records stay when `Apiary.Retention` deletes the run's events, and a run whose events
+  retention has deleted or is due to delete is not written to: its records, and its cost,
+  are what is left.
+- A key report that has a `session` (`model-keys-report.schema.json`) is also counted into
+  that session's key windows (`session_key_windows`, `Apiary.Runs.SessionKeyWindow`): one
+  row for each session, key and window, with the utilization of the report with the earliest
+  `observed_at` of the session, the one with the latest, and their difference, `share`. A
+  report that Qory Apiary does not store as a key's state, for a window or a key it does not
+  keep or a value the run no longer has, is not counted, and neither is an item with no
+  utilization. A report with no `session`, or with one above 2,147,483,647, changes no
+  session's windows. So does a report for a run that retention has deleted the events of, or
+  is due to delete, which the report finds out under the run's projection lock; the write
+  takes the same locks as the records' write. A report that names a session the run never
+  started makes an empty record for it, with its windows, and the session's events fill the
+  record when they come. The gateway sends a report when a session starts and when it ends,
+  so the first and the last are the utilization at the start and at the end, and the reports
+  between them can only move the last. A report that arrives after the run ended is counted
+  as for the states, within 60 seconds of the end. A share is only comparable within one
+  key: one percent of a large subscription is more than one percent of a small one.
 - The optional `peak_memory_bytes` and `cpu_time_ms` of `dev.qory.session.exited` are
   the enclosure's peak memory, in bytes, and its CPU time, in milliseconds, measured
   inside the enclosure, and Forager's contract marks them as not for limits or billing.
@@ -1906,13 +2190,16 @@ The contract has not fixed these; Qory Apiary chose, and Forager should match:
   entry of the key's arrival records the gateway's address as `remote_ip`.
 - Model keys: the contract writes `model_key_limit` with `paused` alone, on
   `dev.qory.session.exited` and on `dev.qory.run.exited`, and `paused` with
-  `model_key_limit` alone; a step never ends `paused`. Qory Apiary reads that pair as
+  `model_key_limit` or `model_key_switch` alone; a step never ends `paused`. Qory Apiary reads that pair as
   Paused (How a run ends), so a run that paused is never read as a person's cancel or a
   failure, and reads `cancelled` with `model_key_limit`, which a gateway of the earlier
   contract sends, the same way. With another `state`, or none, Qory Apiary reads the
   exit by its state, with no pause and no continuation, and logs one line; an exit
-  `paused` with another reason, or none, is read as one of an unknown state, with one
-  line too.
+  `paused` with a reason other than `model_key_limit` or `model_key_switch`, or none, is
+  read as one of an unknown state, with one
+  line too. The contract also writes `model_key_switch` with `paused`, for a Codex run
+  whose key is out while another key is usable; Qory Apiary reads that pair as Paused as
+  well.
 - Model keys: the contract has the gateway send its last report within 10 seconds of the
   run's end. Qory Apiary records a report that arrives at most 60 seconds after the run
   ended, by the server's clock, at the first arrival of its `dev.qory.run.exited` or

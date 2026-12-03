@@ -77,6 +77,31 @@ defmodule Apiary.WorkItems.ProposalTest do
                %{question: "Stored before options?", options: []}
     end
 
+    test "question/1 keeps an option's proposal, and adds none to an option without one" do
+      assert %{options: [change, withdraw]} =
+               Proposal.question(%{
+                 "question" => "AC-3 can't be met as written",
+                 "about" => %{"type" => "acceptance-criteria", "name" => "main", "item" => "ac-3"},
+                 "options" => [
+                   %{
+                     "title" => "Change AC-3",
+                     "explanation" => "e",
+                     "proposal" => "AC-3 Demo: new."
+                   },
+                   %{"title" => "Withdraw AC-3", "explanation" => "e"}
+                 ]
+               })
+
+      assert change == %{
+               title: "Change AC-3",
+               explanation: "e",
+               recommended: false,
+               proposal: "AC-3 Demo: new."
+             }
+
+      assert withdraw == %{title: "Withdraw AC-3", explanation: "e", recommended: false}
+    end
+
     test "question/1 keeps an option's recommended: true only where the option has true" do
       option = %{"title" => "Full refund", "explanation" => "The policy covers it."}
 
@@ -252,6 +277,45 @@ defmodule Apiary.WorkItems.ProposalTest do
 
       assert Proposal.check_answers([q("A?")], %{"1" => %{"custom" => 1}}) == {:error, :invalid}
       assert Proposal.check_answers([q("A?")], "Yes") == {:error, :invalid}
+    end
+  end
+
+  describe "text?/1" do
+    test "a tag character is refused; the joiners of emoji are taken" do
+      # U+E0067, a tag character of the flag of England, which the old rule took.
+      flag = "Flag \u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}"
+      refute Proposal.text?(flag)
+      assert Proposal.check_comment(flag) == {:error, :characters}
+      question = %{"id" => "q1", "state" => "open", "options" => []}
+
+      assert Proposal.check_answers_by_id([question], [%{"id" => "q1", "note" => flag}]) ==
+               {:error, %{"q1" => :characters}}
+
+      # U+200D joins the emoji of a family, and U+200C joins letters.
+      assert Proposal.text?("Family \u{1F468}\u{200D}\u{1F469}")
+      assert Proposal.text?("mi\u{200C}khwaham")
+      # U+202E, which the old rule refused too.
+      refute Proposal.text?("right\u{202E}left")
+    end
+
+    # Every code point but the surrogates, one at a time: text?/1 takes it exactly when the
+    # pattern of `$defs/text` in the copied questions format does.
+    test "refuses the code points that the questions format's text pattern refuses" do
+      pattern =
+        "../../../priv/schemas/artifacts/questions.schema.json"
+        |> Path.expand(__DIR__)
+        |> File.read!()
+        |> Jason.decode!()
+        |> get_in(["$defs", "text", "pattern"])
+        |> Regex.compile!("u")
+
+      differ =
+        for point <- Enum.concat(0..0xD7FF, 0xE000..0x10FFFF),
+            text = <<point::utf8>>,
+            Regex.match?(pattern, text) != Proposal.text?(text),
+            do: Integer.to_string(point, 16)
+
+      assert differ == []
     end
   end
 

@@ -1,10 +1,10 @@
 defmodule ApiaryWeb.Contract.RunApi.Controller do
   @moduledoc false
 
-  # The run API: a run's reads of its work item and that work item's artifacts, and its
-  # pushes of artifacts and its verdict, under `/v1/runs/<run_id>/`, as the run's gateway
-  # sends them. With the feature `workflow_model`; docs/contract/run-api.md is the
-  # contract.
+  # The run API: a run's reads of its work item and that work item's artifacts, its
+  # pushes of artifacts and its verdict, and its reads and writes of the work item's
+  # findings, under `/v1/runs/<run_id>/`, as the run's gateway sends them. With the
+  # feature `workflow_model`; docs/contract/run-api.md is the contract.
   #
   # Each request comes through the run endpoint's pipeline (`:contract_registration`):
   # `ApiaryWeb.Contract.SignedRequest` verifies it under the gateway's access key, in the
@@ -12,27 +12,50 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   # and signs every answer to a verified request. Then, in order:
   #
   #   1. where the instance does not have `workflow_model`, `404` with the error page,
-  #      signed: the same body and type as a path the router does not know;
+  #      signed: the same body and type as a path the router does not know; for a
+  #      next-session request, `404` `not_found`;
   #   2. a run whose gateway is not the key's (`ApiaryWeb.Contract.RunApi.Run`) is `404`
   #      `not_found`, and so is, for a file, a version id or a filename the run's
   #      work item does not have: another run's version, another work item's and an
   #      unknown one get the same answer;
-  #   3. for a push and a verdict, a run that has ended is `409` `run_ended`, read here
-  #      and again under the work item's lock (`Apiary.Artifacts.push/5`), and so is a
-  #      run a member cancelled, from the cancel on, with the message for a cancel; then a body
-  #      over its size `413` `payload_too_large`, then a body outside the contract `400`
-  #      `invalid_request` with the member in `names`;
+  #   3. for a push, a verdict and a report of pushed commits, a run that has ended is
+  #      `409` `run_ended`, read here and again under the work item's lock
+  #      (`Apiary.Artifacts.push/5`), and so is a run a member cancelled, from the cancel
+  #      on, with the message for a cancel; then a body over its size `413`
+  #      `payload_too_large`, then a body outside the contract `400` `invalid_request` with
+  #      the member in `names`. A report of pushed commits is not refused while a cancel is
+  #      requested, only once the run's end is recorded
+  #      (`Apiary.Runs.PushedCommit.refusal/1`), and a run whose access is not `write` is
+  #      `409` `not_writable`, before the body;
   #   4. for a push: a type the workspace does not have, or a standard type it hides, is
-  #      `422` `unknown_type`, whose message says to define the type, or for a standard
-  #      type to switch it on; more files than the type takes `422` `too_many_files`; files
-  #      over the type's size limit together `422` `too_large`; then a content that is not
-  #      strict base64 `400` `invalid_request`; then what `Apiary.Artifacts.push/5` returns,
-  #      the files that do not match the type's format among it, `422` `invalid_artifact`;
-  #      a run's version of `questions` or `review-comments` that changes what members
-  #      wrote, `422` `invalid_artifact` with the rule it breaks; and a version of
+  #      `422` `unknown_type`, with a message that starts with the step: define the type;
+  #      for a standard type, switch it on; more files than the type takes `422`
+  #      `too_many_files`; files over the type's size limit together `422` `too_large`;
+  #      then a content that is not strict base64 `400` `invalid_request`; then what
+  #      `Apiary.Artifacts.push/5` returns, the files that do not match the type's format
+  #      among it, `422` `invalid_artifact`; a run's version of `questions` or
+  #      `review-comments` that changes what members wrote, `422` `invalid_artifact` with
+  #      the rule it breaks; a version of `acceptance-criteria` under a name other than
+  #      `main`, `422` `invalid_artifact` with `name` in `names`, before its file is
+  #      checked; a `decision` that is not the id of a person's note on the work item
+  #      (`Apiary.Stages.Notes`), `422` `unknown_decision`; a `passed` verdict while the
+  #      run's stage owns an open blocking finding (`Apiary.Findings.gate/2`), `409`
+  #      `open_blocking_findings`; and a version of
   #      `questions` or `review-comments` whose file is over the size limit as stored,
   #      with each number that is an integer in value written as an integer (`1e3` as
-  #      `1000`), `422` `too_large`.
+  #      `1000`), `422` `too_large`; and a version of a type the run's process version
+  #      delivers whose artifact has an earlier version for a target of another adapter
+  #      with the same collection ref, `409` `collection_clash`;
+  #   5. for a withdrawal, a push with `withdraw` true: an unknown type as for a push, then
+  #      `questions`, `review-comments`, `verdict` or `proposal`, the types Qory Apiary
+  #      reads itself, a type with `withdrawable` false, and a type that the run's process
+  #      version or the work item's marks `deliver`, `422` `type_not_withdrawable`,
+  #      then files with it `422` `withdrawal_with_files`, then what
+  #      `Apiary.Artifacts.withdraw/4` returns under the work item's lock: a name whose
+  #      newest version a person approved at a gate `422` `type_not_withdrawable`, a name
+  #      with no version `409` `no_version`, and a name whose newest version is a
+  #      withdrawal `409` `already_withdrawn`, then a `decision` as for a push, `422`
+  #      `unknown_decision`.
   #
   # A file is sent from the store, with `send_file` or in chunks, and signed over the
   # SHA-256 Qory Apiary computed from its bytes when it stored them. It is served as a
@@ -51,9 +74,16 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   require Logger
 
   alias Apiary.Artifacts.Format
+  alias Apiary.Dispatches.RunEnd
+  alias Apiary.Findings
+  alias Apiary.Findings.Finding
   alias Apiary.PublicId
+  alias Apiary.Runs.{PushedCommit, Target}
   alias ApiaryWeb.Contract.Configuration
-  alias ApiaryWeb.Contract.RunApi.{Body, Boundary, Run, Wire}
+  alias ApiaryWeb.Contract.RunApi.{Body, Boundary, FindingsBody, Run, Wire}
+
+  # The message of a next-session request outside the run contract.
+  @next_session_body "Send session, state and reason as the run contract's next-session request has them."
 
   # Types a browser could run as a page or a script: served as plain bytes.
   @unsafe_type ~r/html|xml|svg|javascript|ecmascript/i
@@ -90,6 +120,30 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
     exception -> unavailable(conn, exception)
   end
 
+  # The findings of the run's work item on the run's target and the base of that target,
+  # of the work item's current take in.
+  def findings(conn, %{"run_id" => run_id}) do
+    case run(conn, run_id) do
+      {:ok, run} ->
+        target_id = target_id(run)
+
+        answer(
+          conn,
+          200,
+          Wire.findings(
+            Findings.list(run.work_item, target_id),
+            Findings.bases(run.work_item, target_id),
+            stage_names(run.work_item)
+          )
+        )
+
+      {:error, :not_found} ->
+        error(conn, 404, "not_found")
+    end
+  rescue
+    exception -> unavailable(conn, exception)
+  end
+
   def file(conn, %{"run_id" => run_id, "version_id" => version_id, "filename" => filename}) do
     with {:ok, run} <- run(conn, run_id),
          {:ok, version} <- version(run.work_item, version_id),
@@ -116,27 +170,50 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
     with {:ok, run} <- run(conn, run_id),
          :ok <- live(run),
          {:ok, push} <- Body.push(conn.assigns.raw_body),
-         workspace = run.work_item.workspace,
-         {:ok, type} <- known_type(workspace, push.type),
-         :ok <- within(type, push),
-         {:ok, files} <- Body.decode_files(push.files),
-         {:ok, version} <-
-           Boundary.push({:run, run.dispatch_run}, run.work_item, push.type, files,
-             name: push.name,
-             stage_id: Boundary.push_stage_id(run.dispatch_run, run.work_item),
-             note: push.note
-           )
-           |> pushed(%{
-             name: push.type,
-             type: type,
-             filenames: Enum.map(files, & &1.filename)
-           }) do
+         {:ok, version} <- store(run, push, session(conn)) do
       answer(conn, 201, Wire.version(version, push.type, push.name))
     else
       error -> write_error(conn, error)
     end
   rescue
     exception -> unavailable(conn, exception)
+  end
+
+  # A withdrawal: the type, whether a run may withdraw it, then no files, then what
+  # `Apiary.Artifacts.withdraw/4` returns.
+  defp store(run, %{withdraw: true} = push, session) do
+    with {:ok, type} <- known_type(run.work_item.workspace, push.type),
+         :ok <- withdrawable_type(type, run, push),
+         :ok <- no_files(push) do
+      Boundary.withdraw({:run, run.dispatch_run}, run.work_item, push.type,
+        name: push.name,
+        stage_id: Boundary.push_stage_id(run.dispatch_run, run.work_item),
+        note: push.note,
+        decision: push.decision,
+        session: session
+      )
+      |> withdrawn(push)
+    end
+  end
+
+  defp store(run, push, session) do
+    with {:ok, type} <- known_type(run.work_item.workspace, push.type),
+         :ok <- within(type, push),
+         {:ok, files} <- Body.decode_files(push.files) do
+      Boundary.push({:run, run.dispatch_run}, run.work_item, push.type, files,
+        name: push.name,
+        stage_id: Boundary.push_stage_id(run.dispatch_run, run.work_item),
+        note: push.note,
+        decision: push.decision,
+        session: session
+      )
+      |> pushed(%{
+        name: push.type,
+        type: type,
+        filenames: Enum.map(files, & &1.filename),
+        work_item: run.work_item
+      })
+    end
   end
 
   def verdict(conn, %{"run_id" => run_id}) do
@@ -149,12 +226,14 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
            Boundary.push({:run, run.dispatch_run}, run.work_item, "verdict", [file],
              name: "main",
              stage_id: Boundary.push_stage_id(run.dispatch_run, run.work_item),
-             note: nil
+             note: nil,
+             session: session(conn)
            )
            |> pushed(%{
              name: "verdict",
              type: nil,
-             filenames: ["verdict.json"]
+             filenames: ["verdict.json"],
+             work_item: run.work_item
            }) do
       answer(conn, 201, Wire.version(version, "verdict", "main"))
     else
@@ -162,6 +241,307 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
     end
   rescue
     exception -> unavailable(conn, exception)
+  end
+
+  @raise_other_stage "Raise the finding for the run's stage. " <>
+                       "A run raises findings only for the stage that started it."
+  @finding_other_stage "Close or repeat only a finding of the run's stage. " <>
+                         "Another stage owns this finding, and its re-check closes it."
+
+  # A batch of findings events: `200` with the new ids and the open blocking findings of
+  # each stage. A batch of bases with no events stores the bases, and `created` is empty.
+  # An ended run is `404` `not_found`, the one answer the contract has for a run that may
+  # not write, read here and again under the work item's lock
+  # (`Apiary.Findings.post/3`); a cancel that a member requested does not refuse it. Then
+  # the body (`413` `payload_too_large`, `400` `invalid_request` with the member in
+  # `names`), where a raise and a base are of the run's target and a raise's stage is the
+  # run's stage (with `message`); then, under the lock, another base than the one stored
+  # `409` `base_changed`, an id the work item does not have on that target `404`
+  # `not_found`, a repeat or a close of a finding that another stage owns `400`
+  # `invalid_request` with `message`, and a close of a finding that needs approval `400`
+  # `invalid_request` with the event's `kind` in `names`.
+  def post_findings(conn, %{"run_id" => run_id}) do
+    with {:ok, run} <- run(conn, run_id),
+         :ok <- reporting(run),
+         {:ok, body} <- FindingsBody.post(conn.assigns.raw_body),
+         names = stage_names(run.work_item),
+         target_id = target_id(run),
+         stages = findings_stages(run, names),
+         {:ok, batch} <- findings_batch(body, target_id, target(run), stages),
+         {:ok, %{created: created, open_blocking: counts}} <-
+           Findings.post(
+             run.work_item,
+             %{run_id: run.run.id, dispatch_run_id: run.dispatch_run.id},
+             batch
+           ) do
+      answer(conn, 200, Wire.findings_posted(created, counts, names))
+    else
+      {:error, reason} when reason in [:not_found, :run_ended] ->
+        error(conn, 404, "not_found")
+
+      {:error, {:not_found, _index}} ->
+        error(conn, 404, "not_found")
+
+      {:error, {:other_stage, index}} ->
+        write_error(conn, {:error, :invalid_request, "events[#{index}].id", @finding_other_stage})
+
+      {:error, {:needs_approval, index}} ->
+        write_error(conn, {:error, :invalid_request, "events[#{index}].kind"})
+
+      {:error, :base_changed} ->
+        error(conn, 409, "base_changed")
+
+      error ->
+        write_error(conn, error)
+    end
+  rescue
+    exception -> unavailable(conn, exception)
+  end
+
+  # The stages a batch is checked against: the id of each stage by its name in the run
+  # contract (`ids`), and the run's stage (`run`). `Apiary.Findings.post/3` compares the
+  # stage that owns the finding of a repeat or a close with the run's stage under the work
+  # item's lock.
+  defp findings_stages(run, names) do
+    %{
+      ids: Map.new(names, fn {id, name} -> {name, id} end),
+      run: Apiary.Stages.run_stage_id(run.dispatch_run, run.work_item)
+    }
+  end
+
+  # The batch with the run's target and the ids of its stages. A run without a target row
+  # has no findings, so every raise and base is of another target.
+  defp findings_batch(%{bases: bases, events: events}, target_id, target, stages) do
+    with {:ok, bases} <- each(bases, &findings_base(&1, target_id, target)),
+         {:ok, events} <- each(events, &findings_event(&1, target_id, target, stages)) do
+      {:ok, %{bases: bases, events: events}}
+    end
+  end
+
+  defp findings_base(%{index: index, target: wire, base: base}, target_id, target) do
+    if target_id && same_target?(wire, target),
+      do: {:ok, %{target_id: target_id, base: base}},
+      else: {:error, :invalid_request, "bases[#{index}].target"}
+  end
+
+  defp findings_event(%{kind: "raise", index: index} = event, target_id, target, stages) do
+    stage_id = stages.ids[event.stage]
+
+    cond do
+      is_nil(target_id) or not same_target?(event.target, target) ->
+        {:error, :invalid_request, "events[#{index}].target"}
+
+      is_nil(stage_id) ->
+        {:error, :invalid_request, "events[#{index}].stage"}
+
+      stage_id != stages.run ->
+        {:error, :invalid_request, "events[#{index}].stage", @raise_other_stage}
+
+      true ->
+        {:ok, Map.merge(event, %{target_id: target_id, stage_id: stage_id})}
+    end
+  end
+
+  defp findings_event(_event, nil, _target, _stages), do: {:error, :not_found}
+
+  # A reply may be about a finding of any stage; a repeat and a close only about one that
+  # the run's stage owns.
+  defp findings_event(%{kind: kind} = event, target_id, _target, stages) do
+    event = Map.merge(event, %{target_id: target_id, number: Finding.number(event.id)})
+
+    if kind in ["reply_fixed", "reply_disputed"],
+      do: {:ok, event},
+      else: {:ok, Map.put(event, :run_stage_id, stages.run)}
+  end
+
+  # The target a run has in its collection, by the collection's ref: the address is a label
+  # that may change.
+  defp same_target?(%{"collection" => ref}, %{collection_external_ref: ref}), do: true
+  defp same_target?(_wire, _target), do: false
+
+  defp each(entries, read) do
+    entries
+    |> Enum.reduce_while([], fn entry, done ->
+      case read.(entry) do
+        {:ok, value} -> {:cont, [value | done]}
+        error -> {:halt, error}
+      end
+    end)
+    |> case do
+      done when is_list(done) -> {:ok, Enum.reverse(done)}
+      error -> error
+    end
+  end
+
+  defp target(run), do: Target.dispatched(run.dispatch_run.id)
+
+  defp target_id(run),
+    do: Target.dispatched_id(run.work_item.workspace_id, run.dispatch_run.id)
+
+  # The names of the stages of the work item's process version, by stage id
+  # (`Apiary.Findings.stage_names/1`).
+  defp stage_names(work_item), do: Findings.stage_names(Boundary.process_document(work_item))
+
+  # A report of the commits the run pushed: `204`, signed, with no body. A run that has
+  # ended is `409` `run_ended`, a run whose access is not `write` `409` `not_writable`
+  # (`Apiary.Runs.Cancel.write_run?/2`), then the body (`400` `invalid_request`), then
+  # `Apiary.Runs.PushedCommit.record/3`, which reads the run of the queue again under the
+  # work item's lock and refuses a run with no target with `409` `not_writable`. A cancel
+  # that a member requested does not refuse the report.
+  def pushed_commits(conn, %{"run_id" => run_id}) do
+    with {:ok, run} <- run(conn, run_id),
+         :ok <- reporting(run),
+         :ok <- writable(run),
+         {:ok, repositories} <- Body.pushed_commits(conn.assigns.raw_body),
+         :ok <- PushedCommit.record(run.work_item, run.run, repositories) do
+      send_resp(
+        put_resp_header(
+          conn,
+          "x-qory-configuration",
+          Configuration.digest(conn.assigns.access_key)
+        ),
+        204,
+        ""
+      )
+    else
+      {:error, :not_writable} ->
+        error(conn, 409, "not_writable",
+          message:
+            "Record pushed commits only from a run with write access. This run cannot push."
+        )
+
+      {:error, :run_ended} ->
+        error(conn, 409, "run_ended",
+          message:
+            "Start a new run to record pushed commits. This run ended, so it records no more commits."
+        )
+
+      {:error, :invalid_request, member} ->
+        conn
+        |> put_status(400)
+        |> json(%{
+          error: "invalid_request",
+          names: [member],
+          message:
+            "Send 1 to 64 repositories, each with system, path and a full commit id of 40 or 64 lowercase hex characters."
+        })
+
+      error ->
+        write_error(conn, error)
+    end
+  rescue
+    exception -> unavailable(conn, exception)
+  end
+
+  # The next-session request of a run of a stage whose workflows run as sessions of one
+  # run, sent after each session that did not pause (`Apiary.Stages.next_session/2`):
+  # `200` with the next session, `{"next": "session", ...}` without the members that are
+  # nil, or `{"next": "end"}`, at most 1 MiB. The refusals follow the run contract's
+  # `next-session-refusal.schema.json`, the run's checks before the request's
+  # (`Apiary.Stages.next_session_check/1`): a run of Explore or of a stage without
+  # `shared_run` is `404` `not_found`; a run that has ended, that a member cancelled, whose
+  # stage no longer runs it, or whose last step returned the end is `409` `run_ended`;
+  # then a body over 4 KiB `413` `payload_too_large`; then a body outside the run
+  # contract's request `400` `invalid_request`; then what the step returns: a session
+  # older than the newest the run reported `409` `session_mismatch`, a store that cannot
+  # read the verdict or the questions `503` `unavailable`. A repeat for the same session
+  # returns the same body, also where the stage no longer runs the run or its last step
+  # returned the end. The step forms the inputs, so their `409` comes after the request's
+  # checks. Inputs that the step cannot form end the run with the cause `ticket_gone` or
+  # `inputs_invalid`, as at a claim (`Apiary.Dispatches.RunEnd.unformed/2`), and are `409`
+  # `run_ended`. An error writes nothing but that end.
+  def next_session(conn, %{"run_id" => run_id}) do
+    with {:ok, run} <- run(conn, run_id),
+         {:ok, report} <- session_report(run, conn.assigns.raw_body),
+         {:ok, next} <- stepped(run, Apiary.Stages.next_session(run.dispatch_run, report)) do
+      answer(conn, 200, Wire.next_session(next))
+    else
+      {:error, {:unformed, cause}} ->
+        error(conn, 409, "run_ended", message: unformed_message(cause))
+
+      {:error, :run_ended} ->
+        error(conn, 409, "run_ended",
+          message: "Close the run. It ended, so it starts no more sessions."
+        )
+
+      {:error, :run_cancelled} ->
+        error(conn, 409, "run_ended",
+          message: "Close the run. A member cancelled it, so it starts no more sessions."
+        )
+
+      {:error, :session_mismatch} ->
+        error(conn, 409, "session_mismatch",
+          message:
+            "Send the number of the session that ended last. A later session of this run ended already."
+        )
+
+      # Stages.next_session/2 returns this for a report of another form; Body.next_session/1
+      # returns `{:error, :invalid_request, member}` for such a body first.
+      {:error, :invalid_request} ->
+        error(conn, 400, "invalid_request", names: ["body"], message: @next_session_body)
+
+      {:error, :invalid_request, member} ->
+        error(conn, 400, "invalid_request", names: [member], message: @next_session_body)
+
+      error ->
+        write_error(conn, error)
+    end
+  rescue
+    exception -> unavailable(conn, exception)
+  end
+
+  # The report a next-session request sends, after the run's checks: a `404` of the run
+  # first, then a run that ended or that a member cancelled, then a stage that no longer
+  # runs the run or whose last step returned the end, where only a valid repeat of the
+  # newest reported session passes on, to get its stored answer; then the body.
+  defp session_report(run, raw_body) do
+    case Apiary.Stages.next_session_check(run.dispatch_run) do
+      {:error, :not_found} = not_found ->
+        not_found
+
+      checked ->
+        with :ok <- live(run) do
+          case {checked, Body.next_session(raw_body)} do
+            {:ok, read} -> read
+            {{:error, :run_ended, newest}, {:ok, %{session: newest}} = repeat} -> repeat
+            {{:error, :run_ended, _newest}, _read} -> {:error, :run_ended}
+            {{:error, _reason} = refused, _read} -> refused
+          end
+        end
+    end
+  end
+
+  # The step's result; inputs that cannot be formed end the run first.
+  defp stepped(run, {:error, cause}) when cause in [:ticket_gone, :inputs_invalid] do
+    run.run |> RunEnd.unformed(cause) |> Apiary.Dispatches.broadcast()
+    {:error, {:unformed, cause}}
+  end
+
+  defp stepped(_run, {:error, _cause} = error), do: error
+  defp stepped(_run, next), do: {:ok, next}
+
+  defp unformed_message(:ticket_gone),
+    do:
+      "Close the run. The ticket of its work item is no longer in Qory Apiary, so the run ended."
+
+  defp unformed_message(:inputs_invalid),
+    do:
+      "Close the run. The input of its next session breaks a rule for the agent's input, such as its size limit, so the run ended."
+
+  # A run reports while its run of the queue has not ended and the run is live. A cancel
+  # a member requested is no reason to refuse (`PushedCommit.refusal/1`).
+  defp reporting(run) do
+    cond do
+      PushedCommit.refusal(run.dispatch_run) -> {:error, :run_ended}
+      Run.live?(run) -> :ok
+      true -> {:error, :run_ended}
+    end
+  end
+
+  defp writable(run) do
+    if Apiary.Runs.Cancel.write_run?(run.work_item.workspace, run.run),
+      do: :ok,
+      else: {:error, :not_writable}
   end
 
   # The policy `ApiaryWeb.ContentSecurityPolicy` set for the answer, with the directive
@@ -173,19 +553,32 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
     end
   end
 
-  # The verdict's file, as the schema of the type `verdict` takes it: `points` only where
-  # the body has them, which the schema then checks.
-  defp verdict_json(%{verdict: verdict, points: nil}), do: Jason.encode!(%{"verdict" => verdict})
+  # The verdict's file, as the schema of the type `verdict` takes it: `points`, `track` and
+  # `full_suite` only where the body has them, which the schema then checks.
+  defp verdict_json(%{verdict: verdict} = body) do
+    members =
+      [{"verdict", verdict}] ++
+        for {key, value} <-
+              [
+                {"points", body.points},
+                {"track", body.track},
+                {"full_suite", body.full_suite}
+              ],
+            value != nil do
+          {key, value}
+        end
 
-  defp verdict_json(%{verdict: verdict, points: points}),
-    do: Jason.encode!(Jason.OrderedObject.new([{"verdict", verdict}, {"points", points}]))
+    Jason.encode!(Jason.OrderedObject.new(members))
+  end
 
   ## The feature
 
   # Where the run did not keep `workflow_model` when it was claimed, whatever the instance
   # has now, or, for a run that kept no features, where the instance does not have it
   # (`ApiaryWeb.Contract.RunFeatures`), the answer a verified request to a route of a
-  # feature that is off gets (`ApiaryWeb.Features`): the error page's `404`, signed.
+  # feature that is off gets (`ApiaryWeb.Features`): the error page's `404`, signed. A
+  # next-session request gets `404` `not_found` instead, as the run contract's
+  # next-session refusal has it.
   defp workflow_model(conn, _opts) do
     on? =
       case ApiaryWeb.Contract.RunFeatures.recorded(conn) do
@@ -193,17 +586,32 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
         recorded -> Apiary.Features.on?(Boundary.route_feature(), recorded)
       end
 
-    if on? do
-      conn
-    else
-      conn
-      |> put_resp_content_type("text/html")
-      |> send_resp(404, ApiaryWeb.ErrorHTML.render("404.html", %{}))
-      |> halt()
+    cond do
+      on? ->
+        conn
+
+      action_name(conn) == :next_session ->
+        conn |> error(404, "not_found") |> halt()
+
+      true ->
+        conn
+        |> put_resp_content_type("text/html")
+        |> send_resp(404, ApiaryWeb.ErrorHTML.render("404.html", %{}))
+        |> halt()
     end
   end
 
   ## The run
+
+  # session/1 is the number in the query `session` of the request, Forager's number of the
+  # session that sent it, which the gateway adds before it signs: 0 for host work before
+  # the first session, and for a request with no `session` or one that is not a decimal
+  # number of at most 9 digits with no leading zero.
+  defp session(%Plug.Conn{query_params: %{"session" => value}}) when is_binary(value) do
+    if value =~ ~r/\A[1-9][0-9]{0,8}\z/, do: String.to_integer(value), else: 0
+  end
+
+  defp session(_conn), do: 0
 
   defp run(conn, run_id),
     do: Run.fetch(conn.assigns.access_key, run_id, conn.assigns[:instance_id])
@@ -323,6 +731,25 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
 
   ## Pushes
 
+  defp withdrawable_type(type, run, push) do
+    case Boundary.withdrawable_type(type, run.dispatch_run, run.work_item) do
+      :ok -> :ok
+      {:error, {:withdraw, reason}} -> {:error, {:withdraw, reason, push.type, push.name}}
+    end
+  end
+
+  defp no_files(%{files: []}), do: :ok
+
+  defp no_files(push),
+    do: {:error, {:withdrawal_with_files, push.type, push.name, length(push.files)}}
+
+  # What `Apiary.Artifacts.withdraw/4` returns, turned into the run API's errors: a refusal
+  # by the artifact's newest version with the type and the name; any other as a push's.
+  defp withdrawn({:error, {:withdraw, reason}}, push),
+    do: {:error, {:withdraw, reason, push.type, push.name}}
+
+  defp withdrawn(result, push), do: pushed(result, %{name: push.type, type: nil, filenames: []})
+
   defp known_type(workspace, name) do
     case Boundary.type(workspace, name) do
       nil -> {:error, {:unknown_type, name}}
@@ -349,6 +776,29 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
     end
   end
 
+  # The message for a track the gate does not offer. The sentence that names the track
+  # comes only for an id of the form the schema takes, at most 40 characters.
+  @track_id ~r/\A[a-z][a-z0-9]*(-[a-z0-9]+)*\z/
+
+  defp track_not_offered(%{stage: stage, ids: ids, id: id}) do
+    gate = "the gate of #{stage || "the run's stage"}"
+
+    case ids do
+      [] ->
+        "Leave track out of the verdict: #{gate} offers no track."
+
+      ids ->
+        "Set track.id to a track that #{gate} offers (#{Enum.join(ids, ", ")}), " <>
+          "or leave track out of the verdict." <> named(id)
+    end
+  end
+
+  defp named(id) when is_binary(id) and byte_size(id) <= 40 do
+    if Regex.match?(@track_id, id), do: " The track #{id} is not offered.", else: ""
+  end
+
+  defp named(_id), do: ""
+
   # What `Apiary.Artifacts.push/5` returns, turned into the run API's errors: the push's
   # type, the type's limit and the member at fault, never another detail of the push.
   # `push` has the type's name (`name`), the type (`type`, nil where it was not read) and
@@ -365,10 +815,32 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   defp refused({:too_large, size_limit}, push),
     do: {:error, {:too_large, push.name, limit(size_limit, push.type, :size_limit)}}
 
-  defp refused({:invalid, member}, _push) when member in [:type, :name, :note],
+  # The stage by its name in the run contract, as `GET findings` has it.
+  defp refused({:open_blocking_findings, %{stage_id: stage_id} = refusal}, push) do
+    stage = Findings.stage_name(Boundary.process_document(push.work_item), stage_id)
+    {:error, {:open_blocking_findings, %{refusal | stage: stage}}}
+  end
+
+  defp refused({:invalid, member}, _push) when member in [:type, :name, :note, :decision],
     do: {:error, :invalid_request, Atom.to_string(member)}
 
+  defp refused({:unknown_decision, _decision}, _push), do: {:error, :unknown_decision}
+
+  # A version of the acceptance criteria under a name other than `main`: `422`
+  # `invalid_artifact` for `name`, whose form `Apiary.Artifacts.push/5` checked first.
+  defp refused({:invalid, {:criteria_name, name}}, _push) when is_binary(name),
+    do:
+      {:error,
+       {:invalid_artifact, "name",
+        "Name the acceptance criteria main: a work item has one set of acceptance " <>
+          "criteria, and this push has the name #{name}."}}
+
   defp refused({:invalid, :no_files}, _push), do: {:error, :invalid_request, "files"}
+
+  # A verdict whose `track` the gate of the version's stage does not offer: `422`
+  # `invalid_artifact` for `track`, with the fix first.
+  defp refused({:invalid, {:track_not_offered, info}}, _push),
+    do: {:error, {:invalid_artifact, "track", track_not_offered(info)}}
 
   defp refused({:invalid, {:file, index}}, _push) when is_integer(index),
     do: {:error, :invalid_request, "files[#{index}]"}
@@ -445,12 +917,17 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
         "Add an MP4 or WebM video to the version of #{push.name}: " <>
           "a WebVTT file goes with a video."}}
 
-  # A run of another work item; the person's refusals never come to a run.
+  # A run of another work item; `:forbidden` is a member action's refusal, which a run's
+  # push does not return.
   defp refused(code, _push) when code in [:not_found, :forbidden], do: {:error, :not_found}
 
   # A run that ended after `live/1` read it, found ended under the work item's lock.
   defp refused(:run_ended, _push), do: {:error, :run_ended}
   defp refused(:run_cancelled, _push), do: {:error, :run_cancelled}
+
+  # A version of a delivered type for an artifact with a version for another adapter's
+  # target (`Apiary.Artifacts.push/5`).
+  defp refused(:collection_clash, _push), do: {:error, :collection_clash}
 
   defp refused(_refusal, _push), do: {:error, :unavailable}
 
@@ -498,8 +975,8 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
           "to this run's number."
 
       :answered_changed ->
-        "Leave question, context and options of each answered question in " <>
-          "#{filename} as the newest version of questions has them."
+        "Leave question, context, options and about of each answered question in " <>
+          "#{filename} as the newest version of questions has them, set or absent."
 
       :new_not_open ->
         "Add each question in #{filename} as open, with no decision, or as decided, " <>
@@ -522,8 +999,9 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
 
       :decided_changed ->
         "Leave question and options of each question with a decision in #{filename} " <>
-          "as the newest version of questions has them, and its context while it stays " <>
-          "decided or answered: to change them, withdraw the question and add a new one."
+          "as the newest version of questions has them, and its context and about " <>
+          "while it stays decided or answered: to change them, withdraw the question and " <>
+          "add a new one."
 
       :decision_changed ->
         "Leave the decision of each question in #{filename} as the newest version of " <>
@@ -533,6 +1011,14 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
       :decision_run ->
         "Set decision.run of each question in #{filename} to the question's asked.run: " <>
           "only the run that asked a question records a decision on it."
+
+      {:about, id, type, name} ->
+        "Set about of question #{id} in #{filename} to an output of this work item, " <>
+          "or to {\"work_item\": true}: the work item has no #{type} named #{name}."
+
+      {:about_item, id, type, name, item} ->
+        "Set about.item of question #{id} in #{filename} to a criterion id of " <>
+          "#{type} named #{name}: no version of it has #{item}."
     end
   end
 
@@ -639,6 +1125,17 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   defp limit(limit, _type, _key) when is_integer(limit), do: limit
   defp limit(_limit, type, key), do: field(type, key)
 
+  # The step that adds the type of a push.
+  defp unknown_type_message(type) do
+    if Boundary.standard?(type),
+      do:
+        "Switch on the artifact type #{type} in the workspace's Artifact types, " <>
+          "then run the round again.",
+      else:
+        "Define the artifact type #{type} in the workspace's Artifact types, " <>
+          "then run the round again."
+  end
+
   defp write_error(conn, {:error, :not_found}), do: error(conn, 404, "not_found")
 
   defp write_error(conn, {:error, :run_ended}) do
@@ -653,25 +1150,27 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
     )
   end
 
+  defp write_error(conn, {:error, {:open_blocking_findings, refusal}}) do
+    %{stage: stage, findings: findings, count: count} = refusal
+
+    error(conn, 409, "open_blocking_findings",
+      message: Findings.verdict_message(stage, count, findings),
+      stage: stage,
+      findings: findings
+    )
+  end
+
   defp write_error(conn, {:error, :too_large}), do: error(conn, 413, "payload_too_large")
 
   defp write_error(conn, {:error, :invalid_request, member}) do
     conn |> put_status(400) |> json(%{error: "invalid_request", names: [member]})
   end
 
+  defp write_error(conn, {:error, :invalid_request, member, message}),
+    do: error(conn, 400, "invalid_request", names: [member], message: message)
+
   defp write_error(conn, {:error, {:unknown_type, type}}) do
-    error(conn, 422, "unknown_type",
-      type: type,
-      message:
-        if(Boundary.standard?(type),
-          do:
-            "Switch on the artifact type #{type} in the workspace's Artifact types, " <>
-              "then run the round again.",
-          else:
-            "Define the artifact type #{type} in the workspace's Artifact types, " <>
-              "then run the round again."
-        )
-    )
+    error(conn, 422, "unknown_type", type: type, message: unknown_type_message(type))
   end
 
   defp write_error(conn, {:error, {:too_many_files, type, limit}}) do
@@ -696,6 +1195,80 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
           else:
             "Shrink the files of one version of #{type}; together they are over its size limit."
         )
+    )
+  end
+
+  defp write_error(conn, {:error, {:withdrawal_with_files, type, name, count}}) do
+    error(conn, 422, "withdrawal_with_files",
+      type: type,
+      message:
+        "Push either files or a withdrawal. A withdrawal of #{type}/#{name} stores no " <>
+          "files, and the push has #{file_count(count)}."
+    )
+  end
+
+  defp write_error(conn, {:error, {:withdraw, :type, type, _name}}) do
+    error(conn, 422, "type_not_withdrawable",
+      type: type,
+      message:
+        "Push a new version of #{type} instead. Qory Apiary reads questions, " <>
+          "review-comments, verdict and proposal itself, so a run cannot withdraw them."
+    )
+  end
+
+  defp write_error(conn, {:error, {:withdraw, :delivered, type, _name}}) do
+    error(conn, 422, "type_not_withdrawable",
+      type: type,
+      message:
+        "Push a new version of #{type} instead. The process marks #{type} for delivery, " <>
+          "so a run cannot withdraw it."
+    )
+  end
+
+  defp write_error(conn, {:error, {:withdraw, :type_off, type, _name}}) do
+    error(conn, 422, "type_not_withdrawable",
+      type: type,
+      message:
+        "Push a new version of #{type} instead. The artifact type #{type} has " <>
+          "withdrawable set to false, so a run cannot withdraw its names."
+    )
+  end
+
+  defp write_error(conn, {:error, {:withdraw, {:approved, number}, type, name}}) do
+    error(conn, 422, "type_not_withdrawable",
+      type: type,
+      message:
+        "Push a new version of #{type}/#{name} instead. A member approved its newest " <>
+          "version, v#{number}, so a run cannot withdraw the name."
+    )
+  end
+
+  defp write_error(conn, {:error, {:withdraw, :no_version, type, name}}) do
+    error(conn, 409, "no_version",
+      type: type,
+      message:
+        "Withdraw only a stored artifact. #{type}/#{name} has no version outside cancelled runs."
+    )
+  end
+
+  defp write_error(conn, {:error, {:withdraw, {:withdrawn, number}, type, name}}) do
+    error(conn, 409, "already_withdrawn",
+      type: type,
+      message:
+        "Leave #{type}/#{name} as it is. Its newest version, v#{number}, is already a " <>
+          "withdrawal."
+    )
+  end
+
+  defp write_error(conn, {:error, :collection_clash}) do
+    error(conn, 409, "collection_clash", message: "Give the targets different collections.")
+  end
+
+  defp write_error(conn, {:error, :unknown_decision}) do
+    error(conn, 422, "unknown_decision",
+      message:
+        "Set decision to the id of a person's note on this work item, from notes in " <>
+          "GET work-item, or leave decision out."
     )
   end
 

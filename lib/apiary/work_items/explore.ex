@@ -21,19 +21,21 @@ defmodule Apiary.WorkItems.Explore do
   #     walk failed (`harness_unresolved`): `:no_result` with the outcome `:error`, and
   #     no registered run;
   #   * ended by its exit (`run_ended`): what the run gave decides, `:questions` or
-  #     `:proposal`. Without either the run is `:cancelled` when the registered run reads as
-  #     cancelled, `:lost` when it reads as lost, and otherwise `:no_result`, with its
-  #     outcome. A run whose outcome is not stored yet reads as `:running`.
+  #     `:proposal`. Without either the run is `:time_limit` when the registered run ended
+  #     with the reason `timeout`, `:cancelled` when it reads as cancelled, `:lost` when it
+  #     reads as lost, and otherwise `:no_result`, with its outcome. A run whose outcome is
+  #     not stored yet reads as `:running`.
   #
   # ## A take in
   #
   # `status/2` is where Explore stands for a live work item, from the runs of its current
-  # take in and whether that take in was confirmed: `:shape` once confirmed; else its
+  # take in and whether that take in has a confirmation that counts (`confirmation/2`; a
+  # move back to Explore's stage or before it withdraws one): `:shape` once confirmed; else its
   # latest run's place, `:proposal` read as `:confirm`; and `:used_up` for a latest run at
-  # `:no_result`, `:lost` or `:cancelled` whose attempt is its `of`, the run limit, where
-  # no run is left. Questions wait for answers at any count of runs, as each answer adds
-  # a run. A take in with no run yet is `:queued`. `with_status/1` derives the same status
-  # in SQL, for a list of work items.
+  # `:no_result`, `:lost`, `:time_limit` or `:cancelled` whose attempt is its `of`, the run
+  # limit, where no run is left. Questions wait for answers at any count of runs, as each
+  # answer adds a run. A take in with no run yet is `:queued`. `with_status/1` derives the
+  # same status in SQL, for a list of work items.
   #
   # `stage/1` is the stage a status is at, as a close records it: `:shape`
   # once confirmed, `:confirm` while the proposal waits, `:explore` otherwise.
@@ -55,6 +57,7 @@ defmodule Apiary.WorkItems.Explore do
   alias Apiary.Harnesses.{RunHarness, WorkflowGap}
   alias Apiary.Repo
   alias Apiary.Runs.Run
+  alias Apiary.Stages.Withdrawals
   alias Apiary.WorkItems.{Confirmation, WorkItem, WorkItemEvent}
 
   @statuses [
@@ -64,6 +67,7 @@ defmodule Apiary.WorkItems.Explore do
     :questions,
     :no_result,
     :lost,
+    :time_limit,
     :cancelled,
     :used_up,
     :shape
@@ -79,7 +83,15 @@ defmodule Apiary.WorkItems.Explore do
   }
 
   @typedoc "Where one run of a take in stands."
-  @type place :: :queued | :running | :proposal | :questions | :no_result | :lost | :cancelled
+  @type place ::
+          :queued
+          | :running
+          | :proposal
+          | :questions
+          | :no_result
+          | :lost
+          | :time_limit
+          | :cancelled
 
   @typedoc "Where Explore stands for a live work item."
   @type status ::
@@ -89,6 +101,7 @@ defmodule Apiary.WorkItems.Explore do
           | :questions
           | :no_result
           | :lost
+          | :time_limit
           | :cancelled
           | :used_up
           | :shape
@@ -151,6 +164,7 @@ defmodule Apiary.WorkItems.Explore do
     cond do
       is_nil(outcome) -> {:running, nil}
       outcome in [:proposal, :questions] -> {outcome, outcome}
+      match?(%Run{reason: "timeout"}, run) -> {:time_limit, nil}
       match?(%Run{state: "cancelled"}, run) -> {:cancelled, nil}
       match?(%Run{state: "lost"}, run) -> {:lost, nil}
       true -> {:no_result, outcome}
@@ -175,7 +189,7 @@ defmodule Apiary.WorkItems.Explore do
       :proposal ->
         :confirm
 
-      place when place in [:no_result, :lost, :cancelled] ->
+      place when place in [:no_result, :lost, :time_limit, :cancelled] ->
         if latest.attempt >= latest.of, do: :used_up, else: place
 
       place ->
@@ -229,12 +243,53 @@ defmodule Apiary.WorkItems.Explore do
 
   ## The status in SQL
 
+  # The SQL of `with_status/1`: a confirmation counts as `confirmations/0` of
+  # `Apiary.Stages.Withdrawals` reads it.
+  @status_sql """
+    SELECT CASE
+      WHEN EXISTS (
+        SELECT 1 FROM work_item_confirmations AS c
+        WHERE c.work_item_id = ? AND c.take_in = ?
+          AND NOT #{Withdrawals.confirmation_withdrawn_sql()}
+      ) THEN 'shape'
+      WHEN l.place IS NULL THEN 'queued'
+      WHEN l.place = 'proposal' THEN 'confirm'
+      WHEN l.place IN ('no_result', 'lost', 'time_limit', 'cancelled') AND l.attempt >= l.of
+        THEN 'used_up'
+      ELSE l.place
+    END AS status
+    FROM (SELECT 1) AS one
+    LEFT JOIN LATERAL (
+      SELECT d.attempt, d.of, CASE
+        WHEN d.state IN ('waiting', 'claimed') THEN 'queued'
+        WHEN d.state = 'handed_over' THEN 'running'
+        WHEN d.end_cause = 'lost' AND d.result_outcome = 'questions' THEN 'questions'
+        WHEN d.end_cause = 'lost' THEN 'lost'
+        WHEN d.end_cause IN ('released', 'closed', 'undone') THEN 'cancelled'
+        WHEN d.end_cause <> 'run_ended' THEN 'no_result'
+        WHEN d.result_outcome IS NULL THEN 'running'
+        WHEN d.result_outcome IN ('proposal', 'questions') THEN d.result_outcome
+        WHEN r.reason = 'timeout' THEN 'time_limit'
+        WHEN r.state = 'cancelled' THEN 'cancelled'
+        WHEN r.state = 'lost' THEN 'lost'
+        ELSE 'no_result'
+      END AS place
+      FROM dispatch_runs AS d
+      LEFT JOIN runs AS r ON r.dispatch_run_id = d.id
+        AND (r.registered_at IS NOT NULL OR r.node_id IS NOT NULL)
+      WHERE d.work_item_id = ? AND d.take_in = ?
+      ORDER BY d.attempt DESC
+      LIMIT 1
+    ) AS l ON true
+  """
+
   # with_status/1 is `query`, whose work items are bound as `:work_item`, with each work
   # item's status as `status/2` gives it, derived in SQL: bound as `:explore_status`, its
   # one column `status`, the status's name as text (`status_name/1`). One `LEFT JOIN
   # LATERAL` per work item: the latest run of the queue of its current take in, its
   # highest `attempt`, read backwards through the unique index on (`work_item_id`,
-  # `take_in`, `attempt`), with its registered run, and whether that take in is confirmed.
+  # `take_in`, `attempt`), with its registered run, and whether that take in has a
+  # confirmation that counts (`Apiary.Stages.Withdrawals`).
   # A run reads from what the run of the queue keeps, as `status/2` reads it. The status of
   # an ended work item is that of its last take in, which `status/2` does not give. For example, the live work items
   # of a workspace that wait for a member, with their status:
@@ -252,41 +307,7 @@ defmodule Apiary.WorkItems.Explore do
     from [work_item: w] in query,
       left_lateral_join:
         s in fragment(
-          """
-          SELECT CASE
-            WHEN EXISTS (
-              SELECT 1 FROM work_item_confirmations AS c
-              WHERE c.work_item_id = ? AND c.take_in = ?
-            ) THEN 'shape'
-            WHEN l.place IS NULL THEN 'queued'
-            WHEN l.place = 'proposal' THEN 'confirm'
-            WHEN l.place IN ('no_result', 'lost', 'cancelled') AND l.attempt >= l.of
-              THEN 'used_up'
-            ELSE l.place
-          END AS status
-          FROM (SELECT 1) AS one
-          LEFT JOIN LATERAL (
-            SELECT d.attempt, d.of, CASE
-              WHEN d.state IN ('waiting', 'claimed') THEN 'queued'
-              WHEN d.state = 'handed_over' THEN 'running'
-              WHEN d.end_cause = 'lost' AND d.result_outcome = 'questions' THEN 'questions'
-              WHEN d.end_cause = 'lost' THEN 'lost'
-              WHEN d.end_cause IN ('released', 'closed', 'undone') THEN 'cancelled'
-              WHEN d.end_cause <> 'run_ended' THEN 'no_result'
-              WHEN d.result_outcome IS NULL THEN 'running'
-              WHEN d.result_outcome IN ('proposal', 'questions') THEN d.result_outcome
-              WHEN r.state = 'cancelled' THEN 'cancelled'
-              WHEN r.state = 'lost' THEN 'lost'
-              ELSE 'no_result'
-            END AS place
-            FROM dispatch_runs AS d
-            LEFT JOIN runs AS r ON r.dispatch_run_id = d.id
-              AND (r.registered_at IS NOT NULL OR r.node_id IS NOT NULL)
-            WHERE d.work_item_id = ? AND d.take_in = ?
-            ORDER BY d.attempt DESC
-            LIMIT 1
-          ) AS l ON true
-          """,
+          @status_sql,
           w.id,
           w.take_in,
           w.id,
@@ -408,11 +429,19 @@ defmodule Apiary.WorkItems.Explore do
     }
   end
 
-  # confirmation/2 is the confirmation of take in `take_in` of the work item `id`, or nil.
+  # confirmation/2 is the newest confirmation of take in `take_in` of the work item `id`
+  # that counts: no later move back to Explore's stage or before it withdrew it
+  # (`Apiary.Stages.Withdrawals`); nil for none.
   @doc false
   @spec confirmation(Ecto.UUID.t(), pos_integer) :: Confirmation.t() | nil
-  def confirmation(id, take_in),
-    do: Repo.one(from c in Confirmation, where: c.work_item_id == ^id and c.take_in == ^take_in)
+  def confirmation(id, take_in) do
+    Repo.one(
+      from [confirmation: c] in Withdrawals.confirmations(),
+        where: c.work_item_id == ^id and c.take_in == ^take_in,
+        order_by: [desc: c.confirmed_at],
+        limit: 1
+    )
+  end
 
   # proposal_version/3 is the version of the proposal the run `attempt` of take in
   # `take_in` of the work item `id` stands at: the number of the newest version of the
@@ -453,6 +482,8 @@ defmodule Apiary.WorkItems.Explore do
   # versions/2 is the type and number of each version of an artifact named `main` that the
   # runs of take in `take_in` of the work item `id` pushed, the versions a review comment
   # of that take in is on. Versions restart per artifact, so a number alone is not enough.
+  # A withdrawal, and every version of an artifact whose newest version is a withdrawal
+  # (`Apiary.Artifacts.withdrawn?/1`), is left out.
   @doc false
   @spec versions(Ecto.UUID.t(), pos_integer) :: MapSet.t({String.t(), pos_integer})
   def versions(id, take_in), do: id |> versions_query(take_in) |> Repo.all() |> MapSet.new()
@@ -485,40 +516,46 @@ defmodule Apiary.WorkItems.Explore do
   defp versions_query(id, take_in) do
     from v in Version,
       join: a in Artifact,
+      as: :artifact,
       on: a.id == v.artifact_id,
       join: d in DispatchRun,
       as: :dispatch,
       on: d.id == v.run_id,
       where: a.work_item_id == ^id and a.name == "main",
       where: d.work_item_id == ^id and d.take_in == ^take_in,
+      where: not v.withdrawn,
+      where: ^Apiary.Artifacts.not_withdrawn_name(),
       select: {a.type, v.number}
   end
 
   # proposal/2 is version `number` of the work item `id`'s proposal named `main`, as a page
-  # shows it (`document/3`).
+  # shows it (`document/4`).
   @doc false
   @spec proposal(Ecto.UUID.t(), pos_integer | nil) ::
           %{text: String.t(), version_id: String.t(), images: [String.t()]} | nil
   def proposal(id, number), do: document(id, "proposal", number)
 
-  # document/3 is version `number` of the work item `id`'s artifact of `type` named `main`,
+  # document/4 is version `number` of the work item `id`'s artifact of `type` named `name`,
   # as a page shows it: `text`, the Markdown of its `text/markdown` file; `version_id`, the
   # version's public id (`av_…`); and `images`, the filenames of its image files, in
   # filename order. The version's `sources.json` is in none of them. Nil for no such
   # version, a version with no Markdown file, or one that cannot be read as UTF-8 text.
   @doc false
-  @spec document(Ecto.UUID.t(), String.t(), pos_integer | nil) ::
+  @spec document(Ecto.UUID.t(), String.t(), pos_integer | nil, String.t()) ::
           %{text: String.t(), version_id: String.t(), images: [String.t()]} | nil
-  def document(_id, _type, nil), do: nil
+  def document(id, type, number, name \\ "main")
 
-  def document(id, type, number) when is_binary(type) and is_integer(number) do
+  def document(_id, _type, nil, _name), do: nil
+
+  def document(id, type, number, name)
+      when is_binary(type) and is_integer(number) and is_binary(name) do
     version =
       Repo.one(
         from v in Version,
           join: a in Artifact,
           on: a.id == v.artifact_id,
           where:
-            a.work_item_id == ^id and a.type == ^type and a.name == "main" and
+            a.work_item_id == ^id and a.type == ^type and a.name == ^name and
               v.number == ^number,
           preload: [files: ^from(f in ArtifactFile, order_by: f.filename)]
       )

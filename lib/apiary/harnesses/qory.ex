@@ -320,22 +320,6 @@ defmodule Apiary.Harnesses.Qory do
   def current, do: head({:branch, @default_branch})
 
   @doc false
-  # newest/0 is the commit whose files a read kept last, nil before any read: what a
-  # reader takes where the commit it wants has no files kept.
-  @spec newest() :: String.t() | nil
-  def newest do
-    git = git()
-
-    Repo.one(
-      from f in "qory_harness_files",
-        where: f.git == ^git and f.path == @root,
-        order_by: [desc: f.inserted_at, desc: f.commit],
-        limit: 1,
-        select: f.commit
-    )
-  end
-
-  @doc false
   # version_commit/1 is the stored commit of `version` (`head/1`), nil for none.
   @spec version_commit(version | nil) :: String.t() | nil
   def version_commit({kind, name} = version)
@@ -382,8 +366,7 @@ defmodule Apiary.Harnesses.Qory do
   # workspace_commit/1 is the stored commit of the Qory harness that `workspace`'s
   # harness settings choose, as the organisation shares them where the workspace sets
   # none (`Apiary.Stacks.workspace_harness/2`), `main`'s with neither. A workspace on a
-  # harness repository reads `main`'s. Nil where that commit's files are not kept: a
-  # reader that must have a commit then takes `newest/0`.
+  # harness repository reads `main`'s. Nil where that commit's files are not kept.
   @spec workspace_commit(Workspace.t() | Ecto.UUID.t()) :: String.t() | nil
   def workspace_commit(%Workspace{} = workspace) do
     organisation = %Organisation{id: workspace.organisation_id}
@@ -454,19 +437,28 @@ defmodule Apiary.Harnesses.Qory do
   # workflows/2 is the workflow names the stack `stack` lists at `commit`, sorted; empty
   # for a stack it does not export, and for a commit with no files kept.
   @spec workflows(String.t() | nil, String.t() | nil) :: [String.t()]
-  def workflows(commit, stack) when is_binary(stack) do
-    decoded(commit, {:workflows, stack}, fn files, exports ->
+  def workflows(commit, stack),
+    do: commit |> workflow_levels(stack) |> Map.keys() |> Enum.sort()
+
+  @doc false
+  # workflow_levels/2 is the access level each workflow the stack `stack` lists at
+  # `commit` declares (`Apiary.Harnesses.Reader.workflow_access/2`), by name; empty for a
+  # stack it does not export, and for a commit with no files kept.
+  @spec workflow_levels(String.t() | nil, String.t() | nil) ::
+          %{String.t() => :read | :write_no_push | :write}
+  def workflow_levels(commit, stack) when is_binary(stack) do
+    decoded(commit, {:workflow_levels, stack}, fn files, exports ->
       with true <- stack in valid_stacks(exports),
            content when is_binary(content) <- Map.get(files, Reader.stack_file(exports, stack)),
            {:ok, %{workflows: workflows}} <- Reader.stack(content) do
-        workflows |> Map.keys() |> Enum.sort()
+        Reader.workflow_levels(workflows)
       else
-        _none -> []
+        _none -> %{}
       end
-    end) || []
+    end) || %{}
   end
 
-  def workflows(_commit, nil), do: []
+  def workflow_levels(_commit, nil), do: %{}
 
   # What `decode` makes of the files of `commit` and their exports, kept by commit; nil
   # for a commit with no files kept.

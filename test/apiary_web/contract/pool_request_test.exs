@@ -395,8 +395,9 @@ defmodule ApiaryWeb.Contract.PoolRequestTest do
       for target <- @targets do
         stale = body(target, -86_400)
 
+        # A member that the request's must_understand lists and Qory Apiary does not read.
         for invalid <- [
-              Map.put(stale, "unknown", true),
+              Map.merge(stale, %{"unknown" => true, "must_understand" => ["/unknown"]}),
               Map.put(stale, "version", 2),
               "not json"
             ] do
@@ -407,7 +408,11 @@ defmodule ApiaryWeb.Contract.PoolRequestTest do
       end
 
       # A body sent again that the contract refuses is refused for its body, not as a replay.
-      raw = Jason.encode!(Map.put(body(@claim), "unknown", true))
+      raw =
+        Jason.encode!(
+          Map.merge(body(@claim), %{"unknown" => true, "must_understand" => ["/unknown"]})
+        )
+
       assert json_response(claim(ctx, raw), 400) == @invalid
       assert json_response(claim(ctx, raw), 400) == @invalid
       assert seen_count() == 0

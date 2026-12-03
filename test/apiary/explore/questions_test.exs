@@ -15,6 +15,7 @@ defmodule Apiary.Explore.QuestionsTest do
       "question" => "Which #{id}?",
       "options" => [],
       "state" => "open",
+      "about" => %{"work_item" => true},
       "asked" => %{"run" => run, "at" => @at}
     }
 
@@ -28,6 +29,9 @@ defmodule Apiary.Explore.QuestionsTest do
       })
 
   defp doc(questions), do: %{"questions" => questions}
+
+  @about_ac3 %{"type" => "acceptance-criteria", "name" => "main", "item" => "ac-3"}
+  @about_ac4 %{"type" => "acceptance-criteria", "name" => "main", "item" => "ac-4"}
 
   # A question run `run` reopened: its answer moved, unchanged, into its history.
   defp reopened(%{"answer" => answer} = question, run) do
@@ -170,7 +174,7 @@ defmodule Apiary.Explore.QuestionsTest do
                {:error, :asked_changed}
     end
 
-    test "refuses the question, context or options of an answered question changed" do
+    test "refuses the question, context, options or about of an answered question changed" do
       question =
         "q1"
         |> answered(12)
@@ -202,6 +206,21 @@ defmodule Apiary.Explore.QuestionsTest do
 
       assert Questions.check_run(newest, doc([Map.delete(question, "context")]), 13) ==
                {:error, :answered_changed}
+
+      # The about stays as the answered question has it: a run changes it on no answered
+      # question.
+      with_about = Map.put(question, "about", @about_ac3)
+
+      for {earlier, given} <- [
+            {with_about, Map.put(with_about, "about", @about_ac4)},
+            {with_about, Map.put(with_about, "about", %{"work_item" => true})}
+          ] do
+        assert Questions.check_run(doc([earlier]), doc([given]), 13) ==
+                 {:error, :answered_changed},
+               inspect({earlier["about"], given["about"]})
+      end
+
+      assert Questions.check_run(doc([with_about]), doc([with_about]), 13) == :ok
 
       # An option's recommended is part of the options: a run adds it, removes it or moves
       # it on no answered question.
@@ -247,6 +266,23 @@ defmodule Apiary.Explore.QuestionsTest do
                  question |> reopened(13) |> Map.put("question", "Delete the 2020 records?"),
                  Map.put(open, "question", "Which month of 2020?")
                ]),
+               13
+             ) == :ok
+
+      # An open question's about is the run's to change, and so is a reopened one's.
+      aimed = Map.put(open, "about", @about_ac3)
+
+      for {earlier, given} <- [
+            {open, aimed},
+            {aimed, Map.put(aimed, "about", @about_ac4)}
+          ] do
+        assert Questions.check_run(doc([earlier]), doc([given]), 13) == :ok,
+               inspect({earlier["about"], given["about"]})
+      end
+
+      assert Questions.check_run(
+               doc([question]),
+               doc([question |> reopened(13) |> Map.put("about", @about_ac3)]),
                13
              ) == :ok
     end
@@ -500,11 +536,12 @@ defmodule Apiary.Explore.QuestionsTest do
                14
              ) == {:error, :decided_changed}
 
-      # While it stays decided or answered, the context stays too.
-      for earlier <- [decided, answered] do
+      # While it stays decided or answered, the context and the about stay too.
+      for earlier <- [decided, answered],
+          {key, value} <- [{"context", "The baskets move."}, {"about", @about_ac3}] do
         assert Questions.check_run(
                  doc([earlier]),
-                 doc([Map.put(earlier, "context", "The baskets move.")]),
+                 doc([Map.put(earlier, key, value)]),
                  14
                ) ==
                  {:error, if(earlier == answered, do: :answered_changed, else: :decided_changed)}
@@ -655,7 +692,38 @@ defmodule Apiary.Explore.QuestionsTest do
     end
   end
 
+  describe "abouts/2" do
+    test "is each about the version adds or changes, in its order" do
+      kept = Map.put(open("q1", 12), "about", @about_ac3)
+      moved = Map.put(open("q2", 12), "about", @about_ac3)
+      added = Map.put(open("q3", 13), "about", @about_ac4)
+
+      newest = doc([kept, open("q2", 12)])
+
+      assert Questions.abouts(newest, doc([kept, moved, added])) ==
+               [{"q2", @about_ac3}, {"q3", @about_ac4}]
+
+      assert Questions.abouts(nil, doc([kept])) == [{"q1", @about_ac3}]
+      assert Questions.abouts(newest, newest) == []
+    end
+  end
+
   describe "answer/4" do
+    test "keeps a question's about beside the answer" do
+      document = doc([Map.put(open("q1", 12), "about", @about_ac3), open("q2", 12)])
+
+      assert {:ok, %{"questions" => [q1, q2]}} =
+               Questions.answer(
+                 document,
+                 [{"q1", nil, "Yes."}, {"q2", nil, "No."}],
+                 "Ann Example",
+                 ~U[2026-11-04 12:00:00Z]
+               )
+
+      assert %{"state" => "answered", "about" => @about_ac3} = q1
+      assert %{"state" => "answered", "about" => %{"work_item" => true}} = q2
+    end
+
     test "keeps an option's recommended on the question it answers" do
       options = [
         %{"title" => "Yes", "explanation" => "Why.", "recommended" => true},

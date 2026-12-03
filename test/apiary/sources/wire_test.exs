@@ -2,10 +2,13 @@ defmodule Apiary.Sources.WireTest do
   # The bodies an adapter posts with the items of a collection and the comments of an item,
   # read as the integration contract has them: every fixture of `source-items/` and
   # `source-item-comments/` vendored from the commit in `.integration-contract-ref`
-  # accepted and read as written, every matching one of `invalid/` refused, and each
-  # member held to its bound, at it and one past it.
+  # accepted and read as written, every matching one of `invalid/` refused, each member
+  # held to its bound, at it and one past it, a member the contract does not define
+  # ignored, and `must_understand`.
   use ExUnit.Case, async: true
 
+  alias Apiary.Contract.MustUnderstand
+  alias Apiary.MustUnderstandPointers, as: Pointers
   alias Apiary.Sources.Wire
 
   @fixtures Path.expand("../../fixtures/integration-contract/adapter", __DIR__)
@@ -13,12 +16,16 @@ defmodule Apiary.Sources.WireTest do
   defp fixture(path), do: @fixtures |> Path.join(path) |> File.read!()
   defp json(path), do: path |> fixture() |> Jason.decode!()
 
+  # Apiary does not build submissions, so the accepted fixtures of their failure reports
+  # (`submission-*` under `changes-failed/`) are left out. Every refused fixture under
+  # `invalid/` stays.
   defp fixtures(pattern),
     do:
       @fixtures
       |> Path.join(pattern)
       |> Path.wildcard()
       |> Enum.map(&Path.relative_to(&1, @fixtures))
+      |> Enum.reject(&(&1 =~ ~r{\Achanges-failed/submission-}))
 
   defp time(value) do
     {:ok, time, 0} = DateTime.from_iso8601(value)
@@ -58,7 +65,13 @@ defmodule Apiary.Sources.WireTest do
       comment_count: item["comment_count"],
       created_at: time(item["created_at"]),
       updated_at: time(item["updated_at"]),
-      target: item["target"] && %{system: item["target"]["system"], path: item["target"]["path"]},
+      target:
+        item["target"] &&
+          %{
+            collection: item["target"]["collection"],
+            system: get_in(item, ["target", "address", "system"]),
+            path: get_in(item, ["target", "address", "path"])
+          },
       truncated: Map.get(item, "truncated", [])
     }
   end
@@ -99,12 +112,17 @@ defmodule Apiary.Sources.WireTest do
   defp without_complete(body), do: Map.delete(body, "complete")
 
   defp item_ok?(item), do: match?({:ok, _}, Wire.items(event_of(item)))
+
+  # A target of the collection `C_1` at `system` and `path`, as the contract writes one.
+  defp target(system, path),
+    do: %{"collection" => "C_1", "address" => %{"system" => system, "path" => path}}
+
   defp comment_ok?(comment), do: match?({:ok, _}, Wire.comments(set_of(comment)))
 
   describe "the contract's fixtures" do
     test "every body of source-items/ is accepted and read as written, raw or decoded" do
       paths = fixtures("source-items/*.json")
-      assert length(paths) == 15
+      assert length(paths) == 19
 
       for name <- ~w(url-empty-port url-port-leading-zeros url-ip-literal),
           do: assert("source-items/acme-tracker-event-#{name}.json" in paths)
@@ -188,7 +206,7 @@ defmodule Apiary.Sources.WireTest do
     test "every invalid body of items and of comments is refused" do
       items = fixtures("invalid/source-items-*.json")
       comments = fixtures("invalid/source-item-comments-*.json")
-      assert length(items) == 22
+      assert length(items) == 25
       assert length(comments) == 3
       assert "invalid/source-item-comments-comment-id-upper-case.json" in comments
 
@@ -207,11 +225,32 @@ defmodule Apiary.Sources.WireTest do
         assert Wire.comments(json(path)) == :error, path
       end
     end
+
+    test "every closed body of items and of comments is read as the body without its undefined member" do
+      readers = [
+        {"source-items-undefined-member.json", :items},
+        {"source-items-item-undefined-member.json", :items},
+        {"source-items-filed-by-undefined-member.json", :items},
+        {"source-items-listing-undefined-member.json", :items},
+        {"source-item-comments-undefined-member.json", :comments},
+        {"source-item-comments-comment-undefined-member.json", :comments},
+        {"source-item-comments-complete-undefined-member.json", :comments}
+      ]
+
+      for {name, kind} <- readers do
+        document = json("closed/" <> name)
+        defined = Pointers.defined(document, Wire.reads(kind))
+        assert defined != document, name
+        assert {:ok, read} = apply(Wire, kind, [document]), name
+        assert apply(Wire, kind, [fixture("closed/" <> name)]) == {:ok, read}, name
+        assert apply(Wire, kind, [defined]) == {:ok, read}, name
+      end
+    end
   end
 
   describe "a failure report" do
     test "every body of changes-failed/ is read as written, raw or decoded" do
-      paths = fixtures("changes-failed/*.json")
+      paths = fixtures("changes-failed/{not-permitted,unreachable}.json")
 
       assert Enum.sort(paths) ==
                ~w(changes-failed/not-permitted.json changes-failed/unreachable.json)
@@ -233,8 +272,10 @@ defmodule Apiary.Sources.WireTest do
     end
 
     test "every invalid one is refused" do
-      paths = fixtures("invalid/changes-failed-*.json")
-      assert length(paths) == 2
+      paths =
+        fixtures("invalid/changes-failed-{unknown-reason,without-comment-id,comment-*}.json")
+
+      assert length(paths) == 6
 
       for path <- paths do
         assert Wire.failed(fixture(path)) == :error, path
@@ -242,8 +283,16 @@ defmodule Apiary.Sources.WireTest do
       end
     end
 
-    test "has exactly its four members, each in range" do
+    test "has its four members, each in range; any other is ignored, unless must_understand lists it" do
+      # `detail` and `target` are a change request's: the schema refuses them here.
       good = json("changes-failed/not-permitted.json")
+      assert {:ok, read} = Wire.failed(good)
+      assert Wire.failed(Map.put(good, "connection_id", "ac_f1xt0re000000000")) == {:ok, read}
+
+      # The reader reads no `detail` and no `target`, which the schema defines.
+      for pointer <- ["/detail", "/target", "/target/collection", "/connection_id"] do
+        assert Wire.failed(Map.put(good, "must_understand", [pointer])) == :error, pointer
+      end
 
       for reason <- ~w(item_gone not_permitted too_long unreachable) do
         assert {:ok, %{reason: atom}} = Wire.failed(%{good | "reason" => reason})
@@ -251,7 +300,8 @@ defmodule Apiary.Sources.WireTest do
       end
 
       for bad <- [
-            Map.put(good, "connection_id", "ac_f1xt0re000000000"),
+            Map.put(good, "detail", "Shorten the comment."),
+            Map.put(good, "target", %{"collection" => "R_1001"}),
             Map.delete(good, "time"),
             Map.delete(good, "reason"),
             %{good | "version" => 2},
@@ -319,24 +369,30 @@ defmodule Apiary.Sources.WireTest do
       assert Wire.items(String.replace(raw, ~s("version":1), ~s("version":1.0))) == :error
     end
 
-    test "a member the schema does not define is refused, at every level" do
-      assert Wire.items(Map.put(event(), "source", "x")) == :error
-      assert Wire.items(event_of(Map.put(item(), "number", 1))) == :error
+    test "a member the schema does not define is ignored, at every level" do
+      targeted = event_of(Map.put(item(), "target", %{"collection" => "C_1"}))
 
-      assert Wire.items(event_of(put_in(item(), ["filed_by", "email"], "a@example.com"))) ==
-               :error
+      for {body, changed} <- [
+            {event(), Map.put(event(), "source", "x")},
+            {event(), Map.put(event(), "Must_Understand", ["/zz"])},
+            {event(), event_of(Map.put(item(), "number", 1))},
+            {event(), event_of(put_in(item(), ["filed_by", "email"], "a@example.com"))},
+            {targeted, event_of(Map.put(item(), "target", %{"collection" => "C_1", "x" => 1}))},
+            {listing_part(), put_in(listing_part(), ["listing", "x"], 1)}
+          ] do
+        assert {:ok, read} = Wire.items(body)
+        assert Wire.items(changed) == {:ok, read}, inspect(changed, limit: 5)
+      end
 
-      assert Wire.items(
-               event_of(
-                 Map.put(item(), "target", %{"system" => "a.example", "path" => "p", "x" => 1})
-               )
-             ) == :error
-
-      assert Wire.items(put_in(listing_part(), ["listing", "x"], 1)) == :error
-      assert Wire.comments(Map.put(set(), "x", 1)) == :error
-      assert Wire.comments(put_in(set(), ["complete", "until"], "2026-10-15T12:00:00Z")) == :error
-      assert Wire.comments(set_of(Map.put(comment(), "x", 1))) == :error
-      assert Wire.comments(set_of(put_in(comment(), ["author", "x"], 1))) == :error
+      for {body, changed} <- [
+            {set(), Map.put(set(), "x", 1)},
+            {set(), put_in(set(), ["complete", "until"], "2026-10-15T12:00:00Z")},
+            {set_of(comment()), set_of(Map.put(comment(), "x", 1))},
+            {set_of(comment()), set_of(put_in(comment(), ["author", "x"], 1))}
+          ] do
+        assert {:ok, read} = Wire.comments(body)
+        assert Wire.comments(changed) == {:ok, read}, inspect(changed, limit: 5)
+      end
     end
 
     test "every required member is required, at every level" do
@@ -522,7 +578,8 @@ defmodule Apiary.Sources.WireTest do
       {:item, ["body"], 0, 65_536},
       {:item, ["filed_by", "name"], 1, 100},
       {:item, ["state_reason"], 0, 64},
-      {:item, ["target", "path"], 1, 200},
+      {:item, ["target", "collection"], 1, 200},
+      {:item, ["target", "address", "path"], 1, 200},
       {:listing, ["listing", "id"], 1, 200},
       {:comments, ["item_ref"], 1, 200},
       {:comment, ["ref"], 1, 200},
@@ -535,7 +592,7 @@ defmodule Apiary.Sources.WireTest do
     defp with_text(:comments, path, value), do: Wire.comments(put_in(set(), path, value))
 
     defp with_text(:item, path, value) do
-      item = Map.put(item(), "target", %{"system" => "code.example", "path" => "a/b"})
+      item = Map.put(item(), "target", target("code.example", "a/b"))
       Wire.items(event_of(put_in(item, path, value)))
     end
 
@@ -724,11 +781,14 @@ defmodule Apiary.Sources.WireTest do
       end
     end
 
-    test "a target is a host name of up to 253 characters and a path" do
+    test "a target is a collection, with an address of a host name of up to 253 characters and a path, or none" do
       at = String.duplicate("a", 253)
 
-      assert {:ok, %{items: [%{target: %{system: ^at, path: "a/b"}}]}} =
-               Wire.items(event_of(Map.put(item(), "target", %{"system" => at, "path" => "a/b"})))
+      assert {:ok, %{items: [%{target: %{collection: "C_1", system: ^at, path: "a/b"}}]}} =
+               Wire.items(event_of(Map.put(item(), "target", target(at, "a/b"))))
+
+      assert {:ok, %{items: [%{target: %{collection: "Q_support", system: nil, path: nil}}]}} =
+               Wire.items(event_of(Map.put(item(), "target", %{"collection" => "Q_support"})))
 
       for system <- [
             "",
@@ -738,12 +798,25 @@ defmodule Apiary.Sources.WireTest do
             "code.example\n",
             nil
           ] do
-        refute item_ok?(Map.put(item(), "target", %{"system" => system, "path" => "a/b"})),
-               inspect(system)
+        refute item_ok?(Map.put(item(), "target", target(system, "a/b"))), inspect(system)
       end
 
-      refute item_ok?(Map.put(item(), "target", %{"system" => "code.example"}))
-      refute item_ok?(Map.put(item(), "target", %{"path" => "a/b"}))
+      for path <- ["a/\tb", "a/\u007fb", "", nil] do
+        refute item_ok?(Map.put(item(), "target", target("code.example", path))), inspect(path)
+      end
+
+      address = %{"system" => "code.example", "path" => "a/b"}
+
+      for target <- [
+            address,
+            %{"address" => address},
+            %{"collection" => "C_1", "address" => Map.delete(address, "path")},
+            %{"collection" => "C_1", "address" => Map.delete(address, "system")},
+            %{"collection" => "C_1", "address" => nil},
+            %{"collection" => ""}
+          ] do
+        refute item_ok?(Map.put(item(), "target", target)), inspect(target)
+      end
     end
 
     test "a listing part is numbered from 1, with a time and whether it completes" do
@@ -924,7 +997,11 @@ defmodule Apiary.Sources.WireTest do
         head <> "[" <> Enum.map_join(1..340_000, ",", fn _ -> "1" end) <> "]}",
         head <> "[" <> Enum.map_join(1..2_000, ",", fn _ -> item end) <> "]}",
         head <> "[" <> String.replace(item, ~s("labels":[]), ~s("labels":) <> many_labels) <> "]}",
-        "{" <> Enum.map_join(1..80_000, ",", &~s("k#{&1}":1)) <> "}",
+        "{" <> Enum.map_join(1..80_000, ",", &~s("k#{&1}":1)) <> "}"
+      ]
+
+      # Objects of 60,000 members the schema does not define, each read quickly.
+      items_read = [
         head <>
           "[" <>
           String.replace(
@@ -939,7 +1016,16 @@ defmodule Apiary.Sources.WireTest do
             ~s("ref":),
             ~s("target":{) <>
               Enum.map_join(1..60_000, "", &~s("k#{&1}":1,)) <>
-              ~s("system":"a","path":"b"},"ref":)
+              ~s("collection":"a"},"ref":)
+          ) <> "]}",
+        head <>
+          "[" <>
+          String.replace(
+            item,
+            ~s("ref":),
+            ~s("target":{"collection":"a","address":{) <>
+              Enum.map_join(1..60_000, "", &~s("k#{&1}":1,)) <>
+              ~s("system":"a","path":"b"}},"ref":)
           ) <> "]}",
         head <>
           "[]," <>
@@ -948,11 +1034,14 @@ defmodule Apiary.Sources.WireTest do
           ~s("id":"a","part":1,"started_at":"2026-10-15T12:00:00Z","complete":true}})
       ]
 
-      comments_bodies = [
+      comments_read = [
         comments_head <>
           "[]," <>
           ~s("complete":{) <>
-          Enum.map_join(1..60_000, "", &~s("k#{&1}":1,)) <> ~s("since":"2026-10-15T12:00:00Z"}}),
+          Enum.map_join(1..60_000, "", &~s("k#{&1}":1,)) <> ~s("since":"2026-10-15T12:00:00Z"}})
+      ]
+
+      comments_bodies = [
         comments_head <> "[" <> Enum.map_join(1..340_000, ",", fn _ -> "{}" end) <> "]}",
         comments_head <>
           "[" <> Enum.map_join(1..3_000, ",", fn _ -> Jason.encode!(comment()) end) <> "]}"
@@ -967,6 +1056,75 @@ defmodule Apiary.Sources.WireTest do
         assert byte_size(body) <= mib
         assert quick(fn -> Wire.comments(body) end) == :error
       end
+
+      for body <- items_read do
+        assert byte_size(body) <= mib
+        assert {:ok, _} = quick(fn -> Wire.items(body) end)
+      end
+
+      for body <- comments_read do
+        assert byte_size(body) <= mib
+        assert {:ok, _} = quick(fn -> Wire.comments(body) end)
+      end
+    end
+  end
+
+  describe "must_understand" do
+    @contract Path.expand("../../fixtures/contract/integration/v1", __DIR__)
+    @schemas %{
+      items: "source-items",
+      comments: "source-item-comments",
+      failed: "changes-failed"
+    }
+
+    defp body(:items), do: event()
+    defp body(:comments), do: set()
+    defp body(:failed), do: json("changes-failed/not-permitted.json")
+
+    test "each reader's members are members its schema defines" do
+      for {kind, name} <- @schemas do
+        schema = Pointers.schema(Path.join(@contract, name <> ".schema.json"))
+        assert Pointers.subset?(Wire.reads(kind), schema), name
+      end
+
+      # The items and the comments read every member their schemas define.
+      for kind <- [:items, :comments] do
+        schema = Pointers.schema(Path.join(@contract, @schemas[kind] <> ".schema.json"))
+        assert Pointers.reads(Wire.reads(kind)) == schema, inspect(kind)
+      end
+    end
+
+    test "a body whose list has only the reader's members is read as without the list" do
+      for kind <- Map.keys(@schemas), body = body(kind) do
+        assert {:ok, read} = apply(Wire, kind, [body])
+        # Every pointer the reader reads, in lists of at most 32.
+        for every <- Enum.chunk_every(Enum.map(Wire.reads(kind), &MustUnderstand.write/1), 32) do
+          assert apply(Wire, kind, [Map.put(body, "must_understand", every)]) == {:ok, read},
+                 inspect(every)
+        end
+      end
+    end
+
+    test "a body whose list has a member its reader does not read, or breaks the bounds, is refused" do
+      for kind <- Map.keys(@schemas),
+          body = body(kind),
+          list <- [
+            ["/zz"],
+            ["/must_understand"],
+            ["/Time"],
+            ["/time", "/time"],
+            ["/time\n"],
+            ["/time~2"],
+            ["/" <> String.duplicate("t", 256)],
+            Enum.map(1..33, &"/time#{&1}"),
+            nil,
+            "/time"
+          ] do
+        assert apply(Wire, kind, [Map.put(body, "must_understand", list)]) == :error,
+               inspect({kind, list})
+      end
+
+      assert Wire.items(Map.put(event(), "must_understand", ["/items/01"])) == :error
     end
   end
 end

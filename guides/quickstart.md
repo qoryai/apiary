@@ -153,13 +153,40 @@ the log-in take you to the workspace.
 
 <!-- feature: secrets -->
 Secrets and variables are under **Workspace settings › Secrets and variables**,
-`/<organisation>/<workspace>/settings/secrets`, in two views; a run receives only its
-security policy. A **secret**, such as a token for a forge, holds one value or several,
-each named by a **value ID**; once saved, a value is never shown again, to anyone, and the
-page lists only names, value IDs and who changed each value and when. A **variable** is a
-plain value of the workspace, such as the address of a package registry. A **locked**
-variable sets aside every repository override of it; no page sets a repository override. Every member reads both views; owners and admins change them. A
-name beginning `QORY_` is reserved for Forager and is refused.
+`/<organisation>/<workspace>/settings/secrets`, in two views. A run's setup commands
+receive the variables when the run starts. A run receives no secrets. A **secret**, such
+as a token for a forge, holds one value or several, each named by a **value ID**; once
+saved, a value is never shown again, to anyone, and the page lists only names, value IDs
+and who changed each value and when. A **variable** is a plain value of the workspace,
+such as the address of a package registry. A **locked** variable sets aside every
+repository override of it; no page sets a repository override. Every member reads both
+views; owners and admins change them. A name beginning `QORY_` is reserved for Qory and is
+refused.
+
+In a walled run, the agent reads only the variables whose names start with `AGENT_`,
+without the prefix: it reads `AGENT_TEST_USER` as `TEST_USER`. A run without a wall
+receives none of these variables, unless its machine accepts them; then it receives every
+variable under the name as typed. The setup container receives every variable, with
+`AGENT_` removed from the names that start with it; if a variable without the prefix has
+the same name, the setup container receives that variable's value. A setup that runs
+inside the agent's container (`wall.setup` inside) receives only the agent's variables.
+`QORY_RUN_SYSTEM` and `QORY_RUN_REPOSITORIES` are not affected. A value that a setup
+command writes into the working folder is readable by the agent. A save refuses `AGENT_`
+alone, `AGENT_` followed by a digit, and a name beginning `AGENT_QORY_`, whatever its
+case.
+<!-- /feature -->
+
+<!-- feature: factory, secrets -->
+A secret with one value can be a **package source**: a token for a private package
+registry, such as one for npm or PyPI packages. On **New secret** or **Edit name and
+note**, tick **Package source for checks**, then enter the registry's hosts, the package
+paths on them, and how the registry takes the token: as a bearer token, as the password of
+a user name, or in a header. From the next run on, the run's gateway sets the token on the
+requests that the run's checks send to those hosts and paths to read packages, so an
+install from the registry works. The checks never hold the token. Use a token that can
+only read packages, and leave the registry's sign-in and token paths out of **Paths**. The
+gateway's access keys must allow stored secrets ([Machines,
+pools and their keys](nodes.md)).
 <!-- /feature -->
 
 Your preferences are under **Your settings › Preferences**, in the menu of your account: the
@@ -199,8 +226,8 @@ Apiary keeps only its public half.
    set: Qory Apiary's `url`, the key's `access_key_id`, and `apiary_public_key`, Qory
    Apiary's key, which the code named and Qory Apiary's signed answer confirmed. The
    address and Qory Apiary's key are the same for every machine connected to this Qory
-   Apiary; only `access_key_id` is the machine's key's. The command works once, for 15
-   minutes.
+   Apiary; only `access_key_id` belongs to the machine's access key. The command works
+   once, for 15 minutes.
 4. The page, which read "Waiting for build-01 to run it.", now says "build-01 is
    connected." with the key and its **Fingerprint**. It is the one `qory` printed; if it
    is not, revoke the key on the **Access key** tab. Select **Done**.
@@ -336,14 +363,19 @@ later.
    there first.” You can change the list later in **Workspace settings › Destinations**,
    which shows the same cards and chooser. Unticking a repository there also stops its
    tickets.
-3. **Model.** **Which model do runs in Main use?** has three fields. In **Key**, keep
-   **Add a key**, the one option while Main has no model provider to reuse. In
-   **Provider**, choose the provider of your key, such as **Anthropic API key**; **About
-   this step**, beside the form, shows where to get a key for the provider you choose.
-   Paste the key in **Key**. For LiteLLM, also enter the proxy's https address in
-   **Address**, such as `https://litellm.example.com`. **Runtime** shows **Claude
-   Code**. In **Default model**, keep the first model or choose another, and select
-   **Continue**. The key is a secret of Main: **Workspace settings › Secrets and
+3. **Model.** **Which models do runs in Main use?** has three fields. In
+   **Provider**, keep **Add a key**, the one option while Main has no model provider to
+   reuse. In **Kind of provider**, choose the provider of your key, such as **Anthropic
+   API key**; **About this step**, beside the form, shows where to get a key for the
+   provider you choose. Paste the key in **Key**. For LiteLLM, which **Kind of provider**
+   lists only with the feature
+   `model_proxies` on, also enter the proxy's https address in **Address**, such as
+   `https://litellm.example.com`. **Runtime** shows **Claude
+   Code**. Under **Model and effort per tier**, choose a **Model** for each of
+   **Thinking**, **Balanced** and **Light**, and an **Effort** where the model has one.
+   For LiteLLM the section is **Model per tier**: type a model id in each tier's
+   **Model**, with no **Effort**. Then select **Continue**, which is enabled once every
+   tier has a model. The key is a secret of Main: **Workspace settings › Secrets and
    variables** lists it, masked, and you replace it there. Only owners and admins add a
    model key.
 4. **Harness.** **Which harness do runs in Main use?** has two choices:
@@ -430,6 +462,22 @@ address**, and enter its address in **Public address**, such as
 `https://github.com/example-org/harness`, without a password or token in it. In
 **Workflow**, choose one of the workflows that the repository's stack lists, and select
 **Save**. **Save** sets only which workflow Main's runs use, not their harness.
+
+A run reads a private harness repository with a read-only token from the integration of the
+account linked to it, such as `example-org/harness` through a GitHub account. The run's
+gateway uses the token only while it fetches the harness, before the first session, and
+the Activity page shows each token sent or refused. Write the repository's address in the
+letter case of the forge, such as `https://github.com/example-org/harness`: **Save**
+refuses `https://github.com/Example-Org/Harness` with "Write the harness source as
+https://github.com/example-org/harness, the case the forge names it in.", and a run of it
+ends with "Write the harness source as https://github.com/example-org/harness, the case
+the forge names it in, then take the work item in again." **Save** also refuses the old
+address of a renamed repository, such as `https://github.com/example-org/old-harness`,
+with "Write the harness source as https://github.com/example-org/harness, its current
+address on the forge." A harness source that an instance admin assigned to Acme gets its token only where
+Qory provides both the run's gateway and its node pool. On a gateway or a node pool of
+Acme, the run ends with "Connect an account that can read … to this organisation, then
+take the work item in again."; connect such an account to Acme.
 
 With the `workflow_model` feature, the Harness page has no workflow choice, and each
 stage runs the workflows set for it. On **Workspace settings › Harness**, select

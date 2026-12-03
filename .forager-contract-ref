@@ -77,9 +77,9 @@
 # registry returned 401, 403 or 429, or could not be reached; and a gateway's report of the
 # states of a run's model keys, a signed POST to `<run.url>/<run_id>/model-keys`, one entry
 # per key and limit window, and its answer, the newest state of each key and window from
-# every gateway, under the run's credential names; and `chosen` and `cooldown_until` on an
-# API credential, the key the model choice names and the end of a key's cooldown at the
-# claim, which the start key never has in the future; and a run that pauses at its
+# every gateway, under the run's credential names; and `cooldown_until` on an API
+# credential, the end of a key's cooldown at the claim, which the default model provider
+# credential never has in the future; and a run that pauses at its
 # model keys' limit, `model_key_limit` on `dev.qory.session.exited` and
 # `dev.qory.run.exited` with the state `paused` and no other state, and `paused` with
 # `model_key_limit` alone and never on a step's exit, the chunks of a
@@ -93,20 +93,62 @@
 # and `dev.qory.run.target_write`, the gateway's report of each write a run sends to a place
 # in another system, with its `system`, `path`, `state` (`started`, `changed`, `refused` or
 # `cut`) and the request's `request_id`; and `resume.runs` of a run configuration, the
-# paused runs a continuation continues, optional.
+# paused runs a continuation continues, optional; and `push_ref` on a host credential's
+# `apply` item, the one ref, in full, that a push through the item may create, update or
+# delete, in the item of a sealed value's `apply` as well, the same or none; and a path
+# segment written `{}` in a policy's and an item's paths; and `session`, optional, on a model
+# keys report: the number of the session open when the gateway made it; and a host
+# credential's `purpose` `push`, the credential only the run's push proxy sets, for qory's
+# push and the calls of its submit step; and 1 to 16 credentials in a run configuration, a
+# secrets request and a sealed plaintext, at most 6 of them API credentials; and
+# `denied-variables.json`, the built-in deny list of variables, with the `forge_tokens` and
+# `model_keys` that a run's variables never carry; and the
+# `codex` runtime of runtimes.json, with a `resume` prefix and path on a runtime; and
+# `account_header` and `account_claim` of an auth, for an OAuth login whose token carries
+# the account id; and `paths` of an API credential; and `unauthorized`, optional, in a
+# secrets request and in a model keys report: the keys that got a 401 from the provider;
+# `usage` of `dev.qory.runtime.result`, the launch's tokens so far, with its `session` and
+# `line`; and `group` of an API credential, its provider's id, each group a key group the
+# gateway rotates, cools and stops apart from the others, at most 6 API credentials across
+# every group, and `group` of a `credential_hosts` entry of `link-run-answer`, with
+# `format`; and `default_model_provider_credential_name`, the name of the default model
+# provider credential, in a run configuration and in `link-run-answer`, and
+# `model_provider_credential_name` in a link join request and its answer; an API
+# credential with no member for the key of the model choice; a model key in a machine's
+# Forager file, a local model provider credential; and the `dev.qory.runtime.result` of
+# a Codex launch, with its outcome and tokens, and `agent` of the `codex` runtime's
+# `model` and `effort` in runtimes.json; and `steps` of a host credential, `read`, with
+# `paths` on each of its `apply` items: the run's proxy also sets the value on a GET or
+# HEAD of a step's container to the items' hosts and paths, and
+# `dev.qory.run.policy_applied` lists it; `must_understand` of an auth, and an auth that
+# takes members the contract does not define; and `NODE_USE_ENV_PROXY` in
+# `denied-variables.json`; and `group` of an API credential, the public id of the provider
+# of the run's model choice; and a run configuration's `variables`, of which a walled run
+# gives the agent only the names that begin with `AGENT_`, with the prefix removed once,
+# and the setup container every name, with `AGENT_` removed; and
+# `dev.qory.session.resume`, whether a session restored the conversation of the paused run
+# that its run continues, `restored`, `not_restored` or `not_asked`, and two
+# `dev.qory.run.log` lines when the read or the write of the transcript fails; and
+# `with_prefix` on a `lost` entry of `dev.qory.run.policy_applied`, what would happen to a
+# variable left out as `not_agent` had it been passed as `AGENT_` followed by its name;
+# and a signed request to the run API whose target has the session's number,
+# `?session=<n>`; and an apply item's `methods`, the HTTP methods that the item sets the
+# value on, absent for every method, in a run configuration and in a sealed value.
 #
 # The lines after the commit are the files copied byte for byte from that commit, each a
 # path from this directory: a schema under priv/contract/, a fixture of fixtures/<path>
 # under test/fixtures/forager-contract/<path>.
-17c5423d15ec75ed8c1688b3829d27b85cc2390d
+42f0a413d231bfc001ce9e62ceefec63215baeea
 priv/contract/api-format.schema.json
 priv/contract/events/runtime.text.schema.json
+priv/contract/events/runtime.result.schema.json
 priv/contract/events/runtime.tool_result.schema.json
 priv/contract/events/runtime.tool_denied.schema.json
 priv/contract/auth.schema.json
 priv/contract/policy.schema.json
 priv/contract/run-configuration.schema.json
 priv/contract/runtimes.json
+priv/contract/denied-variables.json
 priv/contract/secrets-request.schema.json
 priv/contract/secrets-answer.schema.json
 priv/contract/sealed-plaintext.schema.json
@@ -148,11 +190,8 @@ test/fixtures/forager-contract/invalid/model-keys-report-unknown-status.json
 test/fixtures/forager-contract/invalid/model-keys-report-utilization-over-100.json
 test/fixtures/forager-contract/invalid/model-keys-report-window-upper-case.json
 test/fixtures/forager-contract/run-configuration/model-keys-cooling.json
-test/fixtures/forager-contract/invalid/run-configuration-beyond-schema-model-keys-start-cooling.json
-test/fixtures/forager-contract/invalid/run-configuration-beyond-schema-model-keys-two-chosen.json
-test/fixtures/forager-contract/invalid/run-configuration-credentials-api-chosen-false.json
+test/fixtures/forager-contract/invalid/run-configuration-beyond-schema-model-keys-default-cooling.json
 test/fixtures/forager-contract/invalid/run-configuration-credentials-api-cooldown-until-not-a-time.json
-test/fixtures/forager-contract/invalid/run-configuration-credentials-host-chosen.json
 priv/contract/events/session.transcript.schema.json
 test/fixtures/forager-contract/link/link-batch-exited-model-key-limit.json
 test/fixtures/forager-contract/link/link-batch-session-exited-model-key-limit.json
@@ -185,3 +224,34 @@ test/fixtures/forager-contract/invalid/event-target-write-ref-member.json
 test/fixtures/forager-contract/invalid/event-target-write-request-id-upper-case.json
 test/fixtures/forager-contract/invalid/event-target-write-unknown-state.json
 test/fixtures/forager-contract/invalid/event-target-write-without-path.json
+test/fixtures/forager-contract/run-configuration/credentials-forge-push.json
+test/fixtures/forager-contract/run-configuration/push.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-push-ref-branch-name.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-push-ref-tag.json
+test/fixtures/forager-contract/model-keys-report/report-session.json
+test/fixtures/forager-contract/invalid/model-keys-report-session-0.json
+priv/contract/events/run.policy_applied.schema.json
+test/fixtures/forager-contract/run-configuration/steps-read.json
+test/fixtures/forager-contract/invalid/run-configuration-beyond-schema-credentials-harness-steps.json
+test/fixtures/forager-contract/invalid/run-configuration-beyond-schema-credentials-push-steps.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-api-steps.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-steps-no-paths.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-steps-write.json
+test/fixtures/forager-contract/batch/policy-applied-with-prefix-applies.json
+test/fixtures/forager-contract/batch/policy-applied-with-prefix-denied.json
+test/fixtures/forager-contract/batch/policy-applied-with-prefix-endpoint.json
+test/fixtures/forager-contract/batch/policy-applied-with-prefix-fixed.json
+test/fixtures/forager-contract/batch/policy-applied-with-prefix-overridden.json
+test/fixtures/forager-contract/invalid/event-session-resume-cause-too-long.json
+test/fixtures/forager-contract/invalid/event-session-resume-not-restored-no-fix.json
+test/fixtures/forager-contract/invalid/event-session-resume-restored-cause.json
+test/fixtures/forager-contract/invalid/event-session-resume-state-outside.json
+test/fixtures/forager-contract/link/link-batch-session-resume-not-asked.json
+test/fixtures/forager-contract/link/link-batch-session-resume-not-restored.json
+test/fixtures/forager-contract/link/link-batch-session-resume-restored.json
+test/fixtures/forager-contract/run-configuration/credentials-methods.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-apply-methods-duplicate.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-apply-methods-empty.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-apply-methods-lower-case.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-apply-methods-string.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-apply-methods-unknown.json

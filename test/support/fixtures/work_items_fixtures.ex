@@ -18,8 +18,9 @@ defmodule Apiary.WorkItemsFixtures do
   writes them. `attrs` overrides the snapshot: `connection_id` (else a new connection of
   the scope's organisation, `ticket_connection_fixture/1`), `item_id` (else a new ticket
   of that connection with the work item's ref, `source_item_fixture/2`), `external_ref`,
-  `url`, `title`, `collection_title`, `target_system`, `target_path`, `owner_id` and
-  `first_instruction`. The adapter is the connection's.
+  `url`, `title`, `collection_title`, `target_system`, `target_path`,
+  `target_collection_external_ref` (else the target's path, for a work item with a
+  target), `owner_id` and `first_instruction`. The adapter is the connection's.
   """
   def work_item_fixture(%Scope{workspace: workspace, user: user} = scope, attrs \\ %{}) do
     attrs =
@@ -35,6 +36,7 @@ defmodule Apiary.WorkItemsFixtures do
         target_path: "acme/shop",
         owner_id: user.id
       })
+      |> put_target_ref(:target_path)
 
     connection = Repo.get!(Connection, attrs.connection_id)
 
@@ -84,7 +86,8 @@ defmodule Apiary.WorkItemsFixtures do
   A collection of the connection, of the scope's organisation, linked to the scope's
   workspace, with a ref no other collection has, written straight to the database.
   `attrs` overrides `external_ref`, `url`, `title`, `target_system`, `target_path`,
-  `workspace_id`, `backlog` and `items`.
+  `target_collection_external_ref` (else the collection's `external_ref`, for a collection
+  with a target), `workspace_id`, `backlog` and `items`.
   """
   def source_collection_fixture(%Scope{} = scope, %Connection{} = connection, attrs \\ %{}) do
     unique = System.unique_integer([:positive])
@@ -98,6 +101,7 @@ defmodule Apiary.WorkItemsFixtures do
         target_path: nil,
         workspace_id: scope.workspace && scope.workspace.id
       })
+      |> put_target_ref(:external_ref)
 
     Repo.insert!(
       struct!(
@@ -135,7 +139,11 @@ defmodule Apiary.WorkItemsFixtures do
 
     {1, _rows} =
       Repo.update_all(from(c in Collection, where: c.id == ^collection.id),
-        set: [target_system: work_item.target_system, target_path: work_item.target_path]
+        set: [
+          target_collection_external_ref: work_item.target_collection_external_ref,
+          target_system: work_item.target_system,
+          target_path: work_item.target_path
+        ]
       )
 
     Repo.get!(Collection, collection.id)
@@ -177,6 +185,7 @@ defmodule Apiary.WorkItemsFixtures do
         source_created_at: now,
         source_updated_at: now
       })
+      |> put_target_ref(:target_path)
 
     %Item{
       organisation_id: collection.organisation_id,
@@ -241,6 +250,34 @@ defmodule Apiary.WorkItemsFixtures do
   end
 
   @doc """
+  A target of the scope's workspace (`Apiary.Runs.Target`), at forge.example.com acme/shop
+  unless `attrs` sets them, keyed as `work_item_fixture/2` keys the target of a work item
+  of a fresh ticket connection (`ticket_connection_fixture/1`): its adapter, and its path
+  as the collection ref. `{target, attrs}`, where `attrs` contains that connection's id for
+  `work_item_fixture/2`, for a test that writes a target's settings before its work item. Two work
+  items of one connection need two `external_ref`s.
+  """
+  def ticket_target_fixture(%Scope{} = scope, attrs \\ %{}) do
+    connection = ticket_connection_fixture(scope)
+    attrs = Enum.into(attrs, %{system: "forge.example.com", path: "acme/shop"})
+
+    target =
+      Apiary.NodesFixtures.target_fixture(
+        Map.merge(
+          %{
+            organisation_id: scope.organisation.id,
+            workspace_id: scope.workspace.id,
+            adapter_id: connection.adapter_id,
+            collection_external_ref: attrs.path
+          },
+          attrs
+        )
+      )
+
+    {target, %{connection_id: connection.id}}
+  end
+
+  @doc """
   A connected connection of the scope's organisation to a new adapter of the instance,
   the kind of row a work item's ticket comes through, written straight to the database
   so that it needs no feature on (`Apiary.NodesFixtures.connection_fixture/3` goes
@@ -273,6 +310,33 @@ defmodule Apiary.WorkItemsFixtures do
     })
   end
 
+  # The run this fixture writes places the work item in no stage. With the workflow model
+  # on, the next run of such a work item has the workflow of the workspace's stack row
+  # with a workflow, and with none it ends when it is queued
+  # (`Apiary.Harnesses.WalkJob.queue/2`). So a workspace with no such row gets one, for
+  # `explore-a-ticket`, so the next run of the work item waits for its walk.
+  defp explore_workflow!(%WorkItem{organisation_id: organisation_id, workspace_id: id}) do
+    workflow? =
+      Repo.exists?(
+        from s in Apiary.Stacks.Stack,
+          where: s.workspace_id == ^id and not is_nil(s.workflow)
+      )
+
+    if Apiary.Stages.on?() and not workflow? do
+      Repo.insert!(
+        %Apiary.Stacks.Stack{
+          organisation_id: organisation_id,
+          workspace_id: id,
+          owner_organisation_id: organisation_id,
+          workflow: "explore-a-ticket"
+        },
+        on_conflict: :nothing
+      )
+    end
+
+    :ok
+  end
+
   @doc """
   A run of the queue of `work_item`, of its current take in unless `take_in:` says,
   `attempt:` one past the highest of that take in unless given, of 3, written straight to
@@ -287,10 +351,14 @@ defmodule Apiary.WorkItemsFixtures do
   (`push_decided!/3`). A run ended `run_ended` or `lost` is then settled as its end
   settles it (`Apiary.Dispatches.Settle.settle_locked/1`, unless `settle: false`). A run
   ended for a cause its handover gives (`variables_invalid`, `ticket_gone`,
-  `inputs_invalid`, `target_access_gone`) has the outcome `:error`, as the handover writes
-  it. Returns `%{dispatch_run: dispatch_run, run: run_or_nil}`.
+  `inputs_invalid`, `target_access_gone`, `write_without_work_item`,
+  `shared_access_differs`) has the outcome `:error`, as the handover writes
+  it. With the workflow model on, a workspace with no stack row with a workflow first gets
+  one for `explore-a-ticket` (`explore_workflow!/1`). Returns `%{dispatch_run:
+  dispatch_run, run: run_or_nil}`.
   """
   def explore_run_fixture(%WorkItem{} = work_item, opts \\ []) do
+    :ok = explore_workflow!(work_item)
     take_in = Keyword.get(opts, :take_in, work_item.take_in)
     state = Keyword.get(opts, :state, :ended)
     end_cause = if state == :ended, do: Keyword.get(opts, :end_cause, :run_ended)
@@ -322,7 +390,7 @@ defmodule Apiary.WorkItemsFixtures do
       }
       |> DispatchRun.queue_changeset(%{
         work_item_id: work_item.id,
-        step: "explore",
+        step: "workflow",
         take_in: take_in,
         attempt: attempt,
         of: 3,
@@ -334,7 +402,10 @@ defmodule Apiary.WorkItemsFixtures do
           else: [state: state, end_cause: end_cause]
         )
       )
-      |> Ecto.Changeset.change(result_outcome: unformed_outcome(end_cause))
+      |> Ecto.Changeset.change(
+        result_outcome: unformed_outcome(end_cause),
+        end_detail: Keyword.get(opts, :end_detail)
+      )
       |> Repo.insert!()
 
     registered? =
@@ -431,7 +502,9 @@ defmodule Apiary.WorkItemsFixtures do
   for `understood_result/1`, its `message` as a version of the work item's proposal; for
   `questions_result/1`, its questions added, open, to the newest questions, each with the
   id `q<n>` and asked by the run. A question of more than one line keeps its first line
-  as the question and the whole as its context.
+  as the question and the whole as its context. A question given as a map with an
+  `"about"` keeps it, else it is about the work item, and one with a `"context"` keeps
+  that context.
   """
   def push_output!(%DispatchRun{} = dispatch_run, %Run{} = run, %{"verdict" => verdict} = result) do
     work_item = Repo.get!(WorkItem, dispatch_run.work_item_id)
@@ -496,6 +569,7 @@ defmodule Apiary.WorkItemsFixtures do
           "question" => decision["question"],
           "options" => decision["options"],
           "state" => "decided",
+          "about" => %{"work_item" => true},
           "asked" => %{"run" => run.number, "at" => at},
           "decision" => %{
             "option" => decision["option"],
@@ -520,12 +594,18 @@ defmodule Apiary.WorkItemsFixtures do
       "question" => text |> String.trim() |> String.split("\n") |> hd(),
       "options" => question["options"] || [],
       "state" => "open",
+      "about" => question["about"] || %{"work_item" => true},
       "asked" => asked
     }
 
-    if String.contains?(String.trim(text), "\n"),
-      do: Map.put(entry, "context", String.trim(text)),
-      else: entry
+    entry =
+      cond do
+        is_binary(question["context"]) -> Map.put(entry, "context", question["context"])
+        String.contains?(String.trim(text), "\n") -> Map.put(entry, "context", String.trim(text))
+        true -> entry
+      end
+
+    entry
   end
 
   @doc """
@@ -585,6 +665,8 @@ defmodule Apiary.WorkItemsFixtures do
               :ticket_gone,
               :inputs_invalid,
               :target_access_gone,
+              :write_without_work_item,
+              :shared_access_differs,
               :build_failed,
               :harness_unresolved
             ],
@@ -644,4 +726,12 @@ defmodule Apiary.WorkItemsFixtures do
 
     %{"version" => 1, "verdict" => "not_understood", "questions" => questions}
   end
+
+  # `fields` with the collection ref of its target, the value of `key` in `fields`, for a
+  # target that has an address and no ref, so that the row keeps the rule that a row
+  # with a target system has a ref.
+  defp put_target_ref(%{target_system: system} = fields, key) when is_binary(system),
+    do: Map.put_new(fields, :target_collection_external_ref, Map.fetch!(fields, key))
+
+  defp put_target_ref(fields, _key), do: fields
 end

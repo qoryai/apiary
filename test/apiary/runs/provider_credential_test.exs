@@ -16,7 +16,7 @@ defmodule Apiary.Runs.ProviderCredentialTest do
   alias Apiary.{Connections, Policy, Repo}
   alias Apiary.Connections.Connection
   alias Apiary.Policy.{ComposedConfiguration, Render, Rule}
-  alias Apiary.Runs.{ProviderCredential, Registration, Run}
+  alias Apiary.Runs.{ModelKey, ProviderCredential, Registration, Run}
 
   @moduletag needs: :factory
   # Without the `registry` feature, whose members `ApiaryWeb.RegistryTokenTest`
@@ -73,7 +73,9 @@ defmodule Apiary.Runs.ProviderCredentialTest do
 
       decoded = Jason.decode!(document, objects: :ordered_objects)
       names = Enum.map(decoded.values, &elem(&1, 0))
-      assert names == ~w(version security_policy variables credentials model_credential)
+
+      assert names ==
+               ~w(version security_policy variables credentials default_model_provider_credential_name)
 
       name = "#{ctx.provider.public_id}-1"
       assert name =~ ~r/\A[a-z0-9][a-z0-9_.-]{0,63}\z/
@@ -81,6 +83,7 @@ defmodule Apiary.Runs.ProviderCredentialTest do
       assert Jason.decode!(document)["credentials"] == [
                %{
                  "name" => name,
+                 "group" => ctx.provider.public_id,
                  "format" => "anthropic-messages",
                  "endpoint" => "https://api.anthropic.com",
                  "auth" => %{"scheme" => "header", "header" => "x-api-key"},
@@ -88,7 +91,7 @@ defmodule Apiary.Runs.ProviderCredentialTest do
                }
              ]
 
-      assert Jason.decode!(document)["model_credential"] == name
+      assert Jason.decode!(document)["default_model_provider_credential_name"] == name
 
       assert Jason.decode!(document)["security_policy"]["egress"]["allow"] ==
                ["git.example", "api.anthropic.com"]
@@ -101,7 +104,7 @@ defmodule Apiary.Runs.ProviderCredentialTest do
 
       # No key, no secret id, no value id.
       refute document =~ model_key()
-      refute document =~ Repo.get!(Apiary.Secrets.Secret, ctx.run.provider_secret_id).public_id
+      refute document =~ Repo.get!(Apiary.Secrets.Secret, ctx.provider.secret_id).public_id
       refute document =~ ~s("main")
 
       # The reload returns the same bytes, under the same digest, which the run keeps.
@@ -139,15 +142,16 @@ defmodule Apiary.Runs.ProviderCredentialTest do
       assert Apiary.ForagerSchemas.validate("run-configuration.schema.json", document) == :ok
     end
 
-    test "every run of the provider names its start key by the provider and its place", ctx do
-      %{run: run} = ctx
+    test "the default model provider credential of every run of the provider is <provider id>-<place>",
+         ctx do
+      run = Repo.preload(ctx.run, :model_keys)
       {:ok, credential} = ProviderCredential.for_run(run)
       {:ok, again} = ProviderCredential.for_run(%{run | id: Ecto.UUID.generate()})
       assert credential.name == again.name
       assert credential.name == "#{ctx.provider.public_id}-1"
       assert [%{name: name, secret_value_id: id}] = credential.keys
       assert name == credential.name
-      assert [%{"id" => ^id}] = run.model_keys
+      assert [%ModelKey{secret_value_id: ^id}] = run.model_keys
     end
 
     test "a provider row that fails its integrity code leaves no run configuration", ctx do
@@ -163,9 +167,15 @@ defmodule Apiary.Runs.ProviderCredentialTest do
     end
 
     test "a run whose provider is gone has no run configuration", ctx do
+      # A deleted provider's row leaves the run and its key rows with no provider.
       {1, _rows} =
         Repo.update_all(from(r in Run, where: r.id == ^ctx.run.id),
           set: [provider_connection_id: nil]
+        )
+
+      {1, _rows} =
+        Repo.update_all(from(k in ModelKey, where: k.run_id == ^ctx.run.id),
+          set: [connection_id: nil]
         )
 
       {answer, _log} = with_log(fn -> reload(ctx) end)
@@ -174,7 +184,7 @@ defmodule Apiary.Runs.ProviderCredentialTest do
   end
 
   describe "a run with several keys" do
-    test "is given each key of the run, the named key in cooldown last, which the schema takes" do
+    test "is given each key of the run, a key in cooldown last, none chosen, which the schema takes" do
       %{scope: scope} = sign_up_fixture()
       {:ok, _rule} = Policy.allow(scope, nil, %{host: "git.example"})
       until = Apiary.ModelKeysFixtures.in_seconds(3600)
@@ -185,7 +195,6 @@ defmodule Apiary.Runs.ProviderCredentialTest do
             %{value_id: "main", value: model_key()},
             %{value_id: "spare", value: "sk-ant-spare-0123456789"}
           ],
-          choice: %{key: "spare"},
           before_claim: &Apiary.ModelKeysFixtures.key_state!(&1, "spare", until: until)
         )
 
@@ -202,15 +211,119 @@ defmodule Apiary.Runs.ProviderCredentialTest do
                "name" => "#{p}-2",
                "resets_at" => at,
                "cooldown_until" => at,
-               "chosen" => true,
                "pause_for_s" => 60
              }
 
-      assert Jason.decode!(document)["model_credential"] == "#{p}-1"
+      assert Jason.decode!(document)["default_model_provider_credential_name"] == "#{p}-1"
       assert Apiary.Policy.Schema.validate(document) == :ok
       assert Apiary.ForagerSchemas.validate("run-configuration.schema.json", document) == :ok
       refute document =~ model_key()
       refute document =~ "sk-ant-spare"
+    end
+  end
+
+  describe "a run with two key groups of one chain and one API" do
+    # One chain and one API for every row, as when the API of one provider kind is the
+    # API of another, such as a LiteLLM address of OpenRouter's API.
+    @api %{
+      "format" => "anthropic-messages",
+      "endpoint" => "https://api.anthropic.com",
+      "auth" => %{"scheme" => "bearer"}
+    }
+
+    defp provider!(scope, kind, value) do
+      {:ok, provider} =
+        Connections.create_provider(scope, %{provider: kind, keys: [%{value: value}]})
+
+      provider
+    end
+
+    # A key row of each provider of `providers`, in order, the first the default.
+    defp key_rows(providers) do
+      for {provider, position} <- Enum.with_index(providers, 1) do
+        %ModelKey{
+          position: position,
+          name: "#{provider.public_id}-1",
+          default_credential: position == 1,
+          secret_value_id: Ecto.UUID.generate(),
+          connection_id: provider.id,
+          secret_id: provider.secret_id,
+          chain: "organisation",
+          api: @api,
+          pause_for_s: 60
+        }
+      end
+    end
+
+    @tag needs: [:factory, :secrets]
+    test "is given one group for each key group, each with only its keys" do
+      %{scope: scope} = sign_up_fixture()
+      api_key = provider!(scope, "anthropic", "sk-ant-api-key-0123456789")
+      subscription = provider!(scope, "claude-subscription", "sk-ant-oat01-sub-0123456789")
+      keys = key_rows([api_key, subscription])
+      run = %{provider_connection_id: api_key.id, model_keys: keys}
+
+      assert {:ok, %{keys: built}} = ProviderCredential.for_run(run)
+
+      assert Enum.map(built, &{&1.name, &1.entry["group"]}) == [
+               {"#{api_key.public_id}-1", api_key.public_id},
+               {"#{subscription.public_id}-1", subscription.public_id}
+             ]
+
+      # Each session waits for the providers of its key group alone: session 1 for the
+      # default key's, session 2 for the key its settings name.
+      assert Run.session_provider_ids(run, 1) == [api_key.id]
+
+      run =
+        Map.merge(run, %{
+          dispatch_run_id: Ecto.UUID.generate(),
+          session_settings: %{
+            "2" => %{"model_provider_credential_name" => "#{subscription.public_id}-1"}
+          }
+        })
+
+      sessions = [%Apiary.Stages.Session{forager_session: 2, stage_entry: 2}]
+      assert Run.session_provider_ids(run, 2, sessions) == [subscription.id]
+    end
+
+    @tag needs: [:factory, :secrets]
+    test "a provider that fails its integrity code is not of the default key's group" do
+      %{scope: scope} = sign_up_fixture()
+      first = provider!(scope, "anthropic", "sk-ant-api-first-0123456789")
+      second = provider!(scope, "anthropic", "sk-ant-api-second-0123456789")
+      run = %{provider_connection_id: first.id, model_keys: key_rows([first, second])}
+
+      assert Run.session_provider_ids(run, 1) == [first.id, second.id]
+
+      # A name written without a new code.
+      {1, _rows} =
+        Repo.update_all(from(c in Connection, where: c.id == ^second.id),
+          set: [name: "Changed outside Qory Apiary"]
+        )
+
+      assert Run.session_provider_ids(run, 1) == [first.id]
+    end
+
+    test "key_groups/2 groups the rows whose provider is not in the map by chain and API" do
+      organisation_id = Ecto.UUID.generate()
+
+      known = %Connection{
+        id: Ecto.UUID.generate(),
+        public_id: "con_known",
+        organisation_id: organisation_id,
+        provider_kind: "anthropic",
+        chain: "organisation",
+        settings: "{}"
+      }
+
+      unknown = %{known | id: Ecto.UUID.generate(), public_id: "con_unknown"}
+      [a, b, c] = key_rows([known, unknown, known])
+      d = %{c | position: 4, connection_id: nil}
+
+      assert ProviderCredential.key_groups([a, b, c, d], %{known.id => known}) == [
+               [a, c],
+               [b, d]
+             ]
     end
   end
 
@@ -313,7 +426,8 @@ defmodule Apiary.Runs.ProviderCredentialTest do
       assert document
              |> Jason.decode!(objects: :ordered_objects)
              |> Map.get(:values)
-             |> Enum.map(&elem(&1, 0)) == ~w(version variables credentials model_credential)
+             |> Enum.map(&elem(&1, 0)) ==
+               ~w(version variables credentials default_model_provider_credential_name)
 
       assert Apiary.Policy.Schema.validate(document) == :ok
       assert {:ok, %{settings: ^document, digest: digest}} = reload(Map.put(ctx, :scope, scope))
@@ -322,6 +436,7 @@ defmodule Apiary.Runs.ProviderCredentialTest do
   end
 
   describe "a setting's host" do
+    @tag needs: [:factory, :model_proxies]
     test "is the host of the address the run's API takes its endpoint from" do
       %{scope: scope} = sign_up_fixture()
 
@@ -332,23 +447,68 @@ defmodule Apiary.Runs.ProviderCredentialTest do
           keys: [%{value_id: "main", value: "sk-team"}]
         })
 
-      run = %{
-        provider_connection_id: litellm.id,
-        provider_api: %{
+      key = %ModelKey{
+        position: 1,
+        name: "model-1",
+        default_credential: true,
+        secret_value_id: Ecto.UUID.generate(),
+        connection_id: litellm.id,
+        secret_id: litellm.secret_id,
+        chain: "organisation",
+        api: %{
           "format" => "anthropic-messages",
           "endpoint" => "https://litellm.example.com",
           "auth" => %{"scheme" => "bearer"}
         },
-        model_keys: [%{"id" => Ecto.UUID.generate(), "name" => "model-1", "pause_for_s" => 60}]
+        pause_for_s: 60
       }
+
+      run = %{provider_connection_id: litellm.id, model_keys: [key]}
 
       assert {:ok, %{hosts: ["litellm.example.com"], keys: [%{entry: entry}]}} =
                ProviderCredential.for_run(run)
 
       assert Jason.encode!(entry) ==
-               ~s({"name":"model-1","format":"anthropic-messages",) <>
+               ~s({"name":"model-1","group":"#{litellm.public_id}",) <>
+                 ~s("format":"anthropic-messages",) <>
                  ~s("endpoint":"https://litellm.example.com","auth":{"scheme":"bearer"},) <>
                  ~s("pause_for_s":60})
+    end
+  end
+
+  describe "an API's auth" do
+    test "is written with every member the contract's auth defines but must_understand" do
+      schema =
+        Application.app_dir(:apiary, ["priv", "contract", "auth.schema.json"])
+        |> File.read!()
+        |> Jason.decode!()
+
+      members = ProviderCredential.auth_members()
+
+      assert Enum.sort(members) ==
+               Enum.sort(Map.keys(schema["properties"]) -- ["must_understand"])
+
+      # The names that the auth's `must_understand` may list, in the schema's order.
+      assert get_in(schema, ["properties", "must_understand", "items", "pattern"]) ==
+               "^/(?:" <> Enum.join(members, "|") <> ")$"
+    end
+
+    test "leaves out a member the contract does not define, and must_understand" do
+      api = %{
+        "format" => "anthropic-messages",
+        "endpoint" => "https://api.anthropic.com",
+        "auth" => %{
+          "scheme" => "header",
+          "header" => "x-api-key",
+          "zz" => 1,
+          "must_understand" => ["/header"]
+        }
+      }
+
+      assert Jason.encode!(ProviderCredential.entry("model-1", "anthropic", api)) ==
+               ~s({"name":"model-1","group":"anthropic","format":"anthropic-messages",) <>
+                 ~s("endpoint":"https://api.anthropic.com",) <>
+                 ~s("auth":{"scheme":"header","header":"x-api-key"}})
     end
   end
 

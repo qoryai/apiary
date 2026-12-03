@@ -59,7 +59,7 @@ defmodule ApiaryWeb.ArtifactLive.TypesTest do
 
     assert has_element?(
              view,
-             "#artifact-types-standard-table #artifact-type-explainer",
+             "#artifact-types-standard-table #artifact-type-walkthrough",
              "Document"
            )
 
@@ -113,12 +113,12 @@ defmodule ApiaryWeb.ArtifactLive.TypesTest do
         do: refute(has_element?(view, "#artifact-type-#{name}-switch"), name)
 
     assert has_element?(view, ~s(#artifact-type-mockup-switch[aria-checked="true"]))
-    assert has_element?(view, ~s(#artifact-type-explainer-switch[aria-checked="false"]))
+    assert has_element?(view, ~s(#artifact-type-walkthrough-switch[aria-checked="false"]))
 
     assert has_element?(
              view,
-             ~s(label[for="artifact-type-explainer-switch"]),
-             "Use explainer in this workspace"
+             ~s(label[for="artifact-type-walkthrough-switch"]),
+             "Use walkthrough in this workspace"
            )
   end
 
@@ -157,7 +157,7 @@ defmodule ApiaryWeb.ArtifactLive.TypesTest do
 
     try do
       {:ok, _version} =
-        Artifacts.push({:run, run}, work_item, "explainer", [
+        Artifacts.push({:run, run}, work_item, "walkthrough", [
           %{filename: "notes.md", content_type: "text/markdown", binary: "# Notes"}
         ])
     after
@@ -168,8 +168,8 @@ defmodule ApiaryWeb.ArtifactLive.TypesTest do
     {:ok, view, _html} = live(ctx.conn, types_path(ctx.scope))
 
     for {name, line} <- [
-          {"explainer",
-           "explainer cannot be switched off: work items of this workspace have artifacts of this type."},
+          {"walkthrough",
+           "walkthrough cannot be switched off: work items of this workspace have artifacts of this type."},
           {"mockup", "mockup cannot be switched off: the current process uses it."},
           {"screenshot",
            "screenshot cannot be switched off: a process version in use includes it."}
@@ -243,11 +243,16 @@ defmodule ApiaryWeb.ArtifactLive.TypesTest do
     html =
       view
       |> form("#artifact-type-form",
-        artifact_type: %{name: "explainer", base_view: "document", size_mib: "2", max_files: "3"}
+        artifact_type: %{
+          name: "walkthrough",
+          base_view: "document",
+          size_mib: "2",
+          max_files: "3"
+        }
       )
       |> render_submit()
 
-    assert html =~ "Choose another name: explainer is a standard type."
+    assert html =~ "Choose another name: walkthrough is a standard type."
 
     view
     |> form("#artifact-type-form",
@@ -381,6 +386,216 @@ defmodule ApiaryWeb.ArtifactLive.TypesTest do
            )
   end
 
+  describe "the type that the process marks deliver" do
+    @line "#artifact-types-set-by-harness"
+    @line_text "Set by the harness. To change it, change the harness, then use Update from harness."
+
+    # The current process version marks `submission` `deliver`.
+    setup ctx do
+      version = Processes.current(ctx.scope.workspace)
+
+      delivered = [
+        %{
+          "name" => "submission",
+          "base_view" => "structured",
+          "deliver" => %{"send" => "end_of_run"}
+        }
+      ]
+
+      {1, _rows} =
+        Repo.update_all(from(v in Processes.Version, where: v.id == ^version.id),
+          set: [template: Map.put(version.template || %{}, "artifact_types", delivered)]
+        )
+
+      submission =
+        Artifacts.type(ctx.scope.workspace, "submission") ||
+          custom!(ctx.scope, %{
+            "name" => "submission",
+            "base_view" => "structured",
+            "json_schema" => %{"type" => "object"}
+          })
+
+      other =
+        custom!(ctx.scope, %{
+          "name" => "bid-set",
+          "base_view" => "structured",
+          "json_schema" => %{"type" => "object"}
+        })
+
+      %{submission: submission, other: other}
+    end
+
+    test "shows the badge, no row menu, and the line with a link to Harness settings", ctx do
+      {:ok, view, _html} = live(ctx.conn, types_path(ctx.scope))
+      row = "#artifact-type-#{ctx.submission.public_id}"
+
+      assert has_element?(view, row, "Set by the harness")
+      refute has_element?(view, "#{row}-menu")
+      refute has_element?(view, "#{row} a", "Edit")
+      refute has_element?(view, "#{row} a", "Delete")
+
+      # The other custom type keeps its menu and has no badge.
+      assert has_element?(view, "#artifact-type-#{ctx.other.public_id}-menu")
+      refute has_element?(view, "#artifact-type-#{ctx.other.public_id}", "Set by the harness")
+
+      text = view |> element(@line) |> render() |> LazyHTML.from_fragment() |> LazyHTML.text()
+      assert String.trim(text) == @line_text
+
+      harness = ~p"/#{ctx.scope.organisation}/#{ctx.scope.workspace}/settings/harness"
+      assert has_element?(view, ~s(#{@line} a[href="#{harness}"]), "Update from harness")
+    end
+
+    test "goes back to the list from the edit and delete paths, and changes nothing", ctx do
+      list = types_path(ctx.scope)
+
+      for tail <- ["edit", "delete"] do
+        path = types_path(ctx.scope, "/#{ctx.submission.public_id}/#{tail}")
+
+        assert {:error, {:live_redirect, %{to: ^list}}} = live(ctx.conn, path)
+        {:ok, view, _html} = live(ctx.conn, list)
+        refute has_element?(view, "#artifact-type-form")
+        refute has_element?(view, "#artifact-type-delete")
+        assert has_element?(view, @line)
+      end
+
+      assert unchanged?(ctx)
+    end
+
+    test "refuses a save and a delete sent for the type, with no page that offers them", ctx do
+      {:ok, view, _html} = live(ctx.conn, types_path(ctx.scope))
+
+      render_hook(view, "delete", %{"id" => ctx.submission.public_id})
+      assert_patch(view, types_path(ctx.scope))
+      assert unchanged?(ctx)
+      refute render(view) =~ "That type is no longer here."
+
+      # The type becomes one that the process delivers while its form is open.
+      version = Processes.current(ctx.scope.workspace)
+
+      set_template!(version, Map.delete(version.template, "artifact_types"))
+
+      {:ok, view, _html} =
+        live(ctx.conn, types_path(ctx.scope, "/#{ctx.submission.public_id}/edit"))
+
+      set_template!(version, version.template)
+
+      view
+      |> form("#artifact-type-form",
+        artifact_type: %{size_mib: "0.5", json_schema: ~s({"type":"array"})}
+      )
+      |> render_submit()
+
+      assert_patch(view, types_path(ctx.scope))
+      assert unchanged?(ctx)
+    end
+
+    defp set_template!(version, template) do
+      {1, _rows} =
+        Repo.update_all(from(v in Processes.Version, where: v.id == ^version.id),
+          set: [template: template]
+        )
+    end
+
+    defp unchanged?(ctx) do
+      type = Artifacts.type(ctx.scope.workspace, "submission")
+
+      {type.size_limit, type.json_schema} ==
+        {ctx.submission.size_limit, ctx.submission.json_schema}
+    end
+
+    test "shows no badge and no line where no version sets the type", ctx do
+      {1, _rows} =
+        Repo.update_all(
+          from(v in Processes.Version, where: v.workspace_id == ^ctx.scope.workspace.id),
+          set: [template: nil]
+        )
+
+      {:ok, view, _html} = live(ctx.conn, types_path(ctx.scope))
+      row = "#artifact-type-#{ctx.submission.public_id}"
+
+      assert has_element?(view, "#{row}-menu")
+      refute has_element?(view, row, "Set by the harness")
+      refute has_element?(view, "#artifact-types-set-by-harness")
+    end
+  end
+
+  describe "a custom type that the harness defines with a schema and does not deliver" do
+    # The current process version has the entry of `submission`, with its schema and no
+    # `deliver`, as Update from harness saves it.
+    setup ctx do
+      version = Processes.current(ctx.scope.workspace)
+
+      entry = %{
+        "name" => "submission",
+        "base_view" => "structured",
+        "json_schema" => %{"type" => "object", "required" => ["summary"]}
+      }
+
+      {1, _rows} =
+        Repo.update_all(from(v in Processes.Version, where: v.id == ^version.id),
+          set: [template: Map.put(version.template || %{}, "artifact_types", [entry])]
+        )
+
+      submission =
+        Artifacts.type(ctx.scope.workspace, "submission") ||
+          custom!(ctx.scope, %{
+            "name" => "submission",
+            "base_view" => "structured",
+            "json_schema" => %{"type" => "object"}
+          })
+
+      %{submission: submission, version: version}
+    end
+
+    test "shows Set by the harness with no Edit, and refuses an edit", ctx do
+      {:ok, view, _html} = live(ctx.conn, types_path(ctx.scope))
+      row = "#artifact-type-#{ctx.submission.public_id}"
+
+      assert has_element?(view, row, "Set by the harness")
+      refute has_element?(view, "#{row}-menu")
+      refute has_element?(view, "#{row} a", "Edit")
+      assert has_element?(view, "#artifact-types-set-by-harness")
+
+      assert {:error, :set_by_harness} =
+               Artifacts.update_type(ctx.scope, ctx.submission, %{"size_limit" => 1000})
+    end
+
+    test "shows one line for two types that the harness sets", ctx do
+      findings = %{
+        "name" => "findings",
+        "base_view" => "structured",
+        "json_schema" => %{"type" => "object"}
+      }
+
+      version = Repo.get!(Processes.Version, ctx.version.id)
+
+      {1, _rows} =
+        Repo.update_all(from(v in Processes.Version, where: v.id == ^version.id),
+          set: [
+            template: Map.update!(version.template, "artifact_types", &(&1 ++ [findings]))
+          ]
+        )
+
+      other = custom!(ctx.scope, findings)
+      {:ok, view, html} = live(ctx.conn, types_path(ctx.scope))
+
+      assert has_element?(
+               view,
+               "#artifact-type-#{ctx.submission.public_id}",
+               "Set by the harness"
+             )
+
+      assert has_element?(view, "#artifact-type-#{other.public_id}", "Set by the harness")
+
+      assert html
+             |> LazyHTML.from_document()
+             |> LazyHTML.query("#artifact-types-set-by-harness")
+             |> Enum.count() == 1
+
+      assert length(String.split(html, "Set by the harness. To change it")) == 2
+    end
+  end
+
   describe "?name=" do
     test "opens the add form with a free, well-formed name filled in", ctx do
       {:ok, view, _html} = live(ctx.conn, types_path(ctx.scope, "?name=demo-findings"))
@@ -394,7 +609,7 @@ defmodule ApiaryWeb.ArtifactLive.TypesTest do
     test "opens the form empty for a malformed name or one a type has", ctx do
       custom!(ctx.scope, %{"name" => "bid-set", "base_view" => "document"})
 
-      for name <- ["Bid Set", "bid-set", "explainer", "%3Cb%3E"] do
+      for name <- ["Bid Set", "bid-set", "walkthrough", "%3Cb%3E"] do
         {:ok, view, _html} = live(ctx.conn, types_path(ctx.scope, "?name=#{name}"))
         assert has_element?(view, "#artifact-type-form"), name
 
@@ -409,7 +624,7 @@ defmodule ApiaryWeb.ArtifactLive.TypesTest do
     test "opens the form empty for a standard type the workspace hides", ctx do
       show!(ctx.scope, ["mockup"])
 
-      {:ok, view, _html} = live(ctx.conn, types_path(ctx.scope, "?name=explainer"))
+      {:ok, view, _html} = live(ctx.conn, types_path(ctx.scope, "?name=walkthrough"))
 
       assert has_element?(
                view,

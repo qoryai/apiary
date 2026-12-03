@@ -6,7 +6,8 @@ defmodule Apiary.Harnesses.Reader do
   settings row keeps it. Pure:
   bytes in, a value or a reason out. Of a harness section and a stack's modules it reads
   the source keys and nothing else; a stack's `workflows` it returns as written, and of
-  a workflow it reads the access level alone (`workflow_access/2`). It splits no URL.
+  a workflow it reads the access level (`workflow_access/2`), the plan type
+  (`workflow_plan/2`) and whether it judges (`non_judging/1`). It splits no URL.
 
   ## Limits
 
@@ -58,6 +59,13 @@ defmodule Apiary.Harnesses.Reader do
   custom type's full definition. `template/1` returns the list as written, and nil when
   the key is absent. The schema has no list of standard types, so the caller checks what
   the list means for the workspaces made from the template.
+
+  The schema has no `submit`, which an earlier version of the file had. `template/1` drops
+  it before the check, so a `submit` of any shape is neither refused nor returned.
+
+  The schema also takes an optional `type_settings`, with `json_schema`, the JSON Schema
+  of the type settings of a run. `template/1` returns `json_schema` as written, and nil
+  when the key is absent.
   """
 
   alias Apiary.Kinds.{Budget, Schema}
@@ -82,9 +90,9 @@ defmodule Apiary.Harnesses.Reader do
   # and carriage return, DEL, and C1.
   @control ~r/[\x{00}-\x{08}\x{0B}\x{0C}\x{0E}-\x{1F}\x{7F}-\x{9F}]/u
 
-  # The machine's keys of a harness section (qory contracts/harness/v1/config.schema.json):
-  # a section with these alone is not a document.
-  @machine_keys ~w(runtime model effort tiers force update home links launch)
+  # The machine harness settings of a harness section (qory
+  # contracts/harness/v1/config.schema.json): a section with these alone is not a document.
+  @machine_harness_settings ~w(runtime model effort tiers force update home links launch)
 
   @constr_options [
     detailed_constr: true,
@@ -127,8 +135,10 @@ defmodule Apiary.Harnesses.Reader do
 
   @typedoc """
   A factory's `process.yaml`: its texts, the workspace type, the stack its workflows run
-  on, `process`, the `qory.process/v1` document as written, and `artifact_types`, the
-  artifact types its workspaces use as written, nil when the key is absent.
+  on, `process`, the `qory.process/v1` document as written, `artifact_types`, the
+  artifact types its workspaces use as written, nil when the key is absent, and
+  `type_settings`, the JSON Schema of the type settings of a run as written, nil when the
+  key is absent.
   """
   @type template :: %{
           name: String.t(),
@@ -137,7 +147,8 @@ defmodule Apiary.Harnesses.Reader do
           type: String.t(),
           stack: String.t(),
           process: map,
-          artifact_types: [map] | nil
+          artifact_types: [map] | nil,
+          type_settings: map | nil
         }
 
   # qory's process.schema.json, under the application's priv.
@@ -160,10 +171,6 @@ defmodule Apiary.Harnesses.Reader do
   @spec max_depth() :: pos_integer
   def max_depth, do: @max_depth
 
-  @doc "The machine's keys of a harness section: a section with these alone is no document."
-  @spec machine_keys() :: [String.t()]
-  def machine_keys, do: @machine_keys
-
   @doc false
   # control_character?/1 is whether `text` has a control character no file may contain.
   @spec control_character?(String.t()) :: boolean
@@ -171,8 +178,8 @@ defmodule Apiary.Harnesses.Reader do
 
   @doc """
   harness/1 is the harness section of a `qory.yaml` or `harness.yaml`: `{:ok, section}`,
-  `:none` for a file with no `harness` section or one with the machine's keys alone, or
-  `{:error, reason}`.
+  `:none` for a file with no `harness` section or one with machine harness settings
+  alone, or `{:error, reason}`.
   """
   @spec harness(binary) :: {:ok, map} | :none | {:error, reason}
   def harness(bytes) when is_binary(bytes) do
@@ -187,7 +194,7 @@ defmodule Apiary.Harnesses.Reader do
   defp section(nil), do: :none
 
   defp section(%{} = section) do
-    if Enum.all?(Map.keys(section), &(&1 in @machine_keys)),
+    if Enum.all?(Map.keys(section), &(&1 in @machine_harness_settings)),
       do: :none,
       else: {:ok, section}
   end
@@ -242,15 +249,52 @@ defmodule Apiary.Harnesses.Reader do
 
   @doc """
   workflow_access/2 is the access level a stack's `workflows` declare for the workflow
-  `name`, `workflows.<name>.access`: `:write` for `write`, and `:read` for `read`, for
-  any other value, and where the key or the workflow is absent.
+  `name`, `workflows.<name>.access`: `:write` for `write`, `:write_no_push` for
+  `write-no-push` (a writable checkout that has no push credential), and `:read` for
+  `read`, for any other value, and where the key or the workflow is absent.
   """
-  @spec workflow_access(map, String.t()) :: :read | :write
+  @spec workflow_access(map, String.t()) :: :read | :write_no_push | :write
   def workflow_access(workflows, name) when is_map(workflows) and is_binary(name) do
     case workflows do
       %{^name => %{"access" => "write"}} -> :write
+      %{^name => %{"access" => "write-no-push"}} -> :write_no_push
       _read_or_none -> :read
     end
+  end
+
+  @doc """
+  workflow_plan/2 is `workflows.<name>.plan`, the artifact type of the plan of the
+  workflow `name`: the value where it is a string of an artifact type's form (lowercase
+  letters and digits in groups joined by single hyphens, at most 64 bytes), and nil for any
+  other value and where the key or the workflow is absent.
+  """
+  @spec workflow_plan(map, String.t()) :: String.t() | nil
+  def workflow_plan(workflows, name) when is_map(workflows) and is_binary(name) do
+    case workflows do
+      %{^name => %{"plan" => plan}} when is_binary(plan) and byte_size(plan) <= 64 ->
+        if Regex.match?(~r/\A[a-z0-9]+(-[a-z0-9]+)*\z/, plan), do: plan, else: nil
+
+      _none_or_invalid ->
+        nil
+    end
+  end
+
+  @doc """
+  workflow_levels/1 is the access level of each workflow a stack's `workflows` list, by
+  name (`workflow_access/2`).
+  """
+  @spec workflow_levels(map) :: %{String.t() => :read | :write_no_push | :write}
+  def workflow_levels(workflows) when is_map(workflows),
+    do: Map.new(workflows, fn {name, _entry} -> {name, workflow_access(workflows, name)} end)
+
+  @doc """
+  non_judging/1 is the names of the workflows a stack's `workflows` list whose entry has
+  `judges: false`, sorted: a run of such a workflow need not push a verdict. An absent
+  key, `judges: true` and any other value leave the workflow out: it judges.
+  """
+  @spec non_judging(map) :: [String.t()]
+  def non_judging(workflows) when is_map(workflows) do
+    Enum.sort(for {name, %{"judges" => false}} when is_binary(name) <- workflows, do: name)
   end
 
   @doc """
@@ -400,6 +444,8 @@ defmodule Apiary.Harnesses.Reader do
           {:ok, template} | {:error, reason | {:invalid_artifact_type, String.t()}}
   def template(bytes) when is_binary(bytes) do
     with {:ok, file} <- parse(bytes) do
+      file = if is_map(file), do: Map.delete(file, "submit"), else: file
+
       case JSV.validate(file, template_root(), cast: false) do
         {:ok, _file} ->
           template_file(file)
@@ -419,7 +465,8 @@ defmodule Apiary.Harnesses.Reader do
        type: file["type"],
        stack: file["stack"],
        process: Apiary.Processes.with_description_line_breaks(file["process"]),
-       artifact_types: file["artifact_types"]
+       artifact_types: file["artifact_types"],
+       type_settings: get_in(file, ["type_settings", "json_schema"])
      }}
   end
 

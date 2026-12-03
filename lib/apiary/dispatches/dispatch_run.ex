@@ -30,8 +30,10 @@ defmodule Apiary.Dispatches.DispatchRun do
   #
   # `state` is `:waiting`, `:claimed`, `:handed_over` or `:ended`. An ended run has its
   # end cause, `end_cause`, and only an ended one has it (`end_causes/0`). `end_detail` is
-  # the refusal's code of a run ended `run_refused`, or the failure code of a run ended
-  # `harness_unresolved`, nil for any other. `queued_at`
+  # the refusal's code of a run ended `run_refused`, the failure code of a run ended
+  # `harness_unresolved`, or `names_<count>` or `bytes_<bytes>` of a run ended
+  # `variables_invalid` for the variables of its workspace and target, nil for any other.
+  # `queued_at`
   # orders the queue, oldest first.
   #
   # `result_outcome` is what the run gave once Qory reads it as decided
@@ -74,7 +76,7 @@ defmodule Apiary.Dispatches.DispatchRun do
   # does not apply to the workspace, has settings that no longer fit the catalogue's entry
   # of its kind or a kind the catalogue no longer has, or has an endpoint address that
   # fails the endpoint rule (`provider_gone`); no longer serves the runtime
-  # (`runtime_unserved`); no longer has the chosen key (`key_gone`); or has no model for
+  # (`runtime_unserved`); has no key (`key_gone`); or has no model for
   # the run, or no longer offers the chosen effort value (`model_gone`)
   # (`Apiary.Dispatches.RunSettings`), 410 gone;
   # `secrets_not_allowed`, a claimed explore run whose model choice has a provider, whose
@@ -89,7 +91,22 @@ defmodule Apiary.Dispatches.DispatchRun do
   # walk failed (`Apiary.Harnesses.WalkJob`), with the outcome `error` and the walk's
   # failure code kept as `end_detail`; `target_access_gone`, a claimed run that could not
   # be given access to its target, because the integration that brings in the target no
-  # longer reaches it, with the outcome `error`, which no code gives yet.
+  # longer reaches it, with the outcome `error`, which no code gives yet;
+  # `write_without_work_item`, a claimed run with write access and no work item, so with
+  # no branch to limit its push credential to (`Apiary.Runs.RunCredentials`), with the
+  # outcome `error`; `shared_access_differs`, a claimed run of a stage whose workflows
+  # share one run, whose workflows would run with access levels that one run cannot have,
+  # as an update from the harness changed a level after the process was saved
+  # (`Apiary.Stages.shared_access/1`), with the outcome `error`; `model_choice_missing`
+  # and `too_many_providers`, a claimed run of such a stage whose workflows' model
+  # choices no longer fit one run, as a choice, a provider or the harness changed after
+  # the process was saved: a workflow with no model choice whose runtime cannot use the
+  # provider the run starts on, or more than 6 model providers
+  # (`Apiary.Stages.shared_models/1`), with the outcome `error`; `session_key_missing`, a
+  # claimed run of such a stage where a workflow's session would have no key in the run:
+  # its provider has no model key, or its runtime uses another API of a provider that an
+  # earlier workflow uses (`Apiary.Stages.shared_models/1`,
+  # `Apiary.Dispatches.RunSettings`), with the outcome `error`.
   @end_causes [
     :released,
     :closed,
@@ -110,7 +127,12 @@ defmodule Apiary.Dispatches.DispatchRun do
     :run_refused,
     :build_failed,
     :harness_unresolved,
-    :target_access_gone
+    :target_access_gone,
+    :write_without_work_item,
+    :shared_access_differs,
+    :model_choice_missing,
+    :too_many_providers,
+    :session_key_missing
   ]
 
   # What a run of Explore gave once it ended (`Apiary.Explore.Outcome`); `:error` and
@@ -157,10 +179,25 @@ defmodule Apiary.Dispatches.DispatchRun do
     # start. No changeset casts them.
     belongs_to :process_version, Apiary.Processes.Version
     field :stage_id, :string
+    # Whether the stage's sequence in the run's process version has a loop. Not stored:
+    # `Apiary.Artifacts.with_sessions/1` sets it for a run with sessions and a process
+    # version whose document has the stage; nil is unknown, for any other run.
+    field :loop, :boolean, virtual: true
     field :round, :integer
     field :stage_entry, :integer
     field :loop_entry, :integer
     field :workflow, :string
+    # The stage the run returned its work item to, at the end of a run of an entry with a
+    # return key that asked for changes (`Apiary.Stages.Runner`); nil for every other run.
+    # No changeset casts it.
+    field :returned_to, :string
+    # The sequence position of the workflow entry whose run asked for changes and returned
+    # the work item, written with `returned_to`; nil for every other run. A session of a
+    # shared run returns at its entry, which is not the run's `stage_entry`. The stage
+    # runner counts an entry's returns by it. No changeset casts it.
+    field :returned_entry, :integer
+    # When the run returned its work item, written with `returned_to` and never again.
+    field :returned_at, :utc_datetime_usec
     # The machine type the run is queued on, and its spec as the provisioner contract
     # writes it, both as they were when the run was queued (`Apiary.MachineTypes.resolve/1`),
     # and whether the type was the default type then: a pool without offers takes such a
@@ -169,9 +206,9 @@ defmodule Apiary.Dispatches.DispatchRun do
     field :machine_type, :string
     field :machine_spec, :map
     field :machine_type_was_default, :boolean, default: false
-    # Whether the run is a run of Explore, as it was when the run was queued, or when a
-    # claim or the stage runner first read it (`Apiary.Stages.known_explore/1`); nil while
-    # that is not known: the run is not claimed, and its end waits.
+    # Whether the run is a run of Explore, as it was when the run was queued: whether it
+    # starts the first workflow of the first stage of its process version
+    # (`Apiary.Stages.explore_at_queue/4`).
     field :explore, :boolean
     # The model providers of the run's model choice when the run was queued: the choice's
     # provider, then its fallbacks in their order; empty for a run with none. A claim
@@ -184,6 +221,12 @@ defmodule Apiary.Dispatches.DispatchRun do
     # of those cooldowns, nil for every other run. No changeset casts them.
     belongs_to :continues, __MODULE__
     field :paused_until, :utc_datetime_usec
+    # On a run that continues a run whose exit paused it with `model_key_switch`, the end
+    # of the window after that exit in which Qory Apiary still records the paused run's
+    # model keys report (`Apiary.ModelKeys.Report.after_exit_seconds/0`): a claim takes the
+    # run only once it has passed (`Apiary.Dispatches.requeue_for_pause/3`). Nil for every
+    # other run. No changeset casts it.
+    field :report_wait_until, :utc_datetime_usec
 
     belongs_to :organisation, Apiary.Organisations.Organisation
     belongs_to :workspace, Apiary.Organisations.Workspace
@@ -193,6 +236,8 @@ defmodule Apiary.Dispatches.DispatchRun do
 
     has_many :dispatches, Apiary.Dispatches.Dispatch
     has_one :run, Apiary.Runs.Run
+    # The sessions of a run of a stage with `shared_run: true` (`Apiary.Stages.Session`).
+    has_many :sessions, Apiary.Stages.Session
 
     timestamps(type: :utc_datetime_usec)
   end
@@ -243,22 +288,24 @@ defmodule Apiary.Dispatches.DispatchRun do
   @spec prebuild() :: String.t()
   def prebuild, do: @prebuild
 
-  # machine_lifetime_minutes/1 is the minutes the starter lets the machine of a claim of a
-  # run of the queue of `step` live, as `max_lifetime_minutes` in the claim's response sets
-  # it: 90 for a prebuild, which Qory ends 75 minutes after its attach
-  # (`Apiary.Dispatches.RunEnd`), and 1470, the contract's most, for any other step. A
-  # run's step never changes, so a dispatch's lifetime is read again from its run of the
-  # queue (`Apiary.Dispatches.Slots`).
+  # machine_lifetime_minutes/1 is the minutes the slot net gives the machine of a claim of
+  # a run of the queue of `step` whose dispatch keeps no lifetime
+  # (`dispatches.machine_lifetime_minutes`): 90 for a prebuild and 1470 for any other
+  # step, read from the step of its run of the queue, which never changes
+  # (`Apiary.Dispatches.Slots`). Only a dispatch whose claim ended its run before it
+  # registered it has none: the claim inserts the dispatch first, and only a registration
+  # keeps a lifetime (`Apiary.Dispatches.Handover.end_claimed/3`). A claim that registers
+  # its run gives the lifetime of `Apiary.Dispatches.RunEnd.lifetime_minutes/2`.
   @doc false
   @spec machine_lifetime_minutes(String.t()) :: pos_integer
   def machine_lifetime_minutes(@prebuild), do: 90
-  def machine_lifetime_minutes(step) when is_binary(step), do: max_machine_lifetime_minutes()
+  def machine_lifetime_minutes(step) when is_binary(step), do: 1470
 
-  # max_machine_lifetime_minutes/0 is the contract's most, 1470: the lifetime of the
-  # machine of a claim of any step but a prebuild.
+  # max_machine_lifetime_minutes/0 is the contract's most, 10080, 7 days: the longest
+  # lifetime the machine of a claim is given.
   @doc false
   @spec max_machine_lifetime_minutes() :: pos_integer
-  def max_machine_lifetime_minutes, do: 1470
+  def max_machine_lifetime_minutes, do: 10_080
 
   # prebuild_changeset/2 is the changeset of a new run of the queue for the step
   # `prebuild`: the collection whose target it builds, the node pool it is held for, the
