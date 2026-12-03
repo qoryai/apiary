@@ -34,7 +34,7 @@ defmodule Apiary.Integrations.ApplyTemplates do
   # HTTP methods the value is set on, is copied unchanged. `push_ref` is not one an
   # adapter's item has (the description schema refuses it): a claim sets it on an item
   # (`Apiary.Runs.RunCredentials`).
-  @members ~w(hosts scheme username header methods paths push_ref)
+  @members ~w(hosts scheme username header paths methods push_ref)
 
   @typedoc "An apply item as decoded from JSON: `hosts`, `scheme`, and the members it has."
   @type item :: %{optional(String.t()) => term}

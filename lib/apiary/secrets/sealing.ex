@@ -28,7 +28,7 @@ defmodule Apiary.Secrets.Sealing do
   sorted by credential, quoted as Go's `jsontext` quotes. Each value is `credential`, then
   `value`, then `expires_at` and `apply` where it has them. `expires_at` is RFC 3339 with
   a zone, written as given. Each item of `apply` is `hosts`, `scheme`, `username`,
-  `header`, `methods`, `paths` and `push_ref`, in that order, each where the item has it.
+  `header`, `paths`, `methods` and `push_ref`, in that order, each where the item has it.
 
   **What it refuses**, each with an atom and nothing of the input: a recipient that is not
   a map (`:recipient`); identifiers outside their forms (`:identifiers`); an access key
@@ -72,10 +72,7 @@ defmodule Apiary.Secrets.Sealing do
   # The forms of `sealed-plaintext.schema.json`'s `expires_at` and of an `apply` item
   # (`run-configuration.schema.json`, `$defs.apply`).
   @expires_at ~r/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})\z/
-  # shortcut: `methods` and its place come from the integration contract's apply item,
-  # since the Forager contract copied here has no `methods`; check both against Forager's
-  # `$defs.apply` when `.forager-contract-ref` moves to a commit that adds it.
-  @apply_members ~w(hosts scheme username header methods paths push_ref)
+  @apply_members ~w(hosts scheme username header paths methods push_ref)
   @methods ~w(GET HEAD POST PUT PATCH DELETE OPTIONS)
   @max_methods 7
   @max_apply 16
