@@ -138,7 +138,7 @@
 # The lines after the commit are the files copied byte for byte from that commit, each a
 # path from this directory: a schema under priv/contract/, a fixture of fixtures/<path>
 # under test/fixtures/forager-contract/<path>.
-01c87c47e3d5b286b364517802bcf6cce6197f44
+42f0a413d231bfc001ce9e62ceefec63215baeea
 priv/contract/api-format.schema.json
 priv/contract/events/runtime.text.schema.json
 priv/contract/events/runtime.result.schema.json
