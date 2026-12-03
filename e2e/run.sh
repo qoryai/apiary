@@ -220,9 +220,9 @@ YAML
   export E2E_FORAGER_FILE="$E2E_WORK/config/qory/forager.yaml"
   export E2E_FORAGER_TAIL="$E2E_WORK/forager-tail.yaml"
   export E2E_SESSION_LOG="$E2E_WORK/session-$n.log"
-  # The session runs as the node's user qory by name: an exec as 1000:1000 leaves out the
-  # user's docker group, and with it the engine.
   export E2E_PREPARE_COMMAND="${compose[*]} exec -T -e E2E_PORT -e E2E_FORGE -e E2E_REPOSITORY node /e2e/prepare.sh"
+  # prepare.sh runs as root and runs qory as the user qory. The session runs as qory by
+  # name: an exec as 1000:1000 leaves out the user's docker group, and with it the engine.
   export E2E_SESSION_COMMAND="${compose[*]} exec -T -e AGENT_E2E_UPSTREAM_URL=https://$E2E_UPSTREAM_HOST/ -e AGENT_E2E_RETRY_SECONDS=$E2E_RETRY_SECONDS -e AGENT_E2E_THEN_DENIED=1 -u qory node /e2e/session.sh"
 
   # The instance's output, its log, goes to the file the scenario reads the set-up link
