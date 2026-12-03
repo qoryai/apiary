@@ -218,9 +218,10 @@ defmodule Apiary.Runs.RunCredentialsTest do
       %{entry: entry} = RunCredentials.work(run)
       [listed_git, listed_read, listed_write] = entry["apply"]
       assert Enum.map(listed_git.values, &elem(&1, 0)) == ~w(hosts scheme username paths)
-      assert Enum.map(listed_read.values, &elem(&1, 0)) == ~w(hosts scheme methods paths)
+      assert Enum.map(listed_read.values, &elem(&1, 0)) == ~w(hosts scheme paths methods)
       assert listed_read["methods"] == ["GET", "HEAD"]
       assert listed_write["methods"] == ["POST"]
+      assert Apiary.Policy.Schema.validate(document(run)) == :ok
     end
 
     test "takes the access level of its harness walk", ctx do
@@ -1232,7 +1233,8 @@ defmodule Apiary.Runs.RunCredentialsTest do
              ]
     end
 
-    test "a write run's push-1 has each item's methods unchanged, before its push_ref", ctx do
+    test "a write run's push-1 has each item's methods unchanged, between paths and push_ref",
+         ctx do
       {work_item, _queued} = queued_at!(ctx, :write)
       [git, api] = @apply
       read = Map.put(api, "methods", ["GET", "HEAD"])
@@ -1248,10 +1250,11 @@ defmodule Apiary.Runs.RunCredentialsTest do
       [_listed_git, listed_read] = entry["apply"]
 
       assert Enum.map(listed_read.values, &elem(&1, 0)) ==
-               ~w(hosts scheme methods paths push_ref)
+               ~w(hosts scheme paths methods push_ref)
 
       [_work_entry, push_entry] = Jason.decode!(document(run))["credentials"]
       assert Enum.map(push_entry["apply"], & &1["methods"]) == [nil, ["GET", "HEAD"]]
+      assert Apiary.Policy.Schema.validate(document(run)) == :ok
     end
 
     for level <- [:read, :write_no_push] do

@@ -68,7 +68,7 @@
       "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/text"
     },
     "base_entry": {
-      "description": "The base of one target: target, and base, the version that the first run of the take in on the target started from, in the grammar of target_version in documents.schema.json.",
+      "description": "The base of one target: target, and base, the commit where the work branch of the take in was cut from the target's history, in the grammar of target_version in documents.schema.json.",
       "type": "object",
       "required": [
         "target",
@@ -80,7 +80,7 @@
           "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/target"
         },
         "base": {
-          "description": "The version that the first run of the take in on the target started from.",
+          "description": "The commit where the work branch of the take in was cut from the target's history. A take in that continues an earlier branch keeps that branch's cut.",
           "$ref": "https://qory.dev/contracts/run/v1/documents.schema.json#/$defs/target_version"
         }
       }

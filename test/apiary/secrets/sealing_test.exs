@@ -7,6 +7,7 @@ defmodule Apiary.Secrets.SealingTest do
   import ExUnit.CaptureLog
 
   alias Apiary.Contract.Ed25519
+  alias Apiary.ForagerSchemas
   alias Apiary.Runs.{RunCredentialIssue, WorkCredential}
   alias Apiary.Secrets.Sealing
   alias Apiary.SigningKey
@@ -526,10 +527,19 @@ defmodule Apiary.Secrets.SealingTest do
                  ~S("push_ref":"refs/heads/qory/wi_0123456789abcdef"}])
     end
 
-    test "writes an item's methods after its username and before its paths" do
+    # shortcut: fixtures/sealed has no item with methods, so the expected bytes are what
+    # Forager's `(sealed.Sealing).Plaintext` writes for this plaintext at the commit in
+    # `.forager-contract-ref`; use the contract's vector once it has one with methods.
+    test "writes an item's methods after its paths and before its push_ref, as Forager does" do
       plaintext = fixture_plaintext()
       [forge, model] = plaintext["values"]
-      item = Map.put(@item, "methods", ["GET", "HEAD"])
+
+      item =
+        Map.merge(@item, %{
+          "methods" => ["GET", "HEAD"],
+          "push_ref" => "refs/heads/qory/wi_0123456789abcdef"
+        })
+
       forge = Map.put(forge, "apply", [item])
 
       assert {:ok, bytes} =
@@ -538,9 +548,17 @@ defmodule Apiary.Secrets.SealingTest do
                  plaintext["run_configuration"]
                )
 
-      assert bytes =~
-               ~S("username":"x-access-token","methods":["GET","HEAD"],) <>
-                 ~S("paths":["/example-org/app.git/*"]}])
+      assert bytes ==
+               ~S({"version":1,"run_configuration":"sha256=5fabfa57d28e2ac9da0c2f825a1ff3bd) <>
+                 ~S(4cc07a7a8359adbda86d9d6dd3a43b38","credentials":["forge","model"],) <>
+                 ~S("values":[{"credential":"forge","value":"fixture-forge-token-not-a-real-one",) <>
+                 ~S("expires_at":"2026-10-24T13:00:00Z","apply":[{"hosts":["git.example"],) <>
+                 ~S("scheme":"basic","username":"x-access-token",) <>
+                 ~S("paths":["/example-org/app.git/*"],"methods":["GET","HEAD"],) <>
+                 ~S("push_ref":"refs/heads/qory/wi_0123456789abcdef"}]},) <>
+                 ~S({"credential":"model","value":"fixture-model-key-not-a-real-one"}]})
+
+      assert ForagerSchemas.validate("sealed-plaintext.schema.json", bytes) == :ok
     end
 
     test "seals the methods of a checked answer's item as the adapter sent them" do
@@ -564,7 +582,8 @@ defmodule Apiary.Secrets.SealingTest do
                  plaintext["run_configuration"]
                )
 
-      assert bytes =~ ~S("methods":["HEAD","GET"],"paths":["/example-org/app.git/*"]}])
+      assert bytes =~ ~S("paths":["/example-org/app.git/*"],"methods":["HEAD","GET"]}])
+      assert ForagerSchemas.validate("sealed-plaintext.schema.json", bytes) == :ok
 
       sealed =
         Jason.decode!(bytes)["values"] |> Enum.find(&(&1["credential"] == forge["credential"]))

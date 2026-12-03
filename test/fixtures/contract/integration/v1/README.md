@@ -180,6 +180,13 @@ refuses an `apply` entry of the scheme `header` whose `header` is one it reserve
 in `conformance/headers.json`'s `refused`, or one that starts with a prefix in its
 `refused_prefixes`, compared in lower case.
 
+An `apply` item may list `methods`. A request to a host and a path of the item with another
+method gets no value from the item, and the gateway decides it as a request to a path that no
+apply item covers. A request with an `X-HTTP-Method-Override`, `X-HTTP-Method` or
+`X-Method-Override` header gets no value from an item with `methods`. A host that reads the
+method from the body, such as a `_method` form field, can still get another method with the
+value.
+
 ## Declaring an integration
 
 `qory` reads the `gateway.integrations` section of a machine's `forager.yaml`:

@@ -154,7 +154,7 @@ defmodule Apiary.Integrations.ApplyTemplatesTest do
                filled(items, "other")
     end
 
-    test "copies an item's methods unchanged, after header, and keeps two items that differ only in methods" do
+    test "copies an item's methods unchanged, after paths, and keeps two items that differ only in methods" do
       read = %{
         "paths" => ["/repos/{target.path}/*"],
         "methods" => ["HEAD", "GET"],
@@ -166,7 +166,7 @@ defmodule Apiary.Integrations.ApplyTemplatesTest do
       every = Map.delete(read, "methods")
 
       assert {:ok, [first, _second, third]} = ApplyTemplates.fill([read, write, every], "acme")
-      assert Enum.map(first.values, &elem(&1, 0)) == ~w(hosts scheme methods paths)
+      assert Enum.map(first.values, &elem(&1, 0)) == ~w(hosts scheme paths methods)
       assert Enum.map(third.values, &elem(&1, 0)) == ~w(hosts scheme paths)
 
       assert filled([read, write, every], "acme") == [
