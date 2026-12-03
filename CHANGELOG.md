@@ -3807,19 +3807,29 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
-- `machine_types` (20261120095000): removes invisible and control characters from
-  machine type names, so that the check of 20261120100000 holds. A name left blank
-  becomes "Machine type", and a changed name that matches another gets its key in
-  brackets, such as "Browser tests (browser-2)". Rolling back changes nothing.
-- `targets`, `source_collections`, `source_items`, `work_items`, `adapter_grants` and
-  `run_pushed_commits` (20261121150000): deletes every target with its settings and pins,
-  sets the target of each collection, ticket and work item to none, ends every live
-  grant of a connection except the newest with its collections and its rule, and deletes
-  every pushed commit, so that the migrations after it run. A run keeps the address of
-  its target. After the upgrade, set each workspace's target again, with its variables,
-  policy rules, model choices, stacks, time limits, run configurations and pins, and set
-  the model settings again: 20261118120000 and 20261118163000 delete model choices with
-  the tier `fast` and every model fallback. Rolling back changes nothing.
+- `machine_types` (20261120095000): in each machine type name with an invisible or
+  control character, removes those characters, folds each run of white space to one
+  space and trims the ends, so that the check of 20261120100000 holds. A name left blank
+  becomes "Machine type". A changed name that matches another, ignoring case, gets its
+  key in brackets, such as "Browser tests (browser-2)", and a number after the key if
+  that name is taken too, such as "Browser tests (browser-2 2)". Names without such a
+  character do not change. Rolling back changes nothing.
+- `targets`, `adapter_grants` and `grant_rules` (20261121150000): deletes every target
+  with its variables, policy rules, time limits and pins. In each connection with more
+  than one live grant, ends all but the newest; each ended grant's live collections end
+  and its rule in `grant_rules` is deleted. The migrations after it fail on these rows.
+  After the upgrade, set the targets of each workspace again, with their settings.
+  Rolling back changes nothing.
+<!-- feature: factory -->
+- `source_collections`, `source_items`, `work_items` and `run_pushed_commits`
+  (20261121150000): the same migration sets the target of each collection, ticket and
+  work item to none, and deletes every pushed commit. Deleting a target also deletes its
+  model choices, stacks and run configurations: set them again with the targets. A run
+  keeps the address of its target. On a database that already has 20261122090000, such
+  as one built from a later commit, deleting a target also deletes its findings. Set the
+  model settings again too: 20261118120000 and 20261118163000 delete the model choices
+  with the tier `fast` and every model fallback.
+<!-- /feature -->
 <!-- feature: factory, secrets -->
 - `secret_package_sources` and `run_package_sources` (20261130090000): two new tables,
   both empty. `secret_package_sources` has one row for each secret marked as a package

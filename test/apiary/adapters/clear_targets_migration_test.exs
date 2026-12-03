@@ -161,6 +161,7 @@ defmodule Apiary.Adapters.ClearTargetsMigrationTest do
     assert %Collection{
              target_system: nil,
              target_path: nil,
+             target_collection_external_ref: nil,
              ended_reason: :disconnected,
              ended_at: %DateTime{}
            } = Repo.get!(Collection, collection.id)
@@ -169,8 +170,11 @@ defmodule Apiary.Adapters.ClearTargetsMigrationTest do
     assert Repo.get(GrantRule, older_rule.id) == nil
     assert Repo.get(GrantRule, newer_rule.id)
 
-    assert %Item{target_system: nil, target_path: nil} = Repo.get!(Item, item.id)
-    assert %WorkItem{target_system: nil, target_path: nil} = Repo.get!(WorkItem, work_item.id)
+    assert %Item{target_system: nil, target_path: nil, target_collection_external_ref: nil} =
+             Repo.get!(Item, item.id)
+
+    assert %WorkItem{target_system: nil, target_path: nil, target_collection_external_ref: nil} =
+             Repo.get!(WorkItem, work_item.id)
 
     assert %Grant{state: :ended, ended_reason: :adapter_reported, ended_at: %DateTime{}} =
              Repo.get!(Grant, older.id)
@@ -178,5 +182,30 @@ defmodule Apiary.Adapters.ClearTargetsMigrationTest do
     assert %Grant{state: :live, ended_at: nil} = Repo.get!(Grant, newer.id)
     assert Repo.get!(Grant, live.id) == live
     assert Repo.get!(Grant, gone.id) == gone
+  end
+
+  test "of two live grants with the same granted_at and inserted_at, the greatest id stays live" do
+    %{scope: scope} = sign_up_fixture()
+    connection = Repo.get!(Connection, collection_fixture(scope).connection_id)
+
+    down!(@one_live)
+    down!(@clear)
+
+    first = grant!(connection, listing_grant(connection, "G_FIRST"))
+    second = grant!(connection, listing_grant(connection, "G_SECOND"))
+    at = DateTime.add(DateTime.utc_now(), -60)
+
+    Repo.update_all(from(g in Grant, where: g.id in ^[first.id, second.id]),
+      set: [granted_at: at, inserted_at: at]
+    )
+
+    up!(@clear)
+    up!(@one_live)
+
+    # PostgreSQL orders uuids as their canonical text orders.
+    [ended, kept] = Enum.sort([first.id, second.id])
+
+    assert %Grant{state: :ended, ended_reason: :adapter_reported} = Repo.get!(Grant, ended)
+    assert %Grant{state: :live, ended_at: nil} = Repo.get!(Grant, kept)
   end
 end
