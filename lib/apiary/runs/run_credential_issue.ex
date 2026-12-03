@@ -12,8 +12,8 @@ defmodule Apiary.Runs.RunCredentialIssue do
     1. The arguments: `now` is a `DateTime` in UTC (`:now_invalid`), the entry has the
        shape below (`:entry_invalid`), and the credential is a map (`:answer_invalid`).
     2. Every member of the credential and of each apply item is one that the Forager
-       contract's `credential.schema.json` defines, or an apply item's `methods`, which
-       the integration contract's answer adds (`:unknown_member`), and `version` is 1
+       contract's `credential.schema.json` defines, except `must_understand` and an apply
+       item's `push_ref`, which are refused too (`:unknown_member`), and `version` is 1
        (`:version_unsupported`). The contract requires `version`, so an absent
        `version` is refused too.
     3. The credential has no `placeholders`, because placeholders come only from the run
@@ -141,7 +141,9 @@ defmodule Apiary.Runs.RunCredentialIssue do
     :expires_at_too_late
   ]
 
-  # The members of `credential.schema.json` in the Forager contract.
+  # The members of `credential.schema.json` in the Forager contract and of its apply item
+  # that an answer may have. `must_understand`, of the credential or of an item, and an
+  # item's `push_ref` are left out, so an answer with one is refused.
   @members ["version", "token", "expires_at", "apply", "placeholders"]
   @item_members ["hosts", "scheme", "username", "header", "methods", "token", "paths"]
 

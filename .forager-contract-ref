@@ -132,9 +132,8 @@
 # `with_prefix` on a `lost` entry of `dev.qory.run.policy_applied`, what would happen to a
 # variable left out as `not_agent` had it been passed as `AGENT_` followed by its name;
 # and a signed request to the run API whose target has the session's number,
-# `?session=<n>`; and `methods` on a host credential's `apply` item, 1 to 7 HTTP methods
-# that the value is set on, absent for every method, in the item of a sealed value's
-# `apply` as well, among the entry item's methods.
+# `?session=<n>`; and an apply item's `methods`, the HTTP methods that the item sets the
+# value on, absent for every method, in a run configuration and in a sealed value.
 #
 # The lines after the commit are the files copied byte for byte from that commit, each a
 # path from this directory: a schema under priv/contract/, a fixture of fixtures/<path>
