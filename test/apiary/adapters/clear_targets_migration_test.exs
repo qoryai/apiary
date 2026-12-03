@@ -1,10 +1,10 @@
 defmodule Apiary.Adapters.ClearTargetsMigrationTest do
-  # The migration that deletes the targets, clears the target of each collection, ticket
-  # and work item, and ends every live grant of a connection except the newest, so that
-  # the two migrations after it run. Run down and up again inside the test's transaction,
-  # which rolls it all back, with the index of one live grant per connection dropped and
-  # made again around it. It changes `targets` and `adapter_grants` under every other
-  # test, so this is not async.
+  # The migration that deletes the targets and the pushed commits, clears the target of
+  # each collection, ticket and work item, and ends every live grant of a connection
+  # except the newest, so that the migrations after it run. Run down and up again inside
+  # the test's transaction, which rolls it all back, with the index of one live grant per
+  # connection dropped and made again around it. It changes `targets`, `adapter_grants`
+  # and `run_pushed_commits` under every other test, so this is not async.
   use Apiary.DataCase, async: false
 
   # Running a migration down and up again while later ones are applied makes Ecto warn.
@@ -14,6 +14,7 @@ defmodule Apiary.Adapters.ClearTargetsMigrationTest do
   import Ecto.Query, only: [from: 2]
   import Apiary.NodesFixtures
   import Apiary.OrganisationsFixtures
+  import Apiary.RunEventsFixtures, only: [run_fixture: 1]
   import Apiary.WorkItemsFixtures
 
   alias Apiary.Adapters.{Collection, Connection, Grant, GrantRule}
@@ -58,9 +59,9 @@ defmodule Apiary.Adapters.ClearTargetsMigrationTest do
         backlog: true
       })
 
-  @tables ~w(work_items source_items source_collections adapter_connections adapter_grants)
+  @tables ~w(runs work_items source_items source_collections adapter_connections adapter_grants)
 
-  test "targets go, the target columns are cleared, and each connection keeps its newest live grant, by granted_at" do
+  test "targets and pushed commits go, target columns are cleared, and each connection keeps its newest live grant" do
     %{scope: scope} = sign_up_fixture()
 
     collection = collection_fixture(scope)
@@ -89,6 +90,16 @@ defmodule Apiary.Adapters.ClearTargetsMigrationTest do
         [scope.organisation.id, scope.workspace.id, scope.user.id, target.id],
         &Ecto.UUID.dump!/1
       )
+    )
+
+    run = run_fixture(scope)
+
+    Repo.query!(
+      "INSERT INTO run_pushed_commits (id, organisation_id, workspace_id, run_id, sequence, " <>
+        "system, path, commit, at, collection) " <>
+        "VALUES (gen_random_uuid(), $1, $2, $3, 1, 'code.example.com', 'acme/app', $4, now(), 'R_1')",
+      Enum.map([scope.organisation.id, scope.workspace.id, run.id], &Ecto.UUID.dump!/1) ++
+        [String.duplicate("a", 40)]
     )
 
     down!(@one_live)
@@ -144,6 +155,7 @@ defmodule Apiary.Adapters.ClearTargetsMigrationTest do
 
     assert count("targets") == 0
     assert count("target_pins") == 0
+    assert count("run_pushed_commits") == 0
     assert Map.new(@tables, &{&1, count(&1)}) == counts
 
     assert %Collection{

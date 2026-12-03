@@ -3807,12 +3807,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
-- `targets`, `source_collections`, `source_items`, `work_items` and `adapter_grants`
-  (20261121150000): deletes every target with its settings and pins, sets the target of
-  each collection, ticket and work item to none, and ends every live grant of a
-  connection except the newest, so that the two migrations after it run. A run keeps the
-  address of its target. Set each workspace's target again after the upgrade. Rolling
-  back changes nothing.
+- `targets`, `source_collections`, `source_items`, `work_items`, `adapter_grants` and
+  `run_pushed_commits` (20261121150000): deletes every target with its settings and pins,
+  sets the target of each collection, ticket and work item to none, ends every live
+  grant of a connection except the newest with its collections and its rule, and deletes
+  every pushed commit, so that the migrations after it run. A run keeps the address of
+  its target. After the upgrade, set each workspace's target again, with its variables,
+  policy rules, model choices, stacks, time limits, run configurations and pins, and set
+  the model settings again: 20261118120000 and 20261118163000 delete model choices with
+  the tier `fast` and every model fallback. Rolling back changes nothing.
 <!-- feature: factory, secrets -->
 - `secret_package_sources` and `run_package_sources` (20261130090000): two new tables,
   both empty. `secret_package_sources` has one row for each secret marked as a package

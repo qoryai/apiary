@@ -1,10 +1,10 @@
 defmodule Apiary.Repo.Migrations.ClearTheTargetsAndEndTheExtraLiveGrants do
   use Ecto.Migration
 
-  # Deletes the data that the two migrations after this one fail on:
-  # 20261121160000 allows one live grant per connection, and 20261122090000 adds columns
-  # to `targets` that are NOT NULL with no default, and needs a collection ref on every
-  # row with a target system.
+  # Deletes the data that later migrations fail on: 20261121160000 allows one live grant
+  # per connection; 20261122090000 adds columns to `targets` that are NOT NULL with no
+  # default, and needs a collection ref on every row with a target system; and
+  # 20261128093700 adds a column to `run_pushed_commits` that is NOT NULL with no default.
   #
   # - `targets`: every row is deleted. Its foreign keys delete the target's settings with
   #   it (`model_choices`, `model_choice_fallbacks`, `policy_rules`, `run_configurations`,
@@ -19,10 +19,13 @@ defmodule Apiary.Repo.Migrations.ClearTheTargetsAndEndTheExtraLiveGrants do
   #   `adapter_reported`, the reason for a grant whose connection stays. As a grant end
   #   does (`Apiary.Adapters.Grants.end_grant/2`), the live collections of the grant end
   #   as `disconnected`, and its rule (`grant_rules`) is deleted. No feed entry is written.
+  # - `run_pushed_commits`: every row is deleted.
   #
-  # Set each workspace's target again after the upgrade.
+  # After the upgrade, set each workspace's target again, with its variables, policy
+  # rules, model choices, stacks, time limits, run configurations and pins.
   def up do
     execute "DELETE FROM targets"
+    execute "DELETE FROM run_pushed_commits"
 
     for table <- ~w(source_collections source_items work_items) do
       execute "UPDATE #{table} SET target_system = NULL, target_path = NULL " <>
