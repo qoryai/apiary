@@ -132,12 +132,14 @@
 # `with_prefix` on a `lost` entry of `dev.qory.run.policy_applied`, what would happen to a
 # variable left out as `not_agent` had it been passed as `AGENT_` followed by its name;
 # and a signed request to the run API whose target has the session's number,
-# `?session=<n>`.
+# `?session=<n>`; and `methods` on a host credential's `apply` item, 1 to 7 HTTP methods
+# that the value is set on, absent for every method, in the item of a sealed value's
+# `apply` as well, among the entry item's methods.
 #
 # The lines after the commit are the files copied byte for byte from that commit, each a
 # path from this directory: a schema under priv/contract/, a fixture of fixtures/<path>
 # under test/fixtures/forager-contract/<path>.
-a4712ed19ebccb396086142bebaaa6705df8bd68
+01c87c47e3d5b286b364517802bcf6cce6197f44
 priv/contract/api-format.schema.json
 priv/contract/events/runtime.text.schema.json
 priv/contract/events/runtime.result.schema.json
@@ -248,3 +250,9 @@ test/fixtures/forager-contract/invalid/event-session-resume-state-outside.json
 test/fixtures/forager-contract/link/link-batch-session-resume-not-asked.json
 test/fixtures/forager-contract/link/link-batch-session-resume-not-restored.json
 test/fixtures/forager-contract/link/link-batch-session-resume-restored.json
+test/fixtures/forager-contract/run-configuration/credentials-methods.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-apply-methods-duplicate.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-apply-methods-empty.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-apply-methods-lower-case.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-apply-methods-string.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-apply-methods-unknown.json

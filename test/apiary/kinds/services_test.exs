@@ -313,7 +313,8 @@ defmodule Apiary.Kinds.ServicesTest do
                     events/run.policy_applied.schema.json)
                  |> Enum.map(&("priv/contract/" <> &1))
                  |> Enum.concat(
-                   for file <- ~w(sealed/invalid/bad-signature.json sealed/invalid/expired.json
+                   for file <-
+                         ~w(sealed/invalid/bad-signature.json sealed/invalid/expired.json
                                   sealed/invalid/other-digest.json sealed/invalid/other-run.json
                                   sealed/invalid/too-far-ahead.json sealed/invalid/unknown-suite.json
                                   sealed/invalid/value-not-requested.json
@@ -396,7 +397,13 @@ defmodule Apiary.Kinds.ServicesTest do
                                   invalid/event-session-resume-state-outside.json
                                   link/link-batch-session-resume-not-asked.json
                                   link/link-batch-session-resume-not-restored.json
-                                  link/link-batch-session-resume-restored.json),
+                                  link/link-batch-session-resume-restored.json
+                                  run-configuration/credentials-methods.json
+                                  invalid/run-configuration-credentials-apply-methods-duplicate.json
+                                  invalid/run-configuration-credentials-apply-methods-empty.json
+                                  invalid/run-configuration-credentials-apply-methods-lower-case.json
+                                  invalid/run-configuration-credentials-apply-methods-string.json
+                                  invalid/run-configuration-credentials-apply-methods-unknown.json),
                        do: "test/fixtures/forager-contract/" <> file
                  )
                )
