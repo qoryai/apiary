@@ -26,6 +26,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   when Qory Apiary provides both the run's gateway and its machine.
 <!-- /feature -->
 <!-- feature: factory -->
+- An adapter's apply item may list `methods`, the HTTP methods that the credential's value
+  is set on, such as `GET` and `HEAD`. Qory Apiary copies the list unchanged into the items
+  of `work-1`, `push-1` and the harness entries in the run configuration, and into the
+  sealed value. An item of the adapter's answer to the run-credential call must lie inside
+  one item of the entry on every member, its methods included: an answer item with a
+  method that the entry item does not list, or with no `methods` where the entry item has
+  some, is refused (`method_outside_entry`). The integration and run contract copies move
+  to `0c9e2f4`.
+<!-- /feature -->
+<!-- feature: factory -->
 - An organisation's connection to an adapter has one external account. The server returns
   409 `connection_held` for a grant report with another ref than the connection's grant
   that has not ended, and nothing changes: no grant, no pass spent, no feed entry. A report

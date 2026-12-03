@@ -7,6 +7,7 @@ defmodule Apiary.Secrets.SealingTest do
   import ExUnit.CaptureLog
 
   alias Apiary.Contract.Ed25519
+  alias Apiary.Runs.{RunCredentialIssue, WorkCredential}
   alias Apiary.Secrets.Sealing
   alias Apiary.SigningKey
 
@@ -383,6 +384,10 @@ defmodule Apiary.Secrets.SealingTest do
                 ]
             },
             %{forge | "apply" => [Map.put(item, "push_ref", nil)]},
+            %{forge | "apply" => [Map.put(item, "methods", [])]},
+            %{forge | "apply" => [Map.put(item, "methods", ["GET", "GET"])]},
+            %{forge | "apply" => [Map.put(item, "methods", ["get"])]},
+            %{forge | "apply" => [Map.put(item, "methods", "GET")]},
             # 141 graphemes and 271 code points: the schema's maxLength counts code points.
             %{
               forge
@@ -519,6 +524,52 @@ defmodule Apiary.Secrets.SealingTest do
       assert bytes =~
                ~S("paths":["/example-org/app.git/*"],) <>
                  ~S("push_ref":"refs/heads/qory/wi_0123456789abcdef"}])
+    end
+
+    test "writes an item's methods after its username and before its paths" do
+      plaintext = fixture_plaintext()
+      [forge, model] = plaintext["values"]
+      item = Map.put(@item, "methods", ["GET", "HEAD"])
+      forge = Map.put(forge, "apply", [item])
+
+      assert {:ok, bytes} =
+               Sealing.plaintext(
+                 %{plaintext | "values" => [model, forge]},
+                 plaintext["run_configuration"]
+               )
+
+      assert bytes =~
+               ~S("username":"x-access-token","methods":["GET","HEAD"],) <>
+                 ~S("paths":["/example-org/app.git/*"]}])
+    end
+
+    test "seals the methods of a checked answer's item as the adapter sent them" do
+      plaintext = fixture_plaintext()
+      [forge, model] = plaintext["values"]
+      entry_item = Map.put(@item, "methods", ["GET", "HEAD", "POST"])
+      answer_item = Map.put(@item, "methods", ["HEAD", "GET"])
+
+      assert {:ok, issued} =
+               RunCredentialIssue.check(
+                 %{"name" => forge["credential"], "purpose" => "work", "apply" => [entry_item]},
+                 %{"version" => 1, "token" => forge["value"], "apply" => [answer_item]},
+                 ~U[2026-10-24 12:00:00Z]
+               )
+
+      value = WorkCredential.value(forge["credential"], issued)
+
+      assert {:ok, bytes} =
+               Sealing.plaintext(
+                 %{plaintext | "values" => [model, value]},
+                 plaintext["run_configuration"]
+               )
+
+      assert bytes =~ ~S("methods":["HEAD","GET"],"paths":["/example-org/app.git/*"]}])
+
+      sealed =
+        Jason.decode!(bytes)["values"] |> Enum.find(&(&1["credential"] == forge["credential"]))
+
+      assert sealed["apply"] == [answer_item]
     end
 
     test "sorts the credentials, and the values by credential" do

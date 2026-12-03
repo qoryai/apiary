@@ -322,6 +322,68 @@ defmodule Apiary.Runs.RunCredentialIssueTest do
     end
   end
 
+  describe "methods" do
+    @read Map.put(@api, "methods", ["GET", "HEAD"])
+    @write Map.put(@api, "methods", ["POST", "PUT"])
+
+    test "an answer item inside an entry item with the same methods, or fewer, is accepted" do
+      entry = entry([@read])
+      assert {:ok, %{apply: [@read]}} = RunCredentialIssue.check(entry, items([@read]), @now)
+
+      reversed = Map.put(@api, "methods", ["HEAD", "GET"])
+
+      assert {:ok, %{apply: [^reversed]}} =
+               RunCredentialIssue.check(entry, items([reversed]), @now)
+
+      fewer = Map.put(@api, "methods", ["GET"])
+      assert {:ok, %{apply: [^fewer]}} = RunCredentialIssue.check(entry, items([fewer]), @now)
+    end
+
+    test "an entry item with no methods takes an answer item with methods or none" do
+      assert {:ok, %{apply: [@read]}} = check(items([@read]))
+      assert {:ok, %{apply: [@api]}} = check(items([@api]))
+    end
+
+    test "a method the entry item does not list, or no methods, is refused" do
+      entry = entry([@read])
+      wider = Map.put(@api, "methods", ["GET", "POST"])
+
+      assert refused_with(entry, items([wider]), @now) == :method_outside_entry
+      assert refused_with(entry, items([@api]), @now) == :method_outside_entry
+    end
+
+    test "an item inside the union of two entry items, and inside neither, is refused" do
+      entry = entry([@read, @write])
+      both = Map.put(@api, "methods", ["GET", "POST"])
+
+      assert refused_with(entry, items([both]), @now) == :method_outside_entry
+      assert {:ok, _issue} = RunCredentialIssue.check(entry, items([@read, @write]), @now)
+    end
+
+    test "the methods of one entry item and the paths of another are refused" do
+      reads_docs = %{@code | "paths" => ["/team/docs/*"]} |> Map.put("methods", ["GET"])
+      writes_app = %{@code | "paths" => ["/team/app/*"]} |> Map.put("methods", ["POST"])
+      entry = entry([reads_docs, writes_app])
+      item = %{@code | "paths" => ["/team/app/x"]} |> Map.put("methods", ["GET"])
+
+      assert refused_with(entry, items([item]), @now) == :path_outside_entry
+    end
+
+    test "methods outside the schema's form are refused" do
+      for methods <- [[], ["GET", "GET"], ["get"], ["FETCH"], ["TRACE"], "GET", [1]] do
+        item = Map.put(@api, "methods", methods)
+        assert refused(items([item])) == :apply_item_invalid, inspect(methods)
+      end
+    end
+
+    test "an entry item whose methods are not a list of strings is refused" do
+      for methods <- [nil, [], "GET", [1]] do
+        entry = entry([Map.put(@api, "methods", methods)])
+        assert refused_with(entry, items([@api]), @now) == :entry_invalid, inspect(methods)
+      end
+    end
+  end
+
   describe "braces in a path" do
     test "an answer path with a segment that is exactly {} is inside the entry path that covers it" do
       entry = entry([%{@code | "paths" => ["/repos/acme/shop/*"]}])
@@ -567,6 +629,8 @@ defmodule Apiary.Runs.RunCredentialIssueTest do
         token_in_apply_item: refused(items([Map.put(@api, "token", "x")])),
         scheme_outside_entry: refused(items([%{@files | "header" => "X-Other"}])),
         host_outside_entry: refused(items([%{@api | "hosts" => ["x.example.com"]}])),
+        method_outside_entry:
+          refused_with(entry([Map.put(@api, "methods", ["GET"])]), items([@api]), @now),
         path_outside_entry: refused(items([%{@api | "paths" => ["/other"]}])),
         expires_at_invalid: refused(answer(%{"expires_at" => "soon"})),
         expires_at_too_soon: refused(answer(%{"expires_at" => at(360)})),

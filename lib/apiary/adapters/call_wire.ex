@@ -17,8 +17,10 @@ defmodule Apiary.Adapters.CallWire do
   #     `token`, 1 to 16,384 bytes with no NUL, carriage return or line feed and no space
   #     or tab at its start or its end, `expires_at` when given, later than `now`, and
   #     `apply`, 1 or more items, each with `hosts` (exact names, none `*.`), `scheme`
-  #     (`bearer`, `basic` or `header`), and `username`, `header` and `paths` when given,
-  #     no `token`; and no `placeholders`. `{:ok, credential}`, the document as decoded.
+  #     (`bearer`, `basic` or `header`), and `username`, `header`, `methods` (1 to 7 of
+  #     `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS`, none twice) and
+  #     `paths` when given, no `token`; and no `placeholders`. `{:ok, credential}`, the
+  #     document as decoded.
   #   * `resolve` (`resolve.schema.json`): `addresses`, 1 to 64, each once, 1 to 2,048
   #     printable ASCII characters. Its answer is `results`, one for each address, in the
   #     call's order: `address`, then `grant_ref` and `resource_ref`, with `public`, true,
@@ -51,6 +53,7 @@ defmodule Apiary.Adapters.CallWire do
   @host ~r/\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\z/
   @username ~r/\A[^:\s]+\z/u
   @header ~r/\A[A-Za-z0-9-]+\z/
+  @methods ~w(GET HEAD POST PUT PATCH DELETE OPTIONS)
   @apply_path ~r/\A\/(?:\{\}|[^*?#\s\{\}\/]*)(?:\/(?:\{\}|[^*?#\s\{\}\/]*))*\*?\z/u
   @rfc3339 ~r/\A\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})\z/
   @connection_id ~r/\Aac_[0-9a-hjkmnp-tv-z]{16}\z/
@@ -202,11 +205,12 @@ defmodule Apiary.Adapters.CallWire do
   defp apply?(_items), do: false
 
   defp apply_item?(%{"hosts" => hosts, "scheme" => scheme} = item) do
-    Enum.all?(Map.keys(item), &(&1 in ~w(header hosts paths scheme username))) and
+    Enum.all?(Map.keys(item), &(&1 in ~w(header hosts methods paths scheme username))) and
       unique?(hosts, &(is_binary(&1) and Regex.match?(@host, &1))) and
       scheme in ["bearer", "basic", "header"] and
       optional?(item, "username", &Regex.match?(@username, &1)) and
       optional?(item, "header", &Regex.match?(@header, &1)) and
+      (not Map.has_key?(item, "methods") or unique?(item["methods"], &(&1 in @methods))) and
       (not Map.has_key?(item, "paths") or
          unique?(item["paths"], &(is_binary(&1) and Regex.match?(@apply_path, &1))))
   end
