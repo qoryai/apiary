@@ -183,6 +183,7 @@ defmodule Apiary.Integrations.Description do
     /roles/source /roles/source/access /roles/source/applied_titles
     /roles/source/applied_titles/* /roles/source/apply /roles/source/apply/#
     /roles/source/apply/#/header /roles/source/apply/#/hosts /roles/source/apply/#/hosts/#
+    /roles/source/apply/#/methods /roles/source/apply/#/methods/#
     /roles/source/apply/#/paths /roles/source/apply/#/paths/# /roles/source/apply/#/scheme
     /roles/source/apply/#/username /roles/source/change_kinds /roles/source/change_kinds/#
     /roles/source/collection_noun /roles/source/collection_noun/one
