@@ -184,17 +184,17 @@ defmodule Apiary.Dispatches.WireTest do
     count = &(fixtures |> Path.join(&1) |> Path.wildcard() |> length())
 
     counts = %{
-      "documents" => 44,
+      "documents" => 45,
       "next-session-request" => 6,
       "next-session-answer" => 9,
       "next-session-refusal" => 9,
       "outcome" => 25,
       "findings" => 5,
-      "findings-post" => 11,
+      "findings-post" => 12,
       "findings-post-answer" => 2,
       "findings-refusal" => 5,
-      "invalid" => 243,
-      "closed" => 43,
+      "invalid" => 251,
+      "closed" => 44,
       "check" => 11
     }
 

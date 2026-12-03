@@ -2,14 +2,38 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://qory.dev/contracts/run/v1/findings-post.schema.json",
   "title": "Findings post",
-  "description": "The body of POST /v1/runs/<id>/findings: a batch of events that qory writes about the findings of the run's work item after a round. The events are raise, repeat, reply_fixed, reply_disputed, close_fixed and close_dismissed. A raise has a ref, a key that is unique in the batch, and the members of a new finding from target to proof; Qory Apiary mints the id of the finding and returns it by ref in findings-post-answer.schema.json. Each other event has the id of an existing finding. A person's actions, dismiss, accept, send back and reopen, are not events of this request. A finding that a person closed cannot be reopened through this request: a repeat of it is stored as the event repeated_after_person_close. bases has the base of each target that the events concern. Qory Apiary writes a base once for each take in of the work item and each target, from the first request that has it (a take in is one start of the work item in Qory Apiary, and taking it in again starts a new take in), and refuses a different base later with the code base_changed (findings-refusal.schema.json). The schema cannot check that no two entries of bases have the same target, or that no two events have the same ref: FindingsPost.Check in Go does. A reader ignores a member that this schema does not define, unless must_understand lists it.",
+  "description": "The body of POST /v1/runs/<id>/findings: a batch of events that qory writes about the findings of the run's work item after a round. The events are raise, repeat, reply_fixed, reply_disputed, close_fixed and close_dismissed. A raise has a ref, a key that is unique in the batch, and the members of a new finding from target to proof; Qory Apiary mints the id of the finding and returns it by ref in findings-post-answer.schema.json. Each other event has the id of an existing finding. A person's actions, dismiss, accept, send back and reopen, are not events of this request. A finding that a person closed cannot be reopened through this request: a repeat of it is stored as the event repeated_after_person_close. bases has the base of each target that the batch concerns. events may be empty only when bases has at least one entry: Qory Apiary then stores the bases and writes no event. A body with no event and no base is invalid. Qory Apiary writes a base once for each take in of the work item and each target, from the first request that has it (a take in is one start of the work item in Qory Apiary, and taking it in again starts a new take in), and refuses a different base later with the code base_changed (findings-refusal.schema.json). The schema cannot check that no two entries of bases have the same target, or that no two events have the same ref: FindingsPost.Check in Go does. A reader ignores a member that this schema does not define, unless must_understand lists it.",
   "type": "object",
   "required": [
     "events"
   ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "events": {
+            "maxItems": 0
+          }
+        },
+        "required": [
+          "events"
+        ]
+      },
+      "then": {
+        "required": [
+          "bases"
+        ],
+        "properties": {
+          "bases": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ],
   "properties": {
     "bases": {
-      "description": "The base of each target that the events concern, at most 20.",
+      "description": "The base of each target that the batch concerns, at most 20. At least 1 when events is empty.",
       "type": "array",
       "maxItems": 20,
       "uniqueItems": true,
@@ -18,9 +42,8 @@
       }
     },
     "events": {
-      "description": "The events, 1 to 100, in the order they happened.",
+      "description": "The events, 0 to 100, in the order they happened. events may be empty only when bases has at least one entry.",
       "type": "array",
-      "minItems": 1,
       "maxItems": 100,
       "items": {
         "$ref": "#/$defs/event"
