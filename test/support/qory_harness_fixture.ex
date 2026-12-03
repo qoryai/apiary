@@ -63,7 +63,7 @@ defmodule Apiary.QoryHarnessFixture do
     end)
   end
 
-  # The JSON Schema of the type `pull-request` of the Qory harness at commit e4adcbda
+  # The JSON Schema of the type `pull-request` of the Qory harness at commit ebe7f6bb
   # (`modules/software-factory/skills/running-a-software-workflow/schemas/`), the same as
   # its entry in that commit's `process.yaml`: it refers to the primitives of the harness.
   @pull_request Path.expand("../fixtures/harness/pull-request.schema.json", __DIR__)

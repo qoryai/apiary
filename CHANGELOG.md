@@ -391,7 +391,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   limit, the default. A change applies to prebuilds that start after it. A prebuild's run
   documents have the member `largest_prebuilt_image_bytes`, the setting at the claim
   times 1,000,000,000. When the setting is empty, the member is absent. No other run has
-  the member. The run contract is vendored at integrations `cd52a06e`.
+  the member. The run contract is vendored at integrations `f00e38a`.
 <!-- feature: factory -->
 - Providers whose description lists no models, such as LiteLLM, are hidden where a
   provider is offered, unless the feature `model_proxies` is on (off by default). With
@@ -982,8 +982,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   read access, as for `read`. A workflow entry of a stage in `process.yaml` may set
   `access: read` or `access: write-no-push` to lower the level the stack declares; the run
   has the lower of the two. A run of a stage whose version has no entry for its workflow
-  has `read`. The run contract is vendored at integrations `55a22cb`, and the
-  integration contract at `c6b7701`.
+  has `read`. The run contract and the integration contract are vendored at integrations
+  `f00e38a`.
 - Workspace settings › Workflows: under the Machine type line, the row of a workflow the
   harness lists has one line with the access level of its runs, with no **Change**:
   “Access: Read only (set by the harness)”, or Write, no push or Write and push for the
@@ -3394,12 +3394,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A feature that a later release adds starts at its default, even on an instance whose
   features were saved.
 - The integration contract and the data descriptions are vendored at integrations
-  `18b28a2`. Its schemas leave an undefined member open. A
+  `f00e38a`. Its schemas leave an undefined member open. A
   description with a `publisher`, or a data description with a `program`, is read. The
   `document` of the description keeps the member. The adapter declaration, the bodies of
   calls to an adapter and source items still refuse an undefined member. So do the grant
   end, the sources disconnect and the feed writer, and their tests keep that. The
-  `openai-subscription` description has the text of `18b28a2`. A description may have
+  `openai-subscription` description has the text of `f00e38a`. A description may have
   `links`, 1 to 16 entries of a `system` and a `template` (a link with placeholders for a
   path). The schema refuses a template that is not `https`, has a port, a query, a
   fragment, an unknown placeholder or more than 2048 characters. The `document` of a
@@ -3409,9 +3409,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `applied_titles`: a reply or a description whose list breaks the contract is refused,
   where before the member was not read. The run contract, with its findings records and
   the check fixtures of `DocumentsCheck`, and the integration definitions that it refers
-  to are at `18b28a2`. The explore contract is at `4ad23d9`. The run documents schema
-  that the harness save reads, the diagnostics contract and the provisioner contract
-  are at `f00e38a`.
+  to are at `f00e38a`, and so are the run documents schema that the harness save reads,
+  the diagnostics contract and the provisioner contract. The explore contract is at
+  `4ad23d9`.
 - The reply to a change request (`changes-submitted.schema.json`) and the reports of a
   change request (`changes-failed.schema.json`) are vendored with their fixtures.
   `POST /v1/work-items/changes/submitted` reads the reply.
