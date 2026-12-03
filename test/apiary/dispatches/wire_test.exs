@@ -121,12 +121,14 @@ defmodule Apiary.Dispatches.WireTest do
   # is at 4761b92c, which allows a claim answer's max_lifetime_minutes up to 10080, after
   # 699a22cf, which opens its schemas: a reader ignores a member that a schema does not
   # define unless must_understand lists it, and the fixtures with such a member move from
-  # `invalid/` to `closed/`. The run contract is at aed4fcc0, the integration contract's
-  # commit, which states what a request with a method outside an apply item's `methods`
-  # gets. It comes after 0c9e2f4a, which adds `methods` to an apply item, after fd96f57d,
-  # which states the work item of a next session, and after ec2da49d, which allows a
-  # findings post with bases and no events, refuses one with neither on `bases`, and
-  # states the snapshot's work_item.take_in. It comes after 0a54b200, which adds
+  # `invalid/` to `closed/`. The run contract is at 0b922140, the integration contract's
+  # commit, which states that the base of a target is the commit where the work branch of
+  # the take in was cut from the target's history. It comes after aed4fcc0, which states
+  # what a request with a method outside an apply item's `methods` gets, after 0c9e2f4a,
+  # which adds `methods` to an apply item, after fd96f57d, which states the work item of
+  # a next session, and after ec2da49d, which allows a findings post with bases and no
+  # events, refuses one with neither on `bases`, and states the snapshot's
+  # work_item.take_in. It comes after 0a54b200, which adds
   # before_session to a workflow, and after 18b28a28, which adds the finding severity
   # needs-approval and a workflow's judges. Those come after 699a22cf, which adds
   # deliver, read_targets, the findings calls, a workflow's review_group and
@@ -151,16 +153,16 @@ defmodule Apiary.Dispatches.WireTest do
   # the tier balanced in place of fast, the outcome of a run with its end codes, a later
   # session's runtime, run_settings on every explore run, and
   # model_provider_credential_name in place of model_credential in the next-session
-  # answer. The integration contract is at aed4fcc0 too, after 6f810d29, which adds `path`
+  # answer. The integration contract is at 0b922140 too, after 6f810d29, which adds `path`
   # to a resolve result: test/apiary/contract_copies_test.exs checks its copies, and the run
   # schemas read its definitions.
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", "4761b92ce5fa22a5e95659bf8a00936b437ea225"},
-          {"run/v1", "aed4fcc07b0f9137aa1a15a82921a14472bdea29"},
+          {"run/v1", "0b922140ff49549ca5fea6c523e37b052be9ef34"},
           {"explore/v1", "4ad23d9c3dac160af283e95c184a1b11db293074"},
           {"diagnostics/v1", "e0d7be154b18fac6df3b637c80486ac1102ce707"},
-          {"integration/v1", "aed4fcc07b0f9137aa1a15a82921a14472bdea29"}
+          {"integration/v1", "0b922140ff49549ca5fea6c523e37b052be9ef34"}
         ] do
       assert File.read!(Path.join([@vendored, dir, ".contract-ref"])) == ref <> "\n", dir
     end

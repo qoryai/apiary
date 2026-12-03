@@ -33,7 +33,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   one item of the entry on every member, its methods included: an answer item with a
   method that the entry item does not list, or with no `methods` where the entry item has
   some, is refused (`method_outside_entry`). The integration and run contract copies move
-  to `aed4fcc`, and the copy of Forager's contract to `01c87c4`, whose run configuration
+  to `0b92214`, and the copy of Forager's contract to `01c87c4`, whose run configuration
   and sealed value take `methods` on an apply item, written after `paths`.
 <!-- /feature -->
 <!-- feature: factory -->

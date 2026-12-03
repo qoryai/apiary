@@ -138,11 +138,13 @@ their ids. qory reads them with `GET /v1/runs/<id>/findings` and writes them wit
   item is in when the run reads the snapshot, an integer from 1. Qory Apiary writes `take_in` on
   every read of the snapshot, and qory reads it. `take_in` is an object, so that a later
   member, such as an id, can be added without a breaking change.
-- The base of a target is the version that the first run of the take in on the target
-  started from. Qory Apiary stores it once for each take in and each target, from the
-  first POST that has it. The same base again is accepted and changes nothing. A
-  different base later in the same take in is refused with 409 `base_changed`, and the
-  stored base stays. A target with no earlier version has no entry in `bases`.
+- The base of a target is the commit where the work branch of the take in was cut from the
+  target's history. A take in that continues the branch of an earlier take in keeps that
+  branch's cut, so the review after Verify shows what the branch adds that the target does
+  not yet have, both take ins included. Qory Apiary stores it once for each take in and
+  each target, from the first POST that has it. The same base again is accepted and changes
+  nothing. A different base later in the same take in is refused with 409 `base_changed`,
+  and the stored base stays. A target with no earlier version has no entry in `bases`.
 - `events` may be empty only when `bases` has at least one entry. For such a POST, Qory
   Apiary stores the bases and writes no event. A POST with no event and no base is
   invalid, and Qory Apiary refuses it with 400 `invalid_request`, with `bases` in `names`:
