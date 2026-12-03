@@ -1131,7 +1131,8 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   # Why a run's work credential was refused (`Apiary.Runs.WorkCredential.causes/0`), in
   # a few groups.
   @answer_causes Enum.map(Apiary.Runs.RunCredentialIssue.causes(), &Atom.to_string/1)
-  @wider_causes ~w(scheme_outside_entry host_outside_entry path_outside_entry)
+  @wider_causes ~w(scheme_outside_entry host_outside_entry method_outside_entry
+                   path_outside_entry)
   @check_faults ~w(now_invalid entry_invalid)
 
   defp refusal_cause("connection_gone"),

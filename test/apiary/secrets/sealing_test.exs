@@ -383,6 +383,10 @@ defmodule Apiary.Secrets.SealingTest do
                 ]
             },
             %{forge | "apply" => [Map.put(item, "push_ref", nil)]},
+            %{forge | "apply" => [Map.put(item, "methods", [])]},
+            %{forge | "apply" => [Map.put(item, "methods", ["GET", "GET"])]},
+            %{forge | "apply" => [Map.put(item, "methods", ["get"])]},
+            %{forge | "apply" => [Map.put(item, "methods", "GET")]},
             # 141 graphemes and 271 code points: the schema's maxLength counts code points.
             %{
               forge
@@ -519,6 +523,23 @@ defmodule Apiary.Secrets.SealingTest do
       assert bytes =~
                ~S("paths":["/example-org/app.git/*"],) <>
                  ~S("push_ref":"refs/heads/qory/wi_0123456789abcdef"}])
+    end
+
+    test "writes an item's methods after its header and before its paths" do
+      plaintext = fixture_plaintext()
+      [forge, model] = plaintext["values"]
+      item = Map.put(@item, "methods", ["GET", "HEAD"])
+      forge = Map.put(forge, "apply", [item])
+
+      assert {:ok, bytes} =
+               Sealing.plaintext(
+                 %{plaintext | "values" => [model, forge]},
+                 plaintext["run_configuration"]
+               )
+
+      assert bytes =~
+               ~S("username":"x-access-token","methods":["GET","HEAD"],) <>
+                 ~S("paths":["/example-org/app.git/*"]}])
     end
 
     test "sorts the credentials, and the values by credential" do

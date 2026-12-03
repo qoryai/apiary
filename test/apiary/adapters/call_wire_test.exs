@@ -80,6 +80,9 @@ defmodule Apiary.Adapters.CallWireTest do
     assert {:ok, %{"apply" => [%{"scheme" => "basic", "username" => "x-access"}]}} =
              answer("run-credential", fixture("run-credential-answer/write-without-expiry.json"))
 
+    assert {:ok, %{"apply" => [%{"methods" => ["GET", "HEAD"], "paths" => ["/api/*"]}]}} =
+             answer("run-credential", fixture("run-credential-answer/read-only-methods.json"))
+
     assert answer("resolve", fixture("resolve-answer/one-covered.json")) ==
              {:ok,
               [
@@ -147,7 +150,7 @@ defmodule Apiary.Adapters.CallWireTest do
       |> Path.wildcard()
       |> Enum.map(&Path.basename/1)
 
-    assert length(names) == 52
+    assert length(names) == 57
 
     for name <- names do
       body = fixture("invalid/" <> name)
@@ -204,7 +207,9 @@ defmodule Apiary.Adapters.CallWireTest do
             item,
             %{item | "scheme" => "header"} |> Map.put("header", "X-Token"),
             Map.put(item, "paths", ["/", "/api/*"]),
-            Map.put(item, "paths", ["/repos/acme/shop/pulls/{}", "/a/{}/b", "/a/{}/{}*"])
+            Map.put(item, "paths", ["/repos/acme/shop/pulls/{}", "/a/{}/b", "/a/{}/{}*"]),
+            Map.put(item, "methods", ["HEAD", "GET"]),
+            Map.put(item, "methods", ~w(GET HEAD POST PUT PATCH DELETE OPTIONS))
           ] do
         assert {:ok, _} = answer("run-credential", credential(%{"apply" => [good]})),
                inspect(good)
@@ -219,6 +224,8 @@ defmodule Apiary.Adapters.CallWireTest do
             %{item | "hosts" => ["Code.example.com"]},
             Map.put(item, "username", "a:b"),
             Map.put(item, "header", "X Token"),
+            Map.put(item, "methods", ["TRACE"]),
+            Map.put(item, "methods", [1]),
             Map.put(item, "paths", []),
             Map.put(item, "paths", ["api/*"]),
             Map.put(item, "paths", ["/a*b"]),

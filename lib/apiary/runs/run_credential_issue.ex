@@ -12,8 +12,9 @@ defmodule Apiary.Runs.RunCredentialIssue do
     1. The arguments: `now` is a `DateTime` in UTC (`:now_invalid`), the entry has the
        shape below (`:entry_invalid`), and the credential is a map (`:answer_invalid`).
     2. Every member of the credential and of each apply item is one that the Forager
-       contract's `credential.schema.json` defines (`:unknown_member`), and `version`
-       is 1 (`:version_unsupported`). The contract requires `version`, so an absent
+       contract's `credential.schema.json` defines, or an apply item's `methods`, which
+       the integration contract's answer adds (`:unknown_member`), and `version` is 1
+       (`:version_unsupported`). The contract requires `version`, so an absent
        `version` is refused too.
     3. The credential has no `placeholders`, because placeholders come only from the run
        configuration (`:placeholders_present`).
@@ -25,25 +26,32 @@ defmodule Apiary.Runs.RunCredentialIssue do
     5. `apply` is a list of 1 to 16 items (`:apply_invalid`), the maximum of the sealed
        plaintext's `apply` in the Forager contract. Each item is a map whose `hosts` are
        1 to 16 distinct strings, whose `scheme` is a string, whose `username` and
-       `header` are strings when present, and whose `paths` are 1 to 32 distinct strings
-       of Forager's path grammar when present (`:apply_item_invalid`): a path from the root,
-       with `*` only at its end and no `{` or `}`, except a segment that is exactly `{}`,
-       which matches one segment that is not empty. No item has a `token`
+       `header` are strings when present, whose `methods` are 1 to 7 distinct methods of
+       `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS` when present, and
+       whose `paths` are 1 to 32 distinct strings of Forager's path grammar when present
+       (`:apply_item_invalid`): a path from the root, with `*` only at its end and no `{`
+       or `}`, except a segment that is exactly `{}`, which matches one segment that is
+       not empty. No item has a `token`
        (`:token_in_apply_item`).
-    6. Each answer item lies inside one entry item: the same `scheme`, the same
-       `username` and the same `header`, each both absent or equal
+    6. Each answer item lies inside one entry item on every member: the same `scheme`,
+       the same `username` and the same `header`, each both absent or equal
        (`:scheme_outside_entry`); every host among that entry item's hosts
-       (`:host_outside_entry`); and, when the entry item has `paths`, answer `paths`
+       (`:host_outside_entry`); every method among that entry item's `methods`, where
+       an entry item with no `methods` allows every method and an answer item with no
+       `methods` lies only inside an entry item with no `methods`
+       (`:method_outside_entry`); and, when the entry item has `paths`, answer `paths`
        that are each equal to an entry path, or under an entry path that ends in `*`
        (`:path_outside_entry`). "Under" means that the answer path starts with the entry
        path without its `*`. When the entry item has no `paths`, the answer item may
        have any paths or none. The comparison is exact: no case folding, no
-       percent-decoding, and no trailing-slash or dot-segment normalisation. When no
-       entry item matches the scheme, the cause is `:scheme_outside_entry`; when some
-       match it and none contains the hosts, `:host_outside_entry`; otherwise
-       `:path_outside_entry`. An answer item has no `push_ref` (`:unknown_member`): a
-       checked item has the `push_ref` of the entry item it lies inside, if that item has
-       one.
+       percent-decoding, and no trailing-slash or dot-segment normalisation. An item
+       that lies inside the union of several entry items, and inside none of them alone,
+       is refused. When no entry item matches the scheme, the cause is
+       `:scheme_outside_entry`; when some match it and none contains the hosts,
+       `:host_outside_entry`; when some contain the hosts and none allows the methods,
+       `:method_outside_entry`; otherwise `:path_outside_entry`. An answer item has no
+       `push_ref` (`:unknown_member`): a checked item has the `push_ref` of the entry item
+       it lies inside, if that item has one.
     7. `expires_at`, when present, is an RFC 3339 date-time (`:expires_at_invalid`):
        `YYYY-MM-DD`, then `T` or `t`, then `hh:mm:ss`, then an optional fraction of
        one or more digits, then `Z`, `z` or an offset `+hh:mm` or `-hh:mm`, where
@@ -56,10 +64,10 @@ defmodule Apiary.Runs.RunCredentialIssue do
 
   The entry is a map with string keys: `"apply"`, a list of 1 to 16 apply items, each
   with `"hosts"` (a list of strings), `"scheme"` (`"bearer"`, `"basic"` or `"header"`)
-  and optional `"username"`, `"header"` and `"paths"`, with the paths filled, and
-  `"push_ref"`, a string; and optional `"name"`, `"purpose"` and `"placeholders"`, a list
-  of strings. This is the host credential of the run configuration, so a composed entry
-  fits as it is.
+  and optional `"username"`, `"header"`, `"methods"` (a list of strings) and `"paths"`,
+  with the paths filled, and `"push_ref"`, a string; and optional `"name"`, `"purpose"`
+  and `"placeholders"`, a list of strings. This is the host credential of the run
+  configuration, so a composed entry fits as it is.
 
   The module makes no call, reads no database and writes no log line or Activity entry.
   A refusal is an atom only: no cause contains the token or any part of the answer. The
@@ -103,6 +111,7 @@ defmodule Apiary.Runs.RunCredentialIssue do
           | :token_in_apply_item
           | :scheme_outside_entry
           | :host_outside_entry
+          | :method_outside_entry
           | :path_outside_entry
           | :expires_at_invalid
           | :expires_at_too_soon
@@ -125,20 +134,25 @@ defmodule Apiary.Runs.RunCredentialIssue do
     :token_in_apply_item,
     :scheme_outside_entry,
     :host_outside_entry,
+    :method_outside_entry,
     :path_outside_entry,
     :expires_at_invalid,
     :expires_at_too_soon,
     :expires_at_too_late
   ]
 
-  # The members of `credential.schema.json` in the Forager contract.
+  # The members of `credential.schema.json` in the Forager contract, and `methods` of an
+  # apply item, which the integration contract's `run-credential-answer.schema.json` adds.
   @members ["version", "token", "expires_at", "apply", "placeholders"]
-  @item_members ["hosts", "scheme", "username", "header", "token", "paths"]
+  @item_members ["hosts", "scheme", "username", "header", "methods", "token", "paths"]
 
-  # The members of a host credential and of its apply item in `run-configuration.schema.json`.
+  # The members of a host credential and of its apply item in `run-configuration.schema.json`,
+  # with `methods` as an adapter's apply item has it.
   @entry_members ["name", "purpose", "apply", "placeholders"]
-  @entry_item_members ["hosts", "scheme", "username", "header", "paths", "push_ref"]
+  @entry_item_members ["hosts", "scheme", "username", "header", "methods", "paths", "push_ref"]
   @schemes ["bearer", "basic", "header"]
+  # The methods an apply item may list (`run-credential-answer.schema.json`).
+  @methods ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 
   @max_items 16
   @max_hosts 16
@@ -210,13 +224,16 @@ defmodule Apiary.Runs.RunCredentialIssue do
     only_members?(item, @entry_item_members) and strings?(hosts) and hosts != [] and
       scheme in @schemes and optional_string?(item, "username") and
       optional_string?(item, "header") and entry_paths?(Map.get(item, "paths", :absent)) and
-      optional_string?(item, "push_ref")
+      entry_methods?(Map.get(item, "methods", :absent)) and optional_string?(item, "push_ref")
   end
 
   defp entry_item?(_item), do: false
 
   defp entry_paths?(:absent), do: true
   defp entry_paths?(paths), do: strings?(paths) and paths != []
+
+  defp entry_methods?(:absent), do: true
+  defp entry_methods?(methods), do: strings?(methods) and methods != []
 
   # The answer's shape
 
@@ -304,10 +321,16 @@ defmodule Apiary.Runs.RunCredentialIssue do
   defp item_shape?(%{"hosts" => hosts, "scheme" => scheme} = item) do
     distinct_strings?(hosts, @max_hosts) and is_binary(scheme) and
       optional_string?(item, "username") and optional_string?(item, "header") and
+      item_methods?(Map.get(item, "methods", :absent)) and
       item_paths?(Map.get(item, "paths", :absent))
   end
 
   defp item_shape?(_item), do: false
+
+  defp item_methods?(:absent), do: true
+
+  defp item_methods?(methods),
+    do: distinct_strings?(methods, length(@methods)) and Enum.all?(methods, &(&1 in @methods))
 
   defp item_paths?(:absent), do: true
 
@@ -319,6 +342,7 @@ defmodule Apiary.Runs.RunCredentialIssue do
   defp inside_entry(item, entry_items) do
     same_scheme = Enum.filter(entry_items, &same_scheme?(item, &1))
     with_hosts = Enum.filter(same_scheme, &hosts_inside?(item, &1))
+    with_methods = Enum.filter(with_hosts, &methods_inside?(item, &1))
 
     cond do
       same_scheme == [] ->
@@ -327,7 +351,10 @@ defmodule Apiary.Runs.RunCredentialIssue do
       with_hosts == [] ->
         {:error, :host_outside_entry}
 
-      entry_item = Enum.find(with_hosts, &paths_inside?(item, &1)) ->
+      with_methods == [] ->
+        {:error, :method_outside_entry}
+
+      entry_item = Enum.find(with_methods, &paths_inside?(item, &1)) ->
         {:ok, with_push_ref(item, entry_item)}
 
       true ->
@@ -346,6 +373,17 @@ defmodule Apiary.Runs.RunCredentialIssue do
 
   defp hosts_inside?(%{"hosts" => hosts}, %{"hosts" => entry_hosts}),
     do: Enum.all?(hosts, &(&1 in entry_hosts))
+
+  # An entry item with no `methods` allows every method; an answer item with no `methods`
+  # asks for every method, so it lies only inside such an entry item.
+  defp methods_inside?(item, %{"methods" => entry_methods}) do
+    case item do
+      %{"methods" => methods} -> Enum.all?(methods, &(&1 in entry_methods))
+      _no_methods -> false
+    end
+  end
+
+  defp methods_inside?(_item, _entry_item_without_methods), do: true
 
   defp paths_inside?(item, %{"paths" => entry_paths}) do
     case item do

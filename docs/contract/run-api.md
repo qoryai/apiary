@@ -109,6 +109,25 @@ A run ends `harness_unresolved` before it fetches anything in these cases:
   adapter has. The gateway checks the items in the same way. The last four have the
   `host`, except for a hidden harness.
 
+## The methods of an apply item
+
+An apply item of an adapter's source role may list `methods`, the HTTP methods that the
+credential's value is set on, such as `["GET", "HEAD"]`. Qory Apiary copies the list
+unchanged into each item it fills from that template: the items of `work-1`, `push-1`
+and the harness entries in the run configuration, and the items of the sealed value. An
+item with no `methods` stays without them, for every method. Two items that differ only
+in `methods` stay two items.
+
+The adapter's answer to the run-credential call may narrow an item. Each item of the
+answer lies inside one item of the entry on every member: hosts, scheme, username,
+header, methods and paths. Its `methods` are among the `methods` of that entry item. An
+entry item with no `methods` allows every method, and an answer item with no `methods`
+lies only inside an entry item with no `methods`. For an entry with a `GET` item and a
+`POST` item on the same paths, an answer item with `GET` and `POST` is refused, because
+no one entry item allows both. A refused answer fails the gateway's secrets request with
+`409` `credential_unavailable`, and the `run_credential.issue` Activity entry has the
+cause `method_outside_entry`.
+
 ## The run's track
 
 The `inputs` of a run of any stage but Explore's contain `track`, the id of the work

@@ -199,6 +199,30 @@ defmodule Apiary.Runs.RunCredentialsTest do
              ]
     end
 
+    test "gets work-1 with each item's methods unchanged, in the run configuration's entry too",
+         ctx do
+      [git, api] = @apply
+      read = Map.put(api, "methods", ["GET", "HEAD"])
+      write = %{api | "paths" => ["/repos/{target.path}/pulls"]} |> Map.put("methods", ["POST"])
+      queued!(ctx, [git, read, write])
+      assert {:ok, %{registered: %Run{} = run}} = claim(ctx)
+
+      assert [%RunCredential{apply: [first, second, third]}] = entries()
+      assert first == %{git | "paths" => ["/acme/shop.git/*", "/acme/shop/*"]}
+      refute Map.has_key?(first, "methods")
+      assert second["methods"] == ["GET", "HEAD"]
+      assert second["paths"] == ["/repos/acme/shop", "/repos/acme/shop/*"]
+      assert third["methods"] == ["POST"]
+      assert third["paths"] == ["/repos/acme/shop/pulls"]
+
+      %{entry: entry} = RunCredentials.work(run)
+      [listed_git, listed_read, listed_write] = entry["apply"]
+      assert Enum.map(listed_git.values, &elem(&1, 0)) == ~w(hosts scheme username paths)
+      assert Enum.map(listed_read.values, &elem(&1, 0)) == ~w(hosts scheme methods paths)
+      assert listed_read["methods"] == ["GET", "HEAD"]
+      assert listed_write["methods"] == ["POST"]
+    end
+
     test "takes the access level of its harness walk", ctx do
       {_work_item, queued} = queued!(ctx)
 
