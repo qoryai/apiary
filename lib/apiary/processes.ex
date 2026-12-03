@@ -68,8 +68,9 @@ defmodule Apiary.Processes do
       item's row or the run's, which come after the workspace's in the lock order
       (docs/access.md).
 
-  With the feature `workflow_model` off, a run reads the workflow the Harness page saved,
-  whatever the process has, so no override is a leftover and none of these deletes runs.
+  With the feature `workflow_model` off, a run reads the workflow of the one row with a
+  workflow at its places, the row Workspace settings › Harness saves, whatever the
+  process has. So no override is a leftover, and none of these deletes runs.
 
   Each delete leaves the audit entry of a removal, `choice_removed`
   (`model_choice.write`) or `time_limit_removed` (`time_limit.edit`), with
@@ -80,8 +81,11 @@ defmodule Apiary.Processes do
   The document's `tracks` are the tracks a gate can offer, and a gate's `tracks` lists the
   ids it offers, in order. The first is the default: an approval that picks none records
   it, unless a run proposed another track the gate offers or the work item is on one the
-  gate offers. A work item on the gate's first track is offered no switch to another track
-  at an escalation.
+  gate offers. A track that skips a stage the work item already entered in its current
+  take in, as after a move back, is not offered: it is never recorded by default, and the
+  default is the first track that skips none. A work item on the gate's first track is
+  offered no switch to another track at an escalation, and no escalation offers a switch
+  to a track that skips such a stage.
 
   ## A first attempt
 
@@ -99,11 +103,14 @@ defmodule Apiary.Processes do
 
   A stage takes `shared_run: true` (default false, `shared_run?/1`): its workflow entries,
   those in a loop's body included, run as sessions of one run, on one machine. Every
-  entry of such a stage runs with the same access level and on the same machine type (the
-  entry's `machine`, else the document's, else `default`), so a save fails when two
-  entries of the stage differ in one of them (`:shared_run_differs`). An entry's level is
-  the lower of its `access` and the level its workflow declares in the workspace's
-  harness (`shared_access/2`).
+  entry of such a stage runs on the same machine type (the entry's `machine`, else the
+  document's, else `default`), and its entries have one access level, or `read` entries
+  beside entries of one other level, `write-no-push` or `write`, so a save fails when two
+  entries differ in machine type or the access levels mix in any other way
+  (`:shared_run_differs`). An entry's level is the lower of its `access` and the level its
+  workflow declares in the workspace's harness at a save, and in the run's harness at the
+  claim (`shared_access/2`). The run's credential
+  is at the highest level of its entries (`shared_level/2`).
 
   The run of such a stage takes keys of at most 6 model providers, one provider per
   session, and starts on the provider of its first workflow's model choice. Given the
@@ -128,7 +135,8 @@ defmodule Apiary.Processes do
 
   alias Apiary.{Access, Audit, Repo}
   alias Apiary.Accounts.Scope
-  alias Apiary.Dispatches.{DispatchRun, HarnessReads}
+  alias Apiary.Artifacts.{CustomSchema, Format}
+  alias Apiary.Dispatches.DispatchRun
   alias Apiary.Harnesses.Qory
   alias Apiary.Kinds.{Bounds, Schema}
   alias Apiary.Lingo.Domain
@@ -176,11 +184,12 @@ defmodule Apiary.Processes do
   for a track id in a gate's `tracks` that the document's `tracks` do not declare;
   `:gate_none_tracks` for tracks on a gate of kind `none`;
   `:shared_run_differs` for the first workflow entry of a stage with `shared_run: true`
-  that differs from the stage's first entry in its access level or its machine type, with
-  `:access` or `:machine` as `detail`, one error for each of the two, and
+  whose access level makes a mix that one run cannot have with the entries before it, or
+  that differs from the stage's first entry in its machine type, with `:access` or
+  `:machine` as `detail`, one error for each of the two, and
   `{:access, workflow, level, other}` in place of `:access` where the harness's level for
-  `workflow` lowers its entry's, `other` the level the other entry runs with
-  (`shared_access/2`);
+  `workflow`, `level`, lowers its entry's, and the harness setting `workflow` to `other`
+  lets the stage's entries share one run (`shared_access/2`);
   `:too_many_providers`, `:model_choice_missing` and `:session_key_missing` for a stage
   with `shared_run: true` whose model choices do not fit one run, with the detail of
   `shared_models/3`;
@@ -301,10 +310,8 @@ defmodule Apiary.Processes do
   @doc """
   qory_workflows/1 is the workflows the stack of the template of the Qory harness lists
   at `commit` (Apiary.Harnesses.Qory.workflows/2), as the stored files have it: for what
-  has no workspace, at the commit of `main`, and for the name that makes a run Explore
-  (Apiary.Stages.explore_workflow/1), at the workspace's commit. Empty for a commit whose
-  files are not kept. A workspace's marks read `qory_workflows/2` with its harness
-  choice.
+  has no workspace, at the commit of `main`. Empty for a commit whose files are not kept.
+  A workspace's marks read `qory_workflows/2` with its harness choice.
 
   Given the harness as Apiary.Stacks.Sources.chosen/1 returns it, it is the workflows the
   stack of a workspace on the Qory harness lists, at the version the choice has: the
@@ -371,8 +378,10 @@ defmodule Apiary.Processes do
   and the rules it cannot say: every stage id and every stage name once, the stage of each
   workflow entry's `return` before the entry's stage, every track id once, each track a gate
   offers declared, the input of each condition an output of an earlier stage, the track of each
-  condition one that an earlier gate offers, one condition on an item, `when` or `unless`, and one access level and machine type in a stage with
-  `shared_run: true`, with the access levels the workflows declare in the harness,
+  condition one that an earlier gate offers, one condition on an item, `when` or
+  `unless`, and one machine type and access levels that one run can have
+  (`shared_access/2`) in a stage with `shared_run: true`, with the access levels the
+  workflows declare in the harness,
   `levels` (`declared_access/1`), none by default; and, with `models`, the model choices
   of the workspace (`workspace_models/2`, Apiary.ModelChoices.shared_models/3), the
   model providers of each such stage (`shared_models/3`); with no `models`, the default,
@@ -482,20 +491,31 @@ defmodule Apiary.Processes do
     duplicates ++ offered ++ none
   end
 
-  # The entries of a stage with `shared_run: true` that differ from its first entry, those
-  # in a loop's body included: for each of the access level and the machine type, the
-  # first entry that differs, at its place. An entry's access level is the lower of its
-  # `access` and its workflow's level in `levels` (`shared_access/2`); its machine type
-  # is its `machine`, else the document's, else `default`, as the stage runner reads it.
+  # The entries of a stage with `shared_run: true` that one run cannot take, those in a
+  # loop's body included, each at its place: the first entry whose access level, with the
+  # levels of the entries before it, is a mix that one run cannot have (`access_differs/2`),
+  # and the first entry whose machine type differs from the first entry's. An entry's
+  # access level is the lower of its `access` and its workflow's level in `levels`
+  # (`shared_access/2`); its machine type is its `machine`, else the document's, else
+  # `default`, as the stage runner reads it.
   defp shared_run_errors(document, levels) do
     for {stage, index} <- Enum.with_index(document["stages"]),
         shared_run?(stage),
-        [{first, _path} | rest] <- [shared_entries(stage, "#/stages/#{index}")],
+        [_first | _rest] = entries <- [shared_entries(stage, "#/stages/#{index}")],
         kind <- [:access, :machine],
-        value <- [shared_value(first, kind, document, levels)],
-        {entry, path} <-
-          [Enum.find(rest, &(shared_value(elem(&1, 0), kind, document, levels) != value))],
-        do: %{path: path, error: :shared_run_differs, detail: detail(kind, first, entry, levels)}
+        {path, detail} <- [shared_differs(kind, entries, document, levels)],
+        do: %{path: path, error: :shared_run_differs, detail: detail}
+  end
+
+  defp shared_differs(:access, entries, _document, levels), do: access_differs(entries, levels)
+
+  defp shared_differs(:machine, [{first, _path} | rest], document, _levels) do
+    value = machine(first, document)
+
+    case Enum.find(rest, &(machine(elem(&1, 0), document) != value)) do
+      nil -> nil
+      {_entry, path} -> {path, :machine}
+    end
   end
 
   # The stages with `shared_run: true` whose model choices in `models` do not fit one run
@@ -515,16 +535,18 @@ defmodule Apiary.Processes do
   Apiary.ModelChoices.shared_models/3 or Apiary.ModelChoices.default_models/1:
   `choices`, each workflow's resolution by its name (Apiary.ModelChoices.Resolution.resolve/1),
   with `default` for a workflow not listed; and `providers`, the name and the catalogue
-  description of each provider those use, by row id. `start_ids` are the providers the
-  stage's runs can start on: nil for those of the stage's first workflow's choice, its
-  provider and then its fallbacks' providers; a continuation passes the provider of the
-  session that paused.
+  description of each provider those use, by row id, with its key group (`group`).
+  `start_ids` are the providers the stage's runs can start on: nil for those of the
+  stage's first workflow's choice, its provider and then its fallbacks' providers; a
+  continuation passes the provider of the session that paused.
 
   `{:error, {:too_many_providers, count, names}}` where the workflows' choices and their
-  fallbacks use more than 6 providers, `count` of them, `names` in the order the
-  workflows first use them: one run takes keys of at most 6, and at least one of each
-  provider. Else `{:error, {:model_choice_missing, workflow, runtime, provider}}` for the
-  first workflow with no model choice (`:none`) whose runtime, the catalogue's default
+  fallbacks use more than 6 key groups (Apiary.ModelKeys.Group), `count` of them,
+  `names` those of the first provider of each, in the order the workflows first use
+  them: one run takes keys of at most 6, and at least one of each key group. Providers of
+  one key group count as one: they are one key list in the run. Else
+  `{:error, {:model_choice_missing, workflow, runtime, provider}}` for the first workflow
+  with no model choice (`:none`) whose runtime, the catalogue's default
   (Apiary.ModelChoices.default_runtime/0, its title as `runtime`), cannot use one of
   `start_ids` (`Apiary.Kinds.Providers.api/2`), with that provider's name: such a session
   joins the default model provider credential's group and cannot use the machine's local
@@ -538,8 +560,8 @@ defmodule Apiary.Processes do
       first session runs on the machine's local model provider credential, so the run is
       given no key;
     * `{:session_key_missing, :no_key, workflow, provider}` for a workflow after the
-      first whose choice's provider has no model key, and no provider of its later steps
-      (`choice_providers/1`) has one either;
+      first whose choice's provider has no model key, nor another provider of its key
+      group, and no provider of its later steps (`choice_providers/1`) has one either;
     * `{:session_key_missing, :other_api, workflow, api, provider, earlier}` for a
       workflow whose choice is on the provider of an earlier workflow's choice, `earlier`,
       the first workflow included, while the runtimes of the two choices use different
@@ -573,6 +595,7 @@ defmodule Apiary.Processes do
       workflows
       |> Enum.flat_map(&choice_providers(Map.fetch!(choices, &1)))
       |> Enum.uniq()
+      |> Enum.uniq_by(&group_of(models, &1))
 
     start_ids = start_ids || choice_providers(Map.get(choices, List.first(workflows)))
 
@@ -590,6 +613,15 @@ defmodule Apiary.Processes do
 
       true ->
         :ok
+    end
+  end
+
+  # The key group of the provider `id`, as `models` has it; the provider alone for an id
+  # that `models` has no entry for: each provider in `models` has its group.
+  defp group_of(models, id) do
+    case Map.get(Map.get(models, :providers, %{}), id) do
+      %{group: [_ | _] = group} -> group
+      _alone -> [id]
     end
   end
 
@@ -639,8 +671,8 @@ defmodule Apiary.Processes do
   # The first workflow whose session would have no key in the run: the first workflow
   # where it has no model choice and a later workflow's choice is on a provider
   # (`:machine`); else one after the first whose providers have no model key (`:no_key`),
-  # else one on the provider of an earlier workflow's choice with another API of it
-  # (`:other_api`), in workflow order. A provider that is gone, or whose description
+  # else one on the key group of an earlier workflow's choice's provider with another API
+  # of it (`:other_api`), in workflow order. A provider that is gone, or whose description
   # cannot be read, is no fault here: the claim ends such a run `provider_gone`. A
   # runtime that is no longer in the catalogue, or that its provider no longer serves, is
   # none either: the claim gives such a session the run's `run_settings`.
@@ -666,9 +698,11 @@ defmodule Apiary.Processes do
           {:halt, {:fault, {:session_key_missing, :no_key, workflow, name}}}
 
         {nil, {id, api}} ->
-          case Map.get(used, id) do
+          group = group_of(models, id)
+
+          case Map.get(used, group) do
             nil ->
-              {:cont, Map.put(used, id, {workflow, api})}
+              {:cont, Map.put(used, group, {workflow, api})}
 
             {earlier, earlier_api} ->
               if same_api?(api, earlier_api),
@@ -775,51 +809,108 @@ defmodule Apiary.Processes do
   defp entries_of(_entry), do: []
 
   @doc """
-  shared_access/2 checks that every workflow entry of `stage`, a stage with
-  `shared_run: true`, those in a loop's body included, runs with one access level: the
-  lower of the entry's `access` and the level its workflow declares in `levels`
-  (`declared_access/1`), from lowest to highest `read`, `write-no-push` and `write`. An
-  entry with no `access` takes the workflow's level, and a workflow with no level in
-  `levels` is lowered by its entry's `access` alone. `:ok`, or `{:error, detail}` for the
-  first entry that differs from the first, with the detail of `:shared_run_differs`
-  (`validate/2`). The save checks it, and the claim checks it again, as an update from
-  the harness can change a level after the save.
+  shared_access/2 checks that the workflow entries of `stage`, a stage with
+  `shared_run: true`, those in a loop's body included, have access levels that one run
+  can have: one level, or `read` entries beside entries of one other level, `write-no-push`
+  or `write`. An entry's level is the lower of its `access` and the level its workflow
+  has in `levels`, from lowest to highest `read`, `write-no-push` and `write`: at a save
+  the levels the workspace's harness declares (`declared_access/1`), at the claim the
+  levels the run's harness resolves, as the run's credential takes them. An entry with no
+  `access` takes the workflow's level, and a workflow with no level in `levels` is
+  lowered by its entry's `access` alone. Every other mix is refused: `write-no-push`
+  beside `write`, with or without `read`. `:ok`, or `{:error, detail}` for the first
+  entry that makes such a mix with the entries before it, with the detail of
+  `:shared_run_differs` (`validate/2`), its difference from the first entry. The save
+  checks it, and the claim checks it again, as the run's harness can resolve other levels
+  than the workspace's harness declared at the save.
   """
   @spec shared_access(map, %{String.t() => :read | :write_no_push | :write}) ::
           :ok | {:error, :access | {:access, String.t(), String.t(), String.t()}}
   def shared_access(stage, levels) when is_map(stage) and is_map(levels) do
+    case access_differs(shared_entries(stage, "#"), levels) do
+      nil -> :ok
+      {_path, detail} -> {:error, detail}
+    end
+  end
+
+  @doc """
+  shared_level/2 is the highest access level of the workflow entries of `stage`, a stage
+  with `shared_run: true`, those in a loop's body included, each the lower of its
+  `access` and its workflow's level in `levels`, as `shared_access/2` compares them. The
+  credential of the stage's run is at this level, so that a `write` entry beside `read`
+  entries can push. Nil for a stage with no entry.
+  """
+  @spec shared_level(map, %{String.t() => :read | :write_no_push | :write}) ::
+          :read | :write_no_push | :write | nil
+  def shared_level(stage, levels) when is_map(stage) and is_map(levels) do
     case shared_entries(stage, "#") do
-      [{first, _path} | rest] ->
-        value = effective_access(first, levels)
-
-        case Enum.find(rest, &(effective_access(elem(&1, 0), levels) != value)) do
-          nil -> :ok
-          {entry, _path} -> {:error, detail(:access, first, entry, levels)}
-        end
-
       [] ->
-        :ok
+        nil
+
+      entries ->
+        entries |> Enum.map(&effective_access(elem(&1, 0), levels)) |> Enum.max_by(&level_rank/1)
     end
   end
 
-  # The detail of a difference between `first` and `entry`: `:machine`; for the access,
-  # `{:access, workflow, level, other}` for the first of `entry` and `first` whose
-  # workflow's level in the harness lowers its entry's, with the level the other of the
-  # two runs with, else `:access`.
-  defp detail(:machine, _first, _entry, _levels), do: :machine
+  # The first of `entries` (`{entry, path}`, in their order) whose access level, with the
+  # levels of the entries before it, is a mix that one run cannot have
+  # (`shared_levels?/1`): `{path, detail}`, with the detail of its difference from the
+  # first entry. Nil where every entry fits.
+  defp access_differs([{first, _path} | _rest] = entries, levels) do
+    entries
+    |> Enum.reduce_while(MapSet.new(), fn {entry, path}, seen ->
+      seen = MapSet.put(seen, effective_access(entry, levels))
 
-  defp detail(:access, first, entry, levels) do
-    cond do
-      harness_lowered?(entry, levels) -> access_detail(entry, first, levels)
-      harness_lowered?(first, levels) -> access_detail(first, entry, levels)
-      true -> :access
+      if shared_levels?(seen),
+        do: {:cont, seen},
+        else: {:halt, {path, detail(entries, first, entry, levels)}}
+    end)
+    |> case do
+      {_path, _detail} = differs -> differs
+      _fits -> nil
     end
   end
 
-  defp access_detail(%{"workflow" => workflow}, other, levels),
-    do:
-      {:access, workflow, level_text(Map.fetch!(levels, workflow)),
-       level_text(effective_access(other, levels))}
+  defp access_differs([], _levels), do: nil
+
+  # Whether one run can have the access levels in `levels`, a set: one level, or `read`
+  # beside one other level.
+  defp shared_levels?(levels),
+    do: MapSet.size(levels) == 1 or (MapSet.size(levels) == 2 and MapSet.member?(levels, :read))
+
+  # The detail of the mix that `entry` makes with the entries before it, `first` the
+  # stage's first entry: `{:access, workflow, level, advised}` for the first of `entry`
+  # and `first` whose workflow's level in the harness, `level`, lowers its entry's, where
+  # a level `advised` for that workflow in the harness lets every entry of `entries` share
+  # one run (`advised_level/3`); else `:access`.
+  defp detail(entries, first, entry, levels) do
+    [entry, first]
+    |> Enum.filter(&harness_lowered?(&1, levels))
+    |> Enum.find_value(:access, &access_detail(entries, &1, levels))
+  end
+
+  defp access_detail(entries, %{"workflow" => workflow} = entry, levels) do
+    declared = Map.fetch!(levels, workflow)
+
+    case advised_level(entries, entry, levels) do
+      nil -> nil
+      advised -> {:access, workflow, level_text(declared), level_text(advised)}
+    end
+  end
+
+  # The highest level, no higher than the `access` of `entry`, other than the one its
+  # workflow has in `levels`, at which that workflow lets every entry of `entries` share
+  # one run; nil for none. The advice of a refusal names this level, so it never names a
+  # level that the rule refuses too.
+  defp advised_level(entries, %{"workflow" => workflow} = entry, levels) do
+    Enum.find([:write, :write_no_push, :read], fn level ->
+      level != Map.fetch!(levels, workflow) and
+        level_rank(level) <= level_rank(entry_access(entry)) and
+        entries
+        |> MapSet.new(&effective_access(elem(&1, 0), Map.put(levels, workflow, level)))
+        |> shared_levels?()
+    end)
+  end
 
   defp harness_lowered?(%{"workflow" => workflow} = entry, levels) do
     case Map.fetch(levels, workflow) do
@@ -853,10 +944,7 @@ defmodule Apiary.Processes do
     end)
   end
 
-  defp shared_value(entry, :access, _document, levels), do: effective_access(entry, levels)
-
-  defp shared_value(entry, :machine, document, _levels),
-    do: entry["machine"] || document["machine"] || "default"
+  defp machine(entry, document), do: entry["machine"] || document["machine"] || "default"
 
   # The conditions that no earlier stage can meet, in the document's order: an `input` type
   # that is no output of an earlier stage (`:condition_input`), and a `track` that no earlier
@@ -1230,6 +1318,12 @@ defmodule Apiary.Processes do
     end
   end
 
+  @doc false
+  # current_or_nil/1 is the workspace's current version, nil for a workspace with none.
+  # Unlike `current/1`, it inserts no version.
+  @spec current_or_nil(%Workspace{}) :: Version.t() | nil
+  def current_or_nil(%Workspace{} = workspace), do: current_row(workspace)
+
   defp current_row(%Workspace{id: id}, lock \\ nil) do
     query = from v in Version, where: v.workspace_id == ^id and v.status == :current
     query = if lock == :update, do: lock(query, "FOR UPDATE"), else: query
@@ -1263,7 +1357,9 @@ defmodule Apiary.Processes do
   newest version of its type's default process, once a copy of the template at `commit`
   where no instance admin has saved one (Apiary.Processes.TypeTemplates.newest/2), and
   the record of the template (the moduledoc). Called where the workspace is created, in
-  that transaction. `{:ok, version}`.
+  that transaction. `{:ok, version}`, or `{:error, errors}` for a schema of type settings
+  in the template that fails a value the workspace's runs can have
+  (`check_type_settings/2`).
   """
   @spec copy_qory_template(%Workspace{}, String.t()) :: {:ok, Version.t()} | {:error, term}
   def copy_qory_template(%Workspace{} = workspace, commit) when is_binary(commit) do
@@ -1271,88 +1367,139 @@ defmodule Apiary.Processes do
     newest = TypeTemplates.newest(key, commit)
     template = Qory.template(commit)
 
-    insert_first(
-      workspace,
-      newest.document,
-      %{
-        "source" => "qory",
-        "git" => Qory.git(),
-        "commit" => commit,
-        "module" => Qory.template_module(),
-        "stack" => Workspace.qory_stack(workspace),
-        "type" => template.type,
-        "version" => newest.number
-      }
-      |> with_submit(template),
-      []
-    )
+    with :ok <- check_type_settings(workspace, template.type_settings) do
+      insert_first(
+        workspace,
+        newest.document,
+        %{
+          "source" => "qory",
+          "git" => Qory.git(),
+          "commit" => commit,
+          "module" => Qory.template_module(),
+          "stack" => Workspace.qory_stack(workspace),
+          "type" => template.type,
+          "version" => newest.number
+        }
+        |> with_type_entries(template),
+        []
+      )
+    end
   end
 
   @doc false
-  # with_submit/2 is `record`, the `template` a version keeps, with `submit`, the submit
-  # step of `template`, a template as `Apiary.Harnesses.Reader.template/1` reads it,
-  # where it has one (`Apiary.Processes.Version`). A record of a harness repository also
-  # has `submit_schema`, the JSON Schema of the submit type in `template`, because the
-  # instance keeps no files of a harness repository (`submit_schema/2`).
-  @spec with_submit(map, map) :: map
-  def with_submit(record, template) do
-    case Map.get(template, :submit) do
-      %{} = submit ->
-        record
-        |> Map.put("submit", submit)
-        |> with_submit_schema(submit["type"], template)
-
-      nil ->
-        record
+  # with_type_entries/2 is `record`, the `template` a version keeps, with `artifact_types`:
+  # the entries of the template's `artifact_types` that have `deliver`, or that define a
+  # structured type with a JSON Schema (`schema_entries/1`), as the file has them, where
+  # it has any (`Apiary.Processes.Version`). `template` is a template as
+  # `Apiary.Harnesses.Reader.template/1` reads it.
+  @spec with_type_entries(map, map) :: map
+  def with_type_entries(record, %{artifact_types: listed}) when is_list(listed) do
+    case Enum.filter(listed, &(is_map(&1["deliver"]) or schema_entry?(&1))) do
+      [] -> record
+      kept -> Map.put(record, "artifact_types", kept)
     end
   end
 
-  defp with_submit_schema(%{"source" => "repository"} = record, type, template) do
-    case entry_schema(submit_entry(template.artifact_types, type)) do
-      %{} = schema -> Map.put(record, "submit_schema", schema)
-      nil -> record
-    end
-  end
-
-  defp with_submit_schema(record, _type, _template), do: record
-
-  defp submit_entry(listed, type) when is_list(listed),
-    do: Enum.find(listed, &(&1["name"] == type and &1["base_view"] == "structured"))
-
-  defp submit_entry(_listed, _type), do: nil
-
-  defp entry_schema(%{"json_schema" => %{} = schema}), do: schema
-  defp entry_schema(_entry), do: nil
+  def with_type_entries(record, _template), do: record
 
   @doc false
-  # submit_schema/2 is `{:ok, schema}`, the JSON Schema of the type `type` in the harness
-  # commit that the run `run` composes, where `type` is the `submit.type` of its process
-  # version and the run composes that version's commit (`HarnessReads.version_commit/2`).
-  # A Qory harness record reads it from the files kept for the commit
-  # (`Apiary.Harnesses.Qory.template/1`); a harness repository's record keeps it
-  # (`with_submit/2`). `:none` otherwise: the caller then checks the workspace's type.
-  @spec submit_schema(DispatchRun.t(), String.t()) :: {:ok, map} | :none
-  def submit_schema(%DispatchRun{process_version_id: version_id} = run, type) do
-    with %{"submit" => %{"type" => ^type}} = record <- harness_template(version_id),
-         {:ok, commit} <- HarnessReads.version_commit(run, record),
-         %{} = schema <- recorded_schema(record, commit, type) do
-      {:ok, schema}
-    else
-      _none -> :none
-    end
-  end
+  # with_type_settings/2 is `record`, the `template` a version keeps, with
+  # `type_settings_schema`, the JSON Schema of type settings that `template`, a template as
+  # `Apiary.Harnesses.Reader.template/1` reads it, registers, where `record` is of a harness
+  # repository and `template` registers one: the instance keeps no files of a harness
+  # repository (`type_settings_schema/1`).
+  @spec with_type_settings(map, map) :: map
+  def with_type_settings(%{"source" => "repository"} = record, %{type_settings: %{} = schema}),
+    do: Map.put(record, "type_settings_schema", schema)
 
-  defp recorded_schema(%{"source" => "qory"}, commit, type) do
+  def with_type_settings(record, _template), do: record
+
+  @doc false
+  # type_settings_schema/1 is the JSON Schema of type settings that the process of
+  # `record`, the record of a harness commit (`harness_template/1`), registers: for a Qory
+  # harness record, read from the files kept for its commit (`Qory.template/1`); for a
+  # harness repository's record, the schema in the record (`with_type_settings/2`).
+  # Nil for none, and for no record.
+  @spec type_settings_schema(map | nil) :: map | nil
+  def type_settings_schema(%{"source" => "qory", "commit" => commit}) when is_binary(commit) do
     case Qory.template(commit) do
-      %{artifact_types: listed} -> entry_schema(submit_entry(listed, type))
+      %{type_settings: schema} -> schema
       nil -> nil
     end
   end
 
-  defp recorded_schema(%{"source" => "repository", "submit_schema" => schema}, _commit, _type),
-    do: schema
+  def type_settings_schema(%{"source" => "repository"} = record),
+    do: record["type_settings_schema"]
 
-  defp recorded_schema(_record, _commit, _type), do: nil
+  def type_settings_schema(_record), do: nil
+
+  @doc false
+  # check_type_settings/2 checks every type settings value a run of a workspace of
+  # `domain_of`, a workspace or a domain module, can have (`Domain.type_settings_values/1`)
+  # against `schema`, the JSON Schema of type settings that a saved process registers
+  # (`CustomSchema.validate/2`): `:ok`, or `{:error, [error]}` for the first value that
+  # fails it, with `detail` `{value, words}`, `words` why the schema fails it.
+  # shortcut: a process that registers no schema of type settings saves, and its runs get
+  # type settings unchecked; replace when the process contract requires the schema.
+  @spec check_type_settings(%Workspace{} | module, map | nil) :: :ok | {:error, [error]}
+  def check_type_settings(_domain_of, nil), do: :ok
+
+  def check_type_settings(%Workspace{} = workspace, %{} = schema),
+    do: check_type_settings(Domain.for_workspace(workspace), schema)
+
+  def check_type_settings(domain, %{} = schema) when is_atom(domain) do
+    domain
+    |> Domain.type_settings_values()
+    |> Enum.find_value(:ok, fn value ->
+      case CustomSchema.validate(value, schema) do
+        :ok ->
+          nil
+
+        {:error, refusal} ->
+          {:error,
+           [%{path: "#", error: :type_settings_schema, detail: {value, schema_words(refusal)}}]}
+      end
+    end)
+  end
+
+  @doc false
+  # schema_words/1 is why `CustomSchema.validate/2` returns `refusal` for a value: the
+  # first failing place's message, or the artifact check's words for `:limits`, `:budget`
+  # and `:unbuildable` (`Apiary.Artifacts.Format.refused/1`).
+  @spec schema_words(CustomSchema.refusal()) :: String.t()
+  def schema_words({:schema, %{error: words}}), do: words
+  def schema_words(refusal), do: Format.refused(refusal).error
+
+  @doc false
+  # delivered_entries/1 is the entries of `artifact_types` in `record` (`with_type_entries/2`)
+  # of the types the process delivers: a structured type whose `deliver` has `send`
+  # `end_of_run` or `after_gate`. [] for a record with none, and for nil.
+  @spec delivered_entries(map | nil) :: [map]
+  def delivered_entries(%{"artifact_types" => listed}) when is_list(listed) do
+    for %{"name" => name, "base_view" => "structured", "deliver" => %{"send" => send}} = entry
+        when is_binary(name) and send in ["end_of_run", "after_gate"] <- listed,
+        do: entry
+  end
+
+  def delivered_entries(_record), do: []
+
+  @doc false
+  # schema_entries/1 is the entries of `artifact_types` in `record` (`with_type_entries/2`)
+  # that define a structured type with a JSON Schema: a run's version of a custom type of
+  # that name is checked against the entry's `json_schema`, not against the workspace's
+  # type (`Apiary.Artifacts`). [] for a record with none, such as one saved before records
+  # kept such entries without `deliver`, and for nil.
+  @spec schema_entries(map | nil) :: [map]
+  def schema_entries(%{"artifact_types" => listed}) when is_list(listed),
+    do: Enum.filter(listed, &schema_entry?/1)
+
+  def schema_entries(_record), do: []
+
+  defp schema_entry?(%{"name" => name, "base_view" => "structured", "json_schema" => %{}})
+       when is_binary(name),
+       do: true
+
+  defp schema_entry?(_entry), do: false
 
   @doc """
   copy_template/4 inserts version 1 of `workspace`, made from a template of a harness
@@ -1420,7 +1567,10 @@ defmodule Apiary.Processes do
   default. A stage with no `id` is given a new one (`new_stage_id/0`).
 
   `{:ok, version}`; `{:error, errors}` (`t:error/0`) for a document `validate/1` refuses,
-  or one that is the document of the version the save starts from; or a reason of
+  for a schema of type settings, of the harness commit the version the save starts from
+  was made from (`type_settings_schema/1`), that fails a value the workspace's runs can
+  have (`check_type_settings/2`), or for a document that is the document of the version
+  the save starts from; or a reason of
   `Apiary.Access`. A machine type key the instance has no type for is kept: its runs
   start on the workspace's default type (`Apiary.MachineTypes`).
   """
@@ -1435,9 +1585,10 @@ defmodule Apiary.Processes do
            :ok <- Access.check(scope, :"process.edit", workspace),
            :ok <-
              validate(document, declared_access(workspace), workspace_models(workspace, document)),
-           :ok <- Apiary.MachineTypes.hold(),
            {:ok, base} <- base(workspace, Keyword.get(opts, :based_on)),
            :ok <- changed(base, document),
+           :ok <- check_type_settings(workspace, type_settings_schema(harness_template(base))),
+           :ok <- Apiary.MachineTypes.hold(),
            {:ok, version} <- insert_version(scope, workspace, base, document, trial?, nil),
            :ok <- if(trial?, do: :ok, else: put_keep_latest(workspace, false)),
            {:ok, _entry} <-
@@ -1477,6 +1628,8 @@ defmodule Apiary.Processes do
       the stages with `shared_run: true` as `save/4` does (`validate/3`); none by default;
     * `models:`, the workspace's model choices (`workspace_models/2`), checks those
       stages' model providers as `save/4` does; none by default;
+    * the schema of type settings is the one `template` has (`type_settings_schema/1`),
+      checked as `save/4` checks it;
     * for the instance's scope (`Apiary.Accounts.Scope.for_instance/2`), with no person,
       it checks no access: the switch's update, which no person starts. Its version has
       no author.
@@ -1496,6 +1649,7 @@ defmodule Apiary.Processes do
            :ok <- harness_access(scope, workspace),
            :ok <-
              validate(document, Keyword.get(opts, :levels, %{}), Keyword.get(opts, :models)),
+           :ok <- check_type_settings(workspace, type_settings_schema(template)),
            :ok <- Apiary.MachineTypes.hold(),
            {:ok, base} <- base(workspace, Keyword.fetch!(opts, :based_on)),
            :ok <- still_current(workspace, base),
@@ -1536,7 +1690,9 @@ defmodule Apiary.Processes do
   the nearest version it was based on (`based_on_id`, then that version's, and so on)
   that has one. Nil for none, as for a workspace made with no template. A run of a work
   item on `version` composes that commit, where it is the commit of the harness the run
-  takes (Apiary.Dispatches.HarnessReads).
+  takes (Apiary.Dispatches.HarnessReads). A record found on a version it was based on
+  leaves out `submit`, so that only the version saved with the submit step has it
+  (`Apiary.Processes.Version`).
   """
   @spec harness_template(Version.t() | Ecto.UUID.t() | nil) :: map | nil
   def harness_template(nil), do: nil
@@ -1548,8 +1704,9 @@ defmodule Apiary.Processes do
   def harness_template(%Version{id: id}), do: harness_template(id)
 
   def harness_template(id) when is_binary(id) do
-    case harness_origin(id) do
-      %{template: template} -> template
+    case origin(id) do
+      {template, _document, 0} -> template
+      {template, _document, _depth} -> Map.delete(template, "submit")
       nil -> nil
     end
   end
@@ -1568,6 +1725,15 @@ defmodule Apiary.Processes do
   def harness_origin(%Version{id: id}), do: harness_origin(id)
 
   def harness_origin(id) when is_binary(id) do
+    case origin(id) do
+      {template, document, _depth} -> %{template: template, document: document}
+      nil -> nil
+    end
+  end
+
+  # The `template` and `document` of the version `harness_origin/1` finds for the version
+  # `id`, and how many `based_on_id` steps lie between them; nil for none.
+  defp origin(id) do
     {:ok, id} = Ecto.UUID.dump(id)
 
     %{rows: rows} =
@@ -1580,7 +1746,7 @@ defmodule Apiary.Processes do
           FROM process_versions v JOIN chain ON v.id = chain.based_on_id
           WHERE chain.template->>'commit' IS NULL AND chain.depth < 10000
         )
-        SELECT c.template, v.document FROM chain c
+        SELECT c.template, v.document, c.depth FROM chain c
         JOIN process_versions v ON v.id = c.id
         WHERE c.template->>'commit' IS NOT NULL
         ORDER BY c.depth LIMIT 1
@@ -1589,7 +1755,7 @@ defmodule Apiary.Processes do
       )
 
     case rows do
-      [[template, document]] -> %{template: template, document: document}
+      [[template, document, depth]] -> {template, document, depth}
       [] -> nil
     end
   end
@@ -1965,10 +2131,11 @@ defmodule Apiary.Processes do
 
   # The `template` of a version saved from the harness at a commit, which a rekeyed
   # version keeps so that Make current of its trial still copies the template's stack and
-  # turns the switch on (`made_current/3`); nil for any other version.
+  # turns the switch on (`made_current/3`), without `submit` (`Version`); nil for any other
+  # version.
   defp harness_commit_template(%Version{template: %{"commit" => commit} = template})
        when is_binary(commit),
-       do: template
+       do: Map.delete(template, "submit")
 
   defp harness_commit_template(%Version{}), do: nil
 

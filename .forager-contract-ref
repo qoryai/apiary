@@ -117,12 +117,28 @@
 # credential with no member for the key of the model choice; a model key in a machine's
 # Forager file, a local model provider credential; and the `dev.qory.runtime.result` of
 # a Codex launch, with its outcome and tokens, and `agent` of the `codex` runtime's
-# `model` and `effort` in runtimes.json.
+# `model` and `effort` in runtimes.json; and `steps` of a host credential, `read`, with
+# `paths` on each of its `apply` items: the run's proxy also sets the value on a GET or
+# HEAD of a step's container to the items' hosts and paths, and
+# `dev.qory.run.policy_applied` lists it; `must_understand` of an auth, and an auth that
+# takes members the contract does not define; and `NODE_USE_ENV_PROXY` in
+# `denied-variables.json`; and `group` of an API credential, the public id of the provider
+# of the run's model choice; and a run configuration's `variables`, of which a walled run
+# gives the agent only the names that begin with `AGENT_`, with the prefix removed once,
+# and the setup container every name, with `AGENT_` removed; and
+# `dev.qory.session.resume`, whether a session restored the conversation of the paused run
+# that its run continues, `restored`, `not_restored` or `not_asked`, and two
+# `dev.qory.run.log` lines when the read or the write of the transcript fails; and
+# `with_prefix` on a `lost` entry of `dev.qory.run.policy_applied`, what would happen to a
+# variable left out as `not_agent` had it been passed as `AGENT_` followed by its name;
+# and a signed request to the run API whose target has the session's number,
+# `?session=<n>`; and an apply item's `methods`, the HTTP methods that the item sets the
+# value on, absent for every method, in a run configuration and in a sealed value.
 #
 # The lines after the commit are the files copied byte for byte from that commit, each a
 # path from this directory: a schema under priv/contract/, a fixture of fixtures/<path>
 # under test/fixtures/forager-contract/<path>.
-5e9ca86dacd775039cd8fea6e26dc4c7c7fa3247
+42f0a413d231bfc001ce9e62ceefec63215baeea
 priv/contract/api-format.schema.json
 priv/contract/events/runtime.text.schema.json
 priv/contract/events/runtime.result.schema.json
@@ -214,3 +230,28 @@ test/fixtures/forager-contract/invalid/run-configuration-credentials-push-ref-br
 test/fixtures/forager-contract/invalid/run-configuration-credentials-push-ref-tag.json
 test/fixtures/forager-contract/model-keys-report/report-session.json
 test/fixtures/forager-contract/invalid/model-keys-report-session-0.json
+priv/contract/events/run.policy_applied.schema.json
+test/fixtures/forager-contract/run-configuration/steps-read.json
+test/fixtures/forager-contract/invalid/run-configuration-beyond-schema-credentials-harness-steps.json
+test/fixtures/forager-contract/invalid/run-configuration-beyond-schema-credentials-push-steps.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-api-steps.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-steps-no-paths.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-steps-write.json
+test/fixtures/forager-contract/batch/policy-applied-with-prefix-applies.json
+test/fixtures/forager-contract/batch/policy-applied-with-prefix-denied.json
+test/fixtures/forager-contract/batch/policy-applied-with-prefix-endpoint.json
+test/fixtures/forager-contract/batch/policy-applied-with-prefix-fixed.json
+test/fixtures/forager-contract/batch/policy-applied-with-prefix-overridden.json
+test/fixtures/forager-contract/invalid/event-session-resume-cause-too-long.json
+test/fixtures/forager-contract/invalid/event-session-resume-not-restored-no-fix.json
+test/fixtures/forager-contract/invalid/event-session-resume-restored-cause.json
+test/fixtures/forager-contract/invalid/event-session-resume-state-outside.json
+test/fixtures/forager-contract/link/link-batch-session-resume-not-asked.json
+test/fixtures/forager-contract/link/link-batch-session-resume-not-restored.json
+test/fixtures/forager-contract/link/link-batch-session-resume-restored.json
+test/fixtures/forager-contract/run-configuration/credentials-methods.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-apply-methods-duplicate.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-apply-methods-empty.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-apply-methods-lower-case.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-apply-methods-string.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-apply-methods-unknown.json

@@ -13,7 +13,6 @@ defmodule ApiaryWeb.Contract.RunVariablesClaimedTest do
   import Apiary.WorkItemsFixtures
 
   alias Apiary.{Dispatches, ForagerSchemas, Policy, Repo, Variables}
-  alias Apiary.Runs.Target
   alias ApiaryPro.OrganisationVariables
   alias ApiaryWeb.Contract.SignedRequest
 
@@ -25,19 +24,15 @@ defmodule ApiaryWeb.Contract.RunVariablesClaimedTest do
     {:ok, _rule} = Policy.allow(scope, nil, %{host: "api.example"})
     {:ok, %{digest: digest}} = Policy.current_configuration(scope, nil)
 
-    target =
-      Repo.insert!(%Target{
-        organisation_id: scope.organisation.id,
-        workspace_id: scope.workspace.id,
-        system: "forge.example.com",
-        path: "acme/shop",
-        first_seen_at: DateTime.utc_now()
-      })
+    {target, of} = ticket_target_fixture(scope)
 
     scope
     |> handover_place_fixture()
-    |> Map.merge(%{scope: scope, digest: digest, target: target})
+    |> Map.merge(%{scope: scope, digest: digest, target: target, of: of})
   end
+
+  # A fresh ticket ref, as two work items of one connection have two.
+  defp ticket_ref, do: "acme/shop##{System.unique_integer([:positive])}"
 
   # `earlier` seconds before the clock: two claims signed in one second carry the same body,
   # so the same signature, and the second is refused as a replay (`401`). The test asks for
@@ -91,7 +86,12 @@ defmodule ApiaryWeb.Contract.RunVariablesClaimedTest do
   # A work item queued, claimed through the endpoint, and its run attached: the attach.
   defp attached(ctx, earlier \\ 0) do
     {:ok, queued} =
-      Repo.transact(fn -> Dispatches.queue(work_item_fixture(ctx.scope), 1) end)
+      Repo.transact(fn ->
+        Dispatches.queue(
+          work_item_fixture(ctx.scope, Map.put(ctx.of, :external_ref, ticket_ref())),
+          1
+        )
+      end)
 
     %{"run_code" => code} = claim(ctx, earlier)
     run_key = redeemed_run_key!(code)
@@ -167,5 +167,33 @@ defmodule ApiaryWeb.Contract.RunVariablesClaimedTest do
              values(next)
 
     assert :ok = ForagerSchemas.validate("run-configuration.schema.json", next.resp_body)
+  end
+
+  test "an attach serves AGENT_ names as typed, less those whose name without AGENT_ Forager leaves out",
+       ctx do
+    {:ok, _organisation} =
+      OrganisationVariables.create(ctx.scope, %{name: "AGENT_REGION", value: "eu-west-1"})
+
+    set!(ctx, :workspace, "AGENT_TEST_USER", "agent")
+    set!(ctx, :workspace, "TEST_USER", "setup")
+    set!(ctx, ctx.target, "AGENT_AGENT_X", "twice")
+    set!(ctx, :workspace, "AGENT_GITHUB_TOKEN", "a forge token")
+    set!(ctx, ctx.target, "AGENT_PATH", "/tmp")
+
+    {_run_id, attached} = attached(ctx)
+    assert attached.status == 200
+
+    # Forager splits the names and removes the prefix on the machine: the run configuration
+    # has each name as typed.
+    assert values(attached) == %{
+             "QORY_RUN_SYSTEM" => "forge.example.com",
+             "QORY_RUN_REPOSITORIES" => "acme/shop",
+             "AGENT_REGION" => "eu-west-1",
+             "AGENT_TEST_USER" => "agent",
+             "TEST_USER" => "setup",
+             "AGENT_AGENT_X" => "twice"
+           }
+
+    assert :ok = ForagerSchemas.validate("run-configuration.schema.json", attached.resp_body)
   end
 end

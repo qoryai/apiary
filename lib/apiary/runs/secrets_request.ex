@@ -8,12 +8,18 @@ defmodule Apiary.Runs.SecretsRequest do
   # key (`Apiary.Secrets.Sealing`). The gateway names every credential when the run starts,
   # and at a renewal only the ones whose values expire. The credentials Qory writes are a
   # run's model keys (`Apiary.Runs.ProviderCredential`), with the `registry` feature, its
-  # registry credential (`Apiary.Registry.Credential`), and the work entry and the push
-  # entry its claim recorded (`Apiary.Runs.RunCredentials`, `work-1` and `push-1`), whose
-  # value the entry's adapter issues anew for each request that names it
-  # (`Apiary.Runs.WorkCredential`). A request may ask for either or both, as a renewal asks
-  # for the entries whose values expire; each entry is a separate call to the adapter, with
-  # the access of that entry. A request reveals a
+  # registry credential (`Apiary.Registry.Credential`), and the work entry, the push
+  # entry and the harness entries its claim recorded (`Apiary.Runs.RunCredentials`,
+  # `work-1`, `push-1` and `harness-<n>`), whose value the entry's adapter issues anew for
+  # each request that names it (`Apiary.Runs.WorkCredential`). A request may ask for any of
+  # them, as a renewal asks for the entries whose values expire; each entry is a separate
+  # call to the adapter, with the access and purpose of that entry. A harness entry is read
+  # only, and the gateway sets it only while it fetches the harness, before the first
+  # session. A run's package sources (`Apiary.Runs.RunPackageSources`,
+  # `package-1` to `package-N`) are credentials too: a request that names one reveals the
+  # one value of the secret its row has, read in the run's workspace
+  # (`Apiary.Secrets.reveal_package_source/2`), and seals it with the others, with no
+  # `apply` and no `expires_at`. A request reveals a
   # model key only when it names it, and only a key the run's claim stored for the run
   # (`run_model_keys`), by its row id, from the secret of that key's provider, under the
   # value id the key has at the request: a key renamed since the claim is revealed, one
@@ -44,19 +50,19 @@ defmodule Apiary.Runs.SecretsRequest do
   #     of the run returns now: the gateway reads the run configuration and its digest
   #     from a reload;
   #  6. `{:error, :credential_unavailable}`, a run with no model key, no registry
-  #     credential and no work entry (a push entry comes with a work entry), or one of
-  #     whose keys' providers cannot be read: the run configuration has no credential, or
-  #     none can be composed. A key row's provider is NULL when the provider was deleted;
-  #     a provider's deletion is refused while a live run has a key of it, as step 4
-  #     reads it, so only a run that ended, refused at step 4, has it NULL after a
-  #     deletion;
+  #     credential, no work entry (a push entry comes with a work entry) and no package
+  #     source, or one of whose keys' providers cannot be read: the run configuration has
+  #     no credential, or none can be composed. A key row's provider is NULL when the
+  #     provider was deleted; a provider's deletion is refused while a live run has a key
+  #     of it, as step 4 reads it, so only a run that ended, refused at step 4, has it
+  #     NULL after a deletion;
   #  7. `{:error, :credentials_differ}`, a `credentials` list that is not a subset of the
   #     credential names of that run configuration, in its order (the schema already
   #     refuses an empty list or a name twice); then `:secrets_not_allowed` for a key not
-  #     allowed stored secrets, of a request that names the run's model key or its work
-  #     entry; then `{:error, :not_found}` where `Apiary.Access` refuses the key
-  #     `secret.seal` on the run, for a request that names the model key: a gateway that
-  #     may no longer serve the run's workspace;
+  #     allowed stored secrets, of a request that names the run's model key, its work
+  #     entry or a package source; then `{:error, :not_found}` where `Apiary.Access`
+  #     refuses the key `secret.seal` on the run, for a request that names the model key
+  #     or a package source: a gateway that may no longer serve the run's workspace;
   #  8. `{:error, :credential_unavailable}`, a key Qory may not seal for the gateway (the
   #     checks of a provider apply to a request that lists one of its keys, and run for
   #     each provider of the listed keys; one failure refuses the whole request): the
@@ -69,12 +75,22 @@ defmodule Apiary.Runs.SecretsRequest do
   #     organisation than the run's (`provider_organisation/2`); the gateway may not
   #     receive the key (`Apiary.Runs.ProviderCredential.sealable_to?/3`): any gateway
   #     for a provider of any other chain; the instance's gateway may receive a key of
-  #     the organisation's chain; for a request for the work entry or the push entry, a
-  #     gateway that may not receive its credential (`Apiary.Runs.WorkCredential.sealable_to?/2`);
+  #     the organisation's chain; for a request for the work entry, the push entry or a
+  #     harness entry, a gateway that may not receive its credential
+  #     (`Apiary.Runs.WorkCredential.entry_sealable_to?/3`): a harness entry from another
+  #     organisation's grant goes only to a run on a gateway and a node pool that Qory
+  #     Apiary provides, and its refusal for the run's machine alone has an Activity
+  #     entry, `machine_not_provided`;
   #     both checks are also false for a gateway of another organisation or of another
-  #     workspace, whose request step 4 ends first; the access key's public key fails a
-  #     key check (`Apiary.Contract.Ed25519.check_public_key/1`);
-  #  9. for a request for the work entry or the push entry, after every check above and the
+  #     workspace, whose request step 4 ends first; for a request that names a package
+  #     source, a gateway that `Apiary.Runs.WorkCredential.sealable_to?/2` refuses, then,
+  #     at the read of its value: a secret that is gone, or is not a secret of the run's
+  #     workspace; a value that cannot be decrypted, because the data key is not the
+  #     instance's or the row was changed; a value written since the claim, whose
+  #     fingerprint differs from the one the claim stored (`Apiary.Runs.RunPackageSources`);
+  #     the access key's public key fails a key check
+  #     (`Apiary.Contract.Ed25519.check_public_key/1`);
+  #  9. for a request for the work, push or harness entries, after every check above and the
   #     model key's read, the credential of an entry is not issued
   #     (`Apiary.Runs.WorkCredential.issue_all/5`): the entries are checked in the order of
   #     the run configuration, then their calls are made at the same time, all under the
@@ -88,7 +104,7 @@ defmodule Apiary.Runs.SecretsRequest do
   #     transaction is open during the call;
   # 10. `{:error, :credential_unavailable}`, a value that does not fit the plaintext's
   #     schema;
-  # 11. for a request for the work entry or the push entry, an entry's apply items
+  # 11. for a request for the work, push or harness entries, an entry's apply items
   #     differ from those of that entry's first credential
   #     (`Apiary.Runs.WorkCredential.keep/1`): `{:error, :credential_unavailable}`.
   #
@@ -106,7 +122,7 @@ defmodule Apiary.Runs.SecretsRequest do
   # name (`credential`) and every named key's (`credentials`), in the run's organisation's
   # trail, about the run. In one transaction with that entry, before it, a row per named
   # key keeps when the sealed value was set (`Apiary.ModelKeys.keep_copies/2`). A seal
-  # without a model key is not recorded.
+  # without a model key is not recorded: the seal of a package source leaves no entry.
   #
   # The value goes into the seal and nowhere else: no log line, error, exception message
   # or audit entry has it, nor the plaintext, the sealed bytes or a key. A log line has
@@ -130,13 +146,17 @@ defmodule Apiary.Runs.SecretsRequest do
     Run,
     RunCredentials,
     RunKey,
+    RunPackageSources,
     Sender,
     WorkCredential
   }
 
+  alias Apiary.ModelKeys.Login
   alias Apiary.Secrets.Sealing
 
   @members ~w(version run_id run_configuration credentials timestamp)
+  # The members a request may also have (`unauthorized`, the schema's).
+  @optional ~w(unauthorized)
   @run_id ~r/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/
   @digest ~r/\Asha256=[0-9a-f]{64}\z/
   @credential ~r/\A[a-z0-9][a-z0-9_.-]{0,63}\z/
@@ -181,6 +201,7 @@ defmodule Apiary.Runs.SecretsRequest do
   # answer and the network. Set `deadline` of `Apiary.Runs.SecretsRequest` in the
   # application's configuration to change it, as the tests do.
   @deadline_ms 8_000
+  @after_login_ms 2_000
 
   defp deadline_ms,
     do: :apiary |> Application.get_env(__MODULE__, []) |> Keyword.get(:deadline, @deadline_ms)
@@ -193,13 +214,15 @@ defmodule Apiary.Runs.SecretsRequest do
          {:ok, digest} <- in_force(access_key, run, instance_id, credentials),
          :ok <- same_digest(request, digest),
          {:ok, credentials} <- credentials,
-         {:ok, %{model: model, works: works} = credentials} <- named(request, credentials),
-         :ok <- stored_allowed(model, works, access_key),
-         :ok <- may_seal(run, model, access_key),
+         {:ok, %{model: model, works: works, packages: packages} = credentials} <-
+           named(request, credentials),
+         :ok <- stored_allowed(model, works ++ packages, access_key),
+         :ok <- may_seal(run, model, packages, access_key),
          :ok <- sealable(run, model, access_key),
          :ok <- work_sealable(run, works, access_key),
+         :ok <- packages_sealable(run, packages, access_key),
          {:ok, public_key} <- recipient_key(run, access_key),
-         {:ok, values, secret, copies} <- values(run, credentials),
+         {:ok, values, secret, copies} <- values(run, credentials, request, deadline),
          {:ok, issued} <- issued(run, works, access_key, now, deadline),
          {:ok, body} <-
            sealed(run, credentials, values, issued, access_key, public_key, digest, now),
@@ -223,15 +246,16 @@ defmodule Apiary.Runs.SecretsRequest do
     with {:ok, %Jason.OrderedObject{values: values}} <-
            Jason.decode(raw_body, objects: :ordered_objects),
          names = Enum.map(values, &elem(&1, 0)),
-         true <- Enum.sort(names) == Enum.sort(@members),
+         true <- Enum.sort(names) in [Enum.sort(@members), Enum.sort(@members ++ @optional)],
          fields = Map.new(values),
-         true <- Enum.all?(@members, &valid?(&1, fields[&1])) do
+         true <- Enum.all?(@members ++ present(fields), &valid?(&1, fields[&1])) do
       {:ok,
        %{
          run_id: fields["run_id"],
          run_configuration: fields["run_configuration"],
          credentials: fields["credentials"],
-         timestamp: fields["timestamp"]
+         timestamp: fields["timestamp"],
+         unauthorized: fields["unauthorized"] || []
        }}
     else
       _invalid -> {:error, :invalid_request}
@@ -251,8 +275,21 @@ defmodule Apiary.Runs.SecretsRequest do
 
   defp valid?("credentials", _value), do: false
 
+  # `unauthorized`: 1 to 6 names, each once, each a credential name. A name that is not one
+  # of the run's credentials is ignored, as if absent (the schema: a credential can leave
+  # the run configuration between the gateway's fetch and this request); the order of the
+  # names is not checked.
+  defp valid?("unauthorized", [_ | _] = names) do
+    length(names) <= 6 and length(Enum.uniq(names)) == length(names) and
+      Enum.all?(names, &(is_binary(&1) and &1 =~ @credential))
+  end
+
+  defp valid?("unauthorized", _value), do: false
+
   defp valid?("timestamp", value),
     do: is_integer(value) and value >= 0 and value <= @max_timestamp
+
+  defp present(fields), do: Enum.filter(@optional, &Map.has_key?(fields, &1))
 
   defp fresh(%{timestamp: timestamp}, now) do
     if abs(timestamp - now) <= @window_seconds, do: :ok, else: {:error, :unauthorized}
@@ -263,7 +300,7 @@ defmodule Apiary.Runs.SecretsRequest do
   # run that kept none, that has ended, or that the key does not find
   # (`Apiary.Runs.Sender.recorded/2`, `Apiary.Features.on?/2`): then it
   # may receive a run's registry credential, and is refused only where the request names
-  # the run's model key or its work entry (`stored_allowed/2`).
+  # the run's model key, its work entry or a package source (`stored_allowed/3`).
   defp allowed(%AccessKey{allow_secrets: true}, _request), do: :ok
 
   defp allowed(%AccessKey{} = access_key, %{run_id: run_id}) do
@@ -276,12 +313,14 @@ defmodule Apiary.Runs.SecretsRequest do
   defp stored_allowed(_model, _works, %AccessKey{allow_secrets: true}), do: :ok
   defp stored_allowed(_model, _works, %AccessKey{}), do: {:error, :secrets_not_allowed}
 
-  # Only a request that names the run's model key seals it: one for `registry` alone asks
-  # nothing here, as the `factory` feature of `secret.seal` may be off under `registry`.
-  # The model key is nil without that feature (`Apiary.Runs.ProviderCredential.applies?/0`).
-  defp may_seal(_run, nil, _access_key), do: :ok
+  # Only a request that names the run's model key or a package source seals a stored
+  # secret: one for `registry` alone asks nothing here, as the `factory` feature of
+  # `secret.seal` may be off under `registry`. The model key is nil without that feature
+  # (`Apiary.Runs.ProviderCredential.applies?/0`), and a run has no package source
+  # without it.
+  defp may_seal(_run, nil, [], _access_key), do: :ok
 
-  defp may_seal(%Run{} = run, %{}, access_key) do
+  defp may_seal(%Run{} = run, _model, _packages, access_key) do
     case Access.check(Scope.for_access_key(access_key), :"secret.seal", run) do
       :ok -> :ok
       {:error, _reason} -> {:error, :not_found}
@@ -320,23 +359,32 @@ defmodule Apiary.Runs.SecretsRequest do
 
   # The run's credentials, as its run configuration contains them: `{:ok, %{model:,
   # registry:, works:, names:}}`, the model key (nil for none), whether the run has a
-  # registry credential (`Apiary.Registry.RunAccess`), its work entry and its push entry
-  # (`Apiary.Runs.RunCredentials.work/1` and `push/1`; `[]` for none, the work entry
-  # first), and their names in the document's order. `:credential_unavailable` for a run
-  # with none, and for a run whose model provider cannot be read.
+  # registry credential (`Apiary.Registry.RunAccess`), its work entry, its push entry and
+  # its harness entries (`Apiary.Runs.RunCredentials.work/1`, `push/1` and `harness/1`;
+  # `[]` for none, the work entry first), and their names in the document's order.
+  # `:credential_unavailable` for a run with none, and for a run whose model provider
+  # cannot be read. `packages` is the run's package sources
+  # (`Apiary.Runs.RunPackageSources.entries/1`), after the harness entries.
   defp credentials(%Run{} = run) do
     with {:ok, model} <- model(run) do
       registry = RunAccess.applies?(run)
-      works = Enum.reject([RunCredentials.work(run), RunCredentials.push(run)], &is_nil/1)
+
+      works =
+        Enum.reject([RunCredentials.work(run), RunCredentials.push(run)], &is_nil/1) ++
+          RunCredentials.harness(run)
+
+      packages = RunPackageSources.entries(run)
 
       names =
         if(model, do: Enum.map(model.keys, & &1.name), else: []) ++
           if(registry, do: [Credential.name()], else: []) ++
-          Enum.map(works, & &1.name)
+          Enum.map(works, & &1.name) ++ Enum.map(packages, & &1.name)
 
-      if names == [],
-        do: {:error, :credential_unavailable},
-        else: {:ok, %{model: model, registry: registry, works: works, names: names}}
+      if names == [] do
+        {:error, :credential_unavailable}
+      else
+        {:ok, %{model: model, registry: registry, works: works, packages: packages, names: names}}
+      end
     end
   end
 
@@ -364,8 +412,9 @@ defmodule Apiary.Runs.SecretsRequest do
 
   # The credentials the request names: a subset of the run's, in the run configuration's
   # order. The model keys are those of the run's keys that the request names, nil for
-  # none; the work entries are the run's entries the request names, `[]` for none, and the
-  # registry credential is false, where the request does not name it.
+  # none; the work entries and the package sources are the run's that the request names,
+  # `[]` for none, and the registry credential is false, where the request does not name
+  # it.
   defp named(%{credentials: requested}, %{model: model, registry: registry} = credentials) do
     if Enum.filter(credentials.names, &(&1 in requested)) == requested do
       {:ok,
@@ -373,6 +422,7 @@ defmodule Apiary.Runs.SecretsRequest do
          model: model_named(model, requested),
          registry: registry and Credential.name() in requested,
          works: Enum.filter(credentials.works, &(&1.name in requested)),
+         packages: Enum.filter(credentials.packages, &(&1.name in requested)),
          names: requested
        }}
     else
@@ -446,17 +496,58 @@ defmodule Apiary.Runs.SecretsRequest do
   defp provider_organisation(%{chain: "organisation"}, %Run{organisation_id: id}), do: id
   defp provider_organisation(provider, _run), do: provider.organisation_id
 
-  # The work entry's and the push entry's credentials may be sealed for a gateway of the
-  # run's organisation, or the instance's gateway (`Apiary.Runs.WorkCredential.sealable_to?/2`).
-  defp work_sealable(_run, [], _access_key), do: :ok
+  @doc false
+  # work_sealable/3 is `:ok` where the credentials of the entries `works` (each with its
+  # `row`) of `run` may be sealed for the gateway of `access_key`. The work entry's and
+  # the push entry's credentials may be sealed for a gateway of the run's organisation, or
+  # the instance's gateway (`Apiary.Runs.WorkCredential.sealable_to?/2`); a harness
+  # entry's from another organisation's grant only for a run on a machine that Qory
+  # Apiary provides (`Apiary.Runs.WorkCredential.entry_sealable_to?/3`). A harness entry
+  # refused for its machine alone gets its Activity entry, `machine_not_provided`
+  # (`Apiary.Runs.WorkCredential.seal_refusal/3`); `{:error, :unavailable}` where it
+  # cannot be written. Every other refusal is `{:error, :credential_unavailable}`, with
+  # no Activity entry.
+  @spec work_sealable(Run.t(), [%{row: Apiary.Runs.RunCredential.t()}], AccessKey.t()) ::
+          :ok | {:error, :credential_unavailable | :unavailable}
+  def work_sealable(_run, [], _access_key), do: :ok
 
-  defp work_sealable(%Run{} = run, [_ | _], %AccessKey{node: node}) do
+  def work_sealable(%Run{} = run, [_ | _] = works, %AccessKey{node: node} = access_key) do
+    case for(
+           work <- works,
+           cause = WorkCredential.seal_refusal(node, run, work.row),
+           do: {work.row, cause}
+         ) do
+      [] ->
+        :ok
+
+      refused ->
+        Logger.warning(
+          "a secrets request for the run #{run.node_run_id} was refused: a credential it " <>
+            "names may not be sealed for its gateway"
+        )
+
+        written =
+          for {row, :machine_not_provided} <- refused,
+              do: WorkCredential.refuse(access_key, run, row, :machine_not_provided)
+
+        if {:error, :unavailable} in written,
+          do: {:error, :unavailable},
+          else: {:error, :credential_unavailable}
+    end
+  end
+
+  # A package source's value may be sealed for a gateway that may receive the run's work
+  # credential: a gateway of the run's organisation, or the instance's gateway
+  # (`Apiary.Runs.WorkCredential.sealable_to?/2`).
+  defp packages_sealable(_run, [], _access_key), do: :ok
+
+  defp packages_sealable(%Run{} = run, [_ | _], %AccessKey{node: node}) do
     if WorkCredential.sealable_to?(node, run) do
       :ok
     else
       Logger.warning(
-        "a secrets request for the run #{run.node_run_id} was refused: its work " <>
-          "credential may not be sealed for its gateway"
+        "a secrets request for the run #{run.node_run_id} was refused: its package " <>
+          "sources may not be sealed for its gateway"
       )
 
       {:error, :credential_unavailable}
@@ -539,8 +630,8 @@ defmodule Apiary.Runs.SecretsRequest do
   # then each credential's Activity entry, last. A run's deletion locks the run's row
   # and then its `run_credentials` rows, so both take the run first and cannot deadlock;
   # a request for one entry and no model key has no copies and takes no lock on the run;
-  # a request for both entries takes the run's row `FOR KEY SHARE` before the first
-  # update (`lock_run/2`), since a deletion removes the two rows in no fixed order. A step
+  # a request for two or more entries takes the run's row `FOR KEY SHARE` before the
+  # first update (`lock_run/2`), since a deletion removes the rows in no fixed order. A step
   # that fails rolls them all back, and the credential it failed on is refused for its
   # cause, the others as `not_recorded` (`Apiary.Runs.WorkCredential.refused/4`).
   defp recorded(access_key, run, seal, []), do: record(access_key, run, seal)
@@ -613,35 +704,68 @@ defmodule Apiary.Runs.SecretsRequest do
 
   # The value of each credential but the work entry's, the registry credential's secret,
   # nil for none, and the copies of the model keys (`model_value/2`): the model keys',
-  # read for sealing before the work entry's credential is requested, and the registry
-  # credential's, made now (`Apiary.Registry.Credential.new_secret/0`) and stored only
-  # once the seal succeeded.
-  defp values(run, %{model: model, registry: registry}) do
-    with {:ok, model_values, copies} <- model_value(run, model) do
+  # read for sealing before the work entry's credential is requested, the package
+  # sources' (`package_values/2`), and the registry credential's, made now
+  # (`Apiary.Registry.Credential.new_secret/0`) and stored only once the seal succeeded.
+  defp values(run, %{model: model, registry: registry, packages: packages}, request, deadline) do
+    with {:ok, model_values, copies} <- model_value(run, model, request.unauthorized, deadline),
+         {:ok, package_values} <- package_values(run, packages) do
       secret = if registry, do: Credential.new_secret()
 
       registry_values =
         if secret, do: [%{"credential" => Credential.name(), "value" => secret}], else: []
 
-      {:ok, model_values ++ registry_values, secret, copies}
+      {:ok, model_values ++ registry_values ++ package_values, secret, copies}
     end
   end
 
-  defp model_value(_run, nil), do: {:ok, [], []}
+  # The value of each named package source: the one value of the secret its row has, read
+  # in the run's workspace, while that value has the fingerprint the claim stored
+  # (`Apiary.Secrets.reveal_package_source/2`). A secret that is gone or of another
+  # workspace, a value that cannot be decrypted, and a value written since the claim each
+  # refuse the request, `{:error, :credential_unavailable}`. The log line has the entry's
+  # name and the cause, never the value or the secret's name.
+  defp package_values(run, packages) do
+    Enum.reduce_while(packages, {:ok, []}, fn %{name: name, row: row}, {:ok, values} ->
+      case package_value(run, row) do
+        {:ok, value} ->
+          {:cont, {:ok, values ++ [%{"credential" => name, "value" => value}]}}
+
+        {:error, reason} ->
+          Logger.warning(
+            "a secrets request for the run #{run.node_run_id} was refused: the package " <>
+              "source #{name} cannot be read (#{reason})"
+          )
+
+          {:halt, {:error, :credential_unavailable}}
+      end
+    end)
+  end
+
+  defp package_value(_run, %RunPackageSources{secret_id: nil}), do: {:error, :not_found}
+
+  defp package_value(run, %RunPackageSources{secret_id: secret_id, fingerprint: fingerprint}) do
+    case Secrets.reveal_package_source(run, secret_id) do
+      {:ok, value, ^fingerprint} -> {:ok, value}
+      {:ok, _value, _other} -> {:error, :value_changed}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp model_value(_run, nil, _unauthorized, _deadline), do: {:ok, [], []}
 
   # Each named key of the run, revealed by its row id from the secret of the provider its
-  # row has, under the value id it has now (`Apiary.Secrets.reveal_key_and_set_at/2`): a
+  # row has, under the value id it has now (`Apiary.ModelKeys.reveal_for_sealing/4`): a
   # key renamed since the claim is revealed, and for one removed since, or not a value of
-  # that provider's secret, this returns a refusal, `{:error, :credential_unavailable}`. With the copies,
-  # `[{secret_value_id, value_set_at}]`, when each revealed value was set, read with it
+  # that provider's secret, this returns a refusal, `{:error, :credential_unavailable}`.
+  # With the copies, `[{secret_value_id, value_set_at, login_at}]`, when each revealed
+  # value was set and, for a sign-in, the time of its sign-in or last refresh, read with it
   # (`Apiary.ModelKeys.keep_copies/2`).
-  defp model_value(run, credential) do
+  defp model_value(run, credential, unauthorized, deadline) do
     Enum.reduce_while(credential.keys, {:ok, [], []}, fn key, {:ok, values, copies} ->
-      case Secrets.reveal_key_and_set_at(key.provider, key.secret_value_id) do
-        {:ok, value, value_set_at} ->
-          {:cont,
-           {:ok, values ++ [%{"credential" => key.name, "value" => value}],
-            [{key.secret_value_id, value_set_at} | copies]}}
+      case key_value(run, key.provider, key, key.name in unauthorized, deadline) do
+        {:ok, value, set_at, login_at} ->
+          {:cont, {:ok, values ++ [value], [{key.secret_value_id, set_at, login_at} | copies]}}
 
         {:error, reason} ->
           Logger.error(
@@ -650,9 +774,49 @@ defmodule Apiary.Runs.SecretsRequest do
               "be read (#{reason})"
           )
 
-          {:halt, {:error, :credential_unavailable}}
+          # Only a sign-in that cannot be refreshed now is worth another try by the gateway.
+          retry? = reason == :unavailable and Login.provider?(key.provider)
+          {:halt, {:error, if(retry?, do: :unavailable, else: :credential_unavailable)}}
       end
     end)
+  end
+
+  # The sealed entry of one key and when its value was set, from the one gate that reveals
+  # a model key (`Apiary.ModelKeys.reveal_for_sealing/4`). A key of a provider whose keys
+  # are sign-ins is its access token, with `expires_at` its expiry so the gateway renews it
+  # 5 minutes before; after a 401 of the provider to the key (`unauthorized?`) the renewal
+  # is a refresh, at most one in 5 minutes per sign-in, unless the sign-in holds a token newer
+  # than the one this run's last request sealed (`newer_than:`), which is served: the 401 was
+  # for the older token. The wait for a refresh ends
+  # `@after_login_ms` before the request's deadline, which leaves that long for the seal,
+  # the audit entry, the work credential's call (`issued/5`, which has the same deadline)
+  # and the answer. A refresh that cannot be made now is `:unavailable`, which the gateway
+  # tries again, and a key that needs a new sign-in `:sign_in_needed`, which it does not.
+  defp key_value(run, provider, key, unauthorized?, deadline) do
+    wait = max(deadline - System.monotonic_time(:millisecond) - @after_login_ms, 0)
+
+    newer_than = if unauthorized?, do: ModelKeys.sealed_login_at(run.id, key.secret_value_id)
+
+    with {:ok, value, expires_at, set_at, login_at} <-
+           ModelKeys.reveal_for_sealing(provider, key.secret_value_id, run,
+             recover: unauthorized?,
+             newer_than: newer_than,
+             wait: wait
+           ) do
+      entry = %{"credential" => key.name, "value" => value}
+
+      entry =
+        if expires_at,
+          do:
+            Map.put(
+              entry,
+              "expires_at",
+              expires_at |> DateTime.truncate(:second) |> DateTime.to_iso8601()
+            ),
+          else: entry
+
+      {:ok, entry, set_at, login_at}
+    end
   end
 
   defp seal(run, credential, plaintext, recipient) do

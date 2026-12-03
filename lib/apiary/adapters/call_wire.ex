@@ -3,7 +3,9 @@ defmodule Apiary.Adapters.CallWire do
   # integration contract has them, decoded as `Apiary.Adapters.Wire.decode/1` decodes
   # them: `call?/2` holds a call's body to its schema before it is sent, and `answer/3`
   # reads an answer, `version` 1 and `revision` 1, to its schema. A member a schema does
-  # not define is refused.
+  # not define is refused, but in the answer to `resolve`: there it is ignored, at any
+  # depth, and an answer whose `must_understand` lists a member that `resolve_reads/0`
+  # does not have is refused (`Apiary.Contract.MustUnderstand`).
   #
   #   * `run-credential` (`run-credential.schema.json`): `resources`, refs, each once,
   #     `access` (`read` or `write`) and `purpose`: for `harness`, 1 to 64 resources,
@@ -15,16 +17,20 @@ defmodule Apiary.Adapters.CallWire do
   #     `token`, 1 to 16,384 bytes with no NUL, carriage return or line feed and no space
   #     or tab at its start or its end, `expires_at` when given, later than `now`, and
   #     `apply`, 1 or more items, each with `hosts` (exact names, none `*.`), `scheme`
-  #     (`bearer`, `basic` or `header`), and `username`, `header` and `paths` when given,
-  #     no `token`; and no `placeholders`. `{:ok, credential}`, the document as decoded.
+  #     (`bearer`, `basic` or `header`), and `username`, `header`, `methods` (1 to 7 of
+  #     `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS`, none twice) and
+  #     `paths` when given, no `token`; and no `placeholders`. `{:ok, credential}`, the
+  #     document as decoded.
   #   * `resolve` (`resolve.schema.json`): `addresses`, 1 to 64, each once, 1 to 2,048
   #     printable ASCII characters. Its answer is `results`, one for each address, in the
   #     call's order: `address`, then `grant_ref` and `resource_ref`, with `public`, true,
   #     and `public_ref` when given; or `resource_ref`, `public`, true, and `public_ref`,
-  #     with no `grant_ref`; or `covered`, false, and no ref. `{:ok, [%{address:,
-  #     grant_ref:, resource_ref:} | %{address:, grant_ref:, resource_ref:, public: true,
-  #     public_ref:} | %{address:, resource_ref:, public: true, public_ref:}
-  #     | %{address:, covered: false}]}`.
+  #     with no `grant_ref`; or `covered`, false, and no ref. The first two forms may
+  #     have `path`, the resource's path as the adapter writes it, in the grammar of
+  #     `definitions.schema.json` `$defs/address_path`. `{:ok, [%{address:, grant_ref:,
+  #     resource_ref:} | %{address:, grant_ref:, resource_ref:, public: true, public_ref:}
+  #     | %{address:, resource_ref:, public: true, public_ref:}
+  #     | %{address:, covered: false}]}`, each with `path:` where the result has one.
   #   * `read` (`read.schema.json`): `grant_ref`, `resource_ref`, `path`, a relative path
   #     of 1 to 1,024 characters with no NUL, no empty part and no part `.` or `..`, and
   #     `at`, a version ref. Its answer is `resolved_at`, a version ref, and `content`, UTF-8
@@ -47,11 +53,13 @@ defmodule Apiary.Adapters.CallWire do
   @host ~r/\A(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\z/
   @username ~r/\A[^:\s]+\z/u
   @header ~r/\A[A-Za-z0-9-]+\z/
+  @methods ~w(GET HEAD POST PUT PATCH DELETE OPTIONS)
   @apply_path ~r/\A\/(?:\{\}|[^*?#\s\{\}\/]*)(?:\/(?:\{\}|[^*?#\s\{\}\/]*))*\*?\z/u
   @rfc3339 ~r/\A\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})\z/
   @connection_id ~r/\Aac_[0-9a-hjkmnp-tv-z]{16}\z/
   @address ~r/\A[!-~]{1,2048}\z/
   @version_ref ~r/\A[A-Za-z0-9._\/-]{1,255}\z/
+  @address_path ~r/\A[^\x{0}-\x{1F}\x{7F}{}]+\z/u
   @part "(?:[^/\\x00.][^/\\x00]*|\\.[^/\\x00.][^/\\x00]*|\\.\\.[^/\\x00]+)"
   @document_path Regex.compile!("\\A#{@part}(?:/#{@part})*\\z", "u")
 
@@ -103,11 +111,33 @@ defmodule Apiary.Adapters.CallWire do
 
   defp time?(value), do: match?({:ok, _time}, Apiary.Adapters.Wire.time(value))
 
+  # The members of a result of the answer to `resolve`, and the members of the answer that
+  # `answer/4` reads: every member its schema defines.
+  @result_keys ~w(address covered grant_ref path public public_ref resource_ref)
+  @resolve_reads [["results"], ["results", :index]] ++
+                   Enum.map(@result_keys, &["results", :index, &1]) ++
+                   [["revision"], ["version"]]
+
+  @doc false
+  # resolve_reads/0 is the members of the answer to `resolve` that `answer/4` reads.
+  @spec resolve_reads() :: [Apiary.Contract.MustUnderstand.pointer()]
+  def resolve_reads, do: @resolve_reads
+
   @doc false
   # answer/3 reads `body`, the answer as decoded, to the call `path` whose body was
   # `call`, the call's members as decoded, at `now`. `{:ok, value}` or `:error`.
   @spec answer(String.t(), map, map, DateTime.t()) :: {:ok, term} | :error
   def answer(path, body, call, now \\ DateTime.utc_now())
+
+  def answer("resolve", %{"version" => 1, "revision" => @revision} = body, call, now) do
+    case Apiary.Contract.MustUnderstand.check(
+           Map.get(body, "must_understand", :absent),
+           @resolve_reads
+         ) do
+      :ok -> read("resolve", Map.take(body, ["results"]), call, now)
+      :error -> :error
+    end
+  end
 
   def answer(path, %{"version" => 1, "revision" => @revision} = body, call, now) do
     read(path, Map.drop(body, ["version", "revision"]), call, now)
@@ -175,11 +205,12 @@ defmodule Apiary.Adapters.CallWire do
   defp apply?(_items), do: false
 
   defp apply_item?(%{"hosts" => hosts, "scheme" => scheme} = item) do
-    Enum.all?(Map.keys(item), &(&1 in ~w(header hosts paths scheme username))) and
+    Enum.all?(Map.keys(item), &(&1 in ~w(header hosts methods paths scheme username))) and
       unique?(hosts, &(is_binary(&1) and Regex.match?(@host, &1))) and
       scheme in ["bearer", "basic", "header"] and
       optional?(item, "username", &Regex.match?(@username, &1)) and
       optional?(item, "header", &Regex.match?(@header, &1)) and
+      (not Map.has_key?(item, "methods") or unique?(item["methods"], &(&1 in @methods))) and
       (not Map.has_key?(item, "paths") or
          unique?(item["paths"], &(is_binary(&1) and Regex.match?(@apply_path, &1))))
   end
@@ -195,9 +226,14 @@ defmodule Apiary.Adapters.CallWire do
     end
   end
 
-  # One result for each address, in the call's order.
+  # One result for each address, in the call's order. A member a result's schema does not
+  # define is dropped before the result is read.
   defp results(results, addresses) do
     results
+    |> Enum.map(fn
+      %{} = result -> Map.take(result, @result_keys)
+      other -> other
+    end)
     |> Enum.zip(addresses)
     |> Enum.reduce_while([], fn
       {%{"address" => address, "covered" => false} = result, address}, read ->
@@ -209,9 +245,10 @@ defmodule Apiary.Adapters.CallWire do
        address},
       read ->
         covered = %{address: address, grant_ref: grant, resource_ref: resource}
+        {covered, result} = with_path(covered, result)
 
         cond do
-          not (ref?(grant) and ref?(resource)) ->
+          covered == :error or not (ref?(grant) and ref?(resource)) ->
             {:halt, :error}
 
           map_size(result) == 3 ->
@@ -226,18 +263,12 @@ defmodule Apiary.Adapters.CallWire do
         end
 
       {%{"address" => address, "resource_ref" => resource} = result, address}, read ->
-        if map_size(result) == 4 and ref?(resource) and public?(result),
+        public = %{address: address, resource_ref: resource}
+        {public, result} = with_path(public, result)
+
+        if public != :error and map_size(result) == 4 and ref?(resource) and public?(result),
           do:
-            {:cont,
-             [
-               %{
-                 address: address,
-                 resource_ref: resource,
-                 public: true,
-                 public_ref: result["public_ref"]
-               }
-               | read
-             ]},
+            {:cont, [Map.merge(public, %{public: true, public_ref: result["public_ref"]}) | read]},
           else: {:halt, :error}
 
       _other, _read ->
@@ -248,6 +279,25 @@ defmodule Apiary.Adapters.CallWire do
       read -> Enum.reverse(read)
     end
   end
+
+  # A result's `path`, when it has one: the resource's path in the target grammar
+  # (`definitions.schema.json` `$defs/address_path`), 1 to 200 characters with no control
+  # character and no `{` or `}`. `{covered, result}` with `path` moved from `result` to
+  # `covered`; `{:error, result}` for a `path` of another form.
+  defp with_path(covered, %{"path" => path} = result) do
+    if address_path?(path),
+      do: {Map.put(covered, :path, path), Map.delete(result, "path")},
+      else: {:error, result}
+  end
+
+  defp with_path(covered, result), do: {covered, result}
+
+  defp address_path?(path) when is_binary(path) do
+    String.valid?(path) and (path |> String.to_charlist() |> length()) in 1..200 and
+      Regex.match?(@address_path, path)
+  end
+
+  defp address_path?(_path), do: false
 
   # A public result: `public`, true, and `public_ref`, a ref.
   defp public?(result), do: result["public"] === true and ref?(result["public_ref"])

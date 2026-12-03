@@ -24,13 +24,18 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
   #   code of a lower-case letter, then lower-case letters, digits and `_`, up to 64
   #   characters; a `cancelled` session has a reason, `timeout` and `interrupted` are for
   #   a `cancelled` session only, and `gateway_lost` for a `failed` one only, else
-  #   `{:error, :invalid_request, "reason"}`.
+  #   `{:error, :invalid_request, "reason"}`. A member the schema does not define is
+  #   ignored, at any depth. A `must_understand` that lists a member other than these
+  #   three, or breaks the schema's bounds (`Apiary.Contract.MustUnderstand`), is
+  #   `{:error, :invalid_request, "must_understand"}`.
   #
-  # A member the body does not define, a member of the wrong form or a body that is not a
-  # JSON object is `{:error, :invalid_request, member}`, where `member` is the path of the
-  # first member that failed, such as `files[0].filename`. A body over its size is
-  # `{:error, :too_large}`.
+  # In the other three bodies, a member the body does not define is
+  # `{:error, :invalid_request, member}`. In every body, a member of the wrong form or a
+  # body that is not a JSON object is `{:error, :invalid_request, member}`, where `member`
+  # is the path of the first member that failed, such as `files[0].filename`. A body over
+  # its size is `{:error, :too_large}`.
 
+  alias Apiary.Contract.MustUnderstand
   alias ApiaryWeb.Contract.RunApi.Boundary
 
   # A push of base64 JSON: at most 32 MiB encoded, about 24 MiB of files decoded. A larger
@@ -43,6 +48,9 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
   @next_session_max_bytes 4 * 1024
   @session_states ["succeeded", "failed", "cancelled"]
   @reason ~r/\A[a-z][a-z0-9_]{0,63}\z/
+  # The members of a next-session request that its reader reads: every member the
+  # request's schema defines.
+  @next_session_reads [["reason"], ["session"], ["state"]]
 
   # A media type: `type/subtype`, without parameters.
   @content_type ~r/\A[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}\z/
@@ -146,12 +154,25 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
 
   def next_session(raw_body) do
     with {:ok, body} <- object(raw_body),
-         :ok <- members(body, ~w(session state reason), :named),
+         :ok <- next_session_understood(body),
          {:ok, session} <- required(body, "session", &(is_integer(&1) and &1 >= 1)),
          {:ok, state} <- required(body, "state", &(&1 in @session_states)),
          {:ok, reason} <- required(body, "reason", &reason?/1),
          :ok <- reason_of(state, reason) do
       {:ok, %{session: session, state: state, reason: reason}}
+    end
+  end
+
+  @doc false
+  # The members of a next-session request that `next_session/1` reads, as
+  # `Apiary.Contract.MustUnderstand.check/2` takes them.
+  @spec next_session_reads() :: [MustUnderstand.pointer()]
+  def next_session_reads, do: @next_session_reads
+
+  defp next_session_understood(body) do
+    case MustUnderstand.check(Map.get(body, "must_understand", :absent), @next_session_reads) do
+      :ok -> :ok
+      :error -> invalid("must_understand")
     end
   end
 
@@ -244,14 +265,11 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
   end
 
   # The first member of `body` that is not `known`, by name, and `body` for a name over 64
-  # bytes. With `:named` (the run contract's rule for a next-session request), the error
-  # contains the member's name at any length. An empty name is `body`, because `names`
-  # allows no empty string.
-  defp members(body, known, names \\ :short) do
+  # bytes.
+  defp members(body, known) do
     case Enum.sort(Map.keys(body) -- known) do
       [] -> :ok
-      ["" | _] when names == :named -> {:error, :invalid_request, "body"}
-      [member | _] when byte_size(member) <= 64 or names == :named -> invalid(member)
+      [member | _] when byte_size(member) <= 64 -> invalid(member)
       [_long | _] -> {:error, :invalid_request, "body"}
     end
   end

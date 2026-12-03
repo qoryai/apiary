@@ -6,7 +6,8 @@ defmodule Apiary.Harnesses.Reader do
   settings row keeps it. Pure:
   bytes in, a value or a reason out. Of a harness section and a stack's modules it reads
   the source keys and nothing else; a stack's `workflows` it returns as written, and of
-  a workflow it reads the access level alone (`workflow_access/2`). It splits no URL.
+  a workflow it reads the access level (`workflow_access/2`), the plan type
+  (`workflow_plan/2`) and whether it judges (`non_judging/1`). It splits no URL.
 
   ## Limits
 
@@ -59,10 +60,12 @@ defmodule Apiary.Harnesses.Reader do
   the key is absent. The schema has no list of standard types, so the caller checks what
   the list means for the workspaces made from the template.
 
-  The schema also takes an optional `submit`, with `type` and `send`. `template/1`
-  returns it as written, and nil when the key is absent. The schema cannot check that
-  `type` is a structured entry of `artifact_types`, so the caller checks `type` before it
-  records a process version from the template.
+  The schema has no `submit`, which an earlier version of the file had. `template/1` drops
+  it before the check, so a `submit` of any shape is neither refused nor returned.
+
+  The schema also takes an optional `type_settings`, with `json_schema`, the JSON Schema
+  of the type settings of a run. `template/1` returns `json_schema` as written, and nil
+  when the key is absent.
   """
 
   alias Apiary.Kinds.{Budget, Schema}
@@ -134,8 +137,8 @@ defmodule Apiary.Harnesses.Reader do
   A factory's `process.yaml`: its texts, the workspace type, the stack its workflows run
   on, `process`, the `qory.process/v1` document as written, `artifact_types`, the
   artifact types its workspaces use as written, nil when the key is absent, and
-  `submit`, the submit step of a run as written, `%{"type" => type, "send" => send}`,
-  nil when the key is absent.
+  `type_settings`, the JSON Schema of the type settings of a run as written, nil when the
+  key is absent.
   """
   @type template :: %{
           name: String.t(),
@@ -145,7 +148,7 @@ defmodule Apiary.Harnesses.Reader do
           stack: String.t(),
           process: map,
           artifact_types: [map] | nil,
-          submit: %{String.t() => String.t()} | nil
+          type_settings: map | nil
         }
 
   # qory's process.schema.json, under the application's priv.
@@ -260,12 +263,39 @@ defmodule Apiary.Harnesses.Reader do
   end
 
   @doc """
+  workflow_plan/2 is `workflows.<name>.plan`, the artifact type of the plan of the
+  workflow `name`: the value where it is a string of an artifact type's form (lowercase
+  letters and digits in groups joined by single hyphens, at most 64 bytes), and nil for any
+  other value and where the key or the workflow is absent.
+  """
+  @spec workflow_plan(map, String.t()) :: String.t() | nil
+  def workflow_plan(workflows, name) when is_map(workflows) and is_binary(name) do
+    case workflows do
+      %{^name => %{"plan" => plan}} when is_binary(plan) and byte_size(plan) <= 64 ->
+        if Regex.match?(~r/\A[a-z0-9]+(-[a-z0-9]+)*\z/, plan), do: plan, else: nil
+
+      _none_or_invalid ->
+        nil
+    end
+  end
+
+  @doc """
   workflow_levels/1 is the access level of each workflow a stack's `workflows` list, by
   name (`workflow_access/2`).
   """
   @spec workflow_levels(map) :: %{String.t() => :read | :write_no_push | :write}
   def workflow_levels(workflows) when is_map(workflows),
     do: Map.new(workflows, fn {name, _entry} -> {name, workflow_access(workflows, name)} end)
+
+  @doc """
+  non_judging/1 is the names of the workflows a stack's `workflows` list whose entry has
+  `judges: false`, sorted: a run of such a workflow need not push a verdict. An absent
+  key, `judges: true` and any other value leave the workflow out: it judges.
+  """
+  @spec non_judging(map) :: [String.t()]
+  def non_judging(workflows) when is_map(workflows) do
+    Enum.sort(for {name, %{"judges" => false}} when is_binary(name) <- workflows, do: name)
+  end
 
   @doc """
   exports/1 is the `exports` section of a root `qory.yaml` or `harness.yaml`: `{:ok,
@@ -414,6 +444,8 @@ defmodule Apiary.Harnesses.Reader do
           {:ok, template} | {:error, reason | {:invalid_artifact_type, String.t()}}
   def template(bytes) when is_binary(bytes) do
     with {:ok, file} <- parse(bytes) do
+      file = if is_map(file), do: Map.delete(file, "submit"), else: file
+
       case JSV.validate(file, template_root(), cast: false) do
         {:ok, _file} ->
           template_file(file)
@@ -434,7 +466,7 @@ defmodule Apiary.Harnesses.Reader do
        stack: file["stack"],
        process: Apiary.Processes.with_description_line_breaks(file["process"]),
        artifact_types: file["artifact_types"],
-       submit: file["submit"]
+       type_settings: get_in(file, ["type_settings", "json_schema"])
      }}
   end
 

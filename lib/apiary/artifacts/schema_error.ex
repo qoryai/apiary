@@ -15,11 +15,12 @@ defmodule Apiary.Artifacts.SchemaError do
   # schema of the `allOf` is an `if`. Outside an `allOf` are the check on a verdict's
   # point (`verdict.schema.json`) and the two checks in `questions.schema.json` that an
   # answer with option null has a note. A verdict's top-level checks, the checks on a
-  # question in `questions.schema.json` (its answer, its decision, and `about.item` where
-  # an option has `proposal`) and every `if` in `review-comments.schema.json` sit inside
-  # an `allOf`. With `unwrap: :conditions`, as for the type `questions`, a question with
-  # `proposal` and an `about` with no `item` fails as "property 'item' is required" at
-  # the question's `about`, and an `allOf` of a length limit keeps its message. With
+  # question in `questions.schema.json` (its answer, its decision, and an output in
+  # `about` where an option has `proposal`) and every `if` in `review-comments.schema.json`
+  # sit inside an `allOf`. With `unwrap: :conditions`, as for the type `questions`, a
+  # question with `proposal` and the `about` `{"work_item": true}` fails as "property
+  # 'type' is required" at the question's `about`, and an `allOf` of a length limit keeps
+  # its message. With
   # `unwrap: true`, as for the type `mockup`, an `allOf` error, which a `$ref` to a
   # definition with a limit on its length makes, is the errors of its schemas that
   # failed, so "value did not conform to all of the given schemas" is replaced by the

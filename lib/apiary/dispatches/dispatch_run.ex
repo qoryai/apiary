@@ -95,8 +95,8 @@ defmodule Apiary.Dispatches.DispatchRun do
   # `write_without_work_item`, a claimed run with write access and no work item, so with
   # no branch to limit its push credential to (`Apiary.Runs.RunCredentials`), with the
   # outcome `error`; `shared_access_differs`, a claimed run of a stage whose workflows
-  # share one run, whose workflows would run with different access levels, as an update
-  # from the harness changed a level after the process was saved
+  # share one run, whose workflows would run with access levels that one run cannot have,
+  # as an update from the harness changed a level after the process was saved
   # (`Apiary.Stages.shared_access/1`), with the outcome `error`; `model_choice_missing`
   # and `too_many_providers`, a claimed run of such a stage whose workflows' model
   # choices no longer fit one run, as a choice, a provider or the harness changed after
@@ -189,8 +189,13 @@ defmodule Apiary.Dispatches.DispatchRun do
     field :workflow, :string
     # The stage the run returned its work item to, at the end of a run of an entry with a
     # return key that asked for changes (`Apiary.Stages.Runner`); nil for every other run.
-    # The stage runner counts an entry's returns by it. No changeset casts it.
+    # No changeset casts it.
     field :returned_to, :string
+    # The sequence position of the workflow entry whose run asked for changes and returned
+    # the work item, written with `returned_to`; nil for every other run. A session of a
+    # shared run returns at its entry, which is not the run's `stage_entry`. The stage
+    # runner counts an entry's returns by it. No changeset casts it.
+    field :returned_entry, :integer
     # When the run returned its work item, written with `returned_to` and never again.
     field :returned_at, :utc_datetime_usec
     # The machine type the run is queued on, and its spec as the provisioner contract
@@ -201,9 +206,9 @@ defmodule Apiary.Dispatches.DispatchRun do
     field :machine_type, :string
     field :machine_spec, :map
     field :machine_type_was_default, :boolean, default: false
-    # Whether the run is a run of Explore, as it was when the run was queued, or when a
-    # claim or the stage runner first read it (`Apiary.Stages.known_explore/1`); nil while
-    # that is not known: the run is not claimed, and its end waits.
+    # Whether the run is a run of Explore, as it was when the run was queued: whether it
+    # starts the first workflow of the first stage of its process version
+    # (`Apiary.Stages.explore_at_queue/4`).
     field :explore, :boolean
     # The model providers of the run's model choice when the run was queued: the choice's
     # provider, then its fallbacks in their order; empty for a run with none. A claim
@@ -283,22 +288,24 @@ defmodule Apiary.Dispatches.DispatchRun do
   @spec prebuild() :: String.t()
   def prebuild, do: @prebuild
 
-  # machine_lifetime_minutes/1 is the minutes the starter lets the machine of a claim of a
-  # run of the queue of `step` live, as `max_lifetime_minutes` in the claim's response sets
-  # it: 90 for a prebuild, which Qory ends 75 minutes after its attach
-  # (`Apiary.Dispatches.RunEnd`), and 1470, the contract's most, for any other step. A
-  # run's step never changes, so a dispatch's lifetime is read again from its run of the
-  # queue (`Apiary.Dispatches.Slots`).
+  # machine_lifetime_minutes/1 is the minutes the slot net gives the machine of a claim of
+  # a run of the queue of `step` whose dispatch keeps no lifetime
+  # (`dispatches.machine_lifetime_minutes`): 90 for a prebuild and 1470 for any other
+  # step, read from the step of its run of the queue, which never changes
+  # (`Apiary.Dispatches.Slots`). Only a dispatch whose claim ended its run before it
+  # registered it has none: the claim inserts the dispatch first, and only a registration
+  # keeps a lifetime (`Apiary.Dispatches.Handover.end_claimed/3`). A claim that registers
+  # its run gives the lifetime of `Apiary.Dispatches.RunEnd.lifetime_minutes/2`.
   @doc false
   @spec machine_lifetime_minutes(String.t()) :: pos_integer
   def machine_lifetime_minutes(@prebuild), do: 90
-  def machine_lifetime_minutes(step) when is_binary(step), do: max_machine_lifetime_minutes()
+  def machine_lifetime_minutes(step) when is_binary(step), do: 1470
 
-  # max_machine_lifetime_minutes/0 is the contract's most, 1470: the lifetime of the
-  # machine of a claim of any step but a prebuild.
+  # max_machine_lifetime_minutes/0 is the contract's most, 10080, 7 days: the longest
+  # lifetime the machine of a claim is given.
   @doc false
   @spec max_machine_lifetime_minutes() :: pos_integer
-  def max_machine_lifetime_minutes, do: 1470
+  def max_machine_lifetime_minutes, do: 10_080
 
   # prebuild_changeset/2 is the changeset of a new run of the queue for the step
   # `prebuild`: the collection whose target it builds, the node pool it is held for, the

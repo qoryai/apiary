@@ -895,7 +895,8 @@ defmodule ApiaryWeb.WorkspaceTypeLiveTest do
       files = Apiary.HarnessReadsFixtures.repository_files("R_harness", %{"support-desk" => file})
       Apiary.HarnessReadsFixtures.serve_calls([ctx.adapter], covered: ctx.covered, files: files)
 
-      # The organisation's default choice, on Northwind 1 with 6 fallbacks, Northwind 2 to 7.
+      # The organisation's default choice, on Northwind 1 with 6 fallbacks, Northwind 2 to 7:
+      # LiteLLM providers, each at another address, so each of another key group.
       scope = scope_of(user, organisation)
 
       [first | rest] =
@@ -903,9 +904,10 @@ defmodule ApiaryWeb.WorkspaceTypeLiveTest do
         for n <- 1..7 do
           {:ok, provider} =
             Apiary.Connections.create_provider(scope, %{
-              provider: "anthropic",
+              provider: "litellm",
               name: "Northwind #{n}",
-              keys: [%{value_id: "main", value: "sk-ant-northwind-#{n}-0123456789"}]
+              settings: %{"address" => "https://litellm-#{n}.example.com"},
+              keys: [%{value_id: "main", value: "sk-northwind-#{n}-0123456789"}]
             })
 
           provider
@@ -914,7 +916,7 @@ defmodule ApiaryWeb.WorkspaceTypeLiveTest do
       {:ok, _choice} =
         Apiary.ModelChoicesFixtures.put_choice(scope, :organisation, %{
           provider: first.public_id,
-          model: "claude-opus-5-5",
+          model: "team-large",
           fallbacks: Enum.map(rest, &Apiary.ModelChoicesFixtures.fallback_attrs/1)
         })
 
@@ -926,6 +928,28 @@ defmodule ApiaryWeb.WorkspaceTypeLiveTest do
       assert flash_error(view) ==
                squash(
                  "Use at most 6 model providers in one stage. Its workflows use 7: #{names}."
+               )
+
+      assert workspaces(organisation) == []
+    end
+
+    test "a template whose schema of type settings fails a value of the runs shows that line alone",
+         %{conn: conn, user: user, organisation: organisation} = ctx do
+      file =
+        support_desk_file() <>
+          "type_settings:\n  json_schema:\n    type: object\n" <>
+          "    properties:\n      full_suite: {const: true}\n"
+
+      files = Apiary.HarnessReadsFixtures.repository_files("R_harness", %{"support-desk" => file})
+      Apiary.HarnessReadsFixtures.serve_calls([ctx.adapter], covered: ctx.covered, files: files)
+
+      view = open(conn, user, organisation, ctx.collection.public_id <> ".support-desk")
+      view |> element("#workspace-type-create") |> render_click()
+
+      assert flash_error(view) ==
+               squash(
+                 "Change type_settings.json_schema in process.yaml so that it accepts " <>
+                   ~s({"full_suite": false}. The schema fails it: value should be true.)
                )
 
       assert workspaces(organisation) == []

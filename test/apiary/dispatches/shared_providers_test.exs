@@ -11,12 +11,15 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
 
   import Ecto.Query, only: [from: 2]
   import Apiary.DispatchedRunsFixtures
-  import Apiary.ModelKeysFixtures, only: [stored_keys: 1, key_state!: 3, in_seconds: 1]
+
+  import Apiary.ModelKeysFixtures,
+    only: [stored_keys: 1, key_state!: 3, key_value!: 2, in_seconds: 1]
+
   import Apiary.RunEventsFixtures, only: [event_fixture: 4]
   import Apiary.OrganisationsFixtures
   import Apiary.WorkItemsFixtures
 
-  alias Apiary.{Connections, Dispatches, ForagerSchemas, ModelChoices, Processes}
+  alias Apiary.{Connections, Dispatches, ForagerSchemas, ModelChoices, ModelKeys, Processes}
   alias Apiary.Dispatches.{Dispatch, DispatchRun, Pause, RunSettings}
   alias Apiary.Policy.ComposedConfiguration
   alias Apiary.Runs.{ModelKey, Projector, ProviderCredential, Run, Transcript}
@@ -27,6 +30,8 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
   @moduletag needs: [:factory, :secrets, :workflow_model]
 
   @body ~s({"version":1,"time":"2026-10-18T12:00:00Z"})
+  # Claude Sonnet as OpenRouter's catalogue entry lists it.
+  @sonnet "anthropic/claude-sonnet-5.5"
   @build "st_6ns22c4pav"
 
   setup do
@@ -38,19 +43,31 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
   end
 
   # A model provider of the scope's organisation of `kind`, named `name`, with `count`
-  # keys.
+  # keys. Checkout keys is a Claude subscription unless `kind` is given, so its keys are
+  # not of the key group of Northwind keys, an Anthropic provider
+  # (`Apiary.ModelKeys.Group`).
   defp provider!(scope, name, opts \\ []) do
-    kind = Keyword.get(opts, :kind, "anthropic")
+    default_kind = if name == "Checkout keys", do: "claude-subscription", else: "anthropic"
+    kind = Keyword.get(opts, :kind, default_kind)
     prefix = if kind == "claude-subscription", do: "sk-ant-oat01-", else: "sk-ant-"
-    prefix = if kind == "openai", do: "sk-", else: prefix
+    prefix = if kind in ["openai", "litellm"], do: "sk-", else: prefix
     slug = name |> String.downcase() |> String.replace(" ", "-")
 
     keys =
       for n <- 1..Keyword.get(opts, :count, 1),
-          do: %{value_id: "key-#{n}", value: "#{prefix}#{slug}-#{n}-0123456789"}
+          do: %{value: "#{prefix}#{slug}-#{n}-0123456789"}
+
+    # A LiteLLM provider at an address made from its name: each one of another key group.
+    settings =
+      if kind == "litellm", do: %{"address" => "https://#{slug}.litellm.example.com"}, else: %{}
 
     {:ok, provider} =
-      Connections.create_provider(scope, %{provider: kind, name: name, keys: keys})
+      Connections.create_provider(scope, %{
+        provider: kind,
+        name: name,
+        keys: keys,
+        settings: settings
+      })
 
     provider
   end
@@ -338,13 +355,14 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
 
   describe "a claim of a stage whose later workflow's provider has every key in cooldown" do
     # Northwind keys for the first workflow; the workspace's choice on Checkout keys, with
-    # Claude Opus, and a fallback on Storefront keys, with Claude Sonnet, for the second,
-    # which has no workflow choice; saved. Then Checkout keys' one key cools.
+    # Claude Opus, and a fallback on Storefront keys, an OpenRouter provider, with Claude
+    # Sonnet, for the second, which has no workflow choice; saved. Then Checkout keys' one
+    # key cools.
     defp cooling_later!(ctx) do
       northwind = provider!(ctx.scope, "Northwind keys")
       checkout = provider!(ctx.scope, "Checkout keys")
-      storefront = provider!(ctx.scope, "Storefront keys")
-      sonnet = Apiary.ModelChoicesFixtures.every_tier("claude-sonnet-5-5")
+      storefront = provider!(ctx.scope, "Storefront keys", kind: "openrouter")
+      sonnet = Apiary.ModelChoicesFixtures.every_tier(@sonnet)
       fallback = Apiary.ModelChoicesFixtures.fallback_attrs(storefront, sonnet)
       choose!(ctx.scope, {:workspace, "plan-the-build"}, northwind)
       choose!(ctx.scope, :workspace, checkout, %{fallbacks: [fallback]})
@@ -365,7 +383,7 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
       assert %{
                "workflow" => "write-acceptance-checks",
                "model_provider_credential_name" => ^fallback,
-               "model_choice" => %{"model" => "claude-sonnet-5-5"}
+               "model_choice" => %{"model" => @sonnet}
              } = second
 
       assert names(stored_keys(run)) == ["#{northwind.public_id}-1", fallback]
@@ -386,7 +404,7 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
       assert %{
                "workflow" => "write-acceptance-checks",
                "model_provider_credential_name" => ^fallback,
-               "model_choice" => %{"model" => "claude-sonnet-5-5"}
+               "model_choice" => %{"model" => @sonnet}
              } = second
 
       assert names(stored_keys(run)) == ["#{northwind.public_id}-1", fallback]
@@ -458,10 +476,12 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
     end
   end
 
-  # `count` providers of the scope's organisation, named Northwind 1, Northwind 2 and so
-  # on.
-  defp providers!(scope, count),
-    do: for(n <- 1..count, do: provider!(scope, "Northwind #{n}"))
+  # `count` providers of the scope's organisation of `kind`, named Northwind 1, Northwind
+  # 2 and so on: LiteLLM providers by default, each at another address, so each of another
+  # key group (`Apiary.ModelKeys.Group`), as the save's check of a stage and a claim count
+  # key groups. A test of them needs the feature `model_proxies`.
+  defp providers!(scope, count, kind \\ "litellm"),
+    do: for(n <- 1..count, do: provider!(scope, "Northwind #{n}", kind: kind))
 
   defp steps(count), do: for(n <- 1..count, do: "step-#{n}")
 
@@ -590,6 +610,7 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
       assert Words.refusal(refused, document(workflows)) == @other_api
     end
 
+    @tag needs: [:factory, :secrets, :workflow_model, :model_proxies]
     test "fails where the workflows use 7 providers", ctx do
       providers = providers!(ctx.scope, 7)
 
@@ -603,9 +624,126 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
                too_many(Enum.map(providers, & &1.name))
     end
 
+    @tag needs: [:factory, :secrets, :workflow_model, :model_proxies]
+    test "counts the providers of one key group as one", ctx do
+      # Two Anthropic providers, one key group, and 5 LiteLLM providers: 7 providers in 6
+      # key groups.
+      northwind = provider!(ctx.scope, "Northwind keys")
+      checkout = provider!(ctx.scope, "Checkout API keys", kind: "anthropic")
+      providers = [northwind, checkout | providers!(ctx.scope, 5)]
+
+      for {provider, workflow} <- Enum.zip(providers, steps(7)),
+          do: choose!(ctx.scope, {:workspace, workflow}, provider)
+
+      assert {:ok, _version} = save(ctx.scope, steps(7))
+    end
+
+    test "of a workspace not made yet counts the key groups of providers for every workspace",
+         ctx do
+      # The organisation's default on Northwind keys, with 6 fallbacks of one key group:
+      # Claude subscription token providers, as a change of a provider's settings can
+      # leave them. A save returns an error for a second fallback of one key group, so the
+      # rows of the other 5 are written here.
+      northwind = provider!(ctx.scope, "Northwind keys")
+      [first | rest] = providers!(ctx.scope, 6, "claude-subscription")
+      fallback = Apiary.ModelChoicesFixtures.fallback_attrs(first)
+      choice = choose!(ctx.scope, :organisation, northwind, %{fallbacks: [fallback]})
+      [stored] = Repo.preload(choice, :fallbacks).fallbacks
+
+      for {provider, position} <- Enum.with_index(rest, 1) do
+        Repo.insert!(%ModelChoices.Fallback{
+          organisation_id: stored.organisation_id,
+          model_choice_id: choice.id,
+          position: position,
+          connection_id: provider.id,
+          runtime: stored.runtime,
+          tiers: stored.tiers
+        })
+      end
+
+      [stage] = document(["plan-the-build"])["stages"]
+
+      # 7 providers in 2 key groups (`Apiary.ModelChoices.default_models/1`).
+      default = ModelChoices.default_models(ctx.scope)
+      assert Processes.shared_models(stage, default) == :ok
+    end
+
+    @tag needs: [:factory, :secrets, :workflow_model, :model_proxies]
+    test "of a workspace not made yet fails where 8 providers are in 7 key groups", ctx do
+      # The organisation's default on Northwind keys, with 6 LiteLLM fallbacks, each of
+      # another key group, and a 7th fallback of the key group of the first, as a change
+      # of a provider's address can leave it; its row is written here, past the save.
+      northwind = provider!(ctx.scope, "Northwind keys")
+      providers = providers!(ctx.scope, 6)
+      fallbacks = Enum.map(providers, &Apiary.ModelChoicesFixtures.fallback_attrs/1)
+      choice = choose!(ctx.scope, :organisation, northwind, %{fallbacks: fallbacks})
+
+      {:ok, twin} =
+        Connections.create_provider(ctx.scope, %{
+          provider: "litellm",
+          name: "Northwind 1 again",
+          keys: [%{value: "sk-northwind-1-again-0123456789"}],
+          settings: %{"address" => "https://northwind-1.litellm.example.com"}
+        })
+
+      [stored | _rest] = Repo.preload(choice, :fallbacks).fallbacks
+
+      Repo.insert!(%ModelChoices.Fallback{
+        organisation_id: stored.organisation_id,
+        model_choice_id: choice.id,
+        position: 6,
+        connection_id: twin.id,
+        runtime: stored.runtime,
+        tiers: stored.tiers
+      })
+
+      [stage] = document(["plan-the-build"])["stages"]
+      default = ModelChoices.default_models(ctx.scope)
+
+      assert {:error, {:too_many_providers, 7, _names}} =
+               Processes.shared_models(stage, default)
+    end
+
+    test "of a workspace not made yet passes a later workflow on a provider with no key whose key group has one",
+         ctx do
+      # The organisation's default on Northwind keys, with no key, and Checkout API keys,
+      # of its key group for every workspace, with one: both workflows of the stage take
+      # the default.
+      northwind = provider!(ctx.scope, "Northwind keys")
+      _checkout = provider!(ctx.scope, "Checkout API keys", kind: "anthropic")
+      choose!(ctx.scope, :organisation, northwind)
+      no_keys!(northwind)
+      [stage] = document(~w(plan-the-build write-acceptance-checks))["stages"]
+
+      default = ModelChoices.default_models(ctx.scope)
+      assert Processes.shared_models(stage, default) == :ok
+    end
+
+    test "passes a later workflow on a provider with no key whose key group has one", ctx do
+      northwind = provider!(ctx.scope, "Northwind keys")
+      checkout = provider!(ctx.scope, "Checkout API keys", kind: "anthropic")
+      choose!(ctx.scope, {:workspace, "plan-the-build"}, northwind)
+      choose!(ctx.scope, {:workspace, "write-acceptance-checks"}, checkout)
+      no_keys!(checkout)
+
+      assert {:ok, _version} = save(ctx.scope, ~w(plan-the-build write-acceptance-checks))
+
+      # With no key in the group either, the save is refused.
+      no_keys!(northwind)
+      choose!(ctx.scope, :workspace, checkout)
+
+      assert {:error, errors} = save(ctx.scope, ~w(plan-the-build write-acceptance-checks))
+
+      assert error(errors, :session_key_missing).detail ==
+               {:session_key_missing, :no_key, "write-acceptance-checks", "Checkout API keys"}
+    end
+
+    @tag needs: [:factory, :secrets, :workflow_model, :model_proxies]
     test "counts a 7th provider that only a fallback uses", ctx do
-      providers = providers!(ctx.scope, 7)
-      [seventh | _] = Enum.reverse(providers)
+      # Northwind 7 of another kind: a fallback is never of the key group of its choice's
+      # provider.
+      seventh = provider!(ctx.scope, "Northwind 7", kind: "claude-subscription")
+      providers = providers!(ctx.scope, 6) ++ [seventh]
 
       for {provider, workflow} <- Enum.zip(Enum.take(providers, 5), steps(5)),
           do: choose!(ctx.scope, {:workspace, workflow}, provider)
@@ -634,6 +772,7 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
   end
 
   describe "the claim of a stage saved with choices that fit one run" do
+    @tag needs: [:factory, :secrets, :workflow_model, :model_proxies]
     test "ends the run too_many_providers after a change of the workspace's choice", ctx do
       providers = six_providers!(ctx)
       assert {{:ok, _run}, _queued} = claim!(ctx)
@@ -707,8 +846,9 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
     test "after a first session on another provider, ends the build session_key_missing where two later sessions use two APIs of one provider",
          ctx do
       second = second_api!()
-      northwind = provider!(ctx.scope, "Northwind keys")
-      checkout = provider!(ctx.scope, "Checkout keys")
+      # Checkout keys of the kind with the second API, Northwind keys of another kind.
+      northwind = provider!(ctx.scope, "Northwind keys", kind: "claude-subscription")
+      checkout = provider!(ctx.scope, "Checkout keys", kind: "anthropic")
       workflows = ~w(plan-the-build write-acceptance-checks review-the-build)
       # Session 1 starts on Northwind keys' key; sessions 2 and 3 run on Checkout keys.
       choose!(ctx.scope, {:workspace, "plan-the-build"}, northwind)
@@ -722,6 +862,7 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
       assert built(queued!(ctx)) == {:end, :session_key_missing}
     end
 
+    @tag needs: [:factory, :secrets, :workflow_model, :model_proxies]
     test "ends the run too_many_providers after the 7th workflow's choice is set", ctx do
       providers = six_providers!(ctx)
       assert {{:ok, _run}, _queued} = claim!(ctx)
@@ -747,12 +888,25 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
       version
     end
 
+    # Seven key groups: LiteLLM providers, each at another address.
+    @tag needs: [:factory, :secrets, :workflow_model, :model_proxies]
     test "ends the build too_many_providers for 7 providers that the guard did not see",
          ctx do
-      providers = providers!(ctx.scope, 7)
+      providers =
+        for n <- 1..7 do
+          {:ok, provider} =
+            Connections.create_provider(ctx.scope, %{
+              provider: "litellm",
+              name: "Northwind #{n}",
+              settings: %{"address" => "https://litellm-#{n}.example.com"},
+              keys: [%{value: "sk-northwind-#{n}"}]
+            })
+
+          provider
+        end
 
       for {provider, workflow} <- Enum.zip(providers, steps(7)),
-          do: choose!(ctx.scope, {:workspace, workflow}, provider)
+          do: choose!(ctx.scope, {:workspace, workflow}, provider, %{model: "team-large"})
 
       # Saved without the check of the model choices; the claim's guard would end the run
       # first, so the build is called as the claim calls it after the guard.
@@ -760,6 +914,7 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
       assert built(queued!(ctx)) == {:end, :too_many_providers}
     end
 
+    @tag needs: [:factory, :secrets, :workflow_model, :model_proxies]
     test "ends the run model_choice_missing, or too_many_providers, after a harness change",
          ctx do
       openai_first!(ctx)
@@ -789,6 +944,7 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
     @key_cause "The run did not start, because a workflow of Build would run on a provider that has no key in the run, or on a second API of a provider that an earlier workflow uses."
     @too_many_cause "The run did not start, because the workflows of Build used more than 6 model providers."
 
+    @tag needs: [:factory, :secrets, :workflow_model, :model_proxies]
     test "of model_choice_missing show the fix with its values while that fault remains, else the round again",
          ctx do
       %{storefront: storefront, northwind: northwind} = openai_first!(ctx)
@@ -904,6 +1060,7 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
       assert view_models(queued) == nil
     end
 
+    @tag needs: [:factory, :secrets, :workflow_model, :model_proxies]
     test "of too_many_providers show the fix with its values while that fault remains, else the round again",
          ctx do
       [first | rest] = providers = six_providers!(ctx)
@@ -1050,6 +1207,24 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
       assert paused_line(paused) =~ "Paused: every key of Checkout keys is in cooldown until "
     end
 
+    test "in its second session on a key group of two providers waits for both, sent as one group",
+         ctx do
+      %{northwind: northwind, checkout: checkout} = two_providers!(ctx)
+      # A second Claude subscription token provider: of the key group of Checkout keys.
+      checkout_two = provider!(ctx.scope, "Checkout keys two", kind: "claude-subscription")
+
+      {paused, _dispatch_run, _continuation} = paused!(ctx, session: 2)
+
+      assert Run.session_provider_ids(paused, 2) == [checkout.id, checkout_two.id]
+
+      # Each key of the later session's key group has the `group` of its head, Checkout
+      # keys, the provider of that session's choice.
+      assert {:ok, credential} = ProviderCredential.for_run(paused)
+
+      assert Enum.map(credential.keys, & &1.entry["group"]) ==
+               [northwind.public_id, checkout.public_id, checkout.public_id]
+    end
+
     test "with no session that paused keeps the earliest end among every provider; the Paused line shows the default model provider credential's",
          ctx do
       %{northwind: northwind, checkout: checkout} = two_providers!(ctx)
@@ -1126,6 +1301,151 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
       assert run.provider_connection_id == storefront.id
       assert %{"session_id" => @session_id, "path" => @transcript} = run.resume
       assert %{"runtime" => "codex"} = run.run_settings
+    end
+
+    # The paused run's model keys report lists its key `value_id` of `provider` as
+    # `unauthorized`: a secrets request kept the key's copy for the run, and the report
+    # marks the key (`Apiary.ModelKeys.reject/3`).
+    defp rejected!(%Run{} = paused, provider, value_id) do
+      value = key_value!(provider, value_id)
+      :ok = ModelKeys.keep_copies(paused.id, [{value.id, value.value_set_at, nil}])
+      keys = ModelKeys.run_keys(paused)
+      key = Enum.find(keys, &(&1.secret_value_id == value.id))
+      now = DateTime.utc_now()
+      assert :ok = ModelKeys.reject(keys, [%{credential: key.name, at: now}], now)
+      assert [%{secret_value_id: id}] = Repo.all(Apiary.ModelKeys.Rejection)
+      assert id == value.id
+    end
+
+    # A provider with two keys, `key-1` the default, chosen for the stage's one workflow.
+    defp two_keys!(ctx) do
+      provider = provider!(ctx.scope, "Northwind keys", count: 2)
+      choose!(ctx.scope, {:workspace, "plan-the-build"}, provider)
+      assert {:ok, _version} = save(ctx.scope, ~w(plan-the-build))
+      provider
+    end
+
+    test "a continuation after a 401 skips the key in new_key_needed and starts on the next key",
+         ctx do
+      provider = two_keys!(ctx)
+
+      # The run's report marked its default model provider credential `unauthorized`.
+      {paused, _dispatch_run, continuation} =
+        paused!(ctx, session: nil, before_exit: fn _run -> :ok end)
+
+      rejected!(paused, provider, "key-1")
+      assert continuation.report_wait_until == nil
+
+      assert {{:ok, run}, _queued} = claimed!(ctx, continuation)
+      second = key_value!(provider, "key-2")
+      assert [%ModelKey{default_credential: true, secret_value_id: id}] = stored_keys(run)
+      assert id == second.id
+    end
+
+    test "a 401 pause whose report lists the key unauthorized continues on the next key before 60 s",
+         ctx do
+      provider = two_keys!(ctx)
+
+      {paused, _dispatch_run, continuation} =
+        paused!(ctx, session: nil, reason: "model_key_switch")
+
+      # The report window is open, and no report has marked a key: a claim takes no run.
+      assert %DateTime{} = wait = continuation.report_wait_until
+      assert DateTime.compare(wait, DateTime.utc_now()) == :gt
+      assert {:ok, :none} = walked_claim(ctx.key, Dispatches.now(), @body)
+      assert %DispatchRun{state: :waiting} = Repo.get!(DispatchRun, continuation.id)
+
+      # The report lists the key `unauthorized`: the window is still open, and a claim
+      # takes the continuation, on the next key.
+      rejected!(paused, provider, "key-1")
+      assert %DispatchRun{report_wait_until: ^wait} = Repo.get!(DispatchRun, continuation.id)
+
+      assert {{:ok, run}, _queued} = claimed!(ctx, continuation)
+      second = key_value!(provider, "key-2")
+      assert [%ModelKey{default_credential: true, secret_value_id: id}] = stored_keys(run)
+      assert id == second.id
+    end
+
+    # The report window of `continuation` has passed: a claim takes it.
+    defp window_over!(%DispatchRun{id: id}) do
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^id),
+          set: [report_wait_until: DateTime.add(DateTime.utc_now(), -1, :second)]
+        )
+    end
+
+    defp default_value_id(%Run{} = run),
+      do: Enum.find(stored_keys(run), & &1.default_credential).secret_value_id
+
+    # `report_waited/1` ends a wait early for a key whose rejection is live and was marked
+    # in this pause, and the claim skips a key whose rejection is live (`claimable/2`
+    # reads it alike for the run's providers, the sign-in rows of a pending renewal
+    # through the rows `reject/3` writes). These tests give both the same data: a live
+    # rejection, a stale mark, a rejection for an older value.
+    test "a mark from before this pause's window does not end the wait", ctx do
+      provider = two_keys!(ctx)
+
+      {paused, _dispatch_run, continuation} =
+        paused!(ctx, session: nil, reason: "model_key_switch")
+
+      rejected!(paused, provider, "key-1")
+
+      # The mark is 1 s older than the window, as one of an earlier pause of the run.
+      older = DateTime.add(continuation.report_wait_until, -61, :second)
+
+      {1, _rows} =
+        Repo.update_all(from(c in Apiary.ModelKeys.Copy, where: c.run_id == ^paused.id),
+          set: [marked_at: older]
+        )
+
+      assert {:ok, :none} = walked_claim(ctx.key, Dispatches.now(), @body)
+      assert %DispatchRun{state: :waiting} = Repo.get!(DispatchRun, continuation.id)
+
+      # The window ends. The claim reads the rejection as `report_waited/1` does, which is
+      # still live: it skips key-1.
+      window_over!(continuation)
+      assert {{:ok, run}, _queued} = claimed!(ctx, continuation)
+      assert default_value_id(run) == key_value!(provider, "key-2").id
+    end
+
+    test "a mark on a key of another run does not end the wait", ctx do
+      provider = two_keys!(ctx)
+
+      {_paused, _dispatch_run, waiting} =
+        paused!(ctx, session: nil, reason: "model_key_switch")
+
+      {other, _dispatch_run, other_continuation} =
+        paused!(ctx, session: nil, reason: "model_key_switch")
+
+      rejected!(other, provider, "key-1")
+
+      # The other run's continuation is taken; the first stays waiting.
+      assert {{:ok, _run}, _queued} = claimed!(ctx, other_continuation)
+      assert %DispatchRun{state: :waiting} = Repo.get!(DispatchRun, waiting.id)
+    end
+
+    test "a mark whose key has a new value since does not end the wait", ctx do
+      provider = two_keys!(ctx)
+
+      {paused, _dispatch_run, continuation} =
+        paused!(ctx, session: nil, reason: "model_key_switch")
+
+      rejected!(paused, provider, "key-1")
+
+      {:ok, _provider} =
+        Connections.update_provider_key(ctx.scope, provider, "key-1", %{
+          value_id: "key-1",
+          value: "sk-ant-northwind-keys-1-9876543210"
+        })
+
+      assert {:ok, :none} = walked_claim(ctx.key, Dispatches.now(), @body)
+      assert %DispatchRun{state: :waiting} = Repo.get!(DispatchRun, continuation.id)
+
+      # The window ends. The claim reads the rejection as `report_waited/1` does, which is
+      # no longer live for the new value: key-1 is the default again.
+      window_over!(continuation)
+      assert {{:ok, run}, _queued} = claimed!(ctx, continuation)
+      assert default_value_id(run) == key_value!(provider, "key-1").id
     end
 
     test "is continued on the paused session's provider, which the default runtime can use, though session 1's cannot",

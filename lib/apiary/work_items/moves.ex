@@ -42,7 +42,10 @@ defmodule Apiary.WorkItems.Moves do
   # needs a target, else a work item without one; one that breaks the domain's rules,
   # `:target_invalid`. Its owner is the person the page names, the one taking it in
   # unless named, who must act in the workspace
-  # (`Apiary.Organisations.list_workspace_members/1`), else `:owner`.
+  # (`Apiary.Organisations.list_workspace_members/1`), else `:owner`. With the workflow
+  # model, a take in where the first stage of the current process version has no workflow
+  # is `{:no_workflow, stage_name}` (`Apiary.Stages.take_in_version/1`). The take in
+  # enters the version that check read.
   # The page gives the owner and the first instruction under atom keys or their strings.
   # Its first instruction is the one the page gives, empty for none, within the bounds of
   # `Apiary.WorkItems.WorkItem.take_in_changeset/2`, else the changeset.
@@ -96,7 +99,7 @@ defmodule Apiary.WorkItems.Moves do
   # A first take in finds no work item of the ticket in the organisation, by its adapter
   # and its ref, live or not. It makes one, `:exploring`, numbered next in the workspace,
   # take in 1, taken in by the person now, with its `:taken_in` event (`data`
-  # `{"take_in": 1, "before": null}`), queues its first run (`Apiary.Dispatches.queue/2`),
+  # `{"take_in": 1, "before": null}`), queues its first run (`Apiary.Dispatches.queue/3`),
   # and tells the adapter `taken_in` (`Apiary.Adapters.Feed`). A work item of the ticket
   # that exists, in any workspace and any state, is `{:error, {:taken, work_item}}`; so is
   # a take in that loses the race to another: the unique index on (`organisation_id`,
@@ -112,9 +115,10 @@ defmodule Apiary.WorkItems.Moves do
   # a test work item of the line the person typed
   # (`Apiary.WorkItems.WorkItem.test_changeset/2`), `:exploring`, owned by the person,
   # numbered next in the workspace, take in 1, with its `:taken_in` event, as a first take
-  # in has, its first run queued (`Apiary.Dispatches.queue/2`), and its entry in the trail,
+  # in has, its first run queued (`Apiary.Dispatches.queue/3`), and its entry in the trail,
   # `details` `test: true`. No adapter is told, as none is behind it. A line the changeset
-  # refuses is the changeset.
+  # refuses is the changeset. With the workflow model, a first stage with no workflow is
+  # refused before anything is written, `{:no_workflow, stage_name}`, as for a take in.
   #
   # A workspace has one live test work item at most, and a run's end leaves it live. So a
   # take in of a test first holds the live one, if there is one, `FOR UPDATE`, then its
@@ -198,7 +202,8 @@ defmodule Apiary.WorkItems.Moves do
   #     stay open. It queues the take in's next run at any count of runs: at the run limit
   #     the next run's `attempt` and `of` are one more each
   #     (`Apiary.Dispatches.queue_next/3`). Its event, `:answered`, has the take in, the
-  #     attempt answered, the count and the ids of the questions answered (`"questions"`).
+  #     attempt answered, the count, the ids of the questions answered (`"questions"`) and
+  #     the number of the version of the questions it wrote (`"questions_version"`).
   #   * `review_comment/4` writes one review comment and queues no run. No page calls
   #     it: Explore's tab writes a comment with `another_round/4`, and tests call it to
   #     set up a work item. It works wherever no run is running and the take in has a
@@ -261,11 +266,14 @@ defmodule Apiary.WorkItems.Moves do
   #     nothing and is not written (`Apiary.Explore.Questions.same_as_decision?/3`);
   #     `answer/4` with only such answers is `:not_waiting`. Its event, `:answered`, has
   #     the take in, the attempt and the count, and: with answers, the ids of the
-  #     questions answered (`"questions"`) and the comment's id (`"review_comment"`) where
-  #     one is written; without answers, what a send of the review comments has, the
-  #     comment among them, and with a comment, `"comment"` true and its id
-  #     (`"review_comment"`), as a review comment's event has them. Unanswered questions
-  #     stay open.
+  #     questions answered (`"questions"`), the number of the version of the questions it
+  #     wrote (`"questions_version"`) and the comment's id (`"review_comment"`) where one
+  #     is written; without answers, what a send of the review comments has, the comment
+  #     among them, and with a comment, `"comment"` true and its id (`"review_comment"`),
+  #     as a review comment's event has them. With a comment, the event has
+  #     `"round_comment"` true too, and the comment then has an id, also where the round
+  #     resolves an open escalation, whose note stays empty (`Apiary.Explore.Given`).
+  #     Unanswered questions stay open.
   #   * Run another round works at the stage the work item is in. It reads where that
   #     stage stands (`Apiary.WorkItems.Explore.member_view/2`), and opens where Explore's
   #     opens: the stage waits for answers, its proposal waits, or a stage after Explore's
@@ -358,6 +366,7 @@ defmodule Apiary.WorkItems.Moves do
           | :owner
           | :not_taken
           | :comment_too_long
+          | {:no_workflow, String.t()}
           | {:taken, WorkItem.t()}
           | Ecto.Changeset.t()
 
@@ -386,9 +395,10 @@ defmodule Apiary.WorkItems.Moves do
              :ok <- none_yet(scope, ticket),
              :ok <- open(ticket),
              {:ok, target} <- target(workspace, ticket),
+             {:ok, version} <- Apiary.Stages.take_in_version(workspace),
              {:ok, owner_id} <- owner(scope, attrs),
              {:ok, comment} <- take_in_comment(attrs) do
-          make(scope, workspace, ticket, target, owner_id, attrs, comment)
+          make(scope, workspace, ticket, target, owner_id, attrs, comment, version)
         end
       end)
 
@@ -407,7 +417,7 @@ defmodule Apiary.WorkItems.Moves do
 
   # A new work item of the ticket, its event, its first run, its feed entry and its entry
   # in the trail.
-  defp make(scope, workspace, ticket, target, owner_id, attrs, comment) do
+  defp make(scope, workspace, ticket, target, owner_id, attrs, comment, version) do
     %{item: item, collection: collection, adapter: adapter} = ticket
     now = DateTime.utc_now()
 
@@ -427,6 +437,7 @@ defmodule Apiary.WorkItems.Moves do
         url: item.url,
         title: item.title,
         collection_title: collection.title,
+        target_collection_external_ref: target && target.collection_external_ref,
         target_system: target && target.system,
         target_path: target && target.path,
         owner_id: owner_id,
@@ -443,7 +454,7 @@ defmodule Apiary.WorkItems.Moves do
              after: %{state: :exploring},
              details: %{"take_in" => 1}
            }),
-         {:ok, _run} <- Dispatches.queue(work_item, 1) do
+         {:ok, _run} <- Dispatches.queue(work_item, 1, version) do
       {:ok,
        {work_item,
         %{
@@ -482,15 +493,21 @@ defmodule Apiary.WorkItems.Moves do
   @doc false
   @spec take_in_test(Scope.t(), term) ::
           {:ok, WorkItem.t()}
-          | {:error, :not_found | :forbidden | :test_running | Ecto.Changeset.t()}
+          | {:error,
+             :not_found
+             | :forbidden
+             | :test_running
+             | {:no_workflow, String.t()}
+             | Ecto.Changeset.t()}
   def take_in_test(%Scope{} = scope, line) do
     result =
       Repo.transact(fn ->
         with {:ok, workspace} <- workspace(scope),
              :ok <- Access.authorize(scope, :"work_item.take_in", workspace),
              :ok <- MachineTypes.hold(),
+             {:ok, version} <- Apiary.Stages.take_in_version(workspace),
              {:ok, closed} <- close_last_test(scope, workspace),
-             {:ok, {work_item, told}} <- make_test(scope, workspace, line) do
+             {:ok, {work_item, told}} <- make_test(scope, workspace, line, version) do
           {:ok, {work_item, with_closed(told, closed)}}
         end
       end)
@@ -499,7 +516,7 @@ defmodule Apiary.WorkItems.Moves do
   end
 
   # A new test work item of the line, its event, its first run and its entry in the trail.
-  defp make_test(scope, workspace, line) do
+  defp make_test(scope, workspace, line, version) do
     now = DateTime.utc_now()
 
     changeset =
@@ -520,7 +537,7 @@ defmodule Apiary.WorkItems.Moves do
              after: %{state: :exploring},
              details: %{"take_in" => 1, "test" => true}
            }),
-         {:ok, _run} <- Dispatches.queue(work_item, 1) do
+         {:ok, _run} <- Dispatches.queue(work_item, 1, version) do
       {:ok,
        {work_item,
         %{
@@ -630,9 +647,10 @@ defmodule Apiary.WorkItems.Moves do
              :ok <- open(ticket),
              :ok <- not_finished(scope, ended, ticket),
              {:ok, target} <- target(workspace, ticket),
+             {:ok, version} <- Apiary.Stages.take_in_version(workspace),
              {:ok, owner_id} <- owner(scope, attrs),
              {:ok, comment} <- take_in_comment(attrs) do
-          again(scope, workspace, ended, ticket, target, owner_id, attrs, comment)
+          again(scope, workspace, ended, ticket, target, owner_id, attrs, comment, version)
         end
       end)
 
@@ -668,7 +686,7 @@ defmodule Apiary.WorkItems.Moves do
       else: :ok
   end
 
-  defp again(scope, workspace, ended, ticket, target, owner_id, attrs, comment) do
+  defp again(scope, workspace, ended, ticket, target, owner_id, attrs, comment, version) do
     %{item: item, collection: collection, adapter: adapter} = ticket
     now = DateTime.utc_now()
     take_in = ended.take_in + 1
@@ -681,6 +699,7 @@ defmodule Apiary.WorkItems.Moves do
         url: item.url,
         title: item.title,
         collection_title: collection.title,
+        target_collection_external_ref: target && target.collection_external_ref,
         target_system: target && target.system,
         target_path: target && target.path,
         owner_id: owner_id,
@@ -710,7 +729,7 @@ defmodule Apiary.WorkItems.Moves do
              details: %{"again" => true, "take_in" => take_in}
            }),
          :ok <- raise_run_numbers(ended, workspace),
-         {:ok, _run} <- Dispatches.queue(work_item, take_in) do
+         {:ok, _run} <- Dispatches.queue(work_item, take_in, version) do
       {:ok,
        {work_item,
         %{
@@ -769,6 +788,7 @@ defmodule Apiary.WorkItems.Moves do
       "taken_in_by_id" => work_item.taken_in_by_id,
       "taken_in_at" => DateTime.to_iso8601(work_item.taken_in_at),
       "owner_id" => work_item.owner_id,
+      "target_collection_external_ref" => work_item.target_collection_external_ref,
       "target_system" => work_item.target_system,
       "target_path" => work_item.target_path,
       "workspace_id" => work_item.workspace_id,
@@ -862,6 +882,7 @@ defmodule Apiary.WorkItems.Moves do
           taken_in_by_id: before["taken_in_by_id"],
           taken_in_at: time(before["taken_in_at"]),
           owner_id: before["owner_id"],
+          target_collection_external_ref: before["target_collection_external_ref"],
           target_system: before["target_system"],
           target_path: before["target_path"],
           stage: stage_before(before)
@@ -912,6 +933,7 @@ defmodule Apiary.WorkItems.Moves do
       taken_in_by_id: before.taken_in_by_id,
       taken_in_at: before.taken_in_at,
       owner_id: before.owner_id,
+      target_collection_external_ref: before.target_collection_external_ref,
       target_system: before.target_system,
       target_path: before.target_path
     ]
@@ -968,8 +990,9 @@ defmodule Apiary.WorkItems.Moves do
 
   # A member's name in the questions and the review comments: at most 160 characters.
   # Each run of white space, and of characters that `Apiary.Names.refused?/1` refuses,
-  # becomes one space. `Apiary.Names` refuses more characters than `$defs/line` does in
-  # `priv/schemas/artifacts/questions.schema.json`, such as the tag characters.
+  # becomes one space. `Apiary.Names.refused?/1` refuses exactly the code points that
+  # `$defs/line` refuses in `priv/schemas/artifacts/questions.schema.json`; U+200C and
+  # U+200D stay.
   @member_name 160
   # A member's name in the questions and the review comments when nothing of it is left
   # for one line (`person_name/1`).
@@ -1171,13 +1194,18 @@ defmodule Apiary.WorkItems.Moves do
   defp round_data(held, attempt, 0, _given, id, stage) do
     with {:ok, ids} <- round_comments(held, stage) do
       data = Map.merge(comment_data(held, attempt, id), %{"count" => length(ids)})
-      {:ok, Map.put(data, "review_comments", ids), true}
+      {:ok, data |> Map.put("review_comments", ids) |> Map.put("round_comment", true), true}
     end
   end
 
   defp round_data(held, attempt, count, given, id, _stage) do
     data = Map.merge(answered(held, attempt, count), given)
-    {:ok, if(id, do: Map.put(data, "review_comment", id), else: data), true}
+
+    {:ok,
+     if(id,
+       do: Map.merge(data, %{"review_comment" => id, "round_comment" => true}),
+       else: data
+     ), true}
   end
 
   # The ids of the open review comments a round carries, in order: those on a version
@@ -1225,7 +1253,8 @@ defmodule Apiary.WorkItems.Moves do
 
   # What the member gave, kept: the answers to the open questions, or a review comment on
   # the proposal. `{:ok, count, data}`, `data` what the event adds: the ids of the
-  # questions answered, or the review comment's id and `"comment"` true.
+  # questions answered and the number of the version of the questions written, or the
+  # review comment's id and `"comment"` true.
   # The answers are checked against the runs of the take in at the current stage
   # (`round_stage/2`), so an answer at a later stage leaves Explore's questions as they are.
   defp keep_given(held, scope, %{status: :questions} = current, answers, now)
@@ -1240,8 +1269,8 @@ defmodule Apiary.WorkItems.Moves do
          given = Enum.map(checked, &option_note(&1, open)),
          {:ok, document} <-
            noted(Questions.answer(document, given, person_name(scope), now), open),
-         {:ok, _version} <- push(held, scope, Questions.type_name(), Questions.file(document)) do
-      {:ok, length(given), %{"questions" => Enum.map(given, &elem(&1, 0))}}
+         {:ok, version} <- push(held, scope, Questions.type_name(), Questions.file(document)) do
+      {:ok, length(given), answered_data(given, version)}
     end
   end
 
@@ -1275,10 +1304,16 @@ defmodule Apiary.WorkItems.Moves do
   defp write_by_id(held, scope, document, given, now) do
     with {:ok, document} <-
            noted_by_id(Questions.answer(document, given, person_name(scope), now)),
-         {:ok, _version} <- push(held, scope, Questions.type_name(), Questions.file(document)) do
-      {:ok, length(given), %{"questions" => Enum.map(given, &elem(&1, 0))}}
+         {:ok, version} <- push(held, scope, Questions.type_name(), Questions.file(document)) do
+      {:ok, length(given), answered_data(given, version)}
     end
   end
+
+  # What the event of a move with answers adds: the ids of the questions answered and the
+  # number of the version of the questions the move wrote, whose wording the member
+  # answered (`Apiary.Explore.Given`).
+  defp answered_data(given, version),
+    do: %{"questions" => Enum.map(given, &elem(&1, 0)), "questions_version" => version.number}
 
   # A new version of the review comments with the member's review comment on the newest
   # version of `type` of the take in: `{:ok, id}`.
@@ -1458,10 +1493,15 @@ defmodule Apiary.WorkItems.Moves do
   # refuses, is one space; the ends are trimmed; the name is cut to 160 characters (code
   # points). A name that is then empty is `unnamed member`. So a member's write never
   # fails the format check for the name.
-  defp person_name(%Scope{user: %{id: id}}) do
+  defp person_name(%Scope{user: %{id: id}}),
+    do: id |> Apiary.Dispatches.Inputs.person_name() |> line_name()
+
+  # line_name/1 is the name `name` as one line, as person_name/1 makes it.
+  @doc false
+  @spec line_name(String.t()) :: String.t()
+  def line_name(name) when is_binary(name) do
     name =
-      id
-      |> Apiary.Dispatches.Inputs.person_name()
+      name
       |> String.codepoints()
       |> Enum.map_join(&if(Names.refused?(&1), do: " ", else: &1))
       |> String.replace(@spaces, " ")
@@ -1484,7 +1524,7 @@ defmodule Apiary.WorkItems.Moves do
 
   @doc false
   @spec confirm(Scope.t(), WorkItem.t(), pos_integer) ::
-          {:ok, WorkItem.t()} | {:error, step_refusal}
+          {:ok, WorkItem.t()} | {:error, step_refusal | Apiary.Findings.refusal()}
   def confirm(%Scope{} = scope, %WorkItem{} = work_item, attempt) do
     result =
       Repo.transact(fn ->
@@ -1493,6 +1533,7 @@ defmodule Apiary.WorkItems.Moves do
         with {:ok, held, current} <- hold_step(scope, :"work_item.confirm", work_item, now),
              :ok <- waiting(current, [:confirm], attempt),
              :ok <- not_escalated(held),
+             :ok <- Apiary.Stages.confirmable(held, attempt),
              :ok <- keep_confirmation(held, scope, current.step, now),
              data = %{"take_in" => held.take_in, "attempt" => attempt},
              :ok <- event(held, :confirmed, scope, now, data),
@@ -1700,9 +1741,6 @@ defmodule Apiary.WorkItems.Moves do
       confirmed_at: now
     }
     |> Ecto.Changeset.change()
-    |> Ecto.Changeset.unique_constraint(:take_in,
-      name: :work_item_confirmations_work_item_id_take_in_index
-    )
     |> Repo.insert()
     |> case do
       {:ok, _confirmation} -> :ok
@@ -1790,21 +1828,27 @@ defmodule Apiary.WorkItems.Moves do
   defp open(_ticket), do: {:error, :ticket_closed}
 
   # The work item's target: the ticket's target, else its collection's, nil for neither,
-  # as the workspace's domain allows it (`Apiary.Lingo.Domain.check_target/2`).
+  # of the collection's adapter, as the workspace's domain allows it
+  # (`Apiary.Lingo.Domain.check_target/2`). A target has a collection ref, and an
+  # address or none.
   defp target(workspace, %{item: item, collection: collection}) do
     target =
       cond do
-        is_binary(item.target_system) ->
-          %{system: item.target_system, path: item.target_path}
-
-        is_binary(collection.target_system) ->
-          %{system: collection.target_system, path: collection.target_path}
-
-        true ->
-          nil
+        is_binary(item.target_collection_external_ref) -> target_of(collection, item)
+        is_binary(collection.target_collection_external_ref) -> target_of(collection, collection)
+        true -> nil
       end
 
     with :ok <- Domain.check_target(workspace, target), do: {:ok, target}
+  end
+
+  defp target_of(collection, row) do
+    %{
+      adapter_id: collection.adapter_id,
+      collection_external_ref: row.target_collection_external_ref,
+      system: row.target_system,
+      path: row.target_path
+    }
   end
 
   # The owner the page names, else the person taking it in, who acts in the workspace.

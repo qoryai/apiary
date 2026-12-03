@@ -140,7 +140,7 @@ defmodule ApiaryWeb.Contract.SourceItemsTest do
 
       for bad <- [
             Map.put(body, "version", 2),
-            Map.put(body, "extra", true),
+            Map.merge(body, %{"extra" => true, "must_understand" => ["/extra"]}),
             Map.delete(body, "time"),
             Map.put(body, "collection_ref", ""),
             Map.put(body, "collection_ref", String.duplicate("r", 201)),

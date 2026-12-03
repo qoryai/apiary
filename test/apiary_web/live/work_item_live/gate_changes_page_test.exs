@@ -141,8 +141,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
   # reading them and writing the build report, which it requires, its gate listing
   # `approvers`, and Verify, with the fields of `verify` in place of these. With `none?`,
   # Build's gate is a gate `none`, and Verify's entry does not run on the track
-  # "fast-track", so on that track Verify starts no run and waits at its gate.
-  defp process!(scope, approvers, none? \\ false, verify \\ %{}) do
+  # "fast-track", so on that track Verify starts no run and waits at its gate. Build has the
+  # fields of `build` in place of these.
+  defp process!(scope, approvers, none? \\ false, verify \\ %{}, build \\ %{}) do
     document = Processes.default_document("software")
 
     stages =
@@ -174,6 +175,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
                 else: %{"kind" => "person", "approvers" => %{"members" => approvers}}
               )
           })
+          |> Map.merge(build)
 
         %{"id" => @verify} = stage ->
           Map.merge(stage, %{
@@ -236,8 +238,9 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
 
   # A work item at Build's gate with acceptance criteria v2, which Build's second run
   # stored after the person of `asker` picked Request changes at Build's gate, with that
-  # request as its `decision`.
-  defp changed!(scope, asker \\ nil) do
+  # request as its `decision`. `more` stores more versions in that run, with the run and the
+  # decision.
+  defp changed!(scope, asker \\ nil, more \\ fn _run, _decision -> :ok end) do
     work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
     {:ok, _confirmed} = WorkItems.confirm(scope, work_item, 1)
 
@@ -272,6 +275,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
       end_run(work_item, fn run, _registered ->
         json!(run, "acceptance-criteria", @criteria_two, decision: decision)
         markdown!(run, "build-report", "## Build report\n\nA cancel rule of 12 hours.")
+        more.(run, decision)
         passed!(run)
       end)
 
@@ -322,6 +326,86 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
 
     # Build's gate none passed the change on; no person's approval lists it.
     assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = work_item
+    work_item
+  end
+
+  # `work_item`, from `changed!/2`, with the decision of its acceptance criteria v2 set to
+  # a note of `kind` by the person of `scope`: an answer to a run's question (`:answer`,
+  # `an_…`) or the comment of Run another round (`:comment`, `rc_…`). The documents and the
+  # event are those a member's move writes.
+  defp linked!(work_item, kind, scope) do
+    at = "2026-11-25T10:00:00Z"
+    by = %{"name" => "sam"}
+    member = {:member_action, scope}
+    json = &%{filename: &1, content_type: "application/json", binary: Jason.encode!(&2)}
+
+    {:ok, _questions} =
+      Artifacts.push(member, work_item, "questions", [
+        json.("questions.json", %{
+          "questions" => [
+            %{
+              "id" => "q1",
+              "question" => "Which cancel rule?",
+              "options" => [],
+              "state" => "answered",
+              "about" => %{"work_item" => true},
+              "asked" => %{"run" => 1, "at" => at},
+              "answer" => %{"option" => nil, "note" => "12 hours.", "by" => by, "at" => at}
+            }
+          ]
+        })
+      ])
+
+    {:ok, _comments} =
+      Artifacts.push(member, work_item, "review-comments", [
+        json.("review-comments.json", %{
+          "review_comments" => [
+            %{
+              "id" => "c1",
+              "on" => %{"run" => 1},
+              "text" => "Use 12 hours.",
+              "by" => by,
+              "at" => at,
+              "state" => "open"
+            }
+          ]
+        })
+      ])
+
+    data =
+      case kind do
+        :answer -> %{"questions" => ["q1"]}
+        :comment -> %{"review_comment" => "c1", "round_comment" => true}
+      end
+
+    event =
+      Repo.insert!(%Apiary.WorkItems.WorkItemEvent{
+        organisation_id: work_item.organisation_id,
+        workspace_id: work_item.workspace_id,
+        work_item_id: work_item.id,
+        kind: :answered,
+        actor_kind: :person,
+        actor_id: scope.user.id,
+        at: DateTime.utc_now(),
+        data: Map.merge(%{"take_in" => work_item.take_in, "attempt" => 1, "count" => 1}, data)
+      })
+
+    id =
+      case kind do
+        :answer -> Apiary.PublicId.derive("an", event.id <> ":q1")
+        :comment -> Apiary.PublicId.derive("rc", event.id <> ":c1")
+      end
+
+    {1, _rows} =
+      Repo.update_all(
+        from(v in Artifacts.Version,
+          join: a in assoc(v, :artifact),
+          where: a.work_item_id == ^work_item.id and a.type == "acceptance-criteria",
+          where: v.number == 2
+        ),
+        set: [decision_id: id]
+      )
+
     work_item
   end
 
@@ -460,6 +544,161 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     assert_criteria(view, mark)
   end
 
+  test "a change after a member's answer or comment: the mark and the line of what to do read \"answer\" or \"comment\"",
+       %{conn: conn, scope: scope, sam: sam, alex: alex, names: names} do
+    for {kind, word} <- [answer: "answer", comment: "comment"] do
+      work_item = scope |> changed!() |> linked!(kind, scope)
+
+      {:ok, view, _html} =
+        conn |> log_in_user(sam) |> live(page(scope, work_item.number, "/stages/#{@build}"))
+
+      assert_marks(view, "Changed after your #{word}")
+
+      assert text(view, "#{@list}-action") ==
+               "Check that these 3 changes to the acceptance criteria match your #{word}, then pick Approve or Request changes."
+
+      {:ok, view, _html} =
+        build_conn()
+        |> log_in_user(alex)
+        |> live(page(scope, work_item.number, "/stages/#{@build}"))
+
+      assert_marks(view, "Changed after #{names.sam}'s #{word}")
+
+      assert text(view, "#{@list}-action") ==
+               "Check that these 3 changes to the acceptance criteria match #{names.sam}'s #{word}, then pick Approve or Request changes."
+
+      assert_criteria(view, "Changed after #{names.sam}'s #{word}")
+    end
+  end
+
+  test "an answer that adds a criterion and a scenario: the card shows both, the scenario " <>
+         "with its title and steps; another type shows only the mark",
+       %{conn: conn, scope: scope, sam: sam} do
+    {:ok, _type} =
+      Artifacts.create_type(scope, scope.workspace, %{
+        "name" => "demo-script",
+        "base_view" => "file"
+      })
+
+    script = %{
+      "scenario" => 1,
+      "title" => "Cancel 11 hours before the start",
+      "steps" => [
+        %{
+          "title" => "Book a court for 11 hours from now",
+          "expected" => "The booking is listed."
+        },
+        %{"title" => "Pick Cancel booking"}
+      ]
+    }
+
+    # Build's second run stores the scenario and the spec v2 beside the acceptance criteria
+    # v2, after the same note.
+    more = fn run, decision ->
+      json!(run, "demo-script", script, name: "scenario-1", decision: decision)
+      markdown!(run, "spec", "## Spec\n\nLet members cancel up to 12 hours before.")
+
+      {1, _rows} =
+        Repo.update_all(
+          from(v in Artifacts.Version,
+            join: a in assoc(v, :artifact),
+            where: a.work_item_id == ^run.work_item_id and a.type == "spec" and v.number == 2
+          ),
+          set: [decision_id: decision]
+        )
+    end
+
+    work_item = scope |> changed!(nil, more) |> linked!(:answer, scope)
+
+    # linked!/3 set the criteria's decision to the answer: the same for the other two.
+    answer =
+      Repo.one!(
+        from v in Artifacts.Version,
+          join: a in assoc(v, :artifact),
+          where: a.work_item_id == ^work_item.id and a.type == "acceptance-criteria",
+          where: v.number == 2,
+          select: v.decision_id
+      )
+
+    {2, _rows} =
+      Repo.update_all(
+        from(v in Artifacts.Version,
+          join: a in assoc(v, :artifact),
+          where: a.work_item_id == ^work_item.id and a.type in ["demo-script", "spec"],
+          where: not is_nil(v.decision_id)
+        ),
+        set: [decision_id: answer]
+      )
+
+    {:ok, view, _html} =
+      conn |> log_in_user(sam) |> live(page(scope, work_item.number, "/stages/#{@build}"))
+
+    mark = "Changed after your answer"
+    assert_criteria(view, mark)
+
+    line = "#{@card}-recorded-demo-script--scenario-1--"
+    assert has_element?(view, "#{line}-changed.text-warning", mark)
+
+    assert text(view, "#{line}-scenario-h") == "Scenario 1: Cancel 11 hours before the start"
+
+    assert text(view, "#{line}-scenario-steps") ==
+             "Step 1: Book a court for 11 hours from now Expected: The booking is listed. " <>
+               "Step 2: Pick Cancel booking"
+
+    # The spec, another type, shows its line with the mark and nothing under it.
+    assert text(view, "#{@card}-recorded-spec") == "spec v2 · #{mark}"
+    refute has_element?(view, "#{@card}-recorded-spec-scenario")
+    refute has_element?(view, "#{@card}-recorded-acceptance-criteria-scenario")
+  end
+
+  test "a demo script among Build's outputs: a changed one shows its scenario under its row; " <>
+         "an unchanged one, or one whose file is not a JSON object, shows nothing under it",
+       %{conn: conn, scope: scope, sam: sam, alex: alex} do
+    {:ok, _type} =
+      Artifacts.create_type(scope, scope.workspace, %{
+        "name" => "demo-script",
+        "base_view" => "file"
+      })
+
+    outputs = [
+      %{"type" => "build-report", "required" => false},
+      %{"type" => "demo-script", "required" => false}
+    ]
+
+    process!(scope, [sam.id, alex.id], false, %{}, %{"outputs" => outputs})
+
+    script = %{
+      "title" => "Cancel 11 hours before the start",
+      "steps" => [%{"title" => "Pick Cancel booking", "expected" => "The booking stays."}]
+    }
+
+    # Build's second run, after Sam's request, changes scenario 1 and scenario 3, whose file
+    # is a JSON list, and stores scenario 2 with no decision.
+    more = fn run, decision ->
+      json!(run, "demo-script", script, name: "scenario-1", decision: decision)
+      json!(run, "demo-script", script, name: "scenario-2")
+      json!(run, "demo-script", ["Pick Cancel booking"], name: "scenario-3", decision: decision)
+    end
+
+    work_item = changed!(scope, nil, more)
+
+    {:ok, view, _html} =
+      conn |> log_in_user(sam) |> live(page(scope, work_item.number, "/stages/#{@build}"))
+
+    row = "#{@card}-output-demo-script--scenario-1--"
+    assert text(view, "#{row}-scenario-h") == "Scenario 1: Cancel 11 hours before the start"
+
+    assert text(view, "#{row}-scenario-steps") ==
+             "Step 1: Pick Cancel booking Expected: The booking stays."
+
+    assert has_element?(view, "#{@card}-output-demo-script--scenario-3--")
+    assert has_element?(view, "#{@card}-output-demo-script--scenario-3---changed")
+    refute has_element?(view, "#{@card}-output-demo-script--scenario-3---scenario")
+    assert has_element?(view, "#{@card}-output-demo-script--scenario-2--")
+    refute has_element?(view, "#{@card}-output-demo-script--scenario-2---changed")
+    refute has_element?(view, "#{@card}-output-demo-script--scenario-2---scenario")
+  end
+
   test "another approver: the person's name in every mark and in the line of what to do",
        %{conn: conn, scope: scope, alex: alex, names: names} do
     work_item = changed!(scope)
@@ -516,7 +755,8 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
     assert_criteria(view, mark)
   end
 
-  test "after a move back, the mark follows the output's check at the earlier gate",
+  test "after a move back to Shape, Shape's approval of v1 no longer counts: the change " <>
+         "keeps its mark, with no approval mark and no list of changes",
        %{conn: conn, scope: scope, sam: sam} do
     work_item = changed!(scope)
     {:ok, moved} = Stages.move(scope, work_item, @shape, nil, expect_stage: @build)
@@ -528,19 +768,15 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesPageTest do
 
     mark = "Changed on your request"
 
-    # Shape's approval listed v1, so today's approval marks follow the change's mark,
-    # each part after " · " (`approval_mark/1`).
+    # The move back withdrew Shape's approval of v1, so no approved version is there to
+    # compare v2 with: no "Approved v1" mark and no list of the changed criteria.
     assert text(view, "#{@card}-output-acceptance-criteria") ==
-             "acceptance criteria v2 · Passed · #{mark} · " <>
-               "Approved v1; v2 is newer · Changed after approval"
+             "acceptance criteria v2 · Passed · #{mark}"
 
     assert has_element?(view, "#{@card}-output-acceptance-criteria-changed.text-warning", mark)
     refute has_element?(view, "#{@card}-recorded")
-
-    assert text(view, "#{@list}-action") ==
-             "Check that these 3 changes to the acceptance criteria match your request, then pick Approve or Request changes."
-
-    assert_criteria(view, mark)
+    refute has_element?(view, "#{@list}-action")
+    refute has_element?(view, "#{@list}-list")
     assert has_element?(view, "#{@card}-approve-go", "Approve")
     assert has_element?(view, "#{@card}-ask-changes", "Request changes")
   end

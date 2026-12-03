@@ -497,7 +497,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert card(view, "Explore")["gate"] == "No gate"
       refute has_element?(view, "#stage-gate-named")
 
-      # Under No gate, how a gate none approves (vault 0252).
+      # Under No gate, how a gate none approves.
       assert has_element?(
                view,
                "#stage-gate-none-line",
@@ -758,6 +758,60 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert has_element?(view, "#stages-version", "Editing version 1, current.")
     end
 
+    test "a harness whose schema of type settings fails a value shows what to change above the canvas",
+         %{conn: conn, path: path, scope: scope} do
+      schema = %{"type" => "object", "properties" => %{"full_suite" => %{"const" => true}}}
+
+      {1, _rows} =
+        Repo.update_all(
+          from(v in Processes.Version, where: v.workspace_id == ^scope.workspace.id),
+          set: [
+            template: %{
+              "source" => "repository",
+              "commit" => String.duplicate("a", 40),
+              "type_settings_schema" => schema
+            }
+          ]
+        )
+
+      {:ok, view, _html} = live(conn, path)
+      view |> form("#stage-form", stage: %{name: "Discover"}) |> render_change()
+      view |> element("#stages-save") |> render_click()
+
+      assert has_element?(
+               view,
+               "[data-save-error]",
+               "Change type_settings.json_schema in process.yaml so that it accepts " <>
+                 ~s({"full_suite": false}. The schema fails it: value should be true.)
+             )
+
+      assert has_element?(view, "#stages-version", "Editing version 1, current.")
+    end
+
+    test "a Qory harness whose schema of type settings fails a value shows the support line",
+         %{conn: conn, path: path, scope: scope} do
+      Apiary.QoryHarnessFixture.files()
+      |> Map.update!(@harness_process, &String.replace(&1, "{type: boolean}", "{const: true}"))
+      |> Apiary.QoryHarnessFixture.serve!()
+
+      {:ok, commit} = Apiary.Harnesses.Qory.read({:branch, "main"})
+      v1 = Processes.current(scope.workspace)
+      Repo.update!(Ecto.Changeset.change(v1, template: %{v1.template | "commit" => commit}))
+
+      {:ok, view, _html} = live(conn, path)
+      view |> form("#stage-form", stage: %{name: "Discover"}) |> render_change()
+      view |> element("#stages-save") |> render_click()
+
+      assert has_element?(
+               view,
+               "[data-save-error]",
+               "Contact support. The Qory harness has a process that Qory Apiary cannot use, " <>
+                 "so you cannot save changes until support fixes it."
+             )
+
+      refute has_element?(view, "[data-save-error]", "type_settings")
+    end
+
     test "an unchanged document shows next to Save", %{conn: conn, path: path} do
       {:ok, view, _html} = live(conn, path)
       render_hook(view, "save", %{"trial" => "false"})
@@ -958,7 +1012,7 @@ defmodule ApiaryWeb.StagesLiveTest do
     end
   end
 
-  describe "the when key (A-16)" do
+  describe "the when key" do
     @when_proposal %{"input" => "proposal"}
 
     test "survives an edit of the entry and of the output, a rename of its workflow included",
@@ -1000,7 +1054,7 @@ defmodule ApiaryWeb.StagesLiveTest do
     end
   end
 
-  describe "a refused when key (A-16)" do
+  describe "a refused when key" do
     test "the refusal names the entry or the output, the stage and the input type" do
       on = %{"input" => "demo-scenarios"}
 
@@ -1024,7 +1078,7 @@ defmodule ApiaryWeb.StagesLiveTest do
     end
   end
 
-  describe "the changed key (A-47)" do
+  describe "the changed key" do
     @changed %{"input" => "proposal", "changed" => true}
 
     test "survives an edit of the entries, in a loop's body too, a rename included",
@@ -1092,7 +1146,7 @@ defmodule ApiaryWeb.StagesLiveTest do
                Processes.save(scope, scope.workspace, document)
     end
 
-    test "a save with feedback: new off a workflow entry says to move it (A-27)", %{scope: scope} do
+    test "a save with feedback: new off a workflow entry says to move it", %{scope: scope} do
       document =
         Draft.update_stage(Processes.default_document("software"), id_of("Build"), fn stage ->
           Map.put(stage, "unless", %{"feedback" => "new"})
@@ -1124,7 +1178,7 @@ defmodule ApiaryWeb.StagesLiveTest do
     end
   end
 
-  describe "tracks, when and unless (A-23)" do
+  describe "tracks, when and unless" do
     @fast %{"track" => "fast-track"}
 
     defp tracked_document do
@@ -1284,7 +1338,7 @@ defmodule ApiaryWeb.StagesLiveTest do
     end
   end
 
-  describe "tracks and conditions on the page, read-only (A-23)" do
+  describe "tracks and conditions on the page, read-only" do
     @on_fast %{"track" => "fast-track"}
 
     # Explore offers both tracks; Shape is skipped on Fast track; Build has an entry that
@@ -1604,7 +1658,7 @@ defmodule ApiaryWeb.StagesLiveTest do
     end
   end
 
-  describe "a refused track or condition (A-23)" do
+  describe "a refused track or condition" do
     defp refusals(document) do
       assert {:error, errors} = Processes.validate(document)
       Enum.map(errors, &Words.refusal(&1, document))
@@ -1718,7 +1772,11 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert "Keep at most 10 tracks in the process." in refusals(Map.put(doc, "tracks", eleven))
 
       long = [
-        %{"id" => "fast", "name" => "Fast track", "description" => String.duplicate("a", 501)}
+        %{
+          "id" => "fast-track",
+          "name" => "Fast track",
+          "description" => String.duplicate("a", 501)
+        }
       ]
 
       assert "Shorten the description of Fast track to at most 500 characters." in refusals(

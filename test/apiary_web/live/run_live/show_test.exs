@@ -17,6 +17,15 @@ defmodule ApiaryWeb.RunLive.ShowTest do
   defp demo(scope, name, now \\ DateTime.utc_now()) do
     %{access_key: access_key} = access_key_fixture(scope)
     file = Enum.find(Demo.files(), &(&1 |> Path.dirname() |> Path.basename() == name))
+
+    # The workspace's target at the address the recording's labels name, as a collection
+    # assigned to it would make it.
+    %{"labels" => labels} =
+      file |> Path.dirname() |> Path.join("registration.json") |> File.read!() |> Jason.decode!()
+
+    :ok =
+      Apiary.NodesFixtures.labelled_target!(scope.organisation.id, scope.workspace.id, labels)
+
     {:ok, run} = Demo.replay(access_key, file, now)
     run
   end
@@ -5081,6 +5090,28 @@ defmodule ApiaryWeb.RunLive.ShowTest do
                "Paused: every key of #{provider.name} is in cooldown until #{clock}. " <>
                  "It continues in run #{number}."
 
+      # The provider rejected the value of the key: the line adds that a key needs a new key.
+      value = Apiary.ModelKeysFixtures.key_value!(provider, "main")
+
+      {1, _rows} =
+        Repo.insert_all("model_key_rejections", [
+          %{
+            organisation_id: Ecto.UUID.dump!(value.organisation_id),
+            secret_value_id: Ecto.UUID.dump!(value.id),
+            rejected_at: DateTime.utc_now(),
+            value_set_at: value.value_set_at,
+            updated_at: DateTime.utc_now()
+          }
+        ])
+
+      {:ok, lv, _html} = live(conn, path)
+
+      assert has_element?(
+               lv,
+               "#run-why",
+               "Paused: every key of #{provider.name} is in cooldown until #{clock} or needs a new key. It continues in run #{number}."
+             )
+
       # A paused run that no run continues has its state alone.
       alone =
         projected(scope, [
@@ -5570,7 +5601,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
     end
   end
 
-  describe "how a run ended, on its page (decision 216)" do
+  describe "how a run ended, on its page" do
     defp session_run(scope, exit) do
       projected(scope, [{1, "run.started", started_data()}, {2, "run.exited", exit}])
     end

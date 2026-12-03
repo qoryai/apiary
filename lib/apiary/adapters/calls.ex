@@ -183,7 +183,9 @@ defmodule Apiary.Adapters.Calls do
   @doc false
   # resolve/3 asks `adapter` which of its grants and resources cover `addresses`
   # (`resolve`). `{:ok, results}`, one for each address, in order: `%{address:,
-  # grant_ref:, resource_ref:}`, or `%{address:, covered: false}`; or
+  # grant_ref:, resource_ref:}`, with `path:`, the resource's path as the adapter writes
+  # it, where the result has one, or `%{address:, covered: false}`, among the forms
+  # `Apiary.Adapters.CallWire` reads; or
   # `{:error, %CallFailure{}}`. Whether the run may use a grant is the caller's to check
   # (`Apiary.Adapters.Grants.live_for_organisation/3`).
   @spec resolve(Node.t(), [String.t()], keyword) :: {:ok, [map]} | {:error, CallFailure.t()}
@@ -469,9 +471,12 @@ defmodule Apiary.Adapters.Calls do
   defp transport_opts([]), do: []
   defp transport_opts(tls), do: [transport_opts: tls]
 
-  # The answer's body, kept only up to `max_bytes`: a declared length over it, or a body
-  # that grows past it, stops the read.
-  defp collect(max_bytes) do
+  # collect/1 is the `into:` of a request that keeps the answer's body only up to
+  # `max_bytes`: a declared length over it, or a body that grows past it, stops the read and
+  # marks the response `:too_large` (`Req.Response.get_private/2`). `Apiary.ModelKeys.LoginRefresh`
+  # reads its answer the same way.
+  @doc false
+  def collect(max_bytes) do
     fn {:data, data}, {request, response} ->
       body = if is_binary(response.body), do: response.body, else: ""
 

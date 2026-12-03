@@ -151,6 +151,7 @@ defmodule Apiary.AuditChanges do
       :"collection.assign",
       :"collection.set_backlog",
       :"collection.move",
+      :"model_key.refresh",
       :"dispatch.release",
       :"dispatch.machine_end",
       :"target.set_further_repositories",
@@ -672,6 +673,34 @@ defmodule Apiary.AuditChanges do
       actor: :instance,
       subject: {"collection", collection.id},
       before: before
+    }
+  end
+
+  # The instance refreshes the sign-in of a model key of an OpenAI subscription whose access
+  # token is about to expire, in the trail of the organisation, about the provider; the
+  # entry keeps no token.
+  def make(:"model_key.refresh", %{scope: scope}) do
+    {provider, value, _tokens} = login_provider(scope, 60)
+    fresh = Apiary.ModelKeysFixtures.login_tokens(tag: "fresh")
+
+    Req.Test.stub(Apiary.ModelKeys.LoginRefresh, fn conn ->
+      Req.Test.json(conn, %{
+        "access_token" => fresh.access_token,
+        "refresh_token" => fresh.refresh_token
+      })
+    end)
+
+    before = entries()
+
+    {:ok, _access, _expires_at} =
+      Apiary.ModelKeys.Login.access_token(provider, value.id, trigger: {:run, "run-1"})
+
+    %{
+      scope: Scope.for_instance(scope.organisation),
+      actor: :instance,
+      subject: {"connection", provider.id},
+      before: before,
+      secret: fresh.refresh_token
     }
   end
 
@@ -1377,6 +1406,25 @@ defmodule Apiary.AuditChanges do
     {before, Collections.post_listing(key_scope, listed(theirs, "second"))}
   end
 
+  # A refresh of a sign-in that is due, in an organisation marked for deletion, which
+  # `Apiary.Access` does not allow (`model_key.refresh`), makes no call and records nothing.
+  def refuse(:"model_key.refresh", %{scope: scope}) do
+    {provider, value, _tokens} = login_provider(scope, -60)
+
+    Repo.update_all(
+      from(o in Apiary.Organisations.Organisation, where: o.id == ^provider.organisation_id),
+      set: [
+        deletion_marked_at: DateTime.utc_now(),
+        purge_after: DateTime.add(DateTime.utc_now(), 30 * 86_400),
+        purge_trigger: "grace_period"
+      ]
+    )
+
+    Req.Test.stub(Apiary.ModelKeys.LoginRefresh, &Req.Test.json(&1, %{}))
+    before = entries()
+    {before, Apiary.ModelKeys.Login.access_token(provider, value.id, trigger: {:run, "run-1"})}
+  end
+
   # A node's key declares no adapter.
   def refuse(:"adapter.declare", %{scope: scope}) do
     connectable_adapter_fixture()
@@ -1652,14 +1700,17 @@ defmodule Apiary.AuditChanges do
     {connection, collection, workspace_fixture(scope.organisation)}
   end
 
-  # A target of the scope's workspace, as a run's labels make it.
+  # A target of the scope's workspace, as a run's labels make it, with a collection of its
+  # adapter at acme/docs.
   defp prepare(:"target.set_further_repositories", %{scope: scope}) do
     :ok =
       Apiary.Runs.Target.insert_new(scope.organisation.id, scope.workspace.id, [
-        %{system: "code.example.com", path: "acme/shop"}
+        Apiary.NodesFixtures.target_key(%{system: "code.example.com", path: "acme/shop"})
       ])
 
-    Targets.get(scope, "code.example.com", "acme/shop")
+    scope
+    |> Targets.get("code.example.com", "acme/shop")
+    |> Apiary.NodesFixtures.further_collections_fixture("acme/docs")
   end
 
   # A target of the scope's workspace, a node pool there, then a collection assigned there
@@ -1677,7 +1728,7 @@ defmodule Apiary.AuditChanges do
 
     :ok =
       Apiary.Runs.Target.insert_new(scope.organisation.id, scope.workspace.id, [
-        %{system: "code.example.com", path: "acme/shop"}
+        Apiary.NodesFixtures.target_key(%{system: "code.example.com", path: "acme/shop"})
       ])
 
     Targets.get(scope, "code.example.com", "acme/shop")
@@ -1700,7 +1751,7 @@ defmodule Apiary.AuditChanges do
             url: "https://tracker.acme.example/SHOP",
             title: "acme/shop",
             grant_ref: listing_grant(connection),
-            target: %{system: "code.example.com", path: "acme/shop"}
+            target: %{collection: "SHOP", system: "code.example.com", path: "acme/shop"}
           }
         ],
         listing: %{id: "first", part: 1, started_at: DateTime.utc_now(:second), complete: true}
@@ -2188,5 +2239,19 @@ defmodule Apiary.AuditChanges do
     end)
 
     Application.put_env(:apiary, :installed_nodes, %{pool: "pool", gateway: nil, url: nil})
+  end
+
+  # A model provider of an OpenAI subscription with one key, a login whose access token
+  # expires in `expires_in` seconds: `{provider, the key's value row, the tokens}`.
+  defp login_provider(scope, expires_in) do
+    tokens = Apiary.ModelKeysFixtures.login_tokens(expires_in: expires_in)
+
+    {:ok, provider} =
+      Apiary.Connections.create_provider(scope, %{
+        provider: "openai-subscription",
+        keys: [%{value_id: "main", value: Apiary.ModelKeysFixtures.device_login(tokens: tokens)}]
+      })
+
+    {provider, Apiary.ModelKeysFixtures.key_value!(provider, "main"), tokens}
   end
 end

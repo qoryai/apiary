@@ -19,14 +19,18 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   #     of the track to switch to, with no `how`;
   #   * `"stage_move"` - Move back while the stage waits for inputs: `stage` and `note`.
   #
+  # Each form with a note also sends `criteria`, the ids of the acceptance criteria ticked
+  # under it (`note_criteria/1`), absent where none is ticked.
+  #
   # The module reference leaves out this module of the `factory` feature.
   @moduledoc false
 
   use ApiaryWeb, :html
 
+  alias Apiary.Findings
   alias ApiaryWeb.{PauseWords, People, SettingsComponents}
   alias ApiaryWeb.WorkItemComponents
-  alias ApiaryWeb.WorkItemLive.{GateChanges, Workflow}
+  alias ApiaryWeb.WorkItemLive.{GateChanges, VerifyTab, Workflow}
 
   @note_units 2 * 2_000
 
@@ -132,6 +136,14 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     default: "#work-item-needs",
     doc: "where the block \"What the run needs from you\" is (`needs_block/1`)"
 
+  attr :note_criteria, :list,
+    default: [],
+    doc: "the criteria a note to the next run can tick (`note_criteria/1`)"
+
+  attr :pick, :string,
+    default: nil,
+    doc: "the stage picked in Move back's list of an escalation, nil for none"
+
   def stage_card(assigns) do
     ~H"""
     <section
@@ -166,6 +178,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         error={@error}
         check={@check}
         needs_path={@needs_path}
+        note_criteria={@note_criteria}
+        pick={@pick}
       />
     </section>
     """
@@ -257,6 +271,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :error, :atom, default: nil
   attr :check, :any, default: nil
   attr :needs_path, :string, default: "#work-item-needs"
+  attr :note_criteria, :list, default: []
+  attr :pick, :string, default: nil
 
   defp stage_body(%{page: %{state: :running}} = assigns) do
     assigns =
@@ -287,6 +303,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       event="stage_move"
       page={@page}
       number={@number}
+      note_criteria={@note_criteria}
     />
     """
   end
@@ -345,6 +362,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       page={@page}
       number={@number}
       needs_path={@needs_path}
+      pick={@pick}
     />
     """
   end
@@ -359,6 +377,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       recorded={@recorded}
       asking={@asking}
       error={@error}
+      note_criteria={@note_criteria}
     />
     """
   end
@@ -399,6 +418,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :recorded, :list, default: []
   attr :asking, :atom, default: nil
   attr :error, :atom, default: nil
+  attr :note_criteria, :list, default: []
 
   defp gate_card(assigns) do
     shown = assigns.page |> shown_outputs() |> Enum.flat_map(&named_rows/1) |> by_scenario()
@@ -421,6 +441,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           ),
         # A gate `none` takes no decision: the stage passes on once its outputs exist.
         decides: assigns.page.gate_kind != "none",
+        # The open findings that Approve accepts; Explore's Confirm gate shows none.
+        approval:
+          if(assigns.page.confirm_gate, do: [], else: Map.get(assigns.page, :approval, [])),
         started_no_run: started_no_run?(assigns.page),
         # The list of outputs says nothing while no output has a version.
         no_outputs_yet:
@@ -474,6 +497,16 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
             id={"#{@id}-mark-#{frame_key(output)}"}
             mark={@marks[{output.type, output.name}]}
           />
+          <div
+            :if={@scenarios[output[:version_id]]}
+            id={"#{@id}-output-#{frame_key(output)}-scenario"}
+            class="grid gap-2 pt-1"
+          >
+            <VerifyTab.scenario_steps
+              id={"#{@id}-output-#{frame_key(output)}-scenario"}
+              scenario={@scenarios[output.version_id]}
+            />
+          </div>
         </li>
       </ul>
       <ul :if={@others != []} id={"#{@id}-recorded"} class="flex flex-col gap-1">
@@ -486,6 +519,16 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           >{version_words(other.type, other.version.number)}<%= if other.name != "main" do %> · {other.name}<% end %></.link>
           <span :if={!@version_path} phx-no-format>{version_words(other.type, other.version.number)}<%= if other.name != "main" do %> · {other.name}<% end %></span>
           <span :if={@changed[other.version.public_id]} phx-no-format> · <span id={"#{@id}-recorded-#{frame_key(other)}-changed"} class="text-warning">{@changed[other.version.public_id]}</span></span>
+          <div
+            :if={@scenarios[other.version.public_id]}
+            id={"#{@id}-recorded-#{frame_key(other)}-scenario"}
+            class="grid gap-2 pt-1"
+          >
+            <VerifyTab.scenario_steps
+              id={"#{@id}-recorded-#{frame_key(other)}-scenario"}
+              scenario={@scenarios[other.version.public_id]}
+            />
+          </div>
         </li>
       </ul>
       <GateChanges.changes
@@ -503,6 +546,28 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         page={@page}
         types={@page.missing_outputs}
       />
+      <div :if={@approval != []} id={"#{@id}-approval"} class="flex flex-col gap-1">
+        <h3 class="text-sm font-semibold">
+          {ngettext(
+            "1 finding needs your approval",
+            "%{count} findings need your approval",
+            length(@approval)
+          )}
+        </h3>
+        <ul id={"#{@id}-approval-list"} class="flex flex-col gap-1">
+          <li :for={finding <- @approval} id={"#{@id}-approval-f#{finding.number}"}>
+            {hd(Findings.texts([finding]))}
+            <code :if={finding.file}>{finding.file}</code>
+          </li>
+        </ul>
+        <p :if={:approve in @controls and :changes in @controls} id={"#{@id}-approval-rule"}>
+          {ngettext(
+            "Approve accepts this finding. If you do not accept it, click Request changes.",
+            "Approve accepts these findings. If you do not accept them, click Request changes.",
+            length(@approval)
+          )}
+        </p>
+      </div>
       <p
         :if={
           @decides and not @page.confirm_gate and match?({:listed, _ids}, @page.approvers) and
@@ -533,6 +598,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           id={"#{@id}-changes-note"}
           error={@error == :note && gettext("Write what needs to change.")}
         />
+        <.note_criteria id={"#{@id}-changes-criteria"} criteria={@note_criteria} />
         <div class="q-wi-acts">
           <.button id={"#{@id}-changes-go"} type="submit" variant="primary">
             {gettext("Request changes")}
@@ -570,7 +636,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   end
 
   # The gate card's controls (`gate_controls/2`), the mark of each changed version on its
-  # lines by public id (`changed`), and, where a line is a changed version of the
+  # lines by public id (`changed`), the title and steps of each changed demo script that
+  # the page read, under its line (`scenarios`), and, where a line is a changed version of the
   # acceptance criteria that the page compared with the version approved before it
   # (`criteria`), its changes and the line above them (`lead`): what to do, as
   # `{:action, text}`, which contains only controls that the card shows, or who decides, as
@@ -587,8 +654,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     criteria =
       Enum.find_value(ids, fn id ->
         case changes[id] do
-          %{type: "acceptance-criteria", criteria: {:ok, compared}, whose: whose} ->
-            Map.merge(compared, %{whose: whose, mark: GateChanges.mark(whose)})
+          %{type: "acceptance-criteria", criteria: {:ok, compared}, whose: whose, of: of} ->
+            Map.merge(compared, %{whose: whose, of: of, mark: GateChanges.mark(of, whose)})
 
           _other ->
             nil
@@ -601,7 +668,12 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           nil
 
         controls != [] ->
-          case GateChanges.action(criteria.whose, length(criteria.changes), controls) do
+          case GateChanges.action(
+                 criteria.of,
+                 criteria.whose,
+                 length(criteria.changes),
+                 controls
+               ) do
             nil -> nil
             text -> {:action, text}
           end
@@ -616,7 +688,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
     assign(assigns,
       controls: controls,
-      changed: Map.new(changes, fn {id, change} -> {id, GateChanges.mark(change.whose)} end),
+      changed:
+        Map.new(changes, fn {id, change} -> {id, GateChanges.mark(change.of, change.whose)} end),
+      scenarios: for({id, %{scenario: %{} = scenario}} <- changes, into: %{}, do: {id, scenario}),
       criteria: criteria,
       lead: lead
     )
@@ -730,18 +804,23 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :page, :map, required: true
   attr :number, :integer, required: true
   attr :needs_path, :string, default: "#work-item-needs"
+  attr :pick, :string, default: nil, doc: "the stage picked in Move back's list, nil for none"
 
   # The escalation in the rail: one line, "Waits for you: N points", which links to the
   # block "What the run needs from you" (`needs_block/1`), the run it came from, and Accept as
   # it is (only where `Workflow.accept?/2` is true: with a result, with no required output
   # missing where the accept takes the stage to its gate, and with no switch), Move back
   # and Close; where the page shows a switch
-  # (`page.switch`, one track a button, "Switch to <track>"), only the switches and Close.
+  # (`page.switch`, one track a button, "Switch to <track>"), the switches, Move back and
+  # Close, with a line under Move back. That line follows the
+  # stage picked in its list (`pick`, `"stage_move_pick"`), else the stage the list opens
+  # on: the return's stage (`return_to`), else the nearest earlier stage.
   # Their form has the note field and Run another round in the block, which name it in
   # their `form` attribute, so the note goes with every action.
   defp escalation_card(assigns) do
     switch = Map.get(assigns.page, :switch) || []
     result = Map.get(assigns.page, :accept_needs, []) == []
+    earlier = assigns.page.earlier
 
     assigns =
       assign(
@@ -758,6 +837,17 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           }
       )
       |> assign(:switch, switch)
+
+    picked =
+      if Enum.any?(earlier, &(&1.id == assigns.pick)),
+        do: assigns.pick,
+        else: Map.get(assigns.escalation, :return_to)
+
+    assigns =
+      assign(assigns,
+        picked: picked,
+        move_to: Enum.find(earlier, &(&1.id == picked)) || List.last(earlier)
+      )
 
     ~H"""
     <div id={@id} class="flex flex-col gap-2">
@@ -811,13 +901,17 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
             {accept_label(@escalation.start)}
           </.button>
         </div>
-        <div :if={Workflow.move_back?(@switch, @page.earlier)} class="q-wi-acts flex-wrap">
+        <div :if={Workflow.move_back?(@page.earlier)} class="q-wi-acts flex-wrap">
           <label for={"#{@id}-stage"} class="sr-only">{gettext("Earlier stage")}</label>
-          <select id={"#{@id}-stage"} name="stage">
+          <select
+            id={"#{@id}-stage"}
+            name="stage"
+            phx-change={@switch != [] && "stage_move_pick"}
+          >
             <option
               :for={stage <- Enum.reverse(@page.earlier)}
               value={stage.id}
-              selected={stage.id == Map.get(@escalation, :return_to)}
+              selected={stage.id == @picked}
             >
               {stage.name}
             </option>
@@ -825,6 +919,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           <.button id={"#{@id}-move"} type="submit" name="how" value="move_back">
             {gettext("Move back")}
           </.button>
+          <p :if={@switch != []} id={"#{@id}-move-line"} class="basis-full text-xs opacity-70">
+            {move_back_line(@move_to, @page)}
+          </p>
         </div>
         <div class="q-wi-acts flex-wrap">
           <.button id={"#{@id}-close"} type="submit" name="how" value="close">
@@ -851,6 +948,31 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   @spec accept_title(String.t() | nil) :: String.t()
   def accept_title(nil), do: gettext("Accept as it is?")
   def accept_title(start), do: gettext("Start %{workflow}?", workflow: start)
+
+  # What Move back to `stage` runs, beside a switch: the stage again, or for the first time
+  # in the take in where the work item's track passed it over (`page.stage_skips`), and at
+  # its gate, where it offers tracks, a track picked again.
+  defp move_back_line(stage, page) do
+    passed_over = Enum.any?(Map.get(page, :stage_skips, []), &(&1.stage_id == stage.id))
+
+    case {passed_over, Workflow.offers_tracks?(stage, page.document)} do
+      {false, true} ->
+        gettext("%{stage} runs again with your note. You pick the track again at its gate.",
+          stage: stage.name
+        )
+
+      {false, false} ->
+        gettext("%{stage} runs again with your note.", stage: stage.name)
+
+      {true, true} ->
+        gettext("%{stage} runs with your note. You pick the track again at its gate.",
+          stage: stage.name
+        )
+
+      {true, false} ->
+        gettext("%{stage} runs with your note.", stage: stage.name)
+    end
+  end
 
   # switch_label/1 is the label of the button that switches to `track`; a return limit's
   # point uses it for the button's words (`ApiaryWeb.WorkItemLive.Workflow`).
@@ -912,6 +1034,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     doc: "the reader's scope, with `number`, for the outputs of the run on an escalation"
 
   attr :number, :integer, default: nil, doc: "the work item's number"
+
+  attr :note_criteria, :list,
+    default: [],
+    doc: "the criteria a note to the next run can tick (`note_criteria/1`)"
 
   attr :class, :string, default: nil
 
@@ -995,6 +1121,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       <p class="text-xs opacity-70">
         {gettext("A note you add goes to the next run as work item data.")}
       </p>
+      <.note_criteria id={"#{@field}-criteria"} criteria={@note_criteria} form={@form_id} />
       <div class="q-wi-acts flex-wrap">
         <.button
           id={"#{@field}-another"}
@@ -1080,6 +1207,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :event, :string, required: true
   attr :page, :map, required: true
   attr :number, :integer, required: true
+  attr :note_criteria, :list, default: []
 
   defp move_back(assigns) do
     ~H"""
@@ -1091,6 +1219,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         <option :for={stage <- Enum.reverse(@page.earlier)} value={stage.id}>{stage.name}</option>
       </select>
       <.note id={"#{@id}-note"} />
+      <.note_criteria id={"#{@id}-criteria"} criteria={@note_criteria} />
       <div class="q-wi-acts">
         <.button id={"#{@id}-go"} type="submit">{gettext("Move back")}</.button>
       </div>
@@ -1117,6 +1246,50 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     <p :if={@error} id={"#{@id}-error"} class="q-xp-err">
       <.icon name="hero-exclamation-triangle-micro" class="size-3.5" />{@error}
     </p>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :criteria, :list, required: true, doc: "the live criteria, each `%{id:, text:}`"
+  attr :ticked, :list, default: [], doc: "the ids of the criteria ticked"
+  attr :form, :string, default: nil, doc: "the id of the form the boxes belong to, if not theirs"
+
+  @doc false
+  # note_criteria/1 is the group under a note to the next run: one checkbox for each live
+  # criterion of the work item's newest acceptance criteria (`Apiary.Stages.NoteCriteria`),
+  # in their order, labelled with the criterion's id as the page shows it and its text. A
+  # box sends the criterion's id in `criteria`. With no criteria there is no group.
+  def note_criteria(assigns) do
+    ~H"""
+    <fieldset
+      :if={@criteria != []}
+      id={@id}
+      class="flex flex-col gap-1"
+      aria-describedby={"#{@id}-hint"}
+    >
+      <legend class="text-sm">{gettext("Criteria this note changes")}</legend>
+      <p id={"#{@id}-hint"} class="text-xs opacity-70">
+        {gettext(
+          "The next run can change only the criteria you tick. Tick none if your note changes no criterion."
+        )}
+      </p>
+      <label
+        :for={criterion <- @criteria}
+        for={"#{@id}-#{criterion.id}"}
+        class="flex cursor-pointer items-start gap-2 text-[13.5px]/5 max-md:min-h-10"
+      >
+        <input
+          type="checkbox"
+          id={"#{@id}-#{criterion.id}"}
+          name="criteria[]"
+          value={criterion.id}
+          checked={criterion.id in @ticked}
+          form={@form}
+          class="checkbox checkbox-sm checkbox-primary mt-0.5"
+        />
+        <span>{VerifyTab.shown_id(criterion.id)} · {criterion.text}</span>
+      </label>
+    </fieldset>
     """
   end
 

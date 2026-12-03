@@ -92,6 +92,13 @@ defmodule ApiaryWeb.Contract.ClaimAttachTest do
 
   test "a run claimed is attached, reloaded, sent and ended as the claim stored it", ctx do
     work_item = work_item_fixture(ctx.scope)
+
+    # The work item's target has its row, as an assign of its collection makes it.
+    :ok =
+      Apiary.Runs.Target.insert_new(ctx.scope.organisation.id, ctx.scope.workspace.id, [
+        Apiary.WorkItems.WorkItem.target(work_item)
+      ])
+
     {:ok, queued} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
     %{"dispatch_id" => dispatch_id, "run_code" => code} = claim(ctx)
     dispatch = Repo.get_by!(Dispatch, public_id: dispatch_id)
@@ -131,14 +138,15 @@ defmodule ApiaryWeb.Contract.ClaimAttachTest do
            }
 
     assert answer["about"] == %{
-             "kind" => "explore",
+             "kind" => "explore-a-ticket",
              "subjects" => [%{"type" => "work_item", "ref" => work_item.public_id}]
            }
 
     run = Repo.get!(Run, stored.id)
     assert run.attach_answer_digest == digest
     assert %DateTime{} = run.attached_at
-    assert DateTime.diff(run.backstop_at, run.attached_at) == 87_300
+    # The backstop: the setup, the run's time limit of 180 minutes and the margin.
+    assert DateTime.diff(run.backstop_at, run.attached_at) == (30 + 180 + 90) * 60
 
     # A reload returns the same answer, the same digest: the SHA-256 of its bytes.
     reload = gateway_reload(ctx, run_id)
@@ -179,16 +187,71 @@ defmodule ApiaryWeb.Contract.ClaimAttachTest do
     assert Slots.held(ctx.pool.id) == 1
   end
 
-  test "the attach answer's labels carry the repository and its further repositories", ctx do
-    :ok =
-      Apiary.Runs.Target.insert_new(ctx.scope.organisation.id, ctx.scope.workspace.id, [
-        %{system: "forge.example.com", path: "acme/shop"}
-      ])
+  test "the backstop at the attach is at most the end of the lifetime the claim gave", ctx do
+    work_item = work_item_fixture(ctx.scope)
+    {:ok, queued} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
+    %{"dispatch_id" => dispatch_id, "run_code" => code} = claim(ctx)
+    dispatch = Repo.get_by!(Dispatch, public_id: dispatch_id)
+    assert dispatch.machine_lifetime_minutes == 325
 
-    target = Apiary.Targets.get(ctx.scope, "forge.example.com", "acme/shop")
-    {:ok, _target} = Apiary.Targets.set_further_repositories(ctx.scope, target, "acme/docs")
+    # A lifetime shorter than the session's 300 minutes from the attach: the backstop is
+    # the end of the lifetime, from the claim.
+    {1, _rows} =
+      Repo.update_all(from(d in Dispatch, where: d.id == ^dispatch.id),
+        set: [machine_lifetime_minutes: 200]
+      )
+
+    assert pool_post(ctx, dispatch, "dispatched").status == 204
+    run_key = redeemed_run_key!(code)
+    assert gateway_attach(ctx, queued.run_id, run_key).status == 200
+
+    run = Repo.one!(from r in Run, where: r.dispatch_run_id == ^queued.id)
+    assert run.backstop_at == DateTime.add(dispatch.claimed_at, 200 * 60, :second)
+    assert DateTime.diff(run.backstop_at, run.attached_at) < (30 + 180 + 90) * 60
+  end
+
+  @tag needs: [:factory, :workflow_model]
+  test "a run whose workflows share it has the backstop of its first session from the attach",
+       ctx do
+    # Explore's two workflows share one run: 30 minutes, then 240.
+    stage = %{
+      "id" => "st_r79kph11eg",
+      "name" => "Explore",
+      "inputs" => [],
+      "shared_run" => true,
+      "sequence" => [%{"workflow" => "plan-the-build"}, %{"workflow" => "review-changes"}],
+      "outputs" => [],
+      "gate" => %{"kind" => "person", "approvers" => "members"}
+    }
+
+    document = %{"schema" => "qory.process/v1", "machine" => "default", "stages" => [stage]}
+    {:ok, _version} = Apiary.Processes.save(ctx.scope, ctx.scope.workspace, document)
+
+    for {workflow, minutes} <- [{"plan-the-build", 30}, {"review-changes", 240}],
+        do: {:ok, _} = Apiary.TimeLimits.put_limit(ctx.scope, :workspace, workflow, minutes)
 
     work_item = work_item_fixture(ctx.scope)
+    {:ok, queued} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
+    %{"dispatch_id" => dispatch_id, "run_code" => code} = claim(ctx)
+    dispatch = Repo.get_by!(Dispatch, public_id: dispatch_id)
+    # 25 minutes to attach, then each session's 30 of setup, its limit and 90 of margin.
+    assert dispatch.machine_lifetime_minutes == 25 + (30 + 30 + 90) + (30 + 240 + 90)
+
+    assert pool_post(ctx, dispatch, "dispatched").status == 204
+    run_key = redeemed_run_key!(code)
+    assert gateway_attach(ctx, queued.run_id, run_key).status == 200
+
+    # The first session's 30 minutes, not the 240 of the second.
+    run = Repo.one!(from r in Run, where: r.dispatch_run_id == ^queued.id)
+    assert DateTime.diff(run.backstop_at, run.attached_at) == (30 + 30 + 90) * 60
+  end
+
+  test "the attach answer's labels carry the repository and its further repositories", ctx do
+    {target, of} = ticket_target_fixture(ctx.scope)
+    target = Apiary.NodesFixtures.further_collections_fixture(target, "acme/docs")
+    {:ok, _target} = Apiary.Targets.set_further_repositories(ctx.scope, target, "acme/docs")
+
+    work_item = work_item_fixture(ctx.scope, of)
     {:ok, queued} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
     %{"run_code" => code} = claim(ctx)
     run_key = redeemed_run_key!(code)

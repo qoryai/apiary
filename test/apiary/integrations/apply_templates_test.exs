@@ -154,6 +154,28 @@ defmodule Apiary.Integrations.ApplyTemplatesTest do
                filled(items, "other")
     end
 
+    test "copies an item's methods unchanged, after paths, and keeps two items that differ only in methods" do
+      read = %{
+        "paths" => ["/repos/{target.path}/*"],
+        "methods" => ["HEAD", "GET"],
+        "scheme" => "bearer",
+        "hosts" => ["api.example.com"]
+      }
+
+      write = %{read | "methods" => ["POST"]}
+      every = Map.delete(read, "methods")
+
+      assert {:ok, [first, _second, third]} = ApplyTemplates.fill([read, write, every], "acme")
+      assert Enum.map(first.values, &elem(&1, 0)) == ~w(hosts scheme paths methods)
+      assert Enum.map(third.values, &elem(&1, 0)) == ~w(hosts scheme paths)
+
+      assert filled([read, write, every], "acme") == [
+               %{read | "paths" => ["/repos/acme/*"]},
+               %{write | "paths" => ["/repos/acme/*"]},
+               %{every | "paths" => ["/repos/acme/*"]}
+             ]
+    end
+
     test "keeps an item without paths as it is" do
       items = [%{"hosts" => ["10.0.0.5"], "scheme" => "header", "header" => "X-Api-Key"}]
 

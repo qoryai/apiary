@@ -40,16 +40,17 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # **Live.** The page listens on its workspace's work items
   # (`Apiary.WorkItems.subscribe/1`) and reads everything again when a message names its
   # work item; a work item that moved to another workspace is then not found here. While
-  # Explore's run is running, it also listens on that run (`Apiary.Runs.subscribe/2`), and
-  # only the dot of that run changes (`follow_run/1`). While the latest run waits in the
-  # queue and no pool can take it (`no_pool/2`), the header shows that at any stage, and
-  # so do Explore's tab and, where the page has it, the step card for a run of Explore. A
-  # later stage's run has no block that shows a queued run, so it has the header's words
-  # alone. While pools serve the workspace's runs and none can start the queued run's
-  # machine type (`no_fit/3`), the header has the type's name, or the run's key where no
-  # type has that key. The page reads everything again when a machine enrols a key on a
-  # pool that serves the workspace's runs, or on the gateway such a pool's choice leads to
-  # (`listen_to_pools/1`).
+  # the latest run, of any stage, is running, it also listens on that run
+  # (`Apiary.Runs.subscribe/2`), and only the dot of that run and the colour of the links
+  # to it change (`follow_run/1`).
+  # While the latest run waits in the queue and no pool can take it (`no_pool/2`), the
+  # header shows that at any stage, and so do Explore's tab and, where the page has it,
+  # the step card for a run of Explore. A later stage's run has no block that shows a
+  # queued run, so it has the header's words alone. While pools serve the workspace's runs
+  # and none can start the queued run's machine type (`no_fit/3`), the header has the
+  # type's name, or the run's key where no type has that key. The page reads everything
+  # again when a machine enrols a key on a pool that serves the workspace's runs, or on the
+  # gateway such a pool's choice leads to (`listen_to_pools/1`).
   #
   # **What a reader does.** Undo, Close, Run Explore again, Run another round, Confirm,
   # and a reply to a review comment on its form page (`?reply=<id>`), each
@@ -66,7 +67,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # comments (`work_item.review_comment`). With
   # nothing to send it shows under the form that no answer was given. Undo, Close, Run
   # Explore again and Confirm show no words when they fail: the page reads the work item
-  # again and draws where it stands now. A send of Run another round or a reply that
+  # again and draws where it stands now. A Confirm that an open blocking finding stops shows
+  # the finding's line under the gate. A send of Run another round or a reply that
   # writes nothing shows why under its form, with the drafts kept
   # (`ApiaryWeb.WorkItemComponents.send_error/1`): the artifact store out of
   # reach, a run of the page's attempt that started first, a work item that changed after
@@ -111,7 +113,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # only while a note of a gate decision, an escalation or a check exists. A work item at
   # Explore's stage whose status is none of Explore's, moved back or ended, has the
   # artifacts above the tabs (`lists_above?/1`), with every note, and the Runs list there
-  # only while a run is in no tab's runs fold (`runs_above?/4`).
+  # only while a run is in no tab's runs fold (`runs_above?/4`). A work item moved back to
+  # Explore has the Runs list there too while a later stage's run is in no tab's fold.
   # The page reads them again on `{:stage_changed, id}` and `{:artifact_pushed, …, …}` on the
   # work item's topics (`ApiaryWeb.WorkItemLive.Workflow.subscribe/2`), and does
   # Approve, Request changes, the escalation actions and Move back through
@@ -129,9 +132,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   import ApiaryWeb.WorkItemComponents
 
-  alias Apiary.{Access, AccessKeys, Artifacts, Edition, Gateways, Processes, Runs, Stages}
-  alias Apiary.{Submissions, WorkItems, WorkspaceSetup}
+  alias Apiary.{Access, AccessKeys, Artifacts, Edition, Findings, Gateways, Processes, Runs}
+  alias Apiary.{Stages, Submissions, WorkItems, WorkspaceSetup}
   alias Apiary.Runs.Run
+  alias Apiary.Stages.NoteCriteria
   alias Apiary.WorkItems.{ExploreView, Proposal}
 
   alias ApiaryWeb.{
@@ -271,6 +275,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             check={@stage_check}
             notice={@stage_notice}
             needs_path={needs_path(@flow, @tab, @current_scope, @number)}
+            note_criteria={@note_criteria}
+            pick={@stage_pick}
           />
           <.step_card
             :if={step_card?(@flow, @item)}
@@ -330,6 +336,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             :if={
               @flow &&
                 (lists_above?(@flow) or stage_notes(@flow) != [] or
+                   runs_above?(@flow, @item, @earlier_runs, @artifacts) or
                    (!@flow.explore and needs?(@flow)))
             }
             id="work-item-flow"
@@ -342,6 +349,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               number={@number}
               questions={@questions}
               question_path={if @tab != :questions, do: tab_path(@current_scope, @number, :questions)}
+              note_criteria={@note_criteria}
               class="mb-3"
             />
             <StageComponents.stage_runs
@@ -441,6 +449,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 number={@number}
                 questions={@questions}
                 question_path={tab_path(@current_scope, @number, :questions)}
+                note_criteria={@note_criteria}
               />
             </:needs>
             <:artifacts :if={@flow && (@flow.explore or !@flow.at_explore)}>
@@ -740,12 +749,14 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            submission_reads: %{},
            frame_texts: %{},
            stored_reads: %{},
+           note_criteria: [],
            opened_frames: MapSet.new(),
            linked_frame: nil,
            stage_asking: nil,
            stage_error: nil,
            stage_check: nil,
            stage_notice: nil,
+           stage_pick: nil,
            move_error: nil,
            followed_run: nil,
            quiet_timer: nil,
@@ -989,9 +1000,15 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   def handle_event("spend_cancel", _params, socket), do: {:noreply, assign(socket, :spend, nil)}
 
+  # The stage picked in Move back's list beside a switch: the line under Move back follows it.
+  def handle_event("stage_move_pick", %{"stage" => stage}, socket) when is_binary(stage),
+    do: {:noreply, assign(socket, :stage_pick, stage)}
+
   # The note typed in the spend's dialog, where it changes the run that starts.
-  def handle_event("spend_note", params, %{assigns: %{spend: %{} = spend}} = socket),
-    do: {:noreply, assign(socket, :spend, SpendDialog.noted(spend, params["note"]))}
+  def handle_event("spend_note", params, %{assigns: %{spend: %{} = spend}} = socket) do
+    spend = spend |> SpendDialog.noted(params["note"]) |> SpendDialog.ticked(params["criteria"])
+    {:noreply, assign(socket, :spend, spend)}
+  end
 
   def handle_event("spend_note", _params, socket), do: {:noreply, socket}
 
@@ -1194,7 +1211,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         title: gettext("Request changes?"),
         action: gettext("Request changes"),
         return_to: "work-item-stage-gate-changes-go",
-        note: [optional: false]
+        note: [optional: false],
+        criteria: socket.assigns.note_criteria
       )
     end
   end
@@ -1214,7 +1232,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           line: line,
           noted_line: line,
           return_to: "work-item-stage-escalation-accept",
-          note: escalation_note()
+          note: escalation_note(),
+          criteria: socket.assigns.note_criteria
         )
 
       %{run: :none} ->
@@ -1229,7 +1248,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       line: run_line(socket, :another_round),
       noted_line: run_line(socket, :another_round, true),
       return_to: "work-item-stage-escalation-another",
-      note: escalation_note()
+      note: escalation_note(),
+      criteria: socket.assigns.note_criteria
     )
   end
 
@@ -1239,7 +1259,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       title: gettext("Switch to %{track}?", track: switch_name(socket, track)),
       action: gettext("Switch to %{track}", track: switch_name(socket, track)),
       return_to: "work-item-stage-escalation-switch-#{track}",
-      note: escalation_note()
+      note: escalation_note(),
+      criteria: socket.assigns.note_criteria
     )
   end
 
@@ -1249,7 +1270,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       title: gettext("Move back?"),
       action: gettext("Move back"),
       return_to: "work-item-stage-escalation-move",
-      note: escalation_note()
+      note: escalation_note(),
+      criteria: socket.assigns.note_criteria
     )
   end
 
@@ -1258,7 +1280,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       title: gettext("Move back?"),
       action: gettext("Move back"),
       return_to: "work-item-stage-move-go",
-      note: []
+      note: [],
+      criteria: socket.assigns.note_criteria
     )
   end
 
@@ -1522,10 +1545,14 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp confirm(socket, track) do
     with_attempt(socket, fn attempt ->
-      done(
-        socket,
-        WorkItems.confirm(scope(socket), socket.assigns.row, attempt, track: track)
-      )
+      case WorkItems.confirm(scope(socket), socket.assigns.row, attempt, track: track) do
+        {:error, {:open_blocking_findings, refusal}} = refused ->
+          {:noreply, socket} = done(socket, refused)
+          {:noreply, assign(socket, :move_error, open_findings(refusal, :another_round))}
+
+        result ->
+          done(socket, result)
+      end
     end)
   end
 
@@ -1553,7 +1580,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         {:noreply, assign(socket, stage_asking: :changes, stage_error: :note)}
 
       note ->
-        fresh(socket, params, &decided(&1, &2, {:request_changes, note, text(params["version"])}))
+        fresh(
+          socket,
+          params,
+          &decided(&1, &2, {:request_changes, note, text(params["version"])}, criteria(params))
+        )
     end
   end
 
@@ -1563,26 +1594,40 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         {:noreply, socket}
 
       stage ->
-        fresh(socket, params, &decided(&1, &2, {:resolve, {:move_back, stage}, note(params)}))
+        fresh(
+          socket,
+          params,
+          &decided(&1, &2, {:resolve, {:move_back, stage}, note(params)}, criteria(params))
+        )
     end
   end
 
   defp stage_act("stage_resolve", %{"switch" => track} = params, socket)
        when is_binary(track) do
-    fresh(socket, params, &decided(&1, &2, {:resolve, {:switch, track}, note(params)}))
+    fresh(
+      socket,
+      params,
+      &decided(&1, &2, {:resolve, {:switch, track}, note(params)}, criteria(params))
+    )
   end
 
   defp stage_act("stage_resolve", params, socket) do
     case Map.fetch(@resolutions, params["how"]) do
-      {:ok, how} -> fresh(socket, params, &decided(&1, &2, {:resolve, how, note(params)}))
-      :error -> {:noreply, socket}
+      {:ok, how} ->
+        fresh(socket, params, &decided(&1, &2, {:resolve, how, note(params)}, criteria(params)))
+
+      :error ->
+        {:noreply, socket}
     end
   end
 
   defp stage_act("stage_move", params, socket) do
     case text(params["stage"]) do
-      nil -> {:noreply, socket}
-      stage -> fresh(socket, params, &decided(&1, &2, {:move, stage, note(params)}))
+      nil ->
+        {:noreply, socket}
+
+      stage ->
+        fresh(socket, params, &decided(&1, &2, {:move, stage, note(params)}, criteria(params)))
     end
   end
 
@@ -1628,10 +1673,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp current_stage(%{assigns: %{flow: %{stage: %{id: id}}}}), do: id
   defp current_stage(_socket), do: nil
 
-  defp decided(socket, seen, action) do
+  # `criteria` is the ids of the acceptance criteria the reader ticked under the note.
+  defp decided(socket, seen, action, criteria \\ []) do
     %{row: row, flow: flow} = socket.assigns
 
-    case Workflow.decide(scope(socket), row, flow, action) do
+    case Workflow.decide(scope(socket), row, flow, action, criteria) do
       {:ok, _result} ->
         {:noreply, socket |> assign(stage_asking: nil, stage_error: nil) |> load()}
 
@@ -1715,6 +1761,24 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     )
   end
 
+  def refused({:track_skips_entered, track, stage}, _flow) do
+    gettext(
+      "Choose another track. %{track} skips %{stage}, which this work item already went through.",
+      track: track,
+      stage: stage
+    )
+  end
+
+  # A gate `none` has no Request changes.
+  def refused({:open_blocking_findings, refusal}, %{gate_kind: "none"}),
+    do: open_findings(refusal, :another_round)
+
+  def refused({:open_blocking_findings, refusal}, _flow),
+    do: open_findings(refusal, :request_changes)
+
+  def refused({:open_approval_findings, %{count: count, stage: stage}}, _flow),
+    do: count |> Findings.approval_lines(stage) |> Enum.join(" ")
+
   def refused(:store_unavailable, _flow), do: store_error()
 
   def refused(:not_approver, flow),
@@ -1743,6 +1807,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         "Reload the page and act again, and %{contact_support} if it fails again. Qory Apiary could not act on the stage.",
         contact_support: ApiaryWeb.Support.plain(mid_sentence: true)
       )
+
+  # The lines of a pass that open blocking findings stop, the action the page offers first.
+  defp open_findings(%{count: count, stage: stage}, action),
+    do: count |> Findings.refusal_lines(stage, action) |> Enum.join(" ")
 
   # Where the work item moved since the reader saw it, by the names of the stages.
   defp moved({seen_flow, seen_id}, flow) do
@@ -1828,6 +1896,24 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # A note as the Stages functions take it: its text, or nil where it is blank.
   defp note(params), do: text(params["note"])
+
+  # The ids of the acceptance criteria ticked under a note (`StageComponents.note_criteria/1`),
+  # [] for none. Any other value than a list goes on as it came, and the act refuses it
+  # (`Apiary.Stages.NoteCriteria.checked/2`).
+  defp criteria(params), do: params["criteria"] || []
+
+  # The live criteria of the work item's newest acceptance criteria, which a note to the
+  # next run can tick (`Apiary.Stages.NoteCriteria`), read once per version in `reads`;
+  # [] where the stage has no form with a note, or the reader may not decide on it.
+  defp note_criteria(%{can_decide: true, state: state}, artifacts, reads)
+       when state in [:at_gate, :escalated, :waiting_inputs] do
+    case VerifyTab.newest_criteria(artifacts, reads) do
+      {_criteria, %{public_id: id}, reads} -> {NoteCriteria.live(reads[{:json, id}]), reads}
+      {_criteria, nil, reads} -> {[], reads}
+    end
+  end
+
+  defp note_criteria(_flow, _artifacts, reads), do: {[], reads}
 
   defp text(value) when is_binary(value),
     do: if(String.trim(value) == "", do: nil, else: value)
@@ -1987,11 +2073,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   # The track picker of Explore's gate: the tracks the gate offers, the one selected and the
-  # one Explore proposed, `%{tracks:, selected:, proposed:, reason:, stage:}`; nil where the gate
-  # offers none or the work item is not at Confirm.
+  # one Explore proposed, `%{tracks:, skipped:, selected:, proposed:, reason:, stage:}`, with
+  # the tracks left out because they skip a stage the work item went through (`skipped`);
+  # nil where the gate offers none or the work item is not at Confirm.
   defp track_offer(%{confirm_gate: true, offers: [_ | _] = offers} = flow, draft) do
     %{
       tracks: offers,
+      skipped: flow.skipped_offers,
       selected: Workflow.picked(flow, draft),
       # What the reader chose, which Approve sends; with no choice Approve records the default.
       picked: if(draft in Enum.map(offers, & &1.id), do: draft),
@@ -2185,8 +2273,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # and nil; or the note as given and the wording's error: `{:too_long, count}` where the
   # note would pass `Proposal.max_answer/0` characters, `count` what the wording may take
   # beside the label and the note, `:characters` for a character the note refuses, or
-  # `{:blank, criterion}` for an empty field, `criterion` such as "AC-4": the answer then
-  # sends nothing, not the agent's wording.
+  # `{:blank, criterion}` for an empty field, `criterion` such as "AC-4", nil for the
+  # wording of a new entry: the answer then sends nothing, not the agent's wording.
   defp with_wording(note, %{"option" => option, "wording" => wording}, %{} = change)
        when is_binary(wording) do
     edited = line_feeds(wording)
@@ -2375,6 +2463,15 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           do: socket,
           else: assign(socket, stage_asking: nil, stage_error: nil, stage_check: nil)
 
+      # The stage picked in Move back's list lasts while the stage stays escalated: Run
+      # another round and every resolution end it, so a later escalation opens on the
+      # nearest stage, or the return stage.
+      socket =
+        if stage_key(socket.assigns[:flow]) == stage_key(flow) and
+             match?(%{state: :escalated}, flow),
+           do: socket,
+           else: assign(socket, :stage_pick, nil)
+
       # The track picked at a gate ends with the stage and with the take in.
       socket =
         if stage_key(socket.assigns[:flow]) == stage_key(flow) and
@@ -2392,6 +2489,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
       {questions, reads} =
         with_abouts(page.questions, artifacts, words(row, source), scope, row, flow, reads)
+
+      {note_criteria, reads} = note_criteria(flow, artifacts, reads)
 
       assign(socket,
         row: row,
@@ -2433,6 +2532,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         flow: flow,
         gate_recorded: gate_recorded(row, flow),
         stored_reads: reads,
+        note_criteria: note_criteria,
         artifacts: artifacts,
         no_pool: no_pool(scope, page.work_item),
         no_fit: no_fit(scope, row, page.work_item)
@@ -2489,12 +2589,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # The frames, each whose version is a change no person's approval lists yet
   # (`flow.changes`, `Workflow.page/2`) with `changed`, its mark for the reader
-  # (`GateChanges.mark/1`), which the frame's caption shows after the version.
+  # (`GateChanges.mark/2`), which the frame's caption shows after the version.
   defp marked(%{assigns: %{frames: [_ | _] = frames, flow: %{changes: changes}}} = socket)
        when changes != %{} do
     marks =
       Map.new(changes, fn {_id, change} ->
-        {{change.type, change.name, change.version.number}, GateChanges.mark(change.whose)}
+        {{change.type, change.name, change.version.number},
+         GateChanges.mark(change.of, change.whose)}
       end)
 
     frames =
@@ -2806,8 +2907,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # The flow at a gate with each changed version of the acceptance criteria that has a
   # version approved before it (`flow.changes`, `earlier`) compared with that version
-  # (`GateChanges.compare/2`), as its `criteria`. Each JSON document is read
-  # once per version (`VerifyTab.stored_json/3`). Returns the flow and `reads`.
+  # (`GateChanges.compare/2`), as its `criteria`, and each changed demo script with its
+  # title and steps (`VerifyTab.script_scenario/2`), as its `scenario`, nil where its document
+  # could not be read. Each JSON document is read once per version
+  # (`VerifyTab.stored_json/3`). Returns the flow and `reads`.
   defp with_criteria(%{state: :at_gate, changes: changes} = flow, reads) when changes != %{} do
     {changes, reads} =
       Enum.map_reduce(changes, reads, fn
@@ -2825,6 +2928,17 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             )
 
           {{id, Map.put(change, :criteria, compared)}, reads}
+
+        {id, %{type: "demo-script"} = change}, reads ->
+          reads = VerifyTab.stored_json(reads, id, change.version)
+
+          scenario =
+            case reads[{:json, id}] do
+              %{} = data -> VerifyTab.script_scenario(change.name, data)
+              nil -> nil
+            end
+
+          {{id, Map.put(change, :scenario, scenario)}, reads}
 
         entry, reads ->
           {entry, reads}
@@ -3015,11 +3129,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       explore.earlier_runs ++ Enum.flat_map(explore.earlier_take_ins, & &1.runs)
   end
 
-  # The dot of the page's Explore run, by the way of the run's page: its row arrives with
-  # each message of the run's topic, heartbeats included, and quiet is recomputed from that
-  # row on a timer. A tick runs no query. A run with a `pending` row is followed for the
-  # message that it started, with no timer and no read. Any other run is not followed, and
-  # neither is a run of another workspace, because the scope has no topic for it.
+  # The dot of the page's latest run, of any stage, by the way of the run's page: its row
+  # arrives with each message of the run's topic, heartbeats included, and quiet is
+  # recomputed from that row on a timer. A tick runs no query. A run with a `pending` row
+  # is followed for the message that it started, with no timer and no read. Any other run
+  # is not followed, and neither is a run of another workspace, because the scope has no
+  # topic for it.
   defp follow_run(socket) do
     old = socket.assigns.followed_run
     new = if connected?(socket), do: followable(socket)
@@ -3056,7 +3171,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     |> quiet_timer()
   end
 
-  # The item changes only when the dot does, so a heartbeat or a tick draws nothing else.
+  # The item changes only when the dot does, so a heartbeat or a tick draws nothing else
+  # than the dot and the colour of the links to the run.
   defp show_liveness(%{assigns: %{followed_run: %{} = heard, item: %{run: run} = item}} = socket) do
     liveness = View.liveness_of(heard)
 
@@ -3236,18 +3352,24 @@ defmodule ApiaryWeb.WorkItemLive.Show do
        when state in [:running, :waiting_answers, :at_gate] and status in @explore_statuses,
        do: nil
 
-  defp head_status(flow, _item, nil, nil),
-    do: flow |> StageComponents.head_status() |> head_run_link(flow)
+  defp head_status(flow, item, nil, nil),
+    do: flow |> StageComponents.head_status() |> head_run_link(flow, item[:run])
 
   # While the stage runs, the header's status links the run it is about, where that run
   # has a path: only Explore's runs do, at Explore (`Workflow.page/2`). The Work items list
-  # uses the same words with no link, because its whole row is a link.
-  defp head_run_link(status, %{state: :running, runs: runs, stage: %{id: stage_id}}) do
+  # uses the same words with no link, because its whole row is a link. Where that run is
+  # the page's run, the link has the colours of the dot beside it (`head_ref/2`).
+  defp head_run_link(status, %{state: :running, runs: runs, stage: %{id: stage_id}}, page_run) do
     run = Enum.find(runs, &(&1.shows in [:running, :queued] and &1.stage_id == stage_id))
-    %{status | words: head_ref(run, status.words)}
+    %{status | words: head_ref(with_liveness(run, page_run), status.words)}
   end
 
-  defp head_run_link(status, _flow), do: status
+  defp head_run_link(status, _flow, _page_run), do: status
+
+  defp with_liveness(%{id: id} = run, %{id: id} = page_run) when is_binary(id),
+    do: Map.merge(run, Map.take(page_run, [:state, :liveness]))
+
+  defp with_liveness(run, _page_run), do: run
 
   defp can(scope, row, status, flow) do
     live? = status not in [:closed, :undone]
@@ -3566,14 +3688,21 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # there too while a run of the take in is in no tab's runs fold (`runs_above?/4`).
   defp lists_above?(flow), do: flow.at_explore and not flow.explore
 
-  # Whether the Runs list is above the tabs, with the artifacts (`lists_above?/1`): only
-  # while a run of the take in is in no tab's runs fold (`StageTab.folded?/4`), such as a
-  # later stage's only run, still queued or running, at a stage with no version of an
-  # output, whose tab has no record block. Each run is listed once.
+  # Whether the Runs list is above the tabs: at Explore's stage, only while a run of the
+  # take in is in no tab's runs fold (`StageTab.folded?/4`), such as a later stage's only
+  # run, still queued or running, at a stage with no version of an output, whose tab has no
+  # record block. Moved back or ended, it is there with the artifacts (`lists_above?/1`).
+  # Moved back to Explore, which withdraws the confirmation, the status is one of Explore's
+  # again and the artifacts stay in Explore's fold; the list is there while a run of the
+  # take in is not Explore's, and also lists Explore's runs, which Explore's fold lists too.
   defp runs_above?(flow, item, earlier_runs, artifacts),
     do:
-      lists_above?(flow) and
+      flow.at_explore and (not flow.explore or later_run?(flow)) and
         not StageTab.folded?(flow, item[:run], earlier_runs, artifacts)
+
+  # Whether a run of the take in is of a stage after Explore's.
+  defp later_run?(flow),
+    do: Enum.any?(flow.runs, &((Map.get(&1, :stage_id) || flow.explore_id) != flow.explore_id))
 
   # The record block of a stage after Explore (`foot_record/1`), which the Ticket tab and
   # the Thread have at their foot: the runs Details counts (`ApiaryWeb.WorkItemLive.View`),

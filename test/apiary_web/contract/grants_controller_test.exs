@@ -110,7 +110,8 @@ defmodule ApiaryWeb.Contract.GrantsControllerTest do
              }
     end
 
-    test "the contract's invalid reports, and a member it does not define, are 400", ctx do
+    test "the contract's invalid reports, and a must_understand of a member it does not define, are 400",
+         ctx do
       {connection, _nonce} = connection_fixture(ctx.scope, ctx.adapter, :connected)
 
       for path <- ~w(invalid/grant-without-pass-nonce.json
@@ -132,13 +133,14 @@ defmodule ApiaryWeb.Contract.GrantsControllerTest do
       end
 
       # A nonce of 22 characters that is not canonical base64url, an empty ref, a
-      # connection id outside its pattern, and an extra member.
+      # connection id outside its pattern, and a must_understand of a member the report does
+      # not define.
       for overrides <- [
             %{"pass_nonce" => "AAECAwQFBgcICQoLDA0ODx"},
             %{"grant_ref" => ""},
             %{"account" => %{"ref" => "1001", "title" => "ac\u2028me"}},
             %{"connection_id" => "ac_x"},
-            %{"title" => "Acme"}
+            %{"title" => "Acme", "must_understand" => ["/title"]}
           ] do
         conn = report(ctx, body(connection, overrides))
         assert json_response(conn, 400) == @invalid, inspect(overrides)
@@ -217,6 +219,44 @@ defmodule ApiaryWeb.Contract.GrantsControllerTest do
         "error" => "pass_unknown"
       })
 
+      # A second ref on a connection with a live grant, under a linked pass not spent: the
+      # response is `grant_taken` for G_1, live under another organisation's connection,
+      # and `connection_held` for G_3.
+      :ok = pass_made_earlier(connection.public_id)
+      {:ok, _url, {_id, nonce}} = Apiary.Adapters.connect(ctx.scope, ctx.adapter)
+
+      {:ok, :linked} =
+        Connections.complete_return(
+          ctx.scope,
+          connection.public_id,
+          return_token(ctx.seed, connection.public_id, nonce),
+          nonce
+        )
+
+      pass = %{"pass_nonce" => nonce}
+
+      refused.(
+        body(connection, Map.put(pass, "time", now_time(2))),
+        409,
+        fixture("refusal/grant-taken.json")
+      )
+
+      held = fixture("refusal/connection-held.json")
+
+      refused.(
+        body(connection, Map.merge(pass, %{"grant_ref" => "G_3", "time" => now_time(3)})),
+        409,
+        held
+      )
+
+      assert Enum.sort(live(ctx)) == Enum.sort([{connection.id, "G_2"}, {theirs.id, "G_1"}])
+
+      # The same ref replaces the grant, under the pass the refusal left unspent.
+      assert report(
+               ctx,
+               body(connection, Map.merge(pass, %{"grant_ref" => "G_2", "time" => now_time(4)}))
+             ).status == 204
+
       # Out of use, then ended.
       Edition.put_test_stub(EditionStubs.OutOfUse)
       Process.put(:out_of_use, [ctx.scope.organisation.id])
@@ -256,22 +296,16 @@ defmodule ApiaryWeb.Contract.GrantsControllerTest do
       assert signed_answer?(conn)
       assert conn.resp_body == compact("grants/empty.json")
 
-      assert report(ctx, body(connection, %{"grant_ref" => "G_2"})).status == 204
+      assert report(ctx, body(connection)).status == 204
       key_scope = Apiary.SourcesFixtures.key_scope(ctx.key)
 
-      # A second linked pass, for the second grant.
-      :ok = pass_made_earlier(connection.public_id)
-      {:ok, _url, {_id, nonce}} = Apiary.Adapters.connect(ctx.scope, ctx.adapter)
+      # A connection has one grant, so the second grant is under another connection.
+      %{scope: other} = sign_up_fixture()
+      PublicIdSource.force(["f1xt0re000000001"])
+      {second, _nonce} = connection_fixture(other, ctx.adapter, :connected)
+      assert second.public_id == "ac_f1xt0re000000001"
 
-      {:ok, :linked} =
-        Connections.complete_return(
-          ctx.scope,
-          connection.public_id,
-          return_token(ctx.seed, connection.public_id, nonce),
-          nonce
-        )
-
-      assert report(ctx, body(connection, %{"pass_nonce" => nonce, "time" => now_time(1)})).status ==
+      assert report(ctx, body(second, %{"grant_ref" => "G_2", "time" => now_time(1)})).status ==
                204
 
       conn = read(ctx, 1)
@@ -283,6 +317,7 @@ defmodule ApiaryWeb.Contract.GrantsControllerTest do
       refute Map.has_key?(fixture("invalid/grants-without-revision.json"), "revision")
 
       {:ok, _} = Connections.end_connection(key_scope, connection.public_id)
+      {:ok, _} = Connections.end_connection(key_scope, second.public_id)
       assert read(ctx, 2).resp_body == compact("grants/empty.json")
     end
 

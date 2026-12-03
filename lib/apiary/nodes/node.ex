@@ -136,6 +136,19 @@ defmodule Apiary.Nodes.Node do
     # (`source_role_changeset/2`) and never cast. A take in writes a `comment` entry to
     # its feed only where it is true (`Apiary.WorkItems.Moves`).
     field :comments, :boolean
+    # An adapter's alone (`nodes_change_kinds_check`): the kinds of change request it
+    # applies at its system, `change_kinds` in the source role of its latest start's
+    # description, 1 to 16; nil where the description lists none, and on every other
+    # node. Set at each start (`source_role_changeset/2`) and never cast. A run's stored
+    # change gets a `change_request` entry in its feed only when the change's kind is in
+    # the list (`Apiary.Artifacts.Delivery`).
+    field :change_kinds, {:array, :string}
+    # An adapter's alone (`nodes_applied_titles_check`): the titles of the things it changed
+    # for a change request, one for each kind, `applied_titles` in the source role of its
+    # latest start's description, as the description has it; nil where the description
+    # lists none, and on every other node. Set at each start (`source_role_changeset/2`)
+    # and never cast. Nothing shows it yet.
+    field :applied_titles, :map
     # An adapter's alone (`nodes_collection_noun_check`): its description's source role's
     # words for one collection and for many, both or neither (nil for the default,
     # "collection" and "collections"), beside `items` false too.
@@ -187,6 +200,14 @@ defmodule Apiary.Nodes.Node do
     # never cast.
     field :source_apply, {:array, :map}
     field :egress_hosts, {:array, :string}
+    # An adapter's alone (`nodes_credential_scope_check`): how far one credential it
+    # answers to a run-credential call reaches, as its latest start's source role says
+    # (`credential_scope`): `:resource`, the resources of the call, also where the
+    # description says nothing, or `:grant`, every resource of the grant; nil before its
+    # first start and on every other node. Set at each start (`source_role_changeset/2`)
+    # and never cast. A run gets no harness token through an assignment of an adapter with
+    # `:grant` (`Apiary.Harnesses.Walk`).
+    field :credential_scope, Ecto.Enum, values: [:resource, :grant]
 
     belongs_to :organisation, Apiary.Organisations.Organisation
     belongs_to :workspace, Apiary.Organisations.Workspace
@@ -453,19 +474,27 @@ defmodule Apiary.Nodes.Node do
   # `collection_noun/1` and `access/1`, which the description's schema has checked): its
   # words for one item and for many, or none, whether it reports items, whether its
   # collections can have a target (`Apiary.Integrations.Description.targets?/1`), whether
-  # its source takes members' comments (`Apiary.Integrations.Description.comments?/1`), its
-  # words for one collection and for many, or none, and its line on how to change, at
-  # the source, which collections it reaches, and the names of the secrets it stores in
-  # Qory Apiary
+  # its source takes members' comments (`Apiary.Integrations.Description.comments?/1`), the
+  # kinds of change request it applies (`Apiary.Integrations.Description.change_kinds/1`,
+  # nil for none) and the titles of what it changed for each kind
+  # (`Apiary.Integrations.Description.applied_titles/1`, nil for none), its words for one
+  # collection and for many, or none, and its line on how to change, at the source,
+  # which collections it reaches, and the names of the
+  # secrets it stores in Qory Apiary
   # (`Apiary.Integrations.Description.source_secrets/1`, nil for none), and the apply
   # items of its work credential with the description's exact `egress_hosts`
   # (`Apiary.Integrations.Description.source_apply/1` and `exact_egress_hosts/1`, nil for
-  # none), and its guide (`Apiary.Integrations.Description.source_guide/1`, nil for none).
+  # none), its guide (`Apiary.Integrations.Description.source_guide/1`, nil for none),
+  # and how far its credential reaches
+  # (`Apiary.Integrations.Description.credential_scope/1`).
   # A description with no source role gives the defaults: no words, items, no targets, no
-  # comments, no line, no names, no apply items and no guide. Database checks limit the
-  # words and items to the same (`nodes_items_check`, `nodes_collection_noun_check`), and
-  # the targets, the comments, the line, the names, the apply items and the guide to
-  # adapters (`nodes_targets_check`, `nodes_comments_check`, `nodes_source_access_check`,
+  # comments, no change kinds, no titles, no line, no names, no apply items, no guide and
+  # the scope `:resource`. Database
+  # checks limit the words and items to the same (`nodes_items_check`,
+  # `nodes_collection_noun_check`), and the targets, the comments, the change kinds, the
+  # titles, the line, the names, the apply items and the guide to adapters
+  # (`nodes_targets_check`, `nodes_comments_check`, `nodes_change_kinds_check`,
+  # `nodes_applied_titles_check`, `nodes_source_access_check`,
   # `nodes_secret_names_check`, `nodes_source_apply_check`, `nodes_source_guide_check`).
   # `Apiary.Adapters.declare/2` calls it at each start, on
   # the changeset of the declaration, so the latest start's description replaces what an
@@ -492,22 +521,28 @@ defmodule Apiary.Nodes.Node do
       items: Description.items?(description),
       targets: Description.targets?(description),
       comments: Description.comments?(description),
+      change_kinds: Description.change_kinds(description),
+      applied_titles: Description.applied_titles(description),
       collection_noun_one: collection_noun && collection_noun.one,
       collection_noun_other: collection_noun && collection_noun.other,
       source_access: Description.access(description),
       secret_names: Description.source_secrets(description),
       source_apply: Description.source_apply(description),
       egress_hosts: Description.exact_egress_hosts(description),
-      source_guide: Description.source_guide(description)
+      source_guide: Description.source_guide(description),
+      credential_scope: Description.credential_scope(description)
     )
     |> check_constraint(:items, name: :nodes_items_check)
     |> check_constraint(:targets, name: :nodes_targets_check)
     |> check_constraint(:comments, name: :nodes_comments_check)
+    |> check_constraint(:change_kinds, name: :nodes_change_kinds_check)
+    |> check_constraint(:applied_titles, name: :nodes_applied_titles_check)
     |> check_constraint(:secret_names, name: :nodes_secret_names_check)
     |> check_constraint(:collection_noun_one, name: :nodes_collection_noun_check)
     |> check_constraint(:source_access, name: :nodes_source_access_check)
     |> check_constraint(:source_apply, name: :nodes_source_apply_check)
     |> check_constraint(:source_guide, name: :nodes_source_guide_check)
+    |> check_constraint(:credential_scope, name: :nodes_credential_scope_check)
   end
 
   @doc false

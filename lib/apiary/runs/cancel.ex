@@ -36,6 +36,8 @@ defmodule Apiary.Runs.Cancel do
   alias Apiary.{Access, Audit, Repo}
   alias Apiary.Accounts.Scope
   alias Apiary.Dispatches.{DispatchRun, RunEnd}
+  alias Apiary.Lingo.Domain
+  alias Apiary.Organisations.Workspace
   alias Apiary.Runs.Run
 
   @typedoc "Why a cancel fails."
@@ -146,26 +148,38 @@ defmodule Apiary.Runs.Cancel do
   def ended?(run, at), do: Run.ended?(run, at)
 
   @doc """
-  Whether `run` writes changes that its end pushes: a run of a software workspace
-  (`workspace`) whose access level is `write`, as its claim recorded it. The level is
-  `write` where one of the run's credential entries (`Apiary.Runs.RunCredential`) has
-  access `write`, which its push entry has, `read` where it has entries and none writes,
-  which a run has only where its adapter declares apply items; else the top-level
-  `access` of the documents the claim sent the run (`runs.run_documents`); else, for a run
-  with neither,
-  the level of its harness walk (`Apiary.Harnesses.RunHarness`) lowered by its stage
-  entry (`Apiary.Stages.run_access/2`), as the claim computes it.
+  Whether `run` writes changes that its end pushes: a run of a workspace (`workspace`)
+  whose domain pushes (`Apiary.Lingo.Domain.pushes?/1`), whose access level is `write`
+  (`write_access?/1`).
   """
-  @spec write_run?(Apiary.Organisations.Workspace.t(), Run.t()) :: boolean
-  def write_run?(%{domain: "software"}, %Run{id: run_id, dispatch_run_id: id})
-      when is_binary(id) do
+  @spec write_run?(Workspace.t(), Run.t()) :: boolean
+  def write_run?(%Workspace{} = workspace, %Run{} = run),
+    do: Domain.pushes?(workspace) and write_access?(run)
+
+  def write_run?(_workspace, _run), do: false
+
+  @doc """
+  Whether the access level of `run` is `write`, as its claim recorded it, in a workspace
+  of any domain. The level is `write` where one of the run's credential entries
+  (`Apiary.Runs.RunCredential`) has access `write`, which its push entry has, `read` where
+  it has entries and none writes, which a run has only where its adapter declares apply
+  items; else the top-level `access` of the documents the claim sent the run
+  (`runs.run_documents`); else, for a run with neither, the level the claim computes
+  (`Apiary.Runs.RunCredentials.run_access/1`): the level of its harness walk
+  (`Apiary.Harnesses.RunHarness`) lowered by its stage entry, or for a run of a stage that
+  shares one run the highest of its entries' levels (`Apiary.Stages.run_access/2`), and
+  `read` for a run with no walk or with the built-in harness. False for a run with no
+  dispatch run.
+  """
+  @spec write_access?(Run.t()) :: boolean
+  def write_access?(%Run{id: run_id, dispatch_run_id: id}) when is_binary(id) do
     case recorded_access(run_id) do
       nil -> computed_access(id) == :write
       access -> access == "write"
     end
   end
 
-  def write_run?(_workspace, _run), do: false
+  def write_access?(%Run{}), do: false
 
   # The run's level as its claim recorded it: `write` for a run with an entry whose access
   # is `write`, `read` for one with entries that read, else its documents' `access`; nil
@@ -201,19 +215,9 @@ defmodule Apiary.Runs.Cancel do
   end
 
   defp computed_access(id) do
-    walk =
-      Repo.one(
-        from h in Apiary.Harnesses.RunHarness,
-          where: h.dispatch_run_id == ^id,
-          select: h.access_level
-      )
-
-    case {walk, Repo.get(DispatchRun, id)} do
-      {walk, %DispatchRun{} = dispatch_run} when not is_nil(walk) ->
-        Apiary.Stages.run_access(walk, dispatch_run)
-
-      _none ->
-        :read
+    case Repo.get(DispatchRun, id) do
+      %DispatchRun{} = dispatch_run -> Apiary.Runs.RunCredentials.run_access(dispatch_run)
+      nil -> :read
     end
   end
 

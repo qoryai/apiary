@@ -23,7 +23,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
   @moduletag needs: :registry
 
   @service "registry.test.example"
-  @base ["/v2/", "/v2/shared/*", "/v2/upstream/*"]
+  @base ["/v2/", "/v2/shared/*"]
 
   setup do
     %{scope: scope} = sign_up_fixture()
@@ -34,7 +34,6 @@ defmodule ApiaryWeb.RegistryTokenTest do
   # A run of the workspace's queue with a model key, attached by its gateway, whose
   # target has a row, as a collection's assignment makes it.
   defp reader(%{scope: scope}) do
-    :ok = target_row(scope, "forge.example.com", "acme/shop")
     ctx = sealed_run_fixture(scope)
     Map.merge(ctx, %{target: target_name(scope, "forge.example.com", "acme/shop")})
   end
@@ -44,7 +43,11 @@ defmodule ApiaryWeb.RegistryTokenTest do
   defp build(%{scope: scope}) do
     place = handover_place_fixture(scope)
     collection = Apiary.NodesFixtures.collection_fixture(scope)
-    :ok = target_row(scope, collection.target_system, collection.target_path)
+
+    :ok =
+      Target.insert_new(scope.organisation.id, scope.workspace.id, [
+        Apiary.Adapters.Collection.target(collection)
+      ])
 
     [_queued] = queue_builds!(collection)
 
@@ -99,7 +102,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
   defp target_row(scope, system, path),
     do:
       Target.insert_new(scope.organisation.id, scope.workspace.id, [
-        %{system: system, path: path}
+        Apiary.NodesFixtures.target_key(%{system: system, path: path})
       ])
 
   defp target_name(scope, system, path) do
@@ -448,7 +451,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
       refute log =~ body["token"]
     end
 
-    test "gets pull alone under shared/ and upstream/, and never push", ctx do
+    test "gets pull alone under shared/, never push, and nothing under upstream/", ctx do
       assert access(
                token_for(
                  ctx,
@@ -457,14 +460,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
                    "repository:upstream/docker.io/library/alpine:pull,push"
                  ])
                )
-             ) == [
-               %{"type" => "repository", "name" => "shared/base", "actions" => ["pull"]},
-               %{
-                 "type" => "repository",
-                 "name" => "upstream/docker.io/library/alpine",
-                 "actions" => ["pull"]
-               }
-             ]
+             ) == [%{"type" => "repository", "name" => "shared/base", "actions" => ["pull"]}]
     end
 
     test "is refused with 401 when the request grants nothing, or has no scope", ctx do
@@ -647,30 +643,20 @@ defmodule ApiaryWeb.RegistryTokenTest do
                  ]
     end
 
-    test "pushes nowhere without a dispatched target, whatever its labels are", ctx do
+    test "has no target without a dispatched target, whatever its labels are", ctx do
       e = environment(ctx)
       query = scopes(["repository:#{ctx.target}:pull,push", "repository:#{e}:pull,push"])
 
       # The collection has no target any more; the labels are still those of its old target.
       {1, _rows} =
         Repo.update_all(from(c in Collection, where: c.id == ^ctx.collection.id),
-          set: [target_system: nil, target_path: nil]
+          set: [target_collection_external_ref: nil, target_system: nil, target_path: nil]
         )
 
       run = Repo.get!(Run, ctx.run.id)
-      assert RunAccess.rights(run) == %{ctx.target => ["pull"]}
-
-      assert access(token_for(ctx, query)) == [
-               %{"type" => "repository", "name" => ctx.target, "actions" => ["pull"]}
-             ]
-
-      assert RunAccess.member(run).paths ==
-               @base ++
-                 [
-                   "/v2/#{ctx.target}/manifests/sha256:*",
-                   "/v2/#{ctx.target}/blobs/*",
-                   "/v2/#{ctx.target}/referrers/*"
-                 ]
+      assert RunAccess.rights(run) == %{}
+      assert {401, "UNAUTHORIZED", _message} = error(token_for(ctx, query))
+      assert RunAccess.member(run).paths == @base
 
       # A run of no queue with the target's labels, as a registration stores them.
       {1, _rows} =
@@ -683,7 +669,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
              ]
     end
 
-    test "never pushes under shared/ or upstream/", ctx do
+    test "never pushes under shared/, and gets nothing under upstream/", ctx do
       assert access(
                token_for(
                  ctx,
@@ -692,14 +678,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
                    "repository:upstream/quay.io/example/tool:push,pull"
                  ])
                )
-             ) == [
-               %{"type" => "repository", "name" => "shared/base", "actions" => ["pull"]},
-               %{
-                 "type" => "repository",
-                 "name" => "upstream/quay.io/example/tool",
-                 "actions" => ["pull"]
-               }
-             ]
+             ) == [%{"type" => "repository", "name" => "shared/base", "actions" => ["pull"]}]
 
       assert {401, "UNAUTHORIZED", _message} =
                error(token_for(ctx, scopes(["repository:shared/base:push"])))
@@ -941,7 +920,6 @@ defmodule ApiaryWeb.RegistryTokenTest do
     ]
 
     setup %{scope: scope} do
-      :ok = target_row(scope, "forge.example.com", "acme/shop")
       sealed_run_fixture(scope, work: @apply)
     end
 

@@ -20,7 +20,7 @@ defmodule Apiary.Dispatches.RunSettingsTest do
   alias Apiary.Dispatches.{Dispatch, DispatchRun, RunSettings}
   alias Apiary.Kinds.{Coded, Providers, Runtimes}
   alias Apiary.ModelChoices.{ModelChoice, Resolution}
-  alias Apiary.Runs.{ModelKey, Projector, Run, Target}
+  alias Apiary.Runs.{ModelKey, Projector, Run}
   alias Apiary.Secrets.Value
 
   @moduletag needs: :factory
@@ -90,13 +90,19 @@ defmodule Apiary.Dispatches.RunSettingsTest do
 
   defp provider_ids(%DispatchRun{id: id}), do: Repo.get!(DispatchRun, id).model_provider_ids
 
-  # A second Anthropic provider of the organisation, named `name`, with one key.
-  defp other_provider!(scope, name) do
+  # Another provider of the organisation, named `name`, with one key: of `kind`, a Claude
+  # subscription by default, so its keys are not of the key group of the setup's
+  # Anthropic provider (`Apiary.ModelKeys.Group`). OpenRouter's models are
+  # `anthropic/claude-…`.
+  defp other_provider!(scope, name, kind \\ "claude-subscription") do
+    prefix = if kind == "claude-subscription", do: "sk-ant-oat01-", else: "sk-or-"
+    slug = name |> String.downcase() |> String.replace(" ", "-")
+
     {:ok, provider} =
       Connections.create_provider(scope, %{
-        provider: "anthropic",
+        provider: kind,
         name: name,
-        keys: [%{value_id: "main", value: "sk-ant-#{String.downcase(name)}-0123456789"}]
+        keys: [%{value_id: "main", value: "#{prefix}#{slug}-0123456789"}]
       })
 
     provider
@@ -205,7 +211,7 @@ defmodule Apiary.Dispatches.RunSettingsTest do
     # Changed: the tiers sat on a workspace choice with no provider; now one choice sets all.
     test "of a run with no target reads the workspace and organisation levels alone", ctx do
       scope = with_domain(ctx.scope, "example")
-      target = Repo.insert!(target(scope, "acme/shop"))
+      {target, _of} = target(scope, "acme/shop")
       thinking = List.last(Resolution.tiers())
       # The run's model and effort are those of the thinking tier.
       haiku_tiers =
@@ -237,7 +243,11 @@ defmodule Apiary.Dispatches.RunSettingsTest do
       })
 
       {{:ok, handed}, _queued, _dispatch} =
-        handover!(ctx, %{target_system: nil, target_path: nil})
+        handover!(ctx, %{
+          target_collection_external_ref: nil,
+          target_system: nil,
+          target_path: nil
+        })
 
       assert handed.target == nil
 
@@ -258,7 +268,7 @@ defmodule Apiary.Dispatches.RunSettingsTest do
     end
 
     test "of a run with a target reads the target's level first", ctx do
-      target = Repo.insert!(target(ctx.scope, "acme/shop"))
+      {target, of} = target(ctx.scope, "acme/shop")
 
       choose!(ctx.scope, :workspace, %{provider: ctx.provider.public_id, model: "claude-opus-5-5"})
 
@@ -267,7 +277,7 @@ defmodule Apiary.Dispatches.RunSettingsTest do
         model: "claude-sonnet-5-5"
       })
 
-      {{:ok, handed}, _queued, _dispatch} = handover!(ctx)
+      {{:ok, handed}, _queued, _dispatch} = handover!(ctx, of)
 
       assert %{"model" => "claude-sonnet-5-5"} = settings(handed)
       assert value_ids(Repo.get!(Run, handed.run.id)) == ["main", "spare"]
@@ -533,8 +543,8 @@ defmodule Apiary.Dispatches.RunSettingsTest do
     test "are at most 6, the free keys first", ctx do
       {:ok, many} =
         Connections.create_provider(ctx.scope, %{
-          provider: "anthropic",
-          keys: for(n <- 1..8, do: %{value_id: "key-#{n}", value: "sk-ant-many-#{n}"})
+          provider: "claude-subscription",
+          keys: for(n <- 1..8, do: %{value: "sk-ant-oat01-many-#{n}"})
         })
 
       choose!(ctx.scope, :workspace, %{provider: many.public_id})
@@ -552,26 +562,18 @@ defmodule Apiary.Dispatches.RunSettingsTest do
 
     test "come from the first fallback with a free key, with its runtime and tiers, while every key of the provider is in cooldown",
          ctx do
-      {:ok, cooling} =
-        Connections.create_provider(ctx.scope, %{
-          provider: "anthropic",
-          name: "Cooling keys",
-          keys: [%{value_id: "main", value: "sk-ant-cooling-0123456789"}]
-        })
-
-      {:ok, free} =
-        Connections.create_provider(ctx.scope, %{
-          provider: "anthropic",
-          name: "Free keys",
-          keys: [%{value_id: "main", value: "sk-ant-free-0123456789"}]
-        })
+      cooling = other_provider!(ctx.scope, "Cooling keys")
+      free = other_provider!(ctx.scope, "Free keys", "openrouter")
 
       choose!(ctx.scope, :workspace, %{
         provider: ctx.provider.public_id,
         model: "claude-opus-5-5",
         fallbacks: [
           fallback(cooling, all_tiers(%{"model" => "claude-opus-5-5", "effort" => "max"})),
-          fallback(free, all_tiers(%{"model" => "claude-sonnet-5-5", "effort" => "high"}))
+          fallback(
+            free,
+            all_tiers(%{"model" => "anthropic/claude-sonnet-5.5", "effort" => "high"})
+          )
         ]
       })
 
@@ -584,13 +586,13 @@ defmodule Apiary.Dispatches.RunSettingsTest do
 
       assert %{
                "runtime" => @runtime,
-               "model" => "claude-sonnet-5-5",
+               "model" => "anthropic/claude-sonnet-5.5",
                "effort" => "high",
                "tiers" => tiers
              } = settings(handed)
 
       # The fallback's tiers, its thinking tier as the run's model and effort.
-      assert tiers == all_tiers(%{"model" => "claude-sonnet-5-5", "effort" => "high"})
+      assert tiers == all_tiers(%{"model" => "anthropic/claude-sonnet-5.5", "effort" => "high"})
 
       free_id = free.id
 
@@ -848,8 +850,8 @@ defmodule Apiary.Dispatches.RunSettingsTest do
 
     test "fall to the default's fallbacks, not the override's stored ones, while the default cools too",
          ctx do
-      free = other_provider!(ctx.scope, "Free keys")
-      unread = other_provider!(ctx.scope, "Unread keys")
+      free = other_provider!(ctx.scope, "Free keys", "openrouter")
+      unread = other_provider!(ctx.scope, "Unread keys", "deepseek")
 
       # An override stored with a fallback, past the save: it is not read.
       override = override!(ctx, ctx.override, all_tiers("claude-sonnet-5-5"))
@@ -867,7 +869,7 @@ defmodule Apiary.Dispatches.RunSettingsTest do
         provider: ctx.provider.public_id,
         tiers: all_tiers("claude-opus-5-5"),
         fallbacks: [
-          fallback(free, all_tiers(%{"model" => "claude-haiku-5-5", "effort" => "low"}))
+          fallback(free, all_tiers(%{"model" => "anthropic/claude-haiku-5.5", "effort" => "low"}))
         ]
       })
 
@@ -883,10 +885,10 @@ defmodule Apiary.Dispatches.RunSettingsTest do
       assert queued.model_provider_ids == [ctx.override.id, ctx.provider.id, free.id]
       assert Repo.get!(Run, handed.run.id).provider_connection_id == free.id
 
-      assert %{"model" => "claude-haiku-5-5", "effort" => "low", "tiers" => tiers} =
+      assert %{"model" => "anthropic/claude-haiku-5.5", "effort" => "low", "tiers" => tiers} =
                settings(handed)
 
-      assert tiers == all_tiers(%{"model" => "claude-haiku-5-5", "effort" => "low"})
+      assert tiers == all_tiers(%{"model" => "anthropic/claude-haiku-5.5", "effort" => "low"})
     end
 
     test "leave the run waiting for the override's and the default's providers", ctx do
@@ -910,13 +912,14 @@ defmodule Apiary.Dispatches.RunSettingsTest do
 
     test "wait for a provider once where the override and the default share it, then take the default's fallback",
          ctx do
-      free = other_provider!(ctx.scope, "Free keys")
+      # Not of the key group of the override's setup provider, whose key is free.
+      free = other_provider!(ctx.scope, "Free keys", "openrouter")
       override!(ctx, ctx.provider, all_tiers("claude-sonnet-5-5"))
 
       choose!(ctx.scope, :workspace, %{
         provider: ctx.provider.public_id,
         tiers: all_tiers("claude-opus-5-5"),
-        fallbacks: [fallback(free, all_tiers("claude-haiku-5-5"))]
+        fallbacks: [fallback(free, all_tiers("anthropic/claude-haiku-5.5"))]
       })
 
       for key <- ["main", "spare"], do: state!(ctx.provider, key, until: in_seconds(3600))
@@ -930,12 +933,12 @@ defmodule Apiary.Dispatches.RunSettingsTest do
       state!(free, "main", until: in_seconds(-1))
       assert {_queued, {:ok, %{columns: columns, stored: stored}}} = built!(ctx)
       assert columns.provider_connection_id == free.id
-      assert stored["tiers"] == all_tiers("claude-haiku-5-5")
+      assert stored["tiers"] == all_tiers("anthropic/claude-haiku-5.5")
     end
 
     test "take the next fallback after one that names the override's provider, whose keys are in cooldown",
          ctx do
-      free = other_provider!(ctx.scope, "Free keys")
+      free = other_provider!(ctx.scope, "Free keys", "openrouter")
       override!(ctx, ctx.override, all_tiers("claude-sonnet-5-5"))
 
       choose!(ctx.scope, :workspace, %{
@@ -943,7 +946,7 @@ defmodule Apiary.Dispatches.RunSettingsTest do
         tiers: all_tiers("claude-opus-5-5"),
         fallbacks: [
           fallback(ctx.override, all_tiers("claude-opus-5-5")),
-          fallback(free, all_tiers("claude-haiku-5-5"))
+          fallback(free, all_tiers("anthropic/claude-haiku-5.5"))
         ]
       })
 
@@ -957,7 +960,7 @@ defmodule Apiary.Dispatches.RunSettingsTest do
       assert {queued, {:ok, %{columns: columns, stored: stored}}} = built!(ctx)
       assert queued.model_provider_ids == [ctx.override.id, ctx.provider.id, free.id]
       assert columns.provider_connection_id == free.id
-      assert stored["model"] == "claude-haiku-5-5"
+      assert stored["model"] == "anthropic/claude-haiku-5.5"
 
       state!(free, "main", until: in_seconds(3600))
       assert {_queued, {:cooling, _built, ids}} = built!(ctx)
@@ -1068,14 +1071,17 @@ defmodule Apiary.Dispatches.RunSettingsTest do
 
       # A newer run, of another target whose choice has a provider with a free key.
       other = other_provider!(ctx.scope, "Spare keys")
-      target = Repo.insert!(target(ctx.scope, "acme/storefront"))
+      {target, of} = target(ctx.scope, "acme/storefront")
       choose!(ctx.scope, target, %{provider: other.public_id})
 
       newer =
-        work_item_fixture(ctx.scope, %{
-          external_ref: "acme/storefront#1",
-          target_path: "acme/storefront"
-        })
+        work_item_fixture(
+          ctx.scope,
+          Map.merge(of, %{
+            external_ref: "acme/storefront#1",
+            target_path: "acme/storefront"
+          })
+        )
 
       {:ok, newer} = Repo.transact(fn -> Dispatches.queue(newer, 1) end)
       assert newer.model_provider_ids == [other.id]
@@ -1100,6 +1106,47 @@ defmodule Apiary.Dispatches.RunSettingsTest do
       ended!(queued, dispatch, :secrets_not_allowed)
     end
 
+    @tag needs: [:factory, :secrets]
+    test "secrets_not_allowed for a package source and a gateway key without the stored-secrets flag",
+         ctx do
+      # No model choice at any level: the workspace's package source alone is a stored
+      # secret the run's gateway would receive.
+      {:ok, _secret} =
+        Apiary.Secrets.create_secret(ctx.scope, %{
+          name: "NPM_TOKEN",
+          value: "npm-fixture-token-for-tests-only",
+          package_source: %{hosts: ["npm.example.com"], paths: ["/npm/*"], scheme: "bearer"}
+        })
+
+      Apiary.AccessKeysFixtures.node_key_fixture(ctx.scope, ctx.gateway)
+
+      {answer, queued, dispatch} = handover!(ctx)
+      assert answer == {:error, :gone}
+      ended!(queued, dispatch, :secrets_not_allowed)
+      assert Repo.aggregate(Apiary.Runs.RunPackageSources, :count) == 0
+    end
+
+    @tag needs: [:factory, :secrets]
+    test "not for a package source when each of the gateway's keys has the flag", ctx do
+      {:ok, secret} =
+        Apiary.Secrets.create_secret(ctx.scope, %{
+          name: "NPM_TOKEN",
+          value: "npm-fixture-token-for-tests-only",
+          package_source: %{hosts: ["npm.example.com"], paths: ["/npm/*"], scheme: "bearer"}
+        })
+
+      {{:ok, handed}, _queued, _dispatch} = handover!(ctx)
+
+      assert [%{name: "package-1", hosts: ["npm.example.com"], row: row}] =
+               Apiary.Runs.RunPackageSources.entries(handed.run)
+
+      assert row.secret_id == secret.id
+
+      assert row.apply == [
+               %{"hosts" => ["npm.example.com"], "scheme" => "bearer", "paths" => ["/npm/*"]}
+             ]
+    end
+
     test "model_gone for an effort the chosen model does not offer", ctx do
       # Past the save, which refuses each: choices stored before the description changed.
       for {{model, effort}, n} <-
@@ -1120,6 +1167,7 @@ defmodule Apiary.Dispatches.RunSettingsTest do
       end
     end
 
+    @tag needs: [:factory, :model_proxies]
     test "model_gone where no model resolves, for a provider whose description lists none",
          ctx do
       {:ok, litellm} =
@@ -1131,10 +1179,10 @@ defmodule Apiary.Dispatches.RunSettingsTest do
 
       # The target's level, where a choice may map no tier: no thinking tier, and no
       # default model.
-      target = Repo.insert!(target(ctx.scope, "acme/shop"))
+      {target, of} = target(ctx.scope, "acme/shop")
       choose!(ctx.scope, target, %{provider: litellm.public_id})
 
-      {answer, queued, dispatch} = handover!(ctx)
+      {answer, queued, dispatch} = handover!(ctx, of)
       assert answer == {:error, :gone}
       ended!(queued, dispatch, :model_gone)
     end
@@ -1165,15 +1213,16 @@ defmodule Apiary.Dispatches.RunSettingsTest do
 
     test "never for a model the description does not list", ctx do
       # The target's level, where a choice may map no tier, so the run takes its model.
-      target = Repo.insert!(target(ctx.scope, "acme/shop"))
+      {target, of} = target(ctx.scope, "acme/shop")
       choose!(ctx.scope, target, %{provider: ctx.provider.public_id, model: "acme-large"})
 
-      {{:ok, handed}, _queued, _dispatch} = handover!(ctx)
+      {{:ok, handed}, _queued, _dispatch} = handover!(ctx, of)
 
       assert %{"model" => "acme-large", "provider_models" => listed} = settings(handed)
       assert List.last(listed) == %{"id" => "acme-large"}
     end
 
+    @tag needs: [:factory, :model_proxies]
     test "provider_gone for a setting endpoint that fails the endpoint rule", ctx do
       {:ok, litellm} =
         Connections.create_provider(ctx.scope, %{
@@ -1204,6 +1253,7 @@ defmodule Apiary.Dispatches.RunSettingsTest do
       ended!(queued, dispatch, :provider_gone)
     end
 
+    @tag needs: [:factory, :model_proxies]
     test "provider_gone for a provider row that fails its integrity code", ctx do
       {:ok, litellm} =
         Connections.create_provider(ctx.scope, %{
@@ -1252,6 +1302,7 @@ defmodule Apiary.Dispatches.RunSettingsTest do
       %{litellm: litellm}
     end
 
+    @tag needs: [:factory, :model_proxies]
     test "is resolved to the address the provider has", ctx do
       {{:ok, handed}, _queued, _dispatch} = handover!(ctx)
 
@@ -1270,6 +1321,7 @@ defmodule Apiary.Dispatches.RunSettingsTest do
              ] = stored_keys(handed.run)
     end
 
+    @tag needs: [:factory, :model_proxies]
     test "is written once: a later change of the address or a rebuild keeps the run's", ctx do
       {{:ok, handed}, _queued, _dispatch} = handover!(ctx)
       run = Repo.get!(Run, handed.run.id)
@@ -1500,13 +1552,7 @@ defmodule Apiary.Dispatches.RunSettingsTest do
     end
   end
 
-  defp target(scope, path) do
-    %Target{
-      organisation_id: scope.organisation.id,
-      workspace_id: scope.workspace.id,
-      system: "forge.example.com",
-      path: path,
-      first_seen_at: DateTime.utc_now()
-    }
-  end
+  # The target at `path` of the work items of a fresh ticket connection, and the
+  # attributes that give a work item that target.
+  defp target(scope, path), do: ticket_target_fixture(scope, %{path: path})
 end

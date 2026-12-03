@@ -56,22 +56,21 @@ defmodule Apiary.Processes.HarnessUpdateTest do
     end)
   end
 
+  # The fixture's files with `submission` marked `deliver`, sent at `send`, within the size
+  # limit of a delivered type.
+  defp delivering(send) do
+    files(
+      &String.replace(
+        &1,
+        "    size_limit: 1048576\n    max_files: 1\n    # The same",
+        "    size_limit: 786432\n    max_files: 1\n    deliver: {send: #{send}}\n    # The same"
+      )
+    )
+  end
+
   # `files` with the template's submit step set to `type`, sent after the gate.
   defp submitting(files \\ QoryHarnessFixture.files(), type) do
     Map.update!(files, @process, &(&1 <> "submit:\n  type: #{type}\n  send: after_gate\n"))
-  end
-
-  # The template's submit step, named `type`, as a version's record keeps it.
-  defp submit(type), do: %{"type" => type, "send" => "after_gate"}
-
-  # A template whose submit.type is no structured type of its artifact_types, with the
-  # refusal: a name no entry has, a standard type, and spec, a document type.
-  defp refused_submits do
-    [
-      {submitting("blueprint"), {:submit, "blueprint", :missing}},
-      {submitting("mockup"), {:submit, "mockup", :standard}},
-      {submitting(described(), "spec"), {:submit, "spec", {:base_view, "document"}}}
-    ]
   end
 
   # The fixture's files with Build running plan-the-build and write-acceptance-checks as
@@ -229,7 +228,11 @@ defmodule Apiary.Processes.HarnessUpdateTest do
                }
              ]
 
-      assert update.template == %{
+      # The record keeps the entry of `submission`, defined with a schema, and not that of
+      # `spec`, a document type.
+      assert {[%{"name" => "submission"}], record} = Map.pop(update.template, "artifact_types")
+
+      assert record == %{
                "source" => "qory",
                "git" => Qory.git(),
                "commit" => commit,
@@ -244,24 +247,38 @@ defmodule Apiary.Processes.HarnessUpdateTest do
 
     test "of a shared stage whose harness sets its workflows different access saves nothing",
          ctx do
-      main_at!(shared_files("write", "read"))
+      main_at!(shared_files("write", "write-no-push"))
 
       assert {:ok, update} = HarnessUpdate.read(ctx.scope, ctx.workspace)
 
       assert [
                %{
                  error: :shared_run_differs,
-                 detail: {:access, "write-acceptance-checks", "read", "write"}
+                 detail: {:access, "write-acceptance-checks", "write-no-push", "write"}
                } = refused
              ] = update.refused
 
       assert ApiaryWeb.StagesLive.Words.refusal(refused, update.document) ==
-               "Move write-acceptance-checks to a separate stage in Workspace settings › Workflows, or ask whoever keeps the harness to give it write access. write-acceptance-checks runs with read access, because its harness sets read."
+               "Move write-acceptance-checks to a separate stage in Workspace settings › Workflows, or ask whoever keeps the harness to give it write access. write-acceptance-checks runs with write-no-push access, because its harness sets write-no-push."
 
       assert {:error, [%{error: :shared_run_differs, detail: {:access, _, _, _}}]} =
                HarnessUpdate.save(ctx.scope, ctx.workspace, update)
 
       assert Enum.map(versions(ctx.workspace), & &1.number) == [1]
+    end
+
+    test "of a shared stage whose harness sets read beside write saves", ctx do
+      main_at!(shared_files("write", "read"))
+
+      assert {:ok, %{refused: []} = update} = HarnessUpdate.read(ctx.scope, ctx.workspace)
+      assert {:ok, %{number: 2}} = HarnessUpdate.save(ctx.scope, ctx.workspace, update)
+    end
+
+    test "of a shared stage whose harness sets read beside write-no-push saves", ctx do
+      main_at!(shared_files("read", "write-no-push"))
+
+      assert {:ok, %{refused: []} = update} = HarnessUpdate.read(ctx.scope, ctx.workspace)
+      assert {:ok, %{number: 2}} = HarnessUpdate.save(ctx.scope, ctx.workspace, update)
     end
 
     test "of a shared stage whose harness sets its workflows one access saves", ctx do
@@ -280,11 +297,11 @@ defmodule Apiary.Processes.HarnessUpdateTest do
           "write-acceptance-checks" => :write
         })
 
-      repository_choice!(ctx.workspace, shared_files("write", "read"))
+      repository_choice!(ctx.workspace, shared_files("write", "write-no-push"))
 
       assert {:ok, update} = HarnessUpdate.read(ctx.scope, ctx.workspace)
 
-      assert [%{detail: {:access, "write-acceptance-checks", "read", "write"}}] =
+      assert [%{detail: {:access, "write-acceptance-checks", "write-no-push", "write"}}] =
                update.refused
 
       assert {:error, [%{error: :shared_run_differs}]} =
@@ -298,7 +315,7 @@ defmodule Apiary.Processes.HarnessUpdateTest do
       :ok =
         Processes.record_declared(ctx.workspace, %{
           "plan-the-build" => :write,
-          "write-acceptance-checks" => :read
+          "write-acceptance-checks" => :write_no_push
         })
 
       repository_choice!(ctx.workspace, shared_files("read", "read"))
@@ -315,11 +332,11 @@ defmodule Apiary.Processes.HarnessUpdateTest do
       repository =
         repository_harness!(ctx.workspace, "main", files: shared_files("write", "write"))
 
-      PublicGitServer.commit!(repository.dir, shared_files("write", "read"))
+      PublicGitServer.commit!(repository.dir, shared_files("write", "write-no-push"))
 
       assert {:ok, update} = HarnessUpdate.read(ctx.scope, ctx.workspace)
 
-      assert [%{detail: {:access, "write-acceptance-checks", "read", "write"}}] =
+      assert [%{detail: {:access, "write-acceptance-checks", "write-no-push", "write"}}] =
                update.refused
 
       assert {:error, [%{error: :shared_run_differs}]} =
@@ -329,11 +346,11 @@ defmodule Apiary.Processes.HarnessUpdateTest do
     end
 
     test "from a harness repository reads the levels of the template's stack only", ctx do
-      # A second stack of the harness sets write-acceptance-checks to read; the template's
-      # stack, software, sets both workflows to write.
+      # A second stack of the harness sets write-acceptance-checks to write-no-push; the
+      # template's stack, software, sets both workflows to write.
       authoring =
         "apiVersion: qory.dev/v1alpha1\nname: authoring\nmodules:\n  - name: core\n" <>
-          "workflows:\n  write-acceptance-checks: {access: read}\n"
+          "workflows:\n  write-acceptance-checks: {access: write-no-push}\n"
 
       files =
         Map.put(shared_files("write", "write"), "stacks/authoring/qory-stack.yaml", authoring)
@@ -358,7 +375,7 @@ defmodule Apiary.Processes.HarnessUpdateTest do
       # levels do not, and the claim is the check.
       files =
         Map.put(
-          shared_files("write", "read"),
+          shared_files("write", "write-no-push"),
           "stacks/software/qory-stack.yaml",
           "workflows: [\n"
         )
@@ -433,30 +450,155 @@ defmodule Apiary.Processes.HarnessUpdateTest do
   end
 
   describe "read/2 of a template's submit" do
-    test "refuses a submit that names no structured type of the template", ctx do
-      for {files, refusal} <- refused_submits() do
-        main_at!(files)
-        assert HarnessUpdate.read(ctx.scope, ctx.workspace) == {:error, {:types, [refusal]}}
-      end
-
-      assert ApiaryWeb.HarnessUpdateComponents.reason_words(
-               {:types, [{:submit, "spec", {:base_view, "document"}}]},
-               nil,
-               nil
-             ) ==
-               "Correct the process.yaml of the harness, then press Update from harness again: " <>
-                 "set submit.type to a type whose base_view is structured, not document."
+    test "drops it, whatever type it sets", ctx do
+      main_at!(submitting("blueprint"))
+      assert {:ok, _update} = HarnessUpdate.read(ctx.scope, ctx.workspace)
     end
+  end
 
-    test "a harness repository refuses it as a template that is not readable", ctx do
-      repository_harness!(ctx.workspace, "main", files: submitting("mockup"))
+  describe "read/2 of a stage's outputs" do
+    test "refuses a stage that lists a type twice", ctx do
+      main_at!(
+        files(
+          &String.replace(
+            &1,
+            "      name: Shape\n      inputs: []\n      sequence: []\n      outputs: []\n",
+            "      name: Shape\n      inputs: []\n      sequence: []\n" <>
+              "      outputs: [{type: mockup}, {type: mockup}]\n"
+          )
+        )
+      )
 
       assert HarnessUpdate.read(ctx.scope, ctx.workspace) ==
-               {:error, {:not_readable, {:types, [{:submit, "mockup", :standard}]}}}
+               {:error, {:types, [{:repeated_output, "Shape", "mockup"}]}}
+    end
+  end
+
+  describe "the schema of type settings" do
+    # The template's schema of type settings changed from `full_suite: {type: boolean}`
+    # to `replacement`.
+    defp type_settings(replacement),
+      do: files(&String.replace(&1, "      full_suite: {type: boolean}\n", replacement))
+
+    test "one that fails a value of the runs is refused at the read and at the save", ctx do
+      main_at!(type_settings("      full_suite: {const: true}\n"))
+      {:ok, update} = HarnessUpdate.read(ctx.scope, ctx.workspace)
+
+      refused = [
+        %{
+          path: "#",
+          error: :type_settings_schema,
+          detail: {%{"full_suite" => false}, "value should be true"}
+        }
+      ]
+
+      assert update.refused == refused
+      assert HarnessUpdate.save(ctx.scope, ctx.workspace, update) == {:error, refused}
+      assert [%Version{number: 1}] = versions(ctx.workspace)
+    end
+
+    test "a harness repository's is in the record, and the read and the save stop on it", ctx do
+      schema = %{
+        "type" => "object",
+        "required" => ["full_suite"],
+        "properties" => %{"full_suite" => %{"const" => true}}
+      }
+
+      failing = type_settings("      full_suite: {const: true}\n")
+      repository_choice!(ctx.workspace, failing)
+
+      refused = [
+        %{
+          path: "#",
+          error: :type_settings_schema,
+          detail: {%{"full_suite" => false}, "value should be true"}
+        }
+      ]
+
+      {:ok, update} = HarnessUpdate.read(ctx.scope, ctx.workspace)
+      assert update.source == :repository
+      assert update.template["type_settings_schema"] == schema
+      assert update.refused == refused
+      assert HarnessUpdate.save(ctx.scope, ctx.workspace, update) == {:error, refused}
+      assert [%Version{number: 1}] = versions(ctx.workspace)
+    end
+
+    test "the switch's update of the Qory harness stops on it, and saves one valid", ctx do
+      main_at!(type_settings("      full_suite: {const: true}\n"))
+      assert :ok = QoryRefresh.perform(nil, %Oban.Job{args: %{}})
+      assert [%Version{number: 1}] = versions(ctx.workspace)
+
+      commit = main_at!(described())
+      assert :ok = QoryRefresh.perform(nil, %Oban.Job{args: %{}})
+
+      assert [_v1, %Version{number: 2, template: %{"source" => "qory", "commit" => ^commit}}] =
+               versions(ctx.workspace)
+    end
+
+    test "the switch's update of a harness repository stops on it, and saves one valid", ctx do
+      repository = repository_harness!(ctx.workspace, "main")
+
+      PublicGitServer.commit!(repository.dir, type_settings("      full_suite: {const: true}\n"))
+      assert :ok = QoryRefresh.perform(nil, %Oban.Job{args: %{}})
+      assert [%Version{number: 1}] = versions(ctx.workspace)
+
+      PublicGitServer.commit!(repository.dir, described())
+      assert :ok = QoryRefresh.perform(nil, %Oban.Job{args: %{}})
+      assert [_v1, %Version{number: 2, template: template}] = versions(ctx.workspace)
+
+      assert template["type_settings_schema"] == %{
+               "type" => "object",
+               "required" => ["full_suite"],
+               "properties" => %{"full_suite" => %{"type" => "boolean"}}
+             }
+    end
+
+    test "one under which every value is valid, and none, saves", ctx do
+      main_at!(type_settings("      full_suite: {type: boolean}\n      reason: {type: string}\n"))
+      {:ok, update} = HarnessUpdate.read(ctx.scope, ctx.workspace)
+      assert update.refused == []
+      assert {:ok, %Version{number: 2}} = HarnessUpdate.save(ctx.scope, ctx.workspace, update)
+
+      main_at!(
+        files(
+          &String.replace(
+            &1,
+            ~r/type_settings:\n(  .*\n)+/,
+            ""
+          )
+        )
+      )
+
+      {:ok, update} = HarnessUpdate.read(ctx.scope, ctx.workspace)
+      assert update.refused == []
+      assert {:ok, %Version{number: 3}} = HarnessUpdate.save(ctx.scope, ctx.workspace, update)
     end
   end
 
   describe "save/4" do
+    test "keeps the delivered types of the template in the record", ctx do
+      for send <- ["end_of_run", "after_gate"] do
+        main_at!(delivering(send))
+        {:ok, update} = HarnessUpdate.read(ctx.scope, ctx.workspace)
+        assert {:ok, version} = HarnessUpdate.save(ctx.scope, ctx.workspace, update)
+
+        assert [%{"name" => "submission", "deliver" => %{"send" => ^send}}] =
+                 version.template["artifact_types"]
+      end
+    end
+
+    test "keeps the types defined with a schema where no type of the template has deliver",
+         ctx do
+      main_at!(described())
+      {:ok, update} = HarnessUpdate.read(ctx.scope, ctx.workspace)
+      assert {:ok, version} = HarnessUpdate.save(ctx.scope, ctx.workspace, update)
+
+      assert [%{"name" => "submission", "base_view" => "structured", "json_schema" => %{}}] =
+               version.template["artifact_types"]
+
+      assert Apiary.Processes.delivered_entries(version.template) == []
+    end
+
     test "saves the template as the current version, with its types and its commit", ctx do
       commit = main_at!(described())
       {:ok, update} = HarnessUpdate.read(ctx.scope, ctx.workspace)
@@ -476,25 +618,6 @@ defmodule Apiary.Processes.HarnessUpdateTest do
                  from e in Entry,
                    where: e.workspace_id == ^ctx.workspace.id and e.action == "process.edit"
                )
-    end
-
-    test "keeps the template's submit in a trial and in the version it saves", ctx do
-      commit = main_at!(submitting("submission"))
-      {:ok, update} = HarnessUpdate.read(ctx.scope, ctx.workspace)
-      assert update.template["submit"] == submit("submission")
-
-      assert {:ok, %Version{status: :trial} = trial} =
-               HarnessUpdate.save(ctx.scope, ctx.workspace, update, trial: true)
-
-      assert trial.template["submit"] == submit("submission")
-
-      {:ok, update} = HarnessUpdate.read(ctx.scope, ctx.workspace)
-
-      assert {:ok, %Version{status: :current} = version} =
-               HarnessUpdate.save(ctx.scope, ctx.workspace, update)
-
-      assert %{"commit" => ^commit, "submit" => %{"type" => "submission"}} = version.template
-      assert Processes.harness_template(Repo.reload!(version))["submit"] == submit("submission")
     end
 
     test "shows a hidden standard type the template lists, with an audit entry", ctx do
@@ -675,7 +798,7 @@ defmodule Apiary.Processes.HarnessUpdateTest do
       assert Stacks.Sources.chosen_workflows(ctx.scope, ctx.workspace) ==
                {:ok, ["explore-a-ticket", "plan-a-ticket"]}
 
-      assert Apiary.Stages.explore_workflow(ctx.workspace) == "explore-a-ticket"
+      assert Apiary.Stages.first_workflow(Processes.current(ctx.workspace)) == "explore-a-ticket"
     end
 
     test "a harness repository's branch is read at the commit in use", ctx do
@@ -1106,35 +1229,6 @@ defmodule Apiary.Processes.HarnessUpdateTest do
       assert length(versions(ctx.workspace)) == 1
     end
 
-    test "a submit that names no structured type of the template saves nothing", ctx do
-      for {files, refusal} <- refused_submits() do
-        main_at!(files)
-        assert HarnessUpdate.follow(ctx.workspace) == {:error, {:types, [refusal]}}
-        assert :ok = HarnessUpdate.follow_all()
-        assert length(versions(ctx.workspace)) == 1
-      end
-    end
-
-    test "a harness repository's submit that names no structured type saves nothing", ctx do
-      repository = repository_harness!(ctx.workspace, "main")
-      PublicGitServer.commit!(repository.dir, submitting("mockup"))
-
-      assert HarnessUpdate.follow(ctx.workspace) ==
-               {:error, {:not_readable, {:types, [{:submit, "mockup", :standard}]}}}
-
-      assert length(versions(ctx.workspace)) == 1
-    end
-
-    test "the refresh keeps the template's submit in the version it saves", ctx do
-      commit = main_at!(submitting("submission"))
-
-      assert {:ok, %Version{number: 2, author_id: nil} = version} =
-               HarnessUpdate.follow(ctx.workspace)
-
-      assert %{"commit" => ^commit, "submit" => %{"send" => "after_gate"}} = version.template
-      assert version.template["submit"] == submit("submission")
-    end
-
     test "a machine type key the instance does not have is saved as the file has it", ctx do
       # Any key the schema takes reads (Apiary.Harnesses.Reader), and the save keeps it:
       # the workflows run on the workspace's default type until a type has the key.
@@ -1253,6 +1347,43 @@ defmodule Apiary.Processes.HarnessUpdateTest do
       # Made current, it copies the stack and turns the switch on, as the trial before it.
       assert {:ok, %Version{status: :current}} = Processes.make_current(ctx.scope, new_trial)
       assert keep(ctx.workspace) == true
+    end
+
+    # A version saved from the harness, current, with a submit step in its record and the
+    # machine type `machine`: the version and the record.
+    defp submitting!(ctx, machine) do
+      main_at!(described())
+      {:ok, update} = HarnessUpdate.read(ctx.scope, ctx.workspace)
+      {:ok, saved} = HarnessUpdate.save(ctx.scope, ctx.workspace, update)
+      submit = %{"type" => "submission", "send" => "after_gate"}
+      record = Map.put(saved.template, "submit", submit)
+
+      {1, _rows} =
+        Repo.update_all(from(v in Version, where: v.id == ^saved.id),
+          set: [template: record, document: Map.put(saved.document, "machine", machine)]
+        )
+
+      {Repo.get!(Version, saved.id), record}
+    end
+
+    test "a person's version based on one with a submit step finds no step", ctx do
+      {saved, record} = submitting!(ctx, "default")
+      assert Processes.harness_template(saved.id) == record
+
+      document = Map.update!(saved.document, "stages", &Enum.drop(&1, -1))
+      assert {:ok, person} = Processes.save(ctx.scope, ctx.workspace, document)
+      assert person.template == nil
+      assert Processes.harness_template(person) == Map.delete(record, "submit")
+      assert Processes.harness_template(person.id) == Map.delete(record, "submit")
+    end
+
+    test "a rekey of the machine type copies the record without the submit step", ctx do
+      {saved, record} = submitting!(ctx, "browser")
+
+      assert {:ok, _count} = Processes.rekey_machine(ctx.scope, "browser", "x")
+      rekeyed = Repo.one!(from v in Version, where: v.based_on_id == ^saved.id)
+      assert rekeyed.template == Map.delete(record, "submit")
+      assert Repo.get!(Version, saved.id).template == record
     end
   end
 end

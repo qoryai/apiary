@@ -28,7 +28,7 @@ defmodule Apiary.Secrets.Sealing do
   sorted by credential, quoted as Go's `jsontext` quotes. Each value is `credential`, then
   `value`, then `expires_at` and `apply` where it has them. `expires_at` is RFC 3339 with
   a zone, written as given. Each item of `apply` is `hosts`, `scheme`, `username`,
-  `header`, `paths` and `push_ref`, in that order, each where the item has it.
+  `header`, `paths`, `methods` and `push_ref`, in that order, each where the item has it.
 
   **What it refuses**, each with an atom and nothing of the input: a recipient that is not
   a map (`:recipient`); identifiers outside their forms (`:identifiers`); an access key
@@ -72,7 +72,9 @@ defmodule Apiary.Secrets.Sealing do
   # The forms of `sealed-plaintext.schema.json`'s `expires_at` and of an `apply` item
   # (`run-configuration.schema.json`, `$defs.apply`).
   @expires_at ~r/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})\z/
-  @apply_members ~w(hosts scheme username header paths push_ref)
+  @apply_members ~w(hosts scheme username header paths methods push_ref)
+  @methods ~w(GET HEAD POST PUT PATCH DELETE OPTIONS)
+  @max_methods 7
   @max_apply 16
   @max_hosts 16
   @max_paths 32
@@ -305,6 +307,8 @@ defmodule Apiary.Secrets.Sealing do
   defp apply_item?(%{"hosts" => hosts, "scheme" => scheme} = item) do
     Enum.all?(Map.keys(item), &(&1 in @apply_members)) and
       list_of?(hosts, @max_hosts, &host?/1) and scheme_members?(scheme, item) and
+      (not Map.has_key?(item, "methods") or
+         list_of?(item["methods"], @max_methods, &(&1 in @methods))) and
       (not Map.has_key?(item, "paths") or list_of?(item["paths"], @max_paths, &path?/1)) and
       (not Map.has_key?(item, "push_ref") or push_ref?(item["push_ref"]))
   end

@@ -13,7 +13,6 @@ defmodule ApiaryPro.OrganisationVariablesTest do
 
   alias Apiary.{Features, Organisations, Variables}
   alias Apiary.Audit.Entry
-  alias Apiary.Runs.Target
   alias Apiary.Variables.Resolution
   alias ApiaryPro.OrganisationVariables
   alias ApiaryPro.OrganisationVariables.Variable
@@ -46,7 +45,7 @@ defmodule ApiaryPro.OrganisationVariablesTest do
   end
 
   defp target!(%{id: workspace_id, organisation_id: organisation_id}, path) do
-    Repo.insert!(%Target{
+    Apiary.NodesFixtures.target_fixture(%{
       organisation_id: organisation_id,
       workspace_id: workspace_id,
       system: "github.example",
@@ -218,9 +217,16 @@ defmodule ApiaryPro.OrganisationVariablesTest do
             {%{name: "LOG_LEVEL", value: String.duplicate("x", 4097)}, :value,
              "must be at most 4096 bytes"},
             {%{name: "QORY_TOKEN", value: "x"}, :name,
-             "names beginning QORY_ are reserved for Forager"},
+             "names beginning QORY_ are reserved for Qory"},
             {%{name: "qory_anything", value: "x"}, :name,
-             "names beginning QORY_ are reserved for Forager"}
+             "names beginning QORY_ are reserved for Qory"},
+            {%{name: "AGENT_", value: "x"}, :name, "needs a name after AGENT_"},
+            {%{name: "AGENT_1X", value: "x"}, :name,
+             "must continue after AGENT_ with a letter or _"},
+            {%{name: "AGENT_QORY_X", value: "x"}, :name,
+             "names beginning AGENT_QORY_ are reserved for Qory"},
+            {%{name: "AGENT_qory_x", value: "x"}, :name,
+             "names beginning AGENT_QORY_ are reserved for Qory"}
           ] do
         assert {:error, changeset} = OrganisationVariables.create(ctx.owner, attrs)
         assert error(changeset, field) == message
@@ -230,6 +236,10 @@ defmodule ApiaryPro.OrganisationVariablesTest do
 
       # An empty value is a value; a name is trimmed.
       assert %Variable{name: "EMPTY", value: ""} = create!(ctx.owner, "  EMPTY ", "")
+
+      # An AGENT_ name the agent reads, and the lower-case prefix, are saved.
+      for name <- ["AGENT_TEST_USER", "AGENT_AGENT_X", "agent_1x"],
+          do: create!(ctx.owner, name, "x")
     end
 
     test "is one per organisation, compared without case", ctx do

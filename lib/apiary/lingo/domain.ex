@@ -18,6 +18,9 @@ defmodule Apiary.Lingo.Domain do
   environments are prebuilt (`c:prebuilds?/0`), and whether a target may have a harness
   file (`c:harness_file?/0`). Code that applies one of these rules asks here, through the
   workspace (`check_target/2`, `run_variables/3`, `prebuilds?/1`, `harness_file?/1`).
+  A domain also sets the type settings of each session of a stage's run
+  (`c:type_settings/1`, `type_settings/2`), and lists every value they can have
+  (`c:type_settings_values/0`).
 
   A domain is a workspace type, with a definition (`c:definition/0`,
   `Apiary.Lingo.Domain.Definition`). A workspace stores the key of its type's definition
@@ -42,19 +45,41 @@ defmodule Apiary.Lingo.Domain do
   # against yet.
   @compile {:no_warn_undefined, Map.values(@domains)}
 
-  @typedoc "A target as a run's labels name it: its system and its path in that system."
-  @type target :: %{system: String.t(), path: String.t()}
+  @typedoc "An address as a run's labels name it: its system and its path in that system."
+  @type address :: %{system: String.t(), path: String.t()}
+
+  @typedoc """
+  A target: one of an adapter's collections, by the adapter and the adapter's ref of it,
+  and its address, `system` and `path`, both nil for a place with no address.
+  """
+  @type target :: %{
+          adapter_id: Ecto.UUID.t(),
+          collection_external_ref: String.t(),
+          system: String.t() | nil,
+          path: String.t() | nil
+        }
 
   @typedoc "Run variables: each variable's name, with its value."
   @type variables :: %{required(String.t()) => String.t()}
 
+  @typedoc """
+  A session of a stage's run, as `c:type_settings/1` reads it: `level`, the run's access
+  level; `entry`, the stage's entry of the session, a workflow entry or a loop; and
+  `loop_entry`, the index of the session's entry in its loop's body, nil outside a loop.
+  """
+  @type session_facts :: %{
+          level: :read | :write_no_push | :write,
+          entry: map,
+          loop_entry: non_neg_integer | nil
+        }
+
   @doc """
-  The target a run's labels name, by the domain's labelling rule:
+  The address of the target a run's labels name, by the domain's labelling rule:
   `{:ok, %{system:, path:}}`, or `:none` when the labels name none, or name one that
   cannot be a target's (`Apiary.Runs.Target.label/1`). `labels` is untrusted: any map, of
   any values.
   """
-  @callback target(labels :: map) :: {:ok, target} | :none
+  @callback target(labels :: map) :: {:ok, address} | :none
 
   @doc """
   The labels that name a target by the domain's labelling rule, the system's first and
@@ -116,19 +141,21 @@ defmodule Apiary.Lingo.Domain do
   @callback target_required?() :: boolean
 
   @doc """
-  Whether a target, its system and its path, keeps the domain's rules: `:ok`, or
+  Whether a target, its address or its lack of one, keeps the domain's rules: `:ok`, or
   `{:error, :target_invalid}`. Take in asks it of a ticket's target before a work item
   is made of it.
   """
   @callback check_target(target) :: :ok | {:error, :target_invalid}
 
   @doc """
-  The run variables of a run whose target is `target`, with `picked` the further paths in
-  its system that the run also reads, in order: `{:ok, variables}`, `{:ok, nil}` for a
-  domain that gives a run none, or `{:error, reason}` for a target or a list that breaks
-  the domain's rules. A claim asks it again of the target of the run it registers.
+  The run variables of a run whose target has the address `address`, with `picked` the
+  further paths in its system that the run also reads, in order: `{:ok, variables}`,
+  `{:ok, nil}` for a domain that gives a run none, or `{:error, reason}` for an address
+  or a list that breaks the domain's rules. A claim asks it again of the target of the
+  run it registers. A run whose target has no address gets none
+  (`run_variables/3`).
   """
-  @callback run_variables(target, picked :: [String.t()]) ::
+  @callback run_variables(address, picked :: [String.t()]) ::
               {:ok, variables | nil} | {:error, atom}
 
   @doc """
@@ -146,11 +173,44 @@ defmodule Apiary.Lingo.Domain do
   @callback harness_file?() :: boolean
 
   @doc """
+  Whether a run of the domain that writes pushes its changes when it ends, as a
+  repository's run does: the line of a cancel of such a run lists what it pushed.
+  """
+  @callback pushes?() :: boolean
+
+  @doc """
+  The word for a target in the English texts that a stage stores about why a run stopped:
+  "repository" in the software domain.
+  """
+  @callback target_noun() :: String.t()
+
+  @doc """
+  The word for the copy of the target that a run writes to, in the English texts that a
+  stage stores about why a run stopped: "checkout" in the software domain.
+  """
+  @callback copy_noun() :: String.t()
+
+  @doc """
   The definition of the workspace type the domain is (`Apiary.Lingo.Domain.Definition`):
   its key, which a workspace of the domain stores in `workspaces.type`, who provides it,
   and the harness a workspace of the type starts with.
   """
   @callback definition() :: Definition.t()
+
+  @doc """
+  The type settings of a session of a stage's run (`t:session_facts/0`): the
+  `type_settings` of the run documents and of the next-session answer, or nil for a
+  domain whose runs have none, so `type_settings` is absent from the documents and the
+  answer.
+  """
+  @callback type_settings(session_facts) :: %{String.t() => term} | nil
+
+  @doc """
+  Every value `c:type_settings/1` can return but nil: what a save of a process checks
+  against the schema of type settings that the process registers. Empty for a domain
+  whose runs have none.
+  """
+  @callback type_settings_values() :: [%{String.t() => term}]
 
   @doc "The domains there are, by name."
   @spec domains() :: %{String.t() => module}
@@ -213,8 +273,11 @@ defmodule Apiary.Lingo.Domain do
   @spec for_type(String.t()) :: module | nil
   def for_type(key), do: Enum.find(choices(), &(definition(&1).key == key))
 
-  @doc "The target a run's labels name in the workspace: `target/1` of the workspace's domain."
-  @spec target(%Workspace{} | nil, term) :: {:ok, target} | :none
+  @doc """
+  The address of the target a run's labels name in the workspace: `target/1` of the
+  workspace's domain.
+  """
+  @spec target(%Workspace{} | nil, term) :: {:ok, address} | :none
   def target(workspace, %{} = labels), do: for_workspace(workspace).target(labels)
   def target(_workspace, _labels), do: :none
 
@@ -242,15 +305,14 @@ defmodule Apiary.Lingo.Domain do
   Whether a work item of the workspace may have `target`, a target or nil for none:
   `:ok`; `{:error, :no_target}` for none where the workspace's domain needs one
   (`c:target_required?/0`); or `{:error, :target_invalid}` for a target that breaks its
-  domain's rules (`c:check_target/1`).
+  domain's rules (`c:check_target/1`), with or without an address.
   """
   @spec check_target(%Workspace{} | nil, target | nil) ::
           :ok | {:error, :no_target | :target_invalid}
   def check_target(workspace, nil), do: check_no_target(for_workspace(workspace))
 
-  def check_target(workspace, %{system: system, path: path} = target)
-      when is_binary(system) and is_binary(path),
-      do: for_workspace(workspace).check_target(target)
+  def check_target(workspace, %{collection_external_ref: ref} = target) when is_binary(ref),
+    do: for_workspace(workspace).check_target(target)
 
   # The `else` branch runs for a domain that needs no target, such as the tests' example
   # domain. The helper takes any domain module: through `for_workspace/1`, with Software
@@ -260,15 +322,17 @@ defmodule Apiary.Lingo.Domain do
 
   @doc """
   The run variables of a run of the workspace whose target is `target`, nil for none, with
-  `picked` the further paths it also reads: `{:ok, nil}` without a target, else
-  `c:run_variables/2` of the workspace's domain.
+  `picked` the further paths it also reads: `{:ok, nil}` without a target or for a target
+  without an address, so such a run gets no `QORY_RUN_SYSTEM`; else `c:run_variables/2`
+  of the workspace's domain, of the target's address.
   """
   @spec run_variables(%Workspace{} | nil, target | nil, [String.t()]) ::
           {:ok, variables | nil} | {:error, atom}
   def run_variables(_workspace, nil, _picked), do: {:ok, nil}
+  def run_variables(_workspace, %{system: nil, path: nil}, _picked), do: {:ok, nil}
 
-  def run_variables(workspace, %{} = target, picked) when is_list(picked),
-    do: for_workspace(workspace).run_variables(target, picked)
+  def run_variables(workspace, %{system: system, path: path}, picked) when is_list(picked),
+    do: for_workspace(workspace).run_variables(%{system: system, path: path}, picked)
 
   @doc "Whether the workspace's collections are prebuilt: `c:prebuilds?/0` of its domain."
   @spec prebuilds?(%Workspace{} | nil) :: boolean
@@ -277,6 +341,33 @@ defmodule Apiary.Lingo.Domain do
   @doc "Whether the workspace's targets may have a harness file: `c:harness_file?/0` of its domain."
   @spec harness_file?(%Workspace{} | nil) :: boolean
   def harness_file?(workspace), do: for_workspace(workspace).harness_file?()
+
+  @doc "Whether a run of the workspace that writes pushes: `c:pushes?/0` of its domain."
+  @spec pushes?(%Workspace{} | nil) :: boolean
+  def pushes?(workspace), do: for_workspace(workspace).pushes?()
+
+  @doc "The word for a target in the workspace: `c:target_noun/0` of its domain."
+  @spec target_noun(%Workspace{} | nil) :: String.t()
+  def target_noun(workspace), do: for_workspace(workspace).target_noun()
+
+  @doc "The word for a target's copy in the workspace: `c:copy_noun/0` of its domain."
+  @spec copy_noun(%Workspace{} | nil) :: String.t()
+  def copy_noun(workspace), do: for_workspace(workspace).copy_noun()
+
+  @doc """
+  The type settings of a session of a stage's run in the workspace: `c:type_settings/1`
+  of its domain, nil for a domain whose runs have none.
+  """
+  @spec type_settings(%Workspace{} | nil, session_facts) :: %{String.t() => term} | nil
+  def type_settings(workspace, %{level: _, entry: _, loop_entry: _} = facts),
+    do: for_workspace(workspace).type_settings(facts)
+
+  @doc """
+  Every type settings value a run of `domain`, one of the modules of `domains/0`, can
+  have: its `c:type_settings_values/0`.
+  """
+  @spec type_settings_values(module) :: [%{String.t() => term}]
+  def type_settings_values(domain) when is_atom(domain), do: domain.type_settings_values()
 
   @doc """
   Whether an adapter that lists `domains` in its description, nil for none, serves the

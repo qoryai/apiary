@@ -179,7 +179,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
   end
 
   # A person's change at Build, whose sequence runs build-it, to an output of an earlier
-  # stage (vault 0261, 624 (a)): Build's running run ends, a person requests changes with a
+  # stage: Build's running run ends, a person requests changes with a
   # note at Build's gate, and the next run pushes `text` as a new version of `type` with
   # that note as its `decision`, then passes. The work item at Build's gate, and the
   # version.
@@ -857,7 +857,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     end
   end
 
-  describe "the approval of a gate none (vault 0252)" do
+  describe "the approval of a gate none" do
     setup %{scope: scope} do
       process!(scope, %{"gate" => %{"kind" => "none"}})
       :ok
@@ -1454,7 +1454,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     end
   end
 
-  describe "a skip inside a shared run (A-12)" do
+  describe "a skip inside a shared run" do
     # The rows of the fold of the shared run `number`, as `fold_rows/1` joins them, each skip
     # row followed by its reason.
     defp run_rows(view, number) do
@@ -1528,7 +1528,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
                run_rows(view, registered.number)
     end
 
-    test "an entry passed over before the run started is a row in the run (PIC-1 04)", %{
+    test "an entry passed over before the run started is a row in the run", %{
       conn: conn,
       scope: scope
     } do
@@ -1936,7 +1936,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     end
   end
 
-  describe "the outputs list's round of a shared run (A-12)" do
+  describe "the outputs list's round of a shared run" do
     @outputs %{
       "outputs" => [
         %{"type" => "spec", "required" => false},
@@ -2078,7 +2078,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     end
   end
 
-  describe "the artifact page of a shared run's version (A-12)" do
+  describe "the artifact page of a shared run's version" do
     test "shows the run and the round of the session that wrote the version", %{
       conn: conn,
       scope: scope
@@ -2145,7 +2145,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     end
   end
 
-  describe "the capture-demos row of a shared run (A-12)" do
+  describe "the capture-demos row of a shared run" do
     @media %{
       "outputs" => [
         %{"type" => "demo-video", "required" => false},
@@ -2225,6 +2225,30 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         assert untimed(capture) == "capture-demos · #{words}"
         assert verify =~ ~r/^verify-a-ticket · passed · /
       end
+    end
+
+    test "a session whose verdict asks for changes reads did not pass, not what it recorded", %{
+      conn: conn,
+      scope: scope
+    } do
+      capture_sequence!(scope, [
+        %{"workflow" => "capture-demos"},
+        %{"workflow" => "verify-a-ticket"}
+      ])
+
+      {work_item, run, registered} = in_build!(scope)
+
+      :ok = media!(run, work_item, "demo-video", "scenario-1")
+      :ok = verdict!(run, "changes-requested")
+      {:session, %{workflow: "verify-a-ticket"}} = report!(run, 1)
+      :ok = verdict!(run, "passed")
+      assert report!(run, 2) == :end
+      :ok = exited!(run, registered)
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
+
+      assert [capture, _verify] = run_rows(view, registered.number)
+      assert untimed(capture) == "capture-demos · did not pass"
     end
 
     test "leaves out a withdrawn version", %{conn: conn, scope: scope} do
@@ -2915,7 +2939,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert {:ok, _work_item} =
                WorkItems.another_round(scope, work_item, attempt(work_item), round)
 
-      assert %DispatchRun{state: :waiting, step: "explore", stage_id: @shape} =
+      assert %DispatchRun{state: :waiting, step: "workflow", stage_id: @shape} =
                run = newest_run(work_item)
 
       assert run.workflow == "shape-a-ticket"
@@ -2931,7 +2955,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert {:ok, _work_item} =
                WorkItems.another_round(scope, work_item, attempt(work_item), round)
 
-      assert %DispatchRun{state: :waiting, step: "explore", stage_id: @shape} =
+      assert %DispatchRun{state: :waiting, step: "workflow", stage_id: @shape} =
                run = newest_run(work_item)
 
       assert run.workflow == "shape-a-ticket"
@@ -3068,7 +3092,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert {:ok, _work_item} =
                WorkItems.another_round(scope, work_item, attempt(work_item), round)
 
-      assert %DispatchRun{state: :waiting, step: "explore", stage_id: @explore} =
+      assert %DispatchRun{state: :waiting, step: "workflow", stage_id: @explore} =
                run = newest_run(work_item)
 
       assert run.workflow == first_workflow(work_item)
@@ -3480,14 +3504,16 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
   end
 
   describe "after a move back to Explore" do
-    test "Shape's tab has the artifacts once, above the tabs", %{conn: conn, scope: scope} do
+    test "Shape's tab has the artifacts once, in its record block", %{conn: conn, scope: scope} do
       work_item = decided_at_gate!(scope)
       {:ok, _moved} = Stages.move(scope, work_item, @explore, nil, expect_stage: @shape)
 
+      # The move back withdrew the confirmation, so nothing is above the tabs, as at a
+      # first Explore.
       {:ok, view, _html} = live(conn, stage(scope, work_item.number))
 
-      assert has_element?(view, "#work-item-flow #work-item-artifact-list")
-      refute has_element?(view, "#work-item-record #work-item-artifacts")
+      refute has_element?(view, "#work-item-flow #work-item-artifact-list")
+      assert has_element?(view, "#work-item-record #work-item-artifact-list")
     end
 
     test "the notes above the tabs leave out a comment that Explore's approval closed",
@@ -3573,7 +3599,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     end
   end
 
-  describe "a stage passed over whole by a track (A-23)" do
+  describe "a stage passed over whole by a track" do
     # Explore's gate offers Standard and Fast track; Shape runs shape-a-ticket on Standard
     # only.
     defp tracked!(scope) do
@@ -3684,7 +3710,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       stages =
         Enum.map(document["stages"], fn
           %{"id" => @explore, "gate" => gate} = stage ->
-            %{stage | "gate" => Map.put(gate, "tracks", ["standard", "fast"])}
+            %{stage | "gate" => Map.put(gate, "tracks", ["standard", "fast-track"])}
 
           %{"id" => @shape} = stage ->
             Map.put(stage, "when", %{"track" => "standard"})
@@ -3708,7 +3734,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         |> Map.put("stages", stages)
         |> Map.put("tracks", [
           %{"id" => "standard", "name" => "Standard"},
-          %{"id" => "fast", "name" => "Fast track"}
+          %{"id" => "fast-track", "name" => "Fast track"}
         ])
 
       {:ok, _version} = Processes.save(scope, scope.workspace, document)
@@ -3718,7 +3744,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         |> taken_in_fixture()
         |> end_run!(understood_result())
 
-      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "fast")
+      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "fast-track")
 
       work_item = work_item |> reload() |> end_run!(fn run, _registered -> passed!(run) end)
       assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
@@ -3761,7 +3787,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         end
       end
 
-      # The same two records, now passed over for the condition {feedback: new} (A-27).
+      # The same two records, now passed over for the condition {feedback: new}.
       for {negated, words} <- [
             {false, "did not run: no member wrote new feedback."},
             {true, "did not run: a member wrote new feedback."}
@@ -3898,17 +3924,17 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
                "#{ApiaryWeb.People.short(scope.user.email)} moved the work item past Explore's gate on 14 Nov 2025, so it runs Fast track. Fast track skips Build."
     end
 
-    # Explore's gate offers Fast track first, Standard second; Shape runs on Standard only.
-    # The work item is on Standard, escalated in Build, and a switch puts it on Fast track,
-    # which passes Shape over. The decisions are dated before the switch, the switch and
-    # the pass-over as `moved!/1` dates them.
+    # Explore's gate offers Fast track first, then Standard and Express; Shape runs on
+    # Standard only. The work item is on Express, which passed Shape over, escalated in
+    # Build, and a switch puts it on Fast track, which passes Shape over too. The decisions
+    # are dated before the switch, the switch and the pass-over as `moved!/1` dates them.
     defp switched!(scope) do
       document = Processes.default_document("software")
 
       stages =
         Enum.map(document["stages"], fn
           %{"id" => @explore, "gate" => gate} = stage ->
-            %{stage | "gate" => Map.put(gate, "tracks", ["fast-track", "standard"])}
+            %{stage | "gate" => Map.put(gate, "tracks", ["fast-track", "standard", "express"])}
 
           %{"id" => @shape} = stage ->
             Map.merge(stage, %{
@@ -3929,14 +3955,14 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         |> Map.put("stages", stages)
         |> Map.put("tracks", [
           %{"id" => "standard", "name" => "Standard"},
-          %{"id" => "fast-track", "name" => "Fast track"}
+          %{"id" => "fast-track", "name" => "Fast track"},
+          %{"id" => "express", "name" => "Express"}
         ])
 
       {:ok, version} = Processes.save(scope, scope.workspace, document)
       work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
-      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "standard")
-      {:ok, at_build} = Stages.approve(scope, reload(work_item), nil, expect_stage: @shape)
-      assert %WorkItem{stage_id: @build} = at_build
+      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "express")
+      assert %WorkItem{stage_id: @build} = reload(work_item)
 
       {1, _rows} =
         Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
@@ -4060,12 +4086,22 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     end
   end
 
-  describe "an approval with a track (A-23)" do
+  describe "an approval with a track" do
     test "the gate takes the track through the page's action, and says what a refusal needs" do
       flow = %{stage: %{name: "Shape"}}
 
       assert ApiaryWeb.WorkItemLive.Show.refused({:track_not_offered, "express"}, flow) ==
                "Choose a track that the gate of Shape offers. It does not offer express."
+    end
+
+    test "a track that skips a stage the work item went through is refused with that stage" do
+      flow = %{stage: %{name: "Explore"}}
+
+      assert ApiaryWeb.WorkItemLive.Show.refused(
+               {:track_skips_entered, "Fast track", "Shape"},
+               flow
+             ) ==
+               "Choose another track. Fast track skips Shape, which this work item already went through."
     end
 
     test "an approval refused for the artifact store says to try again" do
@@ -4151,7 +4187,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     end
   end
 
-  describe "a gate after a move back (A-20)" do
+  describe "a gate after a move back" do
     test "Shape's tab and gate show the spec that a person's approval at Build listed",
          %{conn: conn, scope: scope} do
       # Shape's run pushes spec 1, and a person approves it.
@@ -4212,7 +4248,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     end
   end
 
-  describe "every version an approval records has a frame (A-20)" do
+  describe "every version an approval records has a frame" do
     # The public ids of the versions whose frames the page draws on the tab.
     defp drawn(view, work_item) do
       frames = :sys.get_state(view.pid).socket.assigns.frames
@@ -5232,6 +5268,47 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(view, "#work-item-explore-gate-track-standard input[checked]")
     end
 
+    # Explore's gate approved with Standard, Shape entered, then a move back to Explore whose
+    # run proposes Fast track again.
+    defp back_from_shape!(scope) do
+      work_item = at_explore_gate!(scope)
+      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "standard")
+      assert %WorkItem{stage_id: @shape} = reload(work_item)
+      {:ok, _back} = Stages.move(scope, reload(work_item), @explore, nil, expect_stage: @shape)
+      work_item |> reload() |> end_run!(proposing("fast-track"))
+    end
+
+    test "after a move back from Shape, Explore's gate has no Fast track radio, and says why", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = back_from_shape!(scope)
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
+
+      refute has_element?(view, "#work-item-explore-gate-track-fast-track")
+      refute has_element?(view, "#work-item-explore-gate-track input[value=fast-track]")
+      assert has_element?(view, "#work-item-explore-gate-track-standard input[checked]")
+
+      assert has_element?(
+               view,
+               "#work-item-explore-gate-track-fast-track-skipped",
+               "Fast track is not offered, because this work item already went through Shape."
+             )
+    end
+
+    test "Explore's gate before Shape has no line about a track left out", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = at_explore_gate!(scope)
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
+
+      assert has_element?(view, "#work-item-explore-gate-track-fast-track")
+      refute has_element?(view, "#work-item-explore-gate-track-fast-track-skipped")
+    end
+
     test "typing a comment is no pick of the selected track", %{conn: conn, scope: scope} do
       work_item = at_explore_gate!(scope)
 
@@ -6065,7 +6142,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     end
   end
 
-  describe "the person's gate's blocks (A-24)" do
+  describe "the person's gate's blocks" do
     @verify "st_m1mqbeywdg"
 
     defp track_flow(track, sequence),

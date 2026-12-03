@@ -140,13 +140,13 @@ defmodule Apiary.Artifacts.Format do
   # the acceptance criteria and the verification formats, copied from qory, bound a
   # document by its size, 1 MiB. Their lists are bounded here by the values in all, and
   # their objects by the most members one has, a question's 11, a review comment's 7, a
-  # criterion's 4 and the verification's 4.
+  # criterion's 4 and the verification's 5.
   @unbounded_lists %{
     "questions" => [list: 65_536, members: 11],
     "review-comments" => [list: 65_536, members: 7],
     "proposal-sources" => [list: 65_536, members: 6],
     "acceptance-criteria" => [list: 65_536, members: 4],
-    "verification" => [list: 65_536, members: 4]
+    "verification" => [list: 65_536, members: 5]
   }
 
   # A proposal's images by their extension, in lower case.
@@ -1019,13 +1019,17 @@ defmodule Apiary.Artifacts.Format do
   defp earlier(id, _index, word), do: "the id #{id} is the id of an earlier #{word}"
 
   # Why a document was refused before JSV found a failing place in it, at its root.
-  defp refused(:limits),
+  @doc false
+  # refused/1 is the place and the words of a document that `CustomSchema.validate/2`
+  # returns `:limits`, `:budget` or `:unbuildable` for.
+  @spec refused(:limits | :budget | :unbuildable) :: SchemaError.t()
+  def refused(:limits),
     do: SchemaError.detail("#", "the document has more values, or longer ones, than allowed")
 
-  defp refused(:budget),
+  def refused(:budget),
     do: SchemaError.detail("#", "the check of the document took more time or memory than allowed")
 
-  defp refused(_unbuildable), do: SchemaError.detail("#", "the JSON Schema cannot be read")
+  def refused(_unbuildable), do: SchemaError.detail("#", "the JSON Schema cannot be read")
 
   ## Reading
 

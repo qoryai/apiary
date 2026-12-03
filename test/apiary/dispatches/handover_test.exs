@@ -28,6 +28,7 @@ defmodule Apiary.Dispatches.HandoverTest do
   alias Apiary.WorkItems.WorkItem
   alias Apiary.PublicGitServer
   alias Apiary.QoryHarnessFixture
+  alias ApiaryWeb.Contract.DispatchAnswer
 
   @moduletag needs: :factory
 
@@ -172,7 +173,8 @@ defmodule Apiary.Dispatches.HandoverTest do
       assert claimed.run.id == queued.id
       assert claimed.work_item.id == work_item.id
       assert claimed.documents.domain == "software"
-      assert claimed.documents.target == %{system: "forge.example.com", path: "acme/shop"}
+      assert claimed.documents.target == WorkItem.target(work_item)
+      assert %{system: "forge.example.com", path: "acme/shop"} = claimed.documents.target
       assert claimed.documents.work_item.id == work_item.id
       assert claimed.gateway_url == ctx.gateway.url
 
@@ -209,7 +211,7 @@ defmodule Apiary.Dispatches.HandoverTest do
              }
 
       assert run.registration_about == %{
-               "kind" => "explore",
+               "kind" => "explore-a-ticket",
                "subjects" => [%{"type" => "work_item", "ref" => work_item.public_id}]
              }
 
@@ -307,8 +309,28 @@ defmodule Apiary.Dispatches.HandoverTest do
       for key <- ~w(answers proposal changes facts solution),
           do: refute(Map.has_key?(inputs, key))
 
-      assert inputs["target"] == %{"system" => "forge.example.com", "path" => "acme/shop"}
+      assert inputs["target"] == %{
+               "collection" => work_item.target_collection_external_ref,
+               "address" => %{"system" => "forge.example.com", "path" => "acme/shop"}
+             }
+
       assert inputs["domain"] == "software"
+    end
+
+    test "of a target with no address: no labels, and no QORY_RUN_SYSTEM", ctx do
+      {_work_item, queued} =
+        queued!(ctx, %{
+          target_collection_external_ref: "Q_support",
+          target_system: nil,
+          target_path: nil
+        })
+
+      claimed = claimed!(ctx)
+      run = Repo.get!(Run, claimed.registered.id)
+
+      assert run.registration_labels == %{}
+      refute Map.has_key?(run.registration_variables || %{}, "QORY_RUN_SYSTEM")
+      assert queue_run!(queued).state == :claimed
     end
   end
 
@@ -323,10 +345,7 @@ defmodule Apiary.Dispatches.HandoverTest do
       assert claimed.documents.work_item == nil
       assert claimed.documents.domain == "software"
 
-      assert claimed.documents.target == %{
-               system: collection.target_system,
-               path: collection.target_path
-             }
+      assert claimed.documents.target == Apiary.Adapters.Collection.target(collection)
 
       assert Jason.encode!(claimed.documents.inputs) ==
                ~s({"version":1,"environment_ref":"env-1"})
@@ -399,7 +418,7 @@ defmodule Apiary.Dispatches.HandoverTest do
             [ended_at: DateTime.utc_now(), ended_reason: :not_listed],
             [workspace_id: nil],
             [workspace_id: other.id],
-            [target_system: nil, target_path: nil]
+            [target_collection_external_ref: nil, target_system: nil, target_path: nil]
           ] do
         {collection, queued} = prebuild!(ctx)
         before = dispatches()
@@ -457,10 +476,13 @@ defmodule Apiary.Dispatches.HandoverTest do
     test "a run that cannot be stored is unavailable, and nothing is written", ctx do
       {_work_item, queued} = queued!(ctx)
 
-      # A run of the queue with no record, as the previous release queued it, and a row of
-      # the run's id in the workspace already, which no product path writes: the
-      # registered run cannot be inserted.
-      :ok = Apiary.RunEventsFixtures.forget_queued!(queued.id)
+      # The queued run's record set to another run id, and a row of the run's id in the
+      # workspace already, which no product path writes: the registered run cannot be
+      # stored.
+      {1, _rows} =
+        Repo.update_all(from(r in Run, where: r.dispatch_run_id == ^queued.id),
+          set: [node_run_id: Ecto.UUID.generate()]
+        )
 
       in_the_way =
         Repo.insert!(%Run{
@@ -489,6 +511,26 @@ defmodule Apiary.Dispatches.HandoverTest do
 
       Repo.delete!(in_the_way)
       assert %{registered: %Run{}} = claimed!(ctx)
+    end
+
+    test "a run whose record is missing is unavailable, and nothing is written", ctx do
+      {_work_item, queued} = queued!(ctx)
+
+      # The record its queueing wrote, deleted, which no product path does while the run
+      # waits: the registration finds no record to update, and the claim makes none.
+      {1, _rows} = Repo.delete_all(from r in Run, where: r.dispatch_run_id == ^queued.id)
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert claim(ctx) == {:error, :unavailable}
+        end)
+
+      assert log =~ "a claim could not be made: Ecto.NoResultsError"
+      refute Repo.exists?(from r in Run, where: r.dispatch_run_id == ^queued.id)
+      assert runs() == 0
+      assert dispatches() == 0
+      assert queue_run!(queued).state == :waiting
+      assert Slots.held(ctx.pool.id) == 0
     end
   end
 
@@ -612,23 +654,27 @@ defmodule Apiary.Dispatches.HandoverTest do
     end
   end
 
-  # The target of the work items queued here, with `paths` its runs also read, saved as an
-  # owner saves them.
-  defp further!(ctx, paths) do
+  # The target of `work_item`, with `paths` its runs also read, each a collection of the
+  # target's adapter, saved as an owner saves them.
+  defp further!(ctx, work_item, paths) do
     :ok =
       Apiary.Runs.Target.insert_new(ctx.scope.organisation.id, ctx.scope.workspace.id, [
-        %{system: "forge.example.com", path: "acme/shop"}
+        WorkItem.target(work_item)
       ])
 
-    target = Apiary.Targets.get(ctx.scope, "forge.example.com", "acme/shop")
+    target =
+      ctx.scope
+      |> Apiary.Targets.get("forge.example.com", "acme/shop")
+      |> further_collections_fixture(String.split(paths, "\n", trim: true))
+
     {:ok, target} = Apiary.Targets.set_further_repositories(ctx.scope, target, paths)
     target
   end
 
   describe "the further repositories of the run's target" do
     test "follow its repository in QORY_RUN_REPOSITORIES, in the order saved", ctx do
-      further!(ctx, "acme/docs\nacme/tools")
-      {_work_item, _queued} = queued!(ctx)
+      {work_item, _queued} = queued!(ctx)
+      further!(ctx, work_item, "acme/docs\nacme/tools")
 
       run = Repo.get!(Run, claimed!(ctx).registered.id)
 
@@ -645,8 +691,8 @@ defmodule Apiary.Dispatches.HandoverTest do
     end
 
     test "an empty saved list gives the repositories label its repository alone", ctx do
-      further!(ctx, "")
-      {_work_item, _queued} = queued!(ctx)
+      {work_item, _queued} = queued!(ctx)
+      further!(ctx, work_item, "")
 
       assert Repo.get!(Run, claimed!(ctx).registered.id).registration_labels == %{
                "forge" => "forge.example.com",
@@ -657,14 +703,30 @@ defmodule Apiary.Dispatches.HandoverTest do
 
     test "a saved list that breaks the rules now ends the run variables_invalid at the claim",
          ctx do
-      target = further!(ctx, "acme/docs")
+      {work_item, queued} = queued!(ctx)
+      target = further!(ctx, work_item, "acme/docs")
 
       {1, _rows} =
         Repo.update_all(from(t in Apiary.Runs.Target, where: t.id == ^target.id),
           set: [further_repositories: ["other/docs"]]
         )
 
-      {_work_item, queued} = queued!(ctx)
+      assert claim(ctx) == {:ok, :none}
+      ended!(ctx, queued, :variables_invalid)
+    end
+
+    test "a saved path whose collection ended ends the run variables_invalid at the claim",
+         ctx do
+      {work_item, queued} = queued!(ctx)
+      target = further!(ctx, work_item, "acme/docs")
+
+      {1, _rows} =
+        Repo.update_all(
+          from(c in Apiary.Adapters.Collection,
+            where: c.adapter_id == ^target.adapter_id and c.target_path == "acme/docs"
+          ),
+          set: [ended_at: DateTime.utc_now(), ended_reason: :not_listed]
+        )
 
       assert claim(ctx) == {:ok, :none}
       ended!(ctx, queued, :variables_invalid)
@@ -1172,8 +1234,8 @@ defmodule Apiary.Dispatches.HandoverTest do
       queued = walked!(ctx, Qory.git(), "main", QoryHarnessFixture.commit())
       QoryHarnessFixture.serve!()
 
-      # Queued before the first read of the Qory harness, at a step other than explore: it
-      # is known not to be a run of Explore without the files.
+      # Queued before the first read of the Qory harness, with the column NULL: the claim
+      # reads the harness once, and keeps no files.
       {1, _rows} =
         Repo.update_all(from(r in DispatchRun, where: r.id == ^queued.id),
           set: [explore: nil, step: "build", workflow: "explore-a-ticket"]
@@ -1184,40 +1246,6 @@ defmodule Apiary.Dispatches.HandoverTest do
 
       assert claimed!(ctx).run.id == queued.id
       assert ref_reads() == 1
-      assert %DispatchRun{explore: false} = queue_run!(queued)
-    end
-
-    test "a run not known to be a run of Explore stays queued, with no read, and is claimed once it is known",
-         ctx do
-      queued = walked!(ctx, Qory.git(), "main", QoryHarnessFixture.commit())
-      QoryHarnessFixture.serve!()
-
-      # Queued before the first read of the Qory harness: no files kept, the column NULL,
-      # and a process version made from no commit of the harness.
-      {1, _rows} =
-        Repo.update_all(from(r in DispatchRun, where: r.id == ^queued.id),
-          set: [explore: nil, workflow: "explore-a-ticket"]
-        )
-
-      {_count, _rows} =
-        Repo.update_all(
-          from(v in Apiary.Processes.Version, where: v.workspace_id == ^queued.workspace_id),
-          set: [template: %{"type" => "qory.software", "version" => 1}]
-        )
-
-      {_count, _rows} = Repo.delete_all("qory_harness_heads")
-      {_count, _rows} = Repo.delete_all("qory_harness_files")
-
-      # A read of its walk stores no files, so the claim reads nothing.
-      assert claim(ctx) == {:ok, :none}
-      assert ref_reads() == 0
-      assert %DispatchRun{state: :waiting, explore: nil} = queue_run!(queued)
-
-      # The first read keeps the files: the next claim sets the column and takes the run.
-      {:ok, _commit} = Qory.read({:branch, "main"})
-
-      assert claimed!(ctx).run.id == queued.id
-      assert %DispatchRun{explore: true} = queue_run!(queued)
     end
   end
 
@@ -1243,7 +1271,7 @@ defmodule Apiary.Dispatches.HandoverTest do
 
       {1, _rows} =
         Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-          set: [target_system: nil, target_path: nil]
+          set: [target_collection_external_ref: nil, target_system: nil, target_path: nil]
         )
 
       assert claim(ctx) == {:ok, :none}
@@ -1338,11 +1366,17 @@ defmodule Apiary.Dispatches.HandoverTest do
     test "has the domain's target labels, and no run variables", ctx do
       with_domain(ctx.scope, "example")
 
-      {_work_item, _queued} =
+      {work_item, _queued} =
         queued!(ctx, %{target_system: "ads.example.com", target_path: "accounts/1234/-a"})
 
       claimed = claimed!(ctx)
-      assert claimed.documents.target == %{system: "ads.example.com", path: "accounts/1234/-a"}
+
+      assert claimed.documents.target == %{
+               adapter_id: work_item.adapter_id,
+               collection_external_ref: "accounts/1234/-a",
+               system: "ads.example.com",
+               path: "accounts/1234/-a"
+             }
 
       run = Repo.get!(Run, claimed.registered.id)
 
@@ -1354,9 +1388,39 @@ defmodule Apiary.Dispatches.HandoverTest do
       assert run.registration_variables == nil
     end
 
+    test "of a work item whose target has no address: the claim has its target", ctx do
+      with_domain(ctx.scope, "example")
+
+      {work_item, queued} =
+        queued!(ctx, %{
+          target_collection_external_ref: "Q_support",
+          target_system: nil,
+          target_path: nil
+        })
+
+      claimed = claimed!(ctx)
+      assert {claimed.run.id, claimed.work_item.id} == {queued.id, work_item.id}
+
+      assert claimed.documents.target == %{
+               adapter_id: work_item.adapter_id,
+               collection_external_ref: "Q_support",
+               system: nil,
+               path: nil
+             }
+
+      # The documents and the input write the target without an address member.
+      documents = claimed.documents |> DispatchAnswer.documents() |> Jason.encode!()
+      assert Jason.decode!(documents)["target"] == %{"collection" => "Q_support"}
+      assert inputs(claimed)["target"] == %{"collection" => "Q_support"}
+
+      assert queue_run!(queued).state == :claimed
+    end
+
     test "of a work item with no target: its domain, no target, an input without one", ctx do
       with_domain(ctx.scope, "example")
-      {work_item, queued} = queued!(ctx, %{target_system: nil, target_path: nil})
+
+      {work_item, queued} =
+        queued!(ctx, %{target_collection_external_ref: nil, target_system: nil, target_path: nil})
 
       claimed = claimed!(ctx)
       assert {claimed.run.id, claimed.work_item.id} == {queued.id, work_item.id}
@@ -1901,10 +1965,10 @@ defmodule Apiary.Dispatches.HandoverTest do
       %Dispatch{late_machine_at: late} = dispatch!(claimed)
       assert DateTime.diff(late, claimed_at, :second) >= 70 * 60
 
-      # 90 + 60 minutes from the claim is too early, and so is a microsecond before the
+      # 100 + 60 minutes from the claim is too early, and so is a microsecond before the
       # net counted from the dispatched.
-      net = DateTime.add(late, (90 + 60) * 60, :second)
-      Dispatches.sweep(DateTime.add(claimed_at, (90 + 60) * 60, :second))
+      net = DateTime.add(late, (100 + 60) * 60, :second)
+      Dispatches.sweep(DateTime.add(claimed_at, (100 + 60) * 60, :second))
       Dispatches.sweep(DateTime.add(net, -1, :microsecond))
       assert Slots.held(ctx.pool.id) == 1
 

@@ -123,7 +123,7 @@ defmodule ApiaryPro.WorkspaceOperatorsTest do
   end
 
   describe "schema_change_line/1" do
-    @operator_step "To change the schema, ask the operator of this workspace."
+    @operator_step "Set by the harness. To change it, ask the operator of this workspace."
 
     # A person of the operator, at `operator_level`, made an admin of the organisation.
     defp scope_of_operator_person_who_is_org_admin(ctx, operator_level) do

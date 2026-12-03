@@ -31,23 +31,40 @@ defmodule ApiaryWeb.SecretLive.Index do
     once: the page never renders it, nor keeps it in an assign, so the field is empty
     after a save and after a refused one, and the form the context hands back holds none
     (`Apiary.Secrets.change_secret/2`).
+  - **Package sources** (`Apiary.Secrets.PackageSource`, with the features `factory` and
+    `secrets`): New secret and Edit name and note have the part "Package source for
+    checks", a checkbox and, once it is ticked, the hosts, the paths and the sign-in, with
+    a user name or a header name as the sign-in takes one. The part's fields show and hide
+    in the browser alone, by the checkbox and the choice (`package_part/1`); the page
+    reads them only when the checkbox is ticked, and saves them with the secret
+    (`Apiary.Secrets.create_secret/2`, `Apiary.Secrets.update_secret/3`). The list marks
+    such a secret "Package source", and its menu has no Add value, as it takes one value.
   - **Model provider keys** (`Apiary.Secrets.list_provider_keys/2`, with the features
     `factory` and `secrets`): the secrets whose values are the keys of a model provider
     added for this workspace alone, in the Secrets tab among the others, each with its
     provider's name, "Model provider key", and a mask on each value's line, never the key.
-    Add value, Change value, Rename value and Delete value write them as the provider's
-    keys (`Apiary.Connections.add_provider_key/4` to
-    `Apiary.Connections.delete_provider_key/3`), under `provider.write`; Add value and
-    Change value also take the key's settings, Resets and Pause for
-    (`Apiary.ModelKeys.Setting`), written with it. Delete secret is refused while the
-    provider links the secret, and Edit name and note is not offered.
+    Change value and Delete value write them as the provider's keys
+    (`Apiary.Connections.set_provider_key/5`, `Apiary.Connections.update_provider_key/4`
+    and `Apiary.Connections.delete_provider_key/3`), under `provider.write`; Change value
+    also takes the key's settings, Resets and Pause for (`Apiary.ModelKeys.Setting`),
+    written with it. A key is added in Organisation settings › Model provider keys, and
+    renamed on its Edit key there: such a secret has no Add value and no Rename value. For
+    a provider whose keys are logins (`Apiary.ModelKeys.Login`), Change value has the
+    button Sign in with ChatGPT in place of the Value field (a device sign-in,
+    `Apiary.ModelKeys.DeviceSignIn`), and a save before the person has signed in writes
+    nothing.
+    Delete secret is refused while the provider links the secret, and Edit name and note is
+    not offered.
   - **Variables** (`Apiary.Variables`): the workspace's variables, each with its value, which
     is plain configuration, its lock, and the targets that override the value or whose
     value a lock sets aside, from their resolution
     (`Apiary.Variables.repository_overrides/1`). New variable, Change value, Lock and
     Unlock, Delete variable, and the targets of a variable. A name beginning
     `QORY_` is refused by the context; any other name on Forager's deny list is
-    saved, and the page warns (`Apiary.Variables.Denied`).
+    saved, and the page warns (`Apiary.Variables.Denied`), as it does for an `AGENT_`
+    name whose name without the prefix is on the list (`Apiary.Variables.Agent`). On every
+    view of the tab, a line under the line of what a run receives says which variables the
+    agent reads.
 
   Every member reads both views; owners and admins change them (`secret.write`,
   `variable.edit`), and a reader who may not sees the page without its controls, and
@@ -60,10 +77,10 @@ defmodule ApiaryWeb.SecretLive.Index do
 
   alias Apiary.{Access, Connections, ModelKeys, Secrets, Variables}
   alias Apiary.Connections.Connection
-  alias Apiary.ModelKeys.Setting
-  alias Apiary.Secrets.{Secret, Value}
-  alias Apiary.Variables.{Denied, Variable}
-  alias ApiaryWeb.{ModelKeyComponents, People, SettingsComponents, UserAuth}
+  alias Apiary.ModelKeys.{Identity, Login, Setting}
+  alias Apiary.Secrets.{PackageSource, Secret, Value}
+  alias Apiary.Variables.{Agent, Denied, Variable}
+  alias ApiaryWeb.{ModelKeyComponents, ModelKeyDevice, People, SettingsComponents, UserAuth}
   alias ApiaryWeb.SecretLive.Query
 
   # The acts of each view, each at a path of its own.
@@ -122,7 +139,10 @@ defmodule ApiaryWeb.SecretLive.Index do
         cancel_by="patch"
       >
         <:description :if={@sentence}>{@sentence}</:description>
-        <.not_on_runs>{not_on_runs_words(@view)}</.not_on_runs>
+        <div class="grid gap-1">
+          <.not_on_runs>{not_on_runs_words(@view)}</.not_on_runs>
+          <.agent_line :if={@view == :variables} />
+        </div>
         <.form_page {assigns} />
       </.page_form>
     </Layouts.app>
@@ -142,7 +162,7 @@ defmodule ApiaryWeb.SecretLive.Index do
         tokens: Query.tokens(assigns.query),
         shown:
           if(assigns.view == :secrets,
-            do: Query.secrets(assigns.secrets, assigns.query),
+            do: Query.secrets(assigns.secrets, assigns.query, assigns.identities),
             else: Query.variables(assigns.variables, assigns.targets, assigns.query)
           ),
         listed: if(assigns.view == :secrets, do: assigns.secrets, else: assigns.variables)
@@ -192,6 +212,7 @@ defmodule ApiaryWeb.SecretLive.Index do
         <div id="secrets-tabs-panel" class="grid gap-5">
           <div class="-mt-2 grid gap-1">
             <.not_on_runs>{not_on_runs_words(@view)}</.not_on_runs>
+            <.agent_line :if={@view == :variables} />
             <p
               :if={(@view == :secrets && !@may_write) || (@view == :variables && !@may_edit)}
               id="secrets-read-only"
@@ -251,6 +272,23 @@ defmodule ApiaryWeb.SecretLive.Index do
     do: gettext("A run receives these variables when it starts. A change reaches the next run.")
 
   defp not_on_runs_words(_view), do: gettext("A run receives only its security policy.")
+
+  # Under the line of what a run receives, on every view of the Variables tab: which
+  # variables the agent reads (`Apiary.Variables.Agent`).
+  defp agent_line(assigns) do
+    ~H"""
+    <p id="variables-agent" class="pl-[22px] text-[13px]/5 text-muted">
+      <.rich text={
+        rich_gettext(
+          "The agent reads only variables whose names start with %{prefix}, without the prefix. For example, it reads %{example} as %{stripped}.",
+          prefix: {:code, "AGENT_"},
+          example: {:code, "AGENT_TEST_USER"},
+          stripped: {:code, "TEST_USER"}
+        )
+      } />
+    </p>
+    """
+  end
 
   ## The secrets
 
@@ -351,8 +389,8 @@ defmodule ApiaryWeb.SecretLive.Index do
       id="secrets"
       label={gettext("Secrets")}
       rows={secret_rows(@shown)}
-      row_id={&row_id/1}
-      confirming={secret_confirming(@act, @secret, @value)}
+      row_id={&row_id(&1, @identities)}
+      confirming={secret_confirming(@act, @secret, @value, @identities)}
     >
       <:col :let={row} label={gettext("Name")} kind="title">
         <%= case row do %>
@@ -362,7 +400,7 @@ defmodule ApiaryWeb.SecretLive.Index do
               <span :if={secret.note} class="q-side" title={secret.note}>{secret.note}</span>
               <span
                 :if={@keys[secret.id]}
-                id={"#{row_id(row)}-provider"}
+                id={"#{row_id(row, @identities)}-provider"}
                 class="q-side"
                 title={@keys[secret.id].name}
               >
@@ -372,9 +410,18 @@ defmodule ApiaryWeb.SecretLive.Index do
           <% {:value, secret, value} -> %>
             <span class="flex items-center gap-1.5 pl-4 text-[12.5px] font-normal text-muted">
               <.icon name="hero-arrow-turn-down-right-micro" class="size-3.5 text-faint" />
-              <span class="font-mono" id={"#{row_id(row)}-value-id"}>{value.value_id}</span>
-              <span :if={@keys[secret.id]} class="font-mono text-faint" aria-hidden="true">
-                ••••••••••••
+              <span
+                :if={@keys[secret.id]}
+                id={"#{row_id(row, @identities)}-value-id"}
+              >
+                {@identities[value.id]}
+              </span>
+              <span
+                :if={!@keys[secret.id]}
+                class="font-mono"
+                id={"#{row_id(row, @identities)}-value-id"}
+              >
+                {value.value_id}
               </span>
             </span>
         <% end %>
@@ -382,7 +429,7 @@ defmodule ApiaryWeb.SecretLive.Index do
       <:col :let={row} label={gettext("Values")}>
         <%= case row do %>
           <% {:secret, secret} -> %>
-            {values_words(secret, @keys)}
+            {values_words(secret, @keys, @package_shown)}
           <% {:value, _secret, _value} -> %>
         <% end %>
       </:col>
@@ -401,7 +448,7 @@ defmodule ApiaryWeb.SecretLive.Index do
             </span>
             <span
               :if={Map.get(@uses, secret.id, []) != []}
-              id={"#{row_id(row)}-used-by"}
+              id={"#{row_id(row, @identities)}-used-by"}
               class="q-cut"
               title={used_by(@uses, secret.id)}
             >
@@ -416,11 +463,13 @@ defmodule ApiaryWeb.SecretLive.Index do
           row={row}
           scope={@current_scope}
           key={key_row?(row, @keys)}
+          identities={@identities}
         />
       </:action>
       <:confirm :let={row}>
         <.secret_confirm
           row={row}
+          identities={@identities}
           refusal={@refusal}
           cancel={list_path(@current_scope, :secrets, @query)}
         />
@@ -429,10 +478,15 @@ defmodule ApiaryWeb.SecretLive.Index do
     """
   end
 
-  # How many values a secret has; for a model provider's keys, after "Model provider key".
-  defp values_words(%Secret{values: [%Value{value_id: nil}]}, _keys), do: gettext("One value")
+  # How many values a secret has; for a model provider's keys, after "Model provider key",
+  # and for a package source, where the part is shown, after "Package source".
+  defp values_words(%Secret{values: [%Value{value_id: nil}]} = secret, _keys, package_shown) do
+    if package_shown and package_source?(secret),
+      do: Enum.join([gettext("Package source"), gettext("One value")], " · "),
+      else: gettext("One value")
+  end
 
-  defp values_words(%Secret{} = secret, keys) do
+  defp values_words(%Secret{} = secret, keys, _package_shown) do
     count =
       ngettext("%{number} value", "%{number} values", length(secret.values),
         number: Format.number(length(secret.values))
@@ -442,6 +496,9 @@ defmodule ApiaryWeb.SecretLive.Index do
       do: Enum.join([gettext("Model provider key"), count], " · "),
       else: count
   end
+
+  defp package_source?(%Secret{package_source: %PackageSource{}}), do: true
+  defp package_source?(%Secret{}), do: false
 
   # A secret is one row; a secret with several values, or one value with a value id, has
   # a line under it for each value, with the value's own acts.
@@ -456,8 +513,14 @@ defmodule ApiaryWeb.SecretLive.Index do
   defp key_row?({:secret, secret}, keys), do: Map.has_key?(keys, secret.id)
   defp key_row?({:value, secret, _value}, keys), do: Map.has_key?(keys, secret.id)
 
-  defp row_id({:secret, secret}), do: "secret-#{secret.public_id}"
-  defp row_id({:value, secret, value}), do: "secret-#{secret.public_id}-#{value.value_id}"
+  # The id of a row in the page's source. The page shows a model key by its identity line,
+  # not its value id: its row has the key's row id, which is in `identities`.
+  defp row_id({:secret, secret}, _identities), do: "secret-#{secret.public_id}"
+
+  defp row_id({:value, secret, value}, identities) do
+    segment = if Map.has_key?(identities, value.id), do: value.id, else: value.value_id
+    "secret-#{secret.public_id}-#{segment}"
+  end
 
   # The names of what uses a secret, as its Used by cell shows them and as its title holds
   # them whole.
@@ -509,6 +572,7 @@ defmodule ApiaryWeb.SecretLive.Index do
   attr :row, :any, required: true
   attr :scope, :any, required: true
   attr :key, :boolean, default: false, doc: "a model provider's keys, whose name stays"
+  attr :identities, :map, default: %{}, doc: "the identity line of each model key, by row id"
 
   defp secret_menu(%{row: {:secret, secret}} = assigns) do
     assigns = assign(assigns, secret: secret, one: match?([%Value{value_id: nil}], secret.values))
@@ -527,6 +591,7 @@ defmodule ApiaryWeb.SecretLive.Index do
         {gettext("Change value…")}
       </.menu_item>
       <.menu_item
+        :if={!@key and not package_source?(@secret)}
         id={"secret-#{@secret.public_id}-add"}
         patch={secret_path(@scope, @secret, :add_value)}
         aria-label={gettext("Add value to %{name}", name: @secret.name)}
@@ -554,21 +619,25 @@ defmodule ApiaryWeb.SecretLive.Index do
   end
 
   defp secret_menu(%{row: {:value, secret, value}} = assigns) do
-    assigns = assign(assigns, secret: secret, value: value, id: row_id(assigns.row))
+    assigns =
+      assign(assigns,
+        secret: secret,
+        value: value,
+        id: row_id(assigns.row, assigns.identities),
+        shown: value_name(assigns.identities, value)
+      )
 
     ~H"""
     <.row_menu
       id={"#{@id}-menu"}
-      label={
-        gettext("Actions for %{value_id} of %{name}", value_id: @value.value_id, name: @secret.name)
-      }
+      label={gettext("Actions for %{value} of %{name}", value: @shown, name: @secret.name)}
     >
       <.menu_item
         id={"#{@id}-change"}
-        patch={value_path(@scope, @secret, @value, :change)}
+        patch={value_path(@scope, @secret, @value, :change, @key)}
         aria-label={
-          gettext("Change value %{value_id} of %{name}",
-            value_id: @value.value_id,
+          gettext("Change value %{value} of %{name}",
+            value: @shown,
             name: @secret.name
           )
         }
@@ -576,11 +645,12 @@ defmodule ApiaryWeb.SecretLive.Index do
         {gettext("Change value…")}
       </.menu_item>
       <.menu_item
+        :if={!@key}
         id={"#{@id}-rename"}
-        patch={value_path(@scope, @secret, @value, :rename)}
+        patch={value_path(@scope, @secret, @value, :rename, @key)}
         aria-label={
           gettext("Rename value %{value_id} of %{name}",
-            value_id: @value.value_id,
+            value_id: @shown,
             name: @secret.name
           )
         }
@@ -591,10 +661,10 @@ defmodule ApiaryWeb.SecretLive.Index do
       <.menu_item
         :if={length(@secret.values) > 1}
         id={"#{@id}-delete"}
-        patch={value_path(@scope, @secret, @value, :delete)}
+        patch={value_path(@scope, @secret, @value, :delete, @key)}
         aria-label={
-          gettext("Delete value %{value_id} of %{name}",
-            value_id: @value.value_id,
+          gettext("Delete value %{value} of %{name}",
+            value: @shown,
             name: @secret.name
           )
         }
@@ -724,7 +794,7 @@ defmodule ApiaryWeb.SecretLive.Index do
             id={"variable-#{variable.id}-denied"}
             hot
           >
-            {gettext("On Forager's deny list")}
+            {gettext("No run receives it")}
           </.state_word>
         </span>
       </:col>
@@ -975,6 +1045,7 @@ defmodule ApiaryWeb.SecretLive.Index do
         </div>
       </div>
       <.input field={@form[:note]} label={gettext("What it is for")} optional autocomplete="off" />
+      <.package_part :if={@package_shown} package={@package} errors={@package_errors} />
       <.page_form_foot
         id="secret-save"
         cancel={list_path(@current_scope, :secrets, @query)}
@@ -988,7 +1059,7 @@ defmodule ApiaryWeb.SecretLive.Index do
     """
   end
 
-  # A secret's name and what it is for: its values stay as they are.
+  # A secret's name, what it is for and its package source: its values stay as they are.
   defp form_page(%{act: :edit_secret} = assigns) do
     ~H"""
     <.form for={@form} id="secret-form" phx-submit="update_secret" class="grid gap-4" novalidate>
@@ -1002,6 +1073,7 @@ defmodule ApiaryWeb.SecretLive.Index do
         phx-mounted={JS.focus()}
       />
       <.input field={@form[:note]} label={gettext("What it is for")} optional autocomplete="off" />
+      <.package_part :if={@package_shown} package={@package} errors={@package_errors} />
       <.page_form_foot
         id="secret-save"
         cancel={list_path(@current_scope, :secrets, @query)}
@@ -1042,13 +1114,6 @@ defmodule ApiaryWeb.SecretLive.Index do
         phx-mounted={!@unnamed && JS.focus()}
       />
       <.value_field form={@form} />
-      <ModelKeyComponents.settings_fields
-        :if={@key_form}
-        form={@key_form}
-        errors={@key_errors}
-        subscription={@subscription}
-        limit_windows={@limit_windows}
-      />
       <.page_form_foot
         id="secret-save"
         cancel={list_path(@current_scope, :secrets, @query)}
@@ -1065,7 +1130,13 @@ defmodule ApiaryWeb.SecretLive.Index do
   defp form_page(%{act: :change_value} = assigns) do
     ~H"""
     <.form for={@form} id="secret-form" phx-submit="set_value" class="grid gap-4" novalidate>
-      <.value_field form={@form} label={gettext("New value")} focus />
+      <ModelKeyComponents.sign_in_with_chatgpt
+        :if={Login.provider?(@provider)}
+        id="secret-sign-in"
+        device={@device}
+        errors={ModelKeyDevice.errors(@form[:value])}
+      />
+      <.value_field :if={!Login.provider?(@provider)} form={@form} label={gettext("New value")} focus />
       <ModelKeyComponents.settings_fields
         :if={@key_form}
         form={@key_form}
@@ -1142,7 +1213,12 @@ defmodule ApiaryWeb.SecretLive.Index do
           id={"#{@form[:name].id}-hint"}
           class="text-[12.5px]/[18px] text-muted"
         >
-          {gettext("Letters, digits and _, starting with a letter or _.")}
+          <.rich text={
+            rich_gettext(
+              "Letters, digits and _, starting with a letter or _. If the agent needs the value, start the name with %{prefix}.",
+              prefix: {:code, "AGENT_"}
+            )
+          } />
         </p>
       </div>
       <.notice :if={@warning} kind={:warning}>
@@ -1253,6 +1329,11 @@ defmodule ApiaryWeb.SecretLive.Index do
     """
   end
 
+  # What a value is called: a model key by its identity line, a value of any other secret by
+  # its value id.
+  defp value_name(identities, %Value{} = value),
+    do: Map.get(identities, value.id) || value.value_id
+
   # The page's title, the act and what it acts on.
   defp form_title(%{act: :new_secret}), do: gettext("New secret")
 
@@ -1265,8 +1346,12 @@ defmodule ApiaryWeb.SecretLive.Index do
   defp form_title(%{act: :change_value, secret: secret, value: %Value{value_id: nil}}),
     do: gettext("Change the value of %{name}", name: secret.name)
 
-  defp form_title(%{act: :change_value, secret: secret, value: value}),
-    do: gettext("Change %{value_id} of %{name}", value_id: value.value_id, name: secret.name)
+  defp form_title(%{act: :change_value, secret: secret, value: value, identities: identities}),
+    do:
+      gettext("Change %{value} of %{name}",
+        value: value_name(identities, value),
+        name: secret.name
+      )
 
   defp form_title(%{act: :rename_value, secret: secret, value: value}),
     do: gettext("Rename %{value_id} of %{name}", value_id: value.value_id, name: secret.name)
@@ -1329,15 +1414,16 @@ defmodule ApiaryWeb.SecretLive.Index do
   ## The confirmations in place
 
   # The row of the secrets that asks to confirm: a secret's, or one of its values'.
-  defp secret_confirming(:delete_secret, %Secret{} = secret, _value),
-    do: row_id({:secret, secret})
+  defp secret_confirming(:delete_secret, %Secret{} = secret, _value, identities),
+    do: row_id({:secret, secret}, identities)
 
-  defp secret_confirming(:delete_value, %Secret{} = secret, %Value{} = value),
-    do: row_id({:value, secret, value})
+  defp secret_confirming(:delete_value, %Secret{} = secret, %Value{} = value, identities),
+    do: row_id({:value, secret, value}, identities)
 
-  defp secret_confirming(_act, _secret, _value), do: nil
+  defp secret_confirming(_act, _secret, _value, _identities), do: nil
 
   attr :row, :any, required: true
+  attr :identities, :map, default: %{}, doc: "the identity line of each model key, by row id"
   attr :refusal, :string, default: nil, doc: "why the context refused it, once it did"
   attr :cancel, :string, required: true
 
@@ -1372,14 +1458,18 @@ defmodule ApiaryWeb.SecretLive.Index do
   end
 
   defp secret_confirm(%{row: {:value, secret, value}} = assigns) do
-    assigns = assign(assigns, secret: secret, value: value, id: row_id(assigns.row))
+    assigns =
+      assign(assigns,
+        secret: secret,
+        value: value,
+        id: row_id(assigns.row, assigns.identities),
+        shown: value_name(assigns.identities, value)
+      )
 
     ~H"""
     <.inline_confirm
       id={"#{@id}-confirm"}
-      question={
-        gettext("Delete %{value_id} of %{name}?", value_id: @value.value_id, name: @secret.name)
-      }
+      question={gettext("Delete %{value} of %{name}?", value: @shown, name: @secret.name)}
       cancel={@cancel}
     >
       {gettext("The value is deleted, and the secret keeps its other values. This cannot be undone.")}
@@ -1522,6 +1612,118 @@ defmodule ApiaryWeb.SecretLive.Index do
     >
       {@refusal}
     </span>
+    """
+  end
+
+  attr :package, :map, required: true, doc: "the part's fields as the person left them"
+  attr :errors, :map, required: true, doc: "the messages of a refused save, by field"
+
+  # The part of New secret and Edit name and note that marks the secret as a package
+  # source: the checkbox, then its fields. The browser alone shows and hides them, with no
+  # event: the fields while the checkbox is ticked, User name while the sign-in is User
+  # name and password, Header name while it is Header (the `group-has-*` classes read the
+  # checkbox and the chosen option). A field out of sight is sent all the same, and the
+  # page reads the part only when the checkbox is ticked (`package_attrs/1`).
+  defp package_part(assigns) do
+    ~H"""
+    <div id="secret-package-source" class="group/package grid gap-4">
+      <div class="grid gap-1.5">
+        <.input
+          type="checkbox"
+          id="secret_package_source"
+          name="secret[package_source]"
+          checked={@package.on}
+          label={gettext("Package source for checks")}
+          errors={Map.get(@errors, :package_source, [])}
+          class="package-source-toggle"
+          aria-describedby="secret_package_source-hint"
+        />
+        <p id="secret_package_source-hint" class="text-[12.5px]/[18px] text-muted">
+          {gettext(
+            "Verify's checks can install packages from these hosts. Use a token that can only read packages."
+          )}
+        </p>
+      </div>
+      <div
+        id="secret-package-fields"
+        class="hidden gap-4 group-has-[.package-source-toggle:checked]/package:grid"
+      >
+        <.input
+          type="textarea"
+          id="secret_hosts"
+          name="secret[hosts]"
+          value={@package.hosts}
+          label={gettext("Hosts")}
+          hint={gettext("One host per line, such as npm.example.com. At most 16.")}
+          errors={Map.get(@errors, :hosts, [])}
+          rows="3"
+          autocomplete="off"
+          spellcheck="false"
+          class="font-mono"
+        />
+        <.input
+          type="textarea"
+          id="secret_paths"
+          name="secret[paths]"
+          value={@package.paths}
+          label={gettext("Paths")}
+          hint={
+            gettext(
+              "The package paths on these hosts, one per line, such as /npm/*. Leave out the sign-in and token paths."
+            )
+          }
+          errors={Map.get(@errors, :paths, [])}
+          rows="3"
+          autocomplete="off"
+          spellcheck="false"
+          class="font-mono"
+        />
+        <.input
+          type="select"
+          id="secret_scheme"
+          name="secret[scheme]"
+          value={@package.scheme}
+          label={gettext("Sign-in")}
+          options={[
+            [key: gettext("Bearer token"), value: "bearer"],
+            [key: gettext("User name and password"), value: "basic", class: "sign-in-basic"],
+            [key: gettext("Header"), value: "header", class: "sign-in-header"]
+          ]}
+          errors={Map.get(@errors, :scheme, [])}
+        />
+        <div
+          id="secret-package-username"
+          class="hidden group-has-[.sign-in-basic:checked]/package:block"
+        >
+          <.input
+            id="secret_username"
+            name="secret[username]"
+            value={@package.username}
+            label={gettext("User name")}
+            errors={Map.get(@errors, :username, [])}
+            autocomplete="off"
+            spellcheck="false"
+            class="font-mono"
+          />
+        </div>
+        <div
+          id="secret-package-header"
+          class="hidden group-has-[.sign-in-header:checked]/package:block"
+        >
+          <.input
+            id="secret_header"
+            name="secret[header]"
+            value={@package.header}
+            label={gettext("Header name")}
+            hint={gettext("Such as X-Api-Key.")}
+            errors={Map.get(@errors, :header, [])}
+            autocomplete="off"
+            spellcheck="false"
+            class="font-mono"
+          />
+        </div>
+      </div>
+    </div>
     """
   end
 
@@ -1685,16 +1887,32 @@ defmodule ApiaryWeb.SecretLive.Index do
   defp token_words({:lock, :no}), do: gettext("Not locked")
   defp token_words({:targets, :own}), do: gettext("Set by a target too")
 
-  # A name on Forager's deny list, which the context saves: warned. A run is given no
-  # variable of it (`Apiary.Variables.for_run/2`); the words say where the name is.
-  defp warned?(name) when is_binary(name),
-    do: Denied.left_out?(name) and not Denied.refused?(name)
-
+  # A name on Forager's deny list, which the context saves: warned, and so is an `AGENT_`
+  # name whose name without the prefix is on it. A run is given no variable of either
+  # (`Apiary.Variables.for_run/2`); the words say where the name is.
+  defp warned?(name) when is_binary(name), do: listed?(name) or Agent.left_out?(name)
   defp warned?(_name), do: false
 
-  defp warning(name) do
-    if warned?(name), do: gettext("%{name} is on Forager's deny list.", name: name)
+  defp listed?(name), do: Denied.left_out?(name) and not Denied.refused?(name)
+
+  defp warning(name) when is_binary(name) do
+    cond do
+      Agent.left_out?(name) ->
+        gettext(
+          "%{stripped} is on the list of names that no run receives, so no run receives %{name}.",
+          stripped: Agent.name(name),
+          name: name
+        )
+
+      listed?(name) ->
+        gettext("%{name} is on the list of names that no run receives.", name: name)
+
+      true ->
+        nil
+    end
   end
+
+  defp warning(_name), do: nil
 
   # What describes New variable's name field: its hint, and the warning while it shows;
   # nothing of ours while the field shows an error, which the input says is what describes
@@ -1736,17 +1954,22 @@ defmodule ApiaryWeb.SecretLive.Index do
   defp secret_path(scope, secret, :delete),
     do: ~p"/#{scope.organisation}/#{scope.workspace}/settings/secrets/#{secret.public_id}/delete"
 
-  defp value_path(scope, secret, value, :change),
-    do:
-      ~p"/#{scope.organisation}/#{scope.workspace}/settings/secrets/#{secret.public_id}/values/#{value.value_id}/change"
+  # The segment of a value's address: the row id of a model key, whose name is changed on
+  # Edit key, else the value id of an ordinary secret's value.
+  defp value_segment(%Value{id: id}, true), do: id
+  defp value_segment(%Value{value_id: value_id}, false), do: value_id
 
-  defp value_path(scope, secret, value, :rename),
+  defp value_path(scope, secret, value, :change, key?),
     do:
-      ~p"/#{scope.organisation}/#{scope.workspace}/settings/secrets/#{secret.public_id}/values/#{value.value_id}/rename"
+      ~p"/#{scope.organisation}/#{scope.workspace}/settings/secrets/#{secret.public_id}/values/#{value_segment(value, key?)}/change"
 
-  defp value_path(scope, secret, value, :delete),
+  defp value_path(scope, secret, value, :rename, key?),
     do:
-      ~p"/#{scope.organisation}/#{scope.workspace}/settings/secrets/#{secret.public_id}/values/#{value.value_id}/delete"
+      ~p"/#{scope.organisation}/#{scope.workspace}/settings/secrets/#{secret.public_id}/values/#{value_segment(value, key?)}/rename"
+
+  defp value_path(scope, secret, value, :delete, key?),
+    do:
+      ~p"/#{scope.organisation}/#{scope.workspace}/settings/secrets/#{secret.public_id}/values/#{value_segment(value, key?)}/delete"
 
   defp variable_path(scope, variable, :targets),
     do: ~p"/#{scope.organisation}/#{scope.workspace}/settings/variables/#{variable.id}/targets"
@@ -1765,6 +1988,7 @@ defmodule ApiaryWeb.SecretLive.Index do
 
     socket =
       socket
+      |> ModelKeyDevice.attach()
       |> assign(
         page_title:
           SettingsComponents.page_title(scope, :workspace, [gettext("Secrets and variables")]),
@@ -1783,7 +2007,9 @@ defmodule ApiaryWeb.SecretLive.Index do
         limit_windows: [],
         warning: nil,
         refusal: nil,
-        target_q: ""
+        target_q: "",
+        package: package_fields(nil),
+        package_errors: %{}
       )
       |> mays()
 
@@ -1799,7 +2025,10 @@ defmodule ApiaryWeb.SecretLive.Index do
     assign(socket,
       may_write: Access.can?(scope, :"secret.write", scope.workspace),
       may_write_keys: Access.can?(scope, :"provider.write", scope.organisation),
-      may_edit: Access.can?(scope, :"variable.edit", scope.workspace)
+      may_edit: Access.can?(scope, :"variable.edit", scope.workspace),
+      # The Package source part and its mark: with the `factory` feature, beside the
+      # page's `secrets`.
+      package_shown: Apiary.Features.visible?(scope, :factory)
     )
   end
 
@@ -1819,6 +2048,8 @@ defmodule ApiaryWeb.SecretLive.Index do
        %{
          secrets: secrets,
          keys: Map.new(keys, &{&1.secret.id, &1.provider}),
+         identities:
+           Enum.reduce(keys, %{}, &Map.merge(&2, Identity.lines(&1.provider, &1.secret.values))),
          uses: uses,
          variables: variables,
          resolution: resolution,
@@ -1867,6 +2098,7 @@ defmodule ApiaryWeb.SecretLive.Index do
 
     socket =
       socket
+      |> ModelKeyDevice.for_provider(nil)
       |> assign(view: view, switched: switched)
       |> assign(
         act: nil,
@@ -1879,7 +2111,9 @@ defmodule ApiaryWeb.SecretLive.Index do
         key_errors: %{},
         limit_windows: [],
         warning: nil,
-        refusal: nil
+        refusal: nil,
+        package: package_fields(nil),
+        package_errors: %{}
       )
 
     socket =
@@ -1938,23 +2172,31 @@ defmodule ApiaryWeb.SecretLive.Index do
         assign(socket,
           act: :edit_secret,
           secret: secret,
-          form: secret_form(fresh(Secrets.change_secret(secret)))
+          form: secret_form(fresh(Secrets.change_secret(secret))),
+          package: package_fields(secret.package_source)
         )
       end,
       false
     )
   end
 
+  # Add value and Rename value are for ordinary secrets: a model provider's secret is not
+  # found by these paths, as its keys are added on New model provider key and renamed on
+  # Edit key.
   defp open(socket, :add_value, %{"id" => id}) do
-    with_secret(socket, id, nil, fn socket, secret, _value ->
-      socket
-      |> assign(
-        act: :add_value,
-        secret: secret,
-        form: value_form(Ecto.Changeset.change(%Value{}))
-      )
-      |> key_settings(nil)
-    end)
+    with_secret(
+      socket,
+      id,
+      nil,
+      fn socket, secret, _value ->
+        assign(socket,
+          act: :add_value,
+          secret: secret,
+          form: value_form(Ecto.Changeset.change(%Value{}))
+        )
+      end,
+      false
+    )
   end
 
   defp open(socket, :change_value, %{"id" => id} = params) do
@@ -1971,14 +2213,20 @@ defmodule ApiaryWeb.SecretLive.Index do
   end
 
   defp open(socket, :rename_value, %{"id" => id, "value_id" => value_id}) do
-    with_secret(socket, id, {:value, value_id}, fn socket, secret, value ->
-      assign(socket,
-        act: :rename_value,
-        secret: secret,
-        value: value,
-        form: value_form(Ecto.Changeset.change(value))
-      )
-    end)
+    with_secret(
+      socket,
+      id,
+      {:value, value_id},
+      fn socket, secret, value ->
+        assign(socket,
+          act: :rename_value,
+          secret: secret,
+          value: value,
+          form: value_form(Ecto.Changeset.change(value))
+        )
+      end,
+      false
+    )
   end
 
   defp open(socket, :delete_value, %{"id" => id, "value_id" => value_id}) do
@@ -2047,7 +2295,9 @@ defmodule ApiaryWeb.SecretLive.Index do
     setting = value && ModelKeys.setting(value.id)
     params = ModelKeyComponents.params(setting, socket.assigns.current_scope, subscription)
 
-    assign(socket,
+    socket
+    |> ModelKeyDevice.for_provider(Login.provider?(provider) && provider.provider_kind)
+    |> assign(
       key_form: key_form(params),
       key_errors: %{},
       subscription: subscription,
@@ -2070,7 +2320,7 @@ defmodule ApiaryWeb.SecretLive.Index do
     with {:ok, secret, provider} <- secret_of(scope, id, keys),
          action = if(provider, do: :"provider.write", else: :"secret.write"),
          true <- may_change?(scope, secret, provider) || {:refused, action},
-         {:ok, value} <- value_of(secret, which) do
+         {:ok, value} <- value_of(secret, which, provider) do
       fun.(assign(socket, :provider, provider), secret, value)
     else
       {:refused, action} ->
@@ -2109,9 +2359,19 @@ defmodule ApiaryWeb.SecretLive.Index do
   defp may_change?(scope, _secret, %Connection{}),
     do: Access.can?(scope, :"provider.write", scope.organisation)
 
-  defp value_of(_secret, nil), do: {:ok, nil}
+  defp value_of(_secret, nil, _provider), do: {:ok, nil}
 
-  defp value_of(secret, {:value, value_id}) do
+  # A model key is named by its row id in the address, any other value by its value id.
+  defp value_of(secret, {:value, key_id}, %Connection{}) do
+    with {:ok, row_id} <- Ecto.UUID.cast(key_id),
+         %Value{} = value <- Enum.find(secret.values, &(&1.id == row_id)) do
+      {:ok, value}
+    else
+      _none -> {:error, :no_value, secret}
+    end
+  end
+
+  defp value_of(secret, {:value, value_id}, nil) do
     case Enum.find(secret.values, &(&1.value_id == value_id)) do
       %Value{} = value -> {:ok, value}
       nil -> {:error, :no_value, secret}
@@ -2209,13 +2469,21 @@ defmodule ApiaryWeb.SecretLive.Index do
         do: params |> Map.take(~w(name note)) |> Map.put("values", params["values"] || %{}),
         else: Map.take(params, ~w(name note value))
 
+    # A new secret is marked only when the checkbox is ticked.
+    attrs =
+      if ticked?(socket, params),
+        do: Map.put(attrs, "package_source", package_attrs(params)),
+        else: attrs
+
     case Secrets.create_secret(scope, attrs) do
       {:ok, secret} ->
         {:noreply, saved(socket, gettext("%{name} is saved.", name: secret.name))}
 
       {:error, %Ecto.Changeset{} = changeset} ->
         {:noreply,
-         assign(socket,
+         socket
+         |> package_refused(params, changeset)
+         |> assign(
            form: secret_form(changeset),
            values_kind: kind,
            value_rows: if(kind == "several", do: value_rows(changeset), else: value_rows()),
@@ -2235,46 +2503,45 @@ defmodule ApiaryWeb.SecretLive.Index do
        )
        when is_map(params) do
     %{current_scope: scope, secret: secret} = socket.assigns
+    attrs = Map.take(params, ~w(name note))
 
-    case Secrets.update_secret(scope, secret, Map.take(params, ~w(name note))) do
+    # Where the part is shown, the checkbox says what the secret is after the save: a
+    # package source with the part's fields, or none.
+    attrs =
+      if socket.assigns.package_shown,
+        do:
+          Map.put(
+            attrs,
+            "package_source",
+            if(ticked?(socket, params), do: package_attrs(params))
+          ),
+        else: attrs
+
+    case Secrets.update_secret(scope, secret, attrs) do
       {:ok, secret} ->
         {:noreply, saved(socket, gettext("%{name} is saved.", name: secret.name))}
 
       {:error, %Ecto.Changeset{} = changeset} ->
-        {:noreply, assign(socket, :form, secret_form(changeset))}
+        {:noreply,
+         socket |> package_refused(params, changeset) |> assign(:form, secret_form(changeset))}
 
       {:error, reason} ->
         {:noreply, refusal(socket, reason)}
     end
   end
 
+  # The value of a secret that a person names: a model provider's secret has no Add value.
   defp handle(
          "add_value",
          %{"secret_value" => params},
          %{assigns: %{act: :add_value}} = socket
        )
        when is_map(params) do
-    %{current_scope: scope, secret: secret, provider: provider} = socket.assigns
-    sent = params
+    %{current_scope: scope, secret: secret} = socket.assigns
     params = Map.take(params, ~w(value_id value first_value_id))
 
-    added =
-      if provider,
-        do:
-          with_key_settings(sent, socket.assigns.limit_windows, fn settings ->
-            Connections.add_provider_key(
-              scope,
-              provider,
-              Map.delete(params, "first_value_id"),
-              settings
-            )
-          end),
-        else: Secrets.add_value(scope, secret, params)
-
-    socket = if provider, do: assign(socket, :key_form, key_form(sent)), else: socket
-
-    case added do
-      {:ok, _secret_or_provider} ->
+    case Secrets.add_value(scope, secret, params) do
+      {:ok, _secret} ->
         {:noreply,
          saved(
            socket,
@@ -2283,13 +2550,6 @@ defmodule ApiaryWeb.SecretLive.Index do
              name: socket.assigns.secret.name
            )
          )}
-
-      {:settings, errors} ->
-        value = Value.changeset(%Value{}, trimmed(params), value_id: :required)
-        {:noreply, assign(socket, form: value_form(value), key_errors: errors)}
-
-      {:error, %Ecto.Changeset{data: %Setting{}} = changeset} ->
-        {:noreply, assign(socket, :key_errors, ModelKeyComponents.errors(changeset))}
 
       {:error, %Ecto.Changeset{} = changeset} ->
         {:noreply, assign(socket, form: value_form(changeset), key_errors: %{})}
@@ -2306,6 +2566,7 @@ defmodule ApiaryWeb.SecretLive.Index do
        )
        when is_map(params) do
     %{current_scope: scope, secret: secret, value: value, provider: provider} = socket.assigns
+    params = ModelKeyDevice.put_login(params, socket)
 
     set =
       cond do
@@ -2342,8 +2603,9 @@ defmodule ApiaryWeb.SecretLive.Index do
            socket,
            if(value.value_id,
              do:
-               gettext("%{value_id} of %{name} is saved.",
-                 value_id: value.value_id,
+               gettext("%{value} of %{name} is saved.",
+                 value:
+                   if(provider, do: Identity.for_key(provider, value.id), else: value.value_id),
                  name: secret.name
                ),
              else: gettext("The value of %{name} is saved.", name: secret.name)
@@ -2351,7 +2613,7 @@ defmodule ApiaryWeb.SecretLive.Index do
          )}
 
       {:settings, errors} ->
-        value = Value.changeset(%Value{}, trimmed(Map.take(params, ["value"])))
+        value = value_changeset(Map.take(params, ["value"]), [])
         # An empty New value keeps the key's value: only the settings' errors show.
         value = if blank?(params["value"]), do: fresh(value), else: value
         {:noreply, assign(socket, form: value_form(value), key_errors: errors)}
@@ -2373,14 +2635,9 @@ defmodule ApiaryWeb.SecretLive.Index do
          %{assigns: %{act: :rename_value}} = socket
        )
        when is_map(params) do
-    %{current_scope: scope, secret: secret, value: value, provider: provider} = socket.assigns
+    %{current_scope: scope, secret: secret, value: value} = socket.assigns
 
-    renamed =
-      if provider,
-        do: Connections.rename_provider_key(scope, provider, value.value_id, params["value_id"]),
-        else: Secrets.rename_value(scope, secret, value.value_id, params["value_id"])
-
-    case renamed do
+    case Secrets.rename_value(scope, secret, value.value_id, params["value_id"]) do
       {:ok, _secret_or_provider} ->
         {:noreply,
          saved(
@@ -2402,6 +2659,7 @@ defmodule ApiaryWeb.SecretLive.Index do
 
   defp handle("delete_value", _params, %{assigns: %{act: :delete_value}} = socket) do
     %{current_scope: scope, secret: secret, value: value, provider: provider} = socket.assigns
+    shown = value_name(socket.assigns.identities, value)
 
     deleted =
       if provider,
@@ -2413,8 +2671,8 @@ defmodule ApiaryWeb.SecretLive.Index do
         {:noreply,
          saved(
            socket,
-           gettext("%{value_id} is deleted from %{name}.",
-             value_id: value.value_id,
+           gettext("%{value} is deleted from %{name}.",
+             value: shown,
              name: secret.name
            )
          )}
@@ -2523,6 +2781,63 @@ defmodule ApiaryWeb.SecretLive.Index do
     if socket.assigns.may_edit,
       do: {:noreply, reload(socket)},
       else: {:noreply, refused(socket, :"variable.edit")}
+  end
+
+  # Whether the Package source part is shown and its checkbox ticked.
+  defp ticked?(socket, params),
+    do: socket.assigns.package_shown and params["package_source"] == "true"
+
+  # The part's fields as `Apiary.Secrets` takes a package source: the hosts and the paths
+  # one per line.
+  defp package_attrs(params) do
+    %{
+      "hosts" => lines(params["hosts"]),
+      "paths" => lines(params["paths"]),
+      "scheme" => params["scheme"],
+      "username" => params["username"],
+      "header" => params["header"]
+    }
+  end
+
+  defp lines(text) when is_binary(text), do: String.split(text, ["\r\n", "\n", "\r"], trim: true)
+  defp lines(_text), do: []
+
+  # The part as the form shows it: of a secret's package source, or empty, with the first
+  # sign-in chosen.
+  defp package_fields(%PackageSource{} = source) do
+    %{
+      on: true,
+      hosts: Enum.join(source.hosts, "\n"),
+      paths: Enum.join(source.paths, "\n"),
+      scheme: Atom.to_string(source.scheme),
+      username: source.username || "",
+      header: source.header || ""
+    }
+  end
+
+  defp package_fields(_none),
+    do: %{on: false, hosts: "", paths: "", scheme: "bearer", username: "", header: ""}
+
+  # A refused save shows the part again as the person left it, none of it a secret, with
+  # the messages under their fields.
+  defp package_refused(socket, params, changeset) do
+    text = fn name -> if is_binary(params[name]), do: params[name], else: "" end
+
+    assign(socket,
+      package: %{
+        on: params["package_source"] == "true",
+        hosts: text.("hosts"),
+        paths: text.("paths"),
+        scheme: if(params["scheme"] in ~w(basic header), do: params["scheme"], else: "bearer"),
+        username: text.("username"),
+        header: text.("header")
+      },
+      package_errors:
+        Map.new(
+          [:package_source | PackageSource.fields()],
+          &{&1, translate_errors(changeset.errors, &1)}
+        )
+    )
   end
 
   defp delete_secret(socket, scope, secret) do
@@ -2640,10 +2955,19 @@ defmodule ApiaryWeb.SecretLive.Index do
 
   ## After a change, and its refusals
 
+  defp blank?(%Login.Parsed{}), do: false
   defp blank?(value), do: not is_binary(value) or String.trim(value) == ""
 
   # A provider's key as `Apiary.Connections` checks it, without the whitespace at its
   # ends, so the errors shown with the settings' are those of the save.
+  defp value_changeset(%{"value" => %Login.Parsed{}} = params, opts) do
+    # A sign-in is no text: its value has nothing to check, and no error of it shows.
+    changeset = Value.changeset(%Value{}, Map.delete(params, "value"), opts)
+    %{changeset | errors: Keyword.delete(changeset.errors, :value)}
+  end
+
+  defp value_changeset(params, opts), do: Value.changeset(%Value{}, trimmed(params), opts)
+
   defp trimmed(%{"value" => value} = params),
     do: %{params | "value" => Connections.trim_key(value)}
 

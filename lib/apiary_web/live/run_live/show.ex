@@ -255,7 +255,7 @@ defmodule ApiaryWeb.RunLive.Show do
                 person={@canceller}
                 reader={@current_scope.user && @current_scope.user.email}
                 pushing={
-                  @current_scope.workspace.domain == "software" and
+                  Domain.pushes?(@current_scope.workspace) and
                     (pushing?(@preparation) or wrote?(@cancel_writes))
                 }
                 writes={@cancel_writes}
@@ -290,6 +290,11 @@ defmodule ApiaryWeb.RunLive.Show do
                 <span class="q-run-why-k">{gettext("Why it waits")}</span>
                 <span class="q-run-why-t q-run-why-whole">
                   <.rich text={why_it_waits(@preparation)} />
+                </span>
+              </p>
+              <p :if={@without_conversation} id="run-without-conversation" class="q-run-why">
+                <span class="q-run-why-t q-run-why-whole">
+                  {gettext("This run started again without its earlier conversation.")}
                 </span>
               </p>
             </div>
@@ -1715,6 +1720,7 @@ defmodule ApiaryWeb.RunLive.Show do
        rule_panel: nil,
        policy_flush_scheduled: false,
        session_id: nil,
+       without_conversation: false,
        tab: :timeline,
        details_open: false,
        counts: %{all: 0, allowed: 0, denied: 0, attempts: 0},
@@ -1868,6 +1874,7 @@ defmodule ApiaryWeb.RunLive.Show do
             policy: if(security, do: Record.policy(scope, run)),
             counts: Record.connection_counts(scope, run),
             session_id: Record.session_id(scope, run),
+            without_conversation: Record.without_conversation?(scope, run),
             target: if(security, do: target_of(scope, run)),
             versions: %{},
             effective: nil,
@@ -1941,11 +1948,12 @@ defmodule ApiaryWeb.RunLive.Show do
   defp assign_canceller(socket, _run), do: assign(socket, canceller: nil, canceller_of: nil)
 
   # What a run a member cancelled wrote to its targets, read once it has ended, in a
-  # software workspace, where the cancel's line lists what it pushed
-  # (`Apiary.Runs.TargetWrite.writes/2`), without a write to a place that is none of the
-  # run's targets (`Apiary.Runs.TargetWrite.of_run_targets/3`); nil otherwise.
-  defp cancel_writes(%{workspace: %{domain: "software"} = workspace}, %Run{} = run) do
-    if Run.cancel_requested?(run) and ended?(run) do
+  # workspace whose domain pushes (`Apiary.Lingo.Domain.pushes?/1`), where the cancel's
+  # line lists what it pushed (`Apiary.Runs.TargetWrite.writes/2`), without a write to a
+  # place that is none of the run's targets (`Apiary.Runs.TargetWrite.of_run_targets/3`);
+  # nil otherwise.
+  defp cancel_writes(%{workspace: %{} = workspace}, %Run{} = run) do
+    if Domain.pushes?(workspace) and Run.cancel_requested?(run) and ended?(run) do
       run
       |> TargetWrite.of_run()
       |> TargetWrite.writes(true)
@@ -3925,6 +3933,7 @@ defmodule ApiaryWeb.RunLive.Show do
         |> assign(
           policy: if(security, do: Record.policy(scope, run)),
           session_id: Record.session_id(scope, run),
+          without_conversation: Record.without_conversation?(scope, run),
           window_loaded: false
         )
         |> read_tab(tab, socket.assigns.decision, socket.assigns.connections.page)
@@ -3949,6 +3958,14 @@ defmodule ApiaryWeb.RunLive.Show do
         |> then(
           &if("dev.qory.runtime.started" in types,
             do: assign(&1, session_id: Record.session_id(scope, run)),
+            else: &1
+          )
+        )
+        # A session's `session.resume` makes no item: it comes before the session's
+        # runtime starts, or before its exit where a setup command failed.
+        |> then(
+          &if("dev.qory.runtime.started" in types or "dev.qory.session.exited" in types,
+            do: assign(&1, without_conversation: Record.without_conversation?(scope, run)),
             else: &1
           )
         )

@@ -206,7 +206,11 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         html = tab(invoice_item(%{status: status, run: run}))
 
         assert links(html, "#work-item-explore-wait") == [{words, [@run_page]}]
-        assert attr(html, "#work-item-explore-wait-h a", "class") == ["text-accent"]
+
+        # A running run's link is blue, as its dot; a queued run's has the accent colour.
+        assert attr(html, "#work-item-explore-wait-h a", "class") ==
+                 [if(status == :running, do: "text-info-soft-content", else: "text-accent")]
+
         assert text(html, "#work-item-explore-wait p + p") == line
 
         # The line above the block and Details stay.
@@ -223,6 +227,30 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       assert links(html, "#work-item-explore-wait p + p") == []
       assert text(html, "#work-item-explore-wait p + p") =~ "In attempt 3, the agent writes"
+    end
+
+    test "a link to a running run has its dot's colour: blue while alive, amber once quiet" do
+      for {liveness, class} <- [
+            {nil, "text-info-soft-content"},
+            {:alive, "text-info-soft-content"},
+            {:quiet, "text-primary-soft-content"}
+          ] do
+        run = Map.put(running_run(3), :liveness, liveness)
+        w = invoice_item(%{status: :running, run: run})
+
+        head = render_component(&C.work_item_status/1, work_item: w, can_act: false)
+        assert attr(head, ".q-wi-st a", "class") == [class]
+        assert attr(tab(w), "#work-item-explore-wait-h a", "class") == [class]
+        assert {:link, @run_page, _words, ^class} = C.head_ref(run, "Explore is running")
+        assert {:link, @run_page, _words, ^class} = C.place_ref(run, "Attempt 3")
+      end
+
+      # A run that is not running keeps the accent colour, quiet or not.
+      for state <- [:pending, :completed, :failed] do
+        run = %{running_run(3) | state: state} |> Map.put(:liveness, :quiet)
+        assert {:link, @run_page, _words, "text-accent"} = C.place_ref(run, "Attempt 3")
+        assert {:link, @run_page, _words, "text-accent"} = C.head_ref(run, "Explore")
+      end
     end
 
     test "the head's status and the step card, running and queued" do
@@ -348,8 +376,10 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         assert count(badge, ".bg-success-soft") == 0
 
         html = tab(item.(liveness), earlier_runs: [earlier])
-        assert texts(html, "#work-item-explore-run .#{word}") == ["Running"]
-        assert texts(html, "#work-item-record-43 .#{word}") == ["Running"]
+
+        # The link to the running run has the word's colours too.
+        assert texts(html, "#work-item-explore-run .#{word}") == ["Attempt 3 (Run 43)", "Running"]
+        assert texts(html, "#work-item-record-43 .#{word}") == ["Attempt 3 (Run 43)", "Running"]
         assert count(html, "#work-item-record-40 .#{word}") == 0
 
         assert items(html, "work-item-explore-run") ==
@@ -364,8 +394,13 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       # With no stage run, Cancelling is in place of the state.
       html = tab(item)
-      assert texts(html, "#work-item-explore-run .#{word}") == ["Cancelling"]
-      assert texts(html, "#work-item-record-43 .#{word}") == ["Cancelling"]
+
+      assert texts(html, "#work-item-explore-run .#{word}") == [
+               "Attempt 3 (Run 43)",
+               "Cancelling"
+             ]
+
+      assert texts(html, "#work-item-record-43 .#{word}") == ["Attempt 3 (Run 43)", "Cancelling"]
       refute text(html, "#work-item-record-43") =~ "Running"
 
       # With its stage run, Cancelling is in place of running, after the workflow and round.
@@ -379,7 +414,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       }
 
       html = tab(item, verdicts: [stage_run])
-      assert texts(html, "#work-item-record-43 .#{word}") == ["Cancelling"]
+      assert texts(html, "#work-item-record-43 .#{word}") == ["Attempt 3 (Run 43)", "Cancelling"]
       assert text(html, "#work-item-record-43") =~ "capture-demo round 1 Cancelling"
       refute text(html, "#work-item-record-43") =~ "running"
 
@@ -483,7 +518,9 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert RichText.plain_text(linked) ==
                "Send it again when attempt 3 ends. Attempt 3 (Run 43) started first, so nothing was sent."
 
-      assert [{:link, @run_page, numbered, "text-accent"}] = Enum.filter(linked, &is_tuple/1)
+      assert [{:link, @run_page, numbered, "text-info-soft-content"}] =
+               Enum.filter(linked, &is_tuple/1)
+
       assert RichText.plain_text(numbered) == "Attempt 3 (Run 43)"
       assert C.comment_error({:running, running_run(3)}, :comment) == linked
 
@@ -636,7 +673,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
   ## The step card
 
-  describe "step_card/1, a take in again's undo (V-652)" do
+  describe "step_card/1, a take in again's undo" do
     defp again(by, extra) do
       w =
         work_item(%{
@@ -1525,7 +1562,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         |> List.flatten()
         |> Enum.map(&squish/1)
 
-      # A stage tab's frame spans its table and scrolls the text instead (A-24).
+      # A stage tab's frame spans its table and scrolls the text instead.
       assert framed == [
                ".q-xp-md table, .q-art-cols .q-ticket-formatted table",
                ".q-xp-stage .q-xp-prop .q-ticket-formatted table"
@@ -2383,6 +2420,33 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert text(html, "#work-item-questions-question-4 textarea") == proposal
     end
 
+    test "an option's proposal on a question about an output with no item: Add: and its field" do
+      proposal = "AC-5 Demo: the delivery step shows the cut-off time."
+
+      question =
+        q(4, %{
+          about: %{"type" => "acceptance-criteria", "name" => "main"},
+          options: [
+            %{title: "Add a criterion", explanation: "Why.", proposal: proposal},
+            %{title: "Leave the criteria", explanation: "Why not."}
+          ]
+        })
+
+      assert C.change_option(question) ==
+               %{place: 1, criterion: nil, label: "Add:", proposal: proposal}
+
+      # A question about the work item has no proposed wording.
+      assert C.change_option(%{question | about: %{"work_item" => true}}) == nil
+
+      html = questions_tab(questions: [question], form: true)
+      field = "work-item-questions-open-answer-4-1"
+
+      assert text(html, "label##{field}-label") == "Add:"
+      assert text(html, "##{field}-box textarea##{field}-wording") == proposal
+      assert attr(html, "##{field}-wording", "aria-labelledby") == ["#{field}-label"]
+      assert count(html, "#work-item-questions-question-4 blockquote") == 0
+    end
+
     test "the About line: the output linked with its item, then the criterion's text quoted" do
       line = %{
         words: "acceptance criteria",
@@ -2968,11 +3032,11 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     test "a run whose shared stage's workflows would run with different access names the workflow to move" do
       for {detail, body} <- [
             {{:access, "implement-changes", "read", "write"},
-             "Move implement-changes to a separate stage in Workspace settings › Workflows, or ask whoever keeps the harness to give it write access, then run the round again. The harness sets a different access for one of the workflows, so the workflows of the stage would run with different access."},
+             "Move implement-changes to a separate stage in Workspace settings › Workflows, or ask whoever keeps the harness to give it write access, then run the round again. The harness sets one workflow to an access that cannot share one run with the others."},
             {:access,
              "Move one of the workflows to a separate stage in Workspace settings › Workflows, then run the round again."},
             {nil,
-             "Run the round again. The harness sets a different access for one of the workflows, so the workflows of the stage would run with different access."}
+             "Set one access level for the workflows of this stage in the harness, or read beside one other level, then run the round again."}
           ] do
         r =
           run(%{
@@ -3328,6 +3392,14 @@ defmodule ApiaryWeb.WorkItemExploreTest do
                rule: %{"rule" => "both_files", "values" => %{}}
              },
              "Correct https://code.example.com/acme/app, then run Explore again. The source breaks the harness format: it has both harness.yaml and qory.yaml: keep one."},
+            # Hooks with no extends: the sentence alone, with its fix first. Its code font is
+            # checked in the next test.
+            {%{
+               code: "invalid",
+               source: "https://code.example.com/acme/app",
+               rule: %{"rule" => "hooks_without_extends", "values" => %{"file" => "qory.yaml"}}
+             },
+             "Add extends: with the workspace's stack to qory.yaml: hooks run only in a harness file that extends a stack."},
             {%{code: "invalid", rule: %{"rule" => "size", "values" => %{"n" => 65_536}}},
              "Correct #{setting}, then run Explore again. The source breaks the harness format: it is larger than 65536 bytes as JSON."},
             {%{code: "walk_error"},
@@ -3422,7 +3494,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
             {%{code: "credential_in_address", source: harness},
              "Remove the user name and password from #{harness}, then run Explore again. A harness source address may not contain a credential."},
             {%{code: "too_many"},
-             "Take the harness sources from at most 5 accounts, then run Explore again. A run takes 5 harness credentials at most."},
+             "Take the private harness sources from at most 5 accounts and assigned repositories, then run Explore again."},
             {%{
                code: "ref_missing",
                rule: %{
@@ -3460,7 +3532,146 @@ defmodule ApiaryWeb.WorkItemExploreTest do
              },
              "Start the run again later. Reading the harness from #{harness} failed: the repository is larger than 16 MiB, or a harness file is larger than 0.25 MiB. If it fails again, contact support."},
             {%{code: "adapter_unavailable", adapter: "code-host"},
-             "Run Explore again. If the run ends the same way, contact support. Three calls to the adapter code-host failed."}
+             "Run Explore again. If the run ends the same way, contact support. Three calls to the adapter code-host failed."},
+            {%{code: "assigned_without_token", source: "https://code.example.com/acme/harness"},
+             "Connect an account that can read https://code.example.com/acme/harness to this organisation, then run Explore again. https://code.example.com/acme/harness is a private harness source, and the access assigned to this organisation gives runs no read token for it."},
+            {%{code: "assigned_gateway", source: nil},
+             "Connect an account that can read the workspace's private harness sources to this organisation, then run Explore again."},
+            {%{code: "assigned_without_token", source: nil},
+             "Connect an account that can read the workspace's private harness sources to this organisation, then run Explore again."},
+            {%{code: "source_case", rule: %{"rule" => "source_case", "values" => %{}}},
+             "Ask an owner or admin of this workspace to write the harness sources in the case the forge names them, then run Explore again."},
+            {%{
+               code: "source_case",
+               workspace: "Main",
+               rule: %{"rule" => "source_case", "values" => %{}}
+             },
+             "Ask an owner or admin of Main to write the harness sources in the case the forge names them, then run Explore again."},
+            {%{
+               code: "harness_entries",
+               rule: %{
+                 "rule" => "harness_entries",
+                 "values" => %{"reason" => "overlap", "host" => "code.example.com"}
+               }
+             },
+             "Take the private harness sources on code.example.com through one account, then run Explore again. A run reads each forge through one account."},
+            {%{
+               code: "harness_entries",
+               rule: %{
+                 "rule" => "harness_entries",
+                 "values" => %{"reason" => "too_many_paths", "host" => "code.example.com"}
+               }
+             },
+             "Take fewer private harness sources from code.example.com, then run Explore again."},
+            {%{
+               code: "harness_entries",
+               source: "https://code.example.com/acme/harness",
+               rule: %{"rule" => "harness_entries", "values" => %{"reason" => "path_refused"}}
+             },
+             "Write the path of https://code.example.com/acme/harness without spaces or any of * ? # { } // .., then run Explore again."},
+            {%{
+               code: "harness_entries",
+               rule: %{
+                 "rule" => "harness_entries",
+                 "values" => %{
+                   "reason" => "nested_sources",
+                   "host" => "code.example.com",
+                   "first" => "https://code.example.com/acme/tools",
+                   "second" => "https://code.example.com/acme/tools/sub"
+                 }
+               }
+             },
+             "Take only one of https://code.example.com/acme/tools and https://code.example.com/acme/tools/sub, which nest on code.example.com, then run Explore again."},
+            {%{code: "assigned_gateway", source: "https://code.example.com/acme/harness"},
+             "Connect an account that can read https://code.example.com/acme/harness to this organisation, then run Explore again."},
+            {%{
+               code: "source_case",
+               source: "https://code.example.com/Acme/Harness",
+               rule: %{
+                 "rule" => "source_case",
+                 "values" => %{"canonical" => "https://code.example.com/acme/harness"}
+               }
+             },
+             "Write the harness source as https://code.example.com/acme/harness, the case the forge names it in, then run Explore again."},
+            {%{
+               code: "source_moved",
+               source: "https://code.example.com/acme/old-harness",
+               rule: %{
+                 "rule" => "source_moved",
+                 "values" => %{"canonical" => "https://code.example.com/acme/harness"}
+               }
+             },
+             "Write the harness source as https://code.example.com/acme/harness, its current address on the forge, then run Explore again."},
+            {%{
+               code: "integration_hosts",
+               rule: %{
+                 "rule" => "integration_hosts",
+                 "values" => %{"host" => "code.example.com"}
+               }
+             },
+             "Ask your Qory Apiary admin to update the code.example.com integration, then run Explore again."},
+            {%{
+               code: "integration_hosts",
+               rule: %{"rule" => "integration_hosts", "values" => %{}}
+             },
+             "Ask your Qory Apiary admin to update the integration for this workspace's harness sources, then run Explore again."},
+            {%{
+               code: "source_moved",
+               workspace: "Main",
+               rule: %{"rule" => "source_moved", "values" => %{}}
+             },
+             "Ask an owner or admin of Main to correct the harness source addresses, then run Explore again."},
+            {%{
+               code: "harness_entries",
+               rule: %{
+                 "rule" => "harness_entries",
+                 "values" => %{"reason" => "integration_overlap", "host" => "code.example.com"}
+               }
+             },
+             "Ask your Qory Apiary admin to update the code.example.com integration, then run Explore again."},
+            # A hidden harness shows no host and no source.
+            {%{
+               code: "harness_entries",
+               workspace: "Main",
+               rule: %{"rule" => "harness_entries", "values" => %{"reason" => "overlap"}}
+             },
+             "Ask an owner or admin of Main to take the private harness sources on each forge through one account, then run Explore again."},
+            {%{
+               code: "harness_entries",
+               workspace: "Main",
+               rule: %{"rule" => "harness_entries", "values" => %{"reason" => "too_many_paths"}}
+             },
+             "Ask an owner or admin of Main to take fewer private harness sources from one forge, then run Explore again."},
+            {%{
+               code: "harness_entries",
+               workspace: "Main",
+               rule: %{"rule" => "harness_entries", "values" => %{"reason" => "path_refused"}}
+             },
+             "Ask an owner or admin of Main to correct the harness source addresses, then run Explore again."},
+            {%{
+               code: "harness_entries",
+               workspace: "Main",
+               rule: %{"rule" => "harness_entries", "values" => %{"reason" => "nested_sources"}}
+             },
+             "Ask an owner or admin of Main to take only one of the nested private harness sources on each forge, then run Explore again."},
+            {%{
+               code: "harness_entries",
+               workspace: "Main",
+               rule: %{
+                 "rule" => "harness_entries",
+                 "values" => %{"reason" => "integration_overlap"}
+               }
+             },
+             "Ask your Qory Apiary admin to update the integration for this workspace's harness sources, then run Explore again."},
+            # A run with no workflow, ended when it was queued.
+            {%{code: "many_stacks"},
+             "No workflow to start: more than one stack has a workflow. Keep the workflow in one stack."},
+            {%{code: "no_stage_run"},
+             "No workflow to start: no stage started this run, and no stack has a workflow. Add a workflow to a stack, or start the work item from a stage."},
+            {%{code: "no_process"},
+             "No workflow to start: the workspace has no process. Set up a process for the workspace."},
+            {%{code: "no_first_workflow"},
+             "No workflow to start: the first stage of the process has no workflow. Add a workflow to that stage."}
           ] do
         r =
           run(%{
@@ -3485,6 +3696,32 @@ defmodule ApiaryWeb.WorkItemExploreTest do
                ]
       end
 
+      # Entries the claim refused for a reason with no words: the heading alone, as for
+      # any unknown code.
+      for failure <- [
+            %{
+              code: "harness_entries",
+              rule: %{"rule" => "harness_entries", "values" => %{"reason" => "other"}}
+            }
+          ] do
+        r =
+          run(%{
+            id: nil,
+            path: nil,
+            state: :failed,
+            outcome: :error,
+            end_cause: :harness_unresolved,
+            harness_failure: Map.merge(%{source: nil, adapter: nil}, failure),
+            proposal: nil,
+            started_at: nil,
+            ended_at: ago(3600),
+            duration: nil
+          })
+
+        html = tab(work_item(%{number: 97, status: :no_result, run: r}))
+        assert text(html, "#work-item-explore-none-h") == "The run did not start."
+      end
+
       # A call that failed otherwise: the adapter's line alone says what happened.
       r =
         run(%{
@@ -3507,6 +3744,39 @@ defmodule ApiaryWeb.WorkItemExploreTest do
                "The run did not start.",
                "Contact support. The run did not start: the call to code-host for the harness sources returned the error bad."
              ]
+    end
+
+    test "a run whose harness file has hooks and no extends: extends: and the file in code font" do
+      for file <- ["qory.yaml", "harness.yaml"] do
+        r =
+          run(%{
+            id: nil,
+            path: nil,
+            state: :failed,
+            outcome: :error,
+            end_cause: :harness_unresolved,
+            harness_failure: %{
+              code: "invalid",
+              source: "https://code.example.com/acme/app",
+              rule: %{"rule" => "hooks_without_extends", "values" => %{"file" => file}},
+              adapter: nil
+            },
+            proposal: nil,
+            started_at: nil,
+            ended_at: ago(3600),
+            duration: nil
+          })
+
+        html = tab(work_item(%{number: 97, status: :no_result, run: r}))
+
+        assert texts(html, "#work-item-explore-none p") == [
+                 "The run did not start.",
+                 "Add extends: with the workspace's stack to #{file}: hooks run only in a harness file that extends a stack."
+               ]
+
+        assert texts(html, "#work-item-explore-none p code") == ["extends:", file]
+        refute html =~ "`"
+      end
     end
 
     test "a run whose harness has no skill for its workflow: the workflow and where the harness comes from" do
@@ -4428,7 +4698,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
   end
 
   describe "a run the gateway refused for want of a model key" do
-    @key_fix "Add a model key in Organisation settings › Model providers."
+    @key_fix "Add a model key in Organisation settings › Model provider keys."
 
     defp refused(detail) do
       run(%{

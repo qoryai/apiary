@@ -366,7 +366,8 @@ defmodule ApiaryWeb.HarnessLiveProcessTest do
 
     test "a shared stage whose harness sets its workflows different access shows why, and no save",
          ctx do
-      QoryHarnessFixture.serve!(shared_files("write", "read"))
+      # write-no-push beside write cannot share one run; read beside either other level can.
+      QoryHarnessFixture.serve!(shared_files("write", "write-no-push"))
       {:ok, _commit} = Qory.read({:branch, "main"})
 
       {:ok, view, _html} = live(ctx.conn, ctx.path)
@@ -374,7 +375,65 @@ defmodule ApiaryWeb.HarnessLiveProcessTest do
       render_async(view)
 
       assert text(view, "#harness-update-refused") ==
-               "Ask whoever keeps the harness to give write-acceptance-checks write access, or to move it to a separate stage. write-acceptance-checks runs with read access, because its harness sets read."
+               "Ask whoever keeps the harness to give write-acceptance-checks write access, or to move it to a separate stage. write-acceptance-checks runs with write-no-push access, because its harness sets write-no-push."
+
+      assert has_element?(view, "#harness-update-save[disabled]")
+      assert has_element?(view, "#harness-update-try[disabled]")
+    end
+
+    test "a Qory template whose schema of type settings fails a value shows the support line, and no save",
+         ctx do
+      QoryHarnessFixture.files()
+      |> Map.update!(@process, &String.replace(&1, "{type: boolean}", "{const: true}"))
+      |> QoryHarnessFixture.serve!()
+
+      {:ok, _commit} = Qory.read({:branch, "main"})
+
+      {:ok, view, _html} = live(ctx.conn, ctx.path)
+      view |> element("#harness-update") |> render_click()
+      render_async(view)
+
+      line =
+        "Contact support. The Qory harness has a process that Qory Apiary cannot use, " <>
+          "so you cannot save changes until support fixes it."
+
+      assert text(view, "#harness-update-refused") == line
+      assert has_element?(view, "#harness-update-save[disabled]")
+      assert has_element?(view, "#harness-update-try[disabled]")
+
+      # A save that reaches the check, as one sent past the disabled button, shows the same line.
+      render_hook(view, "update_save", %{})
+      assert text(view, "#harness-update-error") == line
+    end
+
+    test "a harness repository whose schema of type settings fails a value shows what to change, and no save",
+         ctx do
+      git = "https://code.example.com/acme/harness"
+
+      files =
+        QoryHarnessFixture.files()
+        |> Map.update!(@process, &String.replace(&1, "{type: boolean}", "{const: true}"))
+        |> Map.put(".test-#{System.unique_integer([:positive])}", "")
+
+      repository = Apiary.PublicGitServer.repository!(files)
+      Apiary.PublicGitServer.serve(%{git => repository.dir})
+
+      Repo.insert!(%Apiary.Stacks.Stack{
+        organisation_id: ctx.scope.organisation.id,
+        workspace_id: ctx.scope.workspace.id,
+        harness: "extends:\n  git: #{git}\n  ref: main\n  stack: software\n",
+        choice: :repository,
+        version_kind: :branch,
+        version_name: "main"
+      })
+
+      {:ok, view, _html} = live(ctx.conn, ctx.path)
+      view |> element("#harness-update") |> render_click()
+      render_async(view)
+
+      assert text(view, "#harness-update-refused") ==
+               "Change type_settings.json_schema in process.yaml so that it accepts " <>
+                 ~s({"full_suite": false}. The schema fails it: value should be true.)
 
       assert has_element?(view, "#harness-update-save[disabled]")
       assert has_element?(view, "#harness-update-try[disabled]")

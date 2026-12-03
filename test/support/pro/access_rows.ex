@@ -183,6 +183,7 @@ defmodule ApiaryPro.AccessRows do
       {:"collection.set_backlog", yes: @owners},
       # The instance's alone, by itself.
       {:"collection.move", yes: []},
+      {:"model_key.refresh", yes: []},
       {:"workspace_type.edit", yes: [:instance_owner]},
       {:"machine_type.rekey", yes: [:instance_owner]},
       {:"work_item.read", yes: @owners ++ @readers},
@@ -209,6 +210,7 @@ defmodule ApiaryPro.AccessRows do
       {:"adapter.app_values_set", yes: []},
       {:"adapter.app_values_seal", yes: []},
       {:"source_item.post", yes: []},
+      {:"change_request.report", yes: []},
       {:"work_item.read_changes", yes: []},
       {:"adapter.disconnect", yes: []},
       # A node pool's key alone, asked of the workspace, its queue: none of the edition's actors.

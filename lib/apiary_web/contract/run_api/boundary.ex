@@ -49,15 +49,11 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
   ## The run's columns of the workflow model
 
   # workflow/1 and round/1 are the run's workflow and round now: for a run of a stage
-  # with `shared_run: true`, those of its newest session (`Apiary.Stages.newest_session/1`),
-  # as the run's columns keep only its first session's.
+  # with `shared_run: true`, those of its newest session (`Apiary.Stages.newest_session/1`;
+  # workflow/1 reads it with `Apiary.Stages.session_workflow/1`), as the run's columns
+  # keep only its first session's.
   @spec workflow(DispatchRun.t()) :: String.t() | nil
-  def workflow(%DispatchRun{} = run) do
-    case Apiary.Stages.newest_session(run) do
-      nil -> run.workflow
-      session -> session.workflow
-    end
-  end
+  def workflow(%DispatchRun{} = run), do: Apiary.Stages.session_workflow(run)
 
   @spec stage_id(DispatchRun.t()) :: String.t() | nil
   def stage_id(%DispatchRun{stage_id: stage_id}), do: stage_id
@@ -106,11 +102,11 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
   @spec withdrawable_type(map) :: :ok | {:error, {:withdraw, :type | :type_off}}
   def withdrawable_type(type), do: Apiary.Artifacts.withdrawable_type(type)
 
-  # withdrawable_type/3 is `withdrawable_type/1`, and the refusal for the type in
-  # `submit.type` of the run's process version or of the work item's
+  # withdrawable_type/3 is `withdrawable_type/1`, and the refusal for a type that the run's
+  # process version or the work item's marks `deliver`
   # (`Apiary.Artifacts.withdrawable_type/3`).
   @spec withdrawable_type(map, struct, struct) ::
-          :ok | {:error, {:withdraw, :type | :type_off | :submit_type}}
+          :ok | {:error, {:withdraw, :type | :type_off | :delivered}}
   def withdrawable_type(type, dispatch_run, work_item),
     do: Apiary.Artifacts.withdrawable_type(type, dispatch_run, work_item)
 
@@ -131,6 +127,10 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
 
   @spec status(WorkItem.t()) :: map | nil
   def status(work_item), do: Apiary.Stages.status(work_item)
+
+  # The document of the process version the work item runs under.
+  @spec process_document(WorkItem.t()) :: map
+  def process_document(work_item), do: Apiary.Processes.version_for(work_item).document
 
   @spec inputs(WorkItem.t()) :: [map]
   def inputs(work_item), do: Apiary.Stages.inputs(work_item)

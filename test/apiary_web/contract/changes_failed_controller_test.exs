@@ -57,11 +57,15 @@ defmodule ApiaryWeb.Contract.ChangesFailedControllerTest do
 
   defp fixture(path), do: @fixtures |> Path.join(path) |> File.read!() |> Jason.decode!()
 
+  # Apiary does not build submissions, so the accepted fixtures of the submission entries
+  # and of their failure reports (`submission-*` under `changes/` and `changes-failed/`)
+  # are left out. Every refused fixture under `invalid/` stays.
   defp fixtures(pattern) do
     @fixtures
     |> Path.join(pattern)
     |> Path.wildcard()
     |> Enum.map(&Path.relative_to(&1, @fixtures))
+    |> Enum.reject(&(&1 =~ ~r{\A(changes|changes-failed)/submission-}))
     |> Enum.sort()
   end
 
@@ -170,7 +174,7 @@ defmodule ApiaryWeb.Contract.ChangesFailedControllerTest do
     do: Repo.all(from c in Comment, order_by: c.id, select: {c.id, c.post_state, c.post_failure})
 
   test "each of the contract's reports is a signed 204 that marks the comment not posted", ctx do
-    paths = fixtures("changes-failed/*.json")
+    paths = fixtures("changes-failed/{not-permitted,unreachable}.json")
     assert paths == ~w(changes-failed/not-permitted.json changes-failed/unreachable.json)
 
     for path <- paths do
@@ -197,18 +201,18 @@ defmodule ApiaryWeb.Contract.ChangesFailedControllerTest do
     end
   end
 
-  test "the contract's invalid reports, and a member it does not define, are 400, signed",
+  test "the contract's invalid reports, and a must_understand of a member it does not read, are 400, signed",
        ctx do
     {_ticket, comment} = posting(ctx)
     before = states()
 
-    paths = fixtures("invalid/changes-failed-*.json")
-    assert length(paths) == 2
+    paths = fixtures("invalid/changes-failed-{unknown-reason,without-comment-id,comment-*}.json")
+    assert length(paths) == 6
 
     bodies =
       Enum.map(paths, &Map.put(fixture(&1), "time", now_time())) ++
         [
-          Map.put(report(comment.comment_id), "connection_id", ctx.connection.public_id),
+          Map.put(report(comment.comment_id), "must_understand", ["/detail"]),
           report(comment.comment_id, "deleted_at_source"),
           report(String.upcase(comment.comment_id))
         ]

@@ -68,12 +68,13 @@ defmodule Apiary.Dispatches do
   # so the take in loses no attempt, its `queued_at` the paused run's, so it keeps the
   # paused run's place in the queue, `continues_id` the paused run, and
   # `report_wait_until`, nil for a pause at the limit: a claim takes it only once that
-  # time has passed (`keys_free/2`), so the paused run's model keys report, which can
-  # arrive after the exit, is recorded before the claim orders the keys. The paused run
-  # keeps `paused_until`. A continuation that pauses is continued again. It writes none for a prebuild, for a work item no longer in Explore, in another
-  # workspace or at another take in, for a work item placed at another stage or whose
-  # stage does not run, or while another run of the take in has not ended: `{:error,
-  # :not_requeued}`.
+  # time has passed, or once the paused run's report marked a key `unauthorized`
+  # (`keys_free/2`), so the paused run's model keys report, which can arrive after the
+  # exit, is recorded before the claim orders the keys. The paused run
+  # keeps `paused_until`. A continuation that pauses is continued again. It writes none for
+  # a prebuild, for a work item no longer in Explore, in another workspace or at another
+  # take in, for a work item placed at another stage or whose stage does not run, or while
+  # another run of the take in has not ended: `{:error, :not_requeued}`.
   #
   # `end_held(work_item_ids, workspace_id, target, now)` ends, inside the caller's
   # transaction, the waiting runs of those work items with `target` that are not
@@ -134,11 +135,13 @@ defmodule Apiary.Dispatches do
   #      read `FOR SHARE`, with its active keys: a choice that leads to no gateway,
   #      direct among them, is `{:error, :no_gateway}`
   #      (`Apiary.Dispatches.Handover.gateway/1`);
-  #   5. the slots due freed (`Apiary.Dispatches.Slots.free/3`), which inserts the missing
-  #      environment records of the collections held at 3 with no live prebuild of their
-  #      ref for the pool, once it has locked the records of the lapsed prebuilds and
-  #      before it locks a run (`Apiary.Environments.make_records/2`), then a prebuild of
-  #      each collection held at 3 queued for the pool, where none is live yet
+  #   5. the slots due freed (`Apiary.Dispatches.Slots.free/3`), which, once it has
+  #      locked the records of the lapsed prebuilds, their runs and their dispatches,
+  #      locks, in one pass by workspace, the run counters of the collections held at 3
+  #      and of the runs it sets waiting again, and inserts the missing environment
+  #      records of the collections held at 3 with no live prebuild of their ref for the
+  #      pool (`Apiary.Environments.make_records/3`), then a prebuild of each collection
+  #      held at 3 queued for the pool, where none is live yet
   #      (`Apiary.Environments.queue_builds/2`), then the pool's limit counted: its held
   #      slots and its live runs that were not dispatched; at the limit, `{:ok, :none}`;
   #   6. the oldest waiting run of the key's workspace, by `queued_at`, that the claim may
@@ -157,8 +160,7 @@ defmodule Apiary.Dispatches do
   #      cleared image held again after that read (`Apiary.Environments.claim_image/2`): it
   #      waits, and so does a run whose harness walk is pending
   #      (`Apiary.Harnesses.WalkJob`), whose harness the claim reads again later
-  #      (`Apiary.Dispatches.HarnessReads`), or of which it is not known yet whether it
-  #      is a run of Explore (`Apiary.Stages.known_explore/1`). An explore run is given
+  #      (`Apiary.Dispatches.HarnessReads`). A run of the step `workflow` is given
   #      the image its target's build made for the pool, nil for the pool's default. A run whose work item has no target is taken as any
   #      other. A run whose work item is no longer live (closed, undone, its
   #      connection ended, or gone) or no longer in the run's workspace is not handed
@@ -245,11 +247,12 @@ defmodule Apiary.Dispatches do
   # deleted pool: they end `build_failed`, unless a live pool has an image for their
   # target from its collection's `environment_ref`.
   #
-  # ## The end of a run handed over: `backstop_seconds/1`
+  # ## The end of a run handed over: `backstop_seconds/2`
   #
   # A run handed over ends with its registered run: by its exit, by its gateway's refusal,
-  # or by the lost-run check, at its gateway's `attach_by` should it never attach, at
-  # `backstop_seconds/1` of its step after its attach should it have no exit by then, or
+  # or by the lost-run check, at its gateway's `attach_by` should it never attach, at its
+  # backstop should it have no exit by then (`backstop_seconds/2` after its attach, moved
+  # at each next session of a shared run), or
   # once it went 600 seconds without a heartbeat after its attach and before an exit
   # (`Apiary.Dispatches.RunEnd`). Its dispatch ends with it and the slot
   # it held is freed, once.
@@ -279,8 +282,8 @@ defmodule Apiary.Dispatches do
   alias Apiary.Runs.ProviderCredential
   alias Apiary.WorkItems.WorkItem
 
-  # The step every run of a take in is queued for: the contract's `explore`.
-  @step "explore"
+  # The step every run of a take in is queued for: the contract's `workflow`.
+  @step "workflow"
   # The step of a run that builds a collection's environment for one node pool.
   @prebuild DispatchRun.prebuild()
   # The index that holds one waiting prebuild per collection, node pool and
@@ -348,17 +351,20 @@ defmodule Apiary.Dispatches do
 
   ## Queueing
 
-  # queue/2 writes the first run of take in `take_in` of `work_item`, waiting in the work
-  # item's workspace, inside the caller's transaction (the moduledoc).
+  # queue/3 writes the first run of take in `take_in` of `work_item`, waiting in the work
+  # item's workspace, inside the caller's transaction (the moduledoc). `version` is the
+  # process version the take in read (`Apiary.Stages.take_in_version/1`), nil for none.
   @doc false
-  @spec queue(WorkItem.t(), pos_integer) :: {:ok, DispatchRun.t()} | {:error, Ecto.Changeset.t()}
-  def queue(%WorkItem{id: id}, take_in) when is_binary(id) and is_integer(take_in) do
-    in_transaction!("queue/2")
+  @spec queue(WorkItem.t(), pos_integer, Apiary.Processes.Version.t() | nil) ::
+          {:ok, DispatchRun.t()} | {:error, Ecto.Changeset.t()}
+  def queue(%WorkItem{id: id}, take_in, version \\ nil)
+      when is_binary(id) and is_integer(take_in) do
+    in_transaction!("queue/3")
 
-    # Hand-over: with the workflow model, the take in enters the process's first stage,
-    # and the stage runner queues its first run (`Apiary.Stages.take_in/2`).
+    # Hand-over: with the workflow model, the take in enters the first stage of
+    # `version`, and the stage runner queues its first run (`Apiary.Stages.take_in/3`).
     if Apiary.Stages.on?(),
-      do: Apiary.Stages.take_in(id, take_in),
+      do: Apiary.Stages.take_in(id, take_in, version),
       else: id |> lock_work_item!() |> insert_run(take_in, 1, @of)
   end
 
@@ -438,7 +444,7 @@ defmodule Apiary.Dispatches do
   end
 
   # The work item `id` locked `FOR UPDATE`, as the transaction reads it: its id, its
-  # organisation, the workspace it is in now and its target.
+  # organisation, the workspace it is in now and its target (`WorkItem.target/1`).
   defp lock_work_item!(id) do
     Repo.one!(
       from w in WorkItem,
@@ -448,6 +454,8 @@ defmodule Apiary.Dispatches do
           id: w.id,
           organisation_id: w.organisation_id,
           workspace_id: w.workspace_id,
+          adapter_id: w.adapter_id,
+          target_collection_external_ref: w.target_collection_external_ref,
           target_system: w.target_system,
           target_path: w.target_path,
           test: w.test,
@@ -488,7 +496,7 @@ defmodule Apiary.Dispatches do
       }
       |> struct!(stage)
       |> struct!(machine_type(stage))
-      |> explore_at_queue()
+      |> with_workflow()
       |> DispatchRun.queue_changeset(%{
         work_item_id: id,
         step: @step,
@@ -501,10 +509,22 @@ defmodule Apiary.Dispatches do
       |> Repo.insert()
 
     with {:ok, run} <- result,
-         {:ok, _walk} <- WalkJob.queue(run, harness_place(work_item)) do
+         {:ok, walk} <- WalkJob.queue(run, harness_place(work_item)) do
       Queued.insert!(run)
       broadcast([workspace_id])
-      {:ok, run}
+
+      # A run with no workflow ended at its queue (`Apiary.Harnesses.WalkJob.queue/2`),
+      # before its record was written: the record ends too. Each caller tells the end once
+      # its transaction commits: a take in tells the workspace's queue and the work item
+      # (`Apiary.WorkItems.Moves`); an answer and Explore again, the work item; the stage
+      # runner, the work item (`Apiary.Stages`); a requeue for an image or a pause, the
+      # workspace and the work item (`Apiary.Dispatches.RunEnd`).
+      if walk.state == :failed do
+        _ended = Queued.ended([run.id], now())
+        {:ok, Repo.get!(DispatchRun, run.id)}
+      else
+        {:ok, run}
+      end
     end
   end
 
@@ -608,29 +628,37 @@ defmodule Apiary.Dispatches do
     :ok
   end
 
-  # `run` with whether it is a run of Explore, as known when it is queued
-  # (`Apiary.Stages.explore_at_queue/3`).
-  defp explore_at_queue(%DispatchRun{workspace_id: workspace_id, workflow: workflow} = run),
-    do: %{run | explore: Apiary.Stages.explore_at_queue(@step, workflow, workspace_id)}
+  # `run` with whether it is a run of Explore, from its process version when it is queued
+  # (`Apiary.Stages.explore_at_queue/4`). A run of a stage keeps the workflow of its stage
+  # entry. A run queued with the workflow model off has no stage, no version and no
+  # workflow: its walk and its claim read the workflow of the row the Harness page saved,
+  # else the first workflow of the current process version (`Apiary.Stacks.workflow/2`).
+  defp with_workflow(%DispatchRun{process_version_id: id} = run) when is_binary(id) do
+    version = Apiary.Processes.get_version!(id)
+
+    %{
+      run
+      | explore: Apiary.Stages.explore_at_queue(@step, run.stage_id, run.workflow, version)
+    }
+  end
+
+  defp with_workflow(%DispatchRun{} = run),
+    do: %{run | explore: Apiary.Stages.explore_at_queue(@step, run.stage_id, run.workflow, nil)}
 
   # What the run's harness walk is for: `:test` for a test work item, `test` set and no
   # connection, as the database holds them together (`work_items_test_check`), which gets
   # the built-in harness (`Apiary.Harnesses.Builtin`); else the work item's target.
   defp harness_place(%{test: true, connection_id: nil}), do: :test
-  defp harness_place(work_item), do: target(work_item)
-
-  defp target(%{target_system: system, target_path: path})
-       when is_binary(system) and is_binary(path),
-       do: %{system: system, path: path}
-
-  defp target(_work_item), do: nil
+  defp harness_place(work_item), do: WorkItem.target(work_item)
 
   # queue_prebuild/3 writes a run for the step `prebuild` of `collection`, held for the
   # node pool `pool` of the collection's workspace, or the instance's pool, for
   # `environment_ref`, unless one waits for that ref already, which it answers, and the
   # environment record of the collection and pool where there is none, inside the
   # caller's transaction (the moduledoc). The run and the record are in the collection's
-  # workspace.
+  # workspace. It locks the pool and the workspace's run counter first
+  # (`Apiary.Runs.Number.hold/2`), before it inserts the record or the run, and takes the
+  # run's number last.
   @doc false
   @spec queue_prebuild(Collection.t(), Node.t(), String.t()) ::
           {:ok, DispatchRun.t()} | {:error, Ecto.Changeset.t()}
@@ -666,6 +694,8 @@ defmodule Apiary.Dispatches do
          environment_ref
        ) do
     in_transaction!("queue_prebuild/3")
+    workspace = %Workspace{id: workspace_id, organisation_id: organisation_id}
+    :ok = Apiary.Runs.Number.hold(workspace, [pool_id])
     now = now()
 
     {_count, _rows} =
@@ -778,6 +808,38 @@ defmodule Apiary.Dispatches do
     told ++ Enum.reject(Enum.uniq(staged), &(&1 in told))
   end
 
+  # take_in_run?/1 is whether `run`, a run of Explore (`explore` true), is the run that its
+  # take in started: its first attempt, or a requeue of it at the same place. A requeue
+  # is a run queued after a missing image (`image_requeue`, `requeue_for_image/1`) or a
+  # pause (`continues_id`, `requeue_for_pause/3`), and every attempt from 2 to the run's
+  # must be one. A later round, a retry and a return to the first stage are new runs, and
+  # a run after one of them is none. A pause requeue at a later session's place, such as
+  # a later round of a shared stage's loop, is none either.
+  @doc false
+  @spec take_in_run?(map) :: boolean
+  def take_in_run?(%{explore: true, attempt: 1}), do: true
+
+  def take_in_run?(%{explore: true, work_item_id: id, take_in: take_in, attempt: attempt} = run)
+      when is_binary(id) and is_integer(take_in) and is_integer(attempt) and attempt > 1 do
+    place = [:stage_id, :round, :stage_entry, :loop_entry]
+
+    earlier =
+      Repo.all(
+        from r in DispatchRun,
+          where: r.work_item_id == ^id and r.take_in == ^take_in and r.attempt <= ^attempt,
+          select: map(r, ^[:attempt, :image_requeue, :continues_id | place])
+      )
+
+    requeues =
+      Enum.count(earlier, &(&1.attempt > 1 and (&1.image_requeue or &1.continues_id != nil)))
+
+    first = Enum.find(earlier, &(&1.attempt == 1))
+
+    requeues == attempt - 1 and first != nil and Map.take(first, place) == Map.take(run, place)
+  end
+
+  def take_in_run?(_run), do: false
+
   # requeue_for_image/1 writes the next run of the take in of `dispatch_run`, which its
   # end by an exit that found its image missing ended in the caller's transaction, which
   # holds its work item `FOR UPDATE` (`Apiary.Dispatches.RunEnd`): waiting, with its
@@ -809,6 +871,8 @@ defmodule Apiary.Dispatches do
             id: w.id,
             organisation_id: w.organisation_id,
             workspace_id: w.workspace_id,
+            adapter_id: w.adapter_id,
+            target_collection_external_ref: w.target_collection_external_ref,
             target_system: w.target_system,
             target_path: w.target_path,
             test: w.test,
@@ -866,6 +930,8 @@ defmodule Apiary.Dispatches do
             id: w.id,
             organisation_id: w.organisation_id,
             workspace_id: w.workspace_id,
+            adapter_id: w.adapter_id,
+            target_collection_external_ref: w.target_collection_external_ref,
             target_system: w.target_system,
             target_path: w.target_path,
             test: w.test,
@@ -1146,7 +1212,7 @@ defmodule Apiary.Dispatches do
                {:ok, pool} <- lock_pool(key),
                pool = keep_offers(pool, offers),
                {:ok, gateway, keys} <- Handover.gateway(pool) do
-            freed = Slots.free(pool.id, now, fn -> Environments.make_records(builds, pool) end)
+            freed = Slots.free(pool.id, now, &Environments.make_records(builds, pool, &1))
             queued = Environments.queue_builds(builds, pool)
             through = %{gateway: gateway, keys: keys, body: body, reads: reads}
 
@@ -1280,9 +1346,8 @@ defmodule Apiary.Dispatches do
   # handed out is ended, with any stale dispatch of it (`run_ended`), and the next one
   # looked at; so is a run claimed that the claim cannot form
   # (`Apiary.Dispatches.Handover.register/2`): `max` at most per claim. A run whose
-  # harness the claim reads again later (`Apiary.Dispatches.HarnessReads.at_claim/3`),
-  # or of which it is not known yet whether it is a run of Explore
-  # (`Apiary.Stages.known_explore/1`), stays waiting, and the claim passes it (`skipped`).
+  # harness the claim reads again later (`Apiary.Dispatches.HarnessReads.at_claim/3`)
+  # stays waiting, and the claim passes it (`skipped`).
   defp pick(_key, _pool, _through, _now, _default, 0, ended, _skipped), do: {:none, ended}
 
   defp pick(key, pool, through, now, default, max, ended, skipped) do
@@ -1295,10 +1360,7 @@ defmodule Apiary.Dispatches do
         {:none, ended}
 
       %DispatchRun{} = run ->
-        case Apiary.Stages.known_explore(run) do
-          nil -> pick(key, pool, through, now, default, max - 1, ended, [run.id | skipped])
-          run -> pick_run(key, pool, through, now, {run, default, max, ended, skipped})
-        end
+        pick_run(key, pool, through, now, {run, default, max, ended, skipped})
     end
   end
 
@@ -1363,7 +1425,13 @@ defmodule Apiary.Dispatches do
 
     case Handover.register(Map.merge(claimed, registering), now) do
       {:ok, registered} ->
+        dispatch = %{
+          claimed.dispatch
+          | machine_lifetime_minutes: registered.machine_lifetime_minutes
+        }
+
         {Map.merge(claimed, %{
+           dispatch: dispatch,
            registered: registered.run,
            run_code: registered.run_code,
            gateway_url: registered.gateway_url,
@@ -1688,14 +1756,37 @@ defmodule Apiary.Dispatches do
   # that its window has ended at `now`: `report_wait_until` is null or not after `now`
   # (`requeue_for_pause/3`). The wait is about the paused run's report, not its keys.
   #
-  # The report's arrival is to end the wait early as well: a key of the paused run's key
-  # rows (`continues_id`, its `runs` row, `run_model_keys.secret_value_id`) whose state is
-  # that it needs a new key. That state does not exist yet; the condition goes here, as a
-  # third alternative, once it does.
+  # The report's arrival ends the wait early too: the run it continues (`continues_id`) has
+  # a copy of a key that a report marked in this pause's window
+  # (`model_key_copies.marked_at`, set by `Apiary.ModelKeys.reject/3`, not before the
+  # window opened, 60 seconds before `report_wait_until`), and the key still needs a new
+  # value (`Apiary.ModelKeys.Rejection`, whose `value_set_at` is the value's). A mark from
+  # an earlier pause of the run does not count. The run then starts on the next key at
+  # once, as the claim skips a key in that state.
+  #
+  # shortcut: the rejection condition is written in SQL again, as in
+  # `Apiary.ModelKeys.claimable/2`, and a sign-in key that the report lists while its
+  # renewal is pending is not marked, so the wait for it runs the 60 seconds. The tests of
+  # `Apiary.Dispatches.SharedProvidersTest` give both the same rejections; replace the
+  # copies with one shared fragment when a third place needs the condition.
   defp report_waited(now) do
     dynamic(
       [run: r],
-      is_nil(r.report_wait_until) or r.report_wait_until <= ^now
+      is_nil(r.report_wait_until) or r.report_wait_until <= ^now or
+        fragment(
+          """
+          EXISTS (SELECT 1 FROM runs paused
+            JOIN model_key_copies c ON c.run_id = paused.id
+            JOIN secret_values v ON v.id = c.secret_value_id
+            JOIN model_key_rejections j ON j.secret_value_id = v.id
+              AND j.value_set_at IS NOT DISTINCT FROM v.value_set_at
+            WHERE paused.dispatch_run_id = ?
+              AND c.marked_at >= ? - (?::integer * interval '1 second'))
+          """,
+          r.continues_id,
+          r.report_wait_until,
+          ^Apiary.ModelKeys.Report.after_exit_seconds()
+        )
     )
   end
 
@@ -1802,11 +1893,13 @@ defmodule Apiary.Dispatches do
 
   ## The end of a run handed over
 
-  # backstop_seconds/1 is the seconds after its attach by which a run of `step` has its
-  # exit, or is lost: 87,300 for `explore` and 4500 for `prebuild`.
+  # backstop_seconds/2 is the seconds after its attach by which a run of `step` whose
+  # first session has the time limit `minutes` has its exit, or is lost
+  # (`Apiary.Dispatches.RunEnd.backstop_seconds/2`): 4500 for `prebuild`, 87,300 for a run
+  # with no time limit (nil).
   @doc false
-  @spec backstop_seconds(String.t() | nil) :: pos_integer
-  def backstop_seconds(step), do: RunEnd.backstop_seconds(step)
+  @spec backstop_seconds(String.t() | nil, pos_integer | nil) :: pos_integer
+  def backstop_seconds(step, minutes), do: RunEnd.backstop_seconds(step, minutes)
 
   ## The sweep
 

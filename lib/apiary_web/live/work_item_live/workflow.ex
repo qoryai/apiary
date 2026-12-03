@@ -40,12 +40,12 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   alias Apiary.{Access, Accounts, Artifacts, Features, Organisations, Processes, Repo, Stages}
   alias Apiary.WorkItems
   alias Apiary.Accounts.Scope
-  alias Apiary.Dispatches.Pause
+  alias Apiary.Dispatches.{DispatchRun, Pause}
   alias Apiary.Runs.{Cancel, Run}
   alias Apiary.Stages.{Approvers, Points, Runner}
-  alias Apiary.WorkItems.WorkItem
+  alias Apiary.WorkItems.{ExploreView, WorkItem}
   alias ApiaryWeb.{People, SourceComponents}
-  alias ApiaryWeb.WorkItemLive.{StageComponents, View}
+  alias ApiaryWeb.WorkItemLive.{GateChanges, StageComponents, View}
 
   @states Apiary.Processes.Version.stage_states()
   @checks [:passed, :missing, :not_checked]
@@ -114,7 +114,13 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     runs = scope |> with_paths(runs, current_id, explore_id) |> with_pauses(scope)
     records = Stages.skip_records(row)
     gate_kind = get(get(status, :gate) || %{}, :kind)
-    offers = if state == :at_gate, do: Stages.offered_tracks(row, version), else: []
+
+    track_offers =
+      if state == :at_gate,
+        do: Stages.track_offers(row, version),
+        else: %{offered: [], skipped: []}
+
+    offers = track_offers.offered
     at_explore = stage.id == explore_id
 
     proposal =
@@ -136,6 +142,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       # The tracks the stage's gate offers, each `%{id:, name:, description:}`, with the one
       # its runs proposed (`proposed`, an id, nil for none).
       offers: offers,
+      # The tracks the gate offers that skip a stage the work item already went through in
+      # its take in, each `%{id:, name:, stage:}`, which the picker leaves out.
+      skipped_offers: track_offers.skipped,
       proposed: proposal && proposal.id,
       # Why the runs proposed it (`track.reason` of the verdict), nil for none.
       proposed_reason: proposal && proposal.reason,
@@ -179,6 +188,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       gate_approvers: get(get(status, :gate) || %{}, :approvers) || :members,
       gate_kind: gate_kind,
       approvable: get(get(status, :gate) || %{}, :approvable?) == true,
+      # The open findings that Approve accepts, each `%{number:, point:, file:}`.
+      approval: get(get(status, :gate) || %{}, :approval) || [],
       # Each version that a person's change made and no person's approval lists yet, by
       # its public id (`changes/3`); the page fills a changed acceptance criteria's
       # `criteria`.
@@ -194,7 +205,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       earlier: earlier,
       # The tracks an escalation offers a switch to (`Apiary.Stages.switch_tracks/1`), each
       # with its `id`, `name`, `gate`, `first` and `later`; with any, the card shows no
-      # Accept as it is and no Move back.
+      # Accept as it is.
       switch: switch,
       missing_workflows: List.wrap(get(status, :waiting_workflow)),
       missing_outputs: List.wrap(get(status, :missing_outputs)),
@@ -246,8 +257,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   end
 
   # The versions of `artifacts` that a person's change made and no person's approval
-  # lists yet (`Apiary.Stages.unapproved_changes/2`), each with `whose`, who asked for it,
-  # for the reader of `scope`, as the type `whose` of
+  # lists yet (`Apiary.Stages.unapproved_changes/2`), each with `of`, the kind of note
+  # that asked for it (`ApiaryWeb.WorkItemLive.GateChanges.of/1`), and `whose`, who asked
+  # for it, for the reader of `scope`, as the type `whose` of
   # `ApiaryWeb.WorkItemLive.GateChanges` has it: `:you` where the reader wrote the note,
   # else `{:name, name}`, the writer's short name, or `:member` where the writer's account
   # is gone.
@@ -274,7 +286,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
               true -> :member
             end
 
-          {id, Map.put(change, :whose, whose)}
+          {id, Map.merge(change, %{whose: whose, of: GateChanges.of(change.version.decision_id)})}
         end)
     end
   end
@@ -576,18 +588,19 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     }
   end
 
-  # The work item's newest submission, the type the process version's submit step names
-  # (`submit.type` of its harness record, `Processes.harness_template/1`, which a version a
-  # person saved takes from the version it is based on; else `submission`), as the
-  # artifact index has it (`id`, its public id; `files`); nil for none. A withdrawn name and
-  # a version a cancelled run wrote count for none.
+  # The work item's newest submission, of the type in `submit.type` of the process
+  # version's harness record (`Processes.harness_template/1`, which leaves `submit` out
+  # for a version based on the one that has it), as the artifact index has it (`id`, its
+  # public id; `files`); nil for none, as for a version with no submit step. A withdrawn
+  # name and a version a cancelled run wrote count for none.
   defp submission(version, index) do
-    type =
-      case Processes.harness_template(version) do
-        %{"submit" => %{"type" => type}} when is_binary(type) -> type
-        _other -> "submission"
-      end
+    case Processes.harness_template(version) do
+      %{"submit" => %{"type" => type}} when is_binary(type) -> newest_of(index, type)
+      _other -> nil
+    end
+  end
 
+  defp newest_of(index, type) do
     index
     |> Enum.filter(&(&1.type == type and not Artifacts.withdrawn?(&1)))
     |> Enum.map(&Artifacts.newest_counted/1)
@@ -670,26 +683,36 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   @spec accept?(boolean, list) :: boolean
   def accept?(result, switch), do: result == true and switch == []
 
-  # move_back?/2 is whether the escalation card shows Move back: where it shows no switch
-  # (`switch`) and the stage has an earlier stage (`earlier`).
+  # move_back?/1 is whether the escalation card shows Move back: where the stage has an
+  # earlier stage (`earlier`), also beside a switch.
   @doc false
-  @spec move_back?(list, list) :: boolean
-  def move_back?(switch, earlier), do: switch == [] and earlier != []
+  @spec move_back?(list) :: boolean
+  def move_back?(earlier), do: earlier != []
+
+  # offers_tracks?/2 is whether the gate of `stage`, a stage of the process version's
+  # `document`, offers tracks: one of its tracks is declared in the document.
+  @doc false
+  @spec offers_tracks?(map, map) :: boolean
+  def offers_tracks?(stage, document) do
+    declared = for track <- get(document, :tracks) || [], do: get(track, :id)
+    Enum.any?(get(get(stage, :gate) || %{}, :tracks) || [], &(&1 in declared))
+  end
 
   # The action of a return limit's point to the stage `to` (`Apiary.Stages.Points`), for
-  # the controls the card shows: the switch buttons by their labels, else Move back with
-  # the accept button where the card shows both, Start and the entry (`start`) or Accept as
-  # it is, else Move back alone. nil where the card shows neither a switch nor Move back.
+  # the controls the card shows: the switch buttons by their labels and Move back, else
+  # Move back with the accept button where the card shows both, Start and the entry
+  # (`start`) or Accept as it is, else Move back alone. nil where the card shows neither a
+  # switch nor Move back.
   defp return_action(to, %{switch: [_ | _] = switch}) do
     labels = switch |> Enum.map(&StageComponents.switch_label/1) |> SourceComponents.joined(:or)
     Points.return_action(to, {:switch, labels})
   end
 
-  defp return_action(to, %{accept: accept, switch: switch, earlier: earlier} = controls) do
+  defp return_action(to, %{accept: accept, earlier: earlier} = controls) do
     start = Map.get(controls, :start)
 
     cond do
-      not move_back?(switch, earlier) -> nil
+      not move_back?(earlier) -> nil
       accept and is_binary(start) -> Points.return_action(to, {:start, start})
       accept -> Points.return_action(to, :accept)
       true -> Points.return_action(to, :move_back)
@@ -943,37 +966,30 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   end
 
   @doc false
-  # row_confirmers/3 is, for the Work items list's rows (`Apiary.WorkItems.WorkList`) whose
+  # row_confirmers/2 is, for the Work items list's rows (`Apiary.WorkItems.WorkList`) whose
   # proposal waits at Explore's gate, who confirms next where the stage the work item is
   # in lists its approvers, by the row's id: `:you` where the reader may confirm
   # (`work_item.confirm`, `Apiary.Access`), else the listed account ids, in the gate's
   # order. `:left_explore` for a work item at a later stage, as the work item page reads
   # it (`Apiary.Stages.explore_stage_id/1`): no one confirms there. A row whose stage
   # lists no one, or that the stage runner did not place, is left out, and keeps the
-  # owner rule. The same queries for any number of rows (`placed/2`). `opts` as
-  # `Apiary.WorkItems.WorkList.list/4` reads them.
-  @spec row_confirmers(Scope.t(), [map], keyword) ::
+  # owner rule. The same queries for any number of rows (`placed/2`).
+  @spec row_confirmers(Scope.t(), [map]) ::
           %{String.t() => :you | [Ecto.UUID.t()] | :left_explore}
-  def row_confirmers(%Scope{workspace: workspace} = scope, rows, opts \\ []) do
+  def row_confirmers(%Scope{workspace: workspace} = scope, rows) do
     ids = for %{id: id, state: :exploring, status: :confirm} <- rows, do: id
-    placed = placed(workspace, ids)
 
-    explore =
-      if placed != %{},
-        do:
-          Keyword.get_lazy(opts, :explore_workflow, fn -> Stages.explore_workflow(workspace) end)
-
-    for {id, work_item} <- placed,
-        confirmers when not is_nil(confirmers) <- [row_confirmer(scope, work_item, explore)],
+    for {id, work_item} <- placed(workspace, ids),
+        confirmers when not is_nil(confirmers) <- [row_confirmer(scope, work_item)],
         into: %{},
         do: {id, confirmers}
   end
 
-  defp row_confirmer(scope, work_item, explore) do
+  defp row_confirmer(scope, work_item) do
     listed = listed(placed_stage(work_item))
 
     cond do
-      work_item.stage_id != Stages.explore_stage_in(work_item.process_version, explore) ->
+      work_item.stage_id != Stages.explore_stage_in(work_item.process_version) ->
         :left_explore
 
       not match?([_ | _], listed) ->
@@ -989,6 +1005,32 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   defp listed(nil), do: :members
   defp listed(stage), do: Approvers.listed(stage)
+
+  @doc false
+  # row_liveness/2 is, for the Work items list's rows of the public ids `ids`, the liveness
+  # of each work item's running run in its current take in (`View.liveness_of/1`):
+  # `:alive` or `:quiet`, by the row's id. As the work item page follows a run, only a run
+  # of the scope's workspace is read. A row with no such run is left out, and its running
+  # mark stays blue and still. One query for any number of rows; the latest attempt where
+  # two runs run.
+  @spec row_liveness(Scope.t(), [String.t()]) :: %{String.t() => :alive | :quiet}
+  def row_liveness(_scope, []), do: %{}
+
+  def row_liveness(%Scope{workspace: %{id: workspace_id}}, ids) do
+    from(r in Run.registered(),
+      join: d in DispatchRun,
+      on: d.id == r.dispatch_run_id,
+      join: w in WorkItem,
+      on: w.id == d.work_item_id and d.take_in == w.take_in,
+      where: w.workspace_id == ^workspace_id and w.public_id in ^ids,
+      where: r.workspace_id == ^workspace_id and r.state == "running",
+      distinct: w.public_id,
+      order_by: [asc: w.public_id, desc: d.attempt],
+      select: {w.public_id, struct(r, ^ExploreView.heard_fields())}
+    )
+    |> Repo.all()
+    |> Map.new(fn {id, run} -> {id, View.liveness_of(ExploreView.heard(run))} end)
+  end
 
   # The work items of the public ids `ids` that the stage runner placed, by public id, each
   # with its process version loaded (the workspace's current one for a work item with
@@ -1030,9 +1072,11 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # (`Apiary.Access`), which only the stage's listed approvers have where it lists them;
   # `{:error, :forbidden}` or `{:error, :not_approver}` otherwise.
   # `page` is the page as the reader saw it, for the stage and the earlier stages.
-  @spec decide(Scope.t(), struct, map, tuple) :: {:ok, term} | {:error, term}
-  def decide(scope, row, page, action) do
-    expect = [expect_stage: page.stage.id]
+  # `criteria` is the ids of the acceptance criteria that the note of a request for
+  # changes, a move or an escalation changes, as the reader ticked them.
+  @spec decide(Scope.t(), struct, map, tuple, [String.t()]) :: {:ok, term} | {:error, term}
+  def decide(scope, row, page, action, criteria \\ []) do
+    expect = [expect_stage: page.stage.id, criteria: criteria]
 
     with :ok <- Access.authorize(scope, :"gate.approve", row),
          {:ok, action} <- checked(action, page) do
@@ -1061,10 +1105,6 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   defp checked({:resolve, :accept, _note}, %{escalation: %{accept: false}}),
     do: {:error, :invalid}
 
-  # Move back, where the card shows a switch: it shows no Move back then.
-  defp checked({:resolve, {:move_back, _id}, _note}, %{switch: [_ | _]}),
-    do: {:error, :invalid}
-
   # A switch to a track the card offers; `Apiary.Stages` refuses any other, with the reason.
   defp checked({:resolve, {:switch, _track}, _note} = action, %{switch: [_ | _]}),
     do: {:ok, action}
@@ -1073,8 +1113,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   defp checked({:resolve, {:move_back, id}, _note} = action, page), do: back(action, id, page)
 
-  # A person's move resolves the escalation as a move back: refused where it offers a switch.
-  defp checked({:move, _id, _note}, %{switch: [_ | _]}), do: {:error, :invalid}
+  # A person's move resolves the escalation as a move back.
   defp checked({:move, id, _note} = action, page), do: back(action, id, page)
 
   defp checked({:request_changes, _note, nil} = action, _page), do: {:ok, action}

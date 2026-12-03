@@ -276,16 +276,22 @@ defmodule Apiary.ModelKeysTest do
       assert ModelKeys.run_keys(run) == [
                %{
                  name: "model-1",
+                 run_id: run.id,
                  secret_value_id: ctx.values["spare"].id,
                  organisation_id: ctx.scope.organisation.id,
                  copy_set_at: run.inserted_at,
+                 copy_login_at: nil,
+                 copy_login_sealed_at: nil,
                  copy_kept: false
                },
                %{
                  name: "model-2",
+                 run_id: run.id,
                  secret_value_id: ctx.values["main"].id,
                  organisation_id: ctx.scope.organisation.id,
                  copy_set_at: run.inserted_at,
+                 copy_login_at: nil,
+                 copy_login_sealed_at: nil,
                  copy_kept: false
                }
              ]
@@ -906,7 +912,9 @@ defmodule Apiary.ModelKeysTest do
       :ok = seal(run, value)
 
       {:ok, _provider} =
-        Connections.rename_provider_key(ctx.scope, ctx.provider, "spare", "renamed")
+        Connections.update_provider_key(ctx.scope, ctx.provider, "spare", %{
+          "value_id" => "renamed"
+        })
 
       :ok = ModelKeys.record(ModelKeys.run_keys(run), [item([])], DateTime.utc_now())
       assert [%State{status: "allowed"}] = states(value)

@@ -14,11 +14,12 @@ defmodule Apiary.WorkItems.Proposal do
   #
   # Each text a member gives is held to the rule of the questions format's `$defs/text`
   # (`priv/schemas/artifacts/questions.schema.json`): no control character but tab, line
-  # feed and carriage return, and none of the invisible ones the rule lists
-  # (`:characters`), since a run is never given a text it would refuse. Lengths are
-  # counted in code points, as the format counts them. A text is read with its line
-  # breaks as line feeds and without the white space around it; one empty then is
-  # `:blank`.
+  # feed and carriage return, and none of the invisible and format characters the rule
+  # lists; U+200C and U+200D, the joiners of emoji, are allowed. `text?/1` refuses exactly
+  # the code points that rule refuses (`:characters`), since a run is never given a text
+  # it would refuse. Lengths are counted in code points, as the format counts them. A
+  # text is read with its line breaks as line feeds and without the white space around
+  # it; one empty then is `:blank`.
   #
   # `check_answers(questions, answers)` checks the answers a form gives to `questions`,
   # the open questions, by each question's position from 1, as text (`"1"` to `"20"`).
@@ -90,8 +91,8 @@ defmodule Apiary.WorkItems.Proposal do
 
   # text?/1 is whether `text` is valid UTF-8 with no character that an answer refuses.
   # The check is `Apiary.Names.refused?/2` with `lines: :crlf`: tab, line feed and
-  # carriage return pass. `Apiary.Names` refuses more characters than
-  # questions.schema.json `$defs/text` does, such as the tag characters.
+  # carriage return pass. These are the code points that questions.schema.json
+  # `$defs/text` refuses.
   @doc false
   @spec text?(String.t()) :: boolean
   def text?(text) when is_binary(text),

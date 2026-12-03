@@ -50,8 +50,8 @@ defmodule Apiary.Runs.Projector do
   writes neither, because the results they come from are partly gone.
 
   A write's row (`Apiary.Runs.TargetWrite`) is one `dev.qory.run.target_write`, kept by
-  its sequence, with the workspace's target of its system and path when the workspace has
-  one: a write links to a target that exists, and creates none.
+  its sequence, with the workspace's target at its system and path when the workspace has
+  exactly one there: a write links to a target that exists, and creates none.
 
   Once its passes have committed, a projection records the run's `last_heartbeat_at` as
   its access key's last heartbeat when it is later than the key's
@@ -753,24 +753,29 @@ defmodule Apiary.Runs.Projector do
     connections |> Map.values() |> Enum.map(& &1.denied) |> Enum.sum()
   end
 
+  # The run's target. A run of a workspace's queue has its work item's target, or a
+  # prebuild its collection's, by adapter and collection ref (`Target.dispatched/1`),
+  # made in the run's workspace where it has no row yet (`Target.id_of/3`). A target seen
+  # before keeps its row, its public id and its address. Any other run has the one target
+  # at the address as the run's labels contain it (`Apiary.Runs.Target.id_at/3`), none
+  # where no target or more than one has it.
+  defp put_target(%Ecto.Changeset{data: %Run{dispatch_run_id: id} = run} = changeset, _folded)
+       when is_binary(id) do
+    case Target.dispatched(id) do
+      %{} = target ->
+        Ecto.Changeset.change(changeset,
+          target_id: Target.id_of(run.organisation_id, run.workspace_id, target)
+        )
+
+      nil ->
+        changeset
+    end
+  end
+
   defp put_target(changeset, %{target_system: system, target_path: path})
        when is_binary(system) and is_binary(path) and system != "" and path != "" do
     run = changeset.data
-
-    # A target seen before keeps its row, and so its public id.
-    :ok =
-      Target.insert_new(run.organisation_id, run.workspace_id, [%{system: system, path: path}])
-
-    target_id =
-      Repo.one!(
-        from(t in Target,
-          where: t.workspace_id == ^run.workspace_id and t.system == ^system and t.path == ^path,
-          select: t.id
-        ),
-        log: false
-      )
-
-    Ecto.Changeset.change(changeset, target_id: target_id)
+    Ecto.Changeset.change(changeset, target_id: Target.id_at(run.workspace_id, system, path))
   end
 
   defp put_target(changeset, _run), do: changeset
@@ -798,26 +803,7 @@ defmodule Apiary.Runs.Projector do
   defp insert_target_writes(_run, []), do: :ok
 
   defp insert_target_writes(run, writes) do
-    places = writes |> Enum.map(&{&1.system, &1.path}) |> Enum.uniq()
-    systems = Enum.map(places, &elem(&1, 0))
-    paths = Enum.map(places, &elem(&1, 1))
-
-    targets =
-      Repo.all(
-        from(t in Target,
-          join:
-            p in fragment(
-              "SELECT * FROM unnest(?::text[], ?::text[]) AS p(system, path)",
-              ^systems,
-              ^paths
-            ),
-          on: t.system == p.system and t.path == p.path,
-          where: t.workspace_id == ^run.workspace_id,
-          select: {{t.system, t.path}, t.id}
-        ),
-        log: false
-      )
-      |> Map.new()
+    targets = Target.ids_at(run.workspace_id, Enum.map(writes, &{&1.system, &1.path}))
 
     rows =
       for write <- writes do
@@ -853,7 +839,7 @@ defmodule Apiary.Runs.Projector do
   #   * none once the stored chunks pass `Transcript.max_file/0` bytes: the chunk that
   #     passes it is kept, so the check of the file (`Apiary.Runs.Transcript.check/2`)
   #     refuses it;
-  #   * none once `Transcript.max_chunks/0` are stored, as many as the check refuses;
+  #   * none once `Transcript.max_chunks/1` are stored, as many as the check refuses;
   #   * none once the stored chunks up to the run's projected sequence, before which every
   #     event is in, have a gap in `offset`: no chunk that arrives later can fill it. A
   #     chunk above that sequence is kept, as an event that arrives late may fill a gap
@@ -872,12 +858,14 @@ defmodule Apiary.Runs.Projector do
     chunks = new_chunks(run, chunks)
     paths = chunks |> Enum.map(& &1.path) |> Enum.uniq()
     checked = checked_paths(run, paths)
+    max_chunks = Transcript.max_chunks(run.id)
 
     {rows, states} =
       chunks
       |> Enum.group_by(& &1.path)
       |> Enum.map(fn {path, path_chunks} ->
-        kept(run, path_chunks, Map.get_lazy(checked, path, fn -> new_path(run, path) end))
+        state = Map.get_lazy(checked, path, fn -> new_path(run, path) end)
+        kept(run, path_chunks, state, max_chunks)
       end)
       |> Enum.unzip()
 
@@ -976,9 +964,9 @@ defmodule Apiary.Runs.Projector do
   end
 
   # The chunks of one path that are kept, in sequence order, given what is stored of it,
-  # and the path's row with them counted.
-  defp kept(run, chunks, state) do
-    case keep(Enum.sort_by(chunks, & &1.sequence), state, []) do
+  # and the path's row with them counted, at most `max_chunks` of the path in all.
+  defp kept(run, chunks, state, max_chunks) do
+    case keep(Enum.sort_by(chunks, & &1.sequence), state, max_chunks, []) do
       {kept, state, nil} ->
         {kept, state}
 
@@ -991,9 +979,9 @@ defmodule Apiary.Runs.Projector do
     end
   end
 
-  defp keep([], state, acc), do: {Enum.reverse(acc), state, nil}
+  defp keep([], state, _max_chunks, acc), do: {Enum.reverse(acc), state, nil}
 
-  defp keep([chunk | rest] = chunks, state, acc) do
+  defp keep([chunk | rest] = chunks, state, max_chunks, acc) do
     cond do
       state.gap ->
         {Enum.reverse(acc), state, {:gap, length(chunks)}}
@@ -1001,12 +989,12 @@ defmodule Apiary.Runs.Projector do
       state.bytes > Transcript.max_file() ->
         {Enum.reverse(acc), state, {:too_large, length(chunks)}}
 
-      state.chunks >= Transcript.max_chunks() ->
+      state.chunks >= max_chunks ->
         {Enum.reverse(acc), state, {:too_many, length(chunks)}}
 
       true ->
         state = %{state | chunks: state.chunks + 1, bytes: state.bytes + byte_size(chunk.bytes)}
-        keep(rest, state, [chunk | acc])
+        keep(rest, state, max_chunks, [chunk | acc])
     end
   end
 

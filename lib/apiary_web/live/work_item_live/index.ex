@@ -16,14 +16,14 @@ defmodule ApiaryWeb.WorkItemLive.Index do
   # Everything the list shows is in the address, so a narrowed list can be linked and
   # Back works: `view`, `stage`, `q`, `owner`, `collection`, `updated`, `sort`, and a
   # page's cursor, `after` or `before`. The page hands each to `Apiary.WorkItems`
-  # (`list_work_items/4`, `list_bands/4`), which checks it: a value it does not know
+  # (`list_work_items/3`, `list_bands/3`), which checks it: a value it does not know
   # matches nothing, or is its default, and breaks nothing. An owner is named by Qory
   # Apiary's id for the account, a work item's page by its number in the workspace, and a
   # row by Qory Apiary's id for the work item (`wi_…`).
   #
   # **Waiting on you** holds the live work items the reader owns whose proposal waits at
   # Confirm, oldest first whatever the sort, with no Sort; the sidebar counts the same
-  # (`Apiary.WorkItems.count_waiting_on/2`).
+  # (`Apiary.WorkItems.count_waiting_on/1`).
   #
   # **Texts from an external system** (a ticket's title and key, a collection's title) are
   # shown as `ApiaryWeb.ExternalText` shows them.
@@ -31,7 +31,12 @@ defmodule ApiaryWeb.WorkItemLive.Index do
   # **Live.** The page listens on the topic of its workspace's work items
   # (`Apiary.WorkItems.subscribe/1`). A message carries ids only: the page reads its list,
   # its counts, the filters' values and the sidebar's count again with its scope, and
-  # never shows what a message says.
+  # never shows what a message says. A row whose mark is running, by Explore's status or
+  # by its stage's (`ApiaryWeb.WorkItemLive.Workflow.row_statuses/3`), has the dot of the
+  # work item page: it pulses while the run is alive, and it is amber and still once the
+  # run is quiet (`ApiaryWeb.WorkItemLive.Workflow.row_liveness/2`). The page listens on no
+  # run, so while a row's mark is running it reads the runs' heartbeats again every
+  # 5 seconds, in one query, also while that run is not registered or not yet running.
   #
   # **The board.** Where the reader is shown the feature `workflow_model`
   # (`ApiaryWeb.WorkItemLive.Workflow`), every view shows the board in place of the stages
@@ -71,6 +76,8 @@ defmodule ApiaryWeb.WorkItemLive.Index do
   @filters [:owner, :collection, :updated]
   @sorts [:updated, :created]
   @lists [:owner, :collection]
+
+  @quiet_tick_ms 5_000
 
   @impl true
   def render(assigns) do
@@ -212,6 +219,7 @@ defmodule ApiaryWeb.WorkItemLive.Index do
                   now={@now}
                   statuses={@stage_statuses}
                   confirmers={@confirmers}
+                  liveness={@liveness}
                 />
               </.stage_band>
             <% true -> %>
@@ -230,6 +238,7 @@ defmodule ApiaryWeb.WorkItemLive.Index do
                     now={@now}
                     statuses={@stage_statuses}
                     confirmers={@confirmers}
+                    liveness={@liveness}
                   />
                 </.stage_group>
               </div>
@@ -247,6 +256,7 @@ defmodule ApiaryWeb.WorkItemLive.Index do
                   now={@now}
                   statuses={@stage_statuses}
                   confirmers={@confirmers}
+                  liveness={@liveness}
                 />
               </.stage_group>
               <.stage_band
@@ -269,6 +279,7 @@ defmodule ApiaryWeb.WorkItemLive.Index do
                   now={@now}
                   statuses={@stage_statuses}
                   confirmers={@confirmers}
+                  liveness={@liveness}
                 />
               </.stage_band>
               <ul
@@ -284,6 +295,7 @@ defmodule ApiaryWeb.WorkItemLive.Index do
                   now={@now}
                   statuses={@stage_statuses}
                   confirmers={@confirmers}
+                  liveness={@liveness}
                 />
               </ul>
               <.work_items_pager
@@ -310,7 +322,9 @@ defmodule ApiaryWeb.WorkItemLive.Index do
 
   attr :confirmers, :map,
     default: %{},
-    doc: "`ApiaryWeb.WorkItemLive.Workflow.row_confirmers/3`"
+    doc: "`ApiaryWeb.WorkItemLive.Workflow.row_confirmers/2`"
+
+  attr :liveness, :map, default: %{}, doc: "`ApiaryWeb.WorkItemLive.Workflow.row_liveness/2`"
 
   defp rows(assigns) do
     ~H"""
@@ -323,6 +337,7 @@ defmodule ApiaryWeb.WorkItemLive.Index do
       can_act={@can_act}
       now={@now}
       stage_status={@statuses[row.id]}
+      liveness={@liveness[row.id]}
     />
     """
   end
@@ -347,6 +362,9 @@ defmodule ApiaryWeb.WorkItemLive.Index do
        board: nil,
        groups: nil,
        stage_statuses: %{},
+       liveness: %{},
+       running_ids: [],
+       quiet_timer: nil,
        confirmers: %{},
        people: %{},
        waiting: nil,
@@ -426,6 +444,8 @@ defmodule ApiaryWeb.WorkItemLive.Index do
     end
   end
 
+  def handle_info(:quiet_tick, socket), do: {:noreply, socket |> heard() |> quiet_timer()}
+
   # Any other message on the topic: nothing to read again.
   def handle_info(_message, socket), do: {:noreply, socket}
 
@@ -441,29 +461,23 @@ defmodule ApiaryWeb.WorkItemLive.Index do
     flow = Workflow.on?(scope)
     board = if flow, do: Workflow.board(scope, query(params), now)
 
-    # Explore's workflow, read once for the list, its rows and the sidebar's count.
-    opts =
-      if Apiary.Features.on?(:workflow_model),
-        do: [explore_workflow: Apiary.Stages.explore_workflow(scope.workspace)],
-        else: []
-
     # Under the board, the Open view is a page of rows, as every other view is.
     {list, bands} =
       if params.view == :open and is_nil(params.stage) and is_nil(board) do
-        bands = WorkItems.list_bands(scope, query(params), now, opts)
+        bands = WorkItems.list_bands(scope, query(params), now)
         {Map.merge(bands, %{rows: [], first: 1, next: nil, prev: nil}), bands.bands}
       else
-        {WorkItems.list_work_items(scope, query(params), now, opts), nil}
+        {WorkItems.list_work_items(scope, query(params), now), nil}
       end
 
     rows = list.rows ++ Enum.concat(Map.values(bands || %{}))
 
     # Where the stage of a row's work item lists its approvers, who confirms next at
     # Explore's gate, as the work item's page shows it, wherever `Apiary.Access` applies
-    # the list (`ApiaryWeb.WorkItemLive.Workflow.row_confirmers/3`).
+    # the list (`ApiaryWeb.WorkItemLive.Workflow.row_confirmers/2`).
     confirmers =
       if Apiary.Features.on?(:workflow_model),
-        do: Workflow.row_confirmers(scope, rows, opts),
+        do: Workflow.row_confirmers(scope, rows),
         else: %{}
 
     approvers = for {_id, [_ | _] = ids} <- confirmers, id <- ids, do: id
@@ -477,11 +491,12 @@ defmodule ApiaryWeb.WorkItemLive.Index do
     # head does, or only the stage's state under its group.
     stage_statuses = if flow, do: Workflow.row_statuses(scope, rows, !!groups), else: %{}
 
-    assign(socket,
-      list_opts: opts,
+    socket
+    |> assign(
       board: board,
       groups: groups,
       stage_statuses: stage_statuses,
+      running_ids: running_ids(rows, stage_statuses),
       confirmers: confirmers,
       list: list,
       bands: bands,
@@ -489,6 +504,36 @@ defmodule ApiaryWeb.WorkItemLive.Index do
       now: now,
       waiting: waiting(list.stages, params, people)
     )
+    |> heard()
+    |> quiet_timer()
+  end
+
+  # The rows whose mark is running: by their stage's status where they have one, else by
+  # Explore's status (`ApiaryWeb.WorkItemComponents.mark/2`).
+  defp running_ids(rows, stage_statuses) do
+    for row <- rows, running?(row, stage_statuses[row.id]), do: row.id
+  end
+
+  defp running?(_row, %{mark: mark}), do: mark == :run
+  defp running?(row, nil), do: row.state == :exploring and row.status == :running
+
+  # The liveness of the running rows' runs, read again.
+  defp heard(socket) do
+    ids = socket.assigns.running_ids
+    assign(socket, :liveness, Workflow.row_liveness(socket.assigns.current_scope, ids))
+  end
+
+  # One timer at most, and none unless a row's mark is running, as the work item page
+  # times its dot: a tick reads the runs again, so a run that starts running after the
+  # list loaded gets its dot, and the dot of a run that went quiet turns amber.
+  defp quiet_timer(socket) do
+    if timer = socket.assigns.quiet_timer, do: Process.cancel_timer(timer)
+
+    timer =
+      if connected?(socket) and socket.assigns.running_ids != [],
+        do: Process.send_after(self(), :quiet_tick, @quiet_tick_ms)
+
+    assign(socket, :quiet_timer, timer)
   end
 
   # What each filter offers, most work items first, the owners by name; and a section's
@@ -527,8 +572,7 @@ defmodule ApiaryWeb.WorkItemLive.Index do
 
   # The sidebar's count beside Work items, read again: none at nought.
   defp count_waiting_on(socket) do
-    count =
-      WorkItems.count_waiting_on(socket.assigns.current_scope, socket.assigns[:list_opts] || [])
+    count = WorkItems.count_waiting_on(socket.assigns.current_scope)
 
     counts = socket.assigns.nav_counts || %{}
 

@@ -23,6 +23,7 @@ defmodule Apiary.ProcessesTest do
 
   @explore "st_r79kph11eg"
   @shape "st_p9w5cvh311"
+  @build "st_6ns22c4pav"
 
   defp default, do: Processes.default_document("software")
 
@@ -47,6 +48,21 @@ defmodule Apiary.ProcessesTest do
     })
   end
 
+  # The default document whose Build stage shares one run: `first`, then a loop of
+  # `body`.
+  defp shared_save(first, body) do
+    edit(fn
+      %{"id" => @build} = stage ->
+        Map.merge(stage, %{
+          "shared_run" => true,
+          "sequence" => [first, %{"loop" => %{"rounds" => 3, "body" => body}}]
+        })
+
+      stage ->
+        stage
+    end)
+  end
+
   # The default with each stage changed by `fun`, given the stage.
   defp edit(document \\ default(), fun),
     do: %{document | "stages" => Enum.map(document["stages"], fun)}
@@ -67,7 +83,7 @@ defmodule Apiary.ProcessesTest do
     }
     |> DispatchRun.queue_changeset(%{
       work_item_id: work_item.id,
-      step: "explore",
+      step: "workflow",
       take_in: 1,
       attempt: attempt,
       of: 3,
@@ -138,17 +154,14 @@ defmodule Apiary.ProcessesTest do
       assert placed -- Processes.qory_workflows(Qory.current()) == []
     end
 
-    # `Apiary.Stages`' explore v1 result and ApiaryWeb.WorkItemLive.Workflow depend on this
-    # name. A harness update that renames the workflow, or that drops it from the stack
+    # A take in starts the first workflow of the first stage (`Apiary.Stages.first_workflow/1`).
+    # A harness update that renames Explore's workflow, or that drops it from the stack
     # while the template still places it, fails here.
-    test "runs the Explore workflow, which the template's stack lists" do
+    test "starts the Explore workflow at take in, which the template's stack lists" do
       %{scope: scope} = sign_up_fixture()
 
-      assert Stages.explore_workflow(scope.workspace) == "explore-a-ticket"
+      assert Stages.first_workflow(Processes.current(scope.workspace)) == "explore-a-ticket"
       assert "explore-a-ticket" in Qory.workflows(Qory.current(), "software")
-
-      [explore | _rest] = default()["stages"]
-      assert Stages.explore_workflow(scope.workspace.id) in Processes.workflows(explore)
     end
 
     test "is the software type's for a domain without a default, and the template names the type" do
@@ -275,7 +288,7 @@ defmodule Apiary.ProcessesTest do
       end
     end
 
-    test "takes changed: true on a workflow entry, in when and unless, in a loop's body too (A-47)" do
+    test "takes changed: true on a workflow entry, in when and unless, in a loop's body too" do
       changed = %{"input" => "proposal", "changed" => true}
 
       document =
@@ -296,7 +309,7 @@ defmodule Apiary.ProcessesTest do
       assert Processes.validate(document) == :ok
     end
 
-    test "takes feedback: new on a workflow entry, in when and unless, in a loop's body too, the first stage's too (A-27)" do
+    test "takes feedback: new on a workflow entry, in when and unless, in a loop's body too, the first stage's too" do
       feedback = %{"feedback" => "new"}
 
       document =
@@ -323,7 +336,7 @@ defmodule Apiary.ProcessesTest do
       assert Processes.validate(on_first) == :ok
     end
 
-    test "refuses feedback: new on a stage, a loop, an input and an output, and any other value (A-27)" do
+    test "refuses feedback: new on a stage, a loop, an input and an output, and any other value" do
       feedback = %{"feedback" => "new"}
 
       for key <- ["when", "unless"] do
@@ -368,7 +381,7 @@ defmodule Apiary.ProcessesTest do
       end
     end
 
-    test "refuses changed: true on a stage, a loop, an input and an output (:condition_changed_entry_only) (A-47)" do
+    test "refuses changed: true on a stage, a loop, an input and an output (:condition_changed_entry_only)" do
       changed = %{"input" => "proposal", "changed" => true}
 
       for key <- ["when", "unless"] do
@@ -397,7 +410,7 @@ defmodule Apiary.ProcessesTest do
       end
     end
 
-    test "a workflow key on a stage, an input or an output does not make it an entry (A-47)" do
+    test "a workflow key on a stage, an input or an output does not make it an entry" do
       changed = %{"input" => "proposal", "changed" => true}
 
       on_stage =
@@ -416,7 +429,7 @@ defmodule Apiary.ProcessesTest do
                [{"#/stages/1/outputs/0/when/changed", :condition_changed_entry_only}]
     end
 
-    test "refuses changed: true on an unknown type and a non-entry with both errors, the type first (A-47)" do
+    test "refuses changed: true on an unknown type and a non-entry with both errors, the type first" do
       on = %{"input" => "demo-scenarios", "changed" => true}
       loop = %{"loop" => %{"rounds" => 2, "body" => [%{"workflow" => "fix"}]}, "when" => on}
 
@@ -426,7 +439,7 @@ defmodule Apiary.ProcessesTest do
              ]
     end
 
-    test "refuses a changed key that is not true, and one beside no input (A-47)" do
+    test "refuses a changed key that is not true, and one beside no input" do
       for value <- [false, "true", nil, 1] do
         for key <- ["when", "unless"] do
           entry = %{
@@ -450,7 +463,7 @@ defmodule Apiary.ProcessesTest do
       end
     end
 
-    test "refuses changed: true on an input that no earlier stage outputs (:condition_input) (A-47)" do
+    test "refuses changed: true on an input that no earlier stage outputs (:condition_input)" do
       changed = &%{"workflow" => &1, "when" => %{"input" => &2, "changed" => true}}
 
       assert errors(put_sequence(default(), @explore, [changed.("explore-a-ticket", "proposal")])) ==
@@ -511,9 +524,12 @@ defmodule Apiary.ProcessesTest do
             {%{"id" => "fast-", "name" => "Fast track"}, "#/tracks/0/id"},
             {%{"id" => String.duplicate("a", 41), "name" => "Fast track"}, "#/tracks/0/id"},
             # An empty name breaks minLength and the pattern: two errors at its place.
-            {%{"id" => "fast", "name" => ""}, ["#/tracks/0/name", "#/tracks/0/name"]},
-            {%{"id" => "fast", "name" => "Fast", "description" => String.duplicate("a", 501)},
-             "#/tracks/0/description"},
+            {%{"id" => "fast-track", "name" => ""}, ["#/tracks/0/name", "#/tracks/0/name"]},
+            {%{
+               "id" => "fast-track",
+               "name" => "Fast",
+               "description" => String.duplicate("a", 501)
+             }, "#/tracks/0/description"},
             {%{"name" => "Fast track"}, "#/tracks/0"}
           ] do
         assert errors(Map.put(default(), "tracks", [track])) == expected(path)
@@ -705,9 +721,9 @@ defmodule Apiary.ProcessesTest do
         tracked()
         |> Map.put("tracks", [
           %{"id" => "standard", "name" => "Standard"},
-          %{"id" => "fast", "name" => "Fast track"}
+          %{"id" => "fast-track", "name" => "Fast track"}
         ])
-        |> with_gate_tracks(@explore, ["standard", "fast"])
+        |> with_gate_tracks(@explore, ["standard", "fast-track"])
 
       put =
         &edit(document, fn s ->
@@ -716,7 +732,7 @@ defmodule Apiary.ProcessesTest do
 
       for condition <- [
             %{"when" => %{"track" => "standard"}},
-            %{"unless" => %{"track" => "fast"}},
+            %{"unless" => %{"track" => "fast-track"}},
             %{"when" => %{"input" => "proposal"}},
             %{"unless" => %{"input" => "proposal"}}
           ] do
@@ -732,11 +748,11 @@ defmodule Apiary.ProcessesTest do
       assert errors(put.(output.(%{"unless" => %{"input" => "mockup"}}))) ==
                [{"#/stages/1/outputs/0/unless/input", :condition_input}]
 
-      both = %{"when" => %{"track" => "standard"}, "unless" => %{"track" => "fast"}}
+      both = %{"when" => %{"track" => "standard"}, "unless" => %{"track" => "fast-track"}}
       assert errors(put.(output.(both))) == [{"#/stages/1/outputs/0", :condition_both}]
 
-      assert errors(put.(output.(%{"unless" => %{"track" => "fast", "input" => "proposal"}}))) !=
-               []
+      two_tests = %{"unless" => %{"track" => "fast-track", "input" => "proposal"}}
+      assert errors(put.(output.(two_tests))) != []
     end
 
     test "takes first_attempt on a workflow entry outside a loop, and refuses it in a loop body" do
@@ -996,12 +1012,52 @@ defmodule Apiary.ProcessesTest do
                :ok
     end
 
-    test "fails on entries that differ in access level, at the first that differs" do
-      assert shared_errors(shared(%{3 => %{"access" => "read"}})) ==
+    test "accepts read entries beside write entries, as the Build loop has them" do
+      read = %{"access" => "read"}
+
+      # implement-changes writes and review-changes reads, in the loop.
+      assert Processes.validate(shared(%{3 => read})) == :ok
+      assert Processes.validate(shared(%{0 => read, 3 => read})) == :ok
+
+      # The level its harness declares makes review-changes read.
+      assert Processes.validate(shared(), %{"review-changes" => :read}) == :ok
+    end
+
+    test "accepts read entries beside write-no-push entries, in a loop and outside" do
+      read = %{"access" => "read"}
+      no_push = %{"access" => "write-no-push"}
+
+      # Outside the loop: plan-the-build reads, the others write without a push.
+      assert Processes.validate(shared(%{0 => read, 1 => no_push, 2 => no_push, 3 => no_push})) ==
+               :ok
+
+      # In the loop: review-changes reads after implement-changes.
+      assert Processes.validate(shared(%{0 => no_push, 1 => no_push, 2 => no_push, 3 => read})) ==
+               :ok
+
+      # The level its harness declares makes review-changes read.
+      assert Processes.validate(
+               shared(%{0 => no_push, 1 => no_push, 2 => no_push}),
+               %{"review-changes" => :read}
+             ) == :ok
+    end
+
+    # The first two cases guard against a rule that lets every mix share one run; the
+    # last fails under a rule that refuses read beside write.
+    test "fails on any other mix of access levels, at the first entry that makes it" do
+      read = %{"access" => "read"}
+      no_push = %{"access" => "write-no-push"}
+
+      # write-no-push beside write.
+      assert shared_errors(shared(%{3 => no_push})) ==
                [{"#/stages/0/sequence/2/loop/body/1", :shared_run_differs, :access}]
 
-      assert shared_errors(shared(%{0 => %{"access" => "read"}})) ==
+      assert shared_errors(shared(%{0 => no_push})) ==
                [{"#/stages/0/sequence/1", :shared_run_differs, :access}]
+
+      # All three: read beside write fits, until write-no-push.
+      assert shared_errors(shared(%{1 => read, 3 => no_push})) ==
+               [{"#/stages/0/sequence/2/loop/body/1", :shared_run_differs, :access}]
     end
 
     test "fails on entries that differ in machine type, the document's included" do
@@ -1015,30 +1071,54 @@ defmodule Apiary.ProcessesTest do
 
     test "compares each entry's access lowered by the level its harness declares" do
       levels = %{
-        "plan-the-build" => :read,
+        "plan-the-build" => :write_no_push,
         "write-acceptance-checks" => :write,
         "implement-changes" => :write,
         "review-changes" => :write
       }
 
-      # plan-the-build runs with read access, as its harness sets: the others write.
+      # plan-the-build runs with write-no-push access, as its harness sets: the others
+      # write.
       {:error, [error]} = Processes.validate(shared(), levels)
 
       assert {error.path, error.detail} ==
-               {"#/stages/0/sequence/1", {:access, "plan-the-build", "read", "write"}}
+               {"#/stages/0/sequence/1", {:access, "plan-the-build", "write-no-push", "write"}}
 
       assert ApiaryWeb.StagesLive.Words.refusal(error, shared()) ==
-               "Move plan-the-build to a separate stage in Workspace settings › Workflows, or ask whoever keeps the harness to give it write access. plan-the-build runs with read access, because its harness sets read."
+               "Move plan-the-build to a separate stage in Workspace settings › Workflows, or ask whoever keeps the harness to give it write access. plan-the-build runs with write-no-push access, because its harness sets write-no-push."
 
-      # The entries' access lowers the others to read: every workflow reads.
-      read = %{"access" => "read"}
-      assert Processes.validate(shared(%{1 => read, 2 => read, 3 => read}), levels) == :ok
+      # The entries' access lowers the others to write-no-push: no workflow pushes.
+      no_push = %{"access" => "write-no-push"}
+
+      assert Processes.validate(shared(%{1 => no_push, 2 => no_push, 3 => no_push}), levels) ==
+               :ok
 
       # A workflow whose harness sets write runs with its entry's lower access.
       {:error, [error]} =
         Processes.validate(shared(%{3 => %{"access" => "write-no-push"}}), %{})
 
       assert error.detail == :access
+
+      # read, write and write-no-push: the harness setting review-changes to write lets
+      # the stage share one run, so the refusal advises write.
+      {:error, [error]} =
+        Processes.validate(shared(%{0 => %{"access" => "read"}}), %{
+          "review-changes" => :write_no_push
+        })
+
+      assert {error.path, error.detail} ==
+               {"#/stages/0/sequence/2/loop/body/1",
+                {:access, "review-changes", "write-no-push", "write"}}
+
+      # read, write-no-push and write, where plan-the-build reads by its harness: read
+      # beside write-no-push fits until implement-changes writes, and no level of
+      # plan-the-build lets the stage share one run, so the refusal advises no level.
+      {:error, [error]} =
+        Processes.validate(shared(%{1 => %{"access" => "write-no-push"}}), %{
+          "plan-the-build" => :read
+        })
+
+      assert {error.path, error.detail} == {"#/stages/0/sequence/2/loop/body/0", :access}
 
       # A level of no entry's workflow changes nothing.
       assert Processes.validate(shared(), %{"explore-a-ticket" => :read}) == :ok
@@ -1049,7 +1129,7 @@ defmodule Apiary.ProcessesTest do
     end
 
     test "gives one error for each of the two, and a sentence with the fix first" do
-      differs = %{"access" => "read", "machine" => "large"}
+      differs = %{"access" => "write-no-push", "machine" => "large"}
       document = shared(%{3 => differs})
 
       assert shared_errors(document) == [
@@ -1060,7 +1140,7 @@ defmodule Apiary.ProcessesTest do
       {:error, errors} = Processes.validate(document)
 
       assert Enum.map(errors, &ApiaryWeb.StagesLive.Words.refusal(&1, document)) == [
-               "Give every workflow in Build the same access. The workflows of Build run one after the other on one machine.",
+               "Give the workflows in Build one access level, or read beside one other level. They run one after the other on one machine.",
                "Give every workflow in Build the same machine type. The workflows of Build run one after the other on one machine."
              ]
     end
@@ -1191,8 +1271,11 @@ defmodule Apiary.ProcessesTest do
   end
 
   describe "diff/2 of tracks and conditions" do
-    @fast %{"track" => "fast"}
-    @tracks [%{"id" => "standard", "name" => "Standard"}, %{"id" => "fast", "name" => "Fast"}]
+    @fast %{"track" => "fast-track"}
+    @tracks [
+      %{"id" => "standard", "name" => "Standard"},
+      %{"id" => "fast-track", "name" => "Fast"}
+    ]
 
     test "lists a change of the tracks once, and none for the first version or none against []" do
       tracked = Map.put(default(), "tracks", @tracks)
@@ -1276,11 +1359,11 @@ defmodule Apiary.ProcessesTest do
         end)
       end
 
-      assert [{:gate_changed, "st_r79kph11eg", %{to: %{"tracks" => ["fast"]}}}] =
-               Processes.diff(default(), offering.(["fast"]))
+      assert [{:gate_changed, "st_r79kph11eg", %{to: %{"tracks" => ["fast-track"]}}}] =
+               Processes.diff(default(), offering.(["fast-track"]))
 
       assert [{:gate_changed, "st_r79kph11eg", _}] =
-               Processes.diff(offering.(["fast"]), offering.(["standard", "fast"]))
+               Processes.diff(offering.(["fast-track"]), offering.(["standard", "fast-track"]))
     end
 
     test "lists no condition for a change that touches none" do
@@ -1648,26 +1731,35 @@ defmodule Apiary.ProcessesTest do
              }
     end
 
-    test "a save of a stage with shared_run whose entries differ in access level fails", %{
-      scope: scope
-    } do
-      shared =
-        edit(fn
-          %{"id" => @shape} = stage ->
-            Map.merge(stage, %{
-              "shared_run" => true,
-              "sequence" => [
-                %{"workflow" => "plan-the-build"},
-                %{"workflow" => "write-acceptance-checks", "access" => "read"}
-              ]
-            })
+    test "a save of a stage with shared_run whose loop writes in implement-changes and reads in review-changes succeeds",
+         %{scope: scope} do
+      document =
+        shared_save(%{"workflow" => "plan-the-build"}, [
+          %{"workflow" => "implement-changes"},
+          %{"workflow" => "review-changes", "access" => "read"}
+        ])
 
-          stage ->
-            stage
-        end)
+      assert {:ok, %{number: 2}} = Processes.save(scope, scope.workspace, document)
+    end
 
-      assert {:error, [%{error: :shared_run_differs, detail: :access}]} =
-               Processes.save(scope, scope.workspace, shared)
+    test "a save of a stage with shared_run that mixes write-no-push with write fails",
+         %{scope: scope} do
+      # An entry with no `access` writes.
+      for {first, second} <- [
+            {%{}, %{"access" => "write-no-push"}},
+            {%{"access" => "write-no-push"}, %{}}
+          ] do
+        document =
+          shared_save(Map.put(first, "workflow", "plan-the-build"), [
+            Map.put(second, "workflow", "implement-changes"),
+            Map.put(second, "workflow", "review-changes")
+          ])
+
+        assert {:error, [%{error: :shared_run_differs, detail: :access} = error]} =
+                 Processes.save(scope, scope.workspace, document)
+
+        assert error.path == "#/stages/2/sequence/1/loop/body/0"
+      end
 
       assert Enum.map(Processes.list_versions(scope.workspace), & &1.number) == [1]
     end
@@ -1678,7 +1770,7 @@ defmodule Apiary.ProcessesTest do
       :ok =
         Processes.record_declared(scope.workspace, %{
           "plan-the-build" => :write,
-          "write-acceptance-checks" => :read
+          "write-acceptance-checks" => :write_no_push
         })
 
       shared = fn second ->
@@ -1698,7 +1790,7 @@ defmodule Apiary.ProcessesTest do
               [
                 %{
                   error: :shared_run_differs,
-                  detail: {:access, "write-acceptance-checks", "read", "write"}
+                  detail: {:access, "write-acceptance-checks", "write-no-push", "write"}
                 }
               ]} =
                Processes.save(
@@ -1709,11 +1801,11 @@ defmodule Apiary.ProcessesTest do
 
       assert Enum.map(Processes.list_versions(scope.workspace), & &1.number) == [1]
 
-      # The first entry's access lowers it to the second's level: both read.
+      # The first entry's access lowers it to the second's level: neither pushes.
       document =
         edit(shared.(%{"workflow" => "write-acceptance-checks"}), fn
           %{"id" => @shape, "sequence" => [first, second]} = stage ->
-            %{stage | "sequence" => [Map.put(first, "access", "read"), second]}
+            %{stage | "sequence" => [Map.put(first, "access", "write-no-push"), second]}
 
           stage ->
             stage
@@ -2044,6 +2136,144 @@ defmodule Apiary.ProcessesTest do
       assert Processes.make_current(member, trial) == {:error, :forbidden}
       assert Processes.drop_trial(member, trial) == {:error, :forbidden}
       assert Repo.reload!(trial).status == :trial
+    end
+  end
+
+  describe "the schema of type settings" do
+    @describetag needs: :workflow_model
+
+    # A schema under which `{"full_suite": true}` is valid and `{"full_suite": false}` is not.
+    @true_only %{"type" => "object", "properties" => %{"full_suite" => %{"const" => true}}}
+    @boolean %{"type" => "object", "properties" => %{"full_suite" => %{"type" => "boolean"}}}
+    @refused [
+      %{
+        path: "#",
+        error: :type_settings_schema,
+        detail: {%{"full_suite" => false}, "value should be true"}
+      }
+    ]
+
+    setup do
+      %{scope: scope} = sign_up_fixture()
+      %{scope: scope}
+    end
+
+    # The versions of the scope's workspace made from a harness repository whose process
+    # registers `schema`, nil for none, as its record keeps it.
+    defp repository_record!(scope, schema) do
+      record =
+        Processes.with_type_settings(
+          %{"source" => "repository", "commit" => String.duplicate("a", 40)},
+          %{type_settings: schema}
+        )
+
+      {_count, _rows} =
+        Repo.update_all(
+          from(v in Version, where: v.workspace_id == ^scope.workspace.id),
+          set: [template: record]
+        )
+
+      record
+    end
+
+    test "check_type_settings/2 checks each value of the domain's runs, and passes no schema" do
+      assert Processes.check_type_settings(Apiary.Lingo.Domain.Software, @true_only) ==
+               {:error, @refused}
+
+      assert Processes.check_type_settings(Apiary.Lingo.Domain.Software, @boolean) == :ok
+      assert Processes.check_type_settings(Apiary.Lingo.Domain.Software, nil) == :ok
+      assert Processes.check_type_settings(Apiary.Lingo.Domain.Example, @true_only) == :ok
+
+      assert Processes.check_type_settings(Apiary.Lingo.Domain.Software, %{"$ref" => "#/none"}) ==
+               {:error,
+                [
+                  %{
+                    path: "#",
+                    error: :type_settings_schema,
+                    detail: {%{"full_suite" => true}, "the JSON Schema cannot be read"}
+                  }
+                ]}
+    end
+
+    test "schema_words/1 is the failing place's message, or the artifact check's words" do
+      assert Processes.schema_words({:schema, %{path: "#", error: "value should be true"}}) ==
+               "value should be true"
+
+      assert Processes.schema_words(:limits) ==
+               "the document has more values, or longer ones, than allowed"
+
+      assert Processes.schema_words(:budget) ==
+               "the check of the document took more time or memory than allowed"
+
+      assert Processes.schema_words(:unbuildable) == "the JSON Schema cannot be read"
+    end
+
+    test "the refusal starts with the fix and shows the value as JSON" do
+      assert ApiaryWeb.StagesLive.Words.refusal(hd(@refused), nil) ==
+               "Change type_settings.json_schema in process.yaml so that it accepts " <>
+                 ~s({"full_suite": false}. The schema fails it: value should be true.)
+    end
+
+    test "type_settings_schema/1 reads the Qory commit's files, or the repository record", %{
+      scope: scope
+    } do
+      qory = Processes.harness_template(Processes.current(scope.workspace))
+
+      assert Processes.type_settings_schema(qory) == %{
+               "type" => "object",
+               "required" => ["full_suite"],
+               "properties" => %{"full_suite" => %{"type" => "boolean"}}
+             }
+
+      assert Processes.type_settings_schema(repository_record!(scope, @true_only)) == @true_only
+      assert Processes.type_settings_schema(repository_record!(scope, nil)) == nil
+      assert Processes.type_settings_schema(nil) == nil
+
+      # A Qory commit whose files are not kept: no template, so no schema.
+      unkept = %{"source" => "qory", "commit" => String.duplicate("0", 40)}
+      assert Qory.template(unkept["commit"]) == nil
+      assert Processes.type_settings_schema(unkept) == nil
+    end
+
+    test "save/4 of a version whose harness registers a schema that fails a value is refused", %{
+      scope: scope
+    } do
+      repository_record!(scope, @true_only)
+
+      assert Processes.save(scope, scope.workspace, rename(@shape, "Plan")) == {:error, @refused}
+      assert [%Version{number: 1}] = Processes.list_versions(scope.workspace)
+    end
+
+    test "save/4 of the document unchanged is unchanged before the schema of type settings", %{
+      scope: scope
+    } do
+      repository_record!(scope, @true_only)
+      document = Processes.current(scope.workspace).document
+
+      assert Processes.save(scope, scope.workspace, document) ==
+               {:error, [%{path: "#", error: :unchanged, detail: nil}]}
+    end
+
+    test "save/4 saves with a schema under which every value is valid, or with no schema", %{
+      scope: scope
+    } do
+      repository_record!(scope, @boolean)
+
+      assert {:ok, %Version{number: 2}} =
+               Processes.save(scope, scope.workspace, rename(@shape, "Plan"))
+
+      repository_record!(scope, nil)
+
+      assert {:ok, %Version{number: 3}} =
+               Processes.save(scope, scope.workspace, rename(@shape, "Shape"))
+    end
+
+    test "save/4 in a workspace of the example domain saves with any schema", %{scope: scope} do
+      scope = with_domain(scope, "example")
+      repository_record!(scope, @true_only)
+
+      assert {:ok, %Version{number: 2}} =
+               Processes.save(scope, scope.workspace, rename(@shape, "Plan"))
     end
   end
 end

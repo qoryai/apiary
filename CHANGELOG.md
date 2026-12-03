@@ -12,6 +12,42 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Added
 
+<!-- feature: workflow_model -->
+- A finding can have the severity `needs-approval`. It never refuses a run's `passed`
+  verdict; the gate card lists the open ones above Approve, and Approve, Confirm or Accept
+  as it is accepts them as the member. A run cannot close one (400 `invalid_request`).
+  While one is open, a move forward is refused and a gate `none` waits.
+<!-- /feature -->
+<!-- feature: factory -->
+- A run that composes a harness from private sources gets a read-only token for each linked
+  account, from that account's integration. The run's gateway sets the token only while it
+  fetches the harness, before the first session. Each token sent or refused has an Activity
+  entry. A private harness source assigned to an organisation gives a run a read token only
+  when Qory Apiary provides both the run's gateway and its machine.
+<!-- /feature -->
+<!-- feature: factory -->
+- An adapter's apply item may list `methods`, the HTTP methods that the credential's value
+  is set on, such as `GET` and `HEAD`. Qory Apiary copies the list unchanged into the items
+  of `work-1`, `push-1` and the harness entries in the run configuration, and into the
+  sealed value. An item of the adapter's answer to the run-credential call must lie inside
+  one item of the entry on every member, its methods included: an answer item with a
+  method that the entry item does not list, or with no `methods` where the entry item has
+  some, is refused (`method_outside_entry`). The integration and run contract copies move
+  to `f00e38a`, and the copy of Forager's contract to `42f0a41`, whose run configuration
+  and sealed value take `methods` on an apply item, written after `paths`.
+<!-- /feature -->
+<!-- feature: factory -->
+- An organisation's connection to an adapter has one external account. The server returns
+  409 `connection_held` for a grant report with another ref than the connection's grant
+  that has not ended, and nothing changes: no grant, no pass spent, no feed entry. A report
+  of the same ref replaces the grant, and once that grant ends, a report of another ref is
+  accepted. The check comes after `pass_unknown` and `grant_taken`. A unique index allows
+  one grant that has not ended per connection; its migration fails on a database where a
+  connection has two. When a connect return has the outcome `refused` and the reason
+  `connection_held`, the page shows: “Uninstall the app from the account you just chose, in
+  that account's Acme settings. To use that account here, disconnect the connected account
+  first, then install again.”
+<!-- /feature -->
 - Each session of a run has a record, which Qory Apiary keeps when the run's events are
   deleted. The record has the session's work item, target, stage, workflow, attempt,
   session number, start and end, duration, turns, tokens in and out with cache reads and
@@ -31,23 +67,32 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   decide which key a run uses are as before.
 <!-- /feature -->
 <!-- feature: workflow_model -->
-- The harness sets the schema of the type that the process's `submit` is set to,
-  `submission` in the Qory harness. Qory Apiary checks a run's version of that type against
-  the schema in the harness commit that the run uses: for the Qory harness from the harness
-  files it stores for that commit, for a harness repository from `submit_schema` in the
-  process version's template record, which a save from a harness repository now writes. It
-  checks against the workspace's type, as before, where it cannot find that schema: a
-  version saved from a harness repository before this change, a Qory harness commit whose
-  files it does not store, and a run whose base is pinned to a tag or a commit, whose
-  base comes from a file or from the built-in harness, whose record is of another
-  harness, or that has no record.
-- On **Workspace settings › Artifact types**, that type has the mark **Set by the harness**
-  and no **Edit** and no **Delete**. The page shows a line under the table with the reason
-  and the step to change the schema, which is a link to **Harness settings**. With the
-  `operator_infrastructure` flag on, the step for the organisation's owners and admins in a
-  workspace that an operator operates is to ask the operator. With the flag off, the link
-  shows. The change and the delete are refused on the server too. A type that an older
-  process version in use sets stays set.
+- On **Workspace settings › Artifact types**, a type that the process marks `deliver` has
+  the mark **Set by the harness** and no **Edit** and no **Delete**. The page shows a line
+  under the table with the reason and the step to change the schema, which is a link to
+  **Harness settings**. With the `operator_infrastructure` flag on, the step for the
+  organisation's owners and admins in a workspace that an operator operates is to ask the
+  operator. With the flag off, the link shows. The change and the delete are refused on
+  the server too. A type that an older process version in use marks `deliver` stays
+  locked. A run cannot withdraw a name of a type that its process version or the work
+  item's marks `deliver`: the run API returns `422` `type_not_withdrawable`. No version
+  saved earlier is changed: a version saved before this change has `submit` and no
+  delivered entries in its template record, so it locks no type. A type is locked only
+  by a version saved later from a template whose entry of that type has `deliver`. A
+  run's version of a delivered type is checked against the `json_schema` of the type's
+  entry in the record of the run's process version, not against the workspace's type, so
+  two runs on two process versions each use their version's schema.
+- The JSON Schema of a custom structured type may refer to the primitives of the harness,
+  `https://qory.dev/contracts/harness/v1/primitives.schema.json#/$defs/<name>`, as the
+  type `pull-request` of the Qory harness does. Qory Apiary keeps a copy of qory's
+  `primitives.schema.json` in `priv/contract/harness/v1/`, at the qory commit of its copy
+  of `process.schema.json`, and resolves that address from the copy: at **Update from
+  harness**, at a start from a harness source, on the Artifact types page and at each
+  push. No schema is fetched over the network. A `$ref` to a name that the primitives
+  lack, or to another remote address, other than the JSON Schema meta-schemas that JSV
+  has, cannot be built. A template with such a type is refused at **Update from
+  harness** and at a start from a harness source; the Qory start at sign-up saves the
+  types of the Qory template without that check.
 <!-- /feature -->
 <!-- feature: factory -->
 - **OpenAI API key** and **OpenAI subscription** are model providers, and **Codex** is a
@@ -56,9 +101,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   first: create an API key in the OpenAI Platform.” **OpenAI API key** lists 6 models and
   **OpenAI subscription** 10, each with its effort values, which Workspace settings › Model
   offers in the tiers when **Provider** is one of them. **Runtime** then shows **Codex**,
-  with the line “Codex is the only runtime that works with OpenAI API key.” Signing in
-  with an OpenAI subscription, refreshing that sign-in and limiting its paths are not
-  built yet.
+  with the line “Codex is the only runtime that works with OpenAI API key.” A run with an
+  OpenAI subscription key sets the key only under `/backend-api/codex/*` on `chatgpt.com`,
+  and with the header `chatgpt-account-id`, as the entries below say.
 - The link to a vendor's terms in a provider's help names that provider's vendor, such as
   “Anthropic's terms”.
 <!-- /feature -->
@@ -75,6 +120,136 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   with, and no note that it sends none. The note “Only Claude Code and Codex send session
   events.” stays for a program that is no runtime of the catalogue, and names the runtimes
   of the catalogue.
+<!-- /feature -->
+<!-- feature: factory, secrets -->
+- A key of an **OpenAI subscription** is made with a device sign-in. Each key form
+  (**Add key**, **Edit key**, **New model provider**, the set-up's Model step, and a
+  secret's **Add value** and **Change value**) has the button **Sign in with ChatGPT**. The
+  form shows the page to open, the code with **Copy**, the time it works until, the line
+  “Approve only a code you started yourself.”, and **Cancel**. Qory Apiary polls, at most
+  once every 5 seconds whatever interval OpenAI sends, until the person approves, cancels
+  or leaves, or the code expires, and **Save** stores the tokens encrypted. A code of more
+  than 64 characters is a bad response from OpenAI and fails the sign-in. A failed sign-in
+  (an expired code, device code sign-in off, a failed call to OpenAI, a response with no
+  account id, a sign-in that cannot be saved) shows a fix line and a cause line. A save
+  before the sign-in shows what to click. A key that needs a new sign-in has the button in
+  **Edit key** and in its row. An entry without `oauth_device` has no button. No token or
+  code appears in a page, a log line or an audit entry. A run that claims the key gets its
+  access token, as a later entry says.
+- The description of the **OpenAI subscription** provider says “Runs use your ChatGPT
+  subscription through a sign-in that Qory Apiary makes with OpenAI's device code.” in
+  place of “… through the sign-in that `codex login` creates.” The rest of the text is as
+  before.
+- Qory Apiary refreshes the sign-in of an **OpenAI subscription** key, one refresh at a time
+  for each key, in the way `codex` does: when the access token's `exp` is near, or, for a
+  token whose `exp` cannot be read, 8 days after the last refresh. A run's request refreshes
+  within 330 seconds of `exp`, and one that the schedule starts within 300 seconds, as
+  `codex` does. The run's lead is 30 seconds longer because the gateway renews a run's token
+  5 minutes before it expires, and a request a few seconds earlier would get the same token
+  and make the gateway call again 30 seconds later. A separate job, every 6 hours, refreshes
+  each sign-in that has not been refreshed for 7 days; a pass reads at most 20 pages of 50
+  sign-ins and starts after the last sign-in that the previous pass read; at the end of the
+  list it goes on from the oldest sign-in. The position is per node, kept in memory, and
+  lost when the node restarts: the next pass then starts at the oldest sign-in. A sign-in is
+  not refreshed again within 60 seconds of a refresh. The refresh is one HTTPS call to the
+  token address of the provider's catalogue entry, `https://auth.openai.com/oauth/token`,
+  with the refresh token, the client id of the entry and the reason (`proactive_expiry` or
+  `scheduled`); the server needs outbound HTTPS to `auth.openai.com`. A refresh keeps the
+  key's states and the copies that runs hold. The call and the write of its result run in a
+  task that is linked to no caller, so the new refresh token is stored even when the caller
+  stops waiting; a caller that stops waiting gets the old access token while it is valid. A
+  key renamed while a call is in flight keeps the result under its new name. A new
+  sign-in, or a key deleted, while a call is in flight keeps what the key has, and the result
+  is dropped. A new refresh token that the key cannot store, such as one past the size of a
+  value, is written once more at once; if that fails too, the key shows **Needs a new
+  sign-in** with the cause `token_not_stored` and the line “Qory Apiary could not save the
+  new sign-in on <time>.”, because the stored refresh token is replaced. A refresh whose new
+  access token has no account id keeps the stored sign-in, drops the new tokens and shows
+  **Needs a new sign-in** with the cause `no_account` and the line “OpenAI returned no
+  account id on <time>.”; a run that needs the key waits with the sign-in line until a new
+  sign-in is made with the device sign-in. The check of the `model_key_logins` table lists
+  the seventh cause. A node that is stopping starts no refresh and takes no lease, and a caller gets the stored token while it
+  is valid, else no token. A refresh that is already running when the node stops has 40
+  seconds from the SIGTERM with the grace that a deploy has (the endpoint stops for 20
+  seconds, Oban for 15, then the process is killed); the 75 seconds that the write is
+  allowed apply only with a longer grace. The call ends within 20 seconds. A call that is
+  ended before OpenAI returns a response counts as no failure, writes no Activity line and
+  leaves the key as it was. After a stop between OpenAI's response and the write, the next
+  refresh uses the stored, replaced refresh token; OpenAI accepted it in a check on
+  2026-11-18, and if it no longer does, the key shows **Needs a new sign-in** with the cause
+  `refresh_token_reused`. The deploy recipe is not changed. When OpenAI rejects the refresh
+  token for good (an expired, used or revoked token, `invalid_grant`, or a 401), the key
+  shows **Needs a new sign-in**, with the time of the rejection, and no further call is made
+  until a new sign-in is made. When a call fails for a reason that may pass (a 5xx or 429
+  answer, a timeout, a network error or an answer that is no refresh), the next call is made
+  30 seconds later at the earliest, then twice as long for each failure in a row, up to 10
+  minutes, and the key keeps its access token while that token is valid. The organisation's
+  Activity has one line when a key's refresh starts to fail and one when it works again:
+  “Qory Apiary refreshed the sign-in of the key … of …”. The failure line has the cause in
+  words and the code in brackets: “Sign in again on the key … of …” for a refusal that
+  stays, and, for a failure that may pass, the time of the next call. The failed calls
+  between the two leave no line. An organisation without the `secrets` feature, or marked
+  for deletion, makes no call. No Activity line contains a token or a part of OpenAI's
+  answer.
+- A run that uses an **OpenAI subscription** key gets the key's access token, not the
+  stored sign-in, and its refresh token never leaves the vault. A run's secrets request is
+  answered the access token with the time it expires, and the gateway asks again 5 minutes
+  before. A refresh that is due at the request is made first, and the request waits for it
+  until 2 seconds before its 8-second deadline, which leaves that time for the seal and the
+  answer. When the provider returns 401 to the token, the
+  gateway lists the key in `unauthorized` of its next request, and the request refreshes
+  the token with the reason `unauthorized_recovery`, at most once in 5 minutes for each
+  key; inside those 5 minutes the answer is `unavailable` (503) and the gateway asks again.
+  When the 401 was for a token older than the one the key holds now, because a refresh
+  came between, the answer is the newer token, with no refresh. A key that needs a new
+  sign-in, or a new value, is answered `credential_unavailable` (409), with no call.
+  The run keeps `paths` from the provider's catalogue entry (up to 32) and the header and
+  the claim of the account id in its API, once for the run; the claim is a JSON pointer
+  into the access token. The server reads the account id and the expiry from the access
+  token with no call to OpenAI: a stored access token with no account id counts as a
+  sign-in that needs a new one. The account id is read by the rules of the Forager
+  gateway, so a run waits where its gateway would refuse the token: a payload over 8 KiB,
+  a member name twice on the way to the account id, and an account id that is empty, has a
+  space or a tab at either end, or has a control character count as no account id; a
+  padded base64 payload is read.
+- A claim treats a key that needs a new sign-in as a cooldown with no end: the run waits,
+  and starts on another key of its provider or a fallback, if it has one that is free. A
+  sign-in whose access token expires before the end of the run's longest time limit,
+  counted from the claim, is refreshed in the background (a job, refresh reason
+  `proactive_expiry`), and the run waits until the refresh ends; the claim makes no call to
+  OpenAI. While the run waits, its page says “Waiting for a model key: sign in to ChatGPT
+  again on the page of <key>.”, “Waiting for a model key: refreshing the ChatGPT sign-in of
+  <key>.”, or, while the server stops, “Waiting for a model key: the server is restarting;
+  the ChatGPT sign-in of <key> refreshes after it starts.”; the key's name links to the
+  key's page. A run that waits because every API key needs a new value says “Waiting for a
+  model key: enter a new value for <key>.”, with the key's name linked to its **Edit key**
+  page. When keys wait for a sign-in and for a new value, the line is that of the first of
+  them in the order the claim sends the keys, the model providers in the run's order. A run that is already running and loses its only sign-in pauses as for any
+  key at its limit, and its continuation waits until the key has a new sign-in.
+<!-- /feature -->
+<!-- feature: factory, secrets -->
+- When a gateway's model keys report lists a key in `unauthorized`, because the model
+  provider returned 401 to the key's value, the key needs a new value. Runs skip it, as a
+  key in cooldown with no end, until a member saves a new value for it: also a value
+  equal to the stored one. If the provider rejects the new value, the key needs a new value
+  again. On the provider's page the key's row and the key's **Edit key** page show **Needs
+  a new key**, “Anthropic rejected it on <time>.” (the provider's vendor) and the provider's
+  help to get a key; **Edit key** says under **New value**: “Enter a new value: the stored
+  one no longer works.” A key of an OpenAI subscription shows **Needs a new sign-in**, as
+  when OpenAI rejects its refresh, unless a refresh can still renew its token: the gateway
+  lists such a key while its renewal is pending. The key is marked only when the run has the
+  key's current token and that token is less than 5 minutes old by the database's clock; a
+  401 for an older token marks nothing. The report's `unauthorized` list is checked
+  as the contract has it: 1 to 6 entries with `credential` and `at`, each credential once;
+  an entry for a credential that is not one of the run's is ignored, as is one whose `at` is
+  more than 5 minutes before the run was registered, and one for a key that no secrets
+  request sent to the run. A run marks a key once for each value: a second entry for the key
+  from the same run, in the same report or a later one, is ignored and does not change the
+  time that the key's page shows, and a request that seals a new value of the key for the
+  run lets the run mark that value. The report is answered the same way when an entry is
+  ignored. A run's gateway can mark any key sent to its run, and a key belongs to the whole
+  organisation (or the provider), so one run marks the key for every run that uses it. The
+  run that continues a run after such a 401 starts on the next key of the provider.
 <!-- /feature -->
 <!-- feature: factory -->
 - A work item has a **Questions** tab, before **Thread**, once an agent has asked a
@@ -216,7 +391,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   limit, the default. A change applies to prebuilds that start after it. A prebuild's run
   documents have the member `largest_prebuilt_image_bytes`, the setting at the claim
   times 1,000,000,000. When the setting is empty, the member is absent. No other run has
-  the member. The run contract is vendored at integrations `cd52a06e`.
+  the member. The run contract is vendored at integrations `f00e38a`.
 <!-- feature: factory -->
 - Providers whose description lists no models, such as LiteLLM, are hidden where a
   provider is offered, unless the feature `model_proxies` is on (off by default). With
@@ -261,7 +436,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   type.
 - After each session of such a run, its gateway sends `POST /v1/runs/<run_id>/next-session`
   with `{"session", "state", "reason"}`. Qory Apiary steps the stage and returns `200` with
-  the next session's `workflow`, `time_limit_minutes`, `full_suite` and `inputs`, or
+  the next session's `workflow`, `time_limit_minutes`, `type_settings` and `inputs`, or
   `{"next": "end"}`, at most 1 MiB; a repeat for the same session returns the same body.
 - A save of a stage with `shared_run: true` compares the access each workflow runs with:
   the lower of the entry's `access` and the level the workflow's harness sets. When they
@@ -308,15 +483,27 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   save. The claim checks all three again and ends such a run before it starts, with the
   end cause `session_key_missing` and the outcome error. The work item and the stop line
   show the same fix while the fault remains, and "Run the round again." once it is gone.
-- `full_suite` is `true` only for a session of an entry with access `write` that is in a
-  loop or has `first_attempt`, whether the stage has `shared_run` or not. A run with
-  access `read` or `write-no-push`, and a run of Explore, gets `false` for every session.
+- The run documents and the next-session answer have `type_settings`, the type settings
+  of the workspace's domain. Only a software factory has them: `{"full_suite": ...}`,
+  `true` for a run with access `write` of an entry in a loop's body, of a loop, or of an
+  entry with `first_attempt: true`, whether the stage has `shared_run` or not, and `false`
+  for every other run. A run with access `read` or `write-no-push` gets `false` for every
+  session. A workspace of another domain gets no `type_settings`.
+- A save of a process whose `type_settings.json_schema` in process.yaml fails a value the
+  workspace's runs can have is refused: a workspace made from a template, Update from
+  harness of a harness repository, and a save on the Workflows page. The error is
+  "Change type_settings.json_schema in process.yaml so that it accepts {"full_suite":
+  false}. The schema fails it: value should be true.", with the value that failed and
+  why. On the Qory harness, Update from harness and the Workflows page show "Contact
+  support. The Qory harness has a process that Qory Apiary cannot use, so you cannot save
+  changes until support fixes it." A process with no such schema saves.
 <!-- /feature -->
 <!-- feature: workflow_model -->
 - The gate card of a stage starts with the draft of the work item's newest submission,
-  one line per repository that has one: “Submission: the draft in example/shop”, a link
-  that opens the draft in a new tab. A submission with no draft, a draft with no number or
-  a link that is not `https` shows no line.
+  the type in `submit.type` of a process version saved with a submit step, one line per
+  repository that has one: “Submission: the draft in example/shop”, a link that opens
+  the draft in a new tab. A submission with no draft, a draft with no number or a link
+  that is not `https` shows no line.
 - The tab of a stage with a `verification` output, such as Verify, shows the run's
   verification as a table of the acceptance criteria with the columns Criterion, State
   and Evidence and the states Met and Not met, another state as the run wrote it; the
@@ -402,47 +589,21 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   of `{"repositories": [{"system", "path", "commit"}]}` with 1 to 64 repositories and a
   full 40 or 64 character commit id each. Qory Apiary keeps them in the order it recorded
   them, stores a repeated commit once, and answers `204`. A run that ended gets `409`
-  `run_ended`, a run that has no write access `409` `not_writable`, a body over 64 KiB
-  `413` `payload_too_large`, and a body outside the contract `400` `invalid_request`. A cancel that a member requested does not refuse a
-  report; the report is refused once the run has ended. `GET work-item` has a new member,
-  `pushed_commits`: the commits that the work item's earlier runs reported, from every
-  stage, ordered by run number and then by when they were recorded, each with `run_id`,
-  `cancelled` and `at`. `cancelled` is true only when a member cancelled that run, not when
-  it ended at its time limit, was released or lost its machine. The migration adds the table
-  `run_pushed_commits`.
-<!-- /feature -->
-<!-- feature: workflow_model -->
-- On the tab of a stage whose outputs include the submission type (`submit.type` of the
-  work item's process version), one frame, Submissions, captioned "Newest first", replaces
-  that type's frame. It has a row for each run that stored a version, newest first: the run
-  as a link to its page, the stage and the time the run ended, the badge Approved where a
-  gate approved the version, then for each repository the Branch (the branch and the head
-  commit), Commits and Draft. The record fold of the stage and the run's Timeline name the
-  type as before.
-- A run's page has the same row under the version list of Save the outputs, for the version
-  of the submission type that the run stored, headed "Submission v<number>". The block
-  shows only to a reader who may read the run.
-- Commits: where a stored submission lists the run's commits (`repositories[].base`,
-  `{commit, commit_url}`, and `repositories[].commits`, `[{commit, step, commit_url}]`, in
-  the order the run made them), the row has a fold, "<n> commits", with the base first
-  ("Base: the head of Run <n>", "Base: the result of Run <n>" outside a software
-  workspace, where an earlier submission of the work item ends at that commit in the
-  same repository; "Base: where the branch starts" where no earlier
-  submission can; the commit alone where a version that is not listed may), then each commit:
-  its short id, a link where the submission has an `https` address for it, the step ("d-2
-  · <text of the change>" for a deliverable of the build plan, read from the Change column
-  of the plan's Deliverables table, or "d-2" alone where the plan has no such row; "Fix of
-  review finding f1" for a fix; nothing for any other step) and the badge Head (Latest outside a software workspace)
-  on the repository's head commit. The newest row's fold is open. A submission with no list shows
-  no Commits line. A fold lists at most 100 commits, the first 100 or the first 99 and the head
-  where the head is a later one, and its count has them all. A commit with another step shows its short id
-  alone. The page reads the newest 50 versions; a stored text is cut to 200 characters, and
-  a submission over 1 MiB shows its row with no repository. A stored value that is not of the form the contract has is left out:
-  a commit that is not 40 or 64 lowercase hex characters, a link that is not `https`.
-- A draft shows its number beside its system's mark, the integration of the workspace's
-  collection for that system, with its title as a link: `#34 “Show delivery dates”`. A
-  submission that records why it sent no draft shows "The run sent no draft to the
-  destination."
+  `run_ended`, a run that has no write access or no target `409` `not_writable`, a body
+  over 64 KiB `413` `payload_too_large`, and a body outside the contract `400`
+  `invalid_request`. A cancel that a member requested does not refuse a report; the report
+  is refused once the run has ended. `GET work-item` has a new member, `pushed_commits`:
+  the commits that the work item's earlier runs reported, from every stage, ordered by run
+  number and then by when they were recorded, each with `collection`, `run_id`,
+  `cancelled` and `at`. `collection` is the collection of the target of the run that
+  reported the commit, as it was when the run reported it. `cancelled` is true only when a
+  member cancelled that run, not when it ended at its time limit, was released or lost its
+  machine. The migration adds the table `run_pushed_commits`.
+- A run of any stage but Explore's has the work item's track in its inputs, such as
+  `standard` or `fast-track`, at the claim and in each later session of a shared run. A
+  work item with no track gets no `track` member, and a run of Explore's stage has none.
+  A run cannot set the track: the track in a verdict takes effect only when a person
+  approves a gate with it.
 <!-- /feature -->
 - A question in a run's questions may have a `criterion`: the id of the acceptance
   criterion it is about, such as `ac-3`. Qory Apiary stores it with the question and
@@ -453,9 +614,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   run reads that version in place of the approved one. A run's
   `POST artifacts` takes an optional `decision`: the `id` of the person's note that asked
   for the version, also on a withdrawal. In `notes` of `GET work-item`, a request for
-  changes and a move have an `id` `gd_…`, and an escalation an `id` `es_…`; an answer and
-  a check have `id` null and cannot be a `decision`. A `decision` that is not one of these
-  ids on the run's work item is `422` `unknown_decision`. The next approval by a person at
+  changes and a move have an `id` `gd_…`, an escalation an `id` `es_…`, an answer to a
+  run's question an `id` `an_…`, and the comment of **Run another round** an `id` `rc_…`
+  unless it is an escalation's note; another review comment, a reply and a check have
+  `id` null and cannot be a `decision`. An answer's or a comment's `id` is the same at
+  every read, also after its note closes, and a new answer to a reopened question has a
+  new `id`. For an answer or a comment, `decision_at` is the time the member gave it. A
+  `decision` that is not one of these ids on the run's work item is `422`
+  `unknown_decision`. The next approval by a person at
   a gate lists the new version; a gate `none` lists no version that has a `decision`. Once
   a person's approval lists it, it is the approved version for every later run, also after
   a move back to a stage at or before that approval; the gate of that stage then shows and
@@ -473,12 +639,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   An input version that a run made has the caption "Version <n> · from <stage>, Attempt <a>
   (Run <r>)", or "Version <n> · from <stage>, Attempt <a>" when the run has no registered
   number; another input version has "Version <n>".
-  When another input remains, the version of the harness's submission type
-  (`submit.type`) has no frame in this tab; it stays in the stage's artifacts. Where it is
-  the only input, it has the frame. On the stage card, each output's version at the gate
-  links to that version's page, and the gate also links every further version that an
-  approval would record. In `GET artifacts`, each version has `decision` and
-  `decision_at`, the time of that note.
+  When another input remains, the version of the type in `submit.type` of a process
+  version saved with a submit step has no frame in this tab; it stays in the stage's
+  artifacts. Where it is the only input, it has the frame. On the stage card, each
+  output's version at the gate links to that version's page, and the gate also links
+  every further version that an approval would record. In `GET artifacts`, each version
+  has `decision` and `decision_at`, the time of that note.
 - The work item page marks a version that a run stored with a `decision` until a person's
   approval lists it: "Changed on your request" for the person who wrote the note, "Changed
   on sam's request" for any other reader, with the part of the writer's email before "@",
@@ -505,6 +671,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   decides, such as "An approver of Build decides: sam and alex.", in place of that line and
   of "Only the members this stage lists can approve." A changed version of any other type
   shows the mark only.
+- The mark of a change reads "Changed after sam's answer" or "Changed after sam's comment"
+  for a version made after a member's answer or **Run another round** comment, and the
+  line above the changed criteria shows the instruction to check that they match "your
+  answer" or "your comment". When the member's account is gone, the mark reads "Changed
+  after a member's answer" or "…comment".
 - Explore's gate lists the tracks it offers above Approve, each with its description, in the
   gate's order, under "Track to run after you approve". The track that the stage's runs
   proposed is selected and has the badge "Proposed by <stage>" and, where the run gave a
@@ -811,8 +982,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   read access, as for `read`. A workflow entry of a stage in `process.yaml` may set
   `access: read` or `access: write-no-push` to lower the level the stack declares; the run
   has the lower of the two. A run of a stage whose version has no entry for its workflow
-  has `read`. The run contract is vendored at integrations `55a22cb`, and the
-  integration contract at `c6b7701`.
+  has `read`. The run contract and the integration contract are vendored at integrations
+  `f00e38a`.
 - Workspace settings › Workflows: under the Machine type line, the row of a workflow the
   harness lists has one line with the access level of its runs, with no **Change**:
   “Access: Read only (set by the harness)”, or Write, no push or Write and push for the
@@ -1414,8 +1585,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   Explore tab, those of a running Explore run are amber once the heartbeat is late, and
   so is the word of a later stage's run in the fold at the foot. The dot changes with the
   page open, as on the run's page: on each heartbeat, and within 5 seconds once the
-  heartbeat is late. On the Work items list, a running row and the stages strip's “N
-  exploring” have the same blue dot, still.
+  heartbeat is late. On the Work items list, the stages strip's “N exploring” has the
+  same blue dot, still.
 - The **Document** view of an artifact draws Mermaid diagrams as the **Explore** tab
   does: the same five types in the same looks, each with its source in the fold “Diagram
   source”, and any other diagram as written, under the same lines. On that view, a table
@@ -1631,6 +1802,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   run failed after it wrote proposal version 2.” Questions wait for answers at any count
   of runs and in any round: a stage no longer escalates them at its last round.
 - `GET work-item` returns the run's number in `run.number`.
+- In `GET artifacts`, the `writer` of a version that a run wrote has `workflow`: the
+  workflow of the run's session that pushed the version. It is null for a run with no
+  workflow and for a version stored before this change. The `writer` of a person's version
+  has no `workflow`.
+- In `GET artifacts`, the `writer` of a version that a run wrote has `target_version`: the
+  target version of that run's documents. A later run with another target version does not
+  change it. The member is absent for a run with no target version and for a person's
+  version.
 <!-- /feature -->
 - The **Run** list in a run's Timeline shows the run's `push` steps under **Save the
   outputs**, as they happen. A failed push opens its row with the step's output, and it does
@@ -1911,6 +2090,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   paused, also when transcript chunks of an earlier session were sent later. If the
   session that paused sent no transcript, the run that continues it starts that
   session's workflow in a new agent session.
+- The page of a run that continues a paused run reads "This run started again without its
+  earlier conversation." in its header when the run's last `dev.qory.session.resume` has
+  the state `not_restored` or `not_asked`. The line never shows the event's `fix` or
+  `cause`.
 - **Use up to**, optional, on **Add key** and **Edit key** of a Claude subscription's key,
   and on **Add value** and **Change value** of such a key on **Workspace settings ›
   Secrets and variables**: a whole percentage from 1 to 99, else “Enter a percentage from
@@ -1935,31 +2118,298 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   saves its features.
 - A switch on that page, off by default: **Features by person**. Where the server's
   config turned it on, the first start after the upgrade saves it on.
-- A template's `process.yaml` may declare the submit step of a run, `submit: {type,
-  send}`, as qory's harness contract v1 has it since qory `c0184bd`. A process version
-  made from the template keeps it in its template record. Qory Apiary refuses a template
-  whose `submit.type` is not a structured type that its `artifact_types` defines, with
-  the fix first: "set submit.type to a structured type of artifact_types: mockup is a
-  standard type".
-- A run that runs a workflow with write access has `submit: {type, send}` in its run
-  documents, from its process version, where the version has one.
-- A run that stores a version of its submission type, `submit.type` of its process
-  version, adds a `watch` entry to the change feed of the adapter of the work item's
-  target collection: the work item's public id and its page, `url`, as in a `work_item`
-  entry. Each stored version adds one entry, whatever source the work item came from.
-  A work item with no target, or a target that no collection matches, gets no entry, and
-  the version is stored all the same. Where `PUBLIC_URL` is plain http to a host other
-  than `localhost`, `127.0.0.1` or `[::1]`, or has a character outside RFC 3986, such as
-  a host in Unicode, the push of such a version is refused: the run API returns `503`
-  `unavailable`, no version and no file is stored, and the log line starts with "Set
-  PUBLIC_URL to an https:// address".
+- A template's `process.yaml` may have the submit step of a run, `submit: {type, send}`,
+  as qory's harness contract v1 has it since qory `c0184bd`. Qory Apiary reads the
+  template without it: it checks no part of it, and keeps none. A run's documents have no
+  `submit`, and storing a version adds no `watch` entry to an adapter's change feed. The
+  work item's pages have no Submissions list, and a run's page has no Submission block.
 - An entry of a template's `artifact_types` may set `withdrawable: false`, for a custom
   type or, with `name` alone beside it, a standard type. A run cannot then withdraw a name
   of that type, and it cannot withdraw a name whose newest version a member approved at a
   gate: the run API returns `422` `type_not_withdrawable`.
+- `DocumentsCheck.check/1` checks the three rules of a run's documents that the schema
+  cannot check: no `deliver` type twice, no `collection` twice across `target` and
+  `read_targets`, and no destination id twice in `inputs.destinations`. It returns the
+  message of the integrations' `Documents.Check()`. The claim calls it on the documents
+  of every run, in `lib/apiary/dispatches/handover.ex`.
+- `ChangeRequest.validate/1` checks a `change_request` entry against the
+  integrations contract's `changes.schema.json`, vendored under `priv/contract/integration/`.
+  It refuses a title that is empty, only spaces, over 256 characters or on more than one
+  line. It refuses a title with a hidden character, a text with U+0000 or over 20,000
+  characters, and a `data` that is not an object or that is over 786,432 bytes serialized
+  (`#/data`). A text with a `<!-- qory:start -->` line is valid.
+- A version stores where its delivery to an adapter stands: `delivery` (`sent`,
+  `delivered` or `failed`), the adapter's reply, the reason of a failure, a detail of 1 to
+  1000 characters on one line, the target it went to, and the time.
+  `previous_address/1` reads the address of the newest reply of the version's artifact,
+  for the `previous.address` of the next entry.
+- A delivery may fail with a second reason of Qory Apiary beside `invalid`:
+  `target_removed`, when no collection of the adapter with the target is live, connected
+  and assigned to the workspace, or the workspace has no row of the target, when the
+  entry is sent. An adapter's report with that reason is refused.
+- `record_invalid/2` stores a failed delivery with the reason `invalid` on a version whose
+  entry failed `ChangeRequest.validate/1`, and sends nothing. The detail is the first
+  member of the entry that failed, such as `#/title`. A version that has a delivery is
+  left as it is.
+- `ChangeReport.submitted/1` and `failed/1` read an adapter's reply to a change request
+  and its report that one failed, by the integrations contract. A reply with a `data` over
+  786432 bytes serialized, or an `address.url` off the system of its target, is refused.
+  `find_sent/3`, `delivered/2` and `failed/2` find the version that a report is about and
+  store the first result only.
+- `POST /v1/work-items/changes/submitted` takes an adapter's reply to a change request,
+  and `POST /v1/work-items/changes/failed` takes a body with `change_request_id` as its
+  report that one failed. Each needs `change_request.report` and answers a signed `204`.
+  The result is stored with the version, once: a report for an unknown id, another
+  adapter's version, a version not sent or one with a result already changes nothing.
+- `change_request.report`, an action of an adapter's key, covers the adapter's report of
+  what became of a change request: its reply and its failure.
+- An adapter's reply to a change request may have `applied`, the things the adapter
+  changed at the target, each with its value before and now. Qory Apiary stores it with
+  the version as sent, beside `action`, `address` and `data`, and accepts a reply whose
+  `must_understand` lists a member of `applied`. No page shows it yet.
+<!-- feature: workflow_model -->
+- Qory Apiary writes a version of a delivered type, pushed by a run whose access level is
+  `write`, as a `change_request` entry to the change feed of the adapter of the work
+  item's target: at the push for `send: end_of_run`, and when a member or a gate `none`
+  approves it at a gate for `send: after_gate`. A version pushed by a run with a lower
+  level gets no entry. The entry's `target` is the run's target, never the version's
+  text, and a version whose `target.collection` is another collection is stored as
+  `invalid` at `#/target`. The entry's title and text are the content's members whose
+  schema refers to the harness primitives `title` and `text`; without a title member,
+  the title is the work item's title. Its `data` is the content, with the newest 100
+  pushed commits kept and the count of the others in its left-out member. Where the
+  file of the version sent before cannot be read, the entry has no previous title, and
+  a warning is logged. A version is sent once, and only when the adapter's source role
+  lists its kind in `change_kinds`; Qory Apiary stores the list at each start of the
+  adapter. An entry that fails `ChangeRequest.validate/1`, or whose members take more
+  than 1,400,000 bytes as jsonb text, is stored as `invalid` and not sent. Where the
+  file of a version cannot be read when a gate `none` approves it, the approval is not
+  stored, and a member's accept gets the store's error.
+- The run API answers a push of a delivered type with `409` `collection_clash` when the
+  artifact has a version from a run for a target of another adapter: "Give the targets
+  different collections."
+- The documents of a run of the step `workflow` with access `write` list in `deliver`
+  each type that the run's process version delivers, with its `send`. A run with a lower
+  level, a run with no target, and a run of a process that delivers no type, get no
+  `deliver`. The claim checks the documents as integrations' `Documents.Check` does
+  (`deliver` types, `read_targets` collections and the ids of `inputs.destinations`,
+  each listed once) and is refused, `503`, with an error logged, for documents that
+  fail.
+- A work item keeps the findings of its reviews and checks, and a stage passes only when
+  none of its blocking findings is open.
+- `POST findings` of the run API takes `bases` with `"events": []`, so that a run with no
+  event stores the base of its target. The answer is the usual one, with `created`
+  empty. A body with no events and no bases is `400` `invalid_request` with `bases` in
+  `names`. The same base again changes nothing; another base in one take in is `409`
+  `base_changed`, and the stored base stays.
+- `GET work-item` of the run API has `work_item.take_in.number`: the take in that the work
+  item is in at the read, from 1.
+- Each start of an adapter stores the `applied_titles` of its description's source role,
+  the title of the things it changes for each kind of change request, as the description
+  has them. A description whose `must_understand` lists `/roles/source/applied_titles`
+  or a title under it is read. Nothing shows the titles yet.
+<!-- /feature -->
+<!-- feature: factory, secrets -->
+- A workspace's secret can be a package source, so that a run's checks can install
+  packages from a private registry. On **Workspace settings › Secrets and variables**,
+  **New secret** and **Edit name and note** have **Package source for checks**, with
+  **Hosts**, **Paths** and **Sign-in**: **Bearer token**, **User name and password** with
+  **User name**, or **Header** with **Header name**. The list marks the secret **Package
+  source**. A package source has one value, so its menu has no **Add value**. Each run of
+  the workspace gives its gateway one credential for each package source, `package-1` to
+  `package-N` in the order of the secrets' names, with `steps: read`. The gateway sets
+  the value on a step's GET and HEAD requests to those hosts and paths, and for the run's
+  sessions. The value reaches the gateway sealed, in the answer to its secrets request,
+  and no step or session holds it. A run keeps the package sources it was claimed with: a
+  later change reaches the next run. A secrets request for a package source is refused
+  `credential_unavailable` when its secret is gone or its value was written after the
+  claim. With a package source in the workspace, a run whose gateway has an access key
+  without stored secrets ends `secrets_not_allowed` at the claim. Use a token that can
+  only read packages, and leave the registry's sign-in and token paths out of **Paths**.
+<!-- /feature -->
 
 ### Changed
 
+- The save of a harness document checks it against the run contract's documents schema
+  at integrations `f00e38a`. A workflow of a stack that the document defines may have
+  `judges`, `review_group`, `runs_locked_checks` and `before_session`, as in
+  `qory-stack.yaml`. Below the top level, the schema leaves a member that it does not
+  define open, so the save no longer refuses one, such as a flat key or another kind
+  under `bind`, a module's `link` or a workflow's `time_limit`.
+<!-- feature: secrets -->
+- The Forager contract is vendored at a later commit. `NODE_USE_ENV_PROXY` is on Forager's
+  deny list of variables: a run receives no variable of that name, and the form and the
+  list say so. The contract also has `dev.qory.session.resume`, whether a session restored
+  the conversation of the paused run that its run continues, and `with_prefix` on a
+  variable that `dev.qory.run.policy_applied` lists as lost. Qory Apiary reads neither, so
+  no run changes.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- A run outside a loop that ends with no verdict, or such a session of a run of a stage
+  with `shared_run: true`, goes on to the stage's next entry when a later entry runs and
+  its workflow sets `judges: false` in the stack of the run's harness: in the stack file
+  at the run's harness commit, or in a harness section without `extends`.
+  Before, it stopped the stage with “The run stopped before its verdict.” Otherwise, as
+  before, such a run stops the stage: when no later entry runs, or when its workflow has no
+  `judges` or sets `judges: true`.
+- A verdict that a workflow with `judges: false` pushes proposes no track, even when it
+  has a `track`. When a person approves the gate with no track chosen, the approval
+  records the track of the newest verdict with a `track` that a judging workflow pushed.
+  Before, it recorded the track of the newest verdict with a `track` of any workflow.
+- A stage with `shared_run: true` may have `read` workflows beside `write-no-push`
+  workflows, as it may beside `write` workflows. `write-no-push` beside `write` is still
+  refused. The save refusal reads “Give the workflows in Build one access level, or read
+  beside one other level. They run one after the other on one machine.”, and a run that
+  the claim stops for the mix shows “Set one access level for the workflows of this stage
+  in the harness, or read beside one other level, then run the round again.”
+- An escalation that offers **Switch to `<track>`** also offers the list of earlier stages
+  and **Move back**, between the switches and **Close**. The line under **Move back**
+  follows the stage picked: “Shape runs again with your note. You pick the track again at
+  its gate.”, or “Explore runs again with your note.” where that stage's gate offers no
+  tracks. The return limit's point there reads “Pick Switch to Full, or pick Move back to
+  return the work item to Shape once more.” Before, the card had no **Move back** beside a
+  switch, and the server refused a move back. Every other move there is still refused.
+<!-- /feature -->
+<!-- feature: factory -->
+- A node pool's starter may send a member that the provisioner contract does not define.
+  Qory Apiary ignores it, at any depth, unless the request's `must_understand` lists it. A
+  request whose `must_understand` lists a member Qory Apiary does not read gets `400`
+  `invalid_request`.
+- An adapter, a source or a run may send a member its contract does not define in these
+  bodies: an adapter's declaration, listing of collections, sources disconnect, grant
+  report, grant end, secrets upload and the secrets sealed in it, connect return token and
+  answer to `resolve`; a source's items, comments and failure reports; and a run's
+  next-session request. Qory Apiary ignores the member, at any depth. A request whose
+  `must_understand` lists a member Qory Apiary does not read gets `400` `invalid_request`;
+  a connect return token or an answer to `resolve` with such a list is refused. An
+  adapter's answers to `run-credential`, `read` and `read-public`, and a run's push,
+  verdict and repositories bodies, still refuse a member they do not define. Of a run
+  credential, Qory Apiary keeps and passes on to the run only the members it reads.
+- A description whose top-level `must_understand` lists a member Qory Apiary does not
+  read, such as `/links`, is refused.
+- An API's `auth` in an integration's description may have a member that the contract
+  does not define. Qory Apiary reads the description and leaves the member out of the
+  run's configuration. A description whose `auth` lists such a member in
+  `must_understand` is refused, and Qory Apiary sends no key for it.
+<!-- /feature -->
+<!-- feature: factory -->
+- A run's deadline follows its session time limits: the first session's limit plus 2 hours
+  from the attach, then each later session's limit plus 2 hours from the end of the session
+  before. Before, every run had 24 hours and 15 minutes. The machine lifetime in the claim
+  answer is the most the run's sessions can take, at most 7 days.
+<!-- /feature -->
+<!-- feature: secrets -->
+- In a walled run, the agent reads only the variables whose names start with `AGENT_`,
+  without the prefix: it reads `AGENT_TEST_USER` as `TEST_USER`. To give the agent a
+  variable it read before, add it again with `AGENT_` in front. The run's setup receives
+  every variable, with `AGENT_` removed from the names. A save refuses `AGENT_` alone,
+  `AGENT_` followed by a digit, and names beginning `AGENT_QORY_`. Both Variables pages
+  say which variables the agent reads. A name that no run receives now says “No run
+  receives it”, in place of “On Forager's deny list”, and a save of a name beginning
+  `QORY_` says “names beginning QORY_ are reserved for Qory”, in place of “… reserved for
+  Forager”.
+<!-- /feature -->
+<!-- feature: factory, secrets -->
+- **Organisation settings › Model providers** is now **Model provider keys**, a list with
+  one row per key, in the order the keys were added. A row has the key's name, such as
+  `key-2`, as a link to **Edit key**; its provider, such as “Claude subscription token”;
+  its workspaces; its state; and **Edit** and **Remove**. Workspaces show “Every
+  workspace”, “Checkout”, “Checkout, Storefront, Billing” or, for more than three, “Checkout,
+  Storefront and 3 more”. A key that the provider rejected shows “Needs a new key”, and a
+  sign-in that needs renewing shows “Needs a new sign-in”, in place of the state. A member
+  who is not an owner or an admin sees no **New model provider key**, **Edit** or
+  **Remove**, and reads “Only owners and admins add model provider keys.” With no key, the
+  page shows “No model provider key yet” and “Add a model provider key, so agents can
+  run.” A provider's page and its **Add key** are gone; their addresses open the list.
+- **New model provider** is now **New model provider key**. It adds one key and asks for
+  **Provider**; an address, for a provider that needs one, such as LiteLLM; **Key**
+  (**Sign in with ChatGPT** for a provider whose keys are sign-ins); **Workspaces**;
+  **Resets**; **Pause for**; and, for a provider with limit windows, **Use up to**.
+  **Workspaces** shows when the organisation has two or more workspaces: “Every workspace
+  in Northwind” or “Only these workspaces”, with a checkbox per workspace and the current
+  workspace ticked. With none ticked, the save shows “Choose at least one workspace.”
+  Without **Workspaces**, the key serves the current workspace. A person with access to
+  only some workspaces adds a key for those, and for every workspace only when they have
+  access to all of them. A save returns to the list with “key-3 is added.”
+- A new key is named `key-<n>`, the number after the highest among the organisation's keys
+  of that provider kind. **Edit key** has no **Name**: a key keeps the name it was given.
+  **Edit key** has **Workspaces** as **New model provider key** has. A save with other
+  workspaces moves the key, with its name, value, settings and state, to a provider of its
+  key group that serves them, or to a new one, under the rules of **Remove** for a
+  provider's last key. Where the keys of that provider already use the key's name, the key
+  gets the next free name, such as `key-3`.
+  The message “Northwind Claude has 32 keys, the most it can have. Delete a key to add
+  another.” is gone: a 33rd key is added like the others.
+- A run uses every key of its key group: the keys of the organisation's model providers
+  with the same provider kind, chain and settings (such as a LiteLLM address) that serve
+  the run's workspace, as one list in the order that applied to one provider's keys, with
+  the default key of the provider the model choice points at first. A run gets at most 6
+  keys. When every key of the choice's key group is in cooldown, the run moves to the
+  first fallback that has a key outside cooldown; it waits for a model key only when no
+  step has a key outside cooldown. The waiting line shows the provider whose key leaves
+  its cooldown first, of any provider of those key groups. In the run configuration, every
+  key of a key group has the same `group`: the public id of the provider that the choice
+  points at. The gateway then rotates and cools them together. A stage whose workflows use more than 6 key groups fails to save
+  with “Use at most 6 model providers in one stage. Its workflows use 7: Northwind, …”; the
+  providers of one key group count as one.
+- The set-up's **Model** step lists one entry per key group in one list, with no “Shared in
+  Northwind” heading and no “every workspace” mark. The workspaces of each key are on
+  **Model provider keys**. **Add a key** on that step adds the key as **New model provider
+  key** does, for the workspace being set up, or for every workspace when “Available to
+  every workspace in Northwind” is on.
+- A model choice and a fallback keep their provider. **Workspace settings › Model** lists
+  one entry per key group, by the title of its kind and, for LiteLLM, its address
+  (“LiteLLM at https://litellm.example.com”). A fallback in the choice's key group, or in
+  the key group of an earlier fallback, shows “Choose another provider:
+  Checkout subscription uses the keys of Northwind subscription, which is chosen already.”
+- A save on **Workspace settings › Model** that drops a fallback, because the model now uses
+  the fallback's keys, says so: “Model saved. Northwind Claude is no longer a fallback,
+  because it uses the same keys as the model.”, and for two or more, “Model saved.
+  Northwind Claude and Checkout Claude are no longer fallbacks, because they use the same
+  keys as the model.” Before, the page showed “Model saved.” and one fallback fewer.
+- **Remove** on a row asks inline, “Remove key-2? Runs in Checkout stop using it.” (“Runs in
+  every workspace stop using it.” for a key of every workspace), with **Remove key** and
+  **Cancel**, and removes the key. When the key is its provider's default, the key added
+  first of the others becomes the default. When it is the provider's last key, each model
+  choice and fallback that uses the provider moves to another provider of the key group
+  that has a key and serves the choice's workspace; the organisation's default moves
+  only to a provider whose keys are a secret of the organisation and that serves every
+  workspace the removed provider served. A fallback that then equals its choice's provider
+  or another fallback of the choice is removed. When the key group has no such provider,
+  the page shows “Add another key, or choose another provider in Workspace settings ›
+  Model, then remove key-2. It is the last Claude subscription token key for Checkout.”,
+  or, for the organisation's default, “Add another key for every workspace in Northwind,
+  then remove key-2. The organisation's default model uses Claude subscription token.”,
+  and nothing is removed. While a run uses the provider, the page shows “Wait until the
+  runs that use key-2 end, then remove it.”
+- A waiting run counts a sign-in that is being refreshed in the background in its reason
+  only for the keys it would get, the first 6 in order and none that needs a new key or a
+  new sign-in.
+<!-- /feature -->
+
+- The harness contract's `process.schema.json` is vendored at a qory commit that has
+  delivered artifact types, `type_settings`, and `when`, `unless` and `check` on a stage's
+  outputs, and no `submit`. An entry of `artifact_types` may have
+  `deliver: {send}`, and only a custom structured type has it; such a type has a
+  `size_limit` of at most 786432 bytes. A process version made from such a template keeps
+  the entries that have `deliver`, as the file has them, in its template record
+  (`artifact_types`). The record has no entry of a type without `deliver`, so a read of
+  the record finds no schema of such a type. A stage name, a workflow and `stack` are one
+  line: a template with a control character, U+2028, U+2029 or a format character other
+  than U+200C and U+200D in one of them is refused. An entry of a stage's `outputs` has
+  `type` and, where it has them, a boolean `required`, `when`, `unless` and `check`, with
+  the values the process schema of Qory Apiary takes, and no other member: a template
+  with another member, or with a `required` that is not a boolean, is refused. A
+  template's artifact type name, in `artifact_types` and in an output, must now start with
+  a letter: a template with a type such as `3d-model` is refused. A custom type's name may
+  still start with a digit, so the export of a workspace with such a type is a file that
+  Qory Apiary refuses to read back; before, it read the file. A `submit` is dropped before
+  the check, as before.
+- When Qory Apiary reads a template from a harness source, and at **Update from
+  harness**, it refuses a template whose stage lists one type twice in its `outputs`, with
+  the fix first: "list each output type of stage Answer once: mockup appears twice". qory
+  refuses such a template too. No JSON Schema keyword expresses this rule. A workspace
+  made from the Qory harness's template does not get this check.
 - Each value once called "machine key" or "start key" is renamed for what it is. The key
   that `qory access-key enrol` makes is a machine's access key; a setting of the harness
   section of a machine's `qory.yaml`, such as `runtime` or `model`, is a machine harness
@@ -1971,18 +2421,19 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - In a run's diagnostics, the machine type is `run.machine.type`, in place of
   `run.machine.key`. A harness document without `extends` may set `plan` and `tier` on a
   workflow, as in `qory-stack.yaml`, and a workflow with `plan` has `access: write`. The
-  save of a document whose workflow sets `time_limit` fails. The copies of the
-  integrations run and diagnostics contracts are at the commits that make these changes;
-  the run contract there allows a session time limit of 1 to 1440 minutes, and Qory
-  Apiary still saves a time limit of 15 minutes or more. A save whose workflow sets
-  `plan` without `access: write`, or sets `time_limit`, fails with a message that starts
-  with the fix and contains the workflow's name.
+  copies of the integrations run and diagnostics contracts are at the commits that make
+  these changes; the run contract there allows a session time limit of 1 to 1440 minutes,
+  and Qory Apiary still saves a time limit of 15 minutes or more. A save whose workflow
+  sets `plan` without `access: write` fails with a message that starts with the fix and
+  contains the workflow's name.
 <!-- feature: workflow_model -->
 - Qory Apiary checks a next-session request in the order of the run contract's refusals.
   A run of Explore gets `404` `not_found`, and a run whose stage no longer runs it gets
   `409` `run_ended`, before Qory Apiary reads the body. A repeat of the newest session
   still gets its stored answer. `names` contains an unknown member at any length of its
   name. Without `workflow_model`, the request gets `404` `not_found` as JSON.
+- In a stage whose workflows share one run, Run another round after a run that stopped
+  in a loop starts the loop's first workflow.
 <!-- /feature -->
 <!-- feature: factory, secrets -->
 - The run configuration's `model_credential` is now
@@ -2030,6 +2481,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   session joins the group of the run's default model provider credential.
 <!-- /feature -->
 <!-- feature: workflow_model -->
+- The walk of a run records the plan type that the stack entry of the run's workflow sets
+  (`plan`, under `workflows` in `qory-stack.yaml`) in the column
+  `run_harnesses.plan_type`, which migration 20261119162000 adds. A run walked before the
+  change, or whose stack entry sets none, has no plan type.
 - **Accept as it is** and **Approve** need every required output. Where an accept takes
   the stage to its gate, after the last entry of its sequence, **Accept as it is**
   shows, and works, only while every required output of the stage has a version. An
@@ -2105,6 +2560,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   file that matches `acceptance-criteria.schema.json` or `verification.schema.json`, and
   any other file, Markdown too, is `422` `invalid_artifact`. A criterion's id is once in
   the criteria. Qory Apiary reads no output's Markdown for data.
+- A verification has a fifth member, `failed_scenarios`, required: each demo scenario
+  that failed, `{"scenario": "scenario-2", "cause": "The total stays at 40."}`, and `[]`
+  when none failed. The copy of qory's verification format moves to the contract's
+  current one, so a push of a verification without `failed_scenarios` is `422`
+  `invalid_artifact`, "at #, property 'failed_scenarios' is required". With it, a text
+  or a line of a verification has no format character (Unicode category Cf) other than
+  U+200C and U+200D, as in the questions format.
 - The standard artifact type `explainer` is now `walkthrough`, a document of one Markdown
   file of up to 1 MiB. A run's push of `explainer`, or a template that lists `explainer`
   by name alone, fails, as with any type that is not standard.
@@ -2120,7 +2582,20 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   question shows an About line under its asked line: "About the ticket", "About
   screenshot scenario-1", or "About acceptance criteria, AC-4" with the criterion's text
   as a quote. The field of a proposed wording is labelled from `about.item`, such as
-  **Change AC-4:**.
+  **Change AC-4:**. A question about an output with no `item` may propose the wording of
+  a new entry of that output, such as a new criterion: its field is labelled **Add:**,
+  and an answer with another wording keeps the option, with a note that starts with
+  "Add: " and that wording. Where that option is picked with the field empty, the field
+  shows "Write the wording to add, or pick another option.", and the round does not
+  start. A `proposal` on a question about the work item is still `422`
+  `invalid_artifact`. The copy of qory's questions format also has two other rules of
+  qory's: the `type` in `about` starts with a letter, and a text has no format character
+  (Unicode category Cf) other than U+200C and U+200D. A member's answer, note and edited
+  wording, and a review comment or a reply, are held to the same rule, so one with such a
+  character, such as the tag characters in the flag of England, is not sent: an answer
+  shows "Remove the control or invisible characters.", a comment "Remove the invisible or
+  control characters from the comment." and a reply "Remove the invisible or control
+  characters from the reply.".
 - Acceptance criteria show as a table: the summary, then **Id**, **Criterion** and
   **Check**, the ids in upper case. A removed criterion is struck through, with the badge
   **Removed** and its reason.
@@ -2150,6 +2625,38 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   provider's models or suggestions.
 - A run takes its tiers from the model choice in effect alone, and its model and effort from
   the Thinking tier.
+- A model provider's key has no name that a person gives. **Add key** and **Edit key** have
+  no **Name** field, and Qory Apiary sets the key's value ID to `key-<n>` (one more than the
+  last number it gave the provider's secret, so a deleted key's number is not given
+  again), which no page shows. A key shows as its
+  identity line: for an API key, the provider's name and the last 4 characters of the key,
+  “Northwind Claude · …9c2e”, or the provider's name alone when the key has fewer than 12
+  characters, when its last 4 characters hold a control character, a format character or a
+  line or paragraph separator, or when it was saved before this change; for an OpenAI
+  sign-in, the provider's name and the email of the ChatGPT account, “Northwind OpenAI · dana@example.com”, or, when the
+  sign-in has no email, the name and “account …” with the last 4 characters of the account
+  ID. The line shows on the provider's page, as the title of **Edit key** (“Edit key” stays
+  in the breadcrumb), in “%{identity} is added.” and “%{identity} is saved.”, on Workspace
+  settings and Organisation settings › Secrets and variables, in the Activity and audit
+  lines of a key, and in the four waiting lines of a run, where it links to the key's **Edit
+  key** page. The page of **Edit key** is at `…/keys/<row id>/edit`, with the key's row id,
+  and a value ID in that address is not found.
+- On a model provider's secret under **Secrets and variables**, a key's line shows the
+  identity line in place of the value ID and the mask. The secret's menu has no **Add
+  value**, and a key's menu has no **Rename value**. **Change value** and **Delete value**
+  of a key are at the key's row id. The search over the secrets matches a key's identity
+  line as the page shows it: the provider's name, the last 4 characters or the email find
+  it, and `key-1` does not. A secret of any other kind keeps its value IDs, **Add value**
+  and **Rename value**.
+- The waiting lines of a run for a model key read “Waiting for a model key: sign in to
+  ChatGPT again for %{identity}.”, “…refreshing the ChatGPT sign-in of %{identity}.”, “…the
+  server is restarting; the ChatGPT sign-in of %{identity} refreshes after it starts.” and
+  “…enter a new value for %{identity}.” The Activity line for a refresh that OpenAI
+  answered with no account ID reads “Sign in to ChatGPT again for %{identity}: Qory Apiary
+  could not refresh the sign-in, because OpenAI returned no account id (%{code}).” Entries
+  written before this change keep their text.
+<!-- /feature -->
+<!-- feature: factory, secrets -->
 - A run receives the variables of its workspace. When a claim registers a run, Qory
   Apiary resolves the variables of the organisation, the workspace, and the target (a
   repository, in a software workspace) as they are then, and sends them in the run
@@ -2200,11 +2707,6 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A workflow's model choice needs a provider and a model for each tier, as the workspace's
   does, and has no fallbacks. While every key of a workflow's choice is in cooldown, the
   run uses the workspace's choice, then that choice's fallbacks.
-- A run cannot withdraw a name of the type in `submit.type` of its process version or of
-  its work item's process version: the run API returns `422` `type_not_withdrawable`, with
-  "Push a new version of <type> instead. Qory Apiary reads its newest version as the run's
-  submission, so a run cannot withdraw it.", and stores nothing. Versions stored earlier
-  stay listed. A withdrawal of another custom type is as before.
 <!-- /feature -->
 <!-- feature: factory -->
 - The run configuration of a run with `write` access has two credentials for its target:
@@ -2311,6 +2813,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   hidden from it. Up to this change they were shown the operator's features, so they could
   see more than the organisation was granted. An instance admin who reaches an
   organisation through the instance is shown every feature.
+<!-- /feature -->
+<!-- feature: managed_organisations, workflow_model -->
+- On the Artifact types page of a workspace an operator operates, the organisation's
+  owners and admins read one line under the table for the types the harness sets: "Set by
+  the harness. To change it, ask the operator of this workspace." Before, they read "To
+  change the schema, ask the operator of this workspace." under the line of each such
+  type.
 <!-- /feature -->
 
 <!-- feature: factory, secrets -->
@@ -2490,9 +2999,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   workflows it lists: a stack that does not list it gets a cross on Stages, and Explore
   waits. A workspace on the Qory harness gets the same cross when its stack does not
   list it: `core` lists no workflows, so Explore waits there.
-- The copies of the run, explore, integration and provisioner contracts are at
-  integrations commit `e33240a`, and the copy of the diagnostics contract at `8178d27`,
-  which adds the run's machine type, `run.machine`. A workflow name has at most 55
+- The copy of the diagnostics contract adds the run's machine type, `run.machine`.
+  A workflow name has at most 55
   characters: a lower-case letter, then lower-case letters, digits and hyphens.
   Workflows shows “Write a workflow name of lower-case letters, digits and hyphens that
   starts with a letter, at most 55 characters.”
@@ -2532,15 +3040,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   permission.
 <!-- /feature -->
 - A harness document's `bind`, in Workspace settings › Harness and the set-up's Harness
-  step, is set by kind, then by role: `bind: {agents: {developer: web-developer}}`. Only
-  the kinds `agents`, `commands` and `skills` are taken. An agents role takes one name
-  or a list of 1 or more; a commands or skills role takes one name. A save of a flat key
-  fails with “Write bind by kind, then by role, such as bind: {agents: {developer:
-  web-developer}}: agents/developer is a flat key.”, of another kind with “Use agents,
-  commands or skills under bind: tools is not a kind.”, of a list for a commands or
-  skills role with “Give one name per role: bind.commands.ship is a list.”, and of an
-  empty agents list with “Give 1 or more agents for bind.agents.reviewer: the list is
-  empty.”
+  step, is set by kind, then by role: `bind: {agents: {developer: web-developer}}`. The
+  kinds are `agents`, `commands` and `skills`. An agents role takes one name
+  or a list of 1 or more; a commands or skills role takes one name. A save of a list for a
+  commands or skills role fails with “Give one name per role: bind.commands.ship is a
+  list.”, and of an empty agents list with “Give 1 or more agents for
+  bind.agents.reviewer: the list is empty.”
 - The pages people in an organisation read no longer contain “instance”, “instance admin”
   or “this server”. Where only support can fix a case, the page shows “Contact support”,
   which links to the support address where one is set, and what Qory Apiary offers is
@@ -2768,7 +3273,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The Backlog has two tabs, **Open** and **Taken in**. A ticket closed at its source
   leaves the Backlog: it is in neither tab, and its filter values go with it. Its ticket
   page still opens at its address.
-- Explore's contract follows integrations commit `e33240a`. A run of Explore returns no
+- In the copy of Explore's contract, a run of Explore returns no
   result: `result.schema.json` is removed, and the run pushes `proposal`, `questions` and
   `review-comments` through the run API, where it reads them too. The run's inputs no
   longer have `answers`, `proposal`, `changes` or `run.of`, and `attempt` has no maximum.
@@ -2870,20 +3375,57 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- feature: factory, secrets -->
 - The Keys column of **Organisation settings › Model providers** shows how many keys each
   provider has and how many of them are in cooldown, such as “3 keys, 1 in cooldown”, in
-  place of a number. A provider's page shows each key's state in place of a mask.
+  place of a number, and, after that, how many need a new key (the provider rejected the
+  key's value, or its sign-in needs a new one), such as “3 keys, 1 in cooldown, 1 needs a
+  new key” or “3 keys, 2 need a new key”. A count of 0 is not shown. A provider's page
+  shows each key's state in place of a mask.
+- Where the keys that a run can use are each in cooldown or need a new key, with at least
+  one of each, the run page says “Waiting for a model key: every key of Northwind Claude
+  is in cooldown until 14:00 or needs a new key.” (“every model key”, with no name, where
+  the run has the keys of several providers). A key of another organisation's provider
+  that needs a new value does not count. The time is when the first key leaves its
+  cooldown. A paused run says the same in its
+  paused line: “Paused: every key of Northwind Claude is in cooldown until Fri 14:00 or
+  needs a new key. It continues in run 15.” Where all keys are in cooldown, or all need a
+  new key, the lines are as before.
 <!-- /feature -->
 - `observability` is always on: `QORY_FEATURES` no longer turns it off.
 - A feature that a later release adds starts at its default, even on an instance whose
   features were saved.
+- The integration contract and the data descriptions are vendored at integrations
+  `f00e38a`. Its schemas leave an undefined member open. A
+  description with a `publisher`, or a data description with a `program`, is read. The
+  `document` of the description keeps the member. The adapter declaration, the bodies of
+  calls to an adapter and source items still refuse an undefined member. So do the grant
+  end, the sources disconnect and the feed writer, and their tests keep that. The
+  `openai-subscription` description has the text of `f00e38a`. A description may have
+  `links`, 1 to 16 entries of a `system` and a `template` (a link with placeholders for a
+  path). The schema refuses a template that is not `https`, has a port, a query, a
+  fragment, an unknown placeholder or more than 2048 characters. The `document` of a
+  description keeps `links`. No page reads it yet. The contract states that the control
+  plane writes no `watch` entry; the kind stays defined. The reply to a change request
+  is checked against its `applied` list, and a source description against its
+  `applied_titles`: a reply or a description whose list breaks the contract is refused,
+  where before the member was not read. The run contract, with its findings records and
+  the check fixtures of `DocumentsCheck`, and the integration definitions that it refers
+  to are at `f00e38a`, and so are the run documents schema that the harness save reads,
+  the diagnostics contract and the provisioner contract. The explore contract is at
+  `4ad23d9`.
+- The reply to a change request (`changes-submitted.schema.json`) and the reports of a
+  change request (`changes-failed.schema.json`) are vendored with their fixtures.
+  `POST /v1/work-items/changes/submitted` reads the reply.
+- A `qory.yaml` or `harness.yaml` with `hooks` and no `extends` stops the run, and the run
+  page shows the fix. Before, when the file listed modules, the run stopped later on the
+  machine, where qory refused the hooks; when it listed none, the run took the next
+  harness.
 
 ### Removed
 
 - The standard artifact type `change`, with its JSON Schema and its view, which showed a
   change's `url` as a link. The type `submission` of the software factory template
-  replaces it (vault decision 0216). A run's push of `change` now gets `422`
-  `unknown_type`, as any type the workspace does not have, and **Artifact types** no
-  longer lists `change`. Stored versions of `change` stay, and their page has a download
-  link for the file.
+  replaces it. A run's push of `change` now gets `422` `unknown_type`, as any type the
+  workspace does not have, and **Artifact types** no longer lists `change`. Stored
+  versions of `change` stay, and their page has a download link for the file.
 
 <!-- feature: managed_organisations -->
 - An operator relates only to the workspaces it operates (under Changed), not to whole
@@ -2908,11 +3450,91 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+<!-- feature: workflow_model -->
+- A run's version of a custom structured type that the harness defines with a JSON Schema
+  is checked against the schema in the run's process version, as a delivered type's is.
+  After Update from harness changes that schema, work items taken in after it get the new
+  schema, and work items in progress keep the old one. Before, every run was checked
+  against the workspace's type, which Update from harness does not change, so a run's
+  version of the new shape was refused. On the Artifact types page such a type shows Set
+  by the harness and has no Edit and no Delete. A type made on that page is checked
+  against its row and can be edited, as before. Under the table, one line covers every
+  type the harness sets, with a link to Harness settings: "Set by the harness. To change
+  it, change the harness, then use Update from harness." Before, the page showed a line
+  for each such type.
+- A version or a verdict that a session of a shared run sent, and that arrived after the
+  run's next session started, has the workflow of the session that sent it.
+- A failed output check or Run another round that starts a loop again counts as that loop's
+  next round, so two loops that start each other again stop at the loop's round limit.
+<!-- /feature -->
+<!-- feature: factory, workflow_model -->
+- An exported `process.yaml` lists the standard artifact types every workspace has
+  (`proposal`, `questions`, `review-comments` and `verdict`), so qory accepts a file whose
+  stages output them.
+<!-- /feature -->
+<!-- feature: factory -->
+- On a work item's page, the status words and the links to a running run are blue, and
+  amber with the dot once the run is quiet. The dot under the title pulses for a running
+  run of any stage, not only of Explore, and is amber once that run is quiet. On the Work
+  items list, a running row's dot pulses while the run is alive and is amber and still
+  once it is quiet.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- `GET work-item` of the run API has `stage.slug`: the stage's name as `POST findings`
+  takes it, null for a work item in no stage. A name that a run made from `stage.name`
+  was refused by `POST findings` when two stages' names gave the same name, or when a
+  name had letters outside a to z.
+- A stage with two workflows that each return the work item to an earlier stage counts the
+  return limit of each workflow apart. Before, a return of one counted against the limit of
+  the other, so the stage escalated too early. A capture-demos session whose verdict asks
+  for changes reads "did not pass" in the run's rows, in place of what it recorded. A
+  process version that moves such a workflow to another place in the sequence keeps its
+  count, and another workflow put at its old place counts from 0.
+- After a run returns the work item to an earlier stage, the runs of that stage get only
+  the verdict and the verification that the returning run made, before or after a pause.
+  Before, they got the newest verification of the returning stage, so a run that returned
+  with no verification used an earlier round's verification, and Build raised rows it had
+  already fixed.
+- A track that skips a stage the work item already went through in its take in is no
+  longer offered. After a move back, a gate refuses it with the line "Choose another
+  track. Fast track skips Shape, which this work item already went through." The track
+  picker leaves such a track out and says why, and an approval with no track chosen does
+  not take it from the run's verdict. An escalation offers no switch to it. A work item
+  taken in again chooses its track afresh.
+- At a loop's round limit, each point of the run's verdict, and each open review finding
+  that takes its place, keeps its fix after its text. Before, the round limit's point
+  showed the text alone.
+- At a gate, a demo script that a run changed after a person's answer, comment or request
+  shows its title and steps under its line, as a changed acceptance criterion shows its
+  texts. Before, the line showed only the mark, so the person approved a scenario they
+  could not see.
+<!-- /feature -->
+<!-- feature: factory -->
+- A claim that queues a build no longer fails when a member's Rebuild of the same target
+  runs at the same time. The two waited on each other, and Postgres aborted the claim
+  (`deadlock_detected`). Both now lock the workspace's run counter before they write an
+  environment record or a waiting prebuild, so the second waits for the first. Run
+  numbers stay in order, without gaps.
+- A claim that frees a lapsed prebuild no longer fails when a listing of the prebuild's
+  connection, an assign, an unlink, a disconnect, a Backlog switch, a choice or an
+  adapter's start writes the same collections at the same time. Those changes now lock
+  collections `FOR NO KEY UPDATE`, which the claim's foreign key check on a collection
+  does not wait for, so Postgres no longer aborts the claim (`deadlock_detected`).
+- A claim of the instance's node pool that queues a build no longer fails, and the sweep
+  of lapsed leases no longer fails, when the two run at the same time with lapsed runs in
+  two workspaces. They locked the workspaces' run counters in opposite orders, and
+  Postgres aborted one of them (`deadlock_detected`). The claim now locks the run
+  counters of its builds and of the runs it puts back in the queue in one pass, in the
+  sweep's order.
+<!-- /feature -->
+
 <!-- feature: factory, secrets -->
 - A Codex run that Forager ends `paused` with `model_key_switch`, as its key is out while
   another key of the run is usable, is Paused, where it read as failed. The run that
   continues it resumes the session that paused, once 60 seconds have passed after the
-  exit, so that the run's model keys report is recorded first. A paused run waits for the
+  exit, so that the run's model keys report is recorded first, or at once when that
+  report marked a key in `unauthorized`: the continuation then starts on the next key. A
+  paused run waits for the
   keys of the provider of the session that paused, and its Paused line shows that
   provider.
 <!-- /feature -->
@@ -2994,6 +3616,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   no result.” on its work item, after “The run stopped:”. Before, it read “The run ended
   without a result.”
 <!-- /feature -->
+<!-- feature: factory -->
+- A run that qory closes with `next_session_failed`, `outputs_invalid` or `run_api_failed`
+  shows its cause on its work item, such as “The run stopped: it lost contact with Qory
+  Apiary.” Before, it read “The run stopped: it ended without a result.”
+<!-- /feature -->
 <!-- feature: workflow_model -->
 - Explore starts on a work item of a software workspace made before the upgrade that
   added `workspaces.qory_stack`. This covers a work item taken in after this upgrade, and
@@ -3023,6 +3650,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - While the stage card at Explore shows **Waits for a person**, whatever the cause, the page
   shows no **Confirm**, and a confirmation from a page opened earlier writes nothing.
   **Confirm** shows again once the stage reaches its gate.
+- In a stage with `shared_run: true`, each session that ended `passed` counts as a run of
+  its entry for `{input: <type>, changed: true}`. Before, only the run's first session
+  counted, so an entry of a later session, such as write-acceptance-checks, ran again
+  although its input had not changed.
+- At a gate `none`, a stage that waits at its gate with an open blocking finding passes the
+  gate when a run closes the last one, once each required output passes its check. Before,
+  the stage waited for a member's **Approve**.
 <!-- /feature -->
 <!-- feature: factory -->
 - **Take in again** on a Backlog row brings the work item back and opens its page, or
@@ -3050,6 +3684,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Security
 
+<!-- feature: workflow_model -->
+- A person ticks the acceptance criteria that the note of Request changes, Move back or
+  an escalation changes, and the run API sends their ids in `criteria` on those notes,
+  until a run of the stage ends with a result and within the take in, so that a harness
+  lets the next run change only those criteria. Up to this change, such a note let the
+  run change every criterion.
+<!-- /feature -->
 <!-- feature: factory, secrets -->
 - A gateway made in a workspace receives a run's work credential, or a model key of
   either chain, only for runs of that workspace. Up to this change, a gateway made in one
@@ -3069,6 +3710,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   any other time, every member answers them.
 - Run another round on Explore's proposal starts no round of a later stage that waits for
   its inputs or its workflow.
+- A run cannot withdraw an artifact name when an approval at a gate covers any version of
+  it, a member's approval or the automatic approval of a gate `none`. Before, only a
+  member's approval of the newest version stopped the withdrawal.
+- A gate `none` approves and delivers only versions that a workflow of the stage pushed:
+  of each name, the newest such version. Before, it took the newest version whoever
+  pushed it, so a session of another stage's workflow could replace an approved build
+  plan. Another workflow of the same stage can still push one: in the software factory,
+  the harness's push check of `build-plan` refuses a build plan from any workflow but
+  plan-the-build before the push reaches Qory Apiary.
 <!-- /feature -->
 - By default the release starts no Erlang distribution: before, every instance listened for
   other nodes with a cookie that every copy of the image holds, so anything that could reach
@@ -3158,6 +3808,82 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Migrations
 
 <!-- feature: factory, secrets -->
+- `secret_package_sources` and `run_package_sources` (20261130090000): two new tables,
+  both empty. `secret_package_sources` has one row for each secret marked as a package
+  source, with its hosts, paths and sign-in, and goes with the secret.
+  `run_package_sources` has the package sources a run was claimed with, each with the
+  fingerprint of the secret's value and no value, and goes with the run. Rolling back
+  drops both.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- `run_harnesses` (20261127120000): a nullable column `non_judging_workflows`, the names
+  of the workflows whose entry in the stack the run's walk read, a stack file or a harness
+  section without `extends`, has `judges: false`.
+  It changes no row: a walk made before this change has none, and its workflows judge.
+  Rolling back drops the column.
+- `findings` (20261128163800): the check `findings_severity_check` also takes the severity
+  `needs-approval`. The new check scans the table as it is added, under a lock that blocks
+  reads and writes. It changes no row. Rolling back turns each `needs-approval` finding
+  into a `blocking` one, so its stage still waits for a person.
+- `work_items` (20261128163700): a column `stage_loop_rounds`, jsonb, `NOT NULL` with the
+  default `{}`, the round that each loop of the stage ended with in this pass of the
+  stage's sequence. It changes no row: a work item placed before this change has `{}`, and
+  a restart of its loop counts from `stage_round`, as before. Rolling back drops the
+  column.
+- `gate_decisions`, `escalations` (20261128120000): a column `criteria`, an array of
+  text, `NOT NULL` with the default `{}`, which fills every existing row. Rolling back
+  drops the columns.
+- `run_pushed_commits` (20261117150000, 20261128093700): a new table, one row for each
+  commit and place that a run reported it pushed, with the column `collection`
+  (`NOT NULL`): the collection of the target of the run that reported the commit, as it
+  was when the run reported it. The second migration adds `collection` to the table that
+  the first one creates. Nothing exists to fill. Rolling back the second drops the
+  column, and rolling back the first drops the table.
+<!-- /feature -->
+<!-- feature: factory -->
+- `dispatches` (20261127140000): Adds `dispatches.machine_lifetime_minutes`.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- `dispatch_runs` (20261128153100): a nullable column `returned_entry`, the place in the
+  stage's sequence of the workflow whose run returned the work item to an earlier stage.
+  It changes no row. Rolling back drops the column.
+- `artifact_versions` (20261126120000): a nullable column `workflow`, the workflow of the
+  run's session that pushed the version. It changes no row: a version stored before this
+  change has none, and `GET artifacts` returns `workflow: null` for such a version that a
+  run wrote. Rolling back drops the column.
+<!-- /feature -->
+<!-- feature: factory, secrets -->
+- `secrets` (20261120090000): a column `last_key_number`, `NOT NULL` with the default 0,
+  the number of the last `key-<n>` value ID given to the secret's key. Adding the
+  provider sets it to the highest `key-<n>` its keys start with. The migration changes no
+  value. Rolling back drops the column.
+- `model_key_copies` (20261119090000, 20261119090100, 20261119090400): the nullable columns
+  `login_at` (the time of the sign-in or of its last refresh when the run's token was
+  sealed), `login_sealed_at` (the database's UTC time at which the run's copy took that
+  token) and `marked_at` (the UTC time at which a report of the run marked the key as
+  rejected, cleared when a request seals another value for the run). They change no row, and
+  a run registered before the change has none, so a report of its keys marks no sign-in.
+  Rolling back drops the columns.
+- `secret_values` (20261119090200): a nullable column `hint`, the last 4 characters of a
+  model provider's API key, written when the key has at least 12 characters. It changes no
+  row, and a key saved before this change has none until its value is saved again. Rolling
+  back drops the column.
+- `model_key_logins` (20261119090300): a nullable column `email`, the email of the ChatGPT
+  account, read from the sign-in's ID token when a person signs in. It changes no row, and a
+  sign-in made before this change has none until the person signs in again. Rolling back
+  drops the column.
+<!-- /feature -->
+<!-- feature: factory, secrets -->
+- `model_key_rejections` (20261118160200): a new table, one row for each model key whose
+  provider returned 401 to a run's request, by the value's row id, with the time of the
+  401, the value's `value_set_at` when the row was written, and the organisation. A row
+  goes with its value. Nothing exists to fill. Rolling back drops the table.
+- `model_key_logins` (20261118140000): a new table with a row for each model key whose
+  provider's API has `oauth_refresh`, by the value's row id, with the account, the time the
+  access token expires (empty for a token whose `exp` cannot be read), the sign-in's state,
+  with a check that lists the 6 causes of a needed sign-in, the time of the first failure of
+  a streak (`failing_since`), and the columns a refresh needs. It holds no token, and its
+  rows go with the key's value. Nothing exists to fill. Rolling back drops the table.
 - `dispatch_runs` and `dispatches` (20261118162000): the checks on `end_cause` and on
   `dispatch_runs.result_outcome` take the causes `model_choice_missing` and
   `too_many_providers`. Each new check scans its table as it is added, under a lock that
@@ -3192,6 +3918,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `model_choices` has. The migration deletes every fallback first and moves no data. The
   migration is short. Rolling back adds the dropped columns back empty and drops
   `runtime` and `tiers`.
+- `run_model_keys` (20261119100000, 20261119100100): the check on `api` takes `paths`,
+  1 to 32 paths that each start with `/`. The check is added `NOT VALID` and validated by
+  the second migration, so neither takes a lock that blocks writes while it scans the
+  table. It changes no row: a key stored before has no paths. Rolling back removes `paths`
+  from every key that has them.
 <!-- /feature -->
 - `session_records` and `session_key_windows` (20261118161000): two new tables, with their
   foreign keys to `organisations`, `workspaces`, `runs`, `dispatch_runs`, `work_items`,
@@ -3730,6 +4461,45 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   built inside the migration, so writes to `work_items` wait until the build ends.
 - Three migrations add the saved features to the instance's settings (20261112120000,
   20261112140000) and the features each run started with (20261112120100).
+<!-- feature: workflow_model -->
+- `artifact_versions` (20261122093000 and 20261122093100): six nullable columns,
+  `delivery`, `delivery_reply`, `delivery_failure`, `delivery_detail`,
+  `delivery_target_id` and `delivery_at`. They have no default, rewrite no row and are
+  empty on every stored version. `delivery_target_id` is a foreign key to `targets` of the
+  same workspace, set to NULL when the target is deleted. Four checks keep their values.
+  The first migration adds them without a scan. The second validates them with a scan that
+  does not block writes. Rolling back drops the columns and what they stored.
+- `artifact_versions` (20261122120000 and 20261122120100): the check of
+  `delivery_failure` also takes `target_removed`. The first migration replaces the check
+  without a scan; the second validates it with a scan that does not block writes. They
+  rewrite no row. Rolling back puts back the earlier check, NOT VALID, with no scan. A
+  version that has `target_removed` keeps it and stays readable, but every write that
+  changes that row, whatever column it sets, then fails the check, until the value is
+  cleared or the migrations run again.
+- `findings`, `finding_events` and `finding_bases` (20261122150000): three new tables.
+- `nodes` (20261122160000 and 20261122160100): a nullable column, `change_kinds`, the
+  kinds of change request that an adapter's source role lists, with a check that only an
+  adapter has it, with 1 to 16 kinds of 1 to 64 lower-case letters, digits and single
+  hyphens. The first migration adds them without a scan; the second validates the check
+  with a scan that does not block writes. Rolling back drops the column.
+- `adapter_feed` (20261122160200 and 20261122160300): `adapter_feed_kind_check` takes a
+  seventh kind, `change_request`, and `adapter_feed_data_check` lets its data reach
+  1,400,000 bytes as text. The first migration replaces both checks without a scan; the
+  second validates them with a scan that does not block writes. They rewrite no row.
+  Rolling back puts back the earlier checks and fails while the feed has a
+  `change_request` entry.
+- `artifact_versions` (20261125120000 and 20261125120100): the check of `decision_id`
+  also takes an answer's id (`an_…`) and the id of the comment of Run another round
+  (`rc_…`). The first migration replaces the check without a scan; the second validates
+  it with a scan that does not block writes. They rewrite no row. Rolling back sets
+  `decision_id` to null on each version that has such an id, then puts back the earlier
+  check, NOT VALID, with no scan.
+- `nodes` (20261202120000 and 20261202120100): a nullable column, `applied_titles`, the
+  titles that an adapter's source role gives for each kind of change request, with a
+  check that only an adapter has it, as a JSON object. The first migration adds them
+  without a scan; the second validates the check with a scan that does not block writes.
+  Rolling back drops the column.
+<!-- /feature -->
 
 ## [0.1.0] - 2026-10-13
 

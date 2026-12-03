@@ -26,7 +26,7 @@ defmodule Apiary.WorkflowEndToEndTest do
   # capture-demo once, outside a loop. Build's run pushes a walkthrough and ends with no
   # verdict; Build escalates (`run_stopped`), and Dana accepts the walkthrough as it is.
   #
-  # Test 8 drives steps 1 and 2, then step 8 (decision 838 (a)): Dana saves version 2, in
+  # Test 8 drives steps 1 and 2, then step 8: Dana saves version 2, in
   # which Shape runs shape-a-ticket and requires a spec and acceptance criteria. Shape's
   # run pushes a spec alone and passes; Shape escalates with the point "Run another round:
   # the run stored no acceptance criteria.", and the page shows no Accept as it is. Run
@@ -179,6 +179,7 @@ defmodule Apiary.WorkflowEndToEndTest do
     assert snapshot["stage"] == %{
              "id" => @explore,
              "name" => "Explore",
+             "slug" => "explore",
              "round" => 1,
              "rounds" => nil,
              "state" => "running"
@@ -219,7 +220,12 @@ defmodule Apiary.WorkflowEndToEndTest do
     assert %{"newest_version" => 1} = artifact(index, "verdict")
 
     for version <- artifact(index, "proposal")["versions"] do
-      assert version["writer"] == %{"kind" => "run", "run_id" => run.run_id}
+      assert version["writer"] == %{
+               "kind" => "run",
+               "run_id" => run.run_id,
+               "workflow" => "explore-a-ticket"
+             }
+
       assert version["stage_id"] == @explore
     end
 
@@ -330,6 +336,7 @@ defmodule Apiary.WorkflowEndToEndTest do
     assert snapshot["stage"] == %{
              "id" => @build,
              "name" => "Build",
+             "slug" => "build",
              "round" => 1,
              "rounds" => 3,
              "state" => "running"

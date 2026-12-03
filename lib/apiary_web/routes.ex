@@ -273,6 +273,8 @@ defmodule ApiaryWeb.Routes do
         post "/artifacts", Controller, :push
         post "/verdict", Controller, :verdict
         post "/pushed-commits", Controller, :pushed_commits
+        get "/findings", Controller, :findings
+        post "/findings", Controller, :post_findings
         post "/next-session", Controller, :next_session
       end
 
@@ -284,13 +286,15 @@ defmodule ApiaryWeb.Routes do
         get "/runs/:run_id/diagnostics", DiagnosticsController, :show
       end
 
-      # An adapter's read of its change feed, after a cursor, and its report that it
-      # stopped trying to post the comment of one of the feed's entries.
+      # An adapter's read of its change feed, after a cursor, its report that it stopped
+      # trying to post the comment of one of the feed's entries or to apply a change
+      # request, and its reply for a change request.
       scope "/v1", ApiaryWeb.Contract do
         pipe_through :contract_adapter
 
         get "/work-items/changes", ChangesController, :index
         post "/work-items/changes/failed", ChangesFailedController, :create
+        post "/work-items/changes/submitted", ChangesSubmittedController, :create
       end
 
       # An adapter's requests: its declaration as it starts, and the secrets it stores in
@@ -784,17 +788,17 @@ defmodule ApiaryWeb.Routes do
               live "/settings/integrations", AdapterLive.Index, :index
               live "/settings/integrations/new", AdapterLive.Index, :new
               live "/settings/integrations/:adapter_id", AdapterLive.Show, :collections
-              # Organisation settings › Model providers, with the features `factory` and
-              # `secrets`: the list, New model provider a separate page, and a provider's
-              # page with its keys, by its public id (`con_…`), with Add key and a key's
-              # Edit key, a key by its value id, each a separate page. The fixed paths go
-              # first.
+              # Organisation settings › Model provider keys, with the features `factory` and
+              # `secrets`: the list of keys, New model provider key a separate page, and a
+              # key's Edit key, by its provider's public id (`con_…`) and the key's row id.
+              # The paths of a provider's page and of its Add key, which are gone, open the
+              # list. The fixed paths go first.
               live "/settings/model-providers", ProviderLive.Index, :index
               live "/settings/model-providers/new", ProviderLive.Index, :new
-              live "/settings/model-providers/:provider_id", ProviderLive.Show, :show
-              live "/settings/model-providers/:provider_id/keys/new", ProviderLive.Key, :new
+              live "/settings/model-providers/:provider_id", ProviderLive.Index, :moved
+              live "/settings/model-providers/:provider_id/keys/new", ProviderLive.Index, :moved
 
-              live "/settings/model-providers/:provider_id/keys/:value_id/edit",
+              live "/settings/model-providers/:provider_id/keys/:key_id/edit",
                    ProviderLive.Key,
                    :edit
             end

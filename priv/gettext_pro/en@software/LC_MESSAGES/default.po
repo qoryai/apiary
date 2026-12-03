@@ -265,17 +265,17 @@ msgstr ""
 
 #: lib/apiary_pro_web/live/settings_live/secrets.ex
 #, elixir-autogen, elixir-format
-msgid "%{value_id} is deleted from %{name}."
-msgstr ""
-
-#: lib/apiary_pro_web/live/settings_live/secrets.ex
-#, elixir-autogen, elixir-format
 msgid "%{value_id} of %{name} is now %{new}."
 msgstr ""
 
 #: lib/apiary_pro_web/live/settings_live/secrets.ex
 #, elixir-autogen, elixir-format
-msgid "%{value_id} of %{name} is saved."
+msgid "%{value} is deleted from %{name}."
+msgstr ""
+
+#: lib/apiary_pro_web/live/settings_live/secrets.ex
+#, elixir-autogen, elixir-format
+msgid "%{value} of %{name} is saved."
 msgstr ""
 
 #: lib/apiary_pro_web/activity_describer.ex
@@ -458,7 +458,7 @@ msgstr ""
 
 #: lib/apiary_pro_web/live/settings_live/secrets.ex
 #, elixir-autogen, elixir-format
-msgid "Actions for %{value_id} of %{name}"
+msgid "Actions for %{value} of %{name}"
 msgstr ""
 
 #: lib/apiary_pro_web/live/instance_live/accounts.ex
@@ -641,7 +641,7 @@ msgstr ""
 
 #: lib/apiary_pro_web/live/settings_live/secrets.ex
 #, elixir-autogen, elixir-format
-msgid "Change %{value_id} of %{name}"
+msgid "Change %{value} of %{name}"
 msgstr ""
 
 #: lib/apiary_pro_web/live/policy_live/organisation.ex
@@ -668,7 +668,7 @@ msgstr ""
 
 #: lib/apiary_pro_web/live/settings_live/secrets.ex
 #, elixir-autogen, elixir-format
-msgid "Change value %{value_id} of %{name}"
+msgid "Change value %{value} of %{name}"
 msgstr ""
 
 #: lib/apiary_pro_web/live/settings_live/secrets.ex
@@ -838,7 +838,7 @@ msgstr ""
 
 #: lib/apiary_pro_web/live/settings_live/secrets.ex
 #, elixir-autogen, elixir-format
-msgid "Delete %{value_id} of %{name}?"
+msgid "Delete %{value} of %{name}?"
 msgstr ""
 
 #: lib/apiary_pro_web/live/settings_live/secrets.ex
@@ -853,7 +853,7 @@ msgstr ""
 
 #: lib/apiary_pro_web/live/settings_live/secrets.ex
 #, elixir-autogen, elixir-format
-msgid "Delete value %{value_id} of %{name}"
+msgid "Delete value %{value} of %{name}"
 msgstr ""
 
 #: lib/apiary_pro_web/live/settings_live/secrets.ex
@@ -1279,9 +1279,13 @@ msgid "Let workspaces allow more hosts?"
 msgstr ""
 
 #: lib/apiary_pro_web/live/settings_live/secrets.ex
-#: lib/apiary_pro_web/live/settings_live/variables.ex
 #, elixir-autogen, elixir-format
 msgid "Letters, digits and _, starting with a letter or _."
+msgstr ""
+
+#: lib/apiary_pro_web/live/settings_live/variables.ex
+#, elixir-autogen, elixir-format
+msgid "Letters, digits and _, starting with a letter or _. If the agent needs the value, start the name with %{prefix}."
 msgstr ""
 
 #: lib/apiary_pro_web/live/instance_live/accounts.ex
@@ -2102,6 +2106,11 @@ msgstr ""
 msgid "Set a variable of the organisation, for every workspace"
 msgstr ""
 
+#: lib/apiary_pro/workspace_operators.ex
+#, elixir-autogen, elixir-format
+msgid "Set by the harness. To change it, ask the operator of this workspace."
+msgstr ""
+
 #: lib/apiary_pro_web/edition.ex
 #, elixir-autogen, elixir-format
 msgid "Set by your operator, %{operator}. Ask them to change it."
@@ -2309,6 +2318,11 @@ msgstr ""
 msgid "The admin you choose is offered the ownership of %{name}, and becomes its owner only when they accept it. The offer replaces any pending one."
 msgstr ""
 
+#: lib/apiary_pro_web/live/settings_live/variables.ex
+#, elixir-autogen, elixir-format
+msgid "The agent reads only variables whose names start with %{prefix}, without the prefix. For example, it reads %{example} as %{stripped}."
+msgstr ""
+
 #: lib/apiary_pro_web/live/policy_live/organisation.ex
 #, elixir-autogen, elixir-format
 msgid "The hosts the runs of every workspace of %{name} may reach, and those they may not."
@@ -2454,11 +2468,6 @@ msgstr ""
 #: lib/apiary_pro_web/live/instance_live/organisations.ex
 #, elixir-autogen, elixir-format
 msgid "This organisation's features can't be changed."
-msgstr ""
-
-#: lib/apiary_pro/workspace_operators.ex
-#, elixir-autogen, elixir-format
-msgid "To change the schema, ask the operator of this workspace."
 msgstr ""
 
 #: lib/apiary_pro_web/live/instance_live/organisations.ex

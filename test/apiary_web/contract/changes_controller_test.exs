@@ -72,14 +72,15 @@ defmodule ApiaryWeb.Contract.ChangesControllerTest do
 
   describe "the contract's feed fixtures" do
     test "each feed is served as written, from the start", ctx do
-      for {path, adapter_ctx} <- [
-            {"changes/feed.json", ctx},
-            {"changes/feed-loopback.json", fresh()},
-            {"changes/grants.json", fresh()},
-            {"changes/comment.json", fresh()},
-            {"changes/empty.json", fresh()},
-            {"changes/watch.json", fresh()}
-          ] do
+      for {path, adapter_ctx} <-
+            [
+              {"changes/feed.json", ctx},
+              {"changes/feed-loopback.json", fresh()},
+              {"changes/grants.json", fresh()},
+              {"changes/comment.json", fresh()},
+              {"changes/empty.json", fresh()},
+              {"changes/watch.json", fresh()}
+            ] ++ for(path <- fixtures("changes/change-request-*.json"), do: {path, fresh()}) do
         %{"changes" => written} = fixture(path)
         append!(adapter_ctx.adapter, Enum.map(written, &entry/1))
 
@@ -90,21 +91,30 @@ defmodule ApiaryWeb.Contract.ChangesControllerTest do
     end
 
     test "the refused answer fixtures are what an answer never is" do
-      # Without a revision, or with an entry no writer appends: each is refused by the
-      # schema, and the answers above always name the revision and hold only entries
-      # `Apiary.Adapters.Feed.append/2` takes (its test refuses each entry).
+      # Without a revision, or with an entry that `Apiary.Adapters.Feed.append/2` raises
+      # on: the answers above always have the revision and only entries that `append/2`
+      # takes (its test expects the error for each entry).
       refute Map.has_key?(fixture("invalid/changes-without-revision.json"), "revision")
 
-      # Every refused answer but that one, and but the failure reports, which are no
-      # answer.
+      # Every refused answer under invalid/ but that one, and but the failure reports and
+      # replies, which are no answer; and five answers that the contract's open schema
+      # accepts, `changes/unknown-kind.json` and the four under closed/, whose entries
+      # `append/2` raises on.
+      # 31 of these 50 fixtures have change_request entries: the 28 under invalid/ fail
+      # the contract's check, and the 3 under closed/ have a member the contract does not
+      # define.
       paths =
         Enum.reject(
-          fixtures("invalid/changes-*.json"),
-          &(String.starts_with?(&1, "invalid/changes-failed-") or
-              &1 == "invalid/changes-without-revision.json")
+          fixtures("{closed,invalid}/changes-*.json") ++ ["changes/unknown-kind.json"],
+          &(String.starts_with?(&1, [
+              "closed/changes-failed-",
+              "closed/changes-submitted-",
+              "invalid/changes-failed-",
+              "invalid/changes-submitted-"
+            ]) or &1 == "invalid/changes-without-revision.json")
         )
 
-      assert length(paths) == 19
+      assert length(paths) == 50
       assert "invalid/changes-comment-author-name-unicode-spaces.json" in paths
 
       for path <- paths, change <- fixture(path)["changes"] do

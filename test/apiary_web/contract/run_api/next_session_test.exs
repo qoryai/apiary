@@ -246,9 +246,11 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
                "session" => 2,
                "workflow" => "write-acceptance-checks",
                "time_limit_minutes" => 180,
-               "full_suite" => false,
+               "type_settings" => %{"full_suite" => false},
                "inputs" => %{"version" => 1, "work_item" => %{}, "run" => %{}}
              } = body
+
+      refute Map.has_key?(body, "full_suite")
 
       # The workspace's choice has no model: the provider's default model.
       assert %{"runtime" => "claude", "model" => model, "provider_models" => [_ | _]} =
@@ -295,8 +297,8 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
           request(ctx, Jason.encode!(ended(1)) <> String.duplicate(" ", 4 * 1024)),
           request(ctx, "not json"),
           request(ctx, ended(1, "paused")),
-          request(ctx, Map.put(ended(1), String.duplicate("x", 65), true)),
-          request(ctx, Map.put(ended(1), "", true))
+          request(ctx, Map.put(ended(1), "must_understand", ["/zz"])),
+          request(ctx, Map.put(ended(1), "must_understand", "x"))
         ]
 
       :ok = verdict!(ctx, "passed")
@@ -317,25 +319,65 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
           do: assert(refusal_valid?(conn), conn.resp_body)
     end
 
-    test "names the first member that fails, whatever the length of its name", ctx do
-      long = String.duplicate("x", 65)
+    test "ignores a member the schema does not define, whatever its name, unless must_understand lists it",
+         ctx do
+      :ok = verdict!(ctx, "passed")
+      first = request(ctx, ended(1))
+      assert first.status == 200
 
-      for {body, names} <- [
-            {Map.put(ended(1), long, true), [long]},
-            {ended(1) |> Map.put(long, true) |> Map.put("verdict", "passed"), ["verdict"]},
-            {Map.put(ended(1), "", true), ["body"]},
-            {"[]", ["body"]}
+      unknown =
+        ended(1)
+        |> Map.put(String.duplicate("x", 65), true)
+        |> Map.put("", true)
+        |> Map.put("verdict", "passed")
+        |> Map.put("type_settings", %{"foo" => true})
+        |> Map.put("Must_Understand", ["/zz"])
+
+      # A repeat of session 1 gets the stored answer, byte for byte.
+      for body <- [
+            unknown,
+            Map.put(unknown, "must_understand", []),
+            Map.put(unknown, "must_understand", ["/session", "/state", "/reason"])
           ] do
-        assert %{"error" => "invalid_request", "names" => ^names} =
-                 json_response(request(ctx, body), 400),
-               inspect(body)
+        conn = request(ctx, body)
+        assert {conn.status, conn.resp_body} == {200, first.resp_body}, inspect(body)
+      end
+
+      # No member below type_settings is read: a list with one is refused.
+      for list <- [
+            ["/verdict"],
+            ["/type_settings"],
+            ["/type_settings/foo"],
+            ["/zz"],
+            ["/must_understand"],
+            ["/Session"],
+            ["/session", "/session"],
+            ["/session\n"],
+            ["/session~2"],
+            ["/" <> String.duplicate("s", 256)],
+            Enum.map(1..33, &"/session#{&1}"),
+            nil,
+            "/session"
+          ] do
+        assert %{"error" => "invalid_request", "names" => ["must_understand"]} =
+                 json_response(request(ctx, Map.put(unknown, "must_understand", list)), 400),
+               inspect(list)
       end
     end
 
-    test "checks a run of Explore before the body: 404 for a body over 4 KiB", ctx do
+    test "reads every member the request's schema defines, and no other" do
+      schema = Path.join(@run_fixtures, "../next-session-request.schema.json")
+
+      assert Apiary.MustUnderstandPointers.reads(
+               ApiaryWeb.Contract.RunApi.Body.next_session_reads()
+             ) == Apiary.MustUnderstandPointers.schema(schema)
+    end
+
+    test "checks a run the stage runner did not queue before the body: 404 for a long body",
+         ctx do
       {1, _rows} =
         Repo.update_all(from(d in DispatchRun, where: d.id == ^ctx.dispatch_run.id),
-          set: [explore: true]
+          set: [stage_id: nil]
         )
 
       conn = request(ctx, Jason.encode!(ended(1)) <> String.duplicate(" ", 4 * 1024))
@@ -504,7 +546,7 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
             {ended(1, "cancelled"), "reason"},
             {ended(1, "failed", "timeout"), "reason"},
             {ended(1, "cancelled", "gateway_lost"), "reason"},
-            {Map.put(ended(1), "verdict", "passed"), "verdict"}
+            {Map.put(ended(1), "must_understand", ["/verdict"]), "must_understand"}
           ] do
         conn = request(ctx, body)
         assert signed_answer?(conn)
@@ -520,20 +562,33 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
       assert sessions(ctx) == stored
     end
 
-    test "the vendored request fixtures: each valid one is read, each invalid one is 400",
+    test "the vendored request fixtures: each valid and closed one is read, each invalid one is 400",
          ctx do
       valid = Path.wildcard(Path.join(@run_fixtures, "next-session-request/*.json"))
       invalid = Path.wildcard(Path.join(@run_fixtures, "invalid/next-session-request-*.json"))
+      closed = Path.wildcard(Path.join(@run_fixtures, "closed/next-session-request-*.json"))
       assert length(valid) == 6
-      assert length(invalid) == 13
+      assert length(invalid) == 11
+      assert length(closed) == 2
 
-      for file <- valid do
+      for file <- valid ++ closed do
         assert {:ok, _report} = ApiaryWeb.Contract.RunApi.Body.next_session(File.read!(file)),
                file
       end
 
       for file <- invalid do
         assert json_response(request(ctx, File.read!(file)), 400)["error"] == "invalid_request",
+               file
+      end
+
+      # A closed fixture reads as the fixture without its undefined member.
+      for file <- closed do
+        document = file |> File.read!() |> Jason.decode!()
+
+        assert ApiaryWeb.Contract.RunApi.Body.next_session(File.read!(file)) ==
+                 ApiaryWeb.Contract.RunApi.Body.next_session(
+                   Jason.encode!(Map.take(document, ~w(session state reason)))
+                 ),
                file
       end
     end
@@ -645,6 +700,32 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
     end
   end
 
+  describe "a Build loop that writes in implement-changes and reads in review-changes" do
+    setup ctx do
+      body = [
+        %{"workflow" => "implement-changes"},
+        %{"workflow" => "review-changes", "access" => "read"}
+      ]
+
+      shared!(ctx, [
+        stage(@build, "Build", [%{"loop" => %{"rounds" => 3, "body" => body}}], %{
+          "shared_run" => true
+        })
+      ])
+    end
+
+    # The process entry of review-changes sets read. The answer for its session has no
+    # access member: the run has one access level, which only its documents have.
+    @tag :contract
+    test "answers review-changes with no access for the session", ctx do
+      body = json_response(request(ctx, ended(1)), 200)
+
+      assert %{"next" => "session", "session" => 2, "workflow" => "review-changes"} = body
+      refute Map.has_key?(body, "access")
+      assert answer_valid?(body)
+    end
+  end
+
   describe "the model of a later session, as the claim kept it" do
     defp choose!(ctx, place, attrs) do
       {:ok, _choice} =
@@ -732,9 +813,9 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
          ctx do
       {:ok, fallback} =
         Connections.create_provider(ctx.scope, %{
-          provider: "anthropic",
+          provider: "claude-subscription",
           name: "Fallback keys",
-          keys: [%{value_id: "main", value: "sk-ant-fallback-0123456789"}]
+          keys: [%{value_id: "main", value: "sk-ant-oat01-fallback-0123456789"}]
         })
 
       {:ok, _choice} =
@@ -759,9 +840,9 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
          ctx do
       {:ok, other} =
         Connections.create_provider(ctx.scope, %{
-          provider: "anthropic",
+          provider: "claude-subscription",
           name: "Checkout keys",
-          keys: [%{value_id: "main", value: "sk-ant-other-0123456789"}]
+          keys: [%{value_id: "main", value: "sk-ant-oat01-other-0123456789"}]
         })
 
       # A workflow's choice falls back to the workspace's choice, on the run's provider,
@@ -797,6 +878,42 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
          ctx do
       {:ok, other} =
         Connections.create_provider(ctx.scope, %{
+          provider: "claude-subscription",
+          name: "Checkout keys",
+          keys: [%{value_id: "main", value: "sk-ant-oat01-other-0123456789"}]
+        })
+
+      :ok = choose!(ctx, :workspace, %{model: "claude-opus-5-5"})
+
+      {:ok, _choice} =
+        ModelChoicesFixtures.put_choice(ctx.scope, {:workspace, "write-acceptance-checks"}, %{
+          provider: other.public_id,
+          model: "claude-sonnet-5-5"
+        })
+
+      ctx = shared!(ctx, [build_stage(~w(plan-the-build write-acceptance-checks))])
+      :ok = verdict!(ctx, "passed")
+      body = json_response(request(ctx, ended(1)), 200)
+
+      # Session 2 runs on Checkout keys: the choice's model, on its first key, in the
+      # member of the run contract's answer, not in the member's former name.
+      assert %{"runtime" => "claude", "model" => "claude-sonnet-5-5"} = body["model_choice"]
+      assert body["model_provider_credential_name"] == "#{other.public_id}-1"
+      refute Map.has_key?(body, "model_credential")
+      assert answer_valid?(body)
+
+      # The run keeps the keys of both providers, the default model provider credential's
+      # provider's first.
+      assert [%ModelKey{default_credential: true} = default | rest] = stored_keys(ctx.gateway_run)
+      assert default.connection_id == ctx.provider.id
+      assert Enum.map(rest, &{&1.connection_id, &1.name}) == [{other.id, "#{other.public_id}-1"}]
+    end
+
+    test "is the workflow's choice on the run's keys where its provider is of the run's key group",
+         ctx do
+      # A second Anthropic provider: of the key group of the run's provider.
+      {:ok, other} =
+        Connections.create_provider(ctx.scope, %{
           provider: "anthropic",
           name: "Checkout keys",
           keys: [%{value_id: "main", value: "sk-ant-other-0123456789"}]
@@ -814,20 +931,15 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
       :ok = verdict!(ctx, "passed")
       body = json_response(request(ctx, ended(1)), 200)
 
-      # Session 2 runs on Checkout keys: the choice's model, on its first key, in the
-      # member of the run contract's answer, whose schema fails a body with the member's
-      # former name.
+      # Session 2 has the choice's model on the group of the default model provider
+      # credential, which has the keys of both providers.
       assert %{"runtime" => "claude", "model" => "claude-sonnet-5-5"} = body["model_choice"]
-      assert body["model_provider_credential_name"] == "#{other.public_id}-1"
-      refute Map.has_key?(body, "model_credential")
-      assert answer_valid?(body)
-      refute answer_valid?(Map.put(body, "model_credential", "#{other.public_id}-1"))
+      refute Map.has_key?(body, "model_provider_credential_name")
 
-      # The run keeps the keys of both providers, the default model provider credential's
-      # provider's first.
-      assert [%ModelKey{default_credential: true} = default | rest] = stored_keys(ctx.gateway_run)
-      assert default.connection_id == ctx.provider.id
-      assert Enum.map(rest, &{&1.connection_id, &1.name}) == [{other.id, "#{other.public_id}-1"}]
+      assert Enum.map(stored_keys(ctx.gateway_run), &{&1.connection_id, &1.name}) == [
+               {ctx.provider.id, "#{ctx.provider.public_id}-1"},
+               {other.id, "#{other.public_id}-1"}
+             ]
     end
 
     @tag :contract
@@ -1014,6 +1126,24 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
 
       assert point["text"] ==
                "The run stopped: a value in the ticket or the work item breaks a rule for the input of the next session, such as its size limit, so the run ended after session 1."
+    end
+  end
+
+  describe "a run of a workspace of another domain" do
+    # A run of the example domain has no type settings.
+    @tag :contract
+    test "returns the next session with no type_settings and no full_suite", ctx do
+      ctx = %{ctx | scope: with_domain(ctx.scope, "example")}
+      ctx = shared!(ctx, [build_stage(~w(plan-the-build write-acceptance-checks))])
+      :ok = verdict!(ctx, "passed")
+      body = json_response(request(ctx, ended(1)), 200)
+
+      assert %{"next" => "session", "session" => 2, "workflow" => "write-acceptance-checks"} =
+               body
+
+      refute Map.has_key?(body, "type_settings")
+      refute Map.has_key?(body, "full_suite")
+      assert answer_valid?(body)
     end
   end
 

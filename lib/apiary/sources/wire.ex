@@ -8,41 +8,48 @@ defmodule Apiary.Sources.Wire do
   # `:error` for anything it does not accept, never raises on input. Each takes the raw
   # body, at most 1 MiB, or the map `Apiary.Adapters.Wire.decode/1` made of it.
   #
+  # A member that a schema does not define is ignored, at any depth, and nothing of it is
+  # returned. A body whose `must_understand` lists a member that its reader does not read
+  # is refused (`Apiary.Contract.MustUnderstand`); `reads/1` is each reader's members.
+  #
   # `items/1` reads the body of `POST /v1/source-items` (`source-items.schema.json`):
-  # exactly `version` (1), `time`, `collection_ref` and `items`, and `listing` when given.
+  # `version` (1), `time`, `collection_ref` and `items`, and `listing` when given.
   # Without `listing` the body is an event, with 1 to 100 items; with it, a part of a
-  # listing, with 0 to 100. Each item holds exactly `ref`, `url`, `title`, `body`,
+  # listing, with 0 to 100. Each item has `ref`, `url`, `title`, `body`,
   # `body_format`, `filed_by`, `labels`, `state`, `state_reason`, `comment_count`, an
   # integer from 0 to 9,007,199,254,740,991 (2^53 - 1), `created_at` and `updated_at`, and
   # `key`, `type`, `target` and `truncated` when given.
   #
   # `comments/1` reads the body of `POST /v1/source-items/comments`
-  # (`source-item-comments.schema.json`): exactly `version` (1), `time`, `item_ref` and
-  # `comments`, and `complete` when given, which holds exactly `since`. Without `complete`
-  # the body names 1 to 100 comments; with it, 0 to 100. Each comment holds exactly `ref`,
+  # (`source-item-comments.schema.json`): `version` (1), `time`, `item_ref` and
+  # `comments`, and `complete` when given, which has `since`. Without `complete`
+  # the body has 1 to 100 comments; with it, 0 to 100. Each comment has `ref`,
   # `url`, `author`, `body`, `body_format`, `created_at` and `updated_at`, and
   # `comment_id` (a member's comment's id, `sc_` and sixteen lowercase Crockford base32
   # characters), `deleted` (only `true`) and `truncated` when given.
   #
   # `failed/1` reads the body of `POST /v1/work-items/changes/failed`
-  # (`changes-failed.schema.json`): exactly `version` (1), `time`, `comment_id` and
-  # `reason`, one of `item_gone`, `not_permitted`, `too_long` and `unreachable`.
+  # (`changes-failed.schema.json`): `version` (1), `time`, `comment_id` and
+  # `reason`, one of `item_gone`, `not_permitted`, `too_long` and `unreachable`. It has
+  # no `detail` and no `target`, which the schema allows only in a change request's
+  # report, and a `must_understand` that lists either is refused.
   #
   # Every bound of the contract holds, and past one the body is refused: nothing is cut.
-  # A count is bounded before the elements it counts are read, and an object's members
-  # before they are compared. Text is counted in code points, as the contract's lengths
-  # are, its size in bytes bounded first, and none of it may hold U+0000, which the
-  # database cannot keep. Times, URLs, a target and a listing part are read as
-  # `Apiary.Adapters.Wire` reads them for a listing of collections: a part is numbered from
-  # 1 to `Apiary.Adapters.Wire.max_part/0`; a time with a leap second (`:60`) is refused;
-  # and a URL may hold only RFC 3986's characters, every `%` followed by two hexadecimal
-  # digits, a host, a port from 1 to 65,535 when one is written, and no user information.
+  # A count is bounded before the elements it counts are read. Text is counted in code
+  # points, as the contract's lengths are, its size in bytes bounded first, and none of
+  # it may hold U+0000, which the database cannot keep. Times, URLs, a target and a
+  # listing part are read as `Apiary.Adapters.Wire` reads them for a listing of
+  # collections: a part is numbered from 1 to `Apiary.Adapters.Wire.max_part/0`; a time
+  # with a leap second (`:60`) is refused; and a URL may hold only RFC 3986's characters,
+  # every `%` followed by two hexadecimal digits, a host, a port from 1 to 65,535 when one
+  # is written, and no user information.
   #
   # An entry whose ref the body names twice is taken once: the one with the later
   # `updated_at`, and of two with the same `updated_at` the one named last, as the newer
   # `updated_at` wins when it is stored. The entries keep the order they were named in.
 
   alias Apiary.Adapters.Wire
+  alias Apiary.Contract.MustUnderstand
   alias Apiary.Sources.Comment
 
   @max_bytes 1024 * 1024
@@ -60,17 +67,16 @@ defmodule Apiary.Sources.Wire do
   @max_comment_count 9_007_199_254_740_991
 
   @items_required ~w(collection_ref items time version)
-  @items_optional ~w(listing)
   @item_required ~w(body body_format comment_count created_at filed_by labels ref state
                     state_reason title updated_at url)
   @item_optional ~w(key target truncated type)
   @item_truncated ["title", "body", "filed_by.name", "labels"]
 
   @comments_required ~w(comments item_ref time version)
-  @comments_optional ~w(complete)
   @comment_required ~w(author body body_format created_at ref updated_at url)
   @comment_optional ~w(comment_id deleted truncated)
   @failed_keys ~w(comment_id reason time version)
+  @listing_keys ~w(complete id part started_at)
   @failed_reasons %{
     "item_gone" => :item_gone,
     "not_permitted" => :not_permitted,
@@ -80,6 +86,45 @@ defmodule Apiary.Sources.Wire do
   @comment_truncated ["body", "author.name"]
 
   @person_keys ~w(kind name)
+
+  # The members each reader reads, as `Apiary.Contract.MustUnderstand.check/2` takes them.
+  @reads %{
+    items:
+      [["collection_ref"], ["items"], ["items", :index]] ++
+        Enum.map(
+          (@item_required -- ~w(filed_by labels)) ++ (@item_optional -- ~w(target)),
+          &["items", :index, &1]
+        ) ++
+        [
+          ["items", :index, "filed_by"],
+          ["items", :index, "filed_by", "kind"],
+          ["items", :index, "filed_by", "name"],
+          ["items", :index, "labels"],
+          ["items", :index, "labels", :index],
+          ["items", :index, "truncated", :index]
+        ] ++
+        Enum.map(Wire.target_reads(), &["items", :index | &1]) ++
+        [["listing"]] ++
+        Enum.map(@listing_keys, &["listing", &1]) ++ [["time"], ["version"]],
+    comments:
+      [["comments"], ["comments", :index]] ++
+        Enum.map(
+          (@comment_required -- ~w(author)) ++ @comment_optional,
+          &["comments", :index, &1]
+        ) ++
+        [
+          ["comments", :index, "author"],
+          ["comments", :index, "author", "kind"],
+          ["comments", :index, "author", "name"],
+          ["comments", :index, "truncated", :index],
+          ["complete"],
+          ["complete", "since"],
+          ["item_ref"],
+          ["time"],
+          ["version"]
+        ],
+    failed: Enum.map(@failed_keys, &[&1])
+  }
   @person_kinds ~w(person automation)
   @states ~w(open closed)
 
@@ -143,6 +188,12 @@ defmodule Apiary.Sources.Wire do
           complete: %{since: DateTime.t()} | nil
         }
 
+  # The members the reader `kind` reads, each a list of member names with `:index` for an
+  # index of a list (`Apiary.Contract.MustUnderstand`).
+  @doc false
+  @spec reads(:items | :comments | :failed) :: [MustUnderstand.pointer()]
+  def reads(kind), do: Map.fetch!(@reads, kind)
+
   # The largest body read, in bytes.
   @doc false
   @spec max_bytes() :: pos_integer
@@ -154,7 +205,8 @@ defmodule Apiary.Sources.Wire do
   def items(raw) when is_binary(raw), do: with({:ok, body} <- decode(raw), do: items(body))
 
   def items(%{} = body) do
-    with true <- members?(body, @items_required, @items_optional),
+    with true <- has?(body, @items_required),
+         :ok <- understood(body, :items),
          true <- body["version"] === 1,
          {:ok, time} <- Wire.time(body["time"]),
          true <- Wire.text?(body["collection_ref"], 1, @max_ref),
@@ -175,7 +227,8 @@ defmodule Apiary.Sources.Wire do
     do: with({:ok, body} <- decode(raw), do: comments(body))
 
   def comments(%{} = body) do
-    with true <- members?(body, @comments_required, @comments_optional),
+    with true <- has?(body, @comments_required),
+         :ok <- understood(body, :comments),
          true <- body["version"] === 1,
          {:ok, time} <- Wire.time(body["time"]),
          true <- Wire.text?(body["item_ref"], 1, @max_ref),
@@ -196,7 +249,9 @@ defmodule Apiary.Sources.Wire do
   def failed(raw) when is_binary(raw), do: with({:ok, body} <- decode(raw), do: failed(body))
 
   def failed(%{} = body) do
-    with true <- members?(body, @failed_keys, []),
+    with true <- has?(body, @failed_keys),
+         false <- Enum.any?(~w(detail target), &Map.has_key?(body, &1)),
+         :ok <- understood(body, :failed),
          true <- body["version"] === 1,
          {:ok, time} <- Wire.time(body["time"]),
          true <- Comment.comment_id?(body["comment_id"]),
@@ -212,17 +267,13 @@ defmodule Apiary.Sources.Wire do
   defp decode(raw) when byte_size(raw) <= @max_bytes, do: Wire.decode(raw)
   defp decode(_raw), do: :error
 
-  defp listing(%{"listing" => listing}) when is_map(listing) and map_size(listing) <= 4,
-    do: Wire.listing_part(listing)
+  defp listing(%{"listing" => listing}) when is_map(listing), do: Wire.listing_part(listing)
 
   defp listing(%{"listing" => _other}), do: :error
   defp listing(%{}), do: {:ok, nil}
 
-  defp target(%{"target" => target}) when is_map(target) and map_size(target) > 2, do: :error
-  defp target(item), do: Wire.target(item)
-
   defp complete(%{"complete" => %{} = complete}) do
-    with true <- members?(complete, ["since"], []),
+    with true <- has?(complete, ["since"]),
          {:ok, since} <- Wire.time(complete["since"]) do
       {:ok, %{since: since}}
     else
@@ -270,7 +321,7 @@ defmodule Apiary.Sources.Wire do
   end
 
   defp item(%{} = item) do
-    with true <- members?(item, @item_required, @item_optional),
+    with true <- has?(item, @item_required),
          true <- Wire.text?(item["ref"], 1, @max_ref),
          true <- Wire.url?(item["url"]),
          {:ok, key} <- optional(item, "key", &Wire.text?(&1, 1, @max_key)),
@@ -286,7 +337,7 @@ defmodule Apiary.Sources.Wire do
            item["comment_count"],
          {:ok, created_at} <- Wire.time(item["created_at"]),
          {:ok, updated_at} <- Wire.time(item["updated_at"]),
-         {:ok, target} <- target(item),
+         {:ok, target} <- Wire.target(item),
          {:ok, truncated} <- truncated(item, @item_truncated) do
       {:ok,
        %{
@@ -315,7 +366,7 @@ defmodule Apiary.Sources.Wire do
   defp item(_item), do: :error
 
   defp comment(%{} = comment) do
-    with true <- members?(comment, @comment_required, @comment_optional),
+    with true <- has?(comment, @comment_required),
          true <- Wire.text?(comment["ref"], 1, @max_ref),
          true <- Wire.url?(comment["url"]),
          {:ok, author} <- person(comment["author"]),
@@ -346,9 +397,9 @@ defmodule Apiary.Sources.Wire do
 
   defp comment(_comment), do: :error
 
-  # `$defs/person`: exactly a name of 1 to 100 code points and its kind.
+  # `$defs/person`: a name of 1 to 100 code points and its kind.
   defp person(%{} = person) do
-    with true <- members?(person, @person_keys, []),
+    with true <- has?(person, @person_keys),
          true <- Wire.text?(person["name"], 1, @max_name),
          true <- person["kind"] in @person_kinds do
       {:ok, %{name: person["name"], kind: person["kind"]}}
@@ -392,13 +443,12 @@ defmodule Apiary.Sources.Wire do
   defp word?(value, pattern),
     do: is_binary(value) and byte_size(value) <= @max_word and Regex.match?(pattern, value)
 
-  # Every member of `required`, and of the others only those of `optional`: the count of
-  # members bounded before any is compared.
-  defp members?(map, required, optional) do
-    map_size(map) <= length(required) + length(optional) and
-      Enum.all?(required, &Map.has_key?(map, &1)) and
-      Enum.all?(Map.keys(map), &(&1 in required or &1 in optional))
-  end
+  # Whether `map` has every member of `required`. A member it has besides is ignored.
+  defp has?(map, required), do: Enum.all?(required, &Map.has_key?(map, &1))
+
+  # The body's `must_understand`, held to the members the reader `kind` reads.
+  defp understood(body, kind),
+    do: MustUnderstand.check(Map.get(body, "must_understand", :absent), Map.fetch!(@reads, kind))
 
   # Whether `list` is a list of `min` to `max` elements, counting no further than `max + 1`.
   defp count_in?(list, min, max) when is_list(list),

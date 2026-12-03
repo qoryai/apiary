@@ -1,0 +1,15 @@
+{
+  "bases": [
+    {
+      "target": {
+        "collection": "C_2001",
+        "address": {
+          "system": "docs.example.com",
+          "path": "handbook/returns"
+        }
+      },
+      "base": "rev-41"
+    }
+  ],
+  "events": []
+}

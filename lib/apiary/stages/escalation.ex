@@ -9,7 +9,8 @@ defmodule Apiary.Stages.Escalation do
   # has the runner's point, then the points of the verdict of the run that reached the
   # limit.
   # Open while `resolved_at` is nil, at most one per work item. A person resolves it with
-  # `resolution`, with their `note`.
+  # `resolution`, with their `note` and the ids of the acceptance criteria the note changes,
+  # `criteria` (`Apiary.Stages.NoteCriteria`), empty for none.
   #
   # `public_id` is `es_` and sixteen lowercase Crockford base32 characters
   # (`Apiary.PublicId`): the id of the escalation in the run API's notes
@@ -34,6 +35,7 @@ defmodule Apiary.Stages.Escalation do
     field :points, {:array, :map}, default: []
     field :resolution, Ecto.Enum, values: @resolutions
     field :note, :string
+    field :criteria, {:array, :string}, default: []
     field :resolved_at, :utc_datetime_usec
     field :inserted_at, :utc_datetime_usec
 

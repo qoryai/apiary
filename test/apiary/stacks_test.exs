@@ -7,7 +7,6 @@ defmodule Apiary.StacksTest do
   import Apiary.OrganisationsFixtures
 
   alias Apiary.Edition
-  alias Apiary.Runs.Target
   alias Apiary.Stacks
   alias Apiary.Stacks.{Resolution, Stack}
 
@@ -23,7 +22,7 @@ defmodule Apiary.StacksTest do
   end
 
   defp target!(scope, path) do
-    Repo.insert!(%Target{
+    Apiary.NodesFixtures.target_fixture(%{
       organisation_id: scope.organisation.id,
       workspace_id: scope.workspace.id,
       system: "system.example",
@@ -51,7 +50,7 @@ defmodule Apiary.StacksTest do
   defp run_harness(ctx, target \\ :target) do
     target =
       case target do
-        :target -> %{system: ctx.target.system, path: ctx.target.path}
+        :target -> Map.take(ctx.target, [:adapter_id, :collection_external_ref, :system, :path])
         other -> other
       end
 
@@ -325,6 +324,49 @@ defmodule Apiary.StacksTest do
                Stacks.put_stack(ctx.scope, {:workspace, ctx.scope.workspace}, document)
     end
 
+    test "take a workflow with judges, review_group, runs_locked_checks and before_session",
+         ctx do
+      document = """
+      modules:
+        - source: {git: #{@stacks}, ref: v2.4.0, module: fixes}
+      workflows:
+        review-changes: {access: read, tier: thinking, judges: true, review_group: reviewers}
+        verify-a-ticket:
+          access: write-no-push
+          tier: thinking
+          judges: false
+          review_group: verify-reviewers
+          runs_locked_checks: true
+          before_session:
+            artifact: check-lock
+            member: step_manifest
+            pinned_by: {artifact: check-criteria, member: criteria.version}
+            pushed_by: write-checks
+        write-checks: {access: write, tier: thinking}
+      """
+
+      assert {:ok, %Stack{harness: ^document}} =
+               Stacks.put_stack(ctx.scope, {:workspace, ctx.scope.workspace}, document)
+    end
+
+    test "take a member the run contract does not define below the top level", ctx do
+      base = "extends: {git: #{@stacks}, ref: v2}\n"
+      modules = "modules: [{source: {git: #{@stacks}, ref: v1}}]\n"
+
+      for document <- [
+            base <> "bind: {agents/developer: web-developer}\n",
+            base <> "bind: {tools: {developer: web-developer}}\n",
+            base <> "modules: [{source: {git: #{@stacks}, ref: v1}, link: m}]\n",
+            modules <> "workflows:\n  implement-changes: {access: write, time_limit: 45m}\n"
+          ] do
+        assert {:ok, stack} =
+                 Stacks.put_stack(ctx.scope, {:workspace, ctx.scope.workspace}, document),
+               document
+
+        Repo.delete!(stack)
+      end
+    end
+
     test "take modules by git, by export and at the root, with the other keys", ctx do
       document = """
       name: web
@@ -377,19 +419,10 @@ defmodule Apiary.StacksTest do
                Stacks.put_stack(ctx.scope, {:workspace, ctx.scope.workspace}, document)
     end
 
-    test "refuse a flat bind, an unknown kind, a commands or skills list and an empty agents list, fix first",
-         ctx do
+    test "refuse a commands or skills list and an empty agents list, fix first", ctx do
       base = "extends: {git: #{@stacks}, ref: v2}\n"
 
       for {bind, message} <- [
-            {"{agents/developer: web-developer}",
-             "Write bind by kind, then by role, such as " <>
-               "bind: {agents: {developer: web-developer}}: agents/developer is a flat key."},
-            {"{skills: {review: brand-review}, commands/ship: web-ship}",
-             "Write bind by kind, then by role, such as " <>
-               "bind: {agents: {developer: web-developer}}: commands/ship is a flat key."},
-            {"{tools: {developer: web-developer}}",
-             "Use agents, commands or skills under bind: tools is not a kind."},
             {"{commands: {ship: [web-ship, web-release]}}",
              "Give one name per role: bind.commands.ship is a list."},
             {"{skills: {review: []}}", "Give one name per role: bind.skills.review is a list."},
@@ -713,24 +746,12 @@ defmodule Apiary.StacksTest do
              "#/workflows"},
             {base <> "modules: [{name: lint}]\n", "#/modules/0"},
             {base <> "modules: [{source: {path: ./m}}]\n", "#/modules/0"},
-            {base <> "modules: [{source: {git: #{@stacks}, ref: v1}, link: m}]\n", "#/modules/0"},
             {base <> "modules: []\n", "#/modules"}
           ] do
         assert [error] = refused(ctx, document), document
         assert error =~ "does not follow the harness format at #{place}", document
         assert error =~ ~r/^does not follow the harness format at #[^:]*: .+/
       end
-    end
-
-    test "refuse a workflow's time_limit", ctx do
-      document =
-        "modules: [{source: {git: #{@stacks}, ref: v1}}]\n" <>
-          "workflows:\n  implement-changes: {access: write, time_limit: 45m}\n"
-
-      assert refused(ctx, document) == [
-               "Remove time_limit from workflow implement-changes: " <>
-                 "a harness document takes no time limit for a workflow."
-             ]
     end
 
     test "refuse a workflow's plan without access: write", ctx do
@@ -907,7 +928,7 @@ defmodule Apiary.StacksTest do
   describe "workflow_for/2" do
     test "is the workflow of the one row with a workflow at the run's places", ctx do
       put!(ctx, {:target, ctx.target, "review"}, doc("core"))
-      target = %{system: ctx.target.system, path: ctx.target.path}
+      target = Map.take(ctx.target, [:adapter_id, :collection_external_ref, :system, :path])
 
       assert Stacks.workflow_for(ctx.scope.workspace, target) == "review"
       assert Stacks.workflow_for(ctx.scope.workspace, nil) == nil
@@ -916,7 +937,9 @@ defmodule Apiary.StacksTest do
     test "a target no row of the workspace has counts as none", ctx do
       workflow!(ctx)
       put!(ctx, {:target, ctx.target, "review"}, doc("core"))
-      elsewhere = %{system: "system.example", path: "team/elsewhere"}
+
+      elsewhere =
+        Apiary.NodesFixtures.target_key(%{system: "system.example", path: "team/elsewhere"})
 
       assert Stacks.workflow_for(ctx.scope.workspace, elsewhere) == "explore"
     end
@@ -931,7 +954,8 @@ defmodule Apiary.StacksTest do
         )
     end
 
-    defp target_of(ctx), do: %{system: ctx.target.system, path: ctx.target.path}
+    defp target_of(ctx),
+      do: Map.take(ctx.target, [:adapter_id, :collection_external_ref, :system, :path])
 
     test "an explore run gets the access of its row, nil where the row records none", ctx do
       for access <- [:read, :write, nil] do
@@ -1031,10 +1055,7 @@ defmodule Apiary.StacksTest do
       assert Stacks.shared(ctx.scope.organisation).choice == :repository
       assert Stacks.target_choice(ctx.scope.workspace, ctx.target).choice == :repository
 
-      assert Stacks.target_choice(ctx.scope.workspace, %{
-               system: "system.example",
-               path: "team/place"
-             }).id ==
+      assert Stacks.target_choice(ctx.scope.workspace, target_of(ctx)).id ==
                Stacks.target_choice(ctx.scope.workspace, ctx.target).id
     end
 
@@ -1106,7 +1127,7 @@ defmodule Apiary.StacksTest do
     end
 
     test "the resolution's ref is that of the row's version, nil for a row with none", ctx do
-      target = %{system: ctx.target.system, path: ctx.target.path}
+      target = Map.take(ctx.target, [:adapter_id, :collection_external_ref, :system, :path])
 
       chosen = fn ->
         Stacks.chosen_for(ctx.scope.organisation, ctx.scope.workspace, target, "explore")
@@ -1161,7 +1182,7 @@ defmodule Apiary.StacksTest do
 
     test "the target's resolution has the target's row", ctx do
       stack = choose!(ctx, {:target, ctx.target}, doc("target"))
-      target = %{system: ctx.target.system, path: ctx.target.path}
+      target = Map.take(ctx.target, [:adapter_id, :collection_external_ref, :system, :path])
 
       assert {:chosen, %Resolution{stack_id: stack_id, workflow: "explore"}} =
                Stacks.chosen_for(ctx.scope.organisation, ctx.scope.workspace, target, "explore")
@@ -1182,7 +1203,10 @@ defmodule Apiary.StacksTest do
       choose!(ctx, {:workspace, ctx.scope.workspace}, doc("workspace"))
       choose!(ctx, {:target, ctx.target}, doc("target"))
 
-      for target <- [nil, %{system: "system.example", path: "team/elsewhere"}] do
+      for target <- [
+            nil,
+            Apiary.NodesFixtures.target_key(%{system: "system.example", path: "team/elsewhere"})
+          ] do
         assert {:chosen, %{level: :workspace}} = run_harness(ctx, target)
       end
     end

@@ -1,9 +1,9 @@
 defmodule Apiary.SubmissionsTest do
   # The rows of a work item's submissions (`Apiary.Submissions`): one for each version of
-  # the type in `submit.type` of the process version, with the commits of the run, the
-  # `Base` line from the earlier submissions, the text of each change from the build
-  # plan, and every stored member read as untrusted. Not async: the store's root is the
-  # application's setting.
+  # the type `submission`, with the commits of the run, the
+  # `Base` line from the earlier submissions, the text of each change from the plan of
+  # the type the run's walk recorded (`run_harnesses.plan_type`), and every stored member
+  # read as untrusted. Not async: the store's root is the application's setting.
   use Apiary.DataCase, async: false
 
   import Apiary.NodesFixtures
@@ -12,6 +12,7 @@ defmodule Apiary.SubmissionsTest do
 
   alias Apiary.{Artifacts, Submissions}
   alias Apiary.Dispatches.DispatchRun
+  alias Apiary.Harnesses.RunHarness
   alias Apiary.Organisations.Workspace
   alias Apiary.Artifacts.Type
   alias Apiary.Processes.Version, as: ProcessVersion
@@ -69,11 +70,35 @@ defmodule Apiary.SubmissionsTest do
       work_item: work_item,
       first: first,
       second: second,
+      first_run: first_run,
       first_number: first_run.number,
       second_number: second_run.number
     }
 
-    submits!(ctx, @submit)
+    ctx = submits!(ctx, @submit)
+    plan_type!(ctx.first, "build-plan")
+    plan_type!(ctx.second, "build-plan")
+    ctx
+  end
+
+  # The plan type of the run's walk (`run_harnesses.plan_type`), nil for none.
+  defp plan_type!(%DispatchRun{id: id}, type) do
+    case Repo.update_all(from(h in RunHarness, where: h.dispatch_run_id == ^id),
+           set: [plan_type: type]
+         ) do
+      {0, _rows} ->
+        Repo.insert!(%RunHarness{
+          dispatch_run_id: id,
+          state: :resolved,
+          origin: :none,
+          plan_type: type
+        })
+
+        :ok
+
+      {1, _rows} ->
+        :ok
+    end
   end
 
   defp definition("structured"), do: %{"json_schema" => %{"type" => "object"}}
@@ -129,36 +154,6 @@ defmodule Apiary.SubmissionsTest do
     %{ctx | first: Repo.reload!(first), second: Repo.reload!(second)}
   end
 
-  # A new current version of the workspace's process, with `submit` in its template (nil for
-  # none), under another name of Build so that the save is a change.
-  defp version!(%{scope: scope}, name, submit) do
-    {:ok, version} =
-      Apiary.Processes.save(scope, scope.workspace, %{
-        "schema" => "qory.process/v1",
-        "machine" => "default",
-        "stages" => [
-          %{
-            "id" => @build,
-            "name" => name,
-            "inputs" => [],
-            "sequence" => [%{"workflow" => "build-it"}],
-            "outputs" => [],
-            "gate" => %{"kind" => "person", "approvers" => "members"}
-          }
-        ]
-      })
-
-    template = %{"commit" => String.duplicate("a", 40)}
-    template = if submit, do: Map.put(template, "submit", submit), else: template
-
-    {1, _rows} =
-      Repo.update_all(from(v in ProcessVersion, where: v.id == ^version.id),
-        set: [template: template]
-      )
-
-    version
-  end
-
   defp json(value),
     do: [
       %{
@@ -168,13 +163,13 @@ defmodule Apiary.SubmissionsTest do
       }
     ]
 
-  defp plan!(ctx, run, markdown \\ @plan) do
+  defp plan!(ctx, run, markdown \\ @plan, type \\ "build-plan") do
     {:ok, version} =
       Artifacts.push(
         {:run, run},
         ctx.work_item,
-        "build-plan",
-        [%{filename: "build-plan.md", content_type: "text/markdown", binary: markdown}],
+        type,
+        [%{filename: "#{type}.md", content_type: "text/markdown", binary: markdown}],
         stage_id: @build
       )
 
@@ -240,20 +235,18 @@ defmodule Apiary.SubmissionsTest do
     }
 
   defp rows(ctx, only \\ nil) do
-    type = Submissions.type(ctx.work_item)
-    Submissions.list(ctx.work_item, type, Artifacts.list(ctx.work_item), only)
+    Submissions.list(ctx.work_item, "submission", Artifacts.list(ctx.work_item), only)
   end
 
   defp repository_of(row), do: hd(row.repositories)
 
-  describe "type/1" do
-    test "is the type in submit.type of the work item's process version", ctx do
-      assert Submissions.type(ctx.work_item) == "submission"
-    end
+  describe "type_cached/2 and for_run/4" do
+    test "find no type, though the process version's template record has submit", ctx do
+      store!(ctx, ctx.first, submission())
+      run = Repo.reload!(ctx.first_run)
 
-    test "is nil for a process version with no submit", ctx do
-      ctx = submits!(ctx, nil)
-      assert Submissions.type(ctx.work_item) == nil
+      assert Submissions.type_cached(ctx.work_item, %{}) == {nil, %{}}
+      assert Submissions.for_run(ctx.scope, run, [], %{}) == {nil, %{}}
     end
   end
 
@@ -336,6 +329,269 @@ defmodule Apiary.SubmissionsTest do
 
       assert [row] = rows(ctx)
       assert [%{step: nil, head: true, url: nil}] = repository_of(row).commits
+    end
+  end
+
+  describe "the plan type of the run" do
+    defp release_plan_type!(ctx) do
+      {:ok, _type} =
+        Artifacts.create_type(
+          ctx.scope,
+          ctx.scope.workspace,
+          Map.merge(
+            %{"name" => "release-plan", "base_view" => "document"},
+            definition("document")
+          )
+        )
+    end
+
+    defp first_change(ctx) do
+      assert [row] = rows(ctx)
+
+      assert [%{step: {:change, "d-2", text}, short: "4c4c4c4"} | _fixes] =
+               repository_of(row).commits
+
+      text
+    end
+
+    test "a custom document type with a Deliverables table shows the texts", ctx do
+      release_plan_type!(ctx)
+      plan_type!(ctx.first, "release-plan")
+      plan!(ctx, ctx.first, @plan, "release-plan")
+      store!(ctx, ctx.first, submission())
+
+      assert first_change(ctx) == "Show the dates at checkout"
+    end
+
+    test "the plan of another type shows no texts", ctx do
+      release_plan_type!(ctx)
+      plan_type!(ctx.first, "release-plan")
+      plan!(ctx, ctx.first)
+      store!(ctx, ctx.first, submission())
+
+      assert first_change(ctx) == nil
+    end
+
+    test "a type with no Deliverables table shows no text and the commits stay", ctx do
+      release_plan_type!(ctx)
+      plan_type!(ctx.first, "release-plan")
+      plan!(ctx, ctx.first, "## Summary\n\nDates at checkout.\n", "release-plan")
+      plan!(ctx, ctx.first)
+      store!(ctx, ctx.first, submission())
+
+      assert [row] = rows(ctx)
+
+      assert [
+               %{short: "4c4c4c4", step: {:change, "d-2", nil}},
+               %{short: "7e7e7e7"},
+               %{head: true}
+             ] =
+               repository_of(row).commits
+    end
+
+    test "a nil plan type shows no text, though a build-plan exists", ctx do
+      plan_type!(ctx.first, nil)
+      plan!(ctx, ctx.first)
+      store!(ctx, ctx.first, submission())
+
+      assert first_change(ctx) == nil
+    end
+
+    test "a run with no walk shows no text, though a build-plan exists", ctx do
+      %DispatchRun{id: id} = ctx.first
+      {1, _rows} = Repo.delete_all(from h in RunHarness, where: h.dispatch_run_id == ^id)
+      plan!(ctx, ctx.first)
+      store!(ctx, ctx.first, submission())
+
+      assert first_change(ctx) == nil
+    end
+
+    test "a version with only fix steps shows its commits and reads no run_harnesses", ctx do
+      commits = [
+        %{"commit" => @fix_one, "step" => "fix:f1"},
+        %{"commit" => @head, "step" => "fix:f2"}
+      ]
+
+      plan!(ctx, ctx.first)
+      store!(ctx, ctx.first, submission(repository(%{"commits" => commits})))
+
+      parent = self()
+      handler = "submissions-queries-#{System.unique_integer([:positive])}"
+
+      :telemetry.attach(
+        handler,
+        [:apiary, :repo, :query],
+        fn _event, _measurements, meta, _config ->
+          if self() == parent, do: send(parent, {:query, meta.query})
+        end,
+        nil
+      )
+
+      rows =
+        try do
+          rows(ctx)
+        after
+          :telemetry.detach(handler)
+        end
+
+      queries = Stream.repeatedly(fn -> receive(do: ({:query, q} -> q), after: (0 -> nil)) end)
+      queries = queries |> Enum.take_while(& &1)
+
+      assert queries != []
+      refute Enum.any?(queries, &String.contains?(&1, "run_harnesses"))
+      assert [row] = rows
+      assert [%{step: {:fix, "f1"}}, %{step: {:fix, "f2"}}] = repository_of(row).commits
+    end
+
+    test "a later session of a shared run reads the plan type of the run's first session",
+         ctx do
+      release_plan_type!(ctx)
+
+      {:ok, version} =
+        Apiary.Processes.save(ctx.scope, ctx.scope.workspace, %{
+          "schema" => "qory.process/v1",
+          "machine" => "default",
+          "stages" => [
+            %{
+              "id" => @build,
+              "name" => "Shared build",
+              "shared_run" => true,
+              "inputs" => [],
+              "sequence" => [
+                %{"workflow" => "plan-the-build"},
+                %{"workflow" => "implement-changes"}
+              ],
+              "outputs" => [],
+              "gate" => %{"kind" => "person", "approvers" => "members"}
+            }
+          ]
+        })
+
+      {1, _rows} =
+        Repo.update_all(from(v in ProcessVersion, where: v.id == ^version.id),
+          set: [template: %{"commit" => String.duplicate("a", 40), "submit" => @submit}]
+        )
+
+      %DispatchRun{id: id} = ctx.second
+
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^id),
+          set: [
+            process_version_id: version.id,
+            stage_id: @build,
+            workflow: "plan-the-build",
+            stage_entry: 0,
+            round: 1
+          ]
+        )
+
+      {1, _rows} =
+        Repo.update_all(from(w in Apiary.WorkItems.WorkItem, where: w.id == ^ctx.work_item.id),
+          set: [
+            process_version_id: version.id,
+            stage_id: @build,
+            stage_state: :running,
+            stage_entry: 0,
+            stage_round: 1
+          ]
+        )
+
+      {1, _rows} =
+        Repo.update_all(from(h in RunHarness, where: h.dispatch_run_id == ^id),
+          set: [workflow: "plan-the-build", plan_type: "release-plan"]
+        )
+
+      ctx = %{ctx | work_item: Repo.reload!(ctx.work_item)}
+      run = Repo.get!(DispatchRun, id)
+      {:ok, :ok} = Repo.transact(fn -> {:ok, Apiary.Stages.claim_sessions!(run, %{})} end)
+
+      {:ok, _verdict} =
+        Apiary.Stages.Artifacts.push_json(
+          {:run, run},
+          ctx.work_item,
+          "verdict",
+          %{"verdict" => "passed"},
+          stage_id: @build
+        )
+
+      assert {:session, %{session: 2, workflow: "implement-changes"}} =
+               Apiary.Stages.next_session(run, %{session: 1, state: "succeeded", reason: nil})
+
+      plan!(ctx, run, @plan, "release-plan")
+
+      plan!(
+        ctx,
+        run,
+        "## Deliverables\n\n| Id | Change |\n|---|---|\n| d-2 | Build plan text |\n"
+      )
+
+      store!(ctx, run, submission())
+
+      assert first_change(ctx) == "Show the dates at checkout"
+    end
+
+    test "build-plan as the plan type shows its texts, not those of another type", ctx do
+      release_plan_type!(ctx)
+      plan_type!(ctx.first, "build-plan")
+
+      plan!(
+        ctx,
+        ctx.first,
+        "## Deliverables\n\n| Id | Change |\n|---|---|\n| d-2 | Ship the dates |\n",
+        "release-plan"
+      )
+
+      plan!(ctx, ctx.first)
+      store!(ctx, ctx.first, submission())
+
+      assert first_change(ctx) == "Show the dates at checkout"
+    end
+
+    test "each submission reads the plan of its run's type", ctx do
+      release_plan_type!(ctx)
+      plan_type!(ctx.first, "release-plan")
+
+      plan!(
+        ctx,
+        ctx.first,
+        "## Deliverables\n\n| Id | Change |\n|---|---|\n| d-2 | Ship the dates |\n",
+        "release-plan"
+      )
+
+      plan!(ctx, ctx.second)
+      store!(ctx, ctx.first, submission())
+      store!(ctx, ctx.second, submission())
+
+      assert [newest, oldest] = rows(ctx)
+
+      assert [%{step: {:change, "d-2", "Show the dates at checkout"}} | _] =
+               repository_of(newest).commits
+
+      assert [%{step: {:change, "d-2", "Ship the dates"}} | _] = repository_of(oldest).commits
+    end
+  end
+
+  describe "the change text of a run's plan" do
+    defp run_change(ctx, version) do
+      assert [%{repositories: [%{commits: [%{step: {:change, "d-2", text}} | _]}]}] =
+               rows(ctx, [version.public_id])
+
+      text
+    end
+
+    test "a run with a plan type shows the change texts of its plan", ctx do
+      plan!(ctx, ctx.first)
+      version = store!(ctx, ctx.first, submission())
+
+      assert run_change(ctx, version) == "Show the dates at checkout"
+    end
+
+    test "a run with no plan type shows no change text, though a build-plan exists", ctx do
+      plan_type!(ctx.first, nil)
+      plan!(ctx, ctx.first)
+      version = store!(ctx, ctx.first, submission())
+
+      assert run_change(ctx, version) == nil
     end
   end
 
@@ -576,10 +832,37 @@ defmodule Apiary.SubmissionsTest do
         stage_id: @build,
         kind: :approve,
         versions: [version.public_id],
+        take_in: ctx.work_item.take_in,
         inserted_at: DateTime.utc_now()
       })
 
       assert [%{approved: true}] = rows(ctx)
+    end
+
+    test "a version whose approval a later move back withdrew has no mark", ctx do
+      version = store!(ctx, ctx.first, submission())
+      now = DateTime.utc_now()
+
+      decision = %GateDecision{
+        organisation_id: ctx.work_item.organisation_id,
+        workspace_id: ctx.work_item.workspace_id,
+        work_item_id: ctx.work_item.id,
+        process_version_id: Apiary.Processes.version_for(ctx.work_item).id,
+        user_id: ctx.scope.user.id,
+        stage_id: @build,
+        take_in: ctx.work_item.take_in
+      }
+
+      Repo.insert!(%{
+        decision
+        | kind: :approve,
+          versions: [version.public_id],
+          inserted_at: DateTime.add(now, -1, :second)
+      })
+
+      Repo.insert!(%{decision | kind: :move, to_stage_id: @build, inserted_at: now})
+
+      assert [%{approved: false}] = rows(ctx)
     end
 
     test "a row has the end of its run", ctx do
@@ -878,7 +1161,7 @@ defmodule Apiary.SubmissionsTest do
       assert String.length(text) == 200
     end
 
-    test "a plan over 256 KiB gives no change text", ctx do
+    test "a plan over 256 KiB shows no change text", ctx do
       big =
         "## Deliverables\n\n| Id | Change |\n|---|---|\n| d-2 | Show |\n\n" <>
           String.duplicate("x", 262_144)
@@ -972,7 +1255,7 @@ defmodule Apiary.SubmissionsTest do
       store!(ctx, ctx.first, submission())
       store!(ctx, ctx.second, submission())
 
-      type = Submissions.type(ctx.work_item)
+      type = "submission"
       artifacts = Artifacts.list(ctx.work_item)
 
       {{rows, cache}, first} =
@@ -997,7 +1280,7 @@ defmodule Apiary.SubmissionsTest do
       commits = [%{"commit" => @head, "step" => "fix:f1"}]
       store!(ctx, ctx.first, submission(repository(%{"commits" => commits})))
 
-      type = Submissions.type(ctx.work_item)
+      type = "submission"
       artifacts = Artifacts.list(ctx.work_item)
 
       {{[_row], _cache}, count} =
@@ -1009,7 +1292,7 @@ defmodule Apiary.SubmissionsTest do
     test "a cache keeps only the versions it used", ctx do
       first = store!(ctx, ctx.first, submission())
       second = store!(ctx, ctx.second, submission())
-      type = Submissions.type(ctx.work_item)
+      type = "submission"
       artifacts = Artifacts.list(ctx.work_item)
 
       {_rows, cache} = Submissions.list_cached(ctx.work_item, type, artifacts, nil, %{})
@@ -1024,7 +1307,7 @@ defmodule Apiary.SubmissionsTest do
     test "reads only the wanted version where it has no base", ctx do
       first = store!(ctx, ctx.first, submission(repository(%{"base" => nil, "commits" => []})))
       second = store!(ctx, ctx.second, submission(repository(%{"base" => nil, "commits" => []})))
-      type = Submissions.type(ctx.work_item)
+      type = "submission"
       artifacts = Artifacts.list(ctx.work_item)
 
       {{[row], _cache}, count} =
@@ -1035,20 +1318,6 @@ defmodule Apiary.SubmissionsTest do
       assert row.id == second.public_id
       assert count == 1
       refute first.public_id == second.public_id
-    end
-
-    test "a type is asked once for a work item whose process version is fixed", ctx do
-      {:ok, work_item} =
-        {:ok,
-         Repo.update!(
-           Ecto.Changeset.change(ctx.work_item,
-             process_version_id: Apiary.Processes.version_for(ctx.work_item).id
-           )
-         )}
-
-      {"submission", cache} = Submissions.type_cached(work_item, %{})
-      assert cache == %{{:type, work_item.process_version_id} => "submission"}
-      assert {"submission", ^cache} = Submissions.type_cached(work_item, cache)
     end
   end
 
@@ -1081,6 +1350,28 @@ defmodule Apiary.SubmissionsTest do
       assert Submissions.deliverables(markdown) == %{"d-2" => "Two | pieces"}
     end
 
+    test "skips the header row by its position, whatever its text" do
+      markdown = "## Deliverables\n\n| ID | What |\n|---|---|\n| d-1 | One |\n"
+      assert Submissions.deliverables(markdown) == %{"d-1" => "One"}
+    end
+
+    test "reads the rows of a table whose header has other titles" do
+      markdown =
+        "## Deliverables\n\n| Number | Summary |\n| :--- | ---: |\n| d-1 | One |\n| d-2 | Two |\n"
+
+      assert Submissions.deliverables(markdown) == %{"d-1" => "One", "d-2" => "Two"}
+    end
+
+    test "a table with no separator row has its first row skipped and the rest read" do
+      markdown = "## Deliverables\n\n| Id | Change |\n| d-1 | One |\n| d-2 | Two |\n"
+      assert Submissions.deliverables(markdown) == %{"d-1" => "One", "d-2" => "Two"}
+
+      assert Submissions.deliverables("## Deliverables\n\n| d-1 | One |\n| d-2 | Two |\n") ==
+               %{"d-2" => "Two"}
+
+      assert Submissions.deliverables("## Deliverables\n\n| Id | Change |\n") == %{}
+    end
+
     test "is empty for a plan with no table" do
       assert Submissions.deliverables("## Summary\n\nNothing.\n") == %{}
       assert Submissions.deliverables("") == %{}
@@ -1088,62 +1379,7 @@ defmodule Apiary.SubmissionsTest do
   end
 
   describe "a run's withdrawal of the submission type" do
-    test "is refused, and a withdrawal of another custom type passes", ctx do
-      store!(ctx, ctx.first, submission())
-
-      assert {:error, {:withdraw, :submit_type}} =
-               Artifacts.withdraw({:run, ctx.first}, ctx.work_item, "submission", name: "main")
-
-      {:ok, _type} =
-        Artifacts.create_type(ctx.scope, ctx.scope.workspace, %{
-          "name" => "demo-script",
-          "base_view" => "file",
-          "size_limit" => 1000,
-          "max_files" => 1
-        })
-
-      {:ok, _version} =
-        Artifacts.push(
-          {:run, ctx.first},
-          ctx.work_item,
-          "demo-script",
-          [%{filename: "a.txt", content_type: "text/plain", binary: "a"}],
-          stage_id: @build
-        )
-
-      assert {:ok, %{withdrawn: true}} =
-               Artifacts.withdraw({:run, ctx.first}, ctx.work_item, "demo-script", name: "main")
-    end
-
-    test "is refused for the type of the run's process version after the work item's changed",
-         ctx do
-      store!(ctx, ctx.first, submission())
-      version!(ctx, "Build 2", nil)
-      assert Submissions.type(ctx.work_item) == nil
-
-      assert {:error, {:withdraw, :submit_type}} =
-               Artifacts.withdraw({:run, ctx.first}, ctx.work_item, "submission", name: "main")
-    end
-
-    test "is refused for the type of the work item's process version", ctx do
-      store!(ctx, ctx.first, submission())
-      none = version!(ctx, "Build 2", nil)
-
-      {1, _rows} =
-        Repo.update_all(from(d in DispatchRun, where: d.id == ^ctx.first.id),
-          set: [process_version_id: none.id]
-        )
-
-      version!(ctx, "Build 3", @submit)
-      first = Repo.reload!(ctx.first)
-      assert Submissions.type(ctx.work_item) == "submission"
-
-      assert {:error, {:withdraw, :submit_type}} =
-               Artifacts.withdraw({:run, first}, ctx.work_item, "submission", name: "main")
-    end
-
-    test "passes where the run's process version has no submit", ctx do
-      ctx = submits!(ctx, nil)
+    test "passes, though the run's process version has submit", ctx do
       store!(ctx, ctx.first, submission())
 
       assert {:ok, %{withdrawn: true}} =

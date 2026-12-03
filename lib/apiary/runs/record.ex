@@ -19,6 +19,7 @@ defmodule Apiary.Runs.Record do
   import Ecto.Query, warn: false
 
   alias Apiary.Accounts.Scope
+  alias Apiary.Dispatches.DispatchRun
   alias Apiary.Harnesses.WorkflowGap
   alias Apiary.Organisations.{Workspace, Organisation}
   alias Apiary.Repo
@@ -29,6 +30,8 @@ defmodule Apiary.Runs.Record do
   @policy_applied "dev.qory.run.policy_applied"
   @runtime_started "dev.qory.runtime.started"
   @runtime_text "dev.qory.runtime.text"
+  @session_resume "dev.qory.session.resume"
+  @session_started "dev.qory.session.started"
   @session_started "dev.qory.session.started"
   @session_exited ~w(dev.qory.session.exited)
   @session_end_types ~w(dev.qory.runtime.started dev.qory.runtime.result dev.qory.session.exited)
@@ -255,6 +258,32 @@ defmodule Apiary.Runs.Record do
         select: fragment("left(? ->> 'session_id', 120)", e.data)
     )
   end
+
+  @doc """
+  Whether the run continues a paused run (`dispatch_runs.continues_id`) and its last
+  `session.resume` has the state `not_restored` or `not_asked`: the run started again
+  without the paused run's conversation. The last one is read, because the session that
+  tried the restore is the last session with one: the sessions before it, whose runtime
+  has no resume, have `not_restored`, and no later session has one. False for a run that
+  continues no run, and for a run with no such event.
+  """
+  def without_conversation?(%Scope{} = scope, %Run{dispatch_run_id: id} = run)
+      when is_binary(id) do
+    state =
+      Repo.one(
+        from e in events(scope, run),
+          join: d in DispatchRun,
+          on: d.id == ^id and d.workspace_id == e.workspace_id and not is_nil(d.continues_id),
+          where: e.type == ^@session_resume,
+          order_by: [desc: e.sequence],
+          limit: 1,
+          select: fragment("left(? ->> 'state', 40)", e.data)
+      )
+
+    state in ~w(not_restored not_asked)
+  end
+
+  def without_conversation?(%Scope{}, %Run{}), do: false
 
   ## The timeline
 

@@ -22,9 +22,10 @@ defmodule Apiary.SealedRunsFixtures do
   A run claimed with an `anthropic` provider of the scope's organisation, whose one key
   is `model_key/0` under the value id `main`, and attached by the gateway of
   `Apiary.DispatchedRunsFixtures.handover_place_fixture/2`, under the gateway's one key,
-  allowed stored secrets. Returns the place's map with `provider`, `run` (as stored after
-  the attach), `attached` (the attach's answer: `settings`, its bytes, and `digest`) and
-  `secrets_key: {key, seed}`.
+  allowed stored secrets. The work item's target, where it has one, has its row, as an
+  assign of its collection makes it (`Apiary.Runs.Target.insert_new/3`). Returns the
+  place's map with `provider`, `run` (as stored after the attach), `attached` (the
+  attach's answer: `settings`, its bytes, and `digest`) and `secrets_key: {key, seed}`.
 
   With `work: apply`, the work item's adapter declares the apply items `apply` before the
   claim, and its ticket's collection can change the work item's target
@@ -37,21 +38,33 @@ defmodule Apiary.SealedRunsFixtures do
   With `place: :workspace`, the provider is added for the scope's workspace alone, its key
   a secret of that workspace (`Apiary.Connections.create_provider/3`).
 
-  With `keys: keys`, the provider has `keys`, maps of `value_id` and `value`, in place of
-  the one key; with `choice: attrs`, the workspace's model choice has `attrs` beside the
-  provider; and with `before_claim: fun`, `fun` is called with the provider before the
-  claim, to write the states of its keys, say.
+  With `kind: kind`, the provider is of that catalogue kind, such as `"openai-subscription"`
+  (whose `keys` are logins and whose `choice` needs `runtime: "codex"`); with `keys: keys`,
+  the provider has `keys`, maps of `value_id` and `value`, in place of the one key; with
+  `choice: attrs`, the workspace's model choice has `attrs` beside the provider; and with
+  `before_claim: fun`, `fun` is called with the provider before the claim, to write the
+  states of its keys, say.
+
+  With `work_item: attrs`, the work item is made with `attrs`
+  (`Apiary.WorkItemsFixtures.work_item_fixture/2`), such as `target_system: nil` and
+  `target_path: nil` for a run with no repository.
 
   With `attach: false`, the gateway does not attach the run: the map has `run` as the
   claim registered it, `run_key`, the run key its run code was redeemed for, and no
   `attached`, for a test that sends the attach.
+
+  With `machine: :instance`, the instance's node pool claims the run through the
+  instance's gateway, each with a key installed with the instance, the gateway's allowed
+  stored secrets; with `machine: :instance_gateway`, the workspace's node pool claims it
+  through the instance's gateway, which the pool names. A test with either is not async:
+  the instance has one pool and one gateway in use.
   """
   def sealed_run_fixture(%Scope{} = scope, opts \\ []) do
     {:ok, provider} =
       Connections.create_provider(
         scope,
         %{
-          provider: "anthropic",
+          provider: Keyword.get(opts, :kind, "anthropic"),
           keys: Keyword.get(opts, :keys, [%{value_id: "main", value: @model_key}])
         },
         Keyword.get(opts, :place, :organisation)
@@ -70,10 +83,16 @@ defmodule Apiary.SealedRunsFixtures do
 
     if fun = opts[:before_claim], do: fun.(provider)
 
-    place = Apiary.DispatchedRunsFixtures.handover_place_fixture(scope, allow_secrets: true)
+    place = machine(scope, Keyword.get(opts, :machine))
     {key, seed} = place.gateway_key
 
-    work_item = Apiary.WorkItemsFixtures.work_item_fixture(scope)
+    work_item =
+      Apiary.WorkItemsFixtures.work_item_fixture(scope, Keyword.get(opts, :work_item, %{}))
+
+    if target = Apiary.WorkItems.WorkItem.target(work_item) do
+      :ok = Apiary.Runs.Target.insert_new(scope.organisation.id, scope.workspace.id, [target])
+    end
+
     adapter = if apply = opts[:work], do: callable_adapter_fixture(work_item.adapter_id, apply)
     if opts[:work], do: Apiary.WorkItemsFixtures.target_candidate!(work_item)
     {:ok, _queued} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
@@ -103,6 +122,40 @@ defmodule Apiary.SealedRunsFixtures do
     })
     |> Map.merge(attached)
     |> Map.merge(adapter || %{})
+  end
+
+  defp machine(scope, nil),
+    do: Apiary.DispatchedRunsFixtures.handover_place_fixture(scope, allow_secrets: true)
+
+  defp machine(_scope, :instance) do
+    gateway = Apiary.NodesFixtures.instance_gateway_fixture()
+    pool = Apiary.NodesFixtures.instance_pool_fixture()
+    %{access_key: key, pair: pair} = Apiary.AccessKeysFixtures.installed_key_fixture(pool)
+
+    %{gateway: gateway, gateway_key: instance_gateway_key(gateway), pool: pool, key: key}
+    |> Map.put(:seed, pair.secret)
+  end
+
+  defp machine(scope, :instance_gateway) do
+    gateway = Apiary.NodesFixtures.instance_gateway_fixture()
+    pool = Apiary.NodesFixtures.pool_fixture(scope)
+    %{access_key: key, pair: pair} = Apiary.AccessKeysFixtures.enrolled_key_fixture(scope, pool)
+
+    {1, _rows} =
+      Repo.update_all(from(n in Node, where: n.id == ^pool.id),
+        set: [gateway_choice: :named, gateway_id: gateway.id]
+      )
+
+    %{gateway: gateway, gateway_key: instance_gateway_key(gateway), pool: pool, key: key}
+    |> Map.put(:seed, pair.secret)
+  end
+
+  defp instance_gateway_key(gateway) do
+    %{access_key: key, pair: pair} =
+      Apiary.AccessKeysFixtures.installed_key_fixture(gateway, allow_secrets: true)
+
+    {:ok, key} = Apiary.AccessKeys.fetch_for_verification(key.key_id)
+    {key, pair.secret}
   end
 
   @doc """

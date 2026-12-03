@@ -11,11 +11,11 @@ defmodule Apiary.Stages.SharedRunTest do
   import Apiary.WorkItemsFixtures
   import Apiary.StagesFixtures
 
-  alias Apiary.{Processes, Repo, Stages, WorkItems}
+  alias Apiary.{Findings, Processes, Repo, Stages, WorkItems}
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Harnesses.RunHarness
-  alias Apiary.Runs.Run
-  alias Apiary.Stages.{Escalation, Session}
+  alias Apiary.Runs.{Run, Target}
+  alias Apiary.Stages.{Escalation, GateDecision, Session, Withdrawals}
   alias Apiary.WorkItems.WorkItem
 
   @moduletag needs: [:factory, :workflow_model]
@@ -69,17 +69,33 @@ defmodule Apiary.Stages.SharedRunTest do
   defp sessions(run),
     do: Repo.all(from s in Session, where: s.dispatch_run_id == ^run.id, order_by: s.sequence)
 
+  # The number of approvals at `stage_id` that count (`Apiary.Stages.Withdrawals`).
+  defp approvals(work_item, stage_id) do
+    from(d in GateDecision,
+      as: :decision,
+      where: d.work_item_id == ^work_item.id and d.kind == :approve and d.stage_id == ^stage_id
+    )
+    |> Withdrawals.counted(reload(work_item))
+    |> Repo.aggregate(:count)
+  end
+
   defp escalations(work_item),
     do: Repo.all(from e in Escalation, where: e.work_item_id == ^work_item.id)
 
-  # The run stores the verdict `verdict` during its session, as a run does through the run API.
-  defp verdict!(run, verdict) do
+  # The run stores the verdict `verdict` during its session, as a run does through the run
+  # API; with `track`, a verdict that proposes that track.
+  defp verdict!(run, verdict, track \\ nil) do
+    document =
+      if track,
+        do: %{"verdict" => verdict, "track" => %{"id" => track, "reason" => "A small change."}},
+        else: %{"verdict" => verdict}
+
     {:ok, _version} =
       Stages.Artifacts.push_json(
         {:run, run},
         Repo.get!(WorkItem, run.work_item_id),
         "verdict",
-        %{"verdict" => verdict},
+        document,
         stage_id: run.stage_id
       )
 
@@ -116,6 +132,39 @@ defmodule Apiary.Stages.SharedRunTest do
     work_item = taken_in_fixture(scope)
     run = newest_run(work_item)
     walk!(run, level)
+    {work_item, claim!(run)}
+  end
+
+  # The workflows whose entry in the stack file the run's walk read has `judges: false`,
+  # as the walk's job records them; nil as for a walk made before the column.
+  defp non_judging!(run, names) do
+    {1, _rows} =
+      Repo.update_all(from(h in RunHarness, where: h.dispatch_run_id == ^run.id),
+        set: [non_judging_workflows: names]
+      )
+
+    :ok
+  end
+
+  # A process of Plan, whose gate is none, then `build`: a run of Build is not the take
+  # in's run, a run of Explore.
+  defp save_after_plan!(scope, build) do
+    plan = %{"gate" => %{"kind" => "none"}}
+
+    save!(scope, [
+      stage(Processes.new_stage_id(), "Plan", workflows(["plan-the-build"]), plan),
+      build
+    ])
+  end
+
+  # A work item taken in and passed through Plan, and its run of Build, claimed with the
+  # level read.
+  defp at_build!(scope) do
+    passed = fn run, _registered -> verdict!(run, "passed") end
+    work_item = scope |> taken_in_fixture() |> end_run!(passed)
+    assert %WorkItem{stage_id: @build, stage_state: :running} = work_item
+    run = newest_run(work_item)
+    walk!(run, :read)
     {work_item, claim!(run)}
   end
 
@@ -161,7 +210,7 @@ defmodule Apiary.Stages.SharedRunTest do
                  model_choice: nil,
                  model_provider_credential_name: nil,
                  time_limit_minutes: 180,
-                 full_suite: false,
+                 type_settings: %{"full_suite" => false},
                  inputs: next.inputs
                }
 
@@ -184,6 +233,24 @@ defmodule Apiary.Stages.SharedRunTest do
              ] = for(s <- sessions(run), do: {s.sequence, s.forager_session, s.workflow, s.state})
     end
 
+    # The process has no Explore stage: Build, its first stage, is shared, so the take in's
+    # run is a run of Explore and shares its run.
+    test "the take in's run of a first stage with shared_run shares its run", %{scope: scope} do
+      save!(scope, [
+        build(workflows(~w(plan-the-build write-acceptance-checks))),
+        stage(@verify, "Verify", workflows(["verify-a-ticket"]))
+      ])
+
+      {work_item, run} = taken_in!(scope)
+      assert %DispatchRun{explore: true, stage_id: @build, workflow: "plan-the-build"} = run
+      assert %{shared_run: true} = Stages.session_flags(run, :read)
+      assert Stages.shared_workflows(run) == ~w(plan-the-build write-acceptance-checks)
+
+      :ok = verdict!(run, "passed")
+      assert {:session, %{workflow: "write-acceptance-checks"}} = report(run, 1)
+      assert runs(work_item) |> Enum.map(& &1.id) == [run.id]
+    end
+
     test "a session with no verdict escalates as a run of today with no verdict", %{scope: scope} do
       save!(scope, [
         build(workflows(~w(plan-the-build write-acceptance-checks implement-changes)))
@@ -199,6 +266,220 @@ defmodule Apiary.Stages.SharedRunTest do
 
       assert %WorkItem{stage_state: :escalated, stage_entry: 1} = reload(work_item)
       assert [%Escalation{cause: :run_stopped, points: [@no_verdict]}] = escalations(work_item)
+    end
+
+    test "a session of a workflow that does not judge goes on to the next workflow with no verdict",
+         %{scope: scope} do
+      save!(scope, [
+        build(workflows(~w(plan-the-build write-acceptance-checks implement-changes)))
+      ])
+
+      {work_item, run} = taken_in!(scope)
+      non_judging!(run, ["write-acceptance-checks"])
+
+      :ok = verdict!(run, "passed")
+      assert {:session, %{session: 2, workflow: "write-acceptance-checks"}} = report(run, 1)
+
+      # Session 2 stores no verdict: the run goes on in the same run.
+      assert {:session, %{session: 3, workflow: "implement-changes"}} = report(run, 2)
+      assert %WorkItem{stage_state: :running, stage_entry: 2} = reload(work_item)
+      assert escalations(work_item) == []
+
+      :ok = verdict!(run, "passed")
+      assert report(run, 3) == :end
+      assert %WorkItem{stage_state: :at_gate} = reload(work_item)
+      assert runs(work_item) |> Enum.map(& &1.id) == [run.id]
+    end
+
+    test "the gate's track is the one a session of a judging workflow proposed, not a later non-judging one",
+         %{scope: scope} do
+      tracks = [
+        %{"id" => "standard", "name" => "Standard"},
+        %{"id" => "fast-track", "name" => "Fast track"}
+      ]
+
+      gate = %{"kind" => "person", "approvers" => "members", "tracks" => ~w(standard fast-track)}
+
+      document = %{
+        "schema" => "qory.process/v1",
+        "machine" => "default",
+        "tracks" => tracks,
+        "stages" => [
+          build(workflows(~w(plan-the-build write-acceptance-checks)), %{"gate" => gate})
+        ]
+      }
+
+      {:ok, _version} = Processes.save(scope, scope.workspace, document)
+
+      {work_item, run} = taken_in!(scope)
+      non_judging!(run, ["write-acceptance-checks"])
+
+      :ok = verdict!(run, "passed", "standard")
+      assert {:session, %{workflow: "write-acceptance-checks"}} = report(run, 1)
+
+      # The session that does not judge pushes a newer verdict with another track.
+      :ok = verdict!(run, "passed", "fast-track")
+      assert report(run, 2) == :end
+
+      work_item = reload(work_item)
+      assert %WorkItem{stage_state: :at_gate} = work_item
+      assert Stages.proposed_track(work_item) == "standard"
+
+      # With a walk that lists no workflow, both sessions judge: the newest track counts.
+      non_judging!(run, [])
+      assert Stages.proposed_track(work_item) == "fast-track"
+
+      # An approval with no track chosen records the track of the judging session.
+      non_judging!(run, ["write-acceptance-checks"])
+      assert {:ok, _done} = Stages.approve(scope, work_item, nil, expect_stage: @build)
+
+      assert [%GateDecision{track: "standard"}] =
+               Repo.all(
+                 from d in GateDecision,
+                   where: d.work_item_id == ^work_item.id and d.kind == :approve
+               )
+    end
+
+    test "a session of a workflow that does not judge, as the last entry, escalates with no verdict",
+         %{scope: scope} do
+      save!(scope, [build(workflows(~w(plan-the-build write-acceptance-checks)))])
+
+      {work_item, run} = taken_in!(scope)
+      non_judging!(run, ["write-acceptance-checks"])
+
+      :ok = verdict!(run, "passed")
+      assert {:session, %{workflow: "write-acceptance-checks"}} = report(run, 1)
+      assert report(run, 2) == :end
+
+      assert %WorkItem{stage_state: :escalated, stage_entry: 1} = reload(work_item)
+      assert [%Escalation{cause: :run_stopped, points: [@no_verdict]}] = escalations(work_item)
+    end
+
+    test "a walk made before the column, or that lists other workflows, escalates as today",
+         %{scope: scope} do
+      save!(scope, [
+        build(workflows(~w(plan-the-build write-acceptance-checks implement-changes)))
+      ])
+
+      for non_judging <- [nil, ["implement-changes"]] do
+        {work_item, run} = taken_in!(scope)
+        non_judging!(run, non_judging)
+
+        :ok = verdict!(run, "passed")
+        assert {:session, %{workflow: "write-acceptance-checks"}} = report(run, 1)
+        assert report(run, 2) == :end
+
+        assert %WorkItem{stage_state: :escalated, stage_entry: 1} = reload(work_item)
+        assert [%Escalation{cause: :run_stopped, points: [@no_verdict]}] = escalations(work_item)
+      end
+    end
+
+    test "a run that exits with no verdict reads whether its newest session's workflow judges",
+         %{scope: scope} do
+      save_after_plan!(
+        scope,
+        build(workflows(~w(plan-the-build write-acceptance-checks implement-changes)))
+      )
+
+      # The run's first workflow does not judge; its second, the newest session's, judges.
+      {work_item, run} = at_build!(scope)
+      registered = registered!(scope, run)
+      non_judging!(run, ["plan-the-build"])
+
+      assert {:session, %{workflow: "write-acceptance-checks"}} = report(run, 1)
+      exited!(run, registered)
+
+      assert %WorkItem{stage_state: :escalated, stage_entry: 1} = reload(work_item)
+      assert [%Escalation{cause: :run_stopped, points: [@no_verdict]}] = escalations(work_item)
+
+      # The newest session's workflow does not judge: the next entry is a new run.
+      {work_item, run} = at_build!(scope)
+      registered = registered!(scope, run)
+      non_judging!(run, ["write-acceptance-checks"])
+
+      :ok = verdict!(run, "passed")
+      assert {:session, %{workflow: "write-acceptance-checks"}} = report(run, 1)
+      exited!(run, registered)
+
+      assert %WorkItem{stage_state: :running, stage_entry: 2} = reload(work_item)
+      assert [_plan, _shared, %DispatchRun{workflow: "implement-changes"}] = runs(work_item)
+      assert escalations(work_item) == []
+    end
+
+    test "without shared_run, a run of a workflow that does not judge queues the next entry's run",
+         %{scope: scope} do
+      save_after_plan!(
+        scope,
+        stage(@build, "Build", workflows(~w(plan-the-build write-acceptance-checks)))
+      )
+
+      {work_item, run} = at_build!(scope)
+      non_judging!(run, ["plan-the-build", "write-acceptance-checks"])
+
+      work_item = end_run!(work_item, nil)
+      assert %WorkItem{stage_state: :running, stage_entry: 1} = work_item
+
+      assert [
+               _plan,
+               %DispatchRun{id: first},
+               %DispatchRun{workflow: "write-acceptance-checks"} = next
+             ] =
+               runs(work_item)
+
+      assert first == run.id
+      assert escalations(work_item) == []
+
+      # The last entry stops the stage with no verdict, though its workflow does not judge.
+      walk!(next, :read)
+      non_judging!(next, ["plan-the-build", "write-acceptance-checks"])
+      work_item = end_run!(work_item, nil)
+
+      assert %WorkItem{stage_state: :escalated, stage_entry: 1} = work_item
+      assert [%Escalation{cause: :run_stopped, points: [@no_verdict]}] = escalations(work_item)
+    end
+
+    test "without shared_run, a later run of a workflow that does not judge leaves the earlier run's track",
+         %{scope: scope} do
+      tracks = [
+        %{"id" => "standard", "name" => "Standard"},
+        %{"id" => "fast-track", "name" => "Fast track"}
+      ]
+
+      gate = %{"kind" => "person", "approvers" => "members", "tracks" => ~w(standard fast-track)}
+
+      document = %{
+        "schema" => "qory.process/v1",
+        "machine" => "default",
+        "tracks" => tracks,
+        "stages" => [
+          stage(Processes.new_stage_id(), "Plan", workflows(["plan-the-build"]), %{
+            "gate" => %{"kind" => "none"}
+          }),
+          stage(@build, "Build", workflows(~w(plan-the-build write-acceptance-checks)), %{
+            "gate" => gate
+          })
+        ]
+      }
+
+      {:ok, _version} = Processes.save(scope, scope.workspace, document)
+
+      {work_item, _run} = at_build!(scope)
+
+      work_item =
+        end_run!(work_item, fn run, _registered -> verdict!(run, "passed", "standard") end)
+
+      assert %WorkItem{stage_state: :running, stage_entry: 1} = work_item
+
+      next = newest_run(work_item)
+      assert %DispatchRun{workflow: "write-acceptance-checks"} = next
+      walk!(next, :read)
+      non_judging!(next, ["write-acceptance-checks"])
+
+      work_item =
+        end_run!(work_item, fn run, _registered -> verdict!(run, "passed", "fast-track") end)
+
+      assert %WorkItem{stage_state: :at_gate} = work_item
+      assert Stages.proposed_track(work_item) == "standard"
     end
 
     test "a failed session stops the run as a run of today that ended without a result", %{
@@ -224,6 +505,36 @@ defmodule Apiary.Stages.SharedRunTest do
     end
   end
 
+  describe "the run's backstop at a next session" do
+    test "moves to the answer and the next session's setup, limit and margin, once", %{
+      scope: scope
+    } do
+      save!(scope, [build(workflows(~w(plan-the-build review-changes)))])
+      {_work_item, run} = taken_in!(scope)
+
+      # The run attached, with its backstop a minute from now.
+      backstop_at = DateTime.add(DateTime.utc_now(), 60, :second)
+
+      {1, _rows} =
+        Repo.update_all(from(r in Run, where: r.dispatch_run_id == ^run.id),
+          set: [backstop_at: backstop_at]
+        )
+
+      :ok = verdict!(run, "passed")
+      assert {:session, %{time_limit_minutes: 180}} = report(run, 1)
+
+      # From the time session 1 stored its answer: 30 minutes of setup, the limit of 180
+      # and 90 of margin.
+      [answered, _next] = sessions(run)
+      extended = DateTime.add(answered.updated_at, (30 + 180 + 90) * 60, :second)
+      assert Repo.get_by!(Run, dispatch_run_id: run.id).backstop_at == extended
+
+      # A repeat of the report returns the stored answer and moves nothing.
+      assert {:session, _next} = report(run, 1)
+      assert Repo.get_by!(Run, dispatch_run_id: run.id).backstop_at == extended
+    end
+  end
+
   describe "a stage with a loop" do
     test "a session with no verdict in the loop runs the next workflow of the ring; changes requested run round 2, and round 3 ends the run with the escalation",
          %{scope: scope} do
@@ -237,14 +548,16 @@ defmodule Apiary.Stages.SharedRunTest do
       {work_item, run} = taken_in!(scope, :write)
 
       :ok = verdict!(run, "passed")
-      assert {:session, %{session: 2, full_suite: false}} = report(run, 1)
+      assert {:session, %{session: 2, type_settings: %{"full_suite" => false}}} = report(run, 1)
       :ok = verdict!(run, "passed")
 
-      assert {:session, %{session: 3, workflow: "implement-changes", full_suite: true}} =
+      assert {:session,
+              %{session: 3, workflow: "implement-changes", type_settings: %{"full_suite" => true}}} =
                report(run, 2)
 
       # implement-changes stores no verdict: the ring runs review-changes.
-      assert {:session, %{session: 4, workflow: "review-changes", full_suite: true}} =
+      assert {:session,
+              %{session: 4, workflow: "review-changes", type_settings: %{"full_suite" => true}}} =
                report(run, 3)
 
       for {round, session} <- [{2, 5}, {3, 7}] do
@@ -310,22 +623,22 @@ defmodule Apiary.Stages.SharedRunTest do
                "0" => %{
                  "workflow" => "plan-the-build",
                  "time_limit_minutes" => 180,
-                 "full_suite" => false
+                 "type_settings" => %{"full_suite" => false}
                },
                "1" => %{
                  "workflow" => "implement-changes",
                  "time_limit_minutes" => 60,
-                 "full_suite" => true
+                 "type_settings" => %{"full_suite" => true}
                },
                "2.0" => %{
                  "workflow" => "implement-changes",
                  "time_limit_minutes" => 60,
-                 "full_suite" => true
+                 "type_settings" => %{"full_suite" => true}
                },
                "2.1" => %{
                  "workflow" => "review-changes",
                  "time_limit_minutes" => 180,
-                 "full_suite" => true
+                 "type_settings" => %{"full_suite" => true}
                }
              }
 
@@ -365,7 +678,9 @@ defmodule Apiary.Stages.SharedRunTest do
 
       {_work_item, run} = taken_in!(scope, :write)
       :ok = verdict!(run, "passed")
-      assert {:session, %{workflow: "implement-changes", full_suite: true}} = report(run, 1)
+
+      assert {:session, %{workflow: "implement-changes", type_settings: %{"full_suite" => true}}} =
+               report(run, 1)
     end
 
     test "a run that reads or does not push runs no full suite after any session", %{
@@ -384,12 +699,46 @@ defmodule Apiary.Stages.SharedRunTest do
 
         {_work_item, run} = taken_in!(scope, level)
 
-        assert session_settings(run) |> Map.values() |> Enum.map(& &1["full_suite"]) ==
-                 [false, false, false, false]
+        assert session_settings(run) |> Map.values() |> Enum.map(& &1["type_settings"]) ==
+                 List.duplicate(%{"full_suite" => false}, 4)
 
         :ok = verdict!(run, "passed")
-        assert {:session, %{workflow: "implement-changes", full_suite: false}} = report(run, 1)
+
+        assert {:session,
+                %{workflow: "implement-changes", type_settings: %{"full_suite" => false}}} =
+                 report(run, 1)
       end
+    end
+
+    # A run of the example domain has no type settings, so no session has full_suite, even
+    # where a software factory's run would run the full suite.
+    test "a run of a workspace of another domain has no type settings in any session", %{
+      scope: scope
+    } do
+      scope = with_domain(scope, "example")
+
+      save!(scope, [
+        build([
+          %{"workflow" => "plan-the-build"},
+          %{"workflow" => "implement-changes", "first_attempt" => true},
+          loop(workflows(~w(implement-changes review-changes)))
+        ])
+      ])
+
+      {_work_item, run} = taken_in!(scope, :write)
+
+      assert %{shared_run: true, type_settings: nil} = Stages.session_flags(run, :write)
+      assert map_size(session_settings(run)) == 4
+
+      for {_place, settings} <- session_settings(run) do
+        assert settings["type_settings"] == nil
+        refute Map.has_key?(settings, "full_suite")
+      end
+
+      :ok = verdict!(run, "passed")
+      assert {:session, next} = report(run, 1)
+      assert %{workflow: "implement-changes", type_settings: nil} = next
+      refute Map.has_key?(next, :full_suite)
     end
   end
 
@@ -552,6 +901,93 @@ defmodule Apiary.Stages.SharedRunTest do
                report(continuation, 1)
 
       assert %WorkItem{stage_entry: 2, stage_state: :running} = reload(work_item)
+    end
+
+    # The trigger take_in (`Apiary.Dispatches.take_in_run?/1`) stays on the take in's run
+    # requeued at its first session's place, and not on one requeued at a later round.
+    test "keeps the take in's trigger at the first session's place, not at a later round", %{
+      scope: scope
+    } do
+      save!(scope, [build([loop(workflows(~w(plan-the-build review-changes)))])])
+      {_work_item, run} = taken_in!(scope)
+      assert %DispatchRun{explore: true, attempt: 1} = run
+      assert Apiary.Dispatches.take_in_run?(run)
+
+      pause! = fn paused ->
+        {:ok, continuation} =
+          Repo.transact(fn ->
+            paused
+            |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+            |> Repo.update!()
+            |> Apiary.Dispatches.requeue_for_pause(nil, nil)
+          end)
+
+        continuation
+      end
+
+      # Paused in session 1: the continuation runs round 1's first entry again.
+      first = pause!.(run)
+
+      assert %DispatchRun{attempt: 2, round: 1, loop_entry: 0, explore: true} = first
+      assert first.continues_id == run.id
+      assert Apiary.Dispatches.take_in_run?(first)
+
+      # Round 2 of the loop starts plan-the-build again, in the same run.
+      walk!(first, :read)
+      first = claim!(first)
+      assert {:session, %{session: 2, workflow: "review-changes"}} = report(first, 1)
+      :ok = verdict!(first, "changes-requested")
+      assert {:session, %{session: 3, workflow: "plan-the-build"}} = report(first, 2)
+
+      # Paused there: the continuation is at round 2, a later place, with no trigger.
+      later = pause!.(first)
+
+      assert %DispatchRun{attempt: 3, round: 2, loop_entry: 0, explore: true} = later
+      refute Apiary.Dispatches.take_in_run?(later)
+    end
+
+    test "in review-changes continues at write, so the next implement-changes can push",
+         %{scope: scope} do
+      save!(scope, [
+        build([
+          loop([
+            %{"workflow" => "implement-changes"},
+            %{"workflow" => "review-changes", "access" => "read"}
+          ])
+        ])
+      ])
+
+      {_work_item, run} = taken_in!(scope, :write)
+      assert {:session, %{session: 2, workflow: "review-changes"}} = report(run, 1)
+
+      # The run pauses in review-changes, and its continuation is queued there.
+      {:ok, continuation} =
+        Repo.transact(fn ->
+          run
+          |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+          |> Repo.update!()
+          |> Apiary.Dispatches.requeue_for_pause(nil, nil)
+        end)
+
+      assert %DispatchRun{workflow: "review-changes", stage_entry: 0, loop_entry: 1} =
+               continuation
+
+      # The walk of review-changes resolves read, and its harness declares write for
+      # implement-changes: the continuation still writes.
+      walk!(continuation, :read)
+
+      {1, _rows} =
+        Repo.update_all(from(h in RunHarness, where: h.dispatch_run_id == ^continuation.id),
+          set: [workflow_levels: %{"implement-changes" => :write, "review-changes" => :write}]
+        )
+
+      assert Apiary.Runs.RunCredentials.run_access(continuation) == :write
+
+      continuation = claim!(continuation)
+      :ok = verdict!(continuation, "changes-requested")
+
+      assert {:session, %{session: 2, workflow: "implement-changes"}} =
+               report(continuation, 1)
     end
 
     # The session ids of the run's sessions: each writes its transcript at a path of its id.
@@ -891,6 +1327,81 @@ defmodule Apiary.Stages.SharedRunTest do
     end
   end
 
+  describe "the session that sent a run API request (request_session/2)" do
+    setup %{scope: scope} do
+      save!(scope, [build(workflows(~w(plan-the-build implement-changes review-changes)))])
+      {_work_item, run} = taken_in!(scope)
+      Repo.delete_all(from s in Session, where: s.dispatch_run_id == ^run.id)
+      %{run: run}
+    end
+
+    defp row!(run, sequence, forager_session, workflow) do
+      Repo.insert!(%Session{
+        organisation_id: run.organisation_id,
+        workspace_id: run.workspace_id,
+        dispatch_run_id: run.id,
+        sequence: sequence,
+        forager_session: forager_session,
+        stage_entry: sequence - 1,
+        round: 1,
+        workflow: workflow
+      })
+    end
+
+    test "is nil for a run with no sessions, and the workflow is the run's", %{run: run} do
+      for number <- [nil, 0, 1, 7] do
+        assert Stages.request_session(run, number) == nil
+        assert Stages.session_workflow(run, number) == run.workflow
+      end
+    end
+
+    test "is the row with Forager's number, never the row with that sequence", %{run: run} do
+      # Forager's numbers differ from the sequences.
+      row!(run, 1, 2, "plan-the-build")
+      row!(run, 2, 3, "implement-changes")
+      row!(run, 3, nil, "review-changes")
+
+      assert %Session{sequence: 1} = Stages.request_session(run, 2)
+      assert %Session{sequence: 2} = Stages.request_session(run, 3)
+      assert Stages.session_workflow(run, 2) == "plan-the-build"
+      assert Stages.session_workflow(run, 3) == "implement-changes"
+
+      # No row has Forager's number 1, and other rows have higher numbers: the newest row.
+      assert %Session{sequence: 3} = Stages.request_session(run, 1)
+    end
+
+    test "is the newest session for no number and for 0", %{run: run} do
+      row!(run, 1, 1, "plan-the-build")
+      row!(run, 2, 2, "implement-changes")
+
+      for number <- [nil, 0] do
+        assert %Session{sequence: 2} = Stages.request_session(run, number)
+        assert Stages.session_workflow(run, number) == "implement-changes"
+      end
+    end
+
+    test "is the open session for a number above every reported one", %{run: run} do
+      row!(run, 1, nil, "plan-the-build")
+      assert %Session{sequence: 1} = Stages.request_session(run, 1)
+
+      Repo.delete_all(from s in Session, where: s.dispatch_run_id == ^run.id)
+      row!(run, 1, 1, "plan-the-build")
+      row!(run, 2, nil, "implement-changes")
+      row!(run, 3, 2, "review-changes")
+
+      assert %Session{sequence: 2} = Stages.request_session(run, 7)
+      assert Stages.session_workflow(run, 7) == "implement-changes"
+    end
+
+    test "is the newest session for a number above every reported one of a run with no open session",
+         %{run: run} do
+      row!(run, 1, 1, "plan-the-build")
+      row!(run, 2, 2, "implement-changes")
+
+      assert %Session{sequence: 2} = Stages.request_session(run, 7)
+    end
+  end
+
   describe "the runs of a shared stage (shared_sequences/1)" do
     setup %{scope: scope} do
       save!(scope, [build(workflows(~w(plan-the-build review-changes)))])
@@ -1031,6 +1542,255 @@ defmodule Apiary.Stages.SharedRunTest do
     end
   end
 
+  test "a return in a shared run writes the stage runner's move and withdraws the approvals " <>
+         "of the stage it returns to, not of an earlier one",
+       %{scope: scope} do
+    plan = Processes.new_stage_id()
+    none = %{"gate" => %{"kind" => "none"}}
+
+    save!(scope, [
+      stage(plan, "Plan", workflows(["plan-the-build"]), none),
+      stage(@build, "Build", workflows(["implement-changes"]), none),
+      stage(
+        @verify,
+        "Verify",
+        [%{"workflow" => "verify-a-ticket", "return" => %{"stage" => @build, "limit" => 2}}],
+        %{"shared_run" => true}
+      )
+    ])
+
+    passed = fn run, _registered -> verdict!(run, "passed") end
+    work_item = scope |> taken_in_fixture() |> end_run!(passed) |> end_run!(passed)
+    assert %WorkItem{stage_id: @verify, stage_state: :running} = work_item
+    assert approvals(work_item, plan) == 1
+    assert approvals(work_item, @build) == 1
+
+    run = newest_run(work_item)
+    walk!(run, :read)
+    claim!(run)
+
+    {:ok, _version} =
+      Stages.Artifacts.push_json(
+        {:run, run},
+        work_item,
+        "verdict",
+        %{
+          "verdict" => "changes-requested",
+          "points" => [%{"text" => "Criterion 2 fails.", "action" => "run_again"}]
+        },
+        stage_id: @verify
+      )
+
+    report(run, 1)
+    assert %WorkItem{stage_id: @build} = reload(work_item)
+
+    assert [
+             %GateDecision{
+               kind: :move,
+               stage_id: @verify,
+               to_stage_id: @build,
+               automatic: true,
+               user_id: nil
+             }
+           ] =
+             Repo.all(
+               from d in GateDecision, where: d.work_item_id == ^work_item.id and d.kind == :move
+             )
+
+    assert approvals(work_item, plan) == 1
+    assert approvals(work_item, @build) == 0
+  end
+
+  test "a return in a shared run counts for the entry of the session that asked for changes",
+       %{scope: scope} do
+    plan = Processes.new_stage_id()
+    none = %{"gate" => %{"kind" => "none"}}
+
+    save!(scope, [
+      stage(plan, "Plan", workflows(["plan-the-build"]), none),
+      stage(@build, "Build", workflows(["implement-changes"]), none),
+      stage(
+        @verify,
+        "Verify",
+        [
+          %{"workflow" => "capture-demos", "return" => %{"stage" => @build, "limit" => 2}},
+          %{"workflow" => "verify-a-ticket", "return" => %{"stage" => @build, "limit" => 1}}
+        ],
+        %{"shared_run" => true}
+      )
+    ])
+
+    passed = fn run, _registered -> verdict!(run, "passed") end
+    work_item = scope |> taken_in_fixture() |> end_run!(passed) |> end_run!(passed)
+
+    # Verify's next shared run, claimed.
+    verify_run = fn ->
+      assert %WorkItem{stage_id: @verify, stage_state: :running} = reload(work_item)
+      run = newest_run(work_item)
+      walk!(run, :read)
+      claim!(run)
+    end
+
+    back_in_build = fn run ->
+      assert %WorkItem{stage_id: @build} = reload(work_item)
+      assert escalations(work_item) == []
+      Repo.get!(DispatchRun, run.id)
+    end
+
+    # The first session, capture-demos, returns the work item.
+    run = verify_run.()
+    :ok = verdict!(run, "changes-requested")
+    report(run, 1)
+    assert %DispatchRun{returned_to: @build, returned_entry: 0} = back_in_build.(run)
+    end_run!(reload(work_item), passed)
+
+    # The second session, verify-a-ticket, returns it: its first return, under its limit.
+    run = verify_run.()
+    :ok = verdict!(run, "passed")
+    assert {:session, %{workflow: "verify-a-ticket"}} = report(run, 1)
+    :ok = verdict!(run, "changes-requested")
+    report(run, 2)
+    assert %DispatchRun{stage_entry: 0, returned_entry: 1} = back_in_build.(run)
+    end_run!(reload(work_item), passed)
+
+    # capture-demos' second return is under its limit of 2: the run of verify-a-ticket's
+    # return, whose first session was capture-demos, does not count for it.
+    run = verify_run.()
+    :ok = verdict!(run, "changes-requested")
+    report(run, 1)
+    assert %DispatchRun{returned_entry: 0} = back_in_build.(run)
+  end
+
+  test "after a return of a shared run, Build lists the verdict and the verification that " <>
+         "any session of that run made",
+       %{scope: scope} do
+    none = %{"gate" => %{"kind" => "none"}}
+
+    save!(scope, [
+      stage(@build, "Build", workflows(["implement-changes"]), none),
+      stage(
+        @verify,
+        "Verify",
+        [
+          %{"workflow" => "capture-demos"},
+          %{"workflow" => "verify-a-ticket", "return" => %{"stage" => @build, "limit" => 2}}
+        ],
+        %{"shared_run" => true}
+      )
+    ])
+
+    passed = fn run, _registered -> verdict!(run, "passed") end
+    work_item = scope |> taken_in_fixture() |> end_run!(passed)
+    assert %WorkItem{stage_id: @verify, stage_state: :running} = work_item
+
+    run = newest_run(work_item)
+    walk!(run, :read)
+    claim!(run)
+
+    # The first session, capture-demos, makes the verification; the second session,
+    # verify-a-ticket, makes the verdict that returns the work item.
+    {:ok, verification} =
+      Stages.Artifacts.push(
+        {:run, run},
+        work_item,
+        "verification",
+        [json_file("verification", verification_document())],
+        stage_id: @verify
+      )
+
+    :ok = verdict!(run, "passed")
+    assert {:session, %{workflow: "verify-a-ticket"}} = report(run, 1)
+
+    {:ok, verdict} =
+      Stages.Artifacts.push_json(
+        {:run, run},
+        work_item,
+        "verdict",
+        %{"verdict" => "changes-requested"},
+        stage_id: @verify
+      )
+
+    report(run, 2)
+    assert %WorkItem{stage_id: @build} = reload(work_item)
+
+    assert for(
+             %{from: :return, type: type, version: %{id: id}} <- Stages.inputs(work_item),
+             do: {type, id}
+           ) == [{"verdict", verdict.public_id}, {"verification", verification.public_id}]
+  end
+
+  test "after a return by the continuation of a paused shared run, Build lists the " <>
+         "verification the paused run made",
+       %{scope: scope} do
+    none = %{"gate" => %{"kind" => "none"}}
+
+    save!(scope, [
+      stage(@build, "Build", workflows(["implement-changes"]), none),
+      stage(
+        @verify,
+        "Verify",
+        [
+          %{"workflow" => "capture-demos"},
+          %{"workflow" => "verify-a-ticket", "return" => %{"stage" => @build, "limit" => 2}}
+        ],
+        %{"shared_run" => true}
+      )
+    ])
+
+    passed = fn run, _registered -> verdict!(run, "passed") end
+    work_item = scope |> taken_in_fixture() |> end_run!(passed)
+    assert %WorkItem{stage_id: @verify, stage_state: :running} = work_item
+
+    run = newest_run(work_item)
+    walk!(run, :read)
+    claim!(run)
+
+    # Session 1, capture-demos, makes the verification; the run then pauses in session 2.
+    {:ok, verification} =
+      Stages.Artifacts.push(
+        {:run, run},
+        work_item,
+        "verification",
+        [json_file("verification", verification_document())],
+        stage_id: @verify
+      )
+
+    :ok = verdict!(run, "passed")
+    assert {:session, %{workflow: "verify-a-ticket"}} = report(run, 1)
+
+    {:ok, continuation} =
+      Repo.transact(fn ->
+        run
+        |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+        |> Repo.update!()
+        |> Apiary.Dispatches.requeue_for_pause(nil, nil)
+      end)
+
+    assert %DispatchRun{workflow: "verify-a-ticket", stage_entry: 1} = continuation
+    assert continuation.continues_id == run.id
+    walk!(continuation, :read)
+    claim!(continuation)
+
+    # The continuation's verify-a-ticket asks for changes, which returns the work item.
+    {:ok, verdict} =
+      Stages.Artifacts.push_json(
+        {:run, continuation},
+        work_item,
+        "verdict",
+        %{"verdict" => "changes-requested"},
+        stage_id: @verify
+      )
+
+    report(continuation, 1)
+    assert %WorkItem{stage_id: @build} = reload(work_item)
+    assert %DispatchRun{returned_to: @build} = Repo.get!(DispatchRun, continuation.id)
+
+    assert for(
+             %{from: :return, type: type, version: %{id: id}} <- Stages.inputs(work_item),
+             do: {type, id}
+           ) == [{"verdict", verdict.public_id}, {"verification", verification.public_id}]
+  end
+
   test "a last stage with gate none closes the work item at the end of the run's last session",
        %{scope: scope} do
     save!(scope, [
@@ -1066,7 +1826,66 @@ defmodule Apiary.Stages.SharedRunTest do
     assert length(sessions(run)) == 2
   end
 
-  describe "loops, reruns and feedback in a shared run (A-27)" do
+  test "at a gate none, a run that closes the last open blocking finding after its last " <>
+         "session lets the stage go on",
+       %{scope: scope} do
+    save!(scope, [
+      build(workflows(~w(implement-changes review-changes)), %{"gate" => %{"kind" => "none"}}),
+      stage(@verify, "Verify", workflows(["verify-a-ticket"]))
+    ])
+
+    {work_item, run} = taken_in!(scope)
+    registered = registered!(scope, run)
+    run |> Ecto.Changeset.change(state: :handed_over) |> Repo.update!()
+
+    :ok =
+      Target.insert_new(work_item.organisation_id, work_item.workspace_id, [
+        WorkItem.target(work_item)
+      ])
+
+    target_id = Target.dispatched_id(run.workspace_id, run.id)
+
+    post = fn event ->
+      Findings.post(
+        reload(work_item),
+        %{run_id: registered.id, dispatch_run_id: run.id},
+        %{bases: [], events: [Map.merge(%{by: "code-reviewer", target_id: target_id}, event)]}
+      )
+    end
+
+    :ok = verdict!(run, "passed")
+    assert {:session, %{workflow: "review-changes"}} = report(run, 1)
+
+    # review-changes raises a blocking finding: the run's last session ends at the gate.
+    {:ok, _answer} =
+      post.(%{
+        kind: "raise",
+        ref: "r1",
+        stage_id: @build,
+        source_kind: "reviewer",
+        source_name: "code-reviewer",
+        severity: "blocking",
+        place: %{"quote" => "total = price + tax - discount"},
+        point: "The total is wrong",
+        problem: "The tax is charged on the full price.",
+        fix: "Subtract the discount first.",
+        proof: "An order of 100.00 totals 110.00."
+      })
+
+    :ok = verdict!(run, "changes-requested")
+    assert report(run, 2) == :end
+    assert %WorkItem{stage_id: @build, stage_state: :at_gate} = reload(work_item)
+    assert approvals(work_item, @build) == 0
+
+    # The run, still open, closes the finding: the gate none passes, with no member.
+    {:ok, _answer} = post.(%{kind: "close_fixed", number: 1, reason: "Fixed."})
+
+    assert %WorkItem{stage_id: @verify, stage_state: :running} = reload(work_item)
+    assert approvals(work_item, @build) == 1
+    assert %DispatchRun{workflow: "verify-a-ticket"} = newest_run(work_item)
+  end
+
+  describe "loops, reruns and feedback in a shared run" do
     # Build with triage-review on new feedback, plan-the-build, then a loop of
     # implement-changes and review-changes, as one shared run.
     defp feedback_build do
@@ -1203,6 +2022,46 @@ defmodule Apiary.Stages.SharedRunTest do
 
       refute Enum.any?(runs(work_item), &(&1.workflow == "triage-review"))
       assert [%{workflow: "triage-review"}] = Stages.skips(work_item)
+    end
+
+    test "Run another round after a stop in the loop's second workflow starts the loop again",
+         %{scope: scope} do
+      save!(scope, [feedback_build()])
+      {work_item, run} = taken_in!(scope)
+
+      :ok = verdict!(run, "passed")
+      assert {:session, %{workflow: "implement-changes"}} = report(run, 1)
+      assert {:session, %{workflow: "review-changes"}} = report(run, 2)
+
+      # The machine of review-changes' session fails.
+      assert report(run, 3, "failed") == :end
+      assert %WorkItem{stage_state: :escalated, loop_entry: 1} = reload(work_item)
+
+      work_item = another_round!(scope, work_item, nil)
+
+      assert %DispatchRun{workflow: "implement-changes", stage_entry: 2, loop_entry: 0, round: 2} =
+               newest_run(work_item)
+    end
+
+    test "Run another round after a stopped run of Explore in the loop starts the loop again",
+         %{scope: scope} do
+      save!(scope, [feedback_build()])
+      {work_item, run} = taken_in!(scope)
+
+      :ok = verdict!(run, "passed")
+      assert {:session, %{workflow: "implement-changes"}} = report(run, 1)
+      assert {:session, %{workflow: "review-changes"}} = report(run, 2)
+      assert report(run, 3, "failed") == :end
+
+      # A run of Explore in a stage with `shared_run: true` runs the stage's workflows as
+      # sessions of one run, as any other run of the stage.
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^run.id), set: [explore: true])
+
+      work_item = another_round!(scope, work_item, nil)
+
+      assert %DispatchRun{workflow: "implement-changes", stage_entry: 2, loop_entry: 0, round: 2} =
+               newest_run(work_item)
     end
 
     test "Run another round with a comment starts triage-review; once a run handled the note, it does not start it again",
@@ -1344,6 +2203,103 @@ defmodule Apiary.Stages.SharedRunTest do
                newest_run(work_item)
 
       refute Enum.any?(runs(work_item), &(&1.workflow == "triage-review"))
+    end
+
+    # Shape, whose run stores the acceptance criteria, then Build, shared: triage-review on
+    # new feedback, plan-the-build and write-acceptance-checks when the criteria changed,
+    # then a loop of implement-changes and review-changes. The work item in Build.
+    defp changed_build!(scope) do
+      shape = Processes.new_stage_id()
+      changed = %{"input" => "acceptance-criteria", "changed" => true}
+
+      save!(scope, [
+        stage(shape, "Shape", workflows(["shape-a-ticket"]), %{
+          "outputs" => [%{"type" => "acceptance-criteria", "required" => false}],
+          "gate" => %{"kind" => "none"}
+        }),
+        build([
+          %{"workflow" => "triage-review", "when" => %{"feedback" => "new"}},
+          %{"workflow" => "plan-the-build", "when" => changed},
+          %{"workflow" => "write-acceptance-checks", "when" => changed},
+          loop(workflows(~w(implement-changes review-changes)))
+        ])
+      ])
+
+      shaped = fn run, _registered ->
+        {:ok, _version} =
+          Stages.Artifacts.push(
+            {:run, run},
+            Repo.get!(WorkItem, run.work_item_id),
+            "acceptance-criteria",
+            [json_file("acceptance-criteria", criteria_document())],
+            stage_id: run.stage_id
+          )
+
+        verdict!(run, "passed")
+      end
+
+      work_item = scope |> taken_in_fixture() |> end_run!(shaped)
+      assert %WorkItem{stage_id: @build, stage_state: :running} = work_item
+      work_item
+    end
+
+    # Another round with a note, after the round limit, starts Build again at
+    # triage-review. The criteria did not change since plan-the-build and
+    # write-acceptance-checks passed, so the loop runs after triage-review.
+    defp passed_over_after_feedback!(scope, work_item) do
+      work_item = another_round!(scope, work_item, "Keep the title short.")
+      run = claimed_newest!(work_item)
+      assert %DispatchRun{workflow: "triage-review", stage_entry: 0} = run
+
+      :ok = verdict!(run, "passed")
+      assert {:session, %{session: 2, workflow: "implement-changes"}} = report(run, 1)
+
+      assert [
+               %{workflow: "triage-review", reason: "feedback"},
+               %{workflow: "plan-the-build", input: "acceptance-criteria", changed: true},
+               %{workflow: "write-acceptance-checks", input: "acceptance-criteria", changed: true}
+             ] = Stages.skips(work_item)
+    end
+
+    test "a shared run whose second session passed counts for changed: true", %{scope: scope} do
+      work_item = changed_build!(scope)
+
+      # plan-the-build runs as the run's first session, write-acceptance-checks as its
+      # second; both pass.
+      run = claimed_newest!(work_item)
+      assert %DispatchRun{workflow: "plan-the-build", stage_entry: 1} = run
+      :ok = verdict!(run, "passed")
+      assert {:session, %{session: 2, workflow: "write-acceptance-checks"}} = report(run, 1)
+      :ok = verdict!(run, "passed")
+      assert {:session, %{session: 3, workflow: "implement-changes"}} = report(run, 2)
+      :ok = to_round_limit!(run, 3, %{"verdict" => "changes-requested"})
+
+      passed_over_after_feedback!(scope, work_item)
+    end
+
+    test "a session that no report ended counts as passed when the run's end reads its passed verdict",
+         %{scope: scope} do
+      work_item = changed_build!(scope)
+      run = newest_run(work_item)
+      walk!(run, :read)
+      registered = registered!(scope, run)
+
+      :ok = verdict!(run, "passed")
+      assert {:session, %{session: 2, workflow: "write-acceptance-checks"}} = report(run, 1)
+
+      # write-acceptance-checks stores passed, and qory closes the run with no report of
+      # its session: the run's end steps on that verdict.
+      :ok = verdict!(run, "passed")
+      exited!(run, registered)
+
+      assert [_shape, _shared, %DispatchRun{workflow: "implement-changes"} = loop_run] =
+               runs(work_item)
+
+      walk!(loop_run, :read)
+      claim!(loop_run)
+      :ok = to_round_limit!(loop_run, 1, %{"verdict" => "changes-requested"})
+
+      passed_over_after_feedback!(scope, work_item)
     end
   end
 

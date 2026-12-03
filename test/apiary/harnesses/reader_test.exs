@@ -113,7 +113,7 @@ defmodule Apiary.Harnesses.ReaderTest do
     end
   end
 
-  describe "stack/1 and workflow_access/2" do
+  describe "stack/1, workflow_access/2 and workflow_plan/2" do
     @modules "modules:\n  - source: {path: core}\n"
 
     test "reads the workflows as written, an empty map for none or for another value" do
@@ -146,6 +146,65 @@ defmodule Apiary.Harnesses.ReaderTest do
           do: assert(Reader.workflow_access(workflows, name) == :read, name)
 
       assert Reader.workflow_access(%{}, "explore") == :read
+    end
+
+    test "workflow_plan/2 is the plan type of a workflow, nil for none or an invalid value" do
+      workflows = %{
+        "explore" => %{"plan" => "build-plan"},
+        "verify" => %{"plan" => "plan9", "access" => "write"},
+        "review" => %{"plan" => "a-b-c-1"},
+        "fix" => %{"time_limit" => "45m"},
+        "upper" => %{"plan" => "Build-Plan"},
+        "underscore" => %{"plan" => "build_plan"},
+        "leading" => %{"plan" => "-plan"},
+        "trailing" => %{"plan" => "plan-"},
+        "double" => %{"plan" => "build--plan"},
+        "blank" => %{"plan" => ""},
+        "newline" => %{"plan" => "plan\n"},
+        "long" => %{"plan" => String.duplicate("a", 65)},
+        "number" => %{"plan" => 7},
+        "list" => %{"plan" => ["build-plan"]},
+        "null" => %{"plan" => nil},
+        "text" => "build-plan"
+      }
+
+      assert Reader.workflow_plan(workflows, "explore") == "build-plan"
+      assert Reader.workflow_plan(workflows, "verify") == "plan9"
+      assert Reader.workflow_plan(workflows, "review") == "a-b-c-1"
+
+      for name <-
+            ~w(fix upper underscore leading trailing double blank newline long number list null text absent),
+          do: assert(Reader.workflow_plan(workflows, name) == nil, name)
+
+      assert Reader.workflow_plan(%{}, "explore") == nil
+    end
+
+    test "workflow_plan/2 takes a type of 64 bytes" do
+      type = String.duplicate("a", 64)
+      assert Reader.workflow_plan(%{"explore" => %{"plan" => type}}, "explore") == type
+    end
+
+    test "non_judging/1 lists the workflows with judges: false, and no other value" do
+      workflows = %{
+        "verify-a-ticket" => %{"access" => "write-no-push", "judges" => false},
+        "implement-changes" => %{"judges" => false},
+        "review-changes" => %{"judges" => true},
+        "absent" => %{"access" => "read"},
+        "text" => %{"judges" => "false"},
+        "zero" => %{"judges" => 0},
+        "null" => %{"judges" => nil},
+        "list" => [%{"judges" => false}],
+        "empty" => nil
+      }
+
+      assert Reader.non_judging(workflows) == ["implement-changes", "verify-a-ticket"]
+      assert Reader.non_judging(%{}) == []
+    end
+
+    test "non_judging/1 reads judges: false from a stack file as written" do
+      stack = "workflows:\n  verify: {judges: false}\n  review: {judges: \"false\"}\n  fix: {}\n"
+      assert {:ok, %{workflows: workflows}} = Reader.stack(@modules <> stack)
+      assert Reader.non_judging(workflows) == ["verify"]
     end
 
     test "workflow_levels/1 is the level of each listed workflow, by name" do
@@ -569,7 +628,15 @@ defmodule Apiary.Harnesses.ReaderTest do
     end
 
     test "refuses a name of no type's form, and the refusal has the name" do
-      for name <- ["Screenshot", "a--b", "-a", "a\nb", "a\n", String.duplicate("a", 63) <> "-"] do
+      for name <- [
+            "Screenshot",
+            "3d-model",
+            "a--b",
+            "-a",
+            "a\nb",
+            "a\n",
+            String.duplicate("a", 63) <> "-"
+          ] do
         assert ("{name: " <> Jason.encode!(name) <> "}") |> with_types() |> read() ==
                  {:error, {:invalid_artifact_type, name}}
       end
@@ -626,28 +693,117 @@ defmodule Apiary.Harnesses.ReaderTest do
       end
     end
 
-    test "returns nil for submit when the key is absent" do
-      assert {:ok, %{submit: nil}} = Reader.template(source(@template))
-    end
+    # In YAML's double quotes: U+2028, U+202E and U+E0041 (a tag character, past U+FFFF)
+    # break the one-line rule of the schema's `$defs/line`; U+200D, a joiner, and U+1F600,
+    # past U+FFFF too, do not.
+    test "refuses a stage name, a workflow or a stack that is not one line, and takes a joiner" do
+      template = source(@template)
 
-    test "returns submit as written" do
-      for send <- ["end_of_run", "after_gate"] do
-        assert {:ok, %{submit: %{"type" => "customer-facts", "send" => ^send}}} =
-                 read(with_value("submit", "{type: customer-facts, send: #{send}}"))
+      for place <- [
+            &String.replace(template, "name: Answer", ~s|name: "#{&1}"|),
+            &String.replace(template, "workflow: draft-an-answer", ~s|workflow: "#{&1}"|),
+            &String.replace(template, "stack: support", ~s|stack: "#{&1}"|)
+          ] do
+        for value <- ["one\\u2028two", "one\\u202Etwo", "one\\U000E0041two"] do
+          assert read(place.(value)) == {:error, :invalid_template}, value
+        end
+
+        for value <- ["one\\u200Dtwo", "one\\U0001F600two"] do
+          assert {:ok, _template} = read(place.(value)), value
+        end
       end
     end
 
-    test "refuses a submit the schema refuses" do
+    test "returns a type's deliver as written, and refuses a send it does not know" do
+      entry =
+        "{name: facts, base_view: structured, size_limit: 65536, max_files: 1, " <>
+          "json_schema: {type: object}, deliver: {send: "
+
+      for send <- ["end_of_run", "after_gate"] do
+        assert {:ok, %{artifact_types: [%{"deliver" => %{"send" => ^send}}]}} =
+                 read(with_types(entry <> send <> "}}"))
+      end
+
+      assert {:error, _reason} = read(with_types(entry <> "at_once}}"))
+    end
+
+    test "refuses a delivered type over 786432 bytes, and takes one at that size" do
+      entry =
+        &"{name: facts, base_view: structured, size_limit: #{&1}, max_files: 1, json_schema: {type: object}, deliver: {send: end_of_run}}"
+
+      assert {:ok, %{artifact_types: [%{"deliver" => %{"send" => "end_of_run"}}]}} =
+               786_432 |> entry.() |> with_types() |> read()
+
+      assert 786_433 |> entry.() |> with_types() |> read() ==
+               {:error, {:invalid_artifact_type, "facts"}}
+
+      assert {:ok, _template} =
+               "{name: facts, base_view: structured, size_limit: 786433, max_files: 1, json_schema: {type: object}}"
+               |> with_types()
+               |> read()
+    end
+
+    test "drops a submit of any shape, and takes the template" do
+      {:ok, plain} = read(source(@template))
+
       for value <- [
+            "{type: customer-facts, send: end_of_run}",
             "customer-facts",
-            "{type: customer-facts}",
             "{send: end_of_run}",
-            "{type: customer-facts, send: at_once}",
-            "{type: Customer_Facts, send: end_of_run}",
-            "{type: #{String.duplicate("a", 65)}, send: end_of_run}",
-            "{type: customer-facts, send: end_of_run, command: make}"
-          ],
-          do: assert(read(with_value("submit", value)) == {:error, :invalid_template}, value)
+            "{type: Customer_Facts, send: at_once, command: make}",
+            "{type: mockup, send: after_gate}"
+          ] do
+        assert read(with_value("submit", value)) == {:ok, plain}, value
+      end
+    end
+
+    test "takes when, unless and check on a stage's output, and returns them as written" do
+      for {key, value} <- [
+            {"unless", %{"track" => "fast-track"}},
+            {"when", %{"input" => "proposal"}},
+            {"check", %{"reported" => "passed"}},
+            {"check", %{"exists" => true}}
+          ] do
+        output = %{"type" => "verification", "required" => true, key => value}
+
+        assert {:ok, %{process: %{"stages" => [answer, _check]}}} =
+                 read(with_output(Jason.encode!(output)))
+
+        assert answer["outputs"] == [output], key
+      end
+    end
+
+    test "refuses an output with a member or a condition the schema does not define" do
+      for output <- [
+            "{type: verification, other: 1}",
+            "{type: verification, unless: {track: Fast}}",
+            "{type: verification, when: {stage: Answer}}",
+            "{type: verification, check: {exists: true, reported: passed}}",
+            "{type: 3d-model}"
+          ] do
+        assert read(with_output(output)) == {:error, :invalid_template}, output
+      end
+    end
+
+    test "ignores submit: null, and takes the template" do
+      {:ok, plain} = read(source(@template))
+      assert read(with_value("submit", "null")) == {:ok, plain}
+      refute Map.has_key?(plain, :submit)
+    end
+
+    test "returns the JSON Schema of type_settings as written, and nil without the key" do
+      assert {:ok, %{type_settings: nil}} = read(source(@template))
+
+      schema = "{type: object, required: [full_suite], properties: {full_suite: {type: boolean}}}"
+
+      assert {:ok, %{type_settings: %{"required" => ["full_suite"], "type" => "object"}}} =
+               read(with_value("type_settings", "{json_schema: #{schema}}"))
+    end
+
+    test "returns invalid_template for a type_settings that fails the schema" do
+      for value <- ["{}", "{json_schema: true}", "{json_schema: {}, other: 1}", "[]"],
+          do:
+            assert(read(with_value("type_settings", value)) == {:error, :invalid_template}, value)
     end
 
     test "refuses an artifact_types that is not a list" do
@@ -659,16 +815,17 @@ defmodule Apiary.Harnesses.ReaderTest do
     end
   end
 
-  # qory's process.schema.json, vendored from the qory commit in the `.contract-ref` file
-  # beside it, by its SHA-256 there.
-  @qory_ref "d295da8c0bdf64e783fa0f76c49fc1db8e4ad7a2"
+  # qory's process.schema.json and primitives.schema.json, vendored from the qory commit
+  # in the `.contract-ref` file beside them, by their SHA-256 there.
+  @qory_ref "b49421da6612d727ef4a733e512a1cf92d4cbdb3"
   @vendored "priv/contract/harness/v1"
   @vendored_sha256 %{
-    "process.schema.json" => "79172443a77211cde7ac1f4f3a8aa00a996dd2bc3ec0979b09d418a0d3ea8872"
+    "process.schema.json" => "ac66742495c7c48747a101e8fc459138102f71db3b0a243d2e67ee6c79f763eb",
+    "primitives.schema.json" => "3afc6bdd78e412b9e6a3fe3d6a0a69a2f3c7032e0236355e17ea7f2f9c2d71ea"
   }
 
-  describe "the file vendored from qory" do
-    test "is the bytes of the pinned commit" do
+  describe "the files vendored from qory" do
+    test "are the bytes of the pinned commit" do
       dir = Path.expand("../../../" <> @vendored, __DIR__)
 
       assert File.read!(Path.join(dir, ".contract-ref")) == @qory_ref <> "\n"
@@ -701,6 +858,19 @@ defmodule Apiary.Harnesses.ReaderTest do
 
   # The fixture's process.yaml with the top-level `key` set to the YAML `value`.
   defp with_value(key, value), do: without(key) <> key <> ": " <> value <> "\n"
+
+  # The fixture's process.yaml with one output, in YAML flow, on its first stage.
+  defp with_output(output) do
+    text =
+      String.replace(
+        source(@template),
+        "      gate: {kind: none}\n",
+        "      outputs: [#{output}]\n      gate: {kind: none}\n"
+      )
+
+    assert text != source(@template)
+    text
+  end
 
   # The fixture's process.yaml with one entry, in YAML, under `artifact_types`.
   defp with_types(entry), do: with_value("artifact_types", "[" <> entry <> "]")

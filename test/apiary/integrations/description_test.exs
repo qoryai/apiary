@@ -29,10 +29,12 @@ defmodule Apiary.Integrations.DescriptionTest do
 
       assert names ==
                ~w(acme-chat.json acme-cloud.json acme-models.json acme-subscription.json
-                  acme-tracker.json example-gateway.json example-projects.json example-source-apply-basic.json
+                  acme-tracker.json example-gateway.json example-links.json example-projects.json
+                  example-source-apply-basic.json
                   example-source-apply-bearer.json example-source-apply-header.json
-                  example-source-comments.json example-source-guide.json
-                  example-source-targets.json example-tracker.json github.json
+                  example-source-apply-methods.json
+                  example-source-change-kinds.json example-source-comments.json
+                  example-source-guide.json example-source-targets.json example-tracker.json github.json
                   unknown-role.json)
 
       for name <- names, do: assert({:ok, %Description{}} = parse_fixture(name), name)
@@ -40,11 +42,20 @@ defmodule Apiary.Integrations.DescriptionTest do
 
     test "every refused fixture is refused, those a reader refuses included" do
       names = fixture_names("invalid/*.json") ++ fixture_names("refused-by-reader/*.json")
-      assert length(names) == 153
+      assert length(names) == 184
 
       for name <- names do
         assert {:error, {:description_invalid, _}} = parse_fixture(name), name
       end
+    end
+
+    # The schema leaves an undefined member open, as the contract's reader ignores it: only
+    # a closed copy of the schema, which the tests of qoryai/integrations use, refuses these.
+    test "a fixture that only a closed copy of the schema refuses is read" do
+      names = fixture_names("closed/*.json")
+      assert length(names) == 15
+
+      for name <- names, do: assert({:ok, %Description{}} = parse_fixture(name), name)
     end
 
     test "a fixture past a bound is refused before the schema is applied" do
@@ -59,7 +70,7 @@ defmodule Apiary.Integrations.DescriptionTest do
 
     test "a source role is refused where the schema refuses its shape" do
       names = fixture_names("invalid/description-source-*.json")
-      assert length(names) == 49
+      assert length(names) == 66
 
       for {name, kind, location} <- [
             {"arabic-letter-mark", :pattern, "#/roles/source/access"},
@@ -71,7 +82,6 @@ defmodule Apiary.Integrations.DescriptionTest do
             {"line-too-long", :maxLength, "#/roles/source/access"},
             {"program-upper-case", :pattern, "#/roles/source/program"},
             {"setup-no-help", :required, "#/roles/source/setup"},
-            {"undefined-member", :additionalProperties, "#/roles/source"},
             {"zero-width-space", :pattern, "#/roles/source/description"},
             {"item-noun-33-characters", :maxLength, "#/roles/source/item_noun/one"},
             {"item-noun-double-space", :pattern, "#/roles/source/item_noun/one"},
@@ -79,7 +89,6 @@ defmodule Apiary.Integrations.DescriptionTest do
             {"item-noun-leading-hyphen", :pattern, "#/roles/source/item_noun/one"},
             {"item-noun-no-other", :required, "#/roles/source/item_noun"},
             {"item-noun-non-ascii", :pattern, "#/roles/source/item_noun/one"},
-            {"item-noun-undefined-member", :additionalProperties, "#/roles/source/item_noun"},
             {"item-noun-upper-case", :pattern, "#/roles/source/item_noun/one"},
             {"item-noun-work-item", :not, "#/roles/source/item_noun/one"},
             {"item-noun-work-items-hyphen", :not, "#/roles/source/item_noun/other"},
@@ -91,8 +100,6 @@ defmodule Apiary.Integrations.DescriptionTest do
             {"collection-noun-leading-hyphen", :pattern, "#/roles/source/collection_noun/one"},
             {"collection-noun-no-other", :required, "#/roles/source/collection_noun"},
             {"collection-noun-non-ascii", :pattern, "#/roles/source/collection_noun/one"},
-            {"collection-noun-undefined-member", :additionalProperties,
-             "#/roles/source/collection_noun"},
             {"collection-noun-upper-case", :pattern, "#/roles/source/collection_noun/one"},
             {"collection-noun-work-item", :not, "#/roles/source/collection_noun/one"},
             {"collection-noun-work-items-hyphen", :not, "#/roles/source/collection_noun/other"},
@@ -101,10 +108,21 @@ defmodule Apiary.Integrations.DescriptionTest do
             {"guide-no-steps", :required, "#/roles/source/guide/connect"},
             {"guide-steps-11", :maxItems, "#/roles/source/guide/connect/steps"},
             {"guide-steps-empty", :minItems, "#/roles/source/guide/connect/steps"},
-            {"guide-undefined-member", :additionalProperties, "#/roles/source/guide/setup"},
             {"comments-false", :const, "#/roles/source/comments"},
             {"targets-false", :const, "#/roles/source/targets"},
-            {"targets-string", :const, "#/roles/source/targets"}
+            {"targets-string", :const, "#/roles/source/targets"},
+            {"change-kinds-empty", :minItems, "#/roles/source/change_kinds"},
+            {"change-kinds-string", :type, "#/roles/source/change_kinds"},
+            {"change-kinds-without-targets", :dependentRequired, "#/roles/source"},
+            {"change-kinds-duplicate", :uniqueItems, "#/roles/source/change_kinds"},
+            {"change-kinds-upper-case", :pattern, "#/roles/source/change_kinds/0"},
+            {"change-kinds-65-characters", :maxLength, "#/roles/source/change_kinds/0"},
+            {"change-kinds-17-kinds", :maxItems, "#/roles/source/change_kinds"},
+            {"apply-methods-empty", :minItems, "#/roles/source/apply/0/methods"},
+            {"apply-methods-duplicate", :uniqueItems, "#/roles/source/apply/0/methods"},
+            {"apply-methods-lower-case", :enum, "#/roles/source/apply/0/methods/0"},
+            {"apply-methods-unknown", :enum, "#/roles/source/apply/0/methods/0"},
+            {"apply-methods-string", :type, "#/roles/source/apply/0/methods"}
           ] do
         name = "invalid/description-source-#{name}.json"
         assert name in names
@@ -163,6 +181,28 @@ defmodule Apiary.Integrations.DescriptionTest do
                      unknown-role.json) do
         assert {:ok, description} = parse_fixture(name)
         refute Description.comments?(description), name
+      end
+    end
+
+    test "the applied titles of a source role: its map as sent, or nil where it has none" do
+      assert {:ok, applying} = parse_fixture("example-source-change-kinds.json")
+      assert Description.applied_titles(applying) == %{"reply" => "Case"}
+
+      for name <- ~w(example-source-targets.json example-source-comments.json
+                     acme-tracker.json unknown-role.json) do
+        assert {:ok, description} = parse_fixture(name)
+        assert Description.applied_titles(description) == nil, name
+      end
+    end
+
+    test "the change kinds of a source role: its list, or nil where it lists none" do
+      assert {:ok, applying} = parse_fixture("example-source-change-kinds.json")
+      assert Description.change_kinds(applying) == ["pull-request", "reply"]
+
+      for name <- ~w(example-source-targets.json example-source-comments.json
+                     acme-tracker.json unknown-role.json) do
+        assert {:ok, description} = parse_fixture(name)
+        assert Description.change_kinds(description) == nil, name
       end
     end
 
@@ -299,71 +339,11 @@ defmodule Apiary.Integrations.DescriptionTest do
     end
   end
 
-  # The files vendored from qoryai/integrations at the commit in `.integration-contract-ref`
-  # and in `test/fixtures/contract/integration/v1/.contract-ref`, by their SHA-256 there.
-  @integrations_ref "805a7bdb09a16441b8275857e9b50cdfe8227e2d"
-  @vendored_sha256 %{
-    "priv/contract/integration/description.schema.json" =>
-      "972bf687e27cdc33da52f74c33d4184426ba1f818edb03108b295de470ed5240",
-    "priv/contract/integration/definitions.schema.json" =>
-      "0e04d1d3e38af330351e585169decd78a9c629a8b1491a6ba86c0b910f2c16ff",
-    "priv/contract/integration/descriptions/anthropic.json" =>
-      "c2dd98613aa6adf530e7a8c92b63dfc4bd7aabb9d20635630205492c3cbe9f3f",
-    "priv/contract/integration/descriptions/claude-subscription.json" =>
-      "7587c681a2dcd69b4aff0a2abf06bdceb82bf45ce38e60eacceac0b35ed344de",
-    "priv/contract/integration/descriptions/deepseek.json" =>
-      "76841285dc0bbb74f74d20963793608c0e7cb6fba110887807551017bddd0972",
-    "priv/contract/integration/descriptions/litellm.json" =>
-      "8eb1c9dfec32169cefd9a4a66059696633883eb7d167b342fec4dc75150f8e00",
-    "priv/contract/integration/descriptions/openai-subscription.json" =>
-      "c09e9e41b23359a86a241c4e462d3d67e43f325ab7eec6fae275d788dbd2af47",
-    "priv/contract/integration/descriptions/openai.json" =>
-      "a6071435877a64d75384b8f5aae94a484ae3f22b0c250bc78e351fc67feb5147",
-    "priv/contract/integration/descriptions/openrouter.json" =>
-      "7f6c61e897edb6ff32cd519e33a49e821398fd27f4a6069fac5fd8499b86758f",
-    "test/fixtures/contract/integration/v1/changes-failed.schema.json" =>
-      "8ca580eaf26da82ddc439c40658b6b4ba0198706535a3abff194b25077c610eb",
-    "test/fixtures/contract/integration/v1/changes.schema.json" =>
-      "cfc7153e3b5d1f1e4bb966e351adea3694ceb8bfc625b28dd63685fb0adbf7f3",
-    "test/fixtures/contract/integration/v1/definitions.schema.json" =>
-      "0e04d1d3e38af330351e585169decd78a9c629a8b1491a6ba86c0b910f2c16ff",
-    "test/fixtures/contract/integration/v1/refusal.schema.json" =>
-      "c4c84ffc71e09fc3849232377c9536bd9523cedcb5973f63db3128e61f836a4f"
-  }
-
   @root Path.expand("../../..", __DIR__)
   @descriptions Path.join(@root, "priv/contract/integration/descriptions")
 
   defp vendored_description(name),
     do: @descriptions |> Path.join(name <> ".json") |> File.read!() |> Jason.decode!()
-
-  describe "the files vendored from the integrations" do
-    test "are the bytes of the pinned commit" do
-      ref =
-        @root
-        |> Path.join(".integration-contract-ref")
-        |> File.read!()
-        |> String.split("\n", trim: true)
-        |> Enum.reject(&String.starts_with?(&1, "#"))
-
-      assert ref == [@integrations_ref]
-
-      assert File.read!(Path.join(@root, "test/fixtures/contract/integration/v1/.contract-ref")) ==
-               @integrations_ref <> "\n"
-
-      vendored =
-        for dir <- ["priv/contract/integration", "test/fixtures/contract/integration/v1"],
-            path <- Path.wildcard(Path.join([@root, dir, "**", "*.json"])),
-            do: Path.relative_to(path, @root)
-
-      assert Enum.sort(vendored) == Enum.sort(Map.keys(@vendored_sha256))
-
-      for {path, sha256} <- @vendored_sha256 do
-        bytes = File.read!(Path.join(@root, path))
-        assert Base.encode16(:crypto.hash(:sha256, bytes), case: :lower) == sha256, path
-      end
-    end
-  end
 
   describe "a data description" do
     test "each vendored description of a model provider is read" do
@@ -386,9 +366,9 @@ defmodule Apiary.Integrations.DescriptionTest do
       end
     end
 
-    test "is refused with a role member the apis replaced" do
-      assert {:error, {:description_invalid, [{:schema, _}]}} =
-               parse_fixture("invalid/description-model-provider-role-key-variables.json")
+    test "reads a role member the apis replaced as an undefined member, and ignores it" do
+      assert {:ok, %Description{}} =
+               parse_fixture("closed/description-model-provider-role-key-variables.json")
 
       anthropic = vendored_description("anthropic")
 
@@ -399,7 +379,7 @@ defmodule Apiary.Integrations.DescriptionTest do
             {"hosts", ["api.anthropic.com"]},
             {"auth", %{"scheme" => "bearer"}}
           ] do
-        assert {:error, {:description_invalid, [{:schema, _}]}} =
+        assert {:ok, %Description{}} =
                  anthropic
                  |> put_in(["roles", "model_provider", member], value)
                  |> encode()
@@ -476,7 +456,7 @@ defmodule Apiary.Integrations.DescriptionTest do
       end
     end
 
-    test "is refused with a role that has a program, or with a program member" do
+    test "is refused with a source role on a data description, and ignores a program member" do
       assert {:error, {:description_invalid, [{:schema, _}]}} =
                parse_fixture("invalid/description-data-source.json")
 
@@ -489,11 +469,66 @@ defmodule Apiary.Integrations.DescriptionTest do
                |> encode()
                |> Description.parse()
 
-      assert {:error, {:description_invalid, [{:schema, _}]}} =
+      assert {:ok, %Description{}} =
                anthropic
                |> Map.put("program", "qory-anthropic")
                |> encode()
                |> Description.parse()
+    end
+  end
+
+  # The auth of a model provider's API is the Forager contract's `auth.schema.json`, open
+  # at its root: a reader ignores a member that it does not define, unless the auth's
+  # `must_understand` lists it. A run's configuration takes only the members that
+  # `Apiary.Runs.ProviderCredential.auth_members/0` lists.
+  describe "an API's auth" do
+    defp with_auth(auth) do
+      "anthropic"
+      |> vendored_description()
+      |> update_in(["roles", "model_provider", "apis"], fn [api | rest] ->
+        [Map.update!(api, "auth", &Map.merge(&1, auth)) | rest]
+      end)
+    end
+
+    test "is read with a member the contract does not define" do
+      assert {:ok, %Description{}} = parse(with_auth(%{"zz" => 1}))
+    end
+
+    test "is read with Must_Understand, a member the contract does not define either" do
+      assert {:ok, %Description{}} = parse(with_auth(%{"zz" => 1, "Must_Understand" => ["/zz"]}))
+    end
+
+    test "is read when its must_understand lists members the contract defines" do
+      for member <- Apiary.Runs.ProviderCredential.auth_members() do
+        assert {:ok, %Description{}} = parse(with_auth(%{"must_understand" => ["/" <> member]})),
+               member
+      end
+
+      assert {:ok, %Description{}} =
+               parse(with_auth(%{"must_understand" => ["/scheme", "/header"]}))
+    end
+
+    test "is refused when its must_understand lists a member the contract does not define" do
+      for list <- [["/zz"], ["/must_understand"], ["/scheme", "/zz"]] do
+        assert {:error, {:description_invalid, [{:schema, _}]}} =
+                 parse(with_auth(%{"zz" => 1, "must_understand" => list})),
+               inspect(list)
+      end
+    end
+
+    test "is read when the top-level must_understand lists it, and refused below it" do
+      assert Description.reads?("/roles/model_provider/apis/0/auth")
+
+      assert {:ok, %Description{}} =
+               "anthropic"
+               |> vendored_description()
+               |> Map.put("must_understand", ["/roles/model_provider/apis/0/auth"])
+               |> parse()
+
+      assert {:error, {:description_invalid, _}} =
+               with_auth(%{"zz" => 1})
+               |> Map.put("must_understand", ["/roles/model_provider/apis/0/auth/zz"])
+               |> parse()
     end
   end
 
@@ -523,6 +558,108 @@ defmodule Apiary.Integrations.DescriptionTest do
 
       assert {:ok, %Description{domains: ["software"]}} =
                parse(Map.put(minimal, "domains", ["software"]))
+    end
+
+    test "is read with a top-level member the schema does not define, as without it" do
+      assert {:ok, read} = parse(github_description())
+
+      for changed <- [
+            Map.put(github_description(), "publisher", "Acme"),
+            Map.put(github_description(), "zz", %{"a" => [1]}),
+            Map.put(github_description(), "Must_Understand", ["/zz"])
+          ] do
+        assert {:ok, changed_read} = parse(changed)
+        assert Map.drop(changed_read, [:document]) == Map.drop(read, [:document])
+      end
+    end
+
+    # The pointers the schema's `must_understand` allows and Qory Apiary does not read.
+    @not_read ~w(
+      /links /links/# /links/#/system /links/#/template
+      /roles/model_provider/key_lifetime_days /roles/model_provider/apis/#/oauth_refresh/scope
+      /roles/source/connect /roles/source/credential_scope /roles/source/description
+      /roles/source/disconnect /roles/source/program /roles/source/setup
+      /roles/source/setup/command /roles/source/setup/help /roles/source/start
+    )
+
+    defp listing(pointer), do: Map.put(github_description(), "must_understand", [pointer])
+
+    # A pointer of `pointer`'s form: `0` for an index, `a` for a member name, `/a/b` below.
+    defp instance(pointer) do
+      pointer
+      |> String.replace("/**", "/a/b")
+      |> String.replace("#", "0")
+      |> String.replace("*", "a")
+    end
+
+    test "Qory Apiary reads every pointer the schema allows but the ones it does not read" do
+      schema =
+        Apiary.MustUnderstandPointers.schema(
+          Path.expand("../../../priv/contract/integration/description.schema.json", __DIR__)
+        )
+
+      # Below `settings`, which the schema allows at any depth, Qory Apiary reads only a
+      # part: the tests below hold it.
+      not_read =
+        for pointer <- schema,
+            pointer != "/settings/**",
+            not Description.reads?(instance(pointer)),
+            do: pointer
+
+      assert "/settings/**" in schema
+      assert Enum.sort(not_read) == Enum.sort(@not_read)
+    end
+
+    test "is read when its must_understand lists only members Qory Apiary reads" do
+      for list <- [[], ["/name", "/version"], ["/roles/credential/argument", "/settings"]],
+          do: assert({:ok, _} = parse(Map.put(github_description(), "must_understand", list)))
+
+      for pointer <- Description.read_pointers() do
+        assert {:ok, _} = parse(listing(instance(pointer))), pointer
+      end
+
+      # Below `settings`: each property's schema, and what the properties refer to.
+      for pointer <- ~w(/settings/properties/api_url/maxLength /settings/properties/a/b/c
+                        /settings/$defs/host /settings/definitions/host /settings/$id) do
+        assert {:ok, _} = parse(listing(pointer)), pointer
+      end
+    end
+
+    test "is read when its must_understand lists applied_titles, and keeps the titles" do
+      document =
+        "example-source-change-kinds.json"
+        |> contract_description()
+        |> Map.put("must_understand", [
+          "/roles/source/change_kinds",
+          "/roles/source/applied_titles",
+          "/roles/source/applied_titles/reply"
+        ])
+
+      assert {:ok, description} = parse(document)
+      assert Description.applied_titles(description) == %{"reply" => "Case"}
+
+      # A pointer to a member the schema does not define, beside them, is still refused.
+      for pointer <- ["/roles/source/zz", "/roles/source/applied_titles/reply/zz"] do
+        listed = Map.update!(document, "must_understand", &(&1 ++ [pointer]))
+        assert {:error, {:description_invalid, _}} = parse(listed), pointer
+      end
+    end
+
+    test "is refused when its must_understand lists a member Qory Apiary does not read" do
+      # Each a pointer the schema allows, refused as one Qory Apiary does not read.
+      for pointer <-
+            Enum.map(@not_read, &instance/1) ++
+              ~w(/settings/zz /settings/required /settings/type /settings/oneOf) do
+        assert {:error, {:description_invalid, problems}} = parse(listing(pointer)), pointer
+        assert {:must_understand, pointer} in problems, pointer
+      end
+
+      # A pointer the schema does not allow, refused by the schema.
+      for list <- [["/zz"], ["/name", "/zz"], ["/roles/source/setup/zz"]] do
+        assert {:error, {:description_invalid, _}} =
+                 parse(Map.put(github_description(), "must_understand", list)),
+               inspect(list)
+      end
     end
 
     test "is read with a role Qory Apiary does not know, which it leaves as it is" do
@@ -560,17 +697,16 @@ defmodule Apiary.Integrations.DescriptionTest do
       assert tracker.secrets == [%{name: "api_key", title: "API key"}]
     end
 
-    test "is refused with a publisher, or any other member the contract does not have" do
-      assert {:error, {:description_invalid, [{:schema, _}]}} =
+    test "ignores a publisher, or any other member the contract does not have" do
+      assert {:ok, %Description{}} =
                parse(github_description(%{"publisher" => %{"name" => "Qory"}}))
 
-      assert {:error, {:description_invalid, [{:schema, _}]}} =
-               parse(github_description(%{"ways" => ["credential"]}))
+      assert {:ok, %Description{}} = parse(github_description(%{"ways" => ["credential"]}))
     end
 
-    test "is refused when its credential role lists settings or requires any" do
+    test "ignores a member of its credential role that the contract does not have" do
       for {key, value} <- [{"settings", ["app_id"]}, {"required", ["app_id"]}] do
-        assert {:error, {:description_invalid, [{:schema, _}]}} =
+        assert {:ok, %Description{}} =
                  parse(put_in(github_description(), ["roles", "credential", key], value))
       end
     end

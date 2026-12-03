@@ -7,13 +7,16 @@ defmodule Apiary.Lingo.Domain.Software do
   other label, sent by Forager beside them, names nothing here. The `repositories` label,
   which Qory may add to a run (`paths_label/0`), names nothing here either.
 
-  A work item needs a target, its repository. The target's rules are those of the run
-  variables `QORY_RUN_SYSTEM` and `QORY_RUN_REPOSITORIES`: the system a host name, the
-  path `owner/name` with no segment that starts with a dash. Take in checks them, and a
+  A work item needs a target, its repository, which has an address: a target without
+  one breaks the domain's rules. The address's rules are those of the run variables
+  `QORY_RUN_SYSTEM` and `QORY_RUN_REPOSITORIES`: the system a host name, the path
+  `owner/name` with no segment that starts with a dash. Take in checks them, and a
   claim checks them again with the further repositories. A collection's environment
   is prebuilt, and a target may have a harness file at its root.
 
-  Its workspace type is Qory's `qory.software` (`definition/0`).
+  Its workspace type is Qory's `qory.software` (`definition/0`). The type settings of a
+  session of a stage's run have `full_suite`, whether the full test suite runs after the
+  session (`type_settings/1`).
   """
   # Qory adds the `repositories` label to a run a claim registers, with the `factory` feature.
   @behaviour Apiary.Lingo.Domain
@@ -70,12 +73,15 @@ defmodule Apiary.Lingo.Domain.Software do
   def target_required?, do: true
 
   @impl true
-  def check_target(target) do
-    case RunVariables.for_target(target) do
+  def check_target(%{system: system, path: path}) when is_binary(system) and is_binary(path) do
+    case RunVariables.for_target(%{system: system, path: path}) do
       {:ok, _variables} -> :ok
       {:error, _rule} -> {:error, :target_invalid}
     end
   end
+
+  # A repository has an address: a target without one is no repository.
+  def check_target(_no_address), do: {:error, :target_invalid}
 
   @impl true
   def run_variables(target, picked), do: RunVariables.for_target(target, picked)
@@ -87,5 +93,30 @@ defmodule Apiary.Lingo.Domain.Software do
   def harness_file?, do: true
 
   @impl true
+  def pushes?, do: true
+
+  @impl true
+  def target_noun, do: "repository"
+
+  @impl true
+  def copy_noun, do: "checkout"
+
+  @impl true
   def definition, do: Definition.qory("qory.software")
+
+  # `full_suite` is true for a run with `write` access, for an entry of a loop's body
+  # (`loop_entry` an index), a loop, or an entry with `first_attempt: true`. A run that
+  # reads or does not push runs none. A run of Explore follows the same rule.
+  @impl true
+  def type_settings(%{level: level, entry: entry, loop_entry: loop_entry}),
+    do: %{"full_suite" => full_suite?(level, entry, loop_entry)}
+
+  @impl true
+  def type_settings_values, do: [%{"full_suite" => true}, %{"full_suite" => false}]
+
+  defp full_suite?(level, _entry, _loop_entry) when level != :write, do: false
+  defp full_suite?(_level, _entry, loop_entry) when is_integer(loop_entry), do: true
+  defp full_suite?(_level, %{"loop" => _loop}, nil), do: true
+  defp full_suite?(_level, %{"first_attempt" => true}, nil), do: true
+  defp full_suite?(_level, _entry, nil), do: false
 end
