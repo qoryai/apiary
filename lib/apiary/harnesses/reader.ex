@@ -46,7 +46,7 @@ defmodule Apiary.Harnesses.Reader do
   An empty file is a file with no value: `harness/1` and `exports/1` read it as `:none`.
   The `modules` of `exports` have no refusal: `exports/1` returns `:invalid` for them.
   An entry of `modules` is a module's name, or a map of its name and its `path`, the
-  module's folder below the modules folder, as qory reads `exports.modules`.
+  module's folder below the modules folder.
 
   ## A factory's process.yaml
 
@@ -126,9 +126,9 @@ defmodule Apiary.Harnesses.Reader do
   @typedoc """
   The `exports` of a root file: `dir`, nil for the root, one folder, or a map of the
   `"stacks"` and `"modules"` folders; `stacks`, the names of the stacks it exports;
-  `modules`, the names of the modules it exports, or `:invalid` for a list that qory
-  refuses (`exports/1`); and `paths`, the folder of each module listed with a path, by
-  name, relative to the modules folder.
+  `modules`, the names of the modules it exports, or `:invalid` for a value `exports/1`
+  does not take; and `paths`, the folder of each module listed with a path, by name,
+  relative to the modules folder.
   """
   @type exports :: %{
           dir: nil | String.t() | %{String.t() => String.t()},
@@ -309,13 +309,14 @@ defmodule Apiary.Harnesses.Reader do
   to text: qory reads `0x10` as the name `"0x10"`, and this module as the integer 16.
 
   A map entry, such as `{name: nextjs, path: software-factory/technologies/nextjs}`, puts
-  its name in `modules` and its path in `paths`. As qory's exports check a map entry,
-  `modules` is `:invalid` when a map has a key other than `name` and `path`, lacks one of
-  them, has a name that is not one path segment (`segment?/1`), or has a path that is
+  its name in `modules` and its path in `paths`. `modules` is `:invalid` when a map has a
+  key other than `name` and `path`, lacks one of them, has a name or a path that is not
+  text, has a name that is not one path segment (`segment?/1`), or has a path that is
   empty, starts with `/`, contains a backslash, or has an empty, `.` or `..` folder. It is
   `:invalid` too when the name of a map entry is listed again, in either form. A name
-  listed twice without a map, or one that is not one path segment, keeps `modules` as it
-  is: `module_file/3` refuses such a name.
+  without a map that is listed twice or is not one path segment keeps `modules` as it is:
+  a read of the templates takes a name once, and `module_file/3` refuses a name that is
+  not one path segment.
   """
   @spec exports(binary) :: {:ok, exports} | :none | {:error, reason}
   def exports(bytes) when is_binary(bytes) do
@@ -344,8 +345,8 @@ defmodule Apiary.Harnesses.Reader do
 
   defp names?(names), do: is_list(names) and Enum.all?(names, &is_binary/1)
 
-  # The names of `modules` and the paths of its map entries, `{:invalid, %{}}` for a list
-  # qory refuses. `modules:` with no value lists no modules, as qory reads it.
+  # The names of `modules` and the paths of its map entries, `{:invalid, %{}}` for a value
+  # `exports/1` does not take. `modules:` with no value lists no modules, as qory reads it.
   defp modules(nil), do: {[], %{}}
 
   defp modules(modules) when is_list(modules) do

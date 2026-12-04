@@ -298,7 +298,7 @@ defmodule Apiary.Harnesses.ReaderTest do
              }
     end
 
-    test "reads modules as :invalid where qory refuses a map entry" do
+    test "reads modules as :invalid for a map entry with a wrong key, name or path" do
       for entry <- [
             "{name: nextjs}",
             "{path: technologies/nextjs}",
@@ -439,6 +439,12 @@ defmodule Apiary.Harnesses.ReaderTest do
 
       assert Reader.module_file(exports, "nextjs", "process.yaml") ==
                {:ok, "harness/modules/software-factory/technologies/nextjs/process.yaml"}
+
+      map_dir = "exports:\n  dir: {stacks: s, modules: delivered/./modules}\n"
+      {:ok, exports} = Reader.exports(map_dir <> String.trim_leading(root, "exports:\n"))
+
+      assert Reader.module_file(exports, "nextjs", "process.yaml") ==
+               {:ok, "delivered/modules/software-factory/technologies/nextjs/process.yaml"}
     end
 
     test "refuses a file outside the module's folder" do

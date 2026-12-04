@@ -261,7 +261,7 @@ defmodule Apiary.Stacks.Sources do
       failed, or the file does not pass `Apiary.Harnesses.Reader.template/1` for a reason
       that is about no entry of `artifact_types` with a name;
     * `:modules_invalid`: the `modules` of `exports` are not a list of names and maps of a
-      name and a path that qory takes (`Apiary.Harnesses.Reader.exports/1`).
+      name and a path, as `Apiary.Harnesses.Reader.exports/1` takes them.
   """
   @type not_readable :: %{
           module: String.t() | nil,
