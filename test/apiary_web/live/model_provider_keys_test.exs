@@ -28,6 +28,8 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
   end
 
   @key "sk-ant-keys-page-0123456789abcdef"
+  # The identity line of a key with the value @key: the name of a key without a label.
+  @line "Claude subscription token · …cdef"
 
   setup :register_and_log_in_user
 
@@ -117,11 +119,13 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
                "New model provider key"
              )
 
-      assert text(lv, "#key-#{nw.first}-name") == "key-1"
+      assert text(lv, "#key-#{nw.first}-name") == @line
+      refute has_element?(lv, "#key-#{nw.first}-identity")
+      refute render(lv) =~ "key-1"
       assert text(lv, "#key-#{nw.first}-provider") == "Claude subscription token"
       assert text(lv, "#key-#{nw.first}-workspaces") == "Every workspace"
       assert text(lv, "#key-#{nw.first}-state") == "Available"
-      assert text(lv, "#key-#{nw.second}-name") == "key-2"
+      assert text(lv, "#key-#{nw.second}-name") == @line
       assert text(lv, "#key-#{nw.second}-workspaces") == scope.workspace.name
 
       edit =
@@ -203,7 +207,7 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
 
       {:ok, lv, _html} = live(conn, list_path(scope))
 
-      assert text(lv, "#key-#{nw.first}-name") == "key-1"
+      assert text(lv, "#key-#{nw.first}-name") == @line
       refute has_element?(lv, "#new-model-provider")
       refute has_element?(lv, "#key-#{nw.first}-edit")
       refute has_element?(lv, "#key-#{nw.first}-remove")
@@ -269,7 +273,7 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
         |> render_submit()
         |> follow_redirect(conn, list_path(scope))
 
-      assert render(list) =~ "key-1 is added."
+      assert render(list) =~ "#{@line} is added."
 
       assert {:ok, [provider]} = Connections.list_providers(scope)
       assert Connections.workspace_ids_of(provider) == [scope.workspace.id]
@@ -350,7 +354,7 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
         |> render_submit()
         |> follow_redirect(conn, list_path(scope))
 
-      assert render(list) =~ "key-2 is added."
+      assert render(list) =~ "#{@line} is added."
       {:ok, providers} = Connections.list_providers(scope)
       assert Enum.any?(providers, &(&1.applies_to == "all"))
     end
@@ -406,7 +410,7 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
         |> render_submit()
         |> follow_redirect(conn, list_path(scope))
 
-      assert render(lv) =~ "key-3 is added."
+      assert render(lv) =~ "#{@line} is added."
       third = row(nw.every, "key-3")
       assert text(lv, "#key-#{third}-workspaces") == "Every workspace"
       assert {:ok, [_, _]} = Connections.list_providers(scope)
@@ -422,7 +426,7 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
       lv |> element("#key-#{nw.second}-remove") |> render_click()
 
       confirm = "#key-#{nw.second}-confirm"
-      assert text(lv, "#{confirm}-question") == "Remove key-2?"
+      assert text(lv, "#{confirm}-question") == "Remove #{@line}?"
       assert text(lv, "#{confirm}-sub") == "Runs in #{scope.workspace.name} stop using it."
       assert has_element?(lv, "#key-#{nw.second}-remove-confirm", "Remove key")
 
@@ -479,7 +483,7 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
 
       assert text(lv, "#keys-refusal") ==
                "Add another key, or choose another provider in Workspace settings › Model, " <>
-                 "then remove key-2. It is the last Claude subscription token key for " <>
+                 "then remove #{@line}. It is the last Claude subscription token key for " <>
                  "#{scope.workspace.name}."
 
       assert has_element?(lv, "#key-#{nw.second}-name")
@@ -499,7 +503,7 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
 
       assert text(lv, "#keys-refusal") ==
                "Add another key for every workspace in #{scope.organisation.name}, then remove " <>
-                 "key-1. The organisation's default model uses Claude subscription token."
+                 "#{@line}. The organisation's default model uses Claude subscription token."
 
       assert has_element?(lv, "#key-#{nw.first}-name")
     end
@@ -571,7 +575,7 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
       lv |> form("#key-form", key: %{reach: "all"}) |> render_submit()
 
       assert text(lv, "#key-refusal") ==
-               "Wait until the runs that use key-1 end, then change its workspaces."
+               "Wait until the runs that use #{@line} end, then change its workspaces."
 
       assert Repo.get!(Value, checkout_row).secret_id == checkout.secret_id
 
@@ -593,7 +597,7 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
 
       assert text(lv, "#key-refusal") ==
                "Add another key for every workspace in #{scope.organisation.name}, then " <>
-                 "change the workspaces of key-2. The organisation's default model uses " <>
+                 "change the workspaces of #{@line}. The organisation's default model uses " <>
                  "Claude subscription token."
 
       assert Repo.get!(Value, every_row).secret_id == every.secret_id
@@ -630,16 +634,18 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
       refute has_element?(lv, "#key-workspace-list")
     end
 
-    test "the fields are New value, Workspaces, Resets, Pause for and Use up to, in that order, with no Name",
+    test "the fields are Name, New value, Workspaces, Resets, Pause for and Use up to, in that order",
          ctx do
       %{conn: conn, scope: scope} = ctx
 
       {checkout, row_id} = add!(scope, only([scope.workspace]))
       {:ok, lv, html} = live(conn, edit_path(scope, checkout, row_id))
-      refute has_element?(lv, "#key-name")
-      refute has_element?(lv, "#key-form label", "Name")
+      assert has_element?(lv, "#key-form label[for=key-name]", "Name")
       assert has_element?(lv, "fieldset#key-workspaces")
       assert in_order?(html, ~s{id="key-workspaces"})
+      {name_at, _length} = :binary.match(html, ~s{id="key-name"})
+      {value_at, _length} = :binary.match(html, ~s{id="key-value-})
+      assert name_at < value_at
     end
 
     test "Save with other workspaces moves the key, its settings kept", ctx do
@@ -666,8 +672,7 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
         |> render_submit()
         |> follow_redirect(conn, list_path(scope))
 
-      assert render(list) =~ "key-3"
-      assert render(list) =~ "is saved."
+      assert render(list) =~ "#{@line} is saved."
 
       # key-3 joins key-2 in the provider for Checkout.
       assert Repo.all(
@@ -699,7 +704,7 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
 
       assert text(lv, "#key-refusal") ==
                "Add another key, or choose another provider in Workspace settings › Model, " <>
-                 "then change the workspaces of key-2. It is the last Claude subscription " <>
+                 "then change the workspaces of #{@line}. It is the last Claude subscription " <>
                  "token key for #{scope.workspace.name}."
 
       assert Repo.get!(Value, nw.second).secret_id == nw.checkout.secret_id
@@ -724,8 +729,7 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
       {:ok, _choice} =
         ModelChoicesFixtures.put_choice(scope, :organisation, %{provider: shared.public_id})
 
-      [%Value{id: row_id, value_id: value_id}] =
-        Repo.all(from v in Value, where: v.secret_id == ^shared.secret_id)
+      [%Value{id: row_id}] = Repo.all(from v in Value, where: v.secret_id == ^shared.secret_id)
 
       {:ok, lv, _html} = live(conn, edit_path(scope, shared, row_id))
 
@@ -735,7 +739,7 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
 
       assert text(lv, "#key-refusal") ==
                "Add another key for every workspace in #{scope.organisation.name}, then " <>
-                 "change the workspaces of #{value_id}. The organisation's default model " <>
+                 "change the workspaces of #{@line}. The organisation's default model " <>
                  "uses Claude subscription token."
 
       assert Repo.get!(Value, row_id).secret_id == shared.secret_id
@@ -757,7 +761,7 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
       |> render_submit()
 
       assert text(lv, "#key-refusal") ==
-               "Wait until the runs that use key-2 end, then change its workspaces."
+               "Wait until the runs that use #{@line} end, then change its workspaces."
 
       assert Repo.get!(Value, nw.second).secret_id == nw.checkout.secret_id
     end
@@ -879,7 +883,7 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
 
       # The line of the moved key, under its new value id in the provider it moved to.
       assert text(list, "#flash-info") =~
-               "#{Apiary.ModelKeys.Identity.for_value_id(every, "key-2")} is saved."
+               "#{Apiary.ModelKeys.Identity.name_for_value_id(every, "key-2")} is saved."
 
       assert text(list, "#flash-info") =~ "…cdef"
       assert row(every, "key-1") == other

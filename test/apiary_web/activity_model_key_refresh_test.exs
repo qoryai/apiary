@@ -113,6 +113,24 @@ defmodule ApiaryWeb.ActivityModelKeyRefreshTest do
     end
   end
 
+  describe "an entry with the key's name" do
+    test "names the key by it, not by its identity line" do
+      details = Map.merge(@with_identity, %{"label" => "Night runs", "outcome" => "refreshed"})
+      assert sentence(details) == "Qory Apiary refreshed the sign-in of Night runs"
+
+      details =
+        Map.merge(@with_identity, %{
+          "label" => "Night runs",
+          "outcome" => "sign_in_needed",
+          "cause" => "invalid_grant"
+        })
+
+      assert sentence(details) ==
+               "Sign in again on Night runs: Qory Apiary could not refresh its sign-in, " <>
+                 "because OpenAI no longer accepts this sign-in (invalid_grant)"
+    end
+  end
+
   describe "an entry written before the identity line" do
     test "keeps its words, with the key's value id and the provider's name" do
       assert sentence(Map.put(@details, "outcome", "refreshed")) ==

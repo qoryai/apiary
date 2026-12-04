@@ -444,7 +444,7 @@ defmodule ApiaryWeb.ProviderLoginTest do
       assert text(lv, "#new-provider-sign-in-start") == "Sign in with ChatGPT"
       assert text(lv, "#new-provider-sign-in-hint") == @hint
       refute has_element?(lv, "#new-provider-form input[type=password]")
-      refute has_element?(lv, "#new-provider-form label", "Name")
+      assert has_element?(lv, ~s{#new-provider-form label[for="new-provider-name"]}, "Name")
       refute render(lv) =~ "Sign-in"
       refute render(lv) =~ "auth.json"
 
@@ -468,7 +468,7 @@ defmodule ApiaryWeb.ProviderLoginTest do
         capture_log(fn ->
           lv |> form("#new-provider-form") |> render_submit()
           flash = assert_redirect(lv, base(scope))
-          assert flash["info"] == "key-1 is added."
+          assert flash["info"] == "OpenAI subscription · dana@example.com is added."
         end)
 
       refute_tokens(log, tokens)

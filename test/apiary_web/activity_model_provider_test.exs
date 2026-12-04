@@ -114,4 +114,53 @@ defmodule ApiaryWeb.ActivityModelProviderTest do
       assert changed.(%{}, %{}, details.("provider_created", %{})) == nil
     end
   end
+
+  test "an entry with the key's name shows the name, and one without it the identity line" do
+    for action <- @actions do
+      details = &entry(action, &1, &2).details
+      changed = &changed(action, &1, &2, &3)
+      line = "Anthropic API · …9c2e"
+
+      assert changed.(
+               nil,
+               %{"value_id" => "key-2"},
+               details.("provider_keys_changed", %{
+                 "value_id" => "key-2",
+                 "identity" => line,
+                 "label" => "Night runs"
+               })
+             ) == [{:m, "Night runs"}]
+
+      assert changed.(
+               %{"connection_id" => "con_0123456789abcdef"},
+               %{"connection_id" => "con_fedcba9876543210"},
+               details.("provider_key_moved", %{
+                 "value_id" => "key-2",
+                 "identity" => line,
+                 "label" => "Night runs"
+               })
+             ) == [{:m, "Night runs"}]
+
+      # A change of the default key names the keys it went from and to.
+      assert changed.(
+               %{"default_value_id" => "key-1"},
+               %{"default_value_id" => "key-2"},
+               details.("provider_default_key_changed", %{
+                 "from_identity" => line,
+                 "from_label" => "Team subscription",
+                 "identity" => line,
+                 "label" => "Night runs"
+               })
+             ) == Describer.from_to("Team subscription", "Night runs")
+
+      assert changed.(
+               %{"default_value_id" => "key-1"},
+               %{"default_value_id" => "key-2"},
+               details.("provider_default_key_changed", %{
+                 "from_identity" => "Anthropic API · …1111",
+                 "identity" => line
+               })
+             ) == Describer.from_to("Anthropic API · …1111", line)
+    end
+  end
 end

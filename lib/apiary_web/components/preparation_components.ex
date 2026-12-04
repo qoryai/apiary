@@ -1287,7 +1287,7 @@ defmodule ApiaryWeb.PreparationComponents do
         time: cooldown_time(until)
       )
 
-  # The key's identity line is a link to the key's edit page.
+  # The key's name, its label or else its identity line, is a link to the key's edit page.
   defp waiting_words({:sign_in, key, path}),
     do:
       rich_gettext(

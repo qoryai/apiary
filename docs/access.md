@@ -564,12 +564,13 @@ stay known to such a gateway, and are accepted:
 A model provider's keys are values of its secret (`Apiary.ModelKeys`), and their pages
 need the features `factory` and `secrets`. Every member reads Organisation settings ›
 Model provider keys, one row per key with its name, provider, workspaces and state
-(`connection.read`). A run's page and the Activity page show a key as its identity
-line, which for a pasted API key has its last 4 characters (none when those are a
-control character, a format character or a line or paragraph separator) and for a
-sign-in has the email of the ChatGPT account, so members see those, never the key or a
-token. Adding a key,
-changing its value, its Resets, its Pause for and its Use up to, and removing it, are
+(`connection.read`). A key's name is the name a person gave it, else its identity line,
+which for a pasted API key has its last 4 characters (none when those are a control
+character, a format character or a line or paragraph separator) and for a sign-in has
+the email of the ChatGPT account. The list shows the identity line under a key's name,
+and a run's page and the Activity page show a key by its name, so members see those,
+never the key or a token. Adding a key,
+changing its name, its value, its Resets, its Pause for and its Use up to, and removing it, are
 `provider.write`, owners' and admins', checked at the organisation: **New model provider
 key** and **Remove** on the list, and **Edit key**
 (`ApiaryWeb.ProviderLive.Key`); and **Change value** and **Delete value** of the
@@ -589,9 +590,10 @@ workspaces less the ones marked for deletion moves nothing, and the marked ones 
 key for every workspace gets chosen workspaces only from a person who reaches every
 workspace; for anyone else the save returns `:forbidden` and changes nothing. A move
 leaves a `provider_key_moved` entry on the provider the key moved to, with the public
-ids of both providers and of their workspaces, the key's name and its identity line.
-Where the keys of that provider already use the key's name, the key gets the next free
-name `key-<n>` first, in the same transaction, and the entry has that name.
+ids of both providers and of their workspaces, the key's value id, its identity line and
+its name, where it has one. Where the keys of that provider already use the key's value
+id, the key gets the next free value id `key-<n>` first, in the same transaction, and the
+entry has that value id; no page shows it.
 The rest is by case: `provider_created` for a new provider; the old provider's
 `provider_default_key_changed` when the key was its default and it keeps other keys;
 the old provider's `provider_keys_changed` when it keeps other keys, or its

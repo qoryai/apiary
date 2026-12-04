@@ -1,8 +1,9 @@
 defmodule ApiaryWeb.ProviderLive.Index do
   # Organisation settings › Model provider keys, with the features `factory` and `secrets`:
   # the organisation's model provider keys (`:index`), one row per key, in the order they
-  # were added: Key, its value id (`key-<n>`), a link to Edit key
-  # (`ApiaryWeb.ProviderLive.Key`); Provider, the title of its provider's kind; Workspaces,
+  # were added: Key, its name (`Apiary.ModelKeys.Identity.display_name/2`), a link to Edit
+  # key (`ApiaryWeb.ProviderLive.Key`), with the identity line under a key that has a
+  # label; Provider, the title of its provider's kind; Workspaces,
   # "Every workspace" or the names of the workspaces its provider reaches, the first two
   # and "and 3 more" past three; State, in the words of
   # `ApiaryWeb.ModelKeyComponents.state_line/1`, or Needs a new key, or the key's sign-in
@@ -12,14 +13,15 @@ defmodule ApiaryWeb.ProviderLive.Index do
   # the key (`Apiary.Connections.remove_key/3`); a refusal shows above the table.
   #
   # New model provider key (`:new`), a separate page, adds one key
-  # (`Apiary.Connections.add_key/2`): Provider; an Address for a provider whose description
-  # has an address setting, such as LiteLLM; Key; Workspaces, where the edition shows the
+  # (`Apiary.Connections.add_key/2`): Provider; Name (optional), the key's label; an Address
+  # for a provider whose description has an address setting, such as LiteLLM; Key;
+  # Workspaces, where the edition shows the
   # setting (`c:Apiary.Edition.scope_setting?/1`), also with one workspace: "Every
   # workspace in <organisation>" or "Only these workspaces", a checkbox per workspace, the
   # scope's workspace ticked first; then Resets, Pause for and Use up to
   # (`ApiaryWeb.ModelKeyComponents.settings_fields/1`). Without Workspaces, the key serves
   # the scope's workspace. `add_key/2` sets the provider that has the key, and its value
-  # id; the list shows "key-3 is added." With no workspace in the scope the page shows no
+  # id; the list shows "Team subscription is added.", with the key's name. With no workspace in the scope the page shows no
   # form, and a line reads that a workspace comes first. Beside the form, About model
   # provider keys has what a key is for and where to get the chosen provider's key.
   #
@@ -50,13 +52,13 @@ defmodule ApiaryWeb.ProviderLive.Index do
   alias Apiary.{Access, Connections, ModelKeys, Organisations}
   alias Apiary.Connections.Connection
   alias Apiary.Kinds.{Provider, Providers}
-  alias Apiary.ModelKeys.Login
+  alias Apiary.ModelKeys.{Identity, Login}
   alias Apiary.Secrets.Value
   alias ApiaryWeb.IntegrationLive.Common
   alias ApiaryWeb.{ModelKeyComponents, ModelKeyDevice, SettingsComponents, UserAuth}
 
   # The fields of the form, besides the address settings of the chosen provider.
-  @fields ["provider", "key", "reach", "workspace_ids" | ModelKeyComponents.fields()]
+  @fields ["provider", "name", "key", "reach", "workspace_ids" | ModelKeyComponents.fields()]
 
   @impl true
   def mount(_params, _session, %{assigns: %{live_action: :moved}} = socket),
@@ -182,10 +184,13 @@ defmodule ApiaryWeb.ProviderLive.Index do
       new_key = ModelKeyComponents.new_key(Map.get(rejections, key.id), provider)
       # A sign-in rejected by the provider shows as a sign-in that needs a new one.
       rejected = if(match?({:sign_in_needed, _}, new_key), do: new_key)
+      identity = Identity.of(provider, key, logins)
 
       %{
         id: key.id,
-        name: key.value_id,
+        name: Identity.display_name(key, identity),
+        # The identity line under a key's label.
+        identity: if(key.label, do: identity),
         number: Value.key_number(key.value_id) || 0,
         added: key.inserted_at,
         provider: provider,
@@ -334,14 +339,22 @@ defmodule ApiaryWeb.ProviderLive.Index do
     end
   end
 
-  # The errors of the Key, or of the sign-in, as `Apiary.Connections.add_key/2` checks it.
+  # The errors of the Name and of the Key, or of the sign-in, as
+  # `Apiary.Connections.add_key/2` checks them.
   defp key_errors(socket, params) do
     value = ModelKeyDevice.value(socket, login?(socket.assigns.chosen), params["key"])
 
-    %Value{}
-    |> Value.changeset(%{"value" => Connections.trim_key(value)})
-    |> field_errors()
+    name_errors(params["name"]) ++
+      (%Value{}
+       |> Value.changeset(%{"value" => Connections.trim_key(value)})
+       |> field_errors())
   end
+
+  @doc false
+  # name_errors/1 is the errors of a key's Name, `name`, as
+  # `Apiary.Secrets.Value.label_changeset/2` checks it. Edit key calls it too.
+  def name_errors(name),
+    do: %Value{} |> Value.label_changeset(%{"label" => name}) |> field_errors()
 
   defp blank?(value), do: String.trim(value || "") == ""
 
@@ -351,16 +364,20 @@ defmodule ApiaryWeb.ProviderLive.Index do
     attrs =
       Map.merge(reach(socket.assigns, params), %{
         "provider" => params["provider"],
+        "label" => params["name"],
         "value" => ModelKeyDevice.value(socket, login?(socket.assigns.chosen), params["key"]),
         "settings" => Map.new(address_names(params["provider"]), &{&1, params[&1] || ""}),
         "key_settings" => key_settings
       })
 
     case Connections.add_key(scope, attrs) do
-      {:ok, _provider, value_id} ->
+      {:ok, provider, value_id} ->
         {:noreply,
          socket
-         |> put_flash(:info, gettext("%{name} is added.", name: value_id))
+         |> put_flash(
+           :info,
+           gettext("%{name} is added.", name: Identity.name_for_value_id(provider, value_id))
+         )
          |> push_navigate(to: list_path(scope))}
 
       {:error, %Ecto.Changeset{data: %Apiary.ModelKeys.Setting{}} = changeset} ->
@@ -459,7 +476,8 @@ defmodule ApiaryWeb.ProviderLive.Index do
 
   @doc false
   # field_errors/1 is the errors of a refused key, each on the field it is about: the
-  # keys' secret's and the key's on Key, the settings' on the first address field.
+  # key's label's on Name, the keys' secret's and the key's on Key, the settings' on the
+  # first address field.
   def field_errors(%Ecto.Changeset{data: %Apiary.Secrets.Secret{}} = changeset) do
     nested =
       for %Ecto.Changeset{errors: errors} <- List.wrap(changeset.changes[:values]),
@@ -470,7 +488,7 @@ defmodule ApiaryWeb.ProviderLive.Index do
   end
 
   def field_errors(%Ecto.Changeset{data: %Value{}} = changeset),
-    do: for({_field, error} <- changeset.errors, do: {:key, error})
+    do: for({field, error} <- changeset.errors, do: {value_field(field), error})
 
   def field_errors(%Ecto.Changeset{errors: errors} = changeset) do
     address =
@@ -482,6 +500,12 @@ defmodule ApiaryWeb.ProviderLive.Index do
     for {field, error} <- errors,
         do: {if(field == :settings, do: address, else: :provider), error}
   end
+
+  @doc false
+  # value_field/1 is the form's field of an error of a key's value row: Name for its label,
+  # else Key. Edit key calls it too.
+  def value_field(:label), do: :name
+  def value_field(_field), do: :key
 
   defp list_path(scope), do: ~p"/#{scope.organisation}/settings/model-providers"
   defp new_path(scope), do: ~p"/#{scope.organisation}/settings/model-providers/new"
@@ -553,6 +577,7 @@ defmodule ApiaryWeb.ProviderLive.Index do
             label={gettext("Provider")}
             options={provider_options()}
           />
+          <.name_field field={@form[:name]} id="new-provider-name" />
           <.input
             :for={name <- (@chosen && Provider.address_settings(@chosen)) || []}
             field={@form[String.to_atom(name)]}
@@ -666,14 +691,15 @@ defmodule ApiaryWeb.ProviderLive.Index do
                 :if={@writes}
                 id={"key-#{key.id}-name"}
                 navigate={edit_path(@current_scope, key)}
-                class="font-mono text-[12.5px] hover:underline"
+                class="hover:underline"
               >
                 {key.name}
               </.link>
-              <span :if={!@writes} id={"key-#{key.id}-name"} class="font-mono text-[12.5px]">
-                {key.name}
-              </span>
+              <span :if={!@writes} id={"key-#{key.id}-name"}>{key.name}</span>
               <span class="q-to-sm"><.key_state id={"key-#{key.id}-narrow"} key={key} /></span>
+            </div>
+            <div :if={key.identity} id={"key-#{key.id}-identity"} class="text-[13px]/5 text-muted">
+              {key.identity}
             </div>
             <div class="q-to-sm text-[13px]/5 text-muted">
               {key.title} · {ModelKeyComponents.workspaces_words(key.workspaces)}
@@ -724,6 +750,27 @@ defmodule ApiaryWeb.ProviderLive.Index do
         <p :if={!@writes} id="providers-who" class="q-foot-note">{who_adds(@current_scope)}</p>
       </.settings_page>
     </Layouts.app>
+    """
+  end
+
+  @doc false
+  # name_field/1 is a key's Name (optional), its label. Edit key and the set-up's Model step
+  # show it too.
+  attr :field, Phoenix.HTML.FormField, required: true
+  attr :id, :string, required: true
+
+  def name_field(assigns) do
+    ~H"""
+    <.input
+      field={@field}
+      id={@id}
+      type="text"
+      label={gettext("Name")}
+      optional
+      hint={gettext("Tell keys apart by name, for example Team subscription or Night runs.")}
+      maxlength={Value.label_max()}
+      autocomplete="off"
+    />
     """
   end
 

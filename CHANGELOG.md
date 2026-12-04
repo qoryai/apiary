@@ -12,6 +12,21 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Added
 
+<!-- feature: factory, secrets -->
+- A model provider key can have a name. **New model provider key**, **Edit key** and
+  **Add a key** on the set-up's **Model** step have **Name (optional)**, with the hint
+  “Tell keys apart by name, for example Team subscription or Night runs.” A name has at
+  most 60 characters, loses the spaces at its ends, and need not be unique; an empty name
+  removes it. Every place that shows a key shows its name: the list's Key column, with the
+  key's identity line under it; the title of **Edit key**, with the identity line under
+  it; the key's line under its secret on both **Secrets and variables** pages, whose
+  search matches the name; “Team subscription is added.”, “Night runs is saved.”, the
+  **Remove** question and its refusals, the refusals of a change of a key's workspaces,
+  a run's waiting lines and new Activity lines. A key without a name shows its identity
+  line, as before. A key keeps its name when it moves to other workspaces.
+- **Edit key** shows the day the key was added under its title, such as “Added 4 Dec
+  2026”. A move to other workspaces keeps the day.
+<!-- /feature -->
 <!-- feature: workflow_model -->
 - A finding can have the severity `needs-approval`. It never refuses a run's `passed`
   verdict; the gate card lists the open ones above Approve, and Approve, Confirm or Accept
@@ -2337,8 +2352,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- /feature -->
 <!-- feature: factory, secrets -->
 - **Organisation settings › Model providers** is now **Model provider keys**, a list with
-  one row per key, in the order the keys were added. A row has the key's name, such as
-  `key-2`, as a link to **Edit key**; its provider, such as “Claude subscription token”;
+  one row per key, in the order the keys were added. A row has the key's name, or its
+  identity line, such as “Claude subscription token · …2222”, as a link to **Edit key**;
+  its provider, such as “Claude subscription token”;
   its workspaces; its state; and **Edit** and **Remove**. Workspaces show “Every
   workspace”, “Checkout”, “Checkout, Storefront, Billing” or, for more than three, “Checkout,
   Storefront and 3 more”. A key that the provider rejected shows “Needs a new key”, and a
@@ -2356,14 +2372,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   workspace ticked. With none ticked, the save shows “Choose at least one workspace.” A
   person with access to only some workspaces adds a key for those, and for every
   workspace only when they have access to all of them. A save returns to the list with
-  “key-3 is added.”
-- A new key is named `key-<n>`, the number after the highest among the organisation's keys
-  of that provider kind. **Edit key** has no **Name**: a key keeps the name it was given.
+  “Team subscription is added.”
+- A new key gets the value ID `key-<n>`, the number after the highest among the
+  organisation's keys of that provider kind, which no page shows.
   **Edit key** has **Workspaces** as **New model provider key** has. A save with other
   workspaces moves the key, with its name, value, settings and state, to a provider of its
   key group that serves them, or to a new one, under the rules of **Remove** for a
-  provider's last key. Where the keys of that provider already use the key's name, the key
-  gets the next free name, such as `key-3`.
+  provider's last key. Where the keys of that provider already use the key's value ID,
+  the key gets the next free one.
   The message “Northwind Claude has 32 keys, the most it can have. Delete a key to add
   another.” is gone: a 33rd key is added like the others.
 - A run uses every key of its key group: the keys of the organisation's model providers
@@ -2393,7 +2409,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   because it uses the same keys as the model.”, and for two or more, “Model saved.
   Northwind Claude and Checkout Claude are no longer fallbacks, because they use the same
   keys as the model.” Before, the page showed “Model saved.” and one fallback fewer.
-- **Remove** on a row asks inline, “Remove key-2? Runs in Checkout stop using it.” (“Runs in
+- **Remove** on a row asks inline, “Remove Night runs? Runs in Checkout stop using it.” (“Runs in
   every workspace stop using it.” for a key of every workspace), with **Remove key** and
   **Cancel**, and removes the key. When the key is its provider's default, the key added
   first of the others becomes the default. When it is the provider's last key, each model
@@ -2403,11 +2419,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   workspace the removed provider served. A fallback that then equals its choice's provider
   or another fallback of the choice is removed. When the key group has no such provider,
   the page shows “Add another key, or choose another provider in Workspace settings ›
-  Model, then remove key-2. It is the last Claude subscription token key for Checkout.”,
-  or, for the organisation's default, “Add another key for every workspace in Northwind,
-  then remove key-2. The organisation's default model uses Claude subscription token.”,
-  and nothing is removed. While a run uses the provider, the page shows “Wait until the
-  runs that use key-2 end, then remove it.”
+  Model, then remove Night runs. It is the last Claude subscription token key for
+  Checkout.”, or, for the organisation's default, “Add another key for every workspace in
+  Northwind, then remove Night runs. The organisation's default model uses Claude
+  subscription token.”, and nothing is removed. While a run uses the provider, the page
+  shows “Wait until the runs that use Night runs end, then remove it.”
 - A waiting run counts a sign-in that is being refreshed in the background in its reason
   only for the keys it would get, the first 6 in order and none that needs a new key or a
   new sign-in.
@@ -2651,11 +2667,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   provider's models or suggestions.
 - A run takes its tiers from the model choice in effect alone, and its model and effort from
   the Thinking tier.
-- A model provider's key has no name that a person gives. **Add key** and **Edit key** have
-  no **Name** field, and Qory Apiary sets the key's value ID to `key-<n>` (one more than the
-  last number it gave the provider's secret, so a deleted key's number is not given
-  again), which no page shows. A key shows as its
-  identity line: for an API key, the provider's name and the last 4 characters of the key,
+- Qory Apiary sets a model provider key's value ID to `key-<n>` (one more than the last
+  number it gave the provider's secret, so a deleted key's number is not given again),
+  which no page shows. A key without a name shows as its identity line: for an API key, the provider's name and the last 4 characters of the key,
   “Northwind Claude · …9c2e”, or the provider's name alone when the key has fewer than 12
   characters, when its last 4 characters hold a control character, a format character or a
   line or paragraph separator, or when it was saved before this change; for an OpenAI
@@ -2670,9 +2684,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - On a model provider's secret under **Secrets and variables**, a key's line shows the
   identity line in place of the value ID and the mask. The secret's menu has no **Add
   value**, and a key's menu has no **Rename value**. **Change value** and **Delete value**
-  of a key are at the key's row id. The search over the secrets matches a key's identity
-  line as the page shows it: the provider's name, the last 4 characters or the email find
-  it, and `key-1` does not. A secret of any other kind keeps its value IDs, **Add value**
+  of a key are at the key's row id. The search over the secrets matches a key's name and
+  identity line as the page shows them: the name, the provider's name, the last 4
+  characters or the email find it, and `key-1` does not. A secret of any other kind keeps its value IDs, **Add value**
   and **Rename value**.
 - The waiting lines of a run for a model key read “Waiting for a model key: sign in to
   ChatGPT again for %{identity}.”, “…refreshing the ChatGPT sign-in of %{identity}.”, “…the
@@ -3921,6 +3935,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   rejected, cleared when a request seals another value for the run). They change no row, and
   a run registered before the change has none, so a report of its keys marks no sign-in.
   Rolling back drops the columns.
+- `secret_values` (20261204090000): a nullable column `label`, the name a person gives a
+  model provider's key. It changes no row: a key saved before this change has no name.
+  Rolling back drops the column with the names.
 - `secret_values` (20261119090200): a nullable column `hint`, the last 4 characters of a
   model provider's API key, written when the key has at least 12 characters. It changes no
   row, and a key saved before this change has none until its value is saved again. Rolling

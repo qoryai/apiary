@@ -198,8 +198,8 @@ defmodule ApiaryWeb.ProviderLiveTest do
         |> render_submit()
         |> follow_redirect(conn, list_path(scope))
 
-      assert html =~ "key-1 is added."
       assert {:ok, [provider]} = Connections.list_providers(scope)
+      assert html =~ "#{line(provider)} is added."
       assert provider.provider_kind == "anthropic"
       assert text(list, "##{key_dom(provider, "key-1")}-provider") == title("anthropic")
       refute html =~ @key
@@ -651,7 +651,7 @@ defmodule ApiaryWeb.ProviderLiveTest do
 
       assert has_element?(
                lv,
-               ~s{a##{key_dom(provider, "spare")}-edit[href="#{edit}"][aria-label="Edit spare"]},
+               ~s{a##{key_dom(provider, "spare")}-edit[href="#{edit}"][aria-label="Edit #{line(provider)}"]},
                "Edit"
              )
 
@@ -760,8 +760,8 @@ defmodule ApiaryWeb.ProviderLiveTest do
         |> render_submit()
         |> follow_redirect(conn, list_path(scope))
 
-      assert html =~ "key-1 is added."
       assert {:ok, [provider]} = Connections.list_providers(scope)
+      assert html =~ "#{line(provider)} is added."
       assert has_element?(list, "##{key_dom(provider, "key-1")}-state", "Available")
       refute html =~ @key
 
@@ -853,24 +853,148 @@ defmodule ApiaryWeb.ProviderLiveTest do
     end
   end
 
-  describe "Edit key, Name" do
-    test "Edit key has no Name, and a name sent with a save renames nothing", ctx do
+  describe "a key's name" do
+    defp name!(provider, value_id, label) do
+      Repo.update_all(
+        from(v in Value, where: v.secret_id == ^provider.secret_id and v.value_id == ^value_id),
+        set: [label: label]
+      )
+    end
+
+    test "New model provider key adds the key with its name, the field after Provider", ctx do
+      %{conn: conn, scope: scope} = ctx
+      {:ok, lv, html} = live(conn, new_path(scope))
+
+      assert has_element?(lv, ~s{#new-provider-form label[for="new-provider-name"]}, "Name")
+
+      assert text(lv, "#new-provider-name-hint") ==
+               "Tell keys apart by name, for example Team subscription or Night runs."
+
+      {provider_at, _length} = :binary.match(html, ~s{name="provider[provider]"})
+      {name_at, _length} = :binary.match(html, ~s{id="new-provider-name"})
+      {key_at, _length} = :binary.match(html, ~s{id="new-provider-key-0"})
+      assert provider_at < name_at and name_at < key_at
+
+      {:ok, list, html} =
+        lv
+        |> form("#new-provider-form",
+          provider: %{provider: "anthropic", name: " Team subscription ", key: @key}
+        )
+        |> render_submit()
+        |> follow_redirect(conn, list_path(scope))
+
+      assert html =~ "Team subscription is added."
+      assert {:ok, [provider]} = Connections.list_providers(scope)
+      assert values(provider)["key-1"].label == "Team subscription"
+      assert text(list, "##{key_dom(provider, "key-1")}-name") == "Team subscription"
+      assert text(list, "##{key_dom(provider, "key-1")}-identity") == line(provider)
+    end
+
+    test "New model provider key refuses a name over 60 characters, with the error under Name",
+         ctx do
+      %{conn: conn, scope: scope} = ctx
+      {:ok, lv, _html} = live(conn, new_path(scope))
+
+      lv
+      |> form("#new-provider-form",
+        provider: %{provider: "anthropic", name: String.duplicate("a", 61), key: @key}
+      )
+      |> render_submit()
+
+      assert has_element?(lv, "#new-provider-name-error", "should be at most 60 character(s)")
+      assert {:ok, []} = Connections.list_providers(scope)
+    end
+
+    test "the list shows a key's name with its identity line under it, the others their line",
+         ctx do
       %{conn: conn, scope: scope} = ctx
       provider = keys!(scope, "anthropic", ~w(main spare))
+      name!(provider, "main", "Night runs")
 
-      {:ok, lv, _html} = live(conn, edit_path(scope, provider, "main"))
-      refute has_element?(lv, "#key-name")
-      refute has_element?(lv, "#key-form label", "Name")
+      {:ok, lv, _html} = live(conn, list_path(scope))
+
+      assert text(lv, "##{key_dom(provider, "main")}-name") == "Night runs"
+      assert text(lv, "##{key_dom(provider, "main")}-identity") == line(provider)
+      assert text(lv, "##{key_dom(provider, "spare")}-name") == line(provider)
+      refute has_element?(lv, "##{key_dom(provider, "spare")}-identity")
+      refute has_element?(lv, "##{key_dom(provider, "main")}-name.font-mono")
+
+      assert has_element?(
+               lv,
+               ~s{##{key_dom(provider, "main")}-remove[aria-label="Remove Night runs"]}
+             )
+
+      lv |> element("##{key_dom(provider, "main")}-remove") |> render_click()
+      assert text(lv, "##{key_dom(provider, "main")}-confirm-question") == "Remove Night runs?"
+    end
+
+    test "Edit key is titled with the name, the identity line and the day added under it, and saves a new name",
+         ctx do
+      %{conn: conn, scope: scope} = ctx
+      provider = keys!(scope, "anthropic", ~w(main spare))
+      name!(provider, "main", "Night runs")
+
+      Repo.update_all(
+        from(v in Value, where: v.secret_id == ^provider.secret_id and v.value_id == "main"),
+        set: [inserted_at: ~U[2026-12-04 12:00:00.000000Z]]
+      )
+
+      {:ok, lv, html} = live(conn, edit_path(scope, provider, "main"))
+
+      assert text(lv, "#settings-section-title") == "Night runs"
+      assert text(lv, "#key-identity") == line(provider)
+      assert text(lv, "#key-added") == "Added 4 Dec 2026"
+      assert has_element?(lv, ~s{#key-name[value="Night runs"]})
+      {name_at, _length} = :binary.match(html, ~s{id="key-name"})
+      {value_at, _length} = :binary.match(html, ~s{id="key-value-0"})
+      assert name_at < value_at
 
       {:ok, _list, html} =
         lv
-        |> element("#key-form")
-        |> render_submit(%{"key" => %{"name" => "primary"}})
+        |> form("#key-form", key: %{name: "Team subscription"})
+        |> render_submit()
+        |> follow_redirect(conn, list_path(scope))
+
+      assert html =~ "Team subscription is saved."
+      assert values(provider)["main"].label == "Team subscription"
+      assert values(provider) |> Map.keys() |> Enum.sort() == ["main", "spare"]
+    end
+
+    test "Edit key of a key without a name is titled with its identity line, and an empty name clears one",
+         ctx do
+      %{conn: conn, scope: scope} = ctx
+      provider = keys!(scope, "anthropic", ~w(main spare))
+
+      {:ok, lv, _html} = live(conn, edit_path(scope, provider, "spare"))
+      assert text(lv, "#settings-section-title") == line(provider)
+      refute has_element?(lv, "#key-identity")
+      assert text(lv, "#key-added") == "Added 1 Jan 2026"
+
+      name!(provider, "spare", "Night runs")
+      {:ok, lv, _html} = live(conn, edit_path(scope, provider, "spare"))
+
+      {:ok, _list, html} =
+        lv
+        |> form("#key-form", key: %{name: "  "})
+        |> render_submit()
         |> follow_redirect(conn, list_path(scope))
 
       assert html =~ "#{line(provider)} is saved."
-      assert values(provider) |> Map.keys() |> Enum.sort() == ["main", "spare"]
-      assert Repo.get!(Connections.Connection, provider.id).default_value_id == "main"
+      assert values(provider)["spare"].label == nil
+    end
+
+    test "Edit key shows a refused name under Name and saves nothing", ctx do
+      %{conn: conn, scope: scope} = ctx
+      provider = keys!(scope, "anthropic", ~w(main spare))
+      {:ok, lv, _html} = live(conn, edit_path(scope, provider, "main"))
+
+      lv |> form("#key-form", key: %{name: String.duplicate("a", 61)}) |> render_submit()
+      assert has_element?(lv, "#key-name-error", "should be at most 60 character(s)")
+
+      lv |> form("#key-form", key: %{name: "Night\u202Eruns"}) |> render_submit()
+      assert has_element?(lv, "#key-name-error", "must not contain control characters")
+
+      assert values(provider)["main"].label == nil
     end
   end
 

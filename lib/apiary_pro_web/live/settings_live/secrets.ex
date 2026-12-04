@@ -24,7 +24,9 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
   # provider's key (`Apiary.Connections.set_provider_key/5`,
   # `Apiary.Connections.delete_provider_key/3`), under `provider.write`. A key row has no
   # Add value and no Rename value: a key is added in Organisation settings › Model provider
-  # keys and renamed on its Edit key there. Delete secret is refused while the provider
+  # keys, and its name is set there, on New model provider key and Edit key. A key's line
+  # shows its name, with the identity line under a key that has a label
+  # (`Apiary.ModelKeys.Identity`). Delete secret is refused while the provider
   # links the secret, and Edit name and note is not offered. The
   # rows are for whoever reads the organisation's secrets, or changes the keys
   # (`provider.write`); a member has neither, and does not open the page.
@@ -275,8 +277,13 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
           <% {:value, secret, value} -> %>
             <span class="flex items-center gap-1.5 pl-4 text-[12.5px] font-normal text-muted">
               <.icon name="hero-arrow-turn-down-right-micro" class="size-3.5 text-faint" />
-              <span :if={@keys[secret.id]} id={"#{row_id(row, @identities)}-value-id"}>
-                {@identities[value.id]}
+              <span
+                :if={@keys[secret.id]}
+                id={"#{row_id(row, @identities)}-value-id"}
+                class="grid"
+              >
+                <span :if={value.label} class="text-base-content">{value.label}</span>
+                <span>{@identities[value.id]}</span>
               </span>
               <span
                 :if={!@keys[secret.id]}
@@ -371,8 +378,8 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
     end)
   end
 
-  # The id of a row in the page's source. The page shows a model key by its identity line,
-  # not its value id: its row has the key's row id, which is in `identities`.
+  # The id of a row in the page's source. The page shows a model key by its name and
+  # identity line, not its value id: its row has the key's row id, which is in `identities`.
   defp row_id({:secret, secret}, _identities), do: "secret-#{secret.public_id}"
 
   defp row_id({:value, secret, value}, identities) do
@@ -756,10 +763,14 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
     """
   end
 
-  # What a value is called: a model key by its identity line, a value of any other secret by
-  # its value id.
-  defp value_name(identities, %Value{} = value),
-    do: Map.get(identities, value.id) || value.value_id
+  # What a value is called: a model key by its name (`Identity.display_name/2`), a value of
+  # any other secret by its value id.
+  defp value_name(identities, %Value{} = value) do
+    case Map.fetch(identities, value.id) do
+      {:ok, line} -> Identity.display_name(value, line)
+      :error -> value.value_id
+    end
+  end
 
   # The page's title, the act and what it acts on.
   defp form_title(%{act: :new_secret}), do: gettext("New secret")
@@ -1622,7 +1633,10 @@ defmodule ApiaryProWeb.SettingsLive.Secrets do
              do:
                gettext("%{value} of %{name} is saved.",
                  value:
-                   if(provider, do: Identity.for_key(provider, value.id), else: value.value_id),
+                   if(provider,
+                     do: Identity.name_for_key(provider, value.id),
+                     else: value.value_id
+                   ),
                  name: secret.name
                ),
              else: gettext("The value of %{name} is saved.", name: secret.name)

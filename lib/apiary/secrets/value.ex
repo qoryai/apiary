@@ -36,6 +36,9 @@ defmodule Apiary.Secrets.Value do
     # the value (`hint/1`); nil for every other value. It is derived from the secret, so it
     # is redacted from `inspect/2` and not encoded to JSON.
     field :hint, :string, redact: true
+    # The name a person gives a model provider's key (`label_changeset/2`), nil for none
+    # and for every other value.
+    field :label, :string
 
     belongs_to :organisation, Apiary.Organisations.Organisation
     belongs_to :workspace, Apiary.Organisations.Workspace
@@ -47,6 +50,8 @@ defmodule Apiary.Secrets.Value do
 
     timestamps(type: :utc_datetime_usec)
   end
+
+  @label_max 60
 
   @hint_min 12
   @hint_length 4
@@ -112,6 +117,37 @@ defmodule Apiary.Secrets.Value do
   @doc "The most bytes a value has."
   @spec value_max() :: pos_integer
   def value_max, do: @value_max
+
+  @doc "The most characters a model provider key's name has."
+  @spec label_max() :: pos_integer
+  def label_max, do: @label_max
+
+  @doc """
+  The changeset of the name of a model provider's key, `label` in `attrs`: without the
+  whitespace at its ends, nil for a blank name (`Apiary.Names.blank?/1`), at most
+  #{@label_max} characters, counted as code points, and with no control or format
+  character (`Apiary.Names.validate_characters/3`). Names need not be unique. Without
+  `label` in `attrs`, the name stays.
+  """
+  @spec label_changeset(t, map) :: Ecto.Changeset.t()
+  def label_changeset(value, attrs) do
+    value
+    |> cast(attrs, [:label], empty_values: [nil])
+    |> update_change(:label, &blank_label/1)
+    |> validate_length(:label, max: @label_max, count: :codepoints)
+    |> Apiary.Names.validate_characters(:label)
+  end
+
+  # Text that is not UTF-8 is left for `Apiary.Names.validate_characters/3` to refuse.
+  defp blank_label(label) when is_binary(label) do
+    cond do
+      not String.valid?(label) -> label
+      Apiary.Names.blank?(label) -> nil
+      true -> String.trim(label)
+    end
+  end
+
+  defp blank_label(label), do: label
 
   @doc "The rule a value id keeps: `^[a-z0-9][a-z0-9_.-]{0,63}$`."
   @spec value_id_format() :: Regex.t()

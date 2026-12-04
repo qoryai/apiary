@@ -17,6 +17,7 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   import ApiaryWeb.Activity.Describer, only: [text: 1, from_to: 2]
 
   alias Apiary.{Access, Adapters, Features}
+  alias Apiary.ModelKeys.Identity
   alias ApiaryWeb.{Format, SourceComponents}
   alias ApiaryWeb.InstanceLive.Features, as: FeaturesPage
 
@@ -332,8 +333,9 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   end
 
   # The refresh of the sign-in of a model key (`Apiary.ModelKeys.Login`): the entry is the
-  # provider's, by the instance. The key is named by its identity line as the entry's
-  # details have it (`Apiary.ModelKeys.Identity`, stored when the entry was written). An
+  # provider's, by the instance. The key is named by its label, else by its identity line,
+  # as the entry's details have them (`Apiary.ModelKeys.Identity.display_name/2`, stored
+  # when the entry was written): the first clause puts the label in the line's place. An
   # entry written before the identity line existed has the key's value id and the
   # provider's name, and keeps the words it was written with, the clauses after these.
   # A call that did not end in a new
@@ -342,6 +344,18 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   # that stays starts "Sign in again"; the line of a failure that may pass has the time of
   # the next call.
   # The filter does not offer the action.
+  def sentence(
+        :"model_key.refresh",
+        %{details: %{"label" => label, "identity" => line} = details} = entry,
+        names
+      )
+      when is_binary(label) do
+    details =
+      details |> Map.delete("label") |> Map.put("identity", Identity.display_name(label, line))
+
+    sentence(:"model_key.refresh", %{entry | details: details}, names)
+  end
+
   def sentence(
         :"model_key.refresh",
         %{details: %{"outcome" => "refreshed", "identity" => identity}},
@@ -1566,26 +1580,32 @@ defmodule ApiaryWeb.Activity.Describer.Core do
       do: gettext("%{kind} runs", kind: workflow)
 
   # A model provider's change: the host, the key's value ID or the model ID before and
-  # after, or the key's value ID or the model's ID.
+  # after, or the key's name (its label, else its identity line) or the model's ID. An
+  # entry written before the key's name was stored has the key's value ID.
   def change(action, before, after_, %{"change" => "provider_keys_changed"} = d)
       when action in @connection_writes,
       do:
-        from_to(before["value_id"], after_["value_id"]) || identity(d["identity"]) ||
+        from_to(before["value_id"], after_["value_id"]) || key_name(d) ||
           value_id(d["value_id"])
 
-  # A key moved to the provider of other workspaces: the key's identity line, else its
-  # value ID.
+  # A key moved to the provider of other workspaces: the key's name, else its value ID.
   def change(action, _before, _after, %{"change" => "provider_key_moved"} = d)
       when action in @connection_writes,
-      do: identity(d["identity"]) || value_id(d["value_id"])
+      do: key_name(d) || value_id(d["value_id"])
 
   def change(action, before, after_, %{"change" => "provider_address_changed"})
       when action in @connection_writes,
       do: from_to(before["host"], after_["host"])
 
-  def change(action, before, after_, %{"change" => "provider_default_key_changed"})
+  # The default key before and after, each by its name; an entry written before the names
+  # were stored has the keys' value IDs.
+  def change(action, before, after_, %{"change" => "provider_default_key_changed"} = d)
       when action in @connection_writes,
-      do: from_to(before["default_value_id"], after_["default_value_id"])
+      do:
+        from_to(
+          Identity.display_name(d["from_label"], d["from_identity"]),
+          Identity.display_name(d["label"], d["identity"])
+        ) || from_to(before["default_value_id"], after_["default_value_id"])
 
   def change(action, before, after_, %{"change" => "provider_default_model_changed"})
       when action in @connection_writes,
@@ -1614,8 +1634,13 @@ defmodule ApiaryWeb.Activity.Describer.Core do
 
   defp minutes(_other), do: nil
 
-  defp identity(line) when is_binary(line), do: [{:m, line}]
-  defp identity(_line), do: nil
+  # A key by its label, else its identity line, as an entry's details have them.
+  defp key_name(details) do
+    case Identity.display_name(details["label"], details["identity"]) do
+      name when is_binary(name) -> [{:m, name}]
+      nil -> nil
+    end
+  end
 
   defp value_id(id) when is_binary(id), do: [{:m, id}]
   defp value_id(_id), do: nil
