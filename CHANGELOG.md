@@ -3451,6 +3451,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Fixed
 
 <!-- feature: workflow_model -->
+- On Workspace settings › Workflows and Instance settings › Workspace types, the page stays
+  in place when the panel beside the canvas is longer than the window: only the canvas and
+  the panel scroll. Before, the window scrolled the page up and showed an empty area below.
 - A run's version of a custom structured type that the harness defines with a JSON Schema
   is checked against the schema in the run's process version, as a delivered type's is.
   After Update from harness changes that schema, work items taken in after it get the new
