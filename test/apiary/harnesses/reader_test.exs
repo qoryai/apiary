@@ -248,10 +248,10 @@ defmodule Apiary.Harnesses.ReaderTest do
 
     test "a file that lists no modules exports none" do
       assert Reader.exports("exports: {stacks: [web]}\n") ==
-               {:ok, %{dir: nil, stacks: ["web"], modules: []}}
+               {:ok, %{dir: nil, stacks: ["web"], modules: [], paths: %{}}}
 
       assert Reader.exports("exports:\n  stacks: [web]\n  modules:\n") ==
-               {:ok, %{dir: nil, stacks: ["web"], modules: []}}
+               {:ok, %{dir: nil, stacks: ["web"], modules: [], paths: %{}}}
     end
 
     test "a file without exports is :none" do
@@ -262,9 +262,86 @@ defmodule Apiary.Harnesses.ReaderTest do
     test "reads modules that are not a list of text as :invalid, and the section still reads" do
       for modules <- ["[1]", "[0x10]", "[core, 1]", "core", "false", "1", "{core: 1}"] do
         assert Reader.exports("exports:\n  stacks: [web]\n  modules: #{modules}\n") ==
-                 {:ok, %{dir: nil, stacks: ["web"], modules: :invalid}},
+                 {:ok, %{dir: nil, stacks: ["web"], modules: :invalid, paths: %{}}},
                modules
       end
+    end
+
+    test "reads a module listed with a path, and a list of both forms" do
+      assert Reader.exports(
+               "exports:\n  modules:\n    - {name: nextjs, path: software-factory/technologies/nextjs}\n"
+             ) ==
+               {:ok,
+                %{
+                  dir: nil,
+                  stacks: [],
+                  modules: ["nextjs"],
+                  paths: %{"nextjs" => "software-factory/technologies/nextjs"}
+                }}
+
+      root = """
+      exports:
+        modules:
+          - core
+          - software-factory
+          - name: nextjs
+            path: software-factory/technologies/nextjs
+          - {name: redis, path: .tools/redis@7}
+      """
+
+      assert {:ok, %{modules: ["core", "software-factory", "nextjs", "redis"], paths: paths}} =
+               Reader.exports(root)
+
+      assert paths == %{
+               "nextjs" => "software-factory/technologies/nextjs",
+               "redis" => ".tools/redis@7"
+             }
+    end
+
+    test "reads modules as :invalid for a map entry with a wrong key, name or path" do
+      for entry <- [
+            "{name: nextjs}",
+            "{path: technologies/nextjs}",
+            "{name: nextjs, path: technologies/nextjs, ref: main}",
+            "{name: nextjs, path: ''}",
+            "{name: nextjs, path: ~}",
+            "{name: ~, path: technologies/nextjs}",
+            "{name: 1, path: technologies/nextjs}",
+            "{name: nextjs, path: 1}",
+            "{name: '', path: technologies/nextjs}",
+            "{name: a/b, path: technologies/nextjs}",
+            "{name: .nextjs, path: technologies/nextjs}",
+            "{name: nextjs@1, path: technologies/nextjs}",
+            "{name: nextjs, path: /technologies/nextjs}",
+            "{name: nextjs, path: ../nextjs}",
+            "{name: nextjs, path: technologies/../nextjs}",
+            "{name: nextjs, path: ./nextjs}",
+            "{name: nextjs, path: technologies/nextjs/}",
+            "{name: nextjs, path: technologies//nextjs}",
+            "{name: nextjs, path: '..'}",
+            "{name: nextjs, path: 'technologies\\\\nextjs'}",
+            "[nextjs]"
+          ] do
+        assert Reader.exports("exports:\n  stacks: [web]\n  modules: [core, #{entry}]\n") ==
+                 {:ok, %{dir: nil, stacks: ["web"], modules: :invalid, paths: %{}}},
+               entry
+      end
+    end
+
+    test "reads modules as :invalid where the name of a map entry is listed again" do
+      for modules <- [
+            "[nextjs, {name: nextjs, path: a/nextjs}]",
+            "[{name: nextjs, path: a/nextjs}, nextjs]",
+            "[{name: nextjs, path: a/nextjs}, {name: nextjs, path: b/nextjs}]"
+          ] do
+        assert {:ok, %{modules: :invalid, paths: %{}}} =
+                 Reader.exports("exports:\n  modules: #{modules}\n"),
+               modules
+      end
+
+      # A name listed twice without a map keeps the list, as before.
+      assert {:ok, %{modules: ["a", "b", "a"], paths: %{}}} =
+               Reader.exports("exports:\n  modules: [a, b, a]\n")
     end
 
     test "refuses exports of the wrong shape" do
@@ -339,6 +416,35 @@ defmodule Apiary.Harnesses.ReaderTest do
 
       for name <- ["", ".", "..", "../core", "core/..", "a/b", "a\\b", ".hidden", "core@v1"],
           do: assert(Reader.module_file(exports, name, "process.yaml") == {:error, :invalid_name})
+    end
+
+    test "is in the folder of the path for a module listed with a path" do
+      root = """
+      exports:
+        modules:
+          - software-factory
+          - {name: nextjs, path: software-factory/technologies/nextjs}
+      """
+
+      {:ok, exports} = Reader.exports(root)
+
+      assert Reader.module_file(exports, "nextjs", "process.yaml") ==
+               {:ok, "modules/software-factory/technologies/nextjs/process.yaml"}
+
+      assert Reader.module_file(exports, "software-factory", "process.yaml") ==
+               {:ok, "modules/software-factory/process.yaml"}
+
+      {:ok, exports} =
+        Reader.exports("exports:\n  dir: ./harness\n" <> String.trim_leading(root, "exports:\n"))
+
+      assert Reader.module_file(exports, "nextjs", "process.yaml") ==
+               {:ok, "harness/modules/software-factory/technologies/nextjs/process.yaml"}
+
+      map_dir = "exports:\n  dir: {stacks: s, modules: delivered/./modules}\n"
+      {:ok, exports} = Reader.exports(map_dir <> String.trim_leading(root, "exports:\n"))
+
+      assert Reader.module_file(exports, "nextjs", "process.yaml") ==
+               {:ok, "delivered/modules/software-factory/technologies/nextjs/process.yaml"}
     end
 
     test "refuses a file outside the module's folder" do

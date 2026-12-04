@@ -1111,7 +1111,7 @@ defmodule ApiaryWeb.SetUpComponents do
     [
       pgettext(
         "plain",
-        "Change modules under exports in the qory.yaml or harness.yaml of %{repository} to a list of names. Qory Apiary cannot read the templates of that repository until then.",
+        "Change modules under exports in the qory.yaml or harness.yaml of %{repository} to a list of module names, such as nextjs, or of names with their folders, such as {name: nextjs, path: tools/nextjs}. Qory Apiary cannot read the templates of that repository until then.",
         repository: source.label
       )
     ]
