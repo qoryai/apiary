@@ -15530,8 +15530,8 @@
     flex: 1 1 0;
   }
   /* `position: relative` places the side's hidden labels (`.sr-only`, absolute) inside the
-     side. Without it, where the side scrolls, they are placed against the shell, below the
-     side's visible part, and the window scrolls the shell away to an empty area. */
+     side. Without it, where the side scrolls, they are placed against the shell's `.drawer`,
+     below the side's visible part, and the window scrolls the shell away to an empty area. */
   .q-canvas-side {
     position: relative;
     min-width: 0;
