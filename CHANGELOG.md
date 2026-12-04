@@ -2409,19 +2409,19 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   because it uses the same keys as the model.”, and for two or more, “Model saved.
   Northwind Claude and Checkout Claude are no longer fallbacks, because they use the same
   keys as the model.” Before, the page showed “Model saved.” and one fallback fewer.
-- **Remove** on a row asks inline, “Remove Night runs? Runs in Checkout stop using it.” (“Runs in
-  every workspace stop using it.” for a key of every workspace), with **Remove key** and
-  **Cancel**, and removes the key. When the key is its provider's default, the key added
-  first of the others becomes the default. When it is the provider's last key, each model
-  choice and fallback that uses the provider moves to another provider of the key group
-  that has a key and serves the choice's workspace; the organisation's default moves
-  only to a provider whose keys are a secret of the organisation and that serves every
-  workspace the removed provider served. A fallback that then equals its choice's provider
-  or another fallback of the choice is removed. When the key group has no such provider,
-  the page shows “Add another key, or choose another provider in Workspace settings ›
-  Model, then remove Night runs. It is the last Claude subscription token key for
-  Checkout.”, or, for the organisation's default, “Add another key for every workspace in
-  Northwind, then remove Night runs. The organisation's default model uses Claude
+- **Remove** on a row asks inline, “Remove Night runs? Runs in Checkout stop using it.”
+  (“Runs in every workspace stop using it.” for a key of every workspace), with **Remove
+  key** and **Cancel**, and removes the key. When the key is its provider's default, the
+  key added first of the others becomes the default. When it is the provider's last key,
+  each model choice and fallback that uses the provider moves to another provider of the
+  key group that has a key and serves the choice's workspace; the organisation's default
+  moves only to a provider whose keys are a secret of the organisation and that serves
+  every workspace the removed provider served. A fallback that then equals its choice's
+  provider or another fallback of the choice is removed. When the key group has no such
+  provider, the page shows “Add another key, or choose another provider in Workspace
+  settings › Model, then remove Night runs. It is the last Claude subscription token key
+  for Checkout.”, or, for the organisation's default, “Add another key for every workspace
+  in Northwind, then remove Night runs. The organisation's default model uses Claude
   subscription token.”, and nothing is removed. While a run uses the provider, the page
   shows “Wait until the runs that use Night runs end, then remove it.”
 - A waiting run counts a sign-in that is being refreshed in the background in its reason
@@ -2669,25 +2669,27 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the Thinking tier.
 - Qory Apiary sets a model provider key's value ID to `key-<n>` (one more than the last
   number it gave the provider's secret, so a deleted key's number is not given again),
-  which no page shows. A key without a name shows as its identity line: for an API key, the provider's name and the last 4 characters of the key,
-  “Northwind Claude · …9c2e”, or the provider's name alone when the key has fewer than 12
-  characters, when its last 4 characters hold a control character, a format character or a
-  line or paragraph separator, or when it was saved before this change; for an OpenAI
-  sign-in, the provider's name and the email of the ChatGPT account, “Northwind OpenAI · dana@example.com”, or, when the
-  sign-in has no email, the name and “account …” with the last 4 characters of the account
-  ID. The line shows on the provider's page, as the title of **Edit key** (“Edit key” stays
-  in the breadcrumb), in “%{identity} is added.” and “%{identity} is saved.”, on Workspace
-  settings and Organisation settings › Secrets and variables, in the Activity and audit
-  lines of a key, and in the four waiting lines of a run, where it links to the key's **Edit
-  key** page. The page of **Edit key** is at `…/keys/<row id>/edit`, with the key's row id,
-  and a value ID in that address is not found.
+  which no page shows. A key without a name shows as its identity line: for an API key,
+  the provider's name and the last 4 characters of the key, “Northwind Claude · …9c2e”, or
+  the provider's name alone when the key has fewer than 12 characters, when its last 4
+  characters hold a control character, a format character or a line or paragraph
+  separator, or when it was saved before this change; for an OpenAI sign-in, the
+  provider's name and the email of the ChatGPT account, “Northwind OpenAI ·
+  dana@example.com”, or, when the sign-in has no email, the name and “account …” with the
+  last 4 characters of the account ID. The line shows on the provider's page, as the title
+  of **Edit key** (“Edit key” stays in the breadcrumb), in “%{identity} is added.” and
+  “%{identity} is saved.”, on Workspace settings and Organisation settings › Secrets and
+  variables, in the Activity and audit lines of a key, and in the four waiting lines of a
+  run, where it links to the key's **Edit key** page. The page of **Edit key** is at
+  `…/keys/<row id>/edit`, with the key's row id, and a value ID in that address is not
+  found.
 - On a model provider's secret under **Secrets and variables**, a key's line shows the
   identity line in place of the value ID and the mask. The secret's menu has no **Add
   value**, and a key's menu has no **Rename value**. **Change value** and **Delete value**
   of a key are at the key's row id. The search over the secrets matches a key's name and
   identity line as the page shows them: the name, the provider's name, the last 4
-  characters or the email find it, and `key-1` does not. A secret of any other kind keeps its value IDs, **Add value**
-  and **Rename value**.
+  characters or the email find it, and `key-1` does not. A secret of any other kind keeps
+  its value IDs, **Add value** and **Rename value**.
 - The waiting lines of a run for a model key read “Waiting for a model key: sign in to
   ChatGPT again for %{identity}.”, “…refreshing the ChatGPT sign-in of %{identity}.”, “…the
   server is restarting; the ChatGPT sign-in of %{identity} refreshes after it starts.” and
