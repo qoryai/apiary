@@ -1649,9 +1649,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   starts the next run. That run reads your comment and updates the proposal.”, the field
   **Comment on the whole proposal** and **Run another round**, which sends the comment
   and every open comment of this take in to one run. While comments are open, the step
-  card shows “Approve leaves 2 comments unread.” under **Approve**. Where the page shows
-  no step card, **Approve** and that line are under the proposal, beside **Run another
-  round**. **Run another round** is enabled once a comment is written or a comment is
+  card shows “Approve leaves 2 comments unread.” under **Approve**. **Run another
+  round** is enabled once a comment is written or a comment is
   open. With the workflow model, where the stage lists approvers, a member who is not one
   of them sees neither button and neither line. Where the stage
   lists approvers, the header reads “You approve next” for a member who may approve; any
@@ -2234,8 +2233,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 - At Explore's gate, **Approve** is on the step card, under the card's line, on every tab
   of the work item, as the stage card has it at the stages after Explore. The comment and
-  **Run another round** stay under the proposal. Where Explore's gate offers tracks, pick
-  one on the **Explore** tab: on another tab, **Approve** is disabled until you pick one.
+  **Run another round** stay under the proposal. Where Explore's gate offers tracks, the
+  tracks are on the **Explore** tab, where **Approve** records the selected track. On
+  another tab, **Approve** is disabled until you pick a track on the **Explore** tab.
 - The save of a harness document checks it against the run contract's documents schema
   at integrations `f00e38a`. A workflow of a stack that the document defines may have
   `judges`, `review_group`, `runs_locked_checks` and `before_session`, as in
