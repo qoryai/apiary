@@ -1875,6 +1875,31 @@ defmodule ApiaryWeb.LayoutsTest do
     end
   end
 
+  describe "a scroll box in a page of the window's height" do
+    # The side beside the Stages canvas and a run's Transcript scroll inside a page that is
+    # the window's height. Their hidden labels (`.sr-only`, absolute) stay inside them only
+    # while they are positioned; else the labels make the page taller than the window.
+    # The test reads the rule whose whole selector is the class, without comments, so the
+    # file's indent and spacing do not matter. It covers these two boxes only.
+    test "keeps its hidden labels inside it" do
+      css =
+        File.read!(Path.expand("../../../assets/css/app.css", __DIR__))
+        |> String.replace(~r{/\*.*?\*/}s, "")
+
+      for class <- ~w(q-canvas-side q-term-tr) do
+        bodies =
+          Regex.scan(~r/(?:^|[{};])\s*\.#{class}\s*\{([^{}]*)\}/, css, capture: :all_but_first)
+
+        assert bodies != [], "app.css has no rule for .#{class} alone"
+
+        assert Enum.any?(bodies, fn [body] ->
+                 body =~ ~r/(?:^|;)\s*position\s*:\s*relative\s*(?:;|$)/
+               end),
+               "no rule for .#{class} alone sets position: relative"
+      end
+    end
+  end
+
   describe "the title" do
     test "defaults to Qory Apiary", %{conn: conn} do
       response = conn |> get(~p"/") |> html_response(200)
