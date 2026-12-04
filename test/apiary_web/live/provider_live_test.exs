@@ -907,7 +907,7 @@ defmodule ApiaryWeb.ProviderLiveTest do
       assert has_element?(lv, ~s{#key_pause_number[value="2"]})
       assert has_element?(lv, ~s{#key_pause_unit option[value="hours"][selected]})
       assert has_element?(lv, "#key-submit", "Save")
-      assert text(lv, "#key-workspaces-names") == "Every workspace"
+      assert has_element?(lv, "#key-reach-all[checked]")
       refute html =~ @key
 
       result =

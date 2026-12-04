@@ -471,11 +471,11 @@ replaces the navigation it is in.
   below) with Provider, Address for LiteLLM, Key, a password field that is empty after
   every save, with "Qory Apiary stores the key encrypted, and nobody can view it again."
   (for a provider whose keys are logins, the button Sign in with ChatGPT in its place),
-  then Workspaces, where the edition shows it (`c:Apiary.Edition.scope_setting?/1`) and
-  the organisation has two or more workspaces: "Every workspace in Northwind", or "Only
-  these workspaces" with a checkbox per workspace, the current workspace ticked; with
-  none ticked the save shows "Choose at least one workspace." Without Workspaces the key
-  serves the current workspace. Then Resets, Pause for and, for a provider whose
+  then Workspaces, where the edition shows it (`c:Apiary.Edition.scope_setting?/1`), also
+  with one workspace: "Every workspace in Northwind", or "Only these workspaces" with a
+  checkbox per workspace, the current workspace ticked; with none ticked the save shows
+  "Choose at least one workspace." Without Workspaces the key serves the current
+  workspace. Then Resets, Pause for and, for a provider whose
   catalogue entry lists limit windows, Use up to
   (`ApiaryWeb.ModelKeyComponents.settings_fields/1`). Resets is a group of Day, Time and
   Time zone, whose zone is the reader's, with the hint "The weekly time when this key's
@@ -530,9 +530,9 @@ replaces the navigation it is in.
   the provider's name alone for any other key. The form has New value, an optional
   password field that is empty after every save, with "Leave it empty to keep the value."
   (for a provider whose keys are logins, Sign in with ChatGPT), then Workspaces, then
-  Resets, Pause for and Use up to as on New model provider key. Where the organisation has
-  two or more workspaces, Workspaces is the field of New model provider key with the key's
-  workspaces chosen; elsewhere it is the key's workspaces as text in the list's words.
+  Resets, Pause for and Use up to as on New model provider key. Workspaces is the field of
+  New model provider key with the key's workspaces chosen, also with one workspace, where
+  the edition shows it; without Workspaces a save keeps the key's workspaces.
   Save with other workspaces moves the key, with its name, value, settings and state, to
   the provider of those workspaces that New model provider key would add it to, or to a
   new one; where the keys of that provider already use the key's name, the key gets the

@@ -14,9 +14,9 @@ defmodule ApiaryWeb.ProviderLive.Index do
   # New model provider key (`:new`), a separate page, adds one key
   # (`Apiary.Connections.add_key/2`): Provider; an Address for a provider whose description
   # has an address setting, such as LiteLLM; Key; Workspaces, where the edition shows the
-  # setting (`c:Apiary.Edition.scope_setting?/1`) and the organisation has two workspaces or
-  # more: "Every workspace in <organisation>" or "Only these workspaces", a checkbox per
-  # workspace, the scope's workspace ticked first; then Resets, Pause for and Use up to
+  # setting (`c:Apiary.Edition.scope_setting?/1`), also with one workspace: "Every
+  # workspace in <organisation>" or "Only these workspaces", a checkbox per workspace, the
+  # scope's workspace ticked first; then Resets, Pause for and Use up to
   # (`ApiaryWeb.ModelKeyComponents.settings_fields/1`). Without Workspaces, the key serves
   # the scope's workspace. `add_key/2` sets the provider that has the key, and its value
   # id; the list shows "key-3 is added." With no workspace in the scope the page shows no
@@ -76,7 +76,7 @@ defmodule ApiaryWeb.ProviderLive.Index do
         sections: SettingsComponents.sections(scope, :organisation),
         writes: writes,
         workspaces: workspaces,
-        choose_workspaces: Apiary.Edition.scope_setting?(scope) and length(workspaces) > 1,
+        choose_workspaces: Apiary.Edition.scope_setting?(scope),
         needs_workspace: needs_workspace?(scope),
         attempt: 0,
         refusal: nil,

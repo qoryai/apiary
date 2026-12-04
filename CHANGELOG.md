@@ -2351,12 +2351,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   **Provider**; an address, for a provider that needs one, such as LiteLLM; **Key**
   (**Sign in with ChatGPT** for a provider whose keys are sign-ins); **Workspaces**;
   **Resets**; **Pause for**; and, for a provider with limit windows, **Use up to**.
-  **Workspaces** shows when the organisation has two or more workspaces: “Every workspace
-  in Northwind” or “Only these workspaces”, with a checkbox per workspace and the current
-  workspace ticked. With none ticked, the save shows “Choose at least one workspace.”
-  Without **Workspaces**, the key serves the current workspace. A person with access to
-  only some workspaces adds a key for those, and for every workspace only when they have
-  access to all of them. A save returns to the list with “key-3 is added.”
+  **Workspaces** shows also when the organisation has one workspace: “Every workspace in
+  Northwind” or “Only these workspaces”, with a checkbox per workspace and the current
+  workspace ticked. With none ticked, the save shows “Choose at least one workspace.” A
+  person with access to only some workspaces adds a key for those, and for every
+  workspace only when they have access to all of them. A save returns to the list with
+  “key-3 is added.”
 - A new key is named `key-<n>`, the number after the highest among the organisation's keys
   of that provider kind. **Edit key** has no **Name**: a key keeps the name it was given.
   **Edit key** has **Workspaces** as **New model provider key** has. A save with other

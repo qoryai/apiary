@@ -4,11 +4,12 @@ defmodule ApiaryWeb.ProviderLive.Key do
   # provider's public id and its row id, which the address has. It shows the key's identity
   # line (`Apiary.ModelKeys.Identity`) as its title, and takes a New value, which keeps
   # the key's value when it is left empty, where New model provider key shows it,
-  # Workspaces (`ApiaryWeb.ModelKeyComponents.workspaces_field/1`), and its settings,
-  # Resets, Pause for and, for a provider with limit windows, Use up to
+  # Workspaces (`ApiaryWeb.ModelKeyComponents.workspaces_field/1`), where the edition shows
+  # the setting (`c:Apiary.Edition.scope_setting?/1`), also with one workspace, and its
+  # settings, Resets, Pause for and, for a provider with limit windows, Use up to
   # (`ApiaryWeb.ModelKeyComponents`), written in one transaction
-  # (`Apiary.Connections.update_provider_key/4`). Elsewhere the workspaces the key serves
-  # show as text, in the same place. A change of the workspaces moves the key to the
+  # (`Apiary.Connections.update_provider_key/4`). Without Workspaces, a save keeps the
+  # key's workspaces. A change of the workspaces moves the key to the
   # provider of those workspaces, under the next free name where that provider's keys have
   # the key's name; a move that Remove's rules stop, `{:last_key, place}` or
   # `{:provider_in_use, uses}`, or of a key of a provider that fails its integrity code,
@@ -59,7 +60,6 @@ defmodule ApiaryWeb.ProviderLive.Key do
       setting = ModelKeys.setting(key.id)
       login? = Login.provider?(provider)
       rejection = ModelKeys.rejections(provider)[key.id]
-      workspaces = Organisations.list_workspaces(scope)
 
       {:ok,
        socket
@@ -72,9 +72,8 @@ defmodule ApiaryWeb.ProviderLive.Key do
          sign_in: login? && sign_in_needed(provider, key, rejection),
          new_key: ModelKeyComponents.new_key(rejection, provider),
          identity: Identity.of(provider, key, Login.by_key(provider)),
-         workspaces: workspaces,
-         workspaces_words: workspaces_words(workspaces, provider),
-         choose_workspaces: Apiary.Edition.scope_setting?(scope) and length(workspaces) > 1,
+         workspaces: Organisations.list_workspaces(scope),
+         choose_workspaces: Apiary.Edition.scope_setting?(scope),
          limit_windows: ModelKeys.limit_windows(provider),
          sections: SettingsComponents.sections(scope, :organisation),
          attempt: 0,
@@ -120,15 +119,6 @@ defmodule ApiaryWeb.ProviderLive.Key do
     else
       _not_there -> {:error, :not_found}
     end
-  end
-
-  # The workspaces the key serves, in the words of the list of keys.
-  defp workspaces_words(workspaces, provider) do
-    names = Map.new(workspaces, &{&1.id, &1.name})
-
-    provider
-    |> ModelKeyComponents.workspace_names(names)
-    |> ModelKeyComponents.workspaces_words()
   end
 
   # The form, from what was sent but the key, with `errors` on its Key and
@@ -412,10 +402,6 @@ defmodule ApiaryWeb.ProviderLive.Key do
             workspaces={@workspaces}
             organisation={@current_scope.organisation.name}
           />
-          <div :if={!@choose_workspaces} id="key-workspaces" class="grid gap-1">
-            <p class="text-[13px]/[18px] font-medium">{gettext("Workspaces")}</p>
-            <p id="key-workspaces-names" class="text-[13.5px]/5">{@workspaces_words}</p>
-          </div>
           <ModelKeyComponents.settings_fields
             form={@form}
             errors={@settings_errors}

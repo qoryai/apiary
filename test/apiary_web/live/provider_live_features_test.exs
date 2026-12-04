@@ -133,7 +133,7 @@ defmodule ApiaryWeb.ProviderLiveFeaturesTest do
       {:ok, lv, _html} = live(conn, new_path(scope))
 
       assert {:error, {:live_redirect, _to}} =
-               render_click(lv, "create", %{"provider" => @litellm})
+               render_click(lv, "create", %{"provider" => Map.put(@litellm, "reach", "all")})
 
       assert {:ok, [%{provider_kind: "litellm"}]} = Apiary.Connections.list_providers(scope)
       assert key_secrets() == 1

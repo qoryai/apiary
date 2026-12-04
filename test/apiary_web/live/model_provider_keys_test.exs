@@ -1,7 +1,7 @@
 defmodule ApiaryWeb.ModelProviderKeysTest do
   # Organisation settings › Model provider keys (`ApiaryWeb.ProviderLive.Index`): one row
   # per key with its provider, its workspaces and its state; New model provider key with
-  # Workspaces where the organisation has several; Remove with its confirmation in the row;
+  # Workspaces, also with one workspace; Remove with its confirmation in the row;
   # the paths of the provider's page and of Add key, which are gone, open the list.
   use ApiaryWeb.ConnCase, async: true
 
@@ -241,13 +241,16 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
   end
 
   describe "New model provider key" do
-    test "with one workspace, has no Workspaces, and adds the key for that workspace", ctx do
+    test "with one workspace, has Workspaces with that workspace ticked, and adds the key for it",
+         ctx do
       %{conn: conn, scope: scope} = ctx
       {:ok, lv, _html} = live(conn, new_path(scope))
 
       assert has_element?(lv, "h1", "New model provider key")
       assert has_element?(lv, "#new-provider-form")
-      refute has_element?(lv, "#new-provider-workspaces")
+      assert has_element?(lv, "fieldset#new-provider-workspaces")
+      assert has_element?(lv, "#new-provider-reach-selected[checked]")
+      assert has_element?(lv, "#new-provider-workspace-#{scope.workspace.id}[checked]")
       assert render(lv) =~ "About model provider keys"
 
       for id <- ~w(reset_day pause_number),
@@ -503,15 +506,97 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
   end
 
   describe "Edit key's Workspaces" do
-    test "with one workspace, shows the key's workspace as text and no field", ctx do
+    test "with one workspace, has the field, as the key has it", ctx do
       %{conn: conn, scope: scope} = ctx
       {provider, key} = add!(scope, only([scope.workspace]))
 
       {:ok, lv, _html} = live(conn, edit_path(scope, provider, key))
 
-      assert text(lv, "#key-workspaces-names") == scope.workspace.name
-      refute has_element?(lv, "fieldset#key-workspaces")
-      refute has_element?(lv, ~s{input[name="key[reach]"]})
+      assert has_element?(lv, "#key-workspaces legend", "Workspaces")
+      assert has_element?(lv, "#key-reach-selected[checked]")
+      assert has_element?(lv, "#key-workspace-#{scope.workspace.id}[checked]")
+    end
+
+    test "with one workspace, Save moves the key to every workspace and back", ctx do
+      %{conn: conn, scope: scope} = ctx
+      {checkout, row_id} = add!(scope, only([scope.workspace]))
+
+      {:ok, lv, _html} = live(conn, edit_path(scope, checkout, row_id))
+
+      {:ok, list, _html} =
+        lv
+        |> form("#key-form", key: %{reach: "all"})
+        |> render_submit()
+        |> follow_redirect(conn, list_path(scope))
+
+      assert render(list) =~ "is saved."
+      assert {:ok, [every]} = Connections.list_providers(scope)
+      assert every.applies_to == "all"
+      moved = Repo.get_by!(Value, secret_id: every.secret_id, value_id: "key-1")
+      assert text(list, "#key-#{moved.id}-workspaces") == "Every workspace"
+
+      {:ok, lv, _html} = live(conn, edit_path(scope, every, moved.id))
+      assert has_element?(lv, "#key-reach-all[checked]")
+
+      # Only these workspaces shows the list of checkboxes.
+      lv
+      |> element("#key-form")
+      |> render_change(%{"key" => %{"reach" => "selected", "workspace_ids" => [""]}})
+
+      {:ok, list, _html} =
+        lv
+        |> form("#key-form", key: %{reach: "selected", workspace_ids: [scope.workspace.id]})
+        |> render_submit()
+        |> follow_redirect(conn, list_path(scope))
+
+      assert {:ok, [back]} = Connections.list_providers(scope)
+      assert back.applies_to == "selected"
+      assert Connections.workspace_ids_of(back) == [scope.workspace.id]
+      moved = Repo.get_by!(Value, secret_id: back.secret_id, value_id: "key-1")
+      assert text(list, "#key-#{moved.id}-workspaces") == scope.workspace.name
+    end
+
+    test "with one workspace, a move that Remove's rules stop is refused", ctx do
+      %{conn: conn, scope: scope} = ctx
+
+      # A run uses the one key of the workspace's provider.
+      {checkout, checkout_row} = add!(scope, only([scope.workspace]))
+      run = Apiary.RunEventsFixtures.run_fixture(scope)
+
+      Apiary.ModelKeysFixtures.run_keys!(run, [
+        %{provider: checkout, secret_value_id: checkout_row}
+      ])
+
+      {:ok, lv, _html} = live(conn, edit_path(scope, checkout, checkout_row))
+      lv |> form("#key-form", key: %{reach: "all"}) |> render_submit()
+
+      assert text(lv, "#key-refusal") ==
+               "Wait until the runs that use key-1 end, then change its workspaces."
+
+      assert Repo.get!(Value, checkout_row).secret_id == checkout.secret_id
+
+      # The organisation's default uses the provider of the one key for every workspace.
+      {every, every_row} = add!(scope, every())
+
+      {:ok, _choice} =
+        ModelChoicesFixtures.put_choice(scope, :organisation, %{provider: every.public_id})
+
+      {:ok, lv, _html} = live(conn, edit_path(scope, every, every_row))
+
+      lv
+      |> element("#key-form")
+      |> render_change(%{"key" => %{"reach" => "selected", "workspace_ids" => [""]}})
+
+      lv
+      |> form("#key-form", key: %{reach: "selected", workspace_ids: [scope.workspace.id]})
+      |> render_submit()
+
+      assert text(lv, "#key-refusal") ==
+               "Add another key for every workspace in #{scope.organisation.name}, then " <>
+                 "change the workspaces of key-2. The organisation's default model uses " <>
+                 "Claude subscription token."
+
+      assert Repo.get!(Value, every_row).secret_id == every.secret_id
     end
 
     test "with two workspaces, has the field of New model provider key, as the key has it",
@@ -531,7 +616,6 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
 
       assert has_element?(lv, "#key-reach-all[checked]")
       refute has_element?(lv, "#key-workspace-list")
-      refute has_element?(lv, "#key-workspaces-names")
 
       {:ok, lv, _html} = live(conn, edit_path(scope, nw.checkout, nw.second))
       assert has_element?(lv, "#key-reach-selected[checked]")
@@ -550,17 +634,10 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
          ctx do
       %{conn: conn, scope: scope} = ctx
 
-      # One workspace: Workspaces is text, in the place of the field.
       {checkout, row_id} = add!(scope, only([scope.workspace]))
       {:ok, lv, html} = live(conn, edit_path(scope, checkout, row_id))
       refute has_element?(lv, "#key-name")
       refute has_element?(lv, "#key-form label", "Name")
-      assert has_element?(lv, "#key-workspaces-names")
-      assert in_order?(html, ~s{id="key-workspaces-names"})
-
-      # Two workspaces: Workspaces is the field.
-      _storefront = workspace_fixture(scope.organisation, "Storefront")
-      {:ok, lv, html} = live(conn, edit_path(scope, checkout, row_id))
       assert has_element?(lv, "fieldset#key-workspaces")
       assert in_order?(html, ~s{id="key-workspaces"})
     end
