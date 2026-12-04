@@ -7673,8 +7673,10 @@
     display: none;
   }
   /* The Transcript (`TranscriptComponents`): the session as a terminal shows it, in the
-     mono font at the reader's size (`--q-tr-size`, set by the hook). */
+     mono font at the reader's size (`--q-tr-size`, set by the hook). `position: relative`
+     keeps its hidden labels (`.sr-only`, absolute) inside its scroll, as on `.q-canvas-side`. */
   .q-term-tr {
+    position: relative;
     min-height: 0;
     overflow: auto;
     padding: 12px 16px 16px 14px;

@@ -219,13 +219,4 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
                 ":where(#stages-editor, #type-editor):fullscreen > .q-canvas-side", side}
            ]
   end
-
-  test "the side places its hidden labels inside it, so a long side does not make the page taller than the window" do
-    css = File.read!(Path.expand("../../../assets/css/app.css", __DIR__))
-
-    # The side's base rule, which every width, Focus and Full screen keep.
-    [_, side] = Regex.run(~r/\n  \.q-canvas-side \{([^{}]*)\}/, css)
-
-    assert side =~ "position: relative;"
-  end
 end

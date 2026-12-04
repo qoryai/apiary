@@ -1875,6 +1875,20 @@ defmodule ApiaryWeb.LayoutsTest do
     end
   end
 
+  describe "a scroll box in a page of the window's height" do
+    # The side beside the Stages canvas and a run's Transcript scroll inside a page that is
+    # the window's height. Their hidden labels (`.sr-only`, absolute) stay inside them only
+    # while they are positioned; else the labels make the page taller than the window.
+    test "keeps its hidden labels inside it" do
+      css = File.read!(Path.expand("../../../assets/css/app.css", __DIR__))
+
+      for class <- ~w(q-canvas-side q-term-tr) do
+        [_, rule] = Regex.run(~r/\n  \.#{class} \{([^{}]*)\}/, css)
+        assert rule =~ "position: relative;", ".#{class} is not position: relative"
+      end
+    end
+  end
+
   describe "the title" do
     test "defaults to Qory Apiary", %{conn: conn} do
       response = conn |> get(~p"/") |> html_response(200)

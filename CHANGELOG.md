@@ -3450,6 +3450,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+<!-- feature: observability -->
+- On a run's Terminal tab, the page stays in place when the Transcript is longer than the
+  window: only the Transcript scrolls. Before, the window scrolled the page up and showed an
+  empty area below.
+<!-- /feature -->
 <!-- feature: workflow_model -->
 - On Workspace settings › Workflows and Instance settings › Workspace types, the page stays
   in place when the panel beside the canvas is longer than the window: only the canvas and
