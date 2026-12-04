@@ -1194,8 +1194,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   # line. Approve is disabled while a changed decision is a draft (`changed`), with the line
   # that Run another round applies the change, and on another tab than Explore's while the
   # gate offers tracks and the reader picked none (`pick_first`), described by the line
-  # that says to pick one. Under it, how many review comments it leaves unread (`open`),
-  # and why the last Approve was not made (`error`).
+  # "Pick a track and approve the proposal, …". Under it, how many review comments it
+  # leaves unread (`open`), and why the last Approve was not made (`error`).
   defp step_body(%{status: :confirm} = assigns) do
     owner = assigns.work_item[:owner]
     confirmers = assigns.work_item[:confirmers]

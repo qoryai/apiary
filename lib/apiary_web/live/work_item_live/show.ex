@@ -1486,7 +1486,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # Approve is disabled while a changed decision is a draft, and on another tab than
   # Explore's while the gate offers tracks and the reader picked none (`pick_first?/3`); a
   # click that reaches the page then does nothing. The track it records is the page's draft
-  # (`socket.assigns.track`) where the gate offers it, else none: the click's own value is
+  # (`socket.assigns.track`) where the gate offers it, else none: the value in the click is
   # not read, so a click that outruns the last change of the radios records what the page
   # shows.
   defp act("confirm", _params, socket) do

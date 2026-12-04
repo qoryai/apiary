@@ -4117,6 +4117,21 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       end
     end
 
+    test "a proposal that waits after its work item left Explore: Approve stays under the proposal",
+         %{conn: conn, scope: scope} do
+      work_item = left_explore!(scope, nil)
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
+
+      # The page shows no step card, so the gate under the proposal has Approve.
+      refute has_element?(view, "#work-item-step")
+      refute has_element?(view, "#work-item-step-go")
+      assert has_element?(view, "#work-item-explore-gate-go", "Approve")
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/ticket")
+      refute has_element?(view, "#work-item-step-go")
+    end
+
     test "a reader not shown the workflow model: the Approve strip and band count no work item that left Explore",
          %{conn: conn, scope: scope} do
       member = as(conn, scope, :member)
