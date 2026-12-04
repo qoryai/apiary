@@ -2230,6 +2230,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+- At Explore's gate, **Approve** is on the step card, under its line, as at the stages
+  after Explore, on every tab of the work item. The comment and **Run another round** stay
+  under the proposal. Where Explore's gate offers tracks, pick one on the **Explore** tab;
+  on another tab, **Approve** waits for that pick.
 - The save of a harness document checks it against the run contract's documents schema
   at integrations `f00e38a`. A workflow of a stack that the document defines may have
   `judges`, `review_group`, `runs_locked_checks` and `before_session`, as in
