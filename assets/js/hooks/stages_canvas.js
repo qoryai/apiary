@@ -11,9 +11,11 @@
 //
 // Names and lines reach React as text props only; nothing here writes markup.
 
-// The stages lie in a column, top to bottom, each card CARD_WIDTH wide at x 0. A card is as
-// tall as its lines; React Flow measures it, and until then its height is estimated. Where
-// the person may edit, a gap with a "+" sits before the first card and after the last.
+// The stages lie in a column, top to bottom, each card centred on the column's middle, at
+// x CARD_WIDTH / 2. A card is CARD_WIDTH wide, or wider with two or three lanes where the
+// canvas has room (app.css); React Flow measures it. A card is as tall as its lines, and
+// until React Flow measures it, its height is estimated. Where the person may edit, a gap
+// with a "+" sits before the first card and after the last.
 export const CARD_WIDTH = 360
 // The gap between two cards, in the canvas's units: wider where it has a "+".
 export const GAP = {edit: 72, view: 56}
@@ -30,15 +32,24 @@ export const MARGIN_BOTTOM = 24
 export const SIDE = 16
 
 // A card's lines, in px: the padding and border, the name, and each line under it with
-// the gap before it: the description, if any, the workflows, the gate and the alerts.
-// Only for the height of a card React Flow has not measured yet.
+// the gap before it: the description, if any, the lanes, the gate and the alerts. Only
+// for the height of a card React Flow has not measured yet, with its lanes one under
+// another.
 const CARD_FRAME = 34
 const NAME_LINE = 26
 const LINE = 24
 const CONDITION_LINE = 20
 const CONDITION_GAP = 2
 const ROW_GAP = 8
+// A workflow's box (border, padding and a 22 px line), the line of its return, the arrow
+// between two steps, a loop's frame (border, padding, its label and the gap under it),
+// a lane's frame (border, padding and its heading), and the gap between two lanes.
+const STEP = 32
+const RETURN_LINE = 20
+const ARROW = 18
 const LOOP_FRAME = 38
+const LANE_FRAME = 44
+const LANE_GAP = 8
 // A description is at most DESCRIPTION_LINES lines of DESCRIPTION_LINE px, about
 // DESCRIPTION_CHARS characters each.
 const DESCRIPTION_LINE = 20
@@ -53,24 +64,43 @@ export const descriptionLines = text =>
     text.split("\n").reduce((lines, part) => lines + Math.max(1, Math.ceil(part.length / DESCRIPTION_CHARS)), 0),
   )
 
-// The estimated height of a card with `data` (layout's card data). A line of condition
-// under a workflow, in a loop or under the gate line adds CONDITION_GAP and CONDITION_LINE.
+// The estimated height of the steps `sequence`, with an arrow between each two.
+const stepsHeight = sequence =>
+  sequence.reduce(
+    (sum, item, i) =>
+      sum +
+      (i > 0 ? ARROW : 0) +
+      ("loop" in item
+        ? LOOP_FRAME + item.workflows.length * STEP + Math.max(0, item.workflows.length - 1) * ARROW
+        : STEP + (item.returns ? RETURN_LINE : 0)),
+    0,
+  )
+
+// The estimated height of a card's lanes: "No workflow" where none has a workflow, the
+// steps alone in a lane with no heading, else each lane one under another.
+const lanesHeight = lanes => {
+  if (lanes.every(lane => lane.sequence.length === 0)) return LINE
+  if (lanes.length === 1 && !lanes[0].tracks) return stepsHeight(lanes[0].sequence)
+  return lanes.reduce(
+    (sum, lane, i) =>
+      sum + (i > 0 ? LANE_GAP : 0) + LANE_FRAME + (lane.sequence.length ? stepsHeight(lane.sequence) : LINE - 2),
+    0,
+  )
+}
+
+// The estimated height of a card with `data` (layout's card data). A line under the gate
+// line adds CONDITION_GAP and CONDITION_LINE.
 export const estimateHeight = data => {
-  const sequence = data?.sequence || []
-  const under = condition => (condition ? CONDITION_GAP + CONDITION_LINE : 0)
-  const steps =
-    sequence.length === 0
-      ? [LINE]
-      : sequence.map(item =>
-          "loop" in item
-            ? LOOP_FRAME +
-              item.workflows.reduce((sum, _name, i) => sum + LINE + under(item.conditions?.[i]), 0) +
-              under(item.condition)
-            : LINE + under(item.condition) + under(item.returns),
-        )
+  const under = line => (line ? CONDITION_GAP + CONDITION_LINE : 0)
   const description = data?.description ? [descriptionLines(data.description) * DESCRIPTION_LINE] : []
   const condition = data?.condition ? [CONDITION_LINE] : []
-  const rows = [...condition, ...description, ...steps, LINE + under(data?.offers), ...(data?.alerts || []).map(() => LINE)]
+  const rows = [
+    ...condition,
+    ...description,
+    lanesHeight(data?.lanes || []),
+    LINE + under(data?.offers),
+    ...(data?.alerts || []).map(() => LINE),
+  ]
   return CARD_FRAME + NAME_LINE + rows.reduce((sum, row) => sum + ROW_GAP + row, 0)
 }
 
@@ -97,13 +127,18 @@ export const paneHeight = (length, zoom) => Math.ceil(length * zoom) + MARGIN_TO
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value))
 
 // The viewport for `viewport` ({x, y, zoom}) in a canvas of `size` ({width, height}) px
-// showing a column `length` units long. The card is centred when it fits the width, and
-// otherwise kept within SIDE px of each edge. The column starts at the top margin when it
-// fits the height, and otherwise scrolls between its top at the top margin and its end at
-// the bottom margin.
-export const fitViewport = ({x, y, zoom}, {width, height}, length) => {
-  const card = CARD_WIDTH * zoom
-  const nextX = card + 2 * SIDE <= width ? (width - card) / 2 : clamp(x, width - card - SIDE, SIDE)
+// showing a column `length` units long whose widest card is `span` units wide. The
+// column is centred when that card fits the width, and otherwise that card is kept within
+// SIDE px of each edge. The column starts at the top margin when it fits the height, and
+// otherwise scrolls between its top at the top margin and its end at the bottom margin.
+export const fitViewport = ({x, y, zoom}, {width, height}, length, span = CARD_WIDTH) => {
+  const card = span * zoom
+  // The widest card's left edge, in the canvas's units.
+  const left = (CARD_WIDTH - span) / 2
+  const nextX =
+    card + 2 * SIDE <= width
+      ? (width - CARD_WIDTH * zoom) / 2
+      : clamp(x + left * zoom, width - card - SIDE, SIDE) - left * zoom
   const end = height - MARGIN_BOTTOM - length * zoom
   const nextY = end >= MARGIN_TOP ? MARGIN_TOP : clamp(y, end, MARGIN_TOP)
   return {x: nextX, y: nextY, zoom}
@@ -112,10 +147,11 @@ export const fitViewport = ({x, y, zoom}, {width, height}, length) => {
 // React Flow's translateExtent for the same canvas at `zoom`: the area, in the canvas's
 // units, that a pan or the wheel keeps the view inside, so they stop where fitViewport
 // does.
-export const panExtent = ({width, height}, length, zoom) => {
-  const fits = CARD_WIDTH * zoom + 2 * SIDE <= width
-  const left = fits ? CARD_WIDTH / 2 - width / (2 * zoom) : -SIDE / zoom
-  const right = fits ? CARD_WIDTH / 2 + width / (2 * zoom) : CARD_WIDTH + SIDE / zoom
+export const panExtent = ({width, height}, length, zoom, span = CARD_WIDTH) => {
+  const fits = span * zoom + 2 * SIDE <= width
+  const edge = (CARD_WIDTH - span) / 2
+  const left = fits ? CARD_WIDTH / 2 - width / (2 * zoom) : edge - SIDE / zoom
+  const right = fits ? CARD_WIDTH / 2 + width / (2 * zoom) : edge + span + SIDE / zoom
   const top = -MARGIN_TOP / zoom
   const bottom = Math.max(length + MARGIN_BOTTOM / zoom, (height - MARGIN_TOP) / zoom)
   return [
@@ -126,30 +162,31 @@ export const panExtent = ({width, height}, length, zoom) => {
 
 // The viewport's y that shows the node from `start` to `end` (in the canvas's units)
 // whole, between the margins, moving the column as little as it can.
-export const revealY = (start, end, viewport, size, length) => {
+export const revealY = (start, end, viewport, size, length, span = CARD_WIDTH) => {
   const {y, zoom} = viewport
   let next = y
   if (start * zoom + y < MARGIN_TOP) next = MARGIN_TOP - start * zoom
   else if (end * zoom + y > size.height - MARGIN_BOTTOM) next = size.height - MARGIN_BOTTOM - end * zoom
-  return fitViewport({...viewport, y: next}, size, length).y
+  return fitViewport({...viewport, y: next}, size, length, span).y
 }
 
 const text = value => String(value ?? "")
 
-// One step of a stage's sequence: a workflow, or a loop with its label and workflows, and
-// the words of its condition on a track, if it has one; a loop also has the words of each
-// workflow's condition, "" for none. A workflow also has the line of its return to an
-// earlier stage, if it has one.
+// One step of a lane: a workflow, with the line of its return to an earlier stage if it
+// has one, or a loop with its label and workflows.
 const step = item => {
-  const condition = item?.condition ? {condition: text(item.condition)} : {}
   if (item && typeof item === "object" && "loop" in item) {
-    const workflows = (item.workflows || []).map(text)
-    const inner = Array.isArray(item.conditions) ? {conditions: workflows.map((_, i) => text(item.conditions[i]))} : {}
-    return {loop: text(item.loop), workflows, ...inner, ...condition}
+    return {loop: text(item.loop), workflows: (item.workflows || []).map(text)}
   }
   const returns = item?.returns ? {returns: text(item.returns)} : {}
-  return {workflow: text(item?.workflow), ...condition, ...returns}
+  return {workflow: text(item?.workflow), ...returns}
 }
+
+// A lane: its tracks' names, "" for a lane with no heading, and its steps.
+const lane = item => ({
+  tracks: text(item?.tracks),
+  sequence: (Array.isArray(item?.sequence) ? item.sequence : []).map(step),
+})
 
 // Each workflow's mark, by name: whether the harness lists it, and its label as text.
 // None for a page with no list of the harness's workflows.
@@ -177,7 +214,7 @@ export const layout = (view, heights = {}) => {
     description: text(stage.description),
     condition: text(stage.condition),
     offers: text(stage.offers),
-    sequence: (stage.sequence || []).map(step),
+    lanes: (Array.isArray(stage.lanes) ? stage.lanes : []).map(lane),
     gate: text(stage.gate),
     alerts: (stage.alerts || []).map(text),
     marks: marks(stage.marks),
@@ -188,7 +225,9 @@ export const layout = (view, heights = {}) => {
   const cards = stages.map((stage, index) => ({
     id: String(stage.id),
     type: "stage",
-    position: {x: 0, y: tops[index]},
+    // Centred on the column's middle, whatever its width.
+    position: {x: CARD_WIDTH / 2, y: tops[index]},
+    origin: [0.5, 0],
     selected: stage.id === view.selected,
     // A card of a canvas whose cards open nothing is not selected by a click, and Tab
     // passes it by (no tabindex). It stays a labelled group, with the canvas's card

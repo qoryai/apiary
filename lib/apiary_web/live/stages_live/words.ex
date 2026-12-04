@@ -48,33 +48,82 @@ defmodule ApiaryWeb.StagesLive.Words do
 
   defp people(people, ids), do: Enum.map_join(ids, ", ", &person(people, &1))
 
-  # A stage's sequence as its card draws it: each workflow, and each loop as a group with
-  # its label and its workflows. Text only. With the process document `doc`, an entry or a
-  # loop that has a condition on a track also has `condition`, its words (`condition/4`),
-  # and a loop has `conditions`, the words of each workflow's condition, nil for none. A
-  # workflow with a return to an earlier stage (choice 10) also has `returns`, its line.
+  # A stage's lanes as its card draws them, in the process document `doc`: one lane for each
+  # track that the gates before the stage offer, in the order of the document's `tracks`,
+  # with the steps that run on that track. Tracks with the same steps share one lane, and
+  # its `tracks` lists their names: "Standard and Fast track". A track that the stage's
+  # condition skips has no lane. A stage before any such gate has one lane, with `tracks`
+  # nil, of the steps that run while no track is chosen.
+  #
+  # A step is a workflow, with `returns`, the line of its return to an earlier stage, where
+  # it has one; or a loop, with its label and its workflows. Text only. Only a condition on
+  # a track decides a lane's steps, as `Apiary.Stages.Runner.unmet/3` reads it: a step with
+  # a condition on an input is in every lane.
   @doc false
-  def card_sequence(stage, doc \\ nil) do
-    for entry <- stage["sequence"] do
-      case entry do
-        %{"loop" => %{"rounds" => rounds, "body" => body}} ->
-          %{
-            loop:
-              ngettext("at most %{number} round", "at most %{number} rounds", rounds,
-                number: rounds
-              ),
-            workflows: Enum.map(body, &to_string(&1["workflow"]))
-          }
-          |> put_conditions(Enum.map(body, &condition(&1, doc, stage["id"])))
-          |> put_condition(condition(entry, doc, stage["id"]))
+  def card_lanes(stage, doc) do
+    case offered_before(doc, stage["id"]) do
+      [] ->
+        [%{tracks: nil, sequence: steps(stage, doc, nil)}]
 
-        entry ->
-          %{workflow: to_string(entry["workflow"])}
-          |> put_condition(condition(entry, doc, stage["id"]))
-          |> put_returns(earlier_return(entry, stage, doc))
-      end
+      offered ->
+        offered
+        |> Enum.filter(&on_track?(stage, &1))
+        |> Enum.reduce([], fn id, lanes ->
+          steps = steps(stage, doc, id)
+
+          case Enum.find_index(lanes, fn {_ids, other} -> other == steps end) do
+            nil -> lanes ++ [{[id], steps}]
+            at -> List.update_at(lanes, at, fn {ids, same} -> {ids ++ [id], same} end)
+          end
+        end)
+        |> Enum.map(fn {ids, steps} ->
+          %{
+            tracks: ApiaryWeb.SourceComponents.joined(Enum.map(ids, &track_name(doc, &1)), :and),
+            sequence: steps
+          }
+        end)
     end
   end
+
+  # The steps of `stage` that run on the track `track`, nil for none chosen. A loop with no
+  # workflow on the track is no step.
+  defp steps(stage, doc, track) do
+    for entry <- stage["sequence"] || [],
+        on_track?(entry, track),
+        step = step(entry, stage, doc, track),
+        do: step
+  end
+
+  defp step(%{"loop" => %{"rounds" => rounds, "body" => body}}, _stage, _doc, track) do
+    case for(entry <- body, on_track?(entry, track), do: to_string(entry["workflow"])) do
+      [] ->
+        nil
+
+      names ->
+        %{
+          loop:
+            ngettext("at most %{number} round", "at most %{number} rounds", rounds,
+              number: rounds
+            ),
+          workflows: names
+        }
+    end
+  end
+
+  defp step(entry, stage, doc, _track),
+    do: put_returns(%{workflow: to_string(entry["workflow"])}, earlier_return(entry, stage, doc))
+
+  # Whether `item` runs on the track `track`, nil while none is chosen: a `when` on a track
+  # needs that track, and an `unless` on a track needs another one or none.
+  defp on_track?(item, track),
+    do:
+      not track_held?(item["when"], track, false) and
+        not track_held?(item["unless"], track, true)
+
+  defp track_held?(%{"track" => id}, track, negated) when is_binary(id),
+    do: track == id == negated
+
+  defp track_held?(_condition, _track, _negated), do: false
 
   defp put_returns(map, nil), do: map
   defp put_returns(map, {name, limit}), do: Map.put(map, :returns, card_return(name, limit))
@@ -104,15 +153,6 @@ defmodule ApiaryWeb.StagesLive.Words do
         limit,
         stage: name
       )
-
-  # `conditions`, one place for each workflow of a loop, nil for a workflow with none; no key
-  # where none of them has one.
-  defp put_conditions(map, conditions) do
-    if Enum.all?(conditions, &is_nil/1), do: map, else: Map.put(map, :conditions, conditions)
-  end
-
-  defp put_condition(map, nil), do: map
-  defp put_condition(map, text), do: Map.put(map, :condition, text)
 
   # The name the process document `doc` gives the track `id`, else the id.
   @doc false
@@ -187,26 +227,18 @@ defmodule ApiaryWeb.StagesLive.Words do
   end
 
   # The words a screen reader reads for a card, in the card's order: its name, its condition,
-  # its description, its workflows and loops, each workflow's return, its gate and the tracks it offers, each in full.
+  # its description, each lane with its tracks, workflows, loops and returns, its gate and
+  # the tracks it offers, each in full. A card with no workflow on any lane reads "No
+  # workflow" once, as it shows it.
   @doc false
   def card_label(stage, people, doc \\ nil) do
+    lanes = card_lanes(stage, doc)
+
     sequence =
-      case card_sequence(stage, doc) do
-        [] ->
-          [gettext("No workflow")]
-
-        items ->
-          Enum.map(items, fn
-            %{loop: loop, workflows: names} = item ->
-              gettext("a loop of %{workflows}, %{rounds}",
-                workflows: Enum.join(loop_names(names, item), ", "),
-                rounds: loop
-              )
-              |> with_condition(item)
-
-            %{workflow: name} = item ->
-              name |> with_condition(item) |> with_returns(item)
-          end)
+      if Enum.all?(lanes, &(&1.sequence == [])) do
+        [gettext("No workflow")]
+      else
+        for lane <- lanes, do: lane_label(lane)
       end
 
     rest =
@@ -227,19 +259,30 @@ defmodule ApiaryWeb.StagesLive.Words do
     stage["name"] <> ". " <> condition <> (label_description(stage) || "") <> rest
   end
 
-  # The workflows of a loop, each followed by its condition in brackets where it has one.
-  defp loop_names(names, %{conditions: conditions}) do
-    for {name, condition} <- Enum.zip(names, conditions) do
-      if condition, do: name <> " (" <> String.trim_trailing(condition, ".") <> ")", else: name
-    end
+  # A lane as one sentence: its tracks, then its steps. A lane with no tracks is its steps.
+  defp lane_label(%{tracks: nil, sequence: steps}), do: steps_label(steps)
+
+  defp lane_label(%{tracks: tracks, sequence: steps}),
+    do:
+      gettext("%{tracks}: %{steps}",
+        tracks: tracks,
+        steps: steps_label(steps)
+      )
+
+  defp steps_label([]), do: gettext("No workflow")
+
+  defp steps_label(steps) do
+    Enum.map_join(steps, ". ", fn
+      %{loop: loop, workflows: names} ->
+        gettext("a loop of %{workflows}, %{rounds}",
+          workflows: Enum.join(names, ", "),
+          rounds: loop
+        )
+
+      %{workflow: name} = step ->
+        with_returns(name, step)
+    end)
   end
-
-  defp loop_names(names, _item), do: names
-
-  defp with_condition(text, %{condition: condition}),
-    do: text <> ", " <> String.trim_trailing(condition, ".")
-
-  defp with_condition(text, _item), do: text
 
   defp with_returns(text, %{returns: line}), do: text <> ". " <> line
   defp with_returns(text, _item), do: text

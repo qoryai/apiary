@@ -52,6 +52,12 @@ defmodule ApiaryWeb.StagesLiveTest do
 
   defp card(view, name), do: Enum.find(canvas_view(view)["stages"], &(&1["name"] == name))
 
+  # The steps of a card with one lane and no heading: a stage before any gate offers tracks.
+  defp steps(view, name) do
+    [%{"tracks" => nil, "sequence" => steps}] = card(view, name)["lanes"]
+    steps
+  end
+
   # The status of a request the feature's gate answers, as a response or as an error.
   defp status(conn, path) do
     get(conn, path).status
@@ -218,7 +224,9 @@ defmodule ApiaryWeb.StagesLiveTest do
                "name" => "Explore",
                "description" => nil,
                "label" => "Explore. explore-a-ticket. Gate: a member approves",
-               "sequence" => [%{"workflow" => "explore-a-ticket"}],
+               "lanes" => [
+                 %{"tracks" => nil, "sequence" => [%{"workflow" => "explore-a-ticket"}]}
+               ],
                "gate" => "Gate: a member approves",
                "add" => "Add a stage after Explore",
                "alerts" => [],
@@ -387,7 +395,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       |> render_change()
 
       # The form is novalidate: 40 is refused under the field, and the loop keeps 3.
-      assert Enum.at(card(view, "Build")["sequence"], 1) == %{
+      assert Enum.at(steps(view, "Build"), 1) == %{
                "loop" => "at most 3 rounds",
                "workflows" => ["explore-a-ticket"]
              }
@@ -398,7 +406,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       |> form("#stage-form", stage: %{sequence: %{"1" => %{rounds: "10"}}})
       |> render_change()
 
-      assert Enum.at(card(view, "Build")["sequence"], 1)["loop"] == "at most 10 rounds"
+      assert Enum.at(steps(view, "Build"), 1)["loop"] == "at most 10 rounds"
       refute has_element?(view, "#stage-loop-1", "Give the loop 1 to 10 rounds.")
       assert has_element?(view, "select#stage-entry-0-machine option[value=large][selected]")
 
@@ -1396,24 +1404,34 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert shape["offers"] == nil
       assert shape["label"] =~ ~r/\AShape\. Skipped on Fast track\. Plan it\. /
 
+      # Explore comes before the gate that offers the tracks: one lane, with no heading.
+      assert [%{"tracks" => nil}] = explore["lanes"]
+      # Shape is skipped on Fast track: a Standard lane only.
+      assert [%{"tracks" => "Standard"}] = shape["lanes"]
+
+      # Build: a lane for each track, in the process's order, with the steps that run on
+      # it; the card has no "Runs on" line.
       build = card(view, "Build")
 
-      assert build["sequence"] == [
-               %{"workflow" => "make-a-small-change", "condition" => "Runs on Fast track."},
-               %{"workflow" => "plan-the-build", "condition" => "Runs on Standard only."},
+      assert build["lanes"] == [
                %{
-                 "loop" => "at most 3 rounds",
-                 "workflows" => ["implement-changes", "review-changes"],
-                 "conditions" => [nil, "Runs on Standard."],
-                 "condition" => "Runs on Standard only."
-               }
+                 "tracks" => "Standard",
+                 "sequence" => [
+                   %{"workflow" => "plan-the-build"},
+                   %{
+                     "loop" => "at most 3 rounds",
+                     "workflows" => ["implement-changes", "review-changes"]
+                   }
+                 ]
+               },
+               %{"tracks" => "Fast track", "sequence" => [%{"workflow" => "make-a-small-change"}]}
              ]
 
-      assert build["label"] =~ "make-a-small-change, Runs on Fast track"
-      assert build["label"] =~ "plan-the-build, Runs on Standard only"
+      refute Jason.encode!(build) =~ "Runs on"
 
       assert build["label"] =~
-               "a loop of implement-changes, review-changes (Runs on Standard), at most 3 rounds, Runs on Standard only"
+               "Standard: plan-the-build. a loop of implement-changes, review-changes, at most 3 rounds. " <>
+                 "Fast track: make-a-small-change. "
     end
 
     test "Explore's gate and Shape's condition show in the editor's panel, with no field",
@@ -1498,8 +1516,12 @@ defmodule ApiaryWeb.StagesLiveTest do
       {:ok, _version} = Processes.save(scope, scope.workspace, document)
       {:ok, view, _html} = live(conn, path)
 
-      assert [_, %{"condition" => "Runs on Standard or Slow only."} | _] =
-               card(view, "Build")["sequence"]
+      select(view, "Build")
+      assert has_element?(view, "#stage-entry-1", "Runs on Standard or Slow only.")
+
+      # Slow runs Build's loop without review-changes, so it has a lane after Fast track.
+      assert Enum.map(card(view, "Build")["lanes"], & &1["tracks"]) ==
+               ["Standard", "Fast track", "Slow"]
 
       urgent =
         document
@@ -1515,8 +1537,12 @@ defmodule ApiaryWeb.StagesLiveTest do
       {:ok, _version} = Processes.save(scope, scope.workspace, urgent)
       {:ok, view, _html} = live(conn, path)
 
-      assert [_, %{"condition" => "Runs on Standard, Slow or Urgent only."} | _] =
-               card(view, "Build")["sequence"]
+      select(view, "Build")
+      assert has_element?(view, "#stage-entry-1", "Runs on Standard, Slow or Urgent only.")
+
+      # Slow and Urgent run the same steps on Build, so they share one lane.
+      assert Enum.map(card(view, "Build")["lanes"], & &1["tracks"]) ==
+               ["Standard", "Fast track", "Slow and Urgent"]
     end
 
     test "a process with no tracks and no condition shows none of it", %{
@@ -1529,7 +1555,8 @@ defmodule ApiaryWeb.StagesLiveTest do
       for stage <- canvas_view(view)["stages"] do
         refute Map.has_key?(stage, "condition")
         refute Map.has_key?(stage, "offers")
-        refute Enum.any?(stage["sequence"], &Map.has_key?(&1, "condition"))
+        assert [%{"tracks" => nil, "sequence" => steps}] = stage["lanes"]
+        refute Enum.any?(steps, &Map.has_key?(&1, "condition"))
         refute stage["label"] =~ "Offers"
       end
 
@@ -1589,6 +1616,8 @@ defmodule ApiaryWeb.StagesLiveTest do
       build = card(view, "Build")
       assert build["condition"] == "Runs on Fast track."
       assert build["label"] =~ ~r/\ABuild\. Runs on Fast track\. /
+      # A stage that runs on Fast track only has no Standard lane.
+      assert [%{"tracks" => "Fast track"}] = build["lanes"]
 
       select(view, "Build")
       assert has_element?(view, "#stage-condition dt", "Condition")
@@ -2183,7 +2212,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert canvas_view(view)["selected"] == id_of("Release")
       assert has_element?(view, "#stage-panel-title", "Edit Ship")
       assert has_element?(view, ~s(#stage-form-id[value="#{id_of("Release")}"]))
-      assert card(view, "Explore")["sequence"] == Enum.at(before, 0)["sequence"]
+      assert card(view, "Explore")["lanes"] == Enum.at(before, 0)["lanes"]
     end
 
     # Saves Build with `rows`, the form's values for the rows that `make` adds with the buttons,
@@ -2229,7 +2258,7 @@ defmodule ApiaryWeb.StagesLiveTest do
         "sequence" => %{"0" => %{"workflow" => "check-links", "machine" => "gpu-large"}}
       })
 
-      assert card(page, "Build")["sequence"] == [
+      assert steps(page, "Build") == [
                %{"workflow" => "review-notes"},
                %{"workflow" => "check-links"}
              ]
@@ -2265,7 +2294,7 @@ defmodule ApiaryWeb.StagesLiveTest do
           }
         )
 
-      saved = card(page, "Build")["sequence"]
+      saved = steps(page, "Build")
       assert List.last(saved) == %{"workflow" => "last-step"}
 
       recover(page, %{
@@ -2277,7 +2306,7 @@ defmodule ApiaryWeb.StagesLiveTest do
         }
       })
 
-      assert card(page, "Build")["sequence"] == saved
+      assert steps(page, "Build") == saved
       refute has_element?(page, "#stage-loop-1", "Give the loop 1 to 10 rounds.")
     end
 
@@ -2324,7 +2353,7 @@ defmodule ApiaryWeb.StagesLiveTest do
         "sequence" => %{"0" => %{"workflow" => "check-links", "machine" => "gpu-large"}}
       })
 
-      assert card(page, "Ship")["sequence"] == [%{"workflow" => "check-links"}]
+      assert steps(page, "Ship") == [%{"workflow" => "check-links"}]
       assert has_element?(page, ~s(#stage-entry-0-machine option[value="gpu-large"][selected]))
     end
 
@@ -2352,7 +2381,7 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       recover(page, %{"name" => "Ship", "sequence" => %{"0" => %{"workflow" => "check-links"}}})
 
-      assert card(page, "Ship")["sequence"] == [
+      assert steps(page, "Ship") == [
                %{"workflow" => "review-notes"},
                %{"workflow" => "check-links"}
              ]
@@ -3770,7 +3799,7 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       card = card(view, "Verify")
 
-      assert card["sequence"] == [
+      assert steps(view, "Verify") == [
                %{"workflow" => "capture-demos"},
                %{
                  "workflow" => "verify-a-ticket",
@@ -3782,7 +3811,7 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       # No other card has a line for a return.
       for other <- canvas_view(view)["stages"], other["name"] != "Verify" do
-        refute Enum.any?(other["sequence"], &Map.has_key?(&1, "returns"))
+        refute Enum.any?(hd(other["lanes"])["sequence"], &Map.has_key?(&1, "returns"))
       end
     end
 
@@ -3868,7 +3897,7 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       refute has_element?(view, "#stage-sequence li", "1 times")
 
-      assert Enum.at(card(view, "Verify")["sequence"], 1)["returns"] ==
+      assert Enum.at(steps(view, "Verify"), 1)["returns"] ==
                "Returns to Build, at most 1 time"
     end
 
@@ -3882,21 +3911,21 @@ defmodule ApiaryWeb.StagesLiveTest do
       {:ok, view, _html} = live(conn, path)
       select(view, "Verify")
 
-      assert Enum.at(card(view, "Verify")["sequence"], 1)["returns"] ==
+      assert Enum.at(steps(view, "Verify"), 1)["returns"] ==
                "Returns to Build, at most 3 times"
 
       change_stage(view, %{"sequence" => %{"1" => %{"return" => id_of("Shape")}}})
 
-      assert Enum.at(card(view, "Verify")["sequence"], 1)["returns"] ==
+      assert Enum.at(steps(view, "Verify"), 1)["returns"] ==
                "Returns to Shape, at most 3 times"
 
       change_stage(view, %{"sequence" => %{"1" => %{"return" => ""}}})
-      assert card(view, "Verify")["sequence"] |> Enum.at(1) == %{"workflow" => "verify-a-ticket"}
+      assert steps(view, "Verify") |> Enum.at(1) == %{"workflow" => "verify-a-ticket"}
 
       change_stage(view, %{"sequence" => %{"1" => %{"return" => build}}})
       select(view, "Build")
       view |> element("#stage-remove") |> render_click()
-      assert card(view, "Verify")["sequence"] |> Enum.at(1) == %{"workflow" => "verify-a-ticket"}
+      assert steps(view, "Verify") |> Enum.at(1) == %{"workflow" => "verify-a-ticket"}
     end
   end
 
@@ -4353,7 +4382,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert has_element?(view, "#stage-panel-title", "Edit Explore two")
       refute has_element?(view, "#stage-entry-1", "Write a workflow name")
       refute has_element?(view, ~s{#stage-entry-1-workflow[aria-invalid="true"]})
-      assert List.last(card(view, "Explore two")["sequence"]) == %{"workflow" => ""}
+      assert List.last(steps(view, "Explore two")) == %{"workflow" => ""}
 
       # A name that breaks the pattern still gets the error.
       change_stage(view, %{"sequence" => %{"1" => %{"workflow" => "Bad_Name"}}})
@@ -4406,7 +4435,7 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       # The card shows a row with no name as "".
       view |> element("#stage-add-entry") |> render_click()
-      assert List.last(card(view, "Explore")["sequence"]) == %{"workflow" => ""}
+      assert List.last(steps(view, "Explore")) == %{"workflow" => ""}
 
       send(call, :go)
       render_async(view, 5_000)
@@ -4415,7 +4444,7 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       # A change of another field sends no name for the row.
       view |> form("#stage-form", stage: %{name: "Explore two"}) |> render_change()
-      assert List.last(card(view, "Explore two")["sequence"]) == %{"workflow" => ""}
+      assert List.last(steps(view, "Explore two")) == %{"workflow" => ""}
     end
 
     test "the page shows the stored list before the read ends", %{
@@ -4623,7 +4652,7 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       view |> element("#stage-add-entry") |> render_click()
 
-      assert card(view, "Shape")["sequence"] == [%{"workflow" => "explore-a-ticket"}]
+      assert steps(view, "Shape") == [%{"workflow" => "explore-a-ticket"}]
     end
   end
 
@@ -4668,7 +4697,7 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       view |> element("#stage-add-entry") |> render_click()
 
-      assert card(view, "Shape")["sequence"] == [%{"workflow" => "chart-a-ticket"}]
+      assert steps(view, "Shape") == [%{"workflow" => "chart-a-ticket"}]
     end
   end
 
@@ -4718,13 +4747,13 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       change_stage(view, %{"sequence" => %{"0" => %{"workflow" => "triage-bugs"}}})
 
-      assert hd(card(view, "Build")["sequence"]) == %{"workflow" => "triage-bugs"}
+      assert hd(steps(view, "Build")) == %{"workflow" => "triage-bugs"}
       refute has_element?(view, "#stage-entry-0", "Write a workflow name")
 
       for refused <- ["Triage", "triage bugs", "-triage", "", String.duplicate("a", 56)] do
         change_stage(view, %{"sequence" => %{"0" => %{"workflow" => refused}}})
 
-        assert hd(card(view, "Build")["sequence"]) == %{"workflow" => "triage-bugs"}, refused
+        assert hd(steps(view, "Build")) == %{"workflow" => "triage-bugs"}, refused
 
         assert has_element?(
                  view,
@@ -4741,14 +4770,14 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       assert has_element?(view, "#stage-entry-1-0", "Write a workflow name")
 
-      assert Enum.at(card(view, "Build")["sequence"], 1)["workflows"] == ["explore-a-ticket"]
+      assert Enum.at(steps(view, "Build"), 1)["workflows"] == ["explore-a-ticket"]
 
       # A name of 55 characters, the most a workflow name has, is the entry's workflow.
       longest = "triage-" <> String.duplicate("a", 48)
 
       change_stage(view, %{"sequence" => %{"0" => %{"workflow" => longest}}})
 
-      assert hd(card(view, "Build")["sequence"]) == %{"workflow" => longest}
+      assert hd(steps(view, "Build")) == %{"workflow" => longest}
 
       # A save sends the name, which no harness lists.
       view |> element("#stages-save") |> render_click()
@@ -4766,7 +4795,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       view |> element("#stage-add-entry") |> render_click()
       view |> element("#stage-add-loop") |> render_click()
 
-      assert card(view, "Shape")["sequence"] == [
+      assert steps(view, "Shape") == [
                %{"workflow" => "explore-a-ticket"},
                %{"loop" => "at most 3 rounds", "workflows" => ["explore-a-ticket"]}
              ]

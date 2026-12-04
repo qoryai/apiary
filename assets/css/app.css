@@ -15506,6 +15506,8 @@
   .q-canvas > [data-canvas] {
     width: 100%;
     height: var(--q-canvas-height, 11rem);
+    /* A card's width follows the canvas's (`.q-stage-card`). */
+    container: q-canvas / inline-size;
   }
 
   /* The filling box: one column below 1024 px (below 1328 px on Workspace settings ›
@@ -15675,6 +15677,83 @@
   }
   .q-canvas-fill:fullscreen > .q-canvas {
     height: auto;
+  }
+
+  /* A stage's card (assets/js/stage_card.js): 360 px wide. With two lanes it is 610 px
+     where the canvas is at least 674 px wide, and with three 902 px where the canvas is at
+     least 966 px: 280 px or more for each lane, 12 px between two, the card's padding and
+     border (38 px) and 32 px of canvas at each side. React Flow centres each card on the
+     column's middle. */
+  .q-stage-card {
+    width: 360px;
+  }
+  @container q-canvas (min-width: 674px) {
+    .q-stage-card[data-lanes="2"] {
+      width: 610px;
+    }
+  }
+  @container q-canvas (min-width: 966px) {
+    .q-stage-card[data-lanes="3"] {
+      width: 902px;
+    }
+  }
+  /* The lanes one under another, or side by side where the lanes block has 280 px or more
+     for each: equal width, equal top, each lane as tall as its steps. */
+  .q-lanes {
+    container-type: inline-size;
+  }
+  .q-lanes-grid {
+    display: grid;
+    gap: 8px;
+  }
+  .q-lane {
+    align-content: start;
+  }
+  @container (min-width: 572px) {
+    .q-lanes[data-lanes="2"] > .q-lanes-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      align-items: start;
+    }
+  }
+  @container (min-width: 864px) {
+    .q-lanes[data-lanes="3"] > .q-lanes-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      align-items: start;
+    }
+  }
+  /* The arrow from one step to the next, and a loop's arrow from its last workflow, round
+     its right side, back into its first: from 11 px below the first workflow's top to
+     11 px above the last one's bottom, at least 10 px tall for a loop of one workflow. */
+  .q-step-arrow {
+    display: block;
+    margin: 2px auto;
+    fill: none;
+    stroke: color-mix(in oklab, var(--color-base-content) 45%, transparent);
+    stroke-width: 1.25;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .q-loop-back {
+    position: absolute;
+    top: 11px;
+    right: 3px;
+    bottom: 11px;
+    width: 10px;
+    min-height: 10px;
+    border: 1.25px solid color-mix(in oklab, var(--color-base-content) 45%, transparent);
+    border-left: none;
+    border-radius: 0 6px 6px 0;
+  }
+  .q-loop-back::before {
+    content: "";
+    position: absolute;
+    top: -4.6px;
+    left: -5px;
+    border-top: 4px solid transparent;
+    border-bottom: 4px solid transparent;
+    border-right: 5px solid color-mix(in oklab, var(--color-base-content) 45%, transparent);
   }
 }
 

@@ -2242,6 +2242,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+<!-- feature: workflow_model -->
+- On Workspace settings › Workflows, a stage's card shows a lane for each track that the
+  gates before the stage offer, headed with the track's name: its workflows in order, and
+  each loop as a dashed box with “at most N rounds”. Tracks with the same workflows share
+  one lane, such as “Standard and Fast track”. Where the canvas has room, two or three
+  lanes sit side by side on a wider card. The card no longer shows `Runs on ...` lines;
+  the stage's panel still shows them.
+<!-- /feature -->
 - At Explore's gate, **Approve** is on the step card, under the card's line, on every tab
   of the work item, as the stage card has it at the stages after Explore. The comment and
   **Run another round** stay under the proposal. Where Explore's gate offers tracks, the

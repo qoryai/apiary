@@ -91,8 +91,9 @@ defmodule ApiaryWeb.StagesLive.Canvas do
 
   @doc false
   # view/3 is what the canvas draws for `document` in `mode`: each stage's name, its
-  # description (nil for none), the words of its condition on a track (nil for none), and
-  # lines, as text, with `offers`, the tracks its gate offers (nil for none). `opts`:
+  # description (nil for none), the words of its condition on a track (nil for none), its
+  # lanes (`Words.card_lanes/2`), and lines, as text, with `offers`, the tracks its gate
+  # offers (nil for none). `opts`:
   # `selected`, `people`, `alerts`, `marks` and `selectable`, as the component's attributes.
   def view(document, mode, opts \\ []) when mode in [:edit, :view] do
     people = Keyword.get(opts, :people, %{})
@@ -116,7 +117,7 @@ defmodule ApiaryWeb.StagesLive.Canvas do
             name: stage["name"],
             description: Words.description(stage),
             label: Words.card_label(stage, people, document),
-            sequence: Words.card_sequence(stage, document),
+            lanes: Words.card_lanes(stage, document),
             gate: Words.gate_line(stage, people),
             add: Words.add_after(stage["name"]),
             alerts: Map.get(alerts, stage["id"], []),
