@@ -423,13 +423,13 @@ defmodule Apiary.Harnesses.ReaderTest do
       exports:
         modules:
           - software-factory
-          - {name: nextjs, path: software-factory/technologies/nextjs}
+          - {name: nextjs, path: software-factory/plugins/nextjs}
       """
 
       {:ok, exports} = Reader.exports(root)
 
       assert Reader.module_file(exports, "nextjs", "process.yaml") ==
-               {:ok, "modules/software-factory/technologies/nextjs/process.yaml"}
+               {:ok, "modules/software-factory/plugins/nextjs/process.yaml"}
 
       assert Reader.module_file(exports, "software-factory", "process.yaml") ==
                {:ok, "modules/software-factory/process.yaml"}
@@ -438,13 +438,13 @@ defmodule Apiary.Harnesses.ReaderTest do
         Reader.exports("exports:\n  dir: ./harness\n" <> String.trim_leading(root, "exports:\n"))
 
       assert Reader.module_file(exports, "nextjs", "process.yaml") ==
-               {:ok, "harness/modules/software-factory/technologies/nextjs/process.yaml"}
+               {:ok, "harness/modules/software-factory/plugins/nextjs/process.yaml"}
 
       map_dir = "exports:\n  dir: {stacks: s, modules: delivered/./modules}\n"
       {:ok, exports} = Reader.exports(map_dir <> String.trim_leading(root, "exports:\n"))
 
       assert Reader.module_file(exports, "nextjs", "process.yaml") ==
-               {:ok, "delivered/modules/software-factory/technologies/nextjs/process.yaml"}
+               {:ok, "delivered/modules/software-factory/plugins/nextjs/process.yaml"}
     end
 
     test "refuses a file outside the module's folder" do
