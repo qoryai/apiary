@@ -65,7 +65,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   #     `public_id` to its answer, `%{"option" => choice, "note" => text}`: the index of
   #     the option picked, or `"own"` for Give your own option, and the text written;
   #     and `comment`, the comment on the whole proposal;
-  #   * `"confirm"` - the gate's Confirm under the proposal;
+  #   * `"confirm"` - Approve at Confirm: on the step card, or under the proposal where
+  #     the page shows no step card;
   #   * `"reply"` - the form page Reply: `text`, and `comment`, the review comment's id;
   #   * `"ask_delete_comment"`, `"delete_comment"` - with `phx-value-comment`, the
   #     comment's `public_id`;
@@ -669,10 +670,14 @@ defmodule ApiaryWeb.WorkItemComponents do
     * Explore, the run limit (`:used_up`, and questions or no result at the take in's
       last run): that the take in used its runs, and why Qory cannot explore again; with
       `can_act`, the way on and, with `can_close`, Close work item… (`"ask_close"`).
-    * Confirm: the proposal waits; with `can_act`, what to do and Read the proposal
-      (`explore_path`), where the gate under the proposal is (`explore_tab/1`).
-      Without `can_act`, whose turn it is: the work item's `:owner`, by name, or "you"
-      where the owner is the reader.
+    * Confirm: the proposal waits; with `can_act`, what to do, Approve (`"confirm"`), and
+      Read the proposal (`explore_path`), where the comment, Run another round and the
+      tracks are, under the proposal (`explore_tab/1`). Approve is disabled while a
+      changed decision is a draft (`changed`), or where the reader must pick a track on
+      Explore's tab first (`pick_first`); under it, how many review comments it leaves
+      unread (`open`), and why the last Approve was not made (`error`). Without
+      `can_act`, whose turn it is: the work item's `:owner`, by name, or "you" where the
+      owner is the reader.
     * Shape: who confirmed the proposal and when (`:confirmed_by`, `:confirmed_at`).
 
   While its ticket's repository keeps its tickets out of the Backlog (`backlog_off`),
@@ -755,6 +760,23 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: "#work-item-needs",
     doc: "where the block \"What the run needs from you\" is"
 
+  attr :changed, :boolean,
+    default: false,
+    doc: "at Confirm, whether a changed decision is a draft not yet sent: Approve is disabled"
+
+  attr :pick_first, :boolean,
+    default: false,
+    doc:
+      "at Confirm, whether the gate offers tracks, the reader picked none, and the page shows another tab than Explore's, which has the tracks: Approve is disabled"
+
+  attr :open, :integer,
+    default: 0,
+    doc: "at Confirm, the open review comments on the proposal that Approve leaves unread"
+
+  attr :error, :string,
+    default: nil,
+    doc: "at Confirm, why the last Approve was not made, as rich text; nil for none"
+
   def step_card(%{work_item: %{status: status}} = assigns) when status in @ended, do: ~H""
 
   def step_card(assigns) do
@@ -816,6 +838,10 @@ defmodule ApiaryWeb.WorkItemComponents do
         points={@points}
         picks_track={@picks_track}
         needs_path={@needs_path}
+        changed={@changed}
+        pick_first={@pick_first}
+        open={@open}
+        error={@error}
       />
     </section>
     """
@@ -912,6 +938,10 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :points, :integer, default: 0
   attr :picks_track, :boolean, default: false
   attr :needs_path, :string, default: "#work-item-needs"
+  attr :changed, :boolean, default: false
+  attr :pick_first, :boolean, default: false
+  attr :open, :integer, default: 0
+  attr :error, :string, default: nil
 
   # A later run of the take in: what it reads, with whose answers, and which run is
   # queued, or that no pool can take it. Undo is only until the first run of a take in
@@ -1158,9 +1188,14 @@ defmodule ApiaryWeb.WorkItemComponents do
     """
   end
 
-  # A reader who may act reads what to do; one who may not, whose turn it is: the stage's
-  # approvers where it lists them and the reader may not confirm (`confirmers`), else
-  # the owner. Without an owner there is no one to name: no line.
+  # A reader who may act reads what to do, with Approve (`"confirm"`) under it; one who may
+  # not, whose turn it is: the stage's approvers where it lists them and the reader may not
+  # confirm (`confirmers`), else the owner. Without an owner there is no one to name: no
+  # line. Approve is disabled while a changed decision is a draft (`changed`), with the line
+  # that Run another round applies the change, and on another tab than Explore's while the
+  # gate offers tracks and the reader picked none (`pick_first`), described by the line
+  # that says to pick one. Under it, how many review comments it leaves unread (`open`),
+  # and why the last Approve was not made (`error`).
   defp step_body(%{status: :confirm} = assigns) do
     owner = assigns.work_item[:owner]
     confirmers = assigns.work_item[:confirmers]
@@ -1199,6 +1234,39 @@ defmodule ApiaryWeb.WorkItemComponents do
     <p :if={@line} id={"#{@id}-line"}>{@line}</p>
     <p :if={@refused} id={"#{@id}-refused"}>
       {gettext("You are listed as an approver, but you may not approve in this workspace.")}
+    </p>
+    <div :if={@can_act} class="q-wi-acts">
+      <.button
+        id={"#{@id}-go"}
+        type="button"
+        variant="primary"
+        phx-click="confirm"
+        phx-value-number={@number}
+        disabled={@changed or @pick_first}
+        aria-describedby={
+          cond do
+            @changed -> "#{@id}-hint"
+            @pick_first -> "#{@id}-line"
+            @open > 0 -> "#{@id}-unread"
+            true -> nil
+          end
+        }
+      >
+        <.icon name="hero-check-micro" class="size-3.5" />{gettext("Approve")}
+      </.button>
+    </div>
+    <p :if={@can_act and @changed} id={"#{@id}-hint"} class="q-wi-hint">
+      {pgettext("plain", "Run another round to apply your change.")}
+    </p>
+    <p :if={@can_act and @open > 0 and !@changed} id={"#{@id}-unread"} class="q-wi-hint">
+      {ngettext(
+        "Approve leaves 1 comment unread.",
+        "Approve leaves %{count} comments unread.",
+        @open
+      )}
+    </p>
+    <p :if={@can_act and @error} id={"#{@id}-error"} class="q-xp-err" role="alert">
+      <.icon name="hero-exclamation-triangle-micro" class="size-3.5" /><.rich text={@error} />
     </p>
     <.go_link
       :if={@can_act}
@@ -2227,7 +2295,8 @@ defmodule ApiaryWeb.WorkItemComponents do
       (`"answer"`), which starts the next run with the comment, every open review comment
       and the changed decisions, enabled where there is one of them; Confirm
       (`"confirm"`), for a reader who may confirm (`can_act`), disabled while a changed
-      decision is a draft; under them, why the page's last move on the tab was not made
+      decision is a draft, unless the step card in the rail has it (`approve` false), and
+      the tracks the gate offers (`track_offer`), for that reader; under them, why the page's last move on the tab was not made
       (`move_error`), where it is given;
     * the frame Open questions (the `open_questions` slot, `open_questions/1`), where a question
       is open: a member answers there or on the Questions tab, from one draft; where the take
@@ -2299,6 +2368,10 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   attr :review_comments, :list, default: [], doc: "the review comments on its proposals"
   attr :can_act, :boolean, default: false, doc: "whether the reader may confirm"
+
+  attr :approve, :boolean,
+    default: true,
+    doc: "whether the gate has Approve; false where the step card in the rail has it"
 
   attr :can_send, :boolean,
     default: false,
@@ -2412,10 +2485,12 @@ defmodule ApiaryWeb.WorkItemComponents do
             %{by: work_item.confirmed_by, at: work_item.confirmed_at},
         # The gate shows its controls by the reader's rights; with neither, only the line
         # of a move that was not made, which the page shows after a send of a reader who
-        # stopped being an approver.
+        # stopped being an approver. A reader who may only confirm has a gate where it has
+        # Approve or the tracks.
         gate:
           gate and
-            (assigns.can_act or assigns.can_send or change or not is_nil(assigns.move_error)),
+            ((assigns.can_act and (assigns.approve or not is_nil(assigns.track_offer))) or
+               assigns.can_send or change or not is_nil(assigns.move_error)),
         decisions: decisions,
         # The line that counts the questions, where the tab has no Open questions frame.
         asked:
@@ -2500,6 +2575,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         open={if @can_send, do: @open_comments, else: 0}
         comment={@comment}
         can_confirm={@can_act}
+        approve={@approve}
         can_send={@can_send}
         can_change={@change and @decisions_frame != []}
         changed={@changed}
@@ -4283,6 +4359,11 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :open, :integer, required: true, doc: "how many review comments are open"
   attr :comment, :string, default: "", doc: "the comment on the whole proposal, as drafted"
   attr :can_confirm, :boolean, default: true, doc: "whether the reader may confirm"
+
+  attr :approve, :boolean,
+    default: true,
+    doc: "whether the gate has Approve; false where the step card in the rail has it"
+
   attr :can_send, :boolean, default: true, doc: "whether the reader may send review comments"
 
   attr :can_change, :boolean,
@@ -4314,9 +4395,9 @@ defmodule ApiaryWeb.WorkItemComponents do
   # gate (`can_change`), Run another round (`"answer"`), which starts the next run with
   # the comment, every open review comment and the changed decisions, enabled where there
   # is one of them; and Confirm (`"confirm"`), for a reader who may confirm, with how many
-  # review comments it leaves unread. While a decision is changed and not sent
-  # (`changed`), Approve is disabled, with the line that Run another round applies the
-  # change. Where a button starts a run, its click opens the spend's dialog first
+  # review comments it leaves unread, unless the step card in the rail has it (`approve`
+  # false). While a decision is changed and not sent (`changed`), Approve is disabled, with
+  # the line that Run another round applies the change. Where a button starts a run, its click opens the spend's dialog first
   # (`ApiaryWeb.SpendDialog`). The caption has only the changed decisions for a reader who
   # may change a decision and may not comment (`can_send`). Under them, why the last move
   # was not made (`error`), as the questions form shows its error. Where the gate offers
@@ -4374,7 +4455,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         updates={@updates}
       />
       <.track_picker :if={@track_offer && @can_confirm} id={"#{@id}-track"} offer={@track_offer} />
-      <div class="q-xp-form-foot q-xp-gate-go">
+      <div :if={@sends or (@can_confirm and @approve)} class="q-xp-form-foot q-xp-gate-go">
         <span class="q-xp-gate-b">
           <.button
             :if={@sends}
@@ -4386,7 +4467,7 @@ defmodule ApiaryWeb.WorkItemComponents do
             <.icon name="hero-play-micro" class="size-3.5" />{gettext("Run another round")}
           </.button>
           <.button
-            :if={@can_confirm}
+            :if={@can_confirm and @approve}
             id={"#{@id}-go"}
             type="button"
             variant="primary"
@@ -4404,10 +4485,10 @@ defmodule ApiaryWeb.WorkItemComponents do
             <.icon name="hero-check-micro" class="size-3.5" />{gettext("Approve")}
           </.button>
         </span>
-        <p :if={@can_confirm and @changed} id={"#{@id}-hint"}>
+        <p :if={@can_confirm and @approve and @changed} id={"#{@id}-hint"}>
           {pgettext("plain", "Run another round to apply your change.")}
         </p>
-        <p :if={@can_confirm and @open > 0 and !@changed} id={"#{@id}-unread"}>
+        <p :if={@can_confirm and @approve and @open > 0 and !@changed} id={"#{@id}-unread"}>
           {ngettext(
             "Approve leaves 1 comment unread.",
             "Approve leaves %{count} comments unread.",

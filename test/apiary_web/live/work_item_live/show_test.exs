@@ -563,21 +563,27 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
   end
 
   describe "the gate and review comments" do
-    test "the step card links Explore's tab, where Confirm confirms", %{
-      conn: conn,
-      scope: scope
-    } do
+    test "the step card has Approve under its line and links Explore's tab, where the comment is",
+         %{conn: conn, scope: scope} do
       {work_item, _run} = proposed(scope)
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/ticket"))
 
-      refute has_element?(view, "#work-item-step button")
+      assert has_element?(
+               view,
+               "#work-item-step-line",
+               "Approve the proposal, or add a comment and run another round."
+             )
+
+      assert has_element?(view, "#work-item-step-go:not([disabled])", "Approve")
+      refute has_element?(view, "#work-item-step-go[aria-describedby]")
       view |> element("#work-item-step-explore", "Read the proposal") |> render_click()
       assert_patch(view, page(scope, work_item.number, "/explore"))
 
-      # No review comment open: Confirm is the primary button, Run another round disabled.
+      # No review comment open: Run another round disabled, and Approve only on the step card.
       assert has_element?(view, "#work-item-explore-gate-send[disabled]")
-      refute has_element?(view, "#work-item-explore-gate-unread")
-      view |> element("#work-item-explore-gate-go", "Approve") |> render_click()
+      refute has_element?(view, "#work-item-explore-gate-go")
+      refute has_element?(view, "#work-item-step-unread")
+      view |> element("#work-item-step-go", "Approve") |> render_click()
 
       assert has_element?(view, "#work-item-step .q-wi-badge", "Ready")
       refute has_element?(view, "#work-item-explore-gate")
@@ -621,7 +627,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
                "Run another round starts the next run. That run reads your comment and updates the proposal."
              )
 
-      assert has_element?(view, "#{gate}-unread", "Approve leaves 1 comment unread.")
+      assert has_element?(view, "#work-item-step-unread", "Approve leaves 1 comment unread.")
 
       view |> element(gate) |> render_submit(%{"number" => "#{work_item.number}"})
       confirm_spend(view)
@@ -648,16 +654,23 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       {:ok, _} = WorkItems.review_comment(scope, work_item, 1, "Show the order's currency.")
       {:ok, _} = WorkItems.review_comment(scope, work_item, 1, "Keep the old PDFs.")
 
-      {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
+      # On the Ticket tab too, the step card counts the open review comments on the proposal.
+      {:ok, view, _html} = live(conn, page(scope, work_item.number, "/ticket"))
 
       assert has_element?(
                view,
-               "#work-item-explore-gate-unread",
-               "Approve leaves 2 comments unread."
+               "#work-item-step-go[aria-describedby=work-item-step-unread]",
+               "Approve"
              )
 
+      assert has_element?(view, "#work-item-step-unread", "Approve leaves 2 comments unread.")
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
+
+      assert has_element?(view, "#work-item-step-unread", "Approve leaves 2 comments unread.")
+      refute has_element?(view, "#work-item-explore-gate-unread")
       assert has_element?(view, "#work-item-explore-gate-send", "Run another round")
-      view |> element("#work-item-explore-gate-go", "Approve") |> render_click()
+      view |> element("#work-item-step-go", "Approve") |> render_click()
 
       assert has_element?(view, "#work-item-step .q-wi-badge", "Ready")
       assert runs(work_item) == 1
@@ -682,7 +695,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       assert has_element?(view, "#{card}-h[aria-expanded=true]")
       assert has_element?(view, "#{card} .q-rc-out", "Declined in version 1")
       refute has_element?(view, "#{card} .badge")
-      refute has_element?(view, "#work-item-explore-gate-unread")
+      refute has_element?(view, "#work-item-step-unread")
 
       view |> element("#{card}-reply") |> render_click()
       assert_patch(view, page(scope, work_item.number, "/explore?reply=c1"))
@@ -721,11 +734,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
                "The customer pays in their currency."
              )
 
-      assert has_element?(
-               view,
-               "#work-item-explore-gate-unread",
-               "Approve leaves 1 comment unread."
-             )
+      assert has_element?(view, "#work-item-step-unread", "Approve leaves 1 comment unread.")
 
       assert runs(work_item) == 1
     end

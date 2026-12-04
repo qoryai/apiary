@@ -298,6 +298,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             picks_track={track_offer(@flow, @track) != nil}
             points={waiting_points(@flow)}
             needs_path={needs_path(@flow, @tab, @current_scope, @number)}
+            changed={changed_decision?(@can, @questions, @answers)}
+            pick_first={pick_first?(@flow, @track, @tab)}
+            open={unread(@can, @flow, @review_comments)}
+            error={@confirm_error}
           >
             <:badge :if={one_card?(@flow, @item)}>
               <StageComponents.stage_badge page={@flow} quiet={@item[:run][:liveness] == :quiet} />
@@ -401,6 +405,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             question_numbers={tab_numbers(@questions, @flow)}
             review_comments={@view.review_comments}
             can_act={@can.act and acts?(@tab, @flow, @item)}
+            approve={!step_card?(@flow, @item)}
             can_send={@can.send and acts?(@tab, @flow, @item)}
             can_change={@can.change and acts?(@tab, @flow, @item)}
             reply_path={
@@ -758,6 +763,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            stage_notice: nil,
            stage_pick: nil,
            move_error: nil,
+           confirm_error: nil,
            followed_run: nil,
            quiet_timer: nil,
            no_pool: nil,
@@ -779,6 +785,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
        tab: if(action == :stage, do: params["stage_id"], else: action),
        linked_frame: if(is_binary(params["open"]), do: params["open"]),
        move_error: nil,
+       confirm_error: nil,
        form_error: nil,
        errors: %{}
      )
@@ -1094,7 +1101,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         escalated?(socket.assigns[:flow], status(socket.assigns[:item]))
 
     if number == Integer.to_string(socket.assigns.number) and not held?,
-      do: ask_or(mode, event, params, assign(socket, :move_error, nil), &act/3),
+      do:
+        ask_or(mode, event, params, assign(socket, move_error: nil, confirm_error: nil), &act/3),
       else: {:noreply, socket}
   end
 
@@ -1165,7 +1173,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     ask_if_run("confirm", params, socket, :approve,
       title: gettext("Confirm?"),
       action: gettext("Confirm"),
-      return_to: "work-item-explore-gate-go"
+      return_to: approve_button(socket.assigns)
     )
   end
 
@@ -1178,6 +1186,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   defp spend(_event, _params, _socket), do: nil
+
+  # Approve at Confirm: on the step card, or under the proposal where the page shows none.
+  defp approve_button(%{flow: flow, item: item}) do
+    if step_card?(flow, item), do: "work-item-step-go", else: "work-item-explore-gate-go"
+  end
 
   # The Run another round button the dialog's focus goes back to: the questions form's, on
   # the Questions tab, and on Explore's tab or a stage's while the questions wait; else the
@@ -1470,12 +1483,17 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
-  # Approve is disabled while a changed decision is a draft; a click that reaches the
-  # page then does nothing. The track it records is the page's draft (`socket.assigns.track`)
-  # where the gate offers it, else none: the click's own value is not read, so a click
-  # that outruns the last change of the radios records what the page shows.
+  # Approve is disabled while a changed decision is a draft, and on another tab than
+  # Explore's while the gate offers tracks and the reader picked none (`pick_first?/3`); a
+  # click that reaches the page then does nothing. The track it records is the page's draft
+  # (`socket.assigns.track`) where the gate offers it, else none: the click's own value is
+  # not read, so a click that outruns the last change of the radios records what the page
+  # shows.
   defp act("confirm", _params, socket) do
-    if changed_decision?(socket),
+    %{can: can, questions: questions, answers: answers} = socket.assigns
+    %{flow: flow, track: track, tab: tab} = socket.assigns
+
+    if changed_decision?(can, questions, answers) or pick_first?(flow, track, tab),
       do: {:noreply, socket},
       else: confirm(socket, picked_track(socket))
   end
@@ -1548,7 +1566,14 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       case WorkItems.confirm(scope(socket), socket.assigns.row, attempt, track: track) do
         {:error, {:open_blocking_findings, refusal}} = refused ->
           {:noreply, socket} = done(socket, refused)
-          {:noreply, assign(socket, :move_error, open_findings(refusal, :another_round))}
+          line = open_findings(refusal, :another_round)
+
+          # The line goes under the Approve that was clicked: the step card's, or the gate's.
+          {:noreply,
+           if(step_card?(socket.assigns.flow, socket.assigns.item),
+             do: assign(socket, :confirm_error, line),
+             else: assign(socket, :move_error, line)
+           )}
 
         result ->
           done(socket, result)
@@ -1556,13 +1581,21 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end)
   end
 
-  defp changed_decision?(socket) do
-    socket.assigns.can.change and
-      Enum.any?(
-        socket.assigns.questions,
-        &decision_changed?(&1, socket.assigns.answers[&1.id])
-      )
+  defp changed_decision?(can, questions, answers) do
+    can.change and Enum.any?(questions, &decision_changed?(&1, answers[&1.id]))
   end
+
+  # Whether Approve waits for a pick: the gate offers tracks, the reader picked none, and the
+  # page shows another tab than Explore's, which has the tracks.
+  defp pick_first?(flow, track, tab),
+    do: tab != :explore and match?(%{picked: nil}, track_offer(flow, track))
+
+  # The open review comments on Explore's proposal that Approve leaves unread, for a reader
+  # who may send them; 0 for any other reader.
+  defp unread(%{send: true}, flow, comments),
+    do: flow |> StageTab.explore_comments(comments) |> Enum.count(&(&1.state == :open))
+
+  defp unread(_can, _flow, _comments), do: 0
 
   # The workflow model's actions. Each form sends the stage the reader saw (`seen`); the
   # page reads the work item again and acts only while it is still in that stage, asked
@@ -2378,7 +2411,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # a field error, after a Thread comment. The form's draft stays.
   defp changed(socket) do
     before = form_of(socket)
-    socket = socket |> assign(:move_error, nil) |> refresh()
+    socket = socket |> assign(move_error: nil, confirm_error: nil) |> refresh()
 
     if socket.redirected in [nil, false] and form_of(socket) != before,
       do: assign(socket, form_error: nil, errors: %{}),

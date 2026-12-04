@@ -1074,7 +1074,8 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       {:ok, view, _html} = live(conn, explore(scope, work_item.number))
 
       gate = "#work-item-explore-gate"
-      assert has_element?(view, "#{gate}-go.btn-primary", "Approve")
+      assert has_element?(view, "#work-item-step-go.btn-primary", "Approve")
+      refute has_element?(view, "#{gate}-go")
       assert has_element?(view, "#{gate}-send[disabled]", "Run another round")
       refute has_element?(view, "#work-item-review")
 
@@ -1102,8 +1103,8 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
 
       refute has_element?(view, "#{gate}-send[disabled]")
       assert has_element?(view, "#{gate}-send", "Run another round")
-      assert has_element?(view, "#{gate}-go.btn-primary", "Approve")
-      assert has_element?(view, "#{gate}-unread", "Approve leaves 1 comment unread.")
+      assert has_element?(view, "#work-item-step-go.btn-primary", "Approve")
+      assert has_element?(view, "#work-item-step-unread", "Approve leaves 1 comment unread.")
       assert has_element?(view, "#work-item-review h2", ~r/^\s*Comments\s*$/)
       assert has_element?(view, "#work-item-review-c1-reply", "Reply")
     end
@@ -1180,7 +1181,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       {:ok, view, _html} = live(conn, explore(scope, work_item.number))
       explore_run_fixture(work_item, result: questions_result([currency]))
 
-      view |> element("#{gate}-go", "Approve") |> render_click()
+      view |> element("#work-item-step-go", "Approve") |> render_click()
       refute has_element?(view, gate)
       assert has_element?(view, "#work-item-explore-questions-open-form")
       render_patch(view, questions(scope, work_item.number))
@@ -1206,7 +1207,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       })
 
       assert {:error, :not_waiting} = WorkItems.confirm(scope, work_item, 1)
-      view |> element("#{gate}-go", "Approve") |> render_click()
+      view |> element("#work-item-step-go", "Approve") |> render_click()
       refute has_element?(view, gate)
       assert has_element?(view, "#work-item-explore-proposal .badge", "Approved")
       assert confirmations(work_item) == 1
@@ -2375,7 +2376,8 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       assert has_element?(view, "#work-item-explore-decisions-h", "Decisions")
       assert has_element?(view, "#{field}-1[checked]")
       assert has_element?(view, "#{gate}-send[disabled]")
-      refute has_element?(view, "#{gate}-go[disabled]")
+      assert has_element?(view, "#work-item-step-go:not([disabled])", "Approve")
+      refute has_element?(view, "#{gate}-go")
 
       changed = %{
         "number" => "#{work_item.number}",
@@ -2387,19 +2389,36 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
 
       assert has_element?(view, "#{field}-2[checked]")
       refute has_element?(view, "#{gate}-send[disabled]")
-      assert has_element?(view, "#{gate}-go[disabled]")
-      assert has_element?(view, "#{gate}-hint", "Run another round to apply your change.")
+
+      assert has_element?(
+               view,
+               "#work-item-step-go[disabled][aria-describedby=work-item-step-hint]"
+             )
+
+      assert has_element?(view, "#work-item-step-hint", "Run another round to apply your change.")
+      refute has_element?(view, "#{gate}-hint")
 
       # A click that reaches the page while the draft stands approves nothing.
       render_click(view, "confirm", %{"number" => "#{work_item.number}"})
       assert approved(work_item) == 0
+
+      # The draft stays on the page's other tabs, and Approve waits there too.
+      render_patch(
+        view,
+        ~p"/#{scope.organisation}/#{scope.workspace}/work/#{work_item.number}/ticket"
+      )
+
+      assert has_element?(view, "#work-item-step-go[disabled]")
+      assert has_element?(view, "#work-item-step-hint", "Run another round to apply your change.")
+      render_patch(view, explore(scope, work_item.number))
 
       # The run's option again clears the draft.
       view
       |> element(gate)
       |> render_change(put_in(changed, ["answers", "q1", "option"], "1"))
 
-      refute has_element?(view, "#{gate}-go[disabled]")
+      refute has_element?(view, "#work-item-step-go[disabled]")
+      refute has_element?(view, "#work-item-step-hint")
       assert has_element?(view, "#{gate}-send[disabled]")
     end
 
@@ -2727,7 +2746,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       gate = "#work-item-explore-gate"
 
       refute has_element?(view, "#{gate}-comment")
-      refute has_element?(view, "#{gate}-go")
+      refute has_element?(view, "#work-item-step-go")
       assert cap_words(view, "#{gate} .q-xp-cap") == @gate_change_cap
       assert has_element?(view, "#{gate}-send[disabled]")
 
@@ -2785,7 +2804,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       second = draft(work_item, "q1", "2")
 
       view |> element(gate) |> render_change(second)
-      refute has_element?(view, "#{gate}-go[disabled]")
+      refute has_element?(view, "#work-item-step-go[disabled]")
       assert has_element?(view, "#{gate}-send[disabled]")
 
       # A click that reaches the page anyway writes nothing, and its line shows.
@@ -2859,7 +2878,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       noted = draft(work_item, "q1", "1", "  A note.  ")
 
       view |> element(gate) |> render_change(noted)
-      assert has_element?(view, "#{gate}-go[disabled]")
+      assert has_element?(view, "#work-item-step-go[disabled]")
       view |> element(gate) |> render_submit(noted)
       html = confirm_spend(view)
 
@@ -2907,7 +2926,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       refute has_element?(view, "#{d} textarea")
 
       # This reader may approve and comment, so the gate stays, with no words about a change.
-      assert has_element?(view, "#work-item-explore-gate-go")
+      assert has_element?(view, "#work-item-step-go")
 
       assert cap_words(view, "#work-item-explore-gate .q-xp-cap") ==
                "Run another round starts the next run. That run reads your comment and updates the proposal."

@@ -1000,7 +1000,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
   end
 
   describe "step_card/1, Confirm" do
-    test "the line and Read the proposal; no Confirm and no Change" do
+    test "the line, Approve and Read the proposal; no Confirm and no Change" do
       html = card(work_item(%{}), explore_path: "/8wonders/main/work/88/explore")
 
       assert text(html, "#work-item-step-line") ==
@@ -1009,8 +1009,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert count(html, ".q-wi-play") == 0
       assert text(html, "#work-item-step-explore") == "Read the proposal"
       assert attr(html, "#work-item-step-explore", "href") == ["/8wonders/main/work/88/explore"]
-      assert count(html, "button") == 0
-      assert count(html, ".q-wi-acts") == 0
+      assert texts(html, "button") == ["Approve"]
+      assert count(html, ".q-wi-acts #work-item-step-go") == 1
       assert count(html, "#work-item-step-confirm, #work-item-step-change") == 0
       refute html =~ "/explore/edit"
     end
