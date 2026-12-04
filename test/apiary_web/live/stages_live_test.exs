@@ -1602,21 +1602,23 @@ defmodule ApiaryWeb.StagesLiveTest do
       refute line =~ "stages, in order"
     end
 
-    test "a stage that runs only on a track shows it on its card and in its panel", %{
-      conn: conn,
-      path: path,
-      scope: scope
-    } do
+    test "a stage that runs only on a track has only that track's lane on its card, and its line in its panel",
+         %{
+           conn: conn,
+           path: path,
+           scope: scope
+         } do
       document =
         Draft.update_stage(shown_document(), id_of("Build"), &Map.put(&1, "when", @on_fast))
 
       {:ok, _version} = Processes.save(scope, scope.workspace, document)
       {:ok, view, _html} = live(conn, path)
 
+      # The lane heading says the track: no "Runs on" line on the card or in its label.
       build = card(view, "Build")
-      assert build["condition"] == "Runs on Fast track."
-      assert build["label"] =~ ~r/\ABuild\. Runs on Fast track\. /
-      # A stage that runs on Fast track only has no Standard lane.
+      refute Map.has_key?(build, "condition")
+      refute build["label"] =~ "Runs on"
+      assert build["label"] =~ "Fast track: make-a-small-change. "
       assert [%{"tracks" => "Fast track"}] = build["lanes"]
 
       select(view, "Build")

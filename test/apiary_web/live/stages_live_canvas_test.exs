@@ -243,6 +243,25 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
       assert shape.label =~ ~r/\AShape\. Skipped on Fast track\. No workflow\. /
     end
 
+    test "a stage that runs on one track has that track's lane and no Runs on line" do
+      doc =
+        Draft.update_stage(
+          laned_document(),
+          laned("Verify").id,
+          &Map.put(&1, "when", %{"track" => "fast-track"})
+        )
+
+      verify = laned(doc, "Verify")
+      assert [%{tracks: "Fast track"}] = verify.lanes
+      refute Map.has_key?(verify, :condition)
+      assert verify.label =~ ~r/\AVerify\. Fast track: capture-demos\. /
+
+      # With an unless too, the card keeps the Skipped line only.
+      both = Draft.update_stage(doc, verify.id, &Map.put(&1, "unless", %{"track" => "standard"}))
+      assert laned(both, "Verify").condition == "Skipped on Standard"
+      refute laned(both, "Verify").label =~ "Runs on"
+    end
+
     test "a lane with no workflow reads No workflow" do
       assert laned("Release").lanes == [
                %{tracks: "Standard", sequence: [%{workflow: "deploy"}]},

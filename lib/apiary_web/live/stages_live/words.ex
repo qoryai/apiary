@@ -226,7 +226,7 @@ defmodule ApiaryWeb.StagesLive.Words do
     Enum.reject([name, condition(entry, doc, stage_id)], &is_nil/1)
   end
 
-  # The words a screen reader reads for a card, in the card's order: its name, its condition,
+  # The words a screen reader reads for a card, in the card's order: its name, its skip line,
   # its description, each lane with its tracks, workflows, loops and returns, its gate and
   # the tracks it offers, each in full. A card with no workflow on any lane reads "No
   # workflow" once, as it shows it.
@@ -251,13 +251,20 @@ defmodule ApiaryWeb.StagesLive.Words do
       )
 
     condition =
-      case condition(stage, doc, stage["id"], :stage) do
+      case card_condition(stage, doc) do
         nil -> ""
         text -> String.trim_trailing(text, ".") <> ". "
       end
 
     stage["name"] <> ". " <> condition <> (label_description(stage) || "") <> rest
   end
+
+  # The line under a stage's name on its card: "Skipped on Fast track" for its `unless` on a
+  # track; nil for none. A `when` on a track has no line there: the stage has only that
+  # track's lane, whose heading names it. The stage's panel shows both (`condition/4`).
+  @doc false
+  def card_condition(stage, doc),
+    do: condition(Map.delete(stage, "when"), doc, stage["id"], :stage)
 
   # A lane as one sentence: its tracks, then its steps. A lane with no tracks is its steps.
   defp lane_label(%{tracks: nil, sequence: steps}), do: steps_label(steps)

@@ -91,10 +91,10 @@ defmodule ApiaryWeb.StagesLive.Canvas do
 
   @doc false
   # view/3 is what the canvas draws for `document` in `mode`: each stage's name, its
-  # description (nil for none), the words of its condition on a track (nil for none), its
-  # lanes (`Words.card_lanes/2`), and lines, as text, with `offers`, the tracks its gate
-  # offers (nil for none). `opts`:
-  # `selected`, `people`, `alerts`, `marks` and `selectable`, as the component's attributes.
+  # description (nil for none), its line for a track that skips it (`Words.card_condition/2`,
+  # nil for none), its lanes (`Words.card_lanes/2`), and lines, as text, with `offers`, the
+  # tracks its gate offers (nil for none). `opts`: `selected`, `people`, `alerts`, `marks`
+  # and `selectable`, as the component's attributes.
   def view(document, mode, opts \\ []) when mode in [:edit, :view] do
     people = Keyword.get(opts, :people, %{})
     alerts = Keyword.get(opts, :alerts, %{})
@@ -123,7 +123,7 @@ defmodule ApiaryWeb.StagesLive.Canvas do
             alerts: Map.get(alerts, stage["id"], []),
             marks: marks(stage, listed)
           }
-          |> put_words(:condition, Words.condition(stage, document, stage["id"], :stage))
+          |> put_words(:condition, Words.card_condition(stage, document))
           |> put_words(:offers, Words.offers(stage, document))
         end
     }
