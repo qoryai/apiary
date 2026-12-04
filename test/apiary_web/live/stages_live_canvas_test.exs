@@ -9,6 +9,7 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
 
   alias Apiary.Processes
   alias ApiaryWeb.StagesLive.Canvas
+  alias ApiaryWeb.StagesLive.Draft
 
   defp document, do: Processes.default_document("software")
 
@@ -33,7 +34,7 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
     assert Enum.map(view["stages"], & &1["name"]) == ~w(Explore Shape Build Verify Release)
 
     assert %{
-             "sequence" => [%{"workflow" => "explore-a-ticket"}],
+             "lanes" => [%{"tracks" => nil, "sequence" => [%{"workflow" => "explore-a-ticket"}]}],
              "gate" => "Gate: a member approves",
              "alerts" => []
            } = hd(view["stages"])
@@ -147,6 +148,154 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
 
     assert label.("Ready?") == "Shape. Ready? No workflow. Gate: a member approves"
     assert label.("Ship it!") == "Shape. Ship it! No workflow. Gate: a member approves"
+  end
+
+  describe "lanes" do
+    # Explore offers Standard and Fast track. Shape is skipped on Fast track and has no
+    # workflow. Build runs a loop on Standard and one workflow on Fast track. Verify runs the
+    # same workflow on both. Release runs a workflow on Standard only.
+    defp laned_document do
+      doc = document()
+      id = fn name -> Enum.find(doc["stages"], &(&1["name"] == name))["id"] end
+      on_fast = %{"track" => "fast-track"}
+
+      doc
+      |> Map.put("tracks", [
+        %{"id" => "standard", "name" => "Standard"},
+        %{"id" => "fast-track", "name" => "Fast track"}
+      ])
+      |> Draft.update_stage(id.("Explore"), fn stage ->
+        %{stage | "gate" => Map.put(stage["gate"], "tracks", ["standard", "fast-track"])}
+      end)
+      |> Draft.update_stage(id.("Shape"), &Map.put(&1, "unless", on_fast))
+      |> Draft.update_stage(id.("Build"), fn stage ->
+        Map.put(stage, "sequence", [
+          %{
+            "loop" => %{
+              "rounds" => 2,
+              "body" => [
+                %{"workflow" => "make-a-small-change"},
+                %{"workflow" => "review-a-small-change"}
+              ]
+            },
+            "unless" => on_fast
+          },
+          %{"workflow" => "make-a-small-change", "when" => on_fast}
+        ])
+      end)
+      |> Draft.update_stage(
+        id.("Verify"),
+        &Map.put(&1, "sequence", [%{"workflow" => "capture-demos"}])
+      )
+      |> Draft.update_stage(id.("Release"), fn stage ->
+        Map.put(stage, "sequence", [
+          %{"workflow" => "deploy", "when" => %{"track" => "standard"}}
+        ])
+      end)
+    end
+
+    defp laned(doc \\ laned_document(), name),
+      do: Enum.find(Canvas.view(doc, :view).stages, &(&1.name == name))
+
+    test "a stage before any gate offers tracks has one lane with no heading" do
+      assert [%{tracks: nil, sequence: [%{workflow: "explore-a-ticket"}]}] =
+               laned("Explore").lanes
+
+      assert laned("Explore").label =~ ~r/\AExplore\. explore-a-ticket\. /
+    end
+
+    test "two tracks with different steps: a lane each, in the process's order, with the loop's rounds" do
+      build = laned("Build")
+
+      assert build.lanes == [
+               %{
+                 tracks: "Standard",
+                 sequence: [
+                   %{
+                     loop: "at most 2 rounds",
+                     workflows: ["make-a-small-change", "review-a-small-change"]
+                   }
+                 ]
+               },
+               %{tracks: "Fast track", sequence: [%{workflow: "make-a-small-change"}]}
+             ]
+
+      # Read lane by lane; the card has no "Runs on" line.
+      assert build.label =~
+               "Build. Standard: a loop of make-a-small-change, review-a-small-change, at most 2 rounds. " <>
+                 "Fast track: make-a-small-change. "
+
+      refute Jason.encode!(build) =~ "Runs on"
+    end
+
+    test "tracks with the same steps share one lane, headed with both names" do
+      assert [%{tracks: "Standard and Fast track", sequence: [%{workflow: "capture-demos"}]}] =
+               laned("Verify").lanes
+
+      assert laned("Verify").label =~ "Verify. Standard and Fast track: capture-demos. "
+    end
+
+    test "a skipped track has no lane, and the Skipped line stays" do
+      shape = laned("Shape")
+      assert shape.condition == "Skipped on Fast track"
+      assert [%{tracks: "Standard", sequence: []}] = shape.lanes
+      # No workflow on any lane: read once, as the card shows it.
+      assert shape.label =~ ~r/\AShape\. Skipped on Fast track\. No workflow\. /
+    end
+
+    test "a stage that runs on one track has that track's lane and no Runs on line" do
+      doc =
+        Draft.update_stage(
+          laned_document(),
+          laned("Verify").id,
+          &Map.put(&1, "when", %{"track" => "fast-track"})
+        )
+
+      verify = laned(doc, "Verify")
+      assert [%{tracks: "Fast track"}] = verify.lanes
+      refute Map.has_key?(verify, :condition)
+      assert verify.label =~ ~r/\AVerify\. Fast track: capture-demos\. /
+
+      # With an unless too, the card keeps the Skipped line only.
+      both = Draft.update_stage(doc, verify.id, &Map.put(&1, "unless", %{"track" => "standard"}))
+      assert laned(both, "Verify").condition == "Skipped on Standard"
+      refute laned(both, "Verify").label =~ "Runs on"
+    end
+
+    test "a lane with no workflow reads No workflow" do
+      assert laned("Release").lanes == [
+               %{tracks: "Standard", sequence: [%{workflow: "deploy"}]},
+               %{tracks: "Fast track", sequence: []}
+             ]
+
+      assert laned("Release").label =~ "Standard: deploy. Fast track: No workflow. "
+    end
+
+    test "a loop with no workflow on a track is left out of that lane; a condition on an input decides no lane" do
+      doc =
+        Draft.update_stage(laned_document(), laned("Build").id, fn stage ->
+          Map.put(stage, "sequence", [
+            %{
+              "loop" => %{
+                "rounds" => 1,
+                "body" => [%{"workflow" => "triage-review", "when" => %{"track" => "standard"}}]
+              }
+            },
+            %{"workflow" => "plan-the-build", "when" => %{"input" => "proposal"}}
+          ])
+        end)
+
+      assert laned(doc, "Build").lanes == [
+               %{
+                 tracks: "Standard",
+                 sequence: [
+                   %{loop: "at most 1 round", workflows: ["triage-review"]},
+                   %{workflow: "plan-the-build"}
+                 ]
+               },
+               %{tracks: "Fast track", sequence: [%{workflow: "plan-the-build"}]}
+             ]
+    end
   end
 
   test "a document with no stages draws an empty line" do

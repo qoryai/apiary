@@ -44,6 +44,7 @@ import {
 import "../vendor/flow/xyflow-react/style.css"
 import {
   ADD_SIZE,
+  CARD_WIDTH,
   GAP,
   MARGIN_TOP,
   SIDE,
@@ -150,6 +151,11 @@ function Flow({initial, words, push, subscribe, el}) {
   const {edges: lines, length} = layout(view, heights.current)
   const lengthRef = useRef(length)
   lengthRef.current = length
+  // The widest card React Flow measured: a card with lanes side by side is wider than
+  // CARD_WIDTH, and the viewport keeps it in view.
+  const span = nodes.reduce((widest, node) => (isStage(node) ? Math.max(widest, node.measured?.width || 0) : widest), CARD_WIDTH)
+  const spanRef = useRef(span)
+  spanRef.current = span
 
   useEffect(() => {
     const observer = new ResizeObserver(() => setSize({width: el.clientWidth, height: el.clientHeight}))
@@ -168,13 +174,13 @@ function Flow({initial, words, push, subscribe, el}) {
   useEffect(() => {
     if (!size.width || !size.height) return
     const current = flow.getViewport()
-    const next = fitViewport(current, size, length)
+    const next = fitViewport(current, size, length, span)
     if (moved(current, next)) flow.setViewport(next)
-  }, [flow, size, length, viewport.zoom])
+  }, [flow, size, length, span, viewport.zoom])
 
   const extent = useMemo(
-    () => (size.width && size.height ? panExtent(size, length, viewport.zoom) : undefined),
-    [size, length, viewport.zoom],
+    () => (size.width && size.height ? panExtent(size, length, viewport.zoom, span) : undefined),
+    [size, length, span, viewport.zoom],
   )
 
   // Once React Flow measures a card whose height differs from the one used, the cards
@@ -203,7 +209,7 @@ function Flow({initial, words, push, subscribe, el}) {
       const start = node.position.y
       const end = start + (node.measured?.height ?? ADD_SIZE)
       const current = flow.getViewport()
-      const y = revealY(start, end, current, sizeRef.current, lengthRef.current)
+      const y = revealY(start, end, current, sizeRef.current, lengthRef.current, spanRef.current)
       if (Math.abs(y - current.y) > 0.5) flow.setViewport({...current, y}, {duration: 150})
     },
     [flow],
@@ -332,7 +338,7 @@ function Flow({initial, words, push, subscribe, el}) {
   // Each move ends with the card centred and the column within its bounds.
   const onMoveEnd = useCallback(
     (_event, next) => {
-      const fit = fitViewport(next, sizeRef.current, lengthRef.current)
+      const fit = fitViewport(next, sizeRef.current, lengthRef.current, spanRef.current)
       if (moved(next, fit)) flow.setViewport(fit)
     },
     [flow],

@@ -43,13 +43,27 @@ const view = {
       id: "st_a",
       name: "Explore",
       label: "Explore. a loop of explore-a-ticket, at most 3 rounds. Gate: a member approves",
-      sequence: [{loop: "at most 3 rounds", workflows: ["explore-a-ticket"]}],
+      lanes: [{tracks: null, sequence: [{loop: "at most 3 rounds", workflows: ["explore-a-ticket"]}]}],
       gate: "Gate: a member approves",
       add: "Add a stage after Explore",
       alerts: [],
     },
-    {id: "st_b", name: "Build", sequence: [{workflow: "build"}], gate: "No gate", add: "Add a stage after Build", alerts: ["x"]},
-    {id: "st_c", name: "<b>Release</b>", sequence: [], gate: "", add: "Add a stage after <b>Release</b>", alerts: []},
+    {
+      id: "st_b",
+      name: "Build",
+      lanes: [{tracks: null, sequence: [{workflow: "build"}]}],
+      gate: "No gate",
+      add: "Add a stage after Build",
+      alerts: ["x"],
+    },
+    {
+      id: "st_c",
+      name: "<b>Release</b>",
+      lanes: [{tracks: null, sequence: []}],
+      gate: "",
+      add: "Add a stage after <b>Release</b>",
+      alerts: [],
+    },
   ],
 }
 
@@ -60,14 +74,17 @@ const stages = (v, h = heights) => layout(v, h).nodes.filter(isStage)
 
 test("stages lie in a column, top to bottom, at their measured heights", () => {
   const g = GAP.edit
+  const middle = CARD_WIDTH / 2
   assert.deepEqual(
     stages(view).map(n => [n.id, n.position.x, n.position.y, n.selected]),
     [
-      ["st_a", 0, g, false],
-      ["st_b", 0, g + 160 + g, true],
-      ["st_c", 0, g + 160 + g + 150 + g, false],
+      ["st_a", middle, g, false],
+      ["st_b", middle, g + 160 + g, true],
+      ["st_c", middle, g + 160 + g + 150 + g, false],
     ],
   )
+  // Each card's top middle is its position, so a wider card stays centred on the column.
+  assert.ok(stages(view).every(n => n.origin[0] === 0.5 && n.origin[1] === 0))
   // The column ends with a gap after the last card, for its "+".
   assert.equal(layout(view, heights).length, g + 160 + g + 150 + g + 120 + g)
 })
@@ -177,55 +194,110 @@ test("a card draws a stage's condition and the tracks its gate offers as text, a
   )
 })
 
-test("a workflow and a loop draw their condition under them, and the layout keeps it as text", () => {
-  const conditioned = {
+// Build on two tracks: Standard runs a loop of two workflows, Fast track one workflow, and
+// Urgent none.
+const laned = {
+  ...view.stages[1],
+  lanes: [
+    {tracks: "Standard", sequence: [{loop: "at most 2 rounds", workflows: ["make", "review"]}]},
+    {tracks: "Fast track", sequence: [{workflow: "make"}]},
+    {tracks: "Urgent", sequence: []},
+  ],
+}
+const laneOf = (card, i) => byKey(byKey(byKey(card, "lanes"), "g"), `l${i}`)
+
+test("the layout keeps each lane's tracks and steps as text, with no condition", () => {
+  const data = stages({...view, stages: [laned]})[0].data
+  assert.deepEqual(data.lanes, laned.lanes)
+  const odd = {
     ...view,
     stages: [
       {
-        ...view.stages[1],
-        condition: "Runs on Fast track.",
-        offers: "Offers: A, B",
-        sequence: [
-          {workflow: "make", condition: "Runs on Fast track."},
-          {
-            loop: "at most 2 rounds",
-            workflows: ["a", "b"],
-            conditions: ["Runs on Fast track.", null],
-            condition: "Runs on Standard only.",
-          },
-          {workflow: "plain"},
+        ...laned,
+        lanes: [
+          {tracks: 1, sequence: [{workflow: "a", condition: "Runs on Fast track."}]},
+          {sequence: [{loop: "x", workflows: ["b"], conditions: ["c"], condition: "d"}]},
         ],
       },
     ],
   }
-  const data = stages(conditioned)[0].data
-  assert.equal(data.condition, "Runs on Fast track.")
-  assert.equal(data.offers, "Offers: A, B")
-  assert.equal(data.sequence[0].condition, "Runs on Fast track.")
-  assert.equal(data.sequence[1].condition, "Runs on Standard only.")
-  assert.deepEqual(data.sequence[1].conditions, ["Runs on Fast track.", ""])
-  assert.equal("condition" in data.sequence[2], false)
-  assert.equal("conditions" in data.sequence[2], false)
+  assert.deepEqual(stages(odd)[0].data.lanes, [
+    {tracks: "1", sequence: [{workflow: "a"}]},
+    {tracks: "", sequence: [{loop: "x", workflows: ["b"]}]},
+  ])
+  assert.deepEqual(stages({...view, stages: [{...laned, lanes: undefined}]})[0].data.lanes, [])
+})
 
-  const card = drawn(data)
-  const group = card.children.find(child => child?.props?.key === "s0")
-  assert.equal(group.children.length, 2)
-  const loop = card.children.find(child => child?.props?.key === "s1")
-  assert.deepEqual(loop.children.at(-1).children, ["Runs on Standard only."])
-  const inner = loop.children.find(child => child?.props?.key === "w0")
-  assert.equal(inner.type, "div")
-  assert.deepEqual(inner.children.at(-1).children, ["Runs on Fast track."])
-  assert.equal(loop.children.find(child => child?.props?.key === "w1").type, "p")
+test("a card draws each lane in order, headed with its tracks, its steps joined by arrows", () => {
+  const card = drawn(stages({...view, stages: [laned]})[0].data)
+  assert.equal(card.props["data-lanes"], 3)
+  const lanes = byKey(card, "lanes")
+  assert.equal(lanes.props.className, "q-lanes")
+  assert.equal(lanes.props["data-lanes"], 3)
 
-  // The estimate of a card not measured yet: a line of condition adds 20 px and the 2 px gap
-  // of its group, except the stage's own, which is a row of the card (8 px gap, 20 px line).
-  const bare = {
-    ...data,
-    condition: "",
-    offers: "",
-    sequence: [{workflow: "make"}, {loop: "x", workflows: ["a", "b"]}, {workflow: "plain"}],
+  const [standard, fast, urgent] = [0, 1, 2].map(i => laneOf(card, i))
+  assert.deepEqual([standard, fast, urgent].map(lane => byKey(lane, "t").children[0]), ["Standard", "Fast track", "Urgent"])
+  assert.equal(standard.props.role, "group")
+  assert.equal(standard.props["aria-label"], "Standard")
+  // The group's label names the tracks; the heading is not read a second time.
+  assert.equal(byKey(standard, "t").props["aria-hidden"], "true")
+
+  // A loop: a dashed group labelled with its rounds, the loop icon, its workflows with an
+  // arrow between them, and the arrow back.
+  const loop = byKey(standard, "s0")
+  assert.equal(loop.props["aria-label"], "at most 2 rounds")
+  assert.match(loop.props.className, /border-dashed/)
+  assert.equal(byKey(byKey(loop, "l"), "i").props.className.split(" ")[0], "hero-arrow-path-micro")
+  const body = byKey(loop, "b")
+  assert.deepEqual(
+    body.children.map(child => child.props.key),
+    ["w0", "a1", "w1", "back"],
+  )
+  assert.equal(byKey(body, "a1").type, "svg")
+  assert.equal(byKey(body, "back").props.className, "q-loop-back")
+
+  // A workflow is a box with its name, 15 px, wrapping.
+  const step = byKey(fast, "s0")
+  assert.match(step.props.className, /q-step/)
+  const name = byKey(step, "w")
+  assert.ok(name.props.className.split(" ").includes("text-[15px]/[22px]"))
+  assert.ok(byKey(name, "n").props.className.split(" ").includes("[overflow-wrap:anywhere]"))
+  assert.equal(name.props["aria-label"], "make")
+
+  // A lane with no workflow says so inside it.
+  assert.deepEqual(byKey(urgent, "none").children, ["No workflow"])
+})
+
+test("a card with one lane and no heading draws its steps alone; with no workflow at all, one line", () => {
+  const plain = drawn(stages(view)[1].data)
+  const steps = byKey(plain, "lanes")
+  assert.equal(steps.props.className, "grid")
+  assert.equal(byKey(steps, "s0").props.className.split(" ")[0], "q-step")
+  assert.equal(plain.props["data-lanes"], 0)
+
+  // One lane with a heading keeps its box and heading, and the card stays narrow.
+  const one = drawn({...laned, lanes: [laned.lanes[1]]})
+  assert.equal(one.props["data-lanes"], 1)
+  assert.deepEqual(byKey(laneOf(one, 0), "t").children, ["Fast track"])
+
+  // No workflow on any lane: one line, with no lane.
+  for (const lanes of [[], [{tracks: "", sequence: []}], [{tracks: "Standard and Fast track", sequence: []}]]) {
+    const none = byKey(drawn({...laned, lanes}), "lanes")
+    assert.equal(none.type, "p")
+    assert.deepEqual(none.children, ["No workflow"])
   }
-  assert.equal(estimateHeight(data) - estimateHeight(bare), 28 + 22 + 22 + 22 + 22)
+})
+
+test("a card's estimate grows with its lanes, its loops and its arrows", () => {
+  const one = {...laned, lanes: [laned.lanes[1]]}
+  const data = stages({...view, stages: [laned, one]})
+  assert.ok(estimateHeight(data[0].data) > estimateHeight(data[1].data))
+  const bare = {...data[1].data, lanes: [{tracks: "", sequence: [{workflow: "make"}]}]}
+  // A lane's frame and heading add 44 px.
+  assert.equal(estimateHeight(data[1].data) - estimateHeight(bare), 44)
+  // A step after the first adds its arrow (18 px) and its box (32 px).
+  const two = {...bare, lanes: [{tracks: "", sequence: [{workflow: "make"}, {workflow: "review"}]}]}
+  assert.equal(estimateHeight(two) - estimateHeight(bare), 18 + 32)
 })
 
 test("each workflow's mark reaches the card as text, and a card with none has no marks", () => {
@@ -254,47 +326,45 @@ test("each workflow's mark reaches the card as text, and a card with none has no
 })
 
 test("a loop is a group of its workflows with its label inside one card; a workflow is a step", () => {
-  assert.deepEqual(stages(view)[0].data.sequence, [{loop: "at most 3 rounds", workflows: ["explore-a-ticket"]}])
-  assert.deepEqual(stages(view)[1].data.sequence, [{workflow: "build"}])
-  assert.deepEqual(stages(view)[2].data.sequence, [])
+  const sequence = n => stages(view)[n].data.lanes[0].sequence
+  assert.deepEqual(sequence(0), [{loop: "at most 3 rounds", workflows: ["explore-a-ticket"]}])
+  assert.deepEqual(sequence(1), [{workflow: "build"}])
+  assert.deepEqual(sequence(2), [])
   assert.equal(stages(view).length, 3)
 })
 
+const oneLane = sequence => [{tracks: "", sequence}]
+
 test("a workflow with a return reaches the card with its line, as text; one with none has no line", () => {
-  const v = {
-    ...view,
-    stages: [{...view.stages[1], sequence: [{workflow: "build"}, {workflow: "verify", returns: "Returns to <b>Build</b>, at most 2 times"}]}],
-  }
-  assert.deepEqual(stages(v)[0].data.sequence, [
-    {workflow: "build"},
-    {workflow: "verify", returns: "Returns to <b>Build</b>, at most 2 times"},
-  ])
+  const sequence = [{workflow: "build"}, {workflow: "verify", returns: "Returns to <b>Build</b>, at most 2 times"}]
+  const v = {...view, stages: [{...view.stages[1], lanes: oneLane(sequence)}]}
+  assert.deepEqual(stages(v)[0].data.lanes, oneLane(sequence))
   // An empty line is no line.
-  const empty = {...view, stages: [{...view.stages[1], sequence: [{workflow: "build", returns: ""}]}]}
-  assert.deepEqual(stages(empty)[0].data.sequence, [{workflow: "build"}])
+  const empty = {...view, stages: [{...view.stages[1], lanes: oneLane([{workflow: "build", returns: ""}])}]}
+  assert.deepEqual(stages(empty)[0].data.lanes, oneLane([{workflow: "build"}]))
 })
 
-test("a card draws a workflow's return under the workflow, 14 px and muted, and adds its height", () => {
+test("a card draws a workflow's return under the workflow, 13 px and muted, and adds its height", () => {
   const line = "Returns to Build, at most 2 times"
-  const data = {...stages(view)[1].data, sequence: [{workflow: "build"}, {workflow: "verify", returns: line}]}
+  const data = {...stages(view)[1].data, lanes: oneLane([{workflow: "build"}, {workflow: "verify", returns: line}])}
   const card = drawn(data)
-  const step = byKey(card, "s1")
+  const step = byKey(byKey(card, "lanes"), "s1")
   const returns = byKey(step, "r")
 
   assert.equal(returns.type, "p")
   assert.deepEqual(returns.children, [line])
   assert.equal(returns.props.title, line)
   const classes = returns.props.className.split(" ")
-  for (const name of ["text-[14px]/5", "text-muted"]) assert.ok(classes.includes(name), name)
+  for (const name of ["text-[13px]/5", "text-muted"]) assert.ok(classes.includes(name), name)
   assert.equal(step.children.indexOf(returns), step.children.indexOf(byKey(step, "w")) + 1)
 
   // Under a check or a cross the line starts where the name does; a workflow with none has no line.
-  assert.ok(!classes.includes("pl-5"))
+  assert.ok(!classes.includes("pl-[18px]"))
   const marked = drawn({...data, marks: {verify: {listed: true, label: "verify: a stage can run it"}}})
-  assert.ok(byKey(byKey(marked, "s1"), "r").props.className.split(" ").includes("pl-5"))
-  assert.equal(byKey(drawn({...data, sequence: [{workflow: "build"}]}), "s0").props.key, "s0")
+  assert.ok(byKey(byKey(byKey(marked, "lanes"), "s1"), "r").props.className.split(" ").includes("pl-[18px]"))
+  assert.equal(byKey(byKey(drawn({...data, lanes: oneLane([{workflow: "build"}])}), "lanes"), "s0").props.key, "s0")
 
-  const without = {...data, sequence: [{workflow: "build"}, {workflow: "verify"}]}
+  const without = {...data, lanes: oneLane([{workflow: "build"}, {workflow: "verify"}])}
   assert.ok(estimateHeight(data) > estimateHeight(without))
 })
 
@@ -420,6 +490,22 @@ test("a card wider than the canvas scrolls sideways within its edges", () => {
   assert.equal(fitViewport({x: 100, y: 0, zoom: 1}, size, 300).x, SIDE)
   assert.equal(fitViewport({x: -500, y: 0, zoom: 1}, size, 300).x, 320 - CARD_WIDTH - SIDE)
   assert.equal(fitViewport({x: -10, y: 0, zoom: 1}, size, 300).x, -10)
+})
+
+test("a wider card stays centred on the column, and scrolls sideways within its edges where it does not fit", () => {
+  // A 610 px card in a 900 px canvas: the column's middle is the canvas's.
+  const size = {width: 900, height: 800}
+  assert.deepEqual(fitViewport({x: 0, y: 0, zoom: 1}, size, 500, 610), fitViewport({x: 0, y: 0, zoom: 1}, size, 500))
+  // In a 500 px canvas its left edge, at x (360 - 610) / 2 = -125, stays within SIDE px of
+  // each side.
+  const narrow = {width: 500, height: 800}
+  const left = x => x - 125
+  assert.equal(left(fitViewport({x: 1000, y: 0, zoom: 1}, narrow, 300, 610).x), SIDE)
+  assert.equal(left(fitViewport({x: -1000, y: 0, zoom: 1}, narrow, 300, 610).x), 500 - 610 - SIDE)
+  // The pan bounds stop where the fit does.
+  const [[from], [to]] = panExtent(narrow, 300, 1, 610)
+  assert.equal(from, -125 - SIDE)
+  assert.equal(to, -125 + 610 + SIDE)
 })
 
 test("the pan bounds stop a pan or the wheel where the fit does", () => {

@@ -308,7 +308,12 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypesTest do
     test "Discard and a save drop the errors by place", %{conn: conn} do
       {:ok, view, _html} = live(conn, @edit)
       first = form_stage_id(view)
-      other = Enum.find(canvas_stages(view), &(&1["sequence"] == []))
+
+      other =
+        Enum.find(canvas_stages(view), fn stage ->
+          Enum.all?(stage["lanes"], &(&1["sequence"] == []))
+        end)
+
       add = fn selector -> view |> element(selector) |> render_click() end
 
       # The first stage and `other`, each with a row at place 0 and a loop at place 1, and a
