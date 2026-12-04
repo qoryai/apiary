@@ -186,18 +186,34 @@ defmodule ApiaryWeb.WorkItemLive.FindingsTest do
     assert %WorkItem{stage_id: @explore, stage_state: :at_gate} = work_item
 
     view = open!(ctx.conn, ctx.scope, work_item)
-    refute has_element?(view, "#work-item-explore-gate-error")
-    view |> element("#work-item-explore-gate-go") |> render_click()
+    refute has_element?(view, "#work-item-step-error")
+    view |> element("#work-item-step-go") |> render_click()
 
-    assert line(view, "#work-item-explore-gate-error") ==
+    # The line is under the Approve that was clicked, on the step card.
+    assert line(view, "#work-item-step-error") ==
              "Click Run another round. 1 blocking finding is open. " <>
                "Explore passes only when none is open."
 
+    refute has_element?(view, "#work-item-explore-gate-error")
+
     # Nothing told the page that the work item changed, so the line stays.
     _ = :sys.get_state(view.pid)
-    assert has_element?(view, "#work-item-explore-gate-error")
+    assert has_element?(view, "#work-item-step-error")
     assert has_element?(view, "#work-item-explore-gate button", "Run another round")
     assert Repo.reload!(work_item).stage_id == @explore
+
+    # On the Ticket tab, which has no gate, the step card shows the line too; another tab
+    # clears it.
+    scope = ctx.scope
+
+    render_patch(
+      view,
+      ~p"/#{scope.organisation}/#{scope.workspace}/work/#{work_item.number}/ticket"
+    )
+
+    refute has_element?(view, "#work-item-step-error")
+    view |> element("#work-item-step-go") |> render_click()
+    assert line(view, "#work-item-step-error") =~ "1 blocking finding is open."
   end
 
   describe "findings that need approval" do

@@ -676,14 +676,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   line above the changed criteria shows the instruction to check that they match "your
   answer" or "your comment". When the member's account is gone, the mark reads "Changed
   after a member's answer" or "…comment".
-- Explore's gate lists the tracks it offers above Approve, each with its description, in the
-  gate's order, under "Track to run after you approve". The track that the stage's runs
+- Explore's gate lists the tracks it offers under the proposal, each with its description,
+  in the gate's order, under "Track to run after you approve". The track that the stage's runs
   proposed is selected and has the badge "Proposed by <stage>" and, where the run gave a
   reason, the line "<stage>'s reason: <reason>"; with none proposed, the track the
   work item is on is selected, else the gate's first. The member keeps it or picks another, and
   Approve records the track that is selected on the page when the member confirms, never a
   value an earlier click carried. A pick ends when the gate's stage or the take in changes,
-  and after Approve or Run another round. Typing a comment is no pick. The line in the gate's
+  and after Approve or Run another round. Typing a comment is no pick. The line on the step
   card reads "Pick a track and approve the proposal, or add a comment and run another
   round." A gate that offers no track is as before.
 - The stage track under the work item's title marks a stage that a track passed over whole
@@ -1644,14 +1644,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   to 2,000 characters or fewer.”, “Shorten the reply to 2,000 characters or fewer.”,
   “Remove the invisible or control characters from the comment.” or “Remove the invisible
   or control characters from the reply.”
-- At the gate, under the proposal, **Approve** approves it, for a member who may
-  approve. A member who may write comments sees “Run another round starts the next run.
-  That run reads your comment and updates the proposal.”, the field **Comment on the
-  whole proposal**, **Run another round**, which sends the comment and every open
-  comment of this take in to one run, and **Approve**, beside “Approve leaves 2 comments
-  unread.” while comments are open. **Run another round** is enabled once a comment is
-  written or a comment is open. With the workflow model, where the stage lists approvers,
-  a member who is not one of them sees neither button and neither line. Where the stage
+- At the gate, **Approve** on the step card approves the proposal, for a member who may
+  approve. Under the proposal, a member who may write comments sees “Run another round
+  starts the next run. That run reads your comment and updates the proposal.”, the field
+  **Comment on the whole proposal** and **Run another round**, which sends the comment
+  and every open comment of this take in to one run. While comments are open, the step
+  card shows “Approve leaves 2 comments unread.” under **Approve**. **Run another
+  round** is enabled once a comment is written or a comment is
+  open. With the workflow model, where the stage lists approvers, a member who is not one
+  of them sees neither button and neither line. Where the stage
   lists approvers, the header reads “You approve next” for a member who may approve; any
   other member reads “Dana approves next”, “Dana or Sam approves next” or “One of 3
   approvers approves next”, and the step card “Dana approves the proposal or runs
@@ -2230,6 +2231,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+- At Explore's gate, **Approve** is on the step card, under the card's line, on every tab
+  of the work item, as the stage card has it at the stages after Explore. The comment and
+  **Run another round** stay under the proposal. Where Explore's gate offers tracks, the
+  tracks are on the **Explore** tab, where **Approve** records the selected track. On
+  another tab, **Approve** is disabled until you pick a track on the **Explore** tab.
 - The save of a harness document checks it against the run contract's documents schema
   at integrations `f00e38a`. A workflow of a stack that the document defines may have
   `judges`, `review_group`, `runs_locked_checks` and `before_session`, as in
@@ -3256,10 +3262,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   still describes an earlier decline as “Declined a work item”, and its filter no longer
   offers “Work item declined”.
 - At Approve, the step card shows “Approve the proposal, or add a comment and run
-  another round.” and **Read the proposal**, which opens the **Explore** tab, where
-  **Approve** is. A reader who may not act reads “You approve next” or “Dana approves
-  next”. A person changes a proposal with a comment: **Change**, the edit page with
-  **Confirm changes**, **Show Qory's words**, the caption “Qory shows it as plain text”
+  another round.”, **Approve**, and **Read the proposal**, which opens the **Explore**
+  tab, where the comment and **Run another round** are. A reader who may not act reads
+  “You approve next” or “Dana approves next”. A person changes a proposal with a
+  comment: **Change**, the edit page with **Confirm changes**, **Show Qory's words**, the caption “Qory shows it as plain text”
   and the proposal's sections (Complexity, Understanding, In scope, Out of scope,
   Approach, Not chosen, Facts and sources) are removed. The edit page's address,
   `/<organisation>/<workspace>/work/<number>/explore/edit`, returns 404. A proposal

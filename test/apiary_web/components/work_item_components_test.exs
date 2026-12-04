@@ -425,7 +425,7 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
   end
 
   describe "step_card/1, Confirm" do
-    test "the reader's: Your turn, the line, and Read the proposal, no buttons" do
+    test "the reader's: Your turn, the line, Approve, and Read the proposal" do
       html = card(work_item(), explore_path: "/acme/main/work/88/explore")
 
       assert text(html, "h2") == "Approve"
@@ -439,7 +439,15 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       assert count(html, ".q-wi-play") == 0
       assert text(html, "#work-item-step-explore") == "Read the proposal"
       assert attr(html, "#work-item-step-explore", "href") == ["/acme/main/work/88/explore"]
-      assert count(html, "button") == 0
+      assert count(html, "button") == 1
+      assert text(html, "#work-item-step-go") == "Approve"
+      assert attr(html, "#work-item-step-go", "phx-click") == ["confirm"]
+      assert attr(html, "#work-item-step-go", "phx-value-number") == ["88"]
+      assert attr(html, "#work-item-step-go", "disabled") == []
+      assert attr(html, "#work-item-step-go", "aria-describedby") == []
+      assert count(html, "#work-item-step-hint") == 0
+      assert count(html, "#work-item-step-unread") == 0
+      assert count(html, "#work-item-step-error") == 0
       assert count(html, "#work-item-step-confirm") == 0
       assert count(html, "#work-item-step-change") == 0
       refute html =~ "Decline"
@@ -498,6 +506,54 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       assert text(html, "h2") == "Approve"
       assert count(html, "#work-item-step-line") == 0
       assert count(html, "button") == 0
+    end
+
+    test "without the right to act: no Approve, and none of its lines" do
+      html = card(work_item(), can_act: false, changed: true, open: 2, error: "Not made.")
+      assert count(html, "#work-item-step-go") == 0
+      assert count(html, "#work-item-step-hint") == 0
+      assert count(html, "#work-item-step-unread") == 0
+      assert count(html, "#work-item-step-error") == 0
+    end
+
+    test "Approve waits while a changed decision is a draft, with the line that says why" do
+      html = card(work_item(), changed: true, open: 2)
+
+      assert attr(html, "#work-item-step-go", "disabled") == [""]
+      assert attr(html, "#work-item-step-go", "aria-describedby") == ["work-item-step-hint"]
+      assert text(html, "#work-item-step-hint") == "Run another round to apply your change."
+      assert count(html, "#work-item-step-unread") == 0
+    end
+
+    test "Approve waits for a track picked on Explore's tab, described by the line" do
+      html = card(work_item(), picks_track: true, pick_first: true)
+
+      assert text(html, "#work-item-step-line") ==
+               "Pick a track and approve the proposal, or add a comment and run another round."
+
+      assert attr(html, "#work-item-step-go", "disabled") == [""]
+      assert attr(html, "#work-item-step-go", "aria-describedby") == ["work-item-step-line"]
+
+      picked = card(work_item(), picks_track: true)
+      assert attr(picked, "#work-item-step-go", "disabled") == []
+    end
+
+    test "Approve says how many review comments it leaves unread" do
+      one = card(work_item(), open: 1)
+      assert text(one, "#work-item-step-unread") == "Approve leaves 1 comment unread."
+      assert attr(one, "#work-item-step-go", "aria-describedby") == ["work-item-step-unread"]
+
+      two = card(work_item(), open: 2)
+      assert text(two, "#work-item-step-unread") == "Approve leaves 2 comments unread."
+    end
+
+    test "why the last Approve was not made, under it" do
+      html = card(work_item(), error: "Click Run another round. 1 blocking finding is open.")
+
+      assert text(html, "#work-item-step-error") ==
+               "Click Run another round. 1 blocking finding is open."
+
+      assert attr(html, "#work-item-step-error", "role") == ["alert"]
     end
   end
 

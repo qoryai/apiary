@@ -2105,7 +2105,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       assert decisions(work_item, :approve) == []
 
-      view |> element("#work-item-explore-gate-go", "Approve") |> render_click()
+      view |> element("#work-item-step-go", "Approve") |> render_click()
       assert [%GateDecision{stage_id: @explore}] = decisions(work_item, :approve)
       assert has_element?(view, ~s|#work-item-head-stages-#{@shape}[aria-current="step"]|)
     end
@@ -2154,6 +2154,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       for view <- [view, elem(live(conn, page(scope, work_item.number) <> "/ticket"), 1)] do
         refute has_element?(view, "#work-item-stage-gate-approve")
         refute has_element?(view, "#work-item-explore-gate-go")
+        refute has_element?(view, "#work-item-step-go")
       end
     end
 
@@ -2559,7 +2560,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert %{status: :confirm} = WorkItems.explore(scope, work_item)
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
-      assert has_element?(view, "#work-item-explore-gate-go", "Approve")
+      assert has_element?(view, "#work-item-step-go", "Approve")
       # q1 shows in take in 1's fold, and on the Questions tab; Explore's tab has no form.
       refute has_element?(view, "#work-item-questions-open-form")
       assert has_element?(view, "#work-item-explore-take-ins-1", "Which basket?")
@@ -2589,7 +2590,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert %{status: :confirm} = WorkItems.explore(scope, work_item)
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
-      assert has_element?(view, "#work-item-explore-gate-go", "Approve")
+      assert has_element?(view, "#work-item-step-go", "Approve")
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/questions")
       refute has_element?(view, "#{q}-form")
@@ -3550,6 +3551,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#work-item-stage")
       assert has_element?(view, "#work-item-head-meta", "#{name} approves next")
       refute has_element?(view, "#work-item-explore-gate-go")
+      refute has_element?(view, "#work-item-step-go")
     end
 
     test "the Work items list: the approver reads You approve next, the owner the approver's name, with no query per row",
@@ -3765,7 +3767,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
              ]
 
       assert has_element?(view, "#work-item-explore-gate-send", "Run another round")
-      assert has_element?(view, "#work-item-explore-gate-go", "Approve")
+      assert has_element?(view, "#work-item-step-go", "Approve")
 
       assert has_element?(
                view,
@@ -3773,11 +3775,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
                "Run another round starts the next run."
              )
 
-      assert has_element?(
-               view,
-               "#work-item-explore-gate-unread",
-               "Approve leaves 1 comment unread."
-             )
+      assert has_element?(view, "#work-item-step-unread", "Approve leaves 1 comment unread.")
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/thread")
       assert has_element?(view, "#work-item-thread", "after 30 s. You approve next")
@@ -3795,7 +3793,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         row = Repo.get!(WorkItem, at_gate.id)
 
         for {selector, action} <- [
-              {"#work-item-explore-gate-go", :"work_item.confirm"},
+              {"#work-item-step-go", :"work_item.confirm"},
               {"#work-item-explore-gate-send", :"work_item.review_comment"}
             ] do
           assert has_element?(view, selector) == Access.can?(reader, action, row),
@@ -4119,6 +4117,21 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       end
     end
 
+    test "a proposal that waits after its work item left Explore: Approve stays under the proposal",
+         %{conn: conn, scope: scope} do
+      work_item = left_explore!(scope, nil)
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
+
+      # The page shows no step card, so the gate under the proposal has Approve.
+      refute has_element?(view, "#work-item-step")
+      refute has_element?(view, "#work-item-step-go")
+      assert has_element?(view, "#work-item-explore-gate-go", "Approve")
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/ticket")
+      refute has_element?(view, "#work-item-step-go")
+    end
+
     test "a reader not shown the workflow model: the Approve strip and band count no work item that left Explore",
          %{conn: conn, scope: scope} do
       member = as(conn, scope, :member)
@@ -4178,6 +4191,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         assert has_element?(view, "#work-item-head-meta .q-wi-mk-wait_other")
         assert texts(view, "#work-item-step p") == lines
         refute has_element?(view, "#work-item-explore-gate-go")
+        refute has_element?(view, "#work-item-step-go")
 
         {:ok, view, _html} = live(robin_conn, page(scope, work_item.number) <> "/thread")
         assert thread in event_lines(view)
@@ -8876,7 +8890,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
     } do
       work_item = explore_gate_fixture(scope)
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
-      view |> element("#work-item-explore-gate-go", "Approve") |> render_click()
+      view |> element("#work-item-step-go", "Approve") |> render_click()
       refute has_element?(view, "#spend-dialog")
       assert [%GateDecision{stage_id: @explore}] = decisions(work_item, :approve)
 
@@ -8891,10 +8905,10 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       work_item = explore_gate_fixture(scope)
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
       before = spend_runs(work_item)
-      view |> element("#work-item-explore-gate-go", "Approve") |> render_click()
+      view |> element("#work-item-step-go", "Approve") |> render_click()
 
       assert has_element?(view, "#spend-dialog-title", "Confirm?")
-      assert has_element?(view, ~s|#spend-dialog[data-return="work-item-explore-gate-go"]|)
+      assert has_element?(view, ~s|#spend-dialog[data-return="work-item-step-go"]|)
 
       assert line(view, "#spend-dialog-line") ==
                "Starts a run of plan-the-change on #{machine(scope)}. The run uses model tokens."
@@ -9148,7 +9162,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       confirm = explore_gate_fixture(scope)
       {:ok, view, _html} = live(conn, page(scope, confirm.number) <> "/explore")
       before = spend_runs(confirm)
-      view |> element("#work-item-explore-gate-go", "Approve") |> render_click()
+      view |> element("#work-item-step-go", "Approve") |> render_click()
 
       assert has_element?(view, "#spend-dialog-title", "Confirm?")
 
@@ -9255,7 +9269,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       cancel_and_escape(
         view,
-        fn -> view |> element("#work-item-explore-gate-go", "Approve") |> render_click() end,
+        fn -> view |> element("#work-item-step-go", "Approve") |> render_click() end,
         fn ->
           assert decisions(confirm, :approve) == []
           assert spend_runs(confirm) == before

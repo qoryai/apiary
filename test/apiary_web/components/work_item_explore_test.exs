@@ -1000,7 +1000,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
   end
 
   describe "step_card/1, Confirm" do
-    test "the line and Read the proposal; no Confirm and no Change" do
+    test "the line, Approve and Read the proposal; no Confirm and no Change" do
       html = card(work_item(%{}), explore_path: "/8wonders/main/work/88/explore")
 
       assert text(html, "#work-item-step-line") ==
@@ -1009,8 +1009,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert count(html, ".q-wi-play") == 0
       assert text(html, "#work-item-step-explore") == "Read the proposal"
       assert attr(html, "#work-item-step-explore", "href") == ["/8wonders/main/work/88/explore"]
-      assert count(html, "button") == 0
-      assert count(html, ".q-wi-acts") == 0
+      assert texts(html, "button") == ["Approve"]
+      assert count(html, ".q-wi-acts #work-item-step-go") == 1
       assert count(html, "#work-item-step-confirm, #work-item-step-change") == 0
       refute html =~ "/explore/edit"
     end
@@ -1925,6 +1925,37 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       none = gate_tab([comment("rc1")], can_act: false, can_send: false)
       assert count(none, "#work-item-explore-gate") == 0
+    end
+
+    test "where the step card has Approve: no Approve and none of its lines under the proposal" do
+      g = "#work-item-explore-gate"
+
+      # May send: the comment and Run another round stay.
+      html = gate_tab([comment("rc1")], approve: false)
+      assert texts(html, "#{g} button") == ["Run another round"]
+      assert count(html, "#{g}-go, #{g}-hint, #{g}-unread") == 0
+
+      # May only confirm: no gate.
+      alone = gate_tab([comment("rc1")], approve: false, can_send: false)
+      assert count(alone, g) == 0
+
+      # May only confirm, where the gate offers tracks: the tracks, and no buttons.
+      offer = %{
+        tracks: [
+          %{id: "standard", name: "Standard", description: nil},
+          %{id: "fast-track", name: "Fast track", description: nil}
+        ],
+        skipped: [],
+        selected: "fast-track",
+        picked: nil,
+        proposed: "fast-track",
+        reason: nil,
+        stage: "Explore"
+      }
+
+      tracks = gate_tab([comment("rc1")], approve: false, can_send: false, track_offer: offer)
+      assert attr(tracks, "#{g}-track input", "value") == ["standard", "fast-track"]
+      assert count(tracks, "#{g} button, #{g} .q-xp-gate-go") == 0
     end
 
     test "each control by its right: the comment and Run another round, Confirm and its line" do
