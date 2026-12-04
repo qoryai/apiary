@@ -2398,8 +2398,10 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       assert has_element?(view, "#work-item-step-hint", "Run another round to apply your change.")
       refute has_element?(view, "#{gate}-hint")
 
-      # A click that reaches the page while the draft stands approves nothing.
+      # A click that reaches the page while the draft stands opens no dialog and approves
+      # nothing.
       render_click(view, "confirm", %{"number" => "#{work_item.number}"})
+      refute has_element?(view, "#spend-dialog")
       assert approved(work_item) == 0
 
       # The draft stays on the page's other tabs, and Approve waits there too.

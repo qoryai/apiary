@@ -5169,9 +5169,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
                "Pick a track and approve the proposal, or add a comment and run another round."
              )
 
-      # A click that reaches the page anyway records nothing.
+      # A click that reaches the page anyway opens no dialog and records nothing.
       render_click(view, "confirm", %{"number" => "#{work_item.number}"})
-      view |> form("#spend-dialog-form") |> render_submit()
+      refute has_element?(view, "#spend-dialog")
       assert track_decisions(work_item) == []
 
       render_patch(view, page(scope, work_item.number, "/explore"))

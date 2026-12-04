@@ -2293,11 +2293,11 @@ defmodule ApiaryWeb.WorkItemComponents do
       `work_item.review_comment`), the comment on the whole proposal (`comment`, its
       draft); for that reader, or one who may change the decisions, Run another round
       (`"answer"`), which starts the next run with the comment, every open review comment
-      and the changed decisions, enabled where there is one of them; Confirm
-      (`"confirm"`), for a reader who may confirm (`can_act`), disabled while a changed
-      decision is a draft, unless the step card in the rail has it (`approve` false), and
-      the tracks the gate offers (`track_offer`), for that reader; under them, why the page's last move on the tab was not made
-      (`move_error`), where it is given;
+      and the changed decisions, enabled where there is one of them; for a reader who may
+      confirm (`can_act`), the tracks the gate offers (`track_offer`) and Confirm
+      (`"confirm"`), disabled while a changed decision is a draft, unless the step card in
+      the rail has Confirm (`approve` false); under them, why the page's last move on the
+      tab was not made (`move_error`), where it is given;
     * the frame Open questions (the `open_questions` slot, `open_questions/1`), where a question
       is open: a member answers there or on the Questions tab, from one draft; where the take
       in has questions (not the run's decisions) and none is open, the line that counts
@@ -4395,14 +4395,15 @@ defmodule ApiaryWeb.WorkItemComponents do
   # gate (`can_change`), Run another round (`"answer"`), which starts the next run with
   # the comment, every open review comment and the changed decisions, enabled where there
   # is one of them; and Confirm (`"confirm"`), for a reader who may confirm, with how many
-  # review comments it leaves unread, unless the step card in the rail has it (`approve`
-  # false). While a decision is changed and not sent (`changed`), Approve is disabled, with
-  # the line that Run another round applies the change. Where a button starts a run, its click opens the spend's dialog first
-  # (`ApiaryWeb.SpendDialog`). The caption has only the changed decisions for a reader who
-  # may change a decision and may not comment (`can_send`). Under them, why the last move
-  # was not made (`error`), as the questions form shows its error. Where the gate offers
-  # tracks (`track_offer`), the radios of the tracks sit between the comment and the buttons,
-  # for a reader who may confirm; Approve records the track the page holds as the draft.
+  # review comments it leaves unread, unless the step card in the rail has Confirm
+  # (`approve` false). While a decision is changed and not sent (`changed`), Approve is
+  # disabled, with the line that Run another round applies the change. Where a button
+  # starts a run, its click opens the spend's dialog first (`ApiaryWeb.SpendDialog`). The
+  # caption has only the changed decisions for a reader who may change a decision and may
+  # not comment (`can_send`). Under them, why the last move was not made (`error`), as the
+  # questions form shows its error. Where the gate offers tracks (`track_offer`), the radios
+  # of the tracks sit between the comment and the buttons, for a reader who may confirm;
+  # Approve records the track the page holds as the draft.
   defp gate(assigns) do
     assigns =
       assign(assigns,

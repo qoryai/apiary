@@ -1170,11 +1170,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   defp spend("confirm", params, socket) do
-    ask_if_run("confirm", params, socket, :approve,
-      title: gettext("Confirm?"),
-      action: gettext("Confirm"),
-      return_to: approve_button(socket.assigns)
-    )
+    if not approve_waits?(socket.assigns) do
+      ask_if_run("confirm", params, socket, :approve,
+        title: gettext("Confirm?"),
+        action: gettext("Confirm"),
+        return_to: approve_button(socket.assigns)
+      )
+    end
   end
 
   # A click on a stage the work item has left opens none: the act shows the notice.
@@ -1483,17 +1485,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
-  # Approve is disabled while a changed decision is a draft, and on another tab than
-  # Explore's while the gate offers tracks and the reader picked none (`pick_first?/3`); a
-  # click that reaches the page then does nothing. The track it records is the page's draft
+  # A click of Approve while it is disabled (`approve_waits?/1`) does nothing, and opens no
+  # spend dialog (`spend/3`). The track it records is the page's draft
   # (`socket.assigns.track`) where the gate offers it, else none: the value in the click is
   # not read, so a click that outruns the last change of the radios records what the page
   # shows.
   defp act("confirm", _params, socket) do
-    %{can: can, questions: questions, answers: answers} = socket.assigns
-    %{flow: flow, track: track, tab: tab} = socket.assigns
-
-    if changed_decision?(can, questions, answers) or pick_first?(flow, track, tab),
+    if approve_waits?(socket.assigns),
       do: {:noreply, socket},
       else: confirm(socket, picked_track(socket))
   end
@@ -1579,6 +1577,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           done(socket, result)
       end
     end)
+  end
+
+  # Whether Approve is disabled: while a changed decision is a draft, and on another tab
+  # than Explore's while the gate offers tracks and the reader picked none.
+  defp approve_waits?(assigns) do
+    changed_decision?(assigns.can, assigns.questions, assigns.answers) or
+      pick_first?(assigns.flow, assigns.track, assigns.tab)
   end
 
   defp changed_decision?(can, questions, answers) do
@@ -3780,7 +3785,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # Whether the tab `tab` takes a reader's moves on its stage: the current stage's tab, or
   # Explore's while its proposal waits at Confirm, which a gate `none` can leave behind. Any
   # other tab is a record. Moves come only from a stage tab, or from Explore's with no stage
-  # card.
+  # card; Approve at Confirm also comes from the step card, on any tab.
   defp acts?(:explore, nil, _item), do: true
 
   defp acts?(tab, %{} = flow, item) when tab == :explore or is_binary(tab),

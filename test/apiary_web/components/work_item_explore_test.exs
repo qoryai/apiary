@@ -1927,6 +1927,37 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert count(none, "#work-item-explore-gate") == 0
     end
 
+    test "where the step card has Approve: no Approve and none of its lines under the proposal" do
+      g = "#work-item-explore-gate"
+
+      # May send: the comment and Run another round stay.
+      html = gate_tab([comment("rc1")], approve: false)
+      assert texts(html, "#{g} button") == ["Run another round"]
+      assert count(html, "#{g}-go, #{g}-hint, #{g}-unread") == 0
+
+      # May only confirm: no gate.
+      alone = gate_tab([comment("rc1")], approve: false, can_send: false)
+      assert count(alone, g) == 0
+
+      # May only confirm, where the gate offers tracks: the tracks, and no buttons.
+      offer = %{
+        tracks: [
+          %{id: "standard", name: "Standard", description: nil},
+          %{id: "fast-track", name: "Fast track", description: nil}
+        ],
+        skipped: [],
+        selected: "fast-track",
+        picked: nil,
+        proposed: "fast-track",
+        reason: nil,
+        stage: "Explore"
+      }
+
+      tracks = gate_tab([comment("rc1")], approve: false, can_send: false, track_offer: offer)
+      assert attr(tracks, "#{g}-track input", "value") == ["standard", "fast-track"]
+      assert count(tracks, "#{g} button, #{g} .q-xp-gate-go") == 0
+    end
+
     test "each control by its right: the comment and Run another round, Confirm and its line" do
       g = "#work-item-explore-gate"
 
