@@ -1177,6 +1177,26 @@ defmodule Apiary.Stacks.SourcesTest do
       assert read_paths() == ["harness.yaml", "qory.yaml", module_path("a"), module_path("b")]
     end
 
+    test "reads a module listed with a path from that path", ctx do
+      nextjs = "modules/software-factory/technologies/nextjs/process.yaml"
+
+      root =
+        root("[software-factory, {name: nextjs, path: software-factory/technologies/nextjs}]")
+
+      source = template_source(ctx, root, %{"software-factory" => template_file()})
+      calls()
+
+      assert {:ok, %{templates: [%{module: "software-factory"}], not_readable: []}} =
+               Sources.templates(ctx.scope, source)
+
+      assert read_paths() == [
+               "harness.yaml",
+               "qory.yaml",
+               module_path("software-factory"),
+               nextjs
+             ]
+    end
+
     test "names listed twice do not count toward the limit or toward more", ctx do
       names = for n <- 1..22, do: "m#{n}"
       root = root("[m1, m1, " <> Enum.join(names, ", ") <> ", m22]")

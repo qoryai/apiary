@@ -2227,6 +2227,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   without stored secrets ends `secrets_not_allowed` at the claim. Use a token that can
   only read packages, and leave the registry's sign-in and token paths out of **Paths**.
 <!-- /feature -->
+<!-- feature: factory -->
+- A harness may list a module under `exports.modules` with the module's folder below
+  `modules/`, such as `{name: nextjs, path: software-factory/technologies/nextjs}`, as qory
+  reads it. Qory Apiary reads that module's `process.yaml` from that folder. Before, with
+  one such entry, Qory Apiary read no template of the harness, the software factory's
+  included.
+<!-- /feature -->
 
 ### Changed
 

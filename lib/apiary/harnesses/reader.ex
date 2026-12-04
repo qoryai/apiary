@@ -45,6 +45,8 @@ defmodule Apiary.Harnesses.Reader do
 
   An empty file is a file with no value: `harness/1` and `exports/1` read it as `:none`.
   The `modules` of `exports` have no refusal: `exports/1` returns `:invalid` for them.
+  An entry of `modules` is a module's name, or a map of its name and its `path`, the
+  module's folder below the modules folder, as qory reads `exports.modules`.
 
   ## A factory's process.yaml
 
@@ -123,14 +125,16 @@ defmodule Apiary.Harnesses.Reader do
 
   @typedoc """
   The `exports` of a root file: `dir`, nil for the root, one folder, or a map of the
-  `"stacks"` and `"modules"` folders; `stacks`, the names of the stacks it exports; and
-  `modules`, the names of the modules it exports, or `:invalid` for a value that is not a
-  list of text.
+  `"stacks"` and `"modules"` folders; `stacks`, the names of the stacks it exports;
+  `modules`, the names of the modules it exports, or `:invalid` for a list that qory
+  refuses (`exports/1`); and `paths`, the folder of each module listed with a path, by
+  name, relative to the modules folder.
   """
   @type exports :: %{
           dir: nil | String.t() | %{String.t() => String.t()},
           stacks: [String.t()],
-          modules: [String.t()] | :invalid
+          modules: [String.t()] | :invalid,
+          paths: %{String.t() => String.t()}
         }
 
   @typedoc """
@@ -301,8 +305,17 @@ defmodule Apiary.Harnesses.Reader do
   exports/1 is the `exports` section of a root `qory.yaml` or `harness.yaml`: `{:ok,
   exports}`, `:none` for a file without one, or `{:error, reason}`. `modules` does not fail
   the section, because a run reads none of it: `[]` for no value, and `:invalid` for a
-  value that is not a list of text, such as `[1]`. The value is not converted to text:
-  qory reads `0x10` as the name `"0x10"`, and this module as the integer 16.
+  value that is not a list of names and maps, such as `[1]`. The value is not converted
+  to text: qory reads `0x10` as the name `"0x10"`, and this module as the integer 16.
+
+  A map entry, such as `{name: nextjs, path: software-factory/technologies/nextjs}`, puts
+  its name in `modules` and its path in `paths`. As qory's exports check a map entry,
+  `modules` is `:invalid` when a map has a key other than `name` and `path`, lacks one of
+  them, has a name that is not one path segment (`segment?/1`), or has a path that is
+  empty, starts with `/`, contains a backslash, or has an empty, `.` or `..` folder. It is
+  `:invalid` too when the name of a map entry is listed again, in either form. A name
+  listed twice without a map, or one that is not one path segment, keeps `modules` as it
+  is: `module_file/3` refuses such a name.
   """
   @spec exports(binary) :: {:ok, exports} | :none | {:error, reason}
   def exports(bytes) when is_binary(bytes) do
@@ -321,16 +334,43 @@ defmodule Apiary.Harnesses.Reader do
     dir = Map.get(exports, "dir")
     stacks = Map.get(exports, "stacks", [])
 
-    if dir?(dir) and names?(stacks),
-      do: {:ok, %{dir: dir, stacks: stacks, modules: module_names(exports["modules"])}},
-      else: {:error, :invalid_exports}
+    if dir?(dir) and names?(stacks) do
+      {modules, paths} = modules(exports["modules"])
+      {:ok, %{dir: dir, stacks: stacks, modules: modules, paths: paths}}
+    else
+      {:error, :invalid_exports}
+    end
   end
 
   defp names?(names), do: is_list(names) and Enum.all?(names, &is_binary/1)
 
-  # `modules:` with no value lists no modules, as qory reads it.
-  defp module_names(nil), do: []
-  defp module_names(modules), do: if(names?(modules), do: modules, else: :invalid)
+  # The names of `modules` and the paths of its map entries, `{:invalid, %{}}` for a list
+  # qory refuses. `modules:` with no value lists no modules, as qory reads it.
+  defp modules(nil), do: {[], %{}}
+
+  defp modules(modules) when is_list(modules) do
+    entries = Enum.map(modules, &module_entry/1)
+    names = for {name, _path} <- entries, do: name
+    paths = for {name, path} <- entries, is_binary(path), into: %{}, do: {name, path}
+
+    counts = Enum.frequencies(names)
+
+    if :invalid not in entries and Enum.all?(Map.keys(paths), &(counts[&1] == 1)),
+      do: {names, paths},
+      else: {:invalid, %{}}
+  end
+
+  defp modules(_other), do: {:invalid, %{}}
+
+  # `{name, path}` for a map entry, `{name, nil}` for a name, or `:invalid`.
+  defp module_entry(name) when is_binary(name), do: {name, nil}
+
+  defp module_entry(%{"name" => name, "path" => path} = entry)
+       when map_size(entry) == 2 and is_binary(name) and is_binary(path) do
+    if segment?(name) and inside?(path), do: {name, path}, else: :invalid
+  end
+
+  defp module_entry(_other), do: :invalid
 
   defp dir?(nil), do: true
   defp dir?(dir) when is_binary(dir), do: dir != ""
@@ -361,8 +401,11 @@ defmodule Apiary.Harnesses.Reader do
   module_file/3 is the path of `file` in the folder of the module `name` in a source whose
   root file has `exports`, from the source's root, as qory resolves it: `modules/<name>`
   with no `dir`, `<dir>/modules/<name>` for a `dir` of one folder, and `<modules>/<name>`
-  for a `dir` map. The folder is cleaned as qory cleans it: a `.` part goes, and a `..`
-  part goes with the part before it.
+  for a `dir` map. The folder of the modules is cleaned as qory cleans it: a `.` part
+  goes, and a `..` part goes with the part before it. For a module that `exports` lists
+  with a path, the module's folder is that path in the folder of the modules in place of
+  `<name>`, such as `modules/software-factory/technologies/nextjs`. `exports/1` checks
+  the path, and `exports` without `paths` lists no module with a path.
 
   `{:ok, path}`, or one of:
 
@@ -374,7 +417,7 @@ defmodule Apiary.Harnesses.Reader do
   """
   @spec module_file(exports, String.t(), String.t()) ::
           {:ok, String.t()} | {:error, :invalid_name | :invalid_file | :invalid_dir}
-  def module_file(%{dir: dir}, name, file) when is_binary(name) and is_binary(file) do
+  def module_file(%{dir: dir} = exports, name, file) when is_binary(name) and is_binary(file) do
     cond do
       not segment?(name) ->
         {:error, :invalid_name}
@@ -383,9 +426,12 @@ defmodule Apiary.Harnesses.Reader do
         {:error, :invalid_file}
 
       true ->
-        with {:ok, folder} <- modules_folder(dir), do: {:ok, Path.join(folder ++ [name, file])}
+        with {:ok, folder} <- modules_folder(dir),
+             do: {:ok, Path.join(folder ++ [module_folder(exports, name), file])}
     end
   end
+
+  defp module_folder(exports, name), do: Map.get(exports, :paths, %{}) |> Map.get(name, name)
 
   # The parts of the folder of a source's modules, from its root.
   defp modules_folder(nil), do: {:ok, ["modules"]}

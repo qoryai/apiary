@@ -41,7 +41,8 @@ defmodule Apiary.Stacks.Sources do
   #
   # `templates/2` reads the templates of a source with no narrowing, from its root harness
   # file, as `exports/2` reads the source. A template is the `process.yaml` of a module the
-  # file's `exports` list, read at the commit of the root file, in the module's folder
+  # file's `exports` list, read at the commit of the root file, in the module's folder: the
+  # folder of its name, or the path `exports` lists for it
   # (`Apiary.Harnesses.Reader.module_file/3`). A module with no such file is in neither of
   # the result's lists. A module whose file has a `stack` the `exports` do not list, a
   # `type` that is the key of no domain's type (`Apiary.Lingo.Domain.known_type?/1`), a
@@ -259,7 +260,8 @@ defmodule Apiary.Stacks.Sources do
     * `:unreadable`: the module's folder is at no path a read takes, a read of the file
       failed, or the file does not pass `Apiary.Harnesses.Reader.template/1` for a reason
       that is about no entry of `artifact_types` with a name;
-    * `:modules_invalid`: the `modules` of `exports` are not a list of text.
+    * `:modules_invalid`: the `modules` of `exports` are not a list of names and maps of a
+      name and a path that qory takes (`Apiary.Harnesses.Reader.exports/1`).
   """
   @type not_readable :: %{
           module: String.t() | nil,
