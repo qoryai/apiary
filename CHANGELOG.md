@@ -3432,6 +3432,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - `observability` is always on: `QORY_FEATURES` no longer turns it off.
 - A feature that a later release adds starts at its default, even on an instance whose
   features were saved.
+- The Anthropic, Claude subscription and OpenRouter data descriptions are vendored at
+  integrations `8f7e990`: their models offer Claude Fable 5.2 in place of Claude Fable 5.1.
 - The integration contract and the data descriptions are vendored at integrations
   `f00e38a`. Its schemas leave an undefined member open. A
   description with a `publisher`, or a data description with a `program`, is read. The

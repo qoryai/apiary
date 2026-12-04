@@ -117,11 +117,12 @@ defmodule Apiary.Dispatches.WireTest do
     "time" => "2026-10-15T12:02:00Z",
     "reason" => "The job could not start."
   }
-  # The vendored contracts are at two integrations commits. The explore contract is at
+  # The vendored contracts are at three integrations commits. The explore contract is at
   # 4ad23d9c, which gives a run of the step workflow a subject, in place of the work
-  # item, and a trigger. Every other contract is at f00e38ad, on integrations'
-  # main, and so is the run contract's documents.schema.json in lib/apiary/stacks/, which
-  # the harness save reads.
+  # item, and a trigger. The integration contract is at 8f7e9903, which changes only the
+  # data descriptions after f00e38ad. Every other contract is at f00e38ad, and so is the
+  # run contract's documents.schema.json in lib/apiary/stacks/, which the harness save
+  # reads.
   # shortcut: the explore copy stays at 4ad23d9c, because the explore inputs at f00e38ad
   # require `destinations`, which the claim does not write; copy the explore contract at
   # the run contract's commit when the claim writes the destinations of a run.
@@ -156,7 +157,7 @@ defmodule Apiary.Dispatches.WireTest do
           {"run/v1", "f00e38ad03578241f5b177c817866761c00d9930"},
           {"explore/v1", "4ad23d9c3dac160af283e95c184a1b11db293074"},
           {"diagnostics/v1", "f00e38ad03578241f5b177c817866761c00d9930"},
-          {"integration/v1", "f00e38ad03578241f5b177c817866761c00d9930"}
+          {"integration/v1", "8f7e990355d3099ba87a55297f46b99e3bdc3105"}
         ] do
       assert File.read!(Path.join([@vendored, dir, ".contract-ref"])) == ref <> "\n", dir
     end
