@@ -2232,10 +2232,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   folder in the modules folder, such as
   `{name: nextjs, path: software-factory/technologies/nextjs}`. Qory Apiary reads that
   module's `process.yaml` from that folder. Before, with one such entry, Qory Apiary read
-  no template of the harness, the software factory's included. Write the path relative to
-  the modules folder, with one `/` between folders and no `.` or `..` folder. With any
-  other path, or with the name of a map entry listed twice, Qory Apiary reads no template
-  of the harness.
+  no template of the harness, the software factory's included. Give a map the keys `name`
+  and `path` only: a name with no `/`, `\`, `@` or leading dot, listed once in
+  `exports.modules`, and a path relative to the modules folder, with one `/` between
+  folders and no `.` or `..` folder. With any other map, Qory Apiary reads no template of
+  the harness.
 <!-- /feature -->
 
 ### Changed
