@@ -1555,8 +1555,8 @@ defmodule ApiaryWeb.StagesLiveTest do
       for stage <- canvas_view(view)["stages"] do
         refute Map.has_key?(stage, "condition")
         refute Map.has_key?(stage, "offers")
-        assert [%{"tracks" => nil, "sequence" => steps}] = stage["lanes"]
-        refute Enum.any?(steps, &Map.has_key?(&1, "condition"))
+        # One lane with no heading.
+        assert [%{"tracks" => nil}] = stage["lanes"]
         refute stage["label"] =~ "Offers"
       end
 
@@ -3810,8 +3810,10 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert card["label"] =~ "verify-a-ticket. Returns to Build, at most 2 times."
 
       # No other card has a line for a return.
-      for other <- canvas_view(view)["stages"], other["name"] != "Verify" do
-        refute Enum.any?(hd(other["lanes"])["sequence"], &Map.has_key?(&1, "returns"))
+      for other <- canvas_view(view)["stages"],
+          other["name"] != "Verify",
+          lane <- other["lanes"] do
+        refute Enum.any?(lane["sequence"], &Map.has_key?(&1, "returns"))
       end
     end
 

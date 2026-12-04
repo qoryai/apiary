@@ -15698,7 +15698,10 @@
     }
   }
   /* The lanes one under another, or side by side where the lanes block has 280 px or more
-     for each: equal width, equal top, each lane as tall as its steps. */
+     for each: equal width, equal top, each lane as tall as its steps. The lanes block of a
+     610 px card is 572 px and of a 902 px card 864 px, and of a 360 px card 322 px. Each
+     query is 12 px under the wide card's block, so a border that a browser zoomed out
+     draws wider than 1 px still leaves the lanes side by side. */
   .q-lanes {
     container-type: inline-size;
   }
@@ -15709,14 +15712,14 @@
   .q-lane {
     align-content: start;
   }
-  @container (min-width: 572px) {
+  @container (min-width: 560px) {
     .q-lanes[data-lanes="2"] > .q-lanes-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 12px;
       align-items: start;
     }
   }
-  @container (min-width: 864px) {
+  @container (min-width: 852px) {
     .q-lanes[data-lanes="3"] > .q-lanes-grid {
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 12px;

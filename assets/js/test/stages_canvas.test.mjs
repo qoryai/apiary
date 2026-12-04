@@ -239,6 +239,8 @@ test("a card draws each lane in order, headed with its tracks, its steps joined 
   assert.deepEqual([standard, fast, urgent].map(lane => byKey(lane, "t").children[0]), ["Standard", "Fast track", "Urgent"])
   assert.equal(standard.props.role, "group")
   assert.equal(standard.props["aria-label"], "Standard")
+  // The group's label names the tracks; the heading is not read a second time.
+  assert.equal(byKey(standard, "t").props["aria-hidden"], "true")
 
   // A loop: a dashed group labelled with its rounds, the loop icon, its workflows with an
   // arrow between them, and the arrow back.

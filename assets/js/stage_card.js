@@ -96,14 +96,19 @@ const steps = (h, sequence, marks) =>
     sequence.map((step, i) => ("loop" in step ? loop(h, step, `s${i}`, marks) : workflow(h, step, `s${i}`, marks))),
   )
 
-// A lane: its tracks as its heading, then its steps, or "No workflow".
+// A lane: its tracks as its heading, then its steps, or "No workflow". The group's label
+// names the tracks, so a screen reader skips the heading, as it skips a loop's label.
 const lane = (h, item, key, words, marks) =>
   h(
     "div",
     {key, role: "group", "aria-label": item.tracks, className: "q-lane grid rounded-[8px] border border-base-300 bg-base-200 p-2"},
     h(
       "p",
-      {key: "t", className: "mb-1.5 px-0.5 text-[13px]/5 font-semibold text-base-content [overflow-wrap:anywhere]"},
+      {
+        key: "t",
+        className: "mb-1.5 px-0.5 text-[13px]/5 font-semibold text-base-content [overflow-wrap:anywhere]",
+        "aria-hidden": "true",
+      },
       item.tracks,
     ),
     ...(item.sequence.length === 0
