@@ -49,6 +49,15 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
       {sequence, "run.step_exited",
        %{"step" => 1, "state" => state, "exit_code" => exit_code, "duration_ms" => 72_000}}
 
+  # Every row of the run is in one of the page's lists, under its step: the rows of the
+  # lists add up to the tab's count.
+  defp assert_every_row_listed(lv) do
+    page = lv |> render() |> LazyHTML.from_document()
+    listed = page |> LazyHTML.query("ol[id^='timeline'] > li") |> Enum.count()
+    count = page |> LazyHTML.query("#run-tab-timeline .q-tabs-n") |> LazyHTML.text()
+    assert String.trim(count) == Integer.to_string(listed)
+  end
+
   defp open(conn, scope, run) do
     {:ok, lv, _html} =
       live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}")
@@ -660,6 +669,7 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
         |> Enum.map(&LazyHTML.text/1)
 
       assert names == ["Start run", "Start session 1", "Start session 2", "Stop the run"]
+      assert_every_row_listed(lv)
 
       assert has_element?(lv, "#prepare-machine-session #prepare-machine-session-agent #timeline")
 
@@ -742,6 +752,7 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
                ~w(e-13 e-14 main-session-2 e-15 e-16 e-17 e-18)
 
       assert listed(lv, "timeline-run-stop") == ~w(e-20)
+      assert_every_row_listed(lv)
 
       assert lv |> element("#main-session") |> render() =~ "The checkout has four steps."
       assert lv |> element("#main-session-2") |> render() =~ "The storefront has a test."
@@ -999,6 +1010,7 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
       assert listed(lv, "timeline-2") == ~w(e-8 e-9 main-session-2)
       assert listed(lv, "timeline-run-start") == ~w(e-1)
       assert listed(lv, "timeline-run-stop") == ~w(e-14)
+      assert_every_row_listed(lv)
       assert lv |> element("#main-session") |> render() =~ "The checkout has four steps."
       refute lv |> element("#main-session-2") |> render() =~ "The checkout has four steps."
     end

@@ -88,6 +88,15 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
     ] ++ if(failed?, do: [], else: [{5, "session.started", session_started_data()}])
   end
 
+  # Every row of the run is in one of the page's lists, under its step: the rows of the
+  # lists add up to the tab's count.
+  defp assert_every_row_listed(lv) do
+    page = lv |> render() |> LazyHTML.from_document()
+    listed = page |> LazyHTML.query("ol[id^='timeline'] > li") |> Enum.count()
+    count = page |> LazyHTML.query("#run-tab-timeline .q-tabs-n") |> LazyHTML.text()
+    assert String.trim(count) == Integer.to_string(listed)
+  end
+
   defp open(conn, scope, run) do
     {:ok, lv, _html} =
       live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}")
@@ -207,6 +216,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
 
     assert has_element?(lv, "#prepare-machine-session-agent #timeline")
     assert has_element?(lv, "#prepare-machine-remove[data-clean-up]")
+    assert_every_row_listed(lv)
   end
 
   # Written with no broadcast, as when the broadcast after the commit failed.
@@ -603,6 +613,49 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       refute has_element?(lv, "#prepare-machine .q-q")
     end
 
+    test "a connection is under the step it was made in; ?seq= of it is its list's target",
+         ctx do
+      %{run: run} = claimed_run(ctx.scope)
+      refused = %{"decision" => "denied", "outcome" => "refused", "rule" => ""}
+
+      run =
+        project!(run, [
+          {1, "run.started", started_data()},
+          {2, "run.step_started",
+           %{"step" => 1, "name" => "fetch git.example.com/acme/shop", "kind" => "fetch"}},
+          {3, "run.egress", egress_data(refused)},
+          {4, "run.egress", egress_data()},
+          {5, "run.step_exited",
+           %{"step" => 1, "state" => "succeeded", "exit_code" => 0, "duration_ms" => 3000}},
+          {6, "session.started", session_started_data()},
+          {7, "runtime.started", %{"session" => 1, "session_id" => "session-0001"}}
+        ])
+
+      path = ~p"/#{ctx.scope.organisation}/#{ctx.scope.workspace}/runs/#{run.number}"
+
+      # A refused connection is a row; an allowed one only with Connections inline.
+      {:ok, lv, _html} = live(ctx.conn, path)
+
+      assert has_element?(
+               lv,
+               "#prepare-machine-prepare #prepare-machine-step-1 #timeline-step-1 #e-3"
+             )
+
+      refute has_element?(lv, "#e-4")
+      assert has_element?(lv, "#prepare-machine-session-agent #timeline #e-7")
+      assert_every_row_listed(lv)
+
+      {:ok, lv, _html} = live(ctx.conn, path <> "?cx=1")
+      assert has_element?(lv, "#timeline-step-1 #e-4")
+      assert_every_row_listed(lv)
+
+      # The step is closed: the browser opens it and Prepare machine for the target.
+      {:ok, lv, _html} = live(ctx.conn, path <> "?seq=3")
+      assert has_element?(lv, "#timeline-step-1[data-target='e-3']")
+      refute has_element?(lv, "#timeline[data-target]")
+      refute has_element?(lv, "#timeline-run-start[data-target]")
+    end
+
     test "each event is under its step: one list of steps, no list after it", ctx do
       %{run: run} = claimed_run(ctx.scope)
 
@@ -818,6 +871,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       refute has_element?(lv, "#timeline")
       assert has_element?(lv, "#prepare-machine-run-start #timeline-run-start #e-1")
       assert has_element?(lv, "#prepare-machine-run-stop #timeline-run-stop #e-7")
+      assert_every_row_listed(lv)
 
       assert lv |> element("#run-why .q-run-why-whole") |> render() =~ ">#{what}</span>"
       refute has_element?(lv, "#run-why-jump")
@@ -919,6 +973,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       refute has_element?(lv, "#timeline-2")
       assert has_element?(lv, "#prepare-machine-step-4 #timeline-step-4 #e-15")
       assert has_element?(lv, "#prepare-machine-run-stop #timeline-run-stop #e-17")
+      assert_every_row_listed(lv)
       assert has_element?(lv, "#prepare-machine-session-2-agent[data-state=skipped]")
     end
 
@@ -1583,6 +1638,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       # Its events are under the steps: no list follows the note.
       refute has_element?(lv, "#timeline")
       assert has_element?(lv, "#prepare-machine-run-stop #timeline-run-stop #e-6")
+      assert_every_row_listed(lv)
     end
 
     test "with no Run list, sessions on claude and aider: both notes above the Timeline", ctx do
@@ -1776,6 +1832,8 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert has_element?(lv, "#prepare-machine-build #timeline")
       refute has_element?(lv, "#run-timeline > .q-limits")
       assert note_count(lv) == 1
+      assert has_element?(lv, "#prepare-machine-run-stop #timeline-run-stop #e-8")
+      assert_every_row_listed(lv)
     end
   end
 
