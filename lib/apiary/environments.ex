@@ -320,11 +320,10 @@ defmodule Apiary.Environments do
   # build, inside the caller's transaction, under what `hold_build/3` held: `collections`
   # and the work items `work_item_ids` (the moduledoc). The first loss (`:lost`) of an
   # `environment_ref` that is still its collection's sets `lost_ref` and ends no run, so
-  # the next claim of the pool gives a held run the build again; a failure (`:failed` or `:timed_out`), a second loss, or a loss on a
-  # deleted pool ends the waiting runs held for the target `build_failed`, unless a live
-  # pool has an image for the target from its collection's `environment_ref`. What
-  # changed, for
-  # `Apiary.Dispatches.broadcast/1`.
+  # the next claim of the pool gives a held run the build again; a failure (`:failed` or
+  # `:timed_out`), a second loss, or a loss on a deleted pool ends the waiting runs held
+  # for the target `build_failed`, unless a live pool has an image for the target from
+  # its collection's `environment_ref`. What changed, for `Apiary.Dispatches.broadcast/1`.
   @doc false
   @spec build_failed(
           Record.t(),
