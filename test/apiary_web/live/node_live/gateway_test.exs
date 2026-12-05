@@ -919,7 +919,7 @@ defmodule ApiaryWeb.NodeLive.GatewayTest do
 
     # Registers runs through the gateway with these ids, all at one time, so they are
     # named in the order of their run ids.
-    # The runs' `rn_` ids, in the order of `run_ids`.
+    # The runs' numbers, in the order of `run_ids`.
     defp register(%{node_key: key}, run_ids) do
       runs =
         for run_id <- run_ids do
@@ -931,7 +931,7 @@ defmodule ApiaryWeb.NodeLive.GatewayTest do
         set: [registered_at: DateTime.utc_now()]
       )
 
-      Enum.map(runs, & &1.public_id)
+      Enum.map(runs, &Repo.reload!(&1).number)
     end
 
     # The node goes directly from now on; the runs it registered keep their gateway.
@@ -952,16 +952,28 @@ defmodule ApiaryWeb.NodeLive.GatewayTest do
       text(lv, "#delete-node-refused")
     end
 
-    test "is not deleted while runs go through it, which are named by their `rn_` id", %{
-      conn: conn,
-      scope: scope
-    } do
+    test "is not deleted while runs go through it, which are named by number and workspace",
+         %{conn: conn, scope: scope} do
+      through = through(scope)
+      [one] = register(through, [run_id(1)])
+      :ok = go_direct(scope, through)
+      ws = scope.workspace.name
+
+      assert refused(conn, scope, through.gateway) ==
+               "Runs are going through this gateway: run ##{one} in #{ws}. Delete it once they end."
+    end
+
+    @tag needs: :observability
+    test "a run's number links to its page", %{conn: conn, scope: scope} do
       through = through(scope)
       [one] = register(through, [run_id(1)])
       :ok = go_direct(scope, through)
 
-      assert refused(conn, scope, through.gateway) ==
-               "Runs are going through this gateway: #{one}. Delete it once they end."
+      {:ok, lv, _html} = live(conn, node_path(scope, through.gateway, "/settings/delete"))
+      lv |> form("#delete-node-form") |> render_submit()
+      path = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{one}"
+
+      assert has_element?(lv, ~s(#delete-node-refused a[href="#{path}"]), "##{one}")
     end
 
     test "is not deleted while nodes point to it and runs go through it, both named", %{
@@ -971,20 +983,23 @@ defmodule ApiaryWeb.NodeLive.GatewayTest do
       through = through(scope)
       [one, two] = register(through, [run_id(1), run_id(2)])
 
+      ws = scope.workspace.name
+
       assert refused(conn, scope, through.gateway) ==
                "Machines and pools use this gateway: build-01. Runs are going through it: " <>
-                 "#{one}, #{two}. " <>
+                 "run ##{one} in #{ws}, run ##{two} in #{ws}. " <>
                  "Delete it once the machines and pools point elsewhere and the runs end."
     end
 
     test "names the first five runs, then and N more", %{conn: conn, scope: scope} do
       through = through(scope)
-      ids = register(through, Enum.map(1..7, &run_id/1))
+      numbers = register(through, Enum.map(1..7, &run_id/1))
       :ok = go_direct(scope, through)
+      named = for n <- Enum.take(numbers, 5), do: "run ##{n} in #{scope.workspace.name}"
 
       assert refused(conn, scope, through.gateway) ==
                "Runs are going through this gateway: " <>
-                 Enum.join(Enum.take(ids, 5), ", ") <>
+                 Enum.join(named, ", ") <>
                  " and 2 more. Delete it once they end."
     end
   end
@@ -1000,27 +1015,37 @@ defmodule ApiaryWeb.NodeLive.GatewayTest do
         workspace_id: scope.workspace.id
       }
 
-    defp run_here(scope, public_id),
+    defp run_here(scope, number),
       do: %Run{
-        public_id: public_id,
+        number: number,
         organisation_id: scope.organisation.id,
-        workspace_id: scope.workspace.id
+        workspace_id: scope.workspace.id,
+        workspace: scope.workspace
       }
+
+    defp words(scope, blockers, reached \\ nil),
+      do:
+        scope
+        |> NodeComponents.in_use_words(blockers, reached)
+        |> ApiaryWeb.RichText.plain_text()
 
     test "nodes, runs, or both", %{scope: scope} do
       nodes = [here(scope, "build-01"), here(scope, "a-pool")]
-      runs = [run_here(scope, "run-1"), run_here(scope, "run-2")]
+      runs = [run_here(scope, 15), run_here(scope, 16)]
+      ws = scope.workspace.name
 
-      assert NodeComponents.in_use_words(scope, %{nodes: nodes}) ==
+      assert words(scope, %{nodes: nodes}) ==
                "Machines and pools use this gateway: build-01, a-pool. " <>
                  "Point them to another gateway or to direct, then delete it."
 
-      assert NodeComponents.in_use_words(scope, %{nodes: [], runs: runs}) ==
-               "Runs are going through this gateway: run-1, run-2. Delete it once they end."
+      assert words(scope, %{nodes: [], runs: runs}) ==
+               "Runs are going through this gateway: run #15 in #{ws}, run #16 in #{ws}. " <>
+                 "Delete it once they end."
 
-      assert NodeComponents.in_use_words(scope, %{nodes: nodes, runs: runs}) ==
+      assert words(scope, %{nodes: nodes, runs: runs}) ==
                "Machines and pools use this gateway: build-01, a-pool. Runs are going through it: " <>
-                 "run-1, run-2. Delete it once the machines and pools point elsewhere and the runs end."
+                 "run #15 in #{ws}, run #16 in #{ws}. " <>
+                 "Delete it once the machines and pools point elsewhere and the runs end."
 
       assert NodeComponents.in_use_words(scope, %{nodes: []}) == nil
       assert NodeComponents.in_use_words(scope, %{nodes: [], runs: []}) == nil
@@ -1031,17 +1056,64 @@ defmodule ApiaryWeb.NodeLive.GatewayTest do
     } do
       nodes = for n <- 1..7, do: here(scope, "build-0#{n}")
       elsewhere = %{here(scope, "hidden") | workspace_id: Ecto.UUID.generate()}
-      runs = for n <- 1..6, do: run_here(scope, "run-#{n}")
+      runs = for n <- 1..6, do: run_here(scope, n)
+      named = Enum.map_join(1..5, ", ", &"run ##{&1} in #{scope.workspace.name}")
 
-      assert NodeComponents.in_use_words(scope, %{nodes: nodes ++ [elsewhere], runs: runs}) ==
+      assert words(scope, %{nodes: nodes ++ [elsewhere], runs: runs}) ==
                "Machines and pools use this gateway: build-01, build-02, build-03, build-04, build-05 " <>
-                 "and 3 more. Runs are going through it: run-1, run-2, run-3, run-4, run-5 " <>
+                 "and 3 more. Runs are going through it: #{named} " <>
                  "and 1 more. Delete it once the machines and pools point elsewhere and the runs end."
 
-      assert NodeComponents.in_use_words(scope, %{nodes: [elsewhere]}) ==
+      assert words(scope, %{nodes: [elsewhere]}) ==
                "Machines and pools use this gateway: 1 machine or pool of another workspace. " <>
                  "Point them to another gateway or to direct, then delete it."
     end
+  end
+
+  describe "a run's number in the refusal" do
+    alias ApiaryWeb.NodeComponents
+    alias Apiary.Runs.Run
+
+    @tag needs: :observability
+    test "links to the run's page where the reader may read runs there", %{scope: scope} do
+      run = %Run{
+        number: 15,
+        organisation_id: scope.organisation.id,
+        workspace_id: scope.workspace.id,
+        workspace: scope.workspace
+      }
+
+      rich = NodeComponents.in_use_words(scope, %{nodes: [], runs: [run]})
+      path = ~p"/#{scope.organisation}/#{scope.workspace}/runs/15"
+
+      assert ApiaryWeb.RichText.plain_text(rich) ==
+               "Runs are going through this gateway: run #15 in #{scope.workspace.name}. " <>
+                 "Delete it once they end."
+
+      assert links(rich) == [{path, "#15"}]
+    end
+
+    test "is plain text in a workspace where the reader may not read runs", %{scope: scope} do
+      other = %Apiary.Organisations.Workspace{
+        id: Ecto.UUID.generate(),
+        name: "Shop",
+        slug: "shop"
+      }
+
+      run = %Run{number: 15, workspace_id: other.id, workspace: other}
+      reached = MapSet.new([other.id])
+      rich = NodeComponents.in_use_words(scope, %{nodes: [], runs: [run]}, reached)
+
+      assert ApiaryWeb.RichText.plain_text(rich) ==
+               "Runs are going through this gateway: run #15 in Shop. Delete it once they end."
+
+      assert links(rich) == []
+    end
+
+    # The links of rich text, as `{path, words}`.
+    defp links(rich) when is_list(rich), do: Enum.flat_map(rich, &links/1)
+    defp links({:link, path, words}), do: [{path, words}]
+    defp links(_text), do: []
   end
 
   describe "the audit log" do

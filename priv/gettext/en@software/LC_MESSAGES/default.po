@@ -28476,6 +28476,11 @@ msgstr ""
 msgid "rules"
 msgstr ""
 
+#: lib/apiary_web/components/node_components.ex
+#, elixir-autogen, elixir-format
+msgid "run %{number} in %{workspace}"
+msgstr ""
+
 #: lib/apiary_web/live/node_live/access_key.ex
 #: lib/apiary_web/live/node_live/index.ex
 #: lib/apiary_web/live/node_live/show.ex

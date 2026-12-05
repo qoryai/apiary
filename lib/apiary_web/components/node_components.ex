@@ -29,6 +29,7 @@ defmodule ApiaryWeb.NodeComponents do
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.Organisation
   alias ApiaryWeb.People
+  alias ApiaryWeb.WorkItemLive.View
 
   attr :id, :string, required: true
   attr :node, Node, required: true
@@ -576,41 +577,51 @@ defmodule ApiaryWeb.NodeComponents do
 
   def choice_params(params), do: params
 
-  # How many names or run ids a refusal to delete a gateway shows before "and N more".
+  # How many names or runs a refusal to delete a gateway shows before "and N more".
   @shown 5
 
   @doc """
   in_use_words/3 is why a gateway was not deleted, from what
   `Apiary.Gateways.delete_blockers/1` answered: the nodes that point to it, and the runs
-  going through it (`runs`, when the answer has them). Only the nodes and runs the reader
-  may open are named, by name and by run id, the first #{@shown} of each, then
+  going through it (`runs`, when the answer has them), as rich text
+  (`ApiaryWeb.RichText`). Only the nodes and runs the reader may open are named: a node
+  by its name, a run as "run #15 in Shop", by its number and its workspace, the number
+  linked to the run's page where the reader may read runs there. The first #{@shown} of
+  each, then
   "and N more", which counts the rest and those of any other workspace too. For a
   workspace's gateway, those are the ones of the scope's workspace; for an organisation's,
   `reached`, the ids of the workspaces the reader reaches (`reached_workspaces/1`), and
   the rest are counted as in workspaces they don't have access to. Nil when nothing stops
   the deletion.
   """
-  @spec in_use_words(Scope.t(), map, MapSet.t() | nil) :: String.t() | nil
+  @spec in_use_words(Scope.t(), map, MapSet.t() | nil) :: term
   def in_use_words(scope, blockers, reached \\ nil) do
+    blocking = Map.get(blockers, :runs, [])
+
+    ctx = %{
+      scope: scope,
+      readable: View.readable(scope, Enum.map(blocking, & &1.workspace_id))
+    }
+
     nodes = listed(scope, reached, Map.get(blockers, :nodes, []), & &1.name, :nodes)
-    runs = listed(scope, reached, Map.get(blockers, :runs, []), & &1.public_id, :runs)
+    runs = listed(scope, reached, blocking, &run_words(ctx, &1), :runs)
 
     cond do
       nodes && runs ->
-        gettext(
+        rich_gettext(
           "Machines and pools use this gateway: %{nodes}. Runs are going through it: %{runs}. Delete it once the machines and pools point elsewhere and the runs end.",
           nodes: nodes,
           runs: runs
         )
 
       nodes ->
-        gettext(
+        rich_gettext(
           "Machines and pools use this gateway: %{nodes}. Point them to another gateway or to direct, then delete it.",
           nodes: nodes
         )
 
       runs ->
-        gettext("Runs are going through this gateway: %{runs}. Delete it once they end.",
+        rich_gettext("Runs are going through this gateway: %{runs}. Delete it once they end.",
           runs: runs
         )
 
@@ -619,7 +630,22 @@ defmodule ApiaryWeb.NodeComponents do
     end
   end
 
-  # The names or ids of the rows the reader may open, the first few, then how many more,
+  # A run that holds the gateway, by its number and its workspace: "run #15 in Shop", the
+  # number a link to the run's page where the reader may read runs there.
+  defp run_words(ctx, run) do
+    number = "#" <> Integer.to_string(run.number)
+
+    rich_gettext("run %{number} in %{workspace}",
+      number:
+        case View.run_path(ctx, run) do
+          nil -> number
+          path -> {:link, path, number}
+        end,
+      workspace: run.workspace.name
+    )
+  end
+
+  # The names or runs of the rows the reader may open, the first few, then how many more,
   # those of another workspace among them, never named.
   defp listed(scope, reached, rows, name, what) do
     {here, elsewhere} = Enum.split_with(rows, &named_here?(scope, reached, &1))
@@ -629,8 +655,8 @@ defmodule ApiaryWeb.NodeComponents do
     cond do
       rows == [] -> nil
       shown == [] -> elsewhere_words(what, reached, more)
-      more == 0 -> Enum.join(shown, ", ")
-      true -> Enum.join(shown, ", ") <> " " <> more_words(more)
+      more == 0 -> Enum.intersperse(shown, ", ")
+      true -> [Enum.intersperse(shown, ", "), " ", more_words(more)]
     end
   end
 

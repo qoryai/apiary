@@ -1354,9 +1354,10 @@ address under `/machines`, with what followed `/nodes` and the query.
   error notice says why (`NodeComponents.in_use_words/2`): "Machines and pools use this
   gateway: build-01, spot-runners. Point them to another gateway or to direct, then delete it.",
   and for runs going through it, where the refusal names any, "Runs are going through
-  this gateway: … Delete it once they end.", or both in one notice. It names the first
-  five of this workspace, then "and 3 more", which counts those of other workspaces too,
-  never named.
+  this gateway: run #15 in Main, run #16 in Main. Delete it once they end.", or both in
+  one notice. Each run's number links to its page where the reader may read runs there.
+  It names the first five of this workspace, then "and 3 more", which counts those of
+  other workspaces too, never named.
 - **An organisation's gateways** (`ApiaryWeb.NodeLive.Gateways`, `/:org/gateways`) are
   offered only where an organisation may have more than one workspace
   (`NodeComponents.organisation_gateways?/0`, from `c:Apiary.Edition.limits/0`); with one,
