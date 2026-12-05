@@ -57,7 +57,8 @@ defmodule Apiary.Dispatches.RunEnd do
   # `Apiary.Environments.build_failed/6` says: after the first loss of the collection's
   # `environment_ref` (`lost`) they wait, and the next claim gives the build to one of
   # them; a failure (`failed` or `timed_out`) or a second loss ends the runs held on it
-  # `build_failed`, with the outcome `error`, unless another live pool keeps the image. A
+  # `build_failed`, with the outcome `error`, unless another live pool keeps the image or
+  # another run builds it for a live pool, its build not over. A
   # run whose ref is older than the record's image's records no failure
   # (`Apiary.Environments.newer_build?/2`, asked under the record's lock), and ends all
   # the same; so does a run whose reported image is the record's

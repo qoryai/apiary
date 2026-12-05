@@ -10,7 +10,10 @@ defmodule Apiary.Runs.IngestConcurrencyTest do
   import Ecto.Query
 
   alias Apiary.Repo
-  alias Apiary.Runs.{Batch, Event, Ingest, Run}
+  alias Apiary.AccessKeys.{AccessKey, EnrolmentCode, PublicKey}
+  alias Apiary.Dispatches.DispatchRun
+  alias Apiary.Nodes.Node
+  alias Apiary.Runs.{Attach, Batch, Event, Ingest, Run}
   alias Ecto.Adapters.SQL.Sandbox
 
   # What the gateway's request says beside its body: the revision of the contract.
@@ -21,19 +24,42 @@ defmodule Apiary.Runs.IngestConcurrencyTest do
     on_exit(fn -> Sandbox.mode(Repo, :manual) end)
   end
 
-  test "the first batches of one run, at once, make one run and lose no event" do
+  # A scope whose organisation and user are deleted when the test ends, with what
+  # outlives the organisation: the adapters its fixtures made and the public halves of
+  # its keys.
+  defp committed_scope do
     %{scope: scope, user: user} = sign_up_fixture()
 
     on_exit(fn ->
       Sandbox.mode(Repo, :auto)
 
+      public_keys =
+        Repo.all(
+          from k in AccessKey,
+            where: k.organisation_id == ^scope.organisation.id,
+            select: k.public_key
+        )
+
       Repo.delete_all(
         from o in Apiary.Organisations.Organisation, where: o.id == ^scope.organisation.id
       )
 
+      nodes = Repo.all(from n in Node, where: n.created_by_id == ^user.id, select: n.id)
+      key_ids = Repo.all(from k in AccessKey, where: k.node_id in ^nodes, select: k.key_id)
+      Repo.delete_all(from p in PublicKey, where: p.key_id in ^key_ids)
+      Repo.delete_all(from k in AccessKey, where: k.node_id in ^nodes)
+      Repo.delete_all(from c in EnrolmentCode, where: c.node_id in ^nodes)
+      Repo.delete_all(from n in Node, where: n.id in ^nodes)
+      Repo.delete_all(from p in PublicKey, where: p.public_key in ^public_keys)
       Repo.delete_all(from u in Apiary.Accounts.User, where: u.id == ^user.id)
       Sandbox.mode(Repo, :manual)
     end)
+
+    scope
+  end
+
+  test "the first batches of one run, at once, make one run and lose no event" do
+    scope = committed_scope()
 
     %{access_key: key} = access_key_fixture(scope)
     subject = Ecto.UUID.generate()
@@ -59,5 +85,57 @@ defmodule Apiary.Runs.IngestConcurrencyTest do
     assert run.node_run_id == subject
     assert run.event_count == 8
     assert Repo.aggregate(from(e in Event, where: e.run_id == ^run.id), :count) == 8
+  end
+
+  # A run that builds: batches that end its build, at once with its exit, whose end locks
+  # the run of the queue before the run, as each of these batches does.
+  @tag needs: [:factory, :registry]
+  test "the batches that end a run's build, at once with its exit, set its build over once" do
+    scope = committed_scope()
+    place = Apiary.DispatchedRunsFixtures.handover_place_fixture(scope)
+    build = Apiary.DispatchedRunsFixtures.build_handed_over!(scope, place.key)
+    {gateway_key, _seed} = place.gateway_key
+    subject = build.dispatch_run.run_id
+    meta = Map.put(@meta, :instance_id, instance_id())
+    run_key = Apiary.DispatchedRunsFixtures.redeemed_run_key!(build.run_code)
+    {:ok, body} = Attach.parse(attach_body(run_key))
+    assert {:ok, %{run: %Run{}}} = Attach.attach(gateway_key, subject, body, meta)
+
+    events =
+      for(
+        n <- 3..9,
+        do:
+          wire_event(
+            subject,
+            n,
+            "session.started",
+            Apiary.RunEventsFixtures.session_started_data()
+          )
+      ) ++
+        [wire_event(subject, 10, "run.exited", %{"state" => "succeeded", "exit_code" => 0})]
+
+    results =
+      events
+      |> Enum.map(fn event ->
+        {:ok, batch} = Batch.parse(Jason.encode!([event]))
+        batch
+      end)
+      |> Task.async_stream(&Ingest.ingest(gateway_key, &1, meta),
+        max_concurrency: 8,
+        timeout: 30_000
+      )
+      |> Enum.map(fn {:ok, result} -> result end)
+
+    assert Enum.all?(results, &match?({:ok, %{status: 202, inserted: 1}}, &1))
+
+    received =
+      Repo.all(
+        from e in Event,
+          where: e.run_id == ^build.run.id and e.type == "dev.qory.session.started",
+          select: e.received_at
+      )
+
+    assert %DispatchRun{build_over_at: %DateTime{} = over} = Repo.reload!(build.dispatch_run)
+    assert over in received
   end
 end

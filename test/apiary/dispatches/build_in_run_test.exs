@@ -361,7 +361,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
       assert Map.keys(RunAccess.rights(run, :registry_build)) == target
       assert Enum.all?(Map.values(RunAccess.rights(run, :registry_build)), &(&1 == ["pull"]))
 
-      # A later report, a second start, or the same event again changes nothing.
+      # A later report, or a second start, changes nothing.
       report!(ctx, build)
       session!(ctx, build, 6)
       assert build_over_at(build) == over

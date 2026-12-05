@@ -3481,7 +3481,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   session with no report, the next run builds the image again. If the build fails or runs
   past its time, or two runs in a row that build the image are lost, the waiting runs end
   with the cause `build_failed`, unless another pool has an image of the target or
-  another pool's run builds it. A run whose build is over records no build failure when
+  another run builds it, on that pool or another. A run whose build is over records no build failure when
   it ends. After the first loss, the next run builds again. A run that
   builds has 75 minutes more before it counts as lost, and its machine lives 75 minutes
   longer. It gets its workspace's and target's variables, as any run. Up to this change,
