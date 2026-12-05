@@ -228,6 +228,50 @@ defmodule Apiary.DispatchedRunsFixtures do
   end
 
   @doc """
+  The collection of `work_item`'s target, as a listing of the work item's adapter keeps
+  it: the target's collection, assigned to the work item's workspace, with the target
+  of the work item and the `environment_ref` `ref`. Returns the collection.
+  """
+  def target_collection!(%Apiary.WorkItems.WorkItem{} = work_item, ref \\ "env-1") do
+    external_ref = work_item.target_collection_external_ref
+
+    Repo.insert!(%Apiary.Adapters.Collection{
+      public_id: Apiary.PublicId.generate(Apiary.Adapters.Collection.prefix()),
+      organisation_id: work_item.organisation_id,
+      adapter_id: work_item.adapter_id,
+      connection_id: work_item.connection_id,
+      workspace_id: work_item.workspace_id,
+      external_ref: external_ref,
+      url: "https://code.example.com/" <> external_ref,
+      title: external_ref,
+      target_collection_external_ref: external_ref,
+      target_system: work_item.target_system,
+      target_path: work_item.target_path,
+      environment_ref: ref,
+      last_listed_at: DateTime.utc_now(:second)
+    })
+  end
+
+  @doc """
+  Gives the claimed run of the queue `dispatch_run_id` the build of the environment of
+  `collection` for `pool`, as a claim gives it (`Apiary.Dispatches.DispatchRun.builds?/1`),
+  for a test that builds the run otherwise than by a claim. Returns `:ok`.
+  """
+  def give_build!(dispatch_run_id, %Apiary.Adapters.Collection{} = collection, pool) do
+    {1, _rows} =
+      Repo.update_all(from(r in DispatchRun, where: r.id == ^dispatch_run_id),
+        set: [
+          source_collection_id: collection.id,
+          pool_id: pool.id,
+          environment_ref: collection.environment_ref,
+          environment_ref_at: DateTime.utc_now()
+        ]
+      )
+
+    :ok
+  end
+
+  @doc """
   An image by its digest, `@sha256:` and `digest`, 64 lower-case hex digits, under the
   registry's place of the organisation `organisation_id` (`Apiary.Registry.Names`), at
   `targets/` and `name`, 16 hex digits: `Apiary.Environments.image_for/3` gives it to a

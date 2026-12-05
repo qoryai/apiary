@@ -20,9 +20,14 @@ defmodule Apiary.Dispatches.DispatchRun do
   # claim it, and names the
   # collection's `environment_ref` it was queued for. At most one waits per collection,
   # pool and `environment_ref` (`Apiary.Dispatches.queue_prebuild/3`). `environment_ref_at`
-  # is when it was queued for that `environment_ref`, which no write changes since. Every
-  # other run is held for no pool and has none of the three
-  # (`20261017160000_queue_prebuilds`).
+  # is when it was queued for that `environment_ref`, which no write changes since.
+  #
+  # A run of a work item that builds its target's environment image (`builds?/1`) has the
+  # same three, set by the claim that took it: the collection whose environment it
+  # builds, the pool that claimed it and the collection's `environment_ref`, with
+  # `environment_ref_at` the claim. A claim that takes a run which builds nothing clears
+  # them. Any other run has none of the three
+  # (`dispatch_runs_step_shape_check`).
   #
   # `image_requeue` is true for a run queued after the run before it in its take in
   # ended by an exit that found its image missing from the registry, with one more
@@ -282,6 +287,13 @@ defmodule Apiary.Dispatches.DispatchRun do
     |> unique_constraint(:attempt, name: :dispatch_runs_work_item_id_take_in_attempt_index)
     |> foreign_key_constraint(:work_item_id, name: :dispatch_runs_work_item_id_fkey)
   end
+
+  # builds?/1 is whether `run`, a run of a work item, builds its target's environment
+  # image: its claim gave it the build (the moduledoc).
+  @doc false
+  @spec builds?(t) :: boolean
+  def builds?(%__MODULE__{step: step, environment_ref: ref}),
+    do: step != @prebuild and is_binary(ref)
 
   # prebuild/0 is the step that builds a collection's environment for a node pool.
   @doc false

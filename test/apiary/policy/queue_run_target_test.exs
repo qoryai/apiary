@@ -67,7 +67,7 @@ defmodule Apiary.Policy.QueueRunTargetTest do
            ) == 2
 
     assert configuration_target(ctx, ctx.run.dispatch_run_id) == ctx.target.id
-    assert RunAccess.rights(ctx.run) == %{name(ctx.scope, ctx.target) => ["pull"]}
+    assert RunAccess.rights(ctx.run, :registry) == %{name(ctx.scope, ctx.target) => ["pull"]}
 
     # Its labels alone have an address of two targets: the baseline's.
     assert configuration_target(ctx, nil) == nil
@@ -80,7 +80,7 @@ defmodule Apiary.Policy.QueueRunTargetTest do
       )
 
     assert configuration_target(ctx, ctx.run.dispatch_run_id) == ctx.target.id
-    assert RunAccess.rights(ctx.run) == %{name(ctx.scope, ctx.target) => ["pull"]}
+    assert RunAccess.rights(ctx.run, :registry) == %{name(ctx.scope, ctx.target) => ["pull"]}
 
     # Its labels alone have the old address, of no target: the baseline's.
     assert configuration_target(ctx, nil) == nil

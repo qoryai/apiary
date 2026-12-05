@@ -37,13 +37,13 @@ defmodule Apiary.Policy.ComposedConfiguration do
   goes with its run configuration, and with its workspace.
   """
 
-  # With the `factory` feature, a run that builds an environment image is a
-  # prebuild: a run of a workspace's queue for the step
-  # `prebuild` (`prebuild?/1`). No other run is one. A prebuild of a workspace that
-  # serves no run configuration is composed from the workspace's default policy, not
-  # from no policy (`serve_default/6`, `Apiary.Policy.default_document/1`): its document
-  # always has a `security_policy`, so the registry's members below apply to it as to a
-  # prebuild of a managed workspace.
+  # With the `factory` feature, a run that builds an environment image is a run of a
+  # workspace's queue whose claim gave it the build (`builds?/1`,
+  # `Apiary.Dispatches.DispatchRun.builds?/1`). Such a run of a workspace that serves no
+  # run configuration is composed from the workspace's default policy, not from no
+  # policy (`serve_default/6`, `Apiary.Policy.default_document/1`): its document always
+  # has a `security_policy`, so the registry's members below apply to it as to such a
+  # run of a managed workspace.
   #
   # Also with the `factory` feature: the members of a run (`members/1`), which every
   # document of a run of the queue is composed with, after the image is decided:
@@ -179,7 +179,7 @@ defmodule Apiary.Policy.ComposedConfiguration do
   for none) and the `image` it is given, or what it started in once fixed (`t:image/0`,
   or a function that reads it): `:as_is`, the document as stored, or
   `{:composed, bytes, image}`, with the image the bytes name at the top level, nil for
-  none. See the moduledoc. Whether the run is a prebuild (a boolean, or a function that
+  none. See the moduledoc. Whether the run builds its environment image (a boolean, or a function that
   reads it) and whether its image is fixed (`fixed?`, false unless given) change nothing
   in the document. `members`, nil unless given, is what else the run's document is
   composed with: its run variables, nil for none.
@@ -188,13 +188,13 @@ defmodule Apiary.Policy.ComposedConfiguration do
   when they would give `credentials` more than 16, and `{:error, {:stack_hosts_too_many,
   count}}` when they would give `stack_hosts` more than 32.
   """
-  @spec shape(binary | nil, image, prebuild, boolean, map | nil) ::
+  @spec shape(binary | nil, image, builds, boolean, map | nil) ::
           :as_is
           | {:composed, binary, String.t() | nil}
           | {:error, compose_error}
         when image: image | (-> image),
-             prebuild: boolean | (-> boolean)
-  def shape(document, image, _prebuild?, _fixed? \\ false, members \\ nil) do
+             builds: boolean | (-> boolean)
+  def shape(document, image, _builds?, _fixed? \\ false, members \\ nil) do
     compose? = members?(members) or written_resume?(document)
     members = members || %{variables: nil, credential: nil}
 
@@ -245,8 +245,8 @@ defmodule Apiary.Policy.ComposedConfiguration do
   """
   @spec digest(binary | nil, image, boolean | (-> boolean), boolean, map | nil) ::
           String.t() | nil | {:error, compose_error}
-  def digest(document, image, prebuild?, fixed? \\ false, members \\ nil) do
-    case shape(document, image, prebuild?, fixed?, members) do
+  def digest(document, image, builds?, fixed? \\ false, members \\ nil) do
+    case shape(document, image, builds?, fixed?, members) do
       {:composed, bytes, _image} -> Render.digest(bytes)
       :as_is -> nil
       {:error, _reason} = error -> error
@@ -339,13 +339,13 @@ defmodule Apiary.Policy.ComposedConfiguration do
         workspace_id,
         configuration,
         image,
-        prebuild?,
+        builds?,
         fixed? \\ false,
         members \\ nil
       ) do
     document = configuration && configuration.document
 
-    case shape(document, image, prebuild?, fixed?, members) do
+    case shape(document, image, builds?, fixed?, members) do
       :as_is ->
         :as_is
 
@@ -382,9 +382,10 @@ defmodule Apiary.Policy.ComposedConfiguration do
   end
 
   @doc """
-  What a prebuild of a workspace that serves no run configuration receives: the
-  workspace's default policy, `document` (`Apiary.Policy.default_document/1`), composed
-  as `serve/7` composes a run configuration in force for a prebuild, and kept as a
+  What a run that builds its environment image, of a workspace that serves no run
+  configuration, receives: the workspace's default policy, `document`
+  (`Apiary.Policy.default_document/1`), composed as `serve/7` composes a run
+  configuration in force for such a run, and kept as a
   document composed from none (`run_configuration_id` nil), the default policy's bytes
   too where nothing is composed. `{:ok, row}`, or `{:error, reason}` as `serve/7`.
   """
@@ -459,9 +460,9 @@ defmodule Apiary.Policy.ComposedConfiguration do
   @doc """
   The digest a run is answered on a reload under the run configuration `configuration`:
   the document composed for it as `shape/5` composes it, with what the run started in
-  (`started/1`), whether it is a prebuild or not, its image
+  (`started/1`), whether it builds its environment image or not, its image
   fixed; the digest `configuration` is stored under where nothing is composed. A run that
-  is nil is one the caller does not know: no image, and no prebuild.
+  is nil is one the caller does not know: no image, and no build.
   Nil when the run's document cannot be composed, and its reload then returns none. A
   read, nothing stored.
   """
@@ -471,7 +472,7 @@ defmodule Apiary.Policy.ComposedConfiguration do
       case digest(
              document,
              started(run),
-             fn -> not is_nil(run) and prebuild?(run) end,
+             fn -> not is_nil(run) and builds?(run) end,
              true,
              members
            ) do
@@ -619,7 +620,7 @@ defmodule Apiary.Policy.ComposedConfiguration do
 
     entries =
       if(credential, do: Enum.map(credential.keys, & &1.entry), else: []) ++
-        if(registry, do: [registry.entry], else: []) ++
+        if(registry, do: registry.entries, else: []) ++
         if(work, do: [work.entry], else: []) ++
         if(push, do: [push.entry], else: []) ++
         Enum.map(harness, & &1.entry) ++ Enum.map(packages, & &1.entry)
@@ -841,17 +842,20 @@ defmodule Apiary.Policy.ComposedConfiguration do
     end
   end
 
-  # Whether `run` is a run of a workspace's queue for the step `prebuild`: one read, and
+  # Whether `run` is a run of a workspace's queue that builds its environment image
+  # (`Apiary.Dispatches.DispatchRun.builds?/1`): one read, and
   # none for a run of no queue. Of the `factory` feature, which the documentation leaves
   # out.
   @doc false
-  @spec prebuild?(Run.t()) :: boolean
-  def prebuild?(%Run{dispatch_run_id: nil}), do: false
+  @spec builds?(Run.t()) :: boolean
+  def builds?(%Run{dispatch_run_id: nil}), do: false
 
-  def prebuild?(%Run{dispatch_run_id: id}),
+  def builds?(%Run{dispatch_run_id: id}),
     do:
       Repo.exists?(
-        from d in DispatchRun, where: d.id == ^id and d.step == ^DispatchRun.prebuild()
+        from d in DispatchRun,
+          where: d.id == ^id and d.step != ^DispatchRun.prebuild(),
+          where: not is_nil(d.environment_ref)
       )
 
   @doc """
@@ -890,7 +894,8 @@ defmodule Apiary.Policy.ComposedConfiguration do
   @doc """
   Whether the document with that digest was composed from the workspace's default policy
   (`serve_default/6`): composed from no run configuration, with a `security_policy`. Only
-  a prebuild of a workspace that serves no run configuration is given one.
+  a run that builds its environment image, of a workspace that serves no run
+  configuration, is given one.
   """
   @spec default_policy?(Ecto.UUID.t(), String.t() | nil) :: boolean
   def default_policy?(workspace_id, digest) when is_binary(workspace_id) and is_binary(digest) do

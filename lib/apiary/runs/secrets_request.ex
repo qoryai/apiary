@@ -25,7 +25,8 @@ defmodule Apiary.Runs.SecretsRequest do
   # value id the key has at the request: a key renamed since the claim is revealed, one
   # removed since is refused at step 8. A run's keys may be of several providers. It
   # makes a registry secret only when it names `registry`, and the run's row keeps the
-  # SHA-256 of the one sealed last.
+  # SHA-256 of the one sealed last; the same for `registry_build`, the second registry
+  # credential of a run that builds its environment image.
   # `ApiaryWeb.Contract.SecretsController` verifies the request and answers it.
   #
   # The refusals, in order, after the request verified under the access key:
@@ -222,16 +223,16 @@ defmodule Apiary.Runs.SecretsRequest do
          :ok <- work_sealable(run, works, access_key),
          :ok <- packages_sealable(run, packages, access_key),
          {:ok, public_key} <- recipient_key(run, access_key),
-         {:ok, values, secret, copies} <- values(run, credentials, request, deadline),
+         {:ok, values, secrets, copies} <- values(run, credentials, request, deadline),
          {:ok, issued} <- issued(run, works, access_key, now, deadline),
          {:ok, body} <-
            sealed(run, credentials, values, issued, access_key, public_key, digest, now),
          :ok <- recorded(access_key, run, {model, copies}, issued) do
-      # The registry credential's secret counts from here: the seal and its size check
+      # The registry credentials' secrets count from here: the seal and its size check
       # succeeded, and so did the seal's audit entry, which only a request that names the
       # model key has, and the work credential's writes. The answer goes out with the
-      # secret.
-      if secret, do: :ok = Credential.store(run, secret)
+      # secrets.
+      for {kind, secret} <- secrets, do: :ok = Credential.store(run, kind, secret)
       {:ok, body}
     end
   end
@@ -358,8 +359,8 @@ defmodule Apiary.Runs.SecretsRequest do
   end
 
   # The run's credentials, as its run configuration contains them: `{:ok, %{model:,
-  # registry:, works:, names:}}`, the model key (nil for none), whether the run has a
-  # registry credential (`Apiary.Registry.RunAccess`), its work entry, its push entry and
+  # registry:, works:, names:}}`, the model key (nil for none), the run's registry
+  # credentials, `[]` for none (`Apiary.Registry.RunAccess.credentials/1`), its work entry, its push entry and
   # its harness entries (`Apiary.Runs.RunCredentials.work/1`, `push/1` and `harness/1`;
   # `[]` for none, the work entry first), and their names in the document's order.
   # `:credential_unavailable` for a run with none, and for a run whose model provider
@@ -367,7 +368,7 @@ defmodule Apiary.Runs.SecretsRequest do
   # (`Apiary.Runs.RunPackageSources.entries/1`), after the harness entries.
   defp credentials(%Run{} = run) do
     with {:ok, model} <- model(run) do
-      registry = RunAccess.applies?(run)
+      registry = RunAccess.credentials(run)
 
       works =
         Enum.reject([RunCredentials.work(run), RunCredentials.push(run)], &is_nil/1) ++
@@ -377,7 +378,7 @@ defmodule Apiary.Runs.SecretsRequest do
 
       names =
         if(model, do: Enum.map(model.keys, & &1.name), else: []) ++
-          if(registry, do: [Credential.name()], else: []) ++
+          Enum.map(registry, &Credential.name/1) ++
           Enum.map(works, & &1.name) ++ Enum.map(packages, & &1.name)
 
       if names == [] do
@@ -413,14 +414,13 @@ defmodule Apiary.Runs.SecretsRequest do
   # The credentials the request names: a subset of the run's, in the run configuration's
   # order. The model keys are those of the run's keys that the request names, nil for
   # none; the work entries and the package sources are the run's that the request names,
-  # `[]` for none, and the registry credential is false, where the request does not name
-  # it.
+  # `[]` for none, and so are the registry credentials.
   defp named(%{credentials: requested}, %{model: model, registry: registry} = credentials) do
     if Enum.filter(credentials.names, &(&1 in requested)) == requested do
       {:ok,
        %{
          model: model_named(model, requested),
-         registry: registry and Credential.name() in requested,
+         registry: Enum.filter(registry, &(Credential.name(&1) in requested)),
          works: Enum.filter(credentials.works, &(&1.name in requested)),
          packages: Enum.filter(credentials.packages, &(&1.name in requested)),
          names: requested
@@ -702,20 +702,21 @@ defmodule Apiary.Runs.SecretsRequest do
     refusal
   end
 
-  # The value of each credential but the work entry's, the registry credential's secret,
-  # nil for none, and the copies of the model keys (`model_value/2`): the model keys',
-  # read for sealing before the work entry's credential is requested, the package
-  # sources' (`package_values/2`), and the registry credential's, made now
+  # The value of each credential but the work entry's, the registry credentials' secrets
+  # by kind, empty for none, and the copies of the model keys (`model_value/2`): the
+  # model keys', read for sealing before the work entry's credential is requested, the
+  # package sources' (`package_values/2`), and each registry credential's, made now
   # (`Apiary.Registry.Credential.new_secret/0`) and stored only once the seal succeeded.
   defp values(run, %{model: model, registry: registry, packages: packages}, request, deadline) do
     with {:ok, model_values, copies} <- model_value(run, model, request.unauthorized, deadline),
          {:ok, package_values} <- package_values(run, packages) do
-      secret = if registry, do: Credential.new_secret()
+      secrets = for kind <- registry, do: {kind, Credential.new_secret()}
 
       registry_values =
-        if secret, do: [%{"credential" => Credential.name(), "value" => secret}], else: []
+        for {kind, secret} <- secrets,
+            do: %{"credential" => Credential.name(kind), "value" => secret}
 
-      {:ok, model_values ++ registry_values ++ package_values, secret, copies}
+      {:ok, model_values ++ registry_values ++ package_values, secrets, copies}
     end
   end
 

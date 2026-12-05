@@ -86,7 +86,8 @@ defmodule Apiary.Runs.Registration do
   through a gateway is the run key (`Apiary.Runs.RunKey`), which names the gateway, with
   its active keys, at most two, and the attach window granted; the run configuration is
   given to the gateway at the attach, never to the node that registered the run. A
-  prebuild of a workspace that serves none is given, at its attach and on its reloads,
+  run that builds its environment image, of a workspace that serves none, is given, at
+  its attach and on its reloads,
   the workspace's default policy composed for it (`Apiary.Policy.default_document/1`),
   never the document of no policy: its document has a `security_policy`.
 
@@ -524,8 +525,8 @@ defmodule Apiary.Runs.Registration do
   The run configuration an attach gives a run of the key's workspace whose registration's
   labels are `labels`, composed for it (`Apiary.Policy.ComposedConfiguration.shape/5`):
   `opts` say the `image` the run is given (a string, nil, or a function that reads it,
-  asked only when the image is used), whether it is a prebuild
-  (`prebuild`, a boolean, or a function that reads it), and whether the image is `fixed` for the run, as after its
+  asked only when the image is used), whether it builds its environment image
+  (`builds`, a boolean, or a function that reads it), and whether the image is `fixed` for the run, as after its
   attach (false unless given). `{:ok, settings, image}`, with the image the document names at
   its top level, nil for none, which the run keeps; a run given no image, of a workspace
   whose policy names none, is given `configuration/2`'s, the same bytes and digest.
@@ -552,7 +553,7 @@ defmodule Apiary.Runs.Registration do
            labels,
            dispatch_run_id(opts[:run]),
            opts[:image],
-           Keyword.get(opts, :prebuild, false),
+           Keyword.get(opts, :builds, false),
            Keyword.get(opts, :fixed, false),
            true,
            members
@@ -587,7 +588,7 @@ defmodule Apiary.Runs.Registration do
          labels,
          dispatch_run_id,
          image,
-         prebuild?,
+         builds?,
          fixed?,
          from_no_policy?,
          members
@@ -601,7 +602,7 @@ defmodule Apiary.Runs.Registration do
                workspace_id,
                configuration,
                image,
-               prebuild?,
+               builds?,
                fixed?,
                members
              ) do
@@ -618,7 +619,7 @@ defmodule Apiary.Runs.Registration do
       {:error, :unmanaged} ->
         with true <- asked(from_no_policy?),
              {:ok, composed} <-
-               from_no_policy(access_key, image, prebuild?, fixed?, members) do
+               from_no_policy(access_key, image, builds?, fixed?, members) do
           {:ok, settings(composed.document, composed.digest, false), composed.image}
         else
           {:error, reason} -> {:error, reason}
@@ -634,15 +635,15 @@ defmodule Apiary.Runs.Registration do
   defp asked(value), do: value
 
   # The document composed for a run of a workspace that serves no run configuration. A
-  # prebuild's is composed from the workspace's default policy
+  # run that builds its environment image is composed from the workspace's default policy
   # (`Apiary.Policy.default_document/1`), so it always has a `security_policy`: with the
   # registry's path rules, and in place of the machine's local policy. Any other run's is
-  # composed from no policy, `{"version":1}`. A prebuild whose default policy cannot be
+  # composed from no policy, `{"version":1}`. Such a run whose default policy cannot be
   # rendered is given none (`{:error, :unavailable}`).
-  defp from_no_policy(access_key, image, prebuild?, fixed?, members) do
+  defp from_no_policy(access_key, image, builds?, fixed?, members) do
     %AccessKey{organisation_id: organisation_id, workspace_id: workspace_id} = access_key
 
-    if asked(prebuild?) do
+    if asked(builds?) do
       case Apiary.Policy.default_document(workspace_id) do
         {:ok, document} ->
           ComposedConfiguration.serve_default(
@@ -663,7 +664,7 @@ defmodule Apiary.Runs.Registration do
         workspace_id,
         nil,
         image,
-        prebuild?,
+        builds?,
         fixed?,
         members
       )
@@ -721,7 +722,7 @@ defmodule Apiary.Runs.Registration do
         with {:ok, settings, _image} <-
                configuration(access_key, run.registration_labels,
                  image: ComposedConfiguration.started(run),
-                 prebuild: fn -> ComposedConfiguration.prebuild?(run) end,
+                 builds: fn -> ComposedConfiguration.builds?(run) end,
                  fixed: true,
                  run: run
                ),
@@ -1107,7 +1108,7 @@ defmodule Apiary.Runs.Registration do
                run.registration_labels,
                run.dispatch_run_id,
                ComposedConfiguration.started(run),
-               fn -> ComposedConfiguration.prebuild?(run) end,
+               fn -> ComposedConfiguration.builds?(run) end,
                true,
                fn -> given_no_policy?(run) end,
                members

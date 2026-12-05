@@ -14,22 +14,26 @@ defmodule Apiary.Registry.RunAccess do
   # item's or its collection's target, by adapter and collection ref; for any other run
   # that registered, the target of its registration's labels; for any other run, the
   # target its row has. A build is a
-  # run of a workspace's queue for the step `prebuild`
-  # (`Apiary.Policy.ComposedConfiguration.prebuild?/1`) whose target is also its
-  # collection's target when the run's names are read (`dispatched_target_id/1`). The
-  # claim writes the labels of such a run from its collection's target at the claim
-  # (`Apiary.Dispatches.Handover`); a listing of the collection's adapter can change the
-  # collection's target since. A build also has the name of the environment image for
-  # its key (`environment_key/4`). A prebuild whose two targets differ, or that lacks
-  # either, is no build: it has its target's image name, to pull, and no environment
-  # image name. A collection that ended still has its target here, so its build keeps
-  # its push rights.
+  # run of a workspace's queue whose claim gave it the build of its target's environment
+  # image (`Apiary.Dispatches.DispatchRun.builds?/1`) and whose target is also the
+  # target of the collection it builds for when the run's names are read
+  # (`dispatched_target_id/1`): a listing of the collection's adapter can change the
+  # collection's target after the claim. A build also has the name of the environment
+  # image for its key (`environment_key/4`). A run whose two targets differ, or that
+  # lacks either, is no build: it has its target's image name, to pull, and no
+  # environment image name. A collection that ended still has its target here, so its
+  # build keeps its push rights.
   #
-  # **The rights.** A run that is not a build may pull its target's image name. A build
-  # may push and pull its target's image name, and push and pull the environment image's
-  # name while that image does not exist (`environment_exists?/2`), then pull it alone,
-  # the image it builds on. Every run may also pull what `Apiary.Registry.Grant` grants
-  # every run, under `shared/`.
+  # **The rights** (`rights/2`), read at every token request. A run that is not a build
+  # may pull its target's image name, whichever of its credentials asks. A build has two
+  # credentials (`Apiary.Registry.Credential`). With `registry`, it may pull its target's
+  # image name, as any run. With `registry_build`, it may push and pull its target's
+  # image name, and push and pull the environment image's name while that image does
+  # not exist (`environment_exists?/2`), then pull it alone, the image it builds on;
+  # this ends once the run has a stored `dev.qory.run.built` or
+  # `dev.qory.session.started` event (`build_over?/1`), whichever comes first, and the
+  # credential then may pull its target's image name alone. Every run may also pull
+  # what `Apiary.Registry.Grant` grants every run, under `shared/`.
   #
   # **The environment image exists** when an environment record of the run's
   # organisation (`Apiary.Environments.Record`) has an `image` under the name in the
@@ -38,8 +42,8 @@ defmodule Apiary.Registry.RunAccess do
   # written before that check can have one; without one, a build may push its
   # environment image.
   #
-  # **A build's destinations** (`destinations/1`), which the claim writes into a
-  # prebuild's documents (`Apiary.Dispatches.Handover`): `image_destination`,
+  # **A build's destinations** (`destinations/1`), which the claim writes into the
+  # `build` member of the run's documents (`Apiary.Dispatches.Handover`): `image_destination`,
   # `<QORY_REGISTRY>/<target image name>`; and `environment_destination`,
   # `<QORY_REGISTRY>/<environment image name>`, while the build may push there, else
   # `environment_image`, the image the record has under that name. These are the names
@@ -50,7 +54,11 @@ defmodule Apiary.Registry.RunAccess do
   #   * the host credential `registry`, with one `apply` item: `hosts`, the host of the
   #     instance's public URL; `scheme` `basic` with the run's public id as `username`;
   #     `paths`, `/registry/token`. The document has no value: the secrets request seals
-  #     it (`Apiary.Registry.Credential`);
+  #     it (`Apiary.Registry.Credential`). For a build, after it, the host credential
+  #     `registry_build`, with `build_only: true` and the same item but for its
+  #     `username` (`Apiary.Registry.Credential.username/2`): its gateway sets it on
+  #     token requests before the run's image switch and leaves it out from the switch
+  #     on;
   #   * path rules for the registry's host, without a credential, in the
   #     `security_policy`'s `egress.paths`, which a gateway matches against the request's
   #     path alone, without its query and whatever its method, each rule whole or up to a
@@ -83,11 +91,14 @@ defmodule Apiary.Registry.RunAccess do
   alias Apiary.Organisations.Workspace
   alias Apiary.Policy.RunConfiguration
   alias Apiary.Registry.{Credential, Names}
-  alias Apiary.Runs.{ProviderCredential, Run, Target}
+  alias Apiary.Runs.{Event, ProviderCredential, Run, Target}
+
+  # The events after which a build's `registry_build` may push no more.
+  @build_over ["dev.qory.run.built", "dev.qory.session.started"]
 
   @typedoc "What a run's run configuration gains: its credential, hosts and path rules."
   @type member :: %{
-          entry: Jason.OrderedObject.t(),
+          entries: [Jason.OrderedObject.t()],
           hosts: [String.t()],
           instance_host: String.t(),
           registry_host: String.t(),
@@ -114,12 +125,25 @@ defmodule Apiary.Registry.RunAccess do
       names = names(run)
 
       %{
-        entry: entry(run),
+        entries: entries(run, names),
         hosts: hosts(),
         instance_host: instance_host(),
         registry_host: Registry.host(),
         paths: paths(run, names)
       }
+    end
+  end
+
+  @doc false
+  # credentials/1 is the kinds of the registry credentials of `run`
+  # (`Apiary.Registry.Credential`): `registry`, then `registry_build` for a build; none
+  # for a run without registry access.
+  @spec credentials(map | nil) :: [Credential.kind()]
+  def credentials(run) do
+    cond do
+      not applies?(run) -> []
+      match?(%{build?: true}, names(run)) -> [:registry, :registry_build]
+      true -> [:registry]
     end
   end
 
@@ -141,29 +165,42 @@ defmodule Apiary.Registry.RunAccess do
   end
 
   @doc false
-  # rights/1 is the exact names `run` has, with their actions (`Apiary.Registry.Grant`).
-  @spec rights(Run.t()) :: %{String.t() => [String.t()]}
-  def rights(%Run{} = run) do
+  # rights/2 is the exact names `run` has with its credential of `kind`, with their
+  # actions (`Apiary.Registry.Grant`): push only for a build's `registry_build`, until
+  # its build is over (the moduledoc).
+  @spec rights(Run.t(), Credential.kind()) :: %{String.t() => [String.t()]}
+  def rights(%Run{} = run, kind) when kind in [:registry, :registry_build] do
     if applies?(run) do
       case names(run) do
         %{target: nil} ->
           %{}
 
-        %{build?: false, target: target} ->
+        %{build?: true} = names when kind == :registry_build ->
+          if build_over?(run), do: %{names.target => ["pull"]}, else: build_rights(names)
+
+        %{target: target} ->
           %{target => ["pull"]}
-
-        %{build?: true, target: target, environment: nil} ->
-          %{target => ["pull", "push"]}
-
-        %{build?: true, target: target, environment: environment, push_environment?: push?} ->
-          %{
-            target => ["pull", "push"],
-            environment => if(push?, do: ["pull", "push"], else: ["pull"])
-          }
       end
     else
       %{}
     end
+  end
+
+  defp build_rights(%{target: target, environment: nil}), do: %{target => ["pull", "push"]}
+
+  defp build_rights(%{target: target, environment: environment, push_environment?: push?}),
+    do: %{
+      target => ["pull", "push"],
+      environment => if(push?, do: ["pull", "push"], else: ["pull"])
+    }
+
+  # Whether `run` has a stored event that ends its build's push: its report of the image
+  # it built, or the start of its first session.
+  defp build_over?(%Run{id: id}) do
+    Repo.exists?(
+      from e in Event,
+        where: e.run_id == ^id and e.type in ^@build_over
+    )
   end
 
   @doc false
@@ -234,8 +271,9 @@ defmodule Apiary.Registry.RunAccess do
     end
   end
 
-  # The target row of the collection a run of a workspace's queue for the step
-  # `prebuild` was queued for (`source_collection_id`), by the collection's adapter and
+  # The target row of the collection a run of a workspace's queue builds the environment
+  # of (`source_collection_id`, `Apiary.Dispatches.DispatchRun.builds?/1`), by the
+  # collection's adapter and
   # target collection ref when this function runs, while the collection is assigned to
   # the run's workspace and its address is still the row's; whether the collection ended
   # is not read. Nil for any other run, for a collection without a target, for a target
@@ -252,7 +290,8 @@ defmodule Apiary.Registry.RunAccess do
           t.workspace_id == c.workspace_id and t.adapter_id == c.adapter_id and
             t.collection_external_ref == c.target_collection_external_ref and
             t.system == c.target_system and t.path == c.target_path,
-        where: d.id == ^id and d.step == ^DispatchRun.prebuild(),
+        where: d.id == ^id and d.step != ^DispatchRun.prebuild(),
+        where: not is_nil(d.environment_ref),
         where: d.workspace_id == ^workspace_id and c.workspace_id == ^workspace_id,
         select: t.id
     )
@@ -375,19 +414,28 @@ defmodule Apiary.Registry.RunAccess do
     )
   end
 
-  defp entry(run) do
-    Jason.OrderedObject.new([
-      {"name", Credential.name()},
-      {"apply",
-       [
-         Jason.OrderedObject.new([
-           {"hosts", [instance_host()]},
-           {"scheme", "basic"},
-           {"username", run.public_id},
-           {"paths", [token_path()]}
-         ])
-       ]}
-    ])
+  # The run's registry credentials: `registry`, then, for a build, `registry_build`.
+  defp entries(run, %{build?: true}), do: [entry(run, :registry), entry(run, :registry_build)]
+  defp entries(run, _names), do: [entry(run, :registry)]
+
+  defp entry(run, kind) do
+    build_only = if kind == :registry_build, do: [{"build_only", true}], else: []
+
+    Jason.OrderedObject.new(
+      [{"name", Credential.name(kind)}] ++
+        build_only ++
+        [
+          {"apply",
+           [
+             Jason.OrderedObject.new([
+               {"hosts", [instance_host()]},
+               {"scheme", "basic"},
+               {"username", Credential.username(run, kind)},
+               {"paths", [token_path()]}
+             ])
+           ]}
+        ]
+    )
   end
 
   defp paths(run, names) do
