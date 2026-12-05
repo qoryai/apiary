@@ -1,8 +1,8 @@
 defmodule ApiaryWeb.ActivityModelProviderTest do
   # The Activity lines of a model provider's `provider.write` entries, and of the
   # `connection.write` entries stored before that action was split from it: each sentence
-  # by the change in its details, and the change it shows, the host, the key's value ID or
-  # the model ID, never a key.
+  # by the change in its details, and the change it shows, the host, the key's name or
+  # the model ID, never a key's value or its value ID.
   use Apiary.DataCase, async: true
 
   alias Apiary.Audit.Entry
@@ -51,7 +51,7 @@ defmodule ApiaryWeb.ActivityModelProviderTest do
     end
   end
 
-  test "the change shows the host, the key's identity line or value ID, or the model ID" do
+  test "the change shows the host, the key's identity line, never its value ID, or the model ID" do
     for action <- @actions do
       details = &entry(action, &1, &2).details
       changed = &changed(action, &1, &2, &3)
@@ -62,11 +62,12 @@ defmodule ApiaryWeb.ActivityModelProviderTest do
                details.("provider_address_changed", %{})
              ) == Describer.from_to("a.example.com", "b.example.com")
 
+      # An entry written before the keys' names were stored shows no key.
       assert changed.(
                %{"default_value_id" => "main"},
                %{"default_value_id" => "spare"},
                details.("provider_default_key_changed", %{})
-             ) == Describer.from_to("main", "spare")
+             ) == nil
 
       assert changed.(
                %{"default_model_id" => "m1"},
@@ -83,12 +84,12 @@ defmodule ApiaryWeb.ActivityModelProviderTest do
                %{"value_id" => "main"},
                %{"value_id" => "first"},
                details.("provider_keys_changed", %{})
-             ) == Describer.from_to("main", "first")
+             ) == nil
 
-      assert changed.(nil, nil, details.("provider_keys_changed", %{"value_id" => "spare"})) ==
-               [{:m, "spare"}]
+      assert changed.(nil, nil, details.("provider_keys_changed", %{"value_id" => "key-2"})) ==
+               nil
 
-      # A moved key shows its identity line, else its value id.
+      # A moved key shows its identity line, in plain text; an older entry shows no key.
       assert changed.(
                %{"connection_id" => "con_0123456789abcdef", "applies_to" => "all"},
                %{"connection_id" => "con_fedcba9876543210", "applies_to" => "selected"},
@@ -96,10 +97,10 @@ defmodule ApiaryWeb.ActivityModelProviderTest do
                  "value_id" => "key-2",
                  "identity" => "Northwind Claude · …9c2e"
                })
-             ) == [{:m, "Northwind Claude · …9c2e"}]
+             ) == "Northwind Claude · …9c2e"
 
       assert changed.(nil, nil, details.("provider_key_moved", %{"value_id" => "key-2"})) ==
-               [{:m, "key-2"}]
+               nil
 
       # An entry with the identity line of the key shows it, not the value id.
       assert changed.(
@@ -109,9 +110,68 @@ defmodule ApiaryWeb.ActivityModelProviderTest do
                  "value_id" => "key-2",
                  "identity" => "Anthropic API · …9c2e"
                })
-             ) == [{:m, "Anthropic API · …9c2e"}]
+             ) == "Anthropic API · …9c2e"
+
+      # A provider added with one key names it; an older entry names none.
+      assert changed.(
+               %{},
+               %{},
+               details.("provider_created", %{
+                 "identity" => "Anthropic API · …9c2e",
+                 "label" => "Night runs"
+               })
+             ) == "Night runs"
 
       assert changed.(%{}, %{}, details.("provider_created", %{})) == nil
+    end
+  end
+
+  test "an entry with the key's name shows the name, and one without it the identity line" do
+    for action <- @actions do
+      details = &entry(action, &1, &2).details
+      changed = &changed(action, &1, &2, &3)
+      line = "Anthropic API · …9c2e"
+
+      assert changed.(
+               nil,
+               %{"value_id" => "key-2"},
+               details.("provider_keys_changed", %{
+                 "value_id" => "key-2",
+                 "identity" => line,
+                 "label" => "Night runs"
+               })
+             ) == "Night runs"
+
+      assert changed.(
+               %{"connection_id" => "con_0123456789abcdef"},
+               %{"connection_id" => "con_fedcba9876543210"},
+               details.("provider_key_moved", %{
+                 "value_id" => "key-2",
+                 "identity" => line,
+                 "label" => "Night runs"
+               })
+             ) == "Night runs"
+
+      # A change of the default key names the keys it went from and to.
+      assert changed.(
+               %{"default_value_id" => "key-1"},
+               %{"default_value_id" => "key-2"},
+               details.("provider_default_key_changed", %{
+                 "from_identity" => line,
+                 "from_label" => "Team subscription",
+                 "identity" => line,
+                 "label" => "Night runs"
+               })
+             ) == Describer.from_to("Team subscription", "Night runs")
+
+      assert changed.(
+               %{"default_value_id" => "key-1"},
+               %{"default_value_id" => "key-2"},
+               details.("provider_default_key_changed", %{
+                 "from_identity" => "Anthropic API · …1111",
+                 "identity" => line
+               })
+             ) == Describer.from_to("Anthropic API · …1111", line)
     end
   end
 end

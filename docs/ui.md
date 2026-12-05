@@ -437,12 +437,16 @@ replaces the navigation it is in.
 - **Organisation settings › Model provider keys** (`/:org/settings/model-providers`,
   `ApiaryWeb.ProviderLive.Index`, with the features `factory` and `secrets`) lists the
   organisation's model provider keys, one row per key, in the order they were added:
-  Key, the key's value ID in mono ("key-2"), Provider, the provider's title ("Claude
+  Key, the key's name as a link to Edit key: the name a person gave it ("Night runs"),
+  with the key's identity line under it in muted text ("Claude subscription token ·
+  …2222"), or, for a key without a name, the identity line alone
+  (`Apiary.ModelKeys.Identity.display_name/2`); Provider, the provider's title ("Claude
   subscription token"), Workspaces, "Every workspace", one name ("Checkout"), up to three
   names ("Checkout, Storefront, Billing") or the first two and how many more
   ("Checkout, Storefront and 3 more"), and State, then **Edit** and **Remove**. Below a
   table width of 600 px a row stacks: the key and its state, then "<Provider> ·
-  <Workspaces>", then Edit and Remove. State is the key's state line
+  <Workspaces>" (for a key with a name, the workspaces alone, as the identity line under
+  the name has the provider), then Edit and Remove. State is the key's state line
   (`ApiaryWeb.ModelKeyComponents.state_line/1`), in the reader's time zone: "Available",
   then, each after a middle dot, one segment for each limit window with a use or a reset
   still to come, "Available · 5-hour 89%, resets 14:00 · 7-day 40%, resets Mon 09:00"; or,
@@ -467,85 +471,96 @@ replaces the navigation it is in.
   provider key yet" and "Add a model provider key, so agents can run." The paths of the
   provider's page and of its Add key, which are gone (`…/model-providers/:provider_id`
   and `…/:provider_id/keys/new`), open the list.
-- **New model provider key** (`…/model-providers/new`) is a page (A form is a page,
-  below) with Provider, Address for LiteLLM, Key, a password field that is empty after
-  every save, with "Qory Apiary stores the key encrypted, and nobody can view it again."
-  (for a provider whose keys are logins, the button Sign in with ChatGPT in its place),
-  then Workspaces, where the edition shows it (`c:Apiary.Edition.scope_setting?/1`) and
-  the organisation has two or more workspaces: "Every workspace in Northwind", or "Only
-  these workspaces" with a checkbox per workspace, the current workspace ticked; with
-  none ticked the save shows "Choose at least one workspace." Without Workspaces the key
-  serves the current workspace. Then Resets, Pause for and, for a provider whose
-  catalogue entry lists limit windows, Use up to
+- **New model provider key** (`…/model-providers/new`) is a page (A form is a page, below)
+  with Provider, Name (optional), with the hint "Tell keys apart by name, for example Team
+  subscription or Night runs.", Address for LiteLLM, Key, a password field that is empty
+  after every save, with "Qory Apiary stores the key encrypted, and nobody can view it
+  again." (for a provider whose keys are logins, the button Sign in with ChatGPT in its
+  place), then Workspaces, where the edition shows it
+  (`c:Apiary.Edition.scope_setting?/1`), also with one workspace: "Every workspace in
+  Northwind", or "Only these workspaces" with a checkbox per workspace, the current
+  workspace ticked; with none ticked the save shows "Choose at least one workspace."
+  Without Workspaces the key serves the current workspace. Then Resets, Pause for and, for
+  a provider whose catalogue entry lists limit windows, Use up to
   (`ApiaryWeb.ModelKeyComponents.settings_fields/1`). Resets is a group of Day, Time and
   Time zone, whose zone is the reader's, with the hint "The weekly time when this key's
-  allowance resets. Set it if the provider sends no reset time." Pause for is a number
-  and a unit, minutes, hours or days, with the hint "How long runs skip this key after
-  the provider returns a limit error, when no reset time is known. Empty: 1 hour." for a
+  allowance resets. Set it if the provider sends no reset time." Pause for is a number and
+  a unit, minutes, hours or days, with the hint "How long runs skip this key after the
+  provider returns a limit error, when no reset time is known. Empty: 1 hour." for a
   subscription's key, and "Empty: 1 minute." at its end for an API key. Use up to is a
   number with "%" after it, empty by default, with the hint "Runs skip this key once its
   5-hour or 7-day use reaches this percentage of the allowance, until that window resets,
   so the rest stays for your sessions outside Qory Apiary. Empty: runs use the key up to
   its limit." A group's error takes its hint's place: "Set the day, the time and the time
   zone, or leave all three empty.", "Enter a time from 1 minute to 7 days." and "Enter a
-  percentage from 1 to 99."; the errors of Key or of the sign-in show with them. About
-  model provider keys is beside the form. The person chooses no key name and no
-  provider. A key group is the organisation's providers of one kind, chain and stored
-  settings, such as the address. `Apiary.Connections.add_key/2` adds the key to the
-  provider of its key group that has the same workspaces, while that provider has fewer
-  than 32 keys, else to a new one. A new provider's keys are a secret of the workspace
-  for a key of one workspace, and of the organisation otherwise. The key's value id is
-  `key-<n>`, the number after the highest among the organisation's current keys of that
-  kind and their secrets' key counters: no current key of that kind has that number. A
-  save goes back to the list with "key-3 is added." The spaces, tabs and newlines around
-  Key are removed before the save, and the spaces inside are kept; a Key of only spaces,
-  tabs or newlines shows "can't be blank", as an empty Key does. The set-up's Model step
-  adds its key in the same way and trims Key in the same way.
-- **Remove** on a row turns the row into its confirmation: "Remove key-2? Runs in Checkout
-  stop using it." ("Runs in every workspace stop using it." for a key of every workspace),
-  with **Remove key** and **Cancel**. Removing the default key of a provider makes the key
-  added first of the others the default. Removing the last key of a provider moves each
-  model choice and fallback that uses the provider to another provider of its key group
-  that has at least one key and serves the choice's workspace (for the organisation's
-  default, a provider whose keys are a secret of the organisation and that serves every
-  workspace the removed provider served), then deletes the provider. A fallback that is
-  then the choice's provider, or another fallback of it, is removed. Each moved choice has
-  an entry in the audit trail, as a save of it has. Removing a provider's last key is
-  refused when the group has no other key for a workspace a choice uses, or, for the
-  organisation's default, no other provider whose keys are a secret of the organisation
-  and that serves those workspaces: "Add another key, or choose another provider in
-  Workspace settings › Model, then remove key-2. It is the last Claude subscription token
-  key for Checkout."; for the organisation's default, "Add another key for every workspace
-  in Northwind, then remove key-2. The organisation's default model uses Claude
-  subscription token."; and while a run uses the provider: "Wait until the runs that use
-  key-2 end, then remove it."
+  percentage from 1 to 99."; the errors of Name and of Key or of the sign-in show with
+  them. A name loses the spaces at its ends, and a name of only spaces is no name; it has
+  at most 60 characters ("should be at most 60 character(s)") and no control or format
+  character ("must not contain control characters"). Two keys may have the same name.
+  About model provider keys is beside the form. The person chooses no provider. A key
+  group is the organisation's providers of one kind, chain and stored settings, such as
+  the address. `Apiary.Connections.add_key/2` adds the key to the provider of its key
+  group that has the same workspaces, while that provider has fewer than 32 keys, else to
+  a new one. A new provider's keys are a secret of the workspace for a key of one
+  workspace, and of the organisation otherwise. The key's value id is `key-<n>`, the
+  number after the highest among the organisation's current keys of that kind and their
+  secrets' key counters: no current key of that kind has that number. No page shows the
+  value id. A save goes back to the list with "Team subscription is added.", the key's
+  name. The spaces, tabs and newlines around Key are removed before the save, and the
+  spaces inside are kept; a Key of only spaces, tabs or newlines shows "can't be blank",
+  as an empty Key does. The set-up's Model step adds its key in the same way, has the same
+  Name (optional) after Kind of provider, and trims Key in the same way.
+- **Remove** on a row turns the row into its confirmation: "Remove Night runs? Runs in
+  Checkout stop using it." ("Runs in every workspace stop using it." for a key of every
+  workspace), with **Remove key** and **Cancel**. Removing the default key of a provider
+  makes the key added first of the others the default. Removing the last key of a provider
+  moves each model choice and fallback that uses the provider to another provider of its
+  key group that has at least one key and serves the choice's workspace (for the
+  organisation's default, a provider whose keys are a secret of the organisation and that
+  serves every workspace the removed provider served), then deletes the provider. A
+  fallback that is then the choice's provider, or another fallback of it, is removed. Each
+  moved choice has an entry in the audit trail, as a save of it has. Removing a provider's
+  last key is refused when the group has no other key for a workspace a choice uses, or,
+  for the organisation's default, no other provider whose keys are a secret of the
+  organisation and that serves those workspaces: "Add another key, or choose another
+  provider in Workspace settings › Model, then remove Night runs. It is the last Claude
+  subscription token key for Checkout."; for the organisation's default, "Add another key
+  for every workspace in Northwind, then remove Night runs. The organisation's default
+  model uses Claude subscription token."; and while a run uses the provider: "Wait until
+  the runs that use Night runs end, then remove it." Each sentence names the key by its
+  name, else by its identity line.
 - **Edit key** (`…/model-providers/:provider_id/keys/:key_id/edit`, the row id of the
   key's value; a value ID is not found), `ApiaryWeb.ProviderLive.Key`, is a page with the
-  breadcrumb ending "Edit key" and titled with the key's identity line
-  (`Apiary.ModelKeys.Identity`): the provider's name and, after a middle dot, for an API
-  key of at least 12 characters the last 4 characters of the key (none when one of them is
-  a control character, a format character such as U+202E, or a line or paragraph
-  separator), "Northwind Claude · …9c2e", for a sign-in the email of the account, or,
-  where the sign-in has none, "account …" and the last 4 characters of the account ID, and
-  the provider's name alone for any other key. The form has New value, an optional
-  password field that is empty after every save, with "Leave it empty to keep the value."
-  (for a provider whose keys are logins, Sign in with ChatGPT), then Workspaces, then
-  Resets, Pause for and Use up to as on New model provider key. Where the organisation has
-  two or more workspaces, Workspaces is the field of New model provider key with the key's
-  workspaces chosen; elsewhere it is the key's workspaces as text in the list's words.
-  Save with other workspaces moves the key, with its name, value, settings and state, to
-  the provider of those workspaces that New model provider key would add it to, or to a
-  new one; where the keys of that provider already use the key's name, the key gets the
-  next free name, such as key-3. A save with the key's workspaces, or with those less the
-  ones marked for deletion, moves nothing. A workspace that the person does not reach
-  stays; when the key moves, one marked for deletion goes. A move that Remove's rules for
-  a provider's last key stop saves nothing and shows above the form: for a workspace's
-  choice, "Add another key, or choose another provider in Workspace settings › Model, then
-  change the workspaces of key-2. It is the last Claude subscription token key for
-  Checkout."; for the organisation's default, "Add another key for every workspace in
-  Northwind, then change the workspaces of key-2. The organisation's default model uses
-  Claude subscription token."; and while a run uses the provider, "Wait until the runs
-  that use key-2 end, then change its workspaces.". A move of a key of a provider whose
+  breadcrumb ending "Edit key" and titled with the key's name ("Night runs"), with the
+  key's identity line under it in smaller muted text, or, for a key without a name, titled
+  with the identity line (`Apiary.ModelKeys.Identity`). Under them, "Added 4 Dec 2026",
+  the day the key was added, which a move keeps (`ApiaryWeb.Format.date/1`). The identity
+  line is the provider's name and, after a middle dot, for an API key of at least 12
+  characters the last 4 characters of the key (none when one of them is a control
+  character, a format character such as U+202E, or a line or paragraph separator),
+  "Northwind Claude · …9c2e", for a sign-in the email of the account, or, where the
+  sign-in has none, "account …" and the last 4 characters of the account ID, and the
+  provider's name alone for any other key. The form has Name (optional), as on New model
+  provider key, filled with the key's name; an empty Name removes the name. Then New
+  value, an optional password field that is empty after every save, with "Leave it empty
+  to keep the value." (for a provider whose keys are logins, Sign in with ChatGPT), then
+  Workspaces, then Resets, Pause for and Use up to as on New model provider key.
+  Workspaces is the field of New model provider key with the key's workspaces chosen, also
+  with one workspace, where the edition shows it; without Workspaces a save keeps the
+  key's workspaces. Save with other workspaces moves the key, with its name, value,
+  settings, state and the day it was added, to the provider of those workspaces that New
+  model provider key would add it to, or to a new one; where the keys of that provider
+  already use the key's value id, the key gets the next free value id, which no page
+  shows. A save with the key's workspaces, or with those less the ones marked for
+  deletion, moves nothing. A workspace that the person does not reach stays; when the key
+  moves, one marked for deletion goes. A move that Remove's rules for a provider's last
+  key stop saves nothing and shows above the form: for a workspace's choice, "Add another
+  key, or choose another provider in Workspace settings › Model, then change the
+  workspaces of Night runs. It is the last Claude subscription token key for Checkout.";
+  for the organisation's default, "Add another key for every workspace in Northwind, then
+  change the workspaces of Night runs. The organisation's default model uses Claude
+  subscription token."; and while a run uses the provider, "Wait until the runs that use
+  Night runs end, then change its workspaces.". A move of a key of a provider whose
   settings were changed outside Qory Apiary shows "Ask the administrator of this Qory
   Apiary to check Northwind Claude: its settings were changed outside Qory Apiary, so its
   keys cannot move.". A move that the settings of the provider it goes to refuse saves
@@ -555,17 +570,18 @@ replaces the navigation it is in.
   with none ticked shows "Choose at least one workspace.", and Only these workspaces for a
   key of every workspace, from a person who does not reach every workspace, shows "Only
   owners and admins change the integrations of the organisation.". Save goes back to the
-  list with "… is saved." and the key's identity line, read from the provider the key
-  moved to. Edit key removes the spaces, tabs and newlines around New value before the
-  save; a New value that is empty after that keeps the key's value and its cooldown; any
-  other replaces the value, even one that differs from it only in those spaces, and ends
-  the key's cooldown. A New value that fails the checks of Key saves nothing and shows the
-  error under New value, such as "must not contain a NUL byte". Workspace settings ›
-  Secrets and variables has the same Resets, Pause for and Use up to on Change value of a
-  model provider's key, which removes the spaces, tabs and newlines around the key's value
-  as Edit key does; such a secret has no Add value and no Rename value. Change value with
-  New value empty, or of only spaces, tabs or newlines, saves the settings and keeps the
-  key's value. Another secret's value is saved as typed, its last newline included.
+  list with "Night runs is saved.", the key's name, else its identity line, read from the
+  provider the key moved to. Edit key removes the spaces, tabs and newlines around New
+  value before the save; a New value that is empty after that keeps the key's value and
+  its cooldown; any other replaces the value, even one that differs from it only in those
+  spaces, and ends the key's cooldown. A New value that fails the checks of Key saves
+  nothing and shows the error under New value, such as "must not contain a NUL byte".
+  Workspace settings › Secrets and variables has the same Resets, Pause for and Use up to
+  on Change value of a model provider's key, which removes the spaces, tabs and newlines
+  around the key's value as Edit key does; such a secret has no Add value and no Rename
+  value. Change value with New value empty, or of only spaces, tabs or newlines, saves the
+  settings and keeps the key's value. Another secret's value is saved as typed, its last
+  newline included.
 - **Workspace settings › Secrets and variables › Secrets**
   (`ApiaryWeb.SecretLive.Index`): with the features `factory` and `secrets`, **New secret**
   and **Edit name and note** have the part **Package source for checks**, a checkbox with

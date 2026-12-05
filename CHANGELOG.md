@@ -12,6 +12,21 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Added
 
+<!-- feature: factory, secrets -->
+- A model provider key can have a name. **New model provider key**, **Edit key** and
+  **Add a key** on the set-up's **Model** step have **Name (optional)**, with the hint
+  “Tell keys apart by name, for example Team subscription or Night runs.” A name has at
+  most 60 characters, loses the spaces at its ends, and need not be unique; an empty name
+  removes it. Every place that shows a key shows its name: the list's Key column, with the
+  key's identity line under it; the title of **Edit key**, with the identity line under
+  it; the key's line under its secret on both **Secrets and variables** pages, whose
+  search matches the name; “Team subscription is added.”, “Night runs is saved.”, the
+  **Remove** question and its refusals, the refusals of a change of a key's workspaces,
+  a run's waiting lines and new Activity lines. A key without a name shows its identity
+  line, as before. A key keeps its name when it moves to other workspaces.
+- **Edit key** shows the day the key was added under its title, such as “Added 4 Dec
+  2026”. A move to other workspaces keeps the day.
+<!-- /feature -->
 <!-- feature: workflow_model -->
 - A finding can have the severity `needs-approval`. It never refuses a run's `passed`
   verdict; the gate card lists the open ones above Approve, and Approve, Confirm or Accept
@@ -140,57 +155,59 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   subscription through a sign-in that Qory Apiary makes with OpenAI's device code.” in
   place of “… through the sign-in that `codex login` creates.” The rest of the text is as
   before.
-- Qory Apiary refreshes the sign-in of an **OpenAI subscription** key, one refresh at a time
-  for each key, in the way `codex` does: when the access token's `exp` is near, or, for a
-  token whose `exp` cannot be read, 8 days after the last refresh. A run's request refreshes
-  within 330 seconds of `exp`, and one that the schedule starts within 300 seconds, as
-  `codex` does. The run's lead is 30 seconds longer because the gateway renews a run's token
-  5 minutes before it expires, and a request a few seconds earlier would get the same token
-  and make the gateway call again 30 seconds later. A separate job, every 6 hours, refreshes
-  each sign-in that has not been refreshed for 7 days; a pass reads at most 20 pages of 50
-  sign-ins and starts after the last sign-in that the previous pass read; at the end of the
-  list it goes on from the oldest sign-in. The position is per node, kept in memory, and
-  lost when the node restarts: the next pass then starts at the oldest sign-in. A sign-in is
-  not refreshed again within 60 seconds of a refresh. The refresh is one HTTPS call to the
-  token address of the provider's catalogue entry, `https://auth.openai.com/oauth/token`,
-  with the refresh token, the client id of the entry and the reason (`proactive_expiry` or
-  `scheduled`); the server needs outbound HTTPS to `auth.openai.com`. A refresh keeps the
-  key's states and the copies that runs hold. The call and the write of its result run in a
-  task that is linked to no caller, so the new refresh token is stored even when the caller
-  stops waiting; a caller that stops waiting gets the old access token while it is valid. A
-  key renamed while a call is in flight keeps the result under its new name. A new
-  sign-in, or a key deleted, while a call is in flight keeps what the key has, and the result
-  is dropped. A new refresh token that the key cannot store, such as one past the size of a
-  value, is written once more at once; if that fails too, the key shows **Needs a new
-  sign-in** with the cause `token_not_stored` and the line “Qory Apiary could not save the
-  new sign-in on <time>.”, because the stored refresh token is replaced. A refresh whose new
-  access token has no account id keeps the stored sign-in, drops the new tokens and shows
-  **Needs a new sign-in** with the cause `no_account` and the line “OpenAI returned no
-  account id on <time>.”; a run that needs the key waits with the sign-in line until a new
-  sign-in is made with the device sign-in. The check of the `model_key_logins` table lists
-  the seventh cause. A node that is stopping starts no refresh and takes no lease, and a caller gets the stored token while it
-  is valid, else no token. A refresh that is already running when the node stops has 40
-  seconds from the SIGTERM with the grace that a deploy has (the endpoint stops for 20
-  seconds, Oban for 15, then the process is killed); the 75 seconds that the write is
-  allowed apply only with a longer grace. The call ends within 20 seconds. A call that is
-  ended before OpenAI returns a response counts as no failure, writes no Activity line and
-  leaves the key as it was. After a stop between OpenAI's response and the write, the next
-  refresh uses the stored, replaced refresh token; OpenAI accepted it in a check on
-  2026-11-18, and if it no longer does, the key shows **Needs a new sign-in** with the cause
-  `refresh_token_reused`. The deploy recipe is not changed. When OpenAI rejects the refresh
-  token for good (an expired, used or revoked token, `invalid_grant`, or a 401), the key
-  shows **Needs a new sign-in**, with the time of the rejection, and no further call is made
-  until a new sign-in is made. When a call fails for a reason that may pass (a 5xx or 429
-  answer, a timeout, a network error or an answer that is no refresh), the next call is made
-  30 seconds later at the earliest, then twice as long for each failure in a row, up to 10
-  minutes, and the key keeps its access token while that token is valid. The organisation's
-  Activity has one line when a key's refresh starts to fail and one when it works again:
-  “Qory Apiary refreshed the sign-in of the key … of …”. The failure line has the cause in
-  words and the code in brackets: “Sign in again on the key … of …” for a refusal that
-  stays, and, for a failure that may pass, the time of the next call. The failed calls
-  between the two leave no line. An organisation without the `secrets` feature, or marked
-  for deletion, makes no call. No Activity line contains a token or a part of OpenAI's
-  answer.
+- Qory Apiary refreshes the sign-in of an **OpenAI subscription** key, one refresh at a
+  time for each key, in the way `codex` does: when the access token's `exp` is near, or,
+  for a token whose `exp` cannot be read, 8 days after the last refresh. A run's request
+  refreshes within 330 seconds of `exp`, and one that the schedule starts within 300
+  seconds, as `codex` does. The run's lead is 30 seconds longer because the gateway renews
+  a run's token 5 minutes before it expires, and a request a few seconds earlier would get
+  the same token and make the gateway call again 30 seconds later. A separate job, every 6
+  hours, refreshes each sign-in that has not been refreshed for 7 days; a pass reads at
+  most 20 pages of 50 sign-ins and starts after the last sign-in that the previous pass
+  read; at the end of the list it goes on from the oldest sign-in. The position is per
+  node, kept in memory, and lost when the node restarts: the next pass then starts at the
+  oldest sign-in. A sign-in is not refreshed again within 60 seconds of a refresh. The
+  refresh is one HTTPS call to the token address of the provider's catalogue entry,
+  `https://auth.openai.com/oauth/token`, with the refresh token, the client id of the
+  entry and the reason (`proactive_expiry` or `scheduled`); the server needs outbound
+  HTTPS to `auth.openai.com`. A refresh keeps the key's states and the copies that runs
+  hold. The call and the write of its result run in a task that is linked to no caller, so
+  the new refresh token is stored even when the caller stops waiting; a caller that stops
+  waiting gets the old access token while it is valid. A key renamed while a call is in
+  flight keeps the result under its new name. A new sign-in, or a key deleted, while a
+  call is in flight keeps what the key has, and the result is dropped. A new refresh token
+  that the key cannot store, such as one past the size of a value, is written once more at
+  once; if that fails too, the key shows **Needs a new sign-in** with the cause
+  `token_not_stored` and the line “Qory Apiary could not save the new sign-in on <time>.”,
+  because the stored refresh token is replaced. A refresh whose new access token has no
+  account id keeps the stored sign-in, drops the new tokens and shows **Needs a new
+  sign-in** with the cause `no_account` and the line “OpenAI returned no account id on
+  <time>.”; a run that needs the key waits with the sign-in line until a new sign-in is
+  made with the device sign-in. The check of the `model_key_logins` table lists the
+  seventh cause. A node that is stopping starts no refresh and takes no lease, and a
+  caller gets the stored token while it is valid, else no token. A refresh that is already
+  running when the node stops has 40 seconds from the SIGTERM with the grace that a deploy
+  has (the endpoint stops for 20 seconds, Oban for 15, then the process is killed); the 75
+  seconds that the write is allowed apply only with a longer grace. The call ends within
+  20 seconds. A call that is ended before OpenAI returns a response counts as no failure,
+  writes no Activity line and leaves the key as it was. After a stop between OpenAI's
+  response and the write, the next refresh uses the stored, replaced refresh token; OpenAI
+  accepted it in a check on 2026-11-18, and if it no longer does, the key shows **Needs a
+  new sign-in** with the cause `refresh_token_reused`. The deploy recipe is not changed.
+  When OpenAI rejects the refresh token for good (an expired, used or revoked token,
+  `invalid_grant`, or a 401), the key shows **Needs a new sign-in**, with the time of the
+  rejection, and no further call is made until a new sign-in is made. When a call fails
+  for a reason that may pass (a 5xx or 429 answer, a timeout, a network error or an answer
+  that is no refresh), the next call is made 30 seconds later at the earliest, then twice
+  as long for each failure in a row, up to 10 minutes, and the key keeps its access token
+  while that token is valid. The organisation's Activity has one line when a key's refresh
+  starts to fail and one when it works again: “Qory Apiary refreshed the sign-in of Night
+  runs”, the key's name, else its identity line (the provider's name for a line written
+  before identity lines). The failure line has the cause in words and the code in
+  brackets: “Sign in again on Night runs” for a refusal that stays, and, for a failure
+  that may pass, the time of the next call. The failed calls between the two leave no
+  line. An organisation without the `secrets` feature, or marked for deletion, makes no
+  call. No Activity line contains a token or a part of OpenAI's answer.
 - A run that uses an **OpenAI subscription** key gets the key's access token, not the
   stored sign-in, and its refresh token never leaves the vault. A run's secrets request is
   answered the access token with the time it expires, and the gateway asks again 5 minutes
@@ -982,8 +999,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   read access, as for `read`. A workflow entry of a stage in `process.yaml` may set
   `access: read` or `access: write-no-push` to lower the level the stack declares; the run
   has the lower of the two. A run of a stage whose version has no entry for its workflow
-  has `read`. The run contract and the integration contract are vendored at integrations
-  `f00e38a`.
+  has `read`. The run contract is vendored at integrations `f00e38a`, and the
+  integration contract at `8f7e990`, whose contract files are the same.
 - Workspace settings › Workflows: under the Machine type line, the row of a workflow the
   harness lists has one line with the access level of its runs, with no **Change**:
   “Access: Read only (set by the harness)”, or Write, no push or Write and push for the
@@ -2231,7 +2248,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- feature: factory -->
 - A harness may list a module under `exports.modules` as a map of its name and its
   folder in the modules folder, such as
-  `{name: nextjs, path: software-factory/technologies/nextjs}`. Qory Apiary reads that
+  `{name: nextjs, path: software-factory/plugins/nextjs}`. Qory Apiary reads that
   module's `process.yaml` from that folder. Before, with one such entry, Qory Apiary read
   no template of the harness, the software factory's included. Give a map the keys `name`
   and `path` only: a name with no `/`, `\`, `@` or leading dot, listed once in
@@ -2357,8 +2374,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- /feature -->
 <!-- feature: factory, secrets -->
 - **Organisation settings › Model providers** is now **Model provider keys**, a list with
-  one row per key, in the order the keys were added. A row has the key's name, such as
-  `key-2`, as a link to **Edit key**; its provider, such as “Claude subscription token”;
+  one row per key, in the order the keys were added. A row has the key's name, or its
+  identity line, such as “Claude subscription token · …2222”, as a link to **Edit key**;
+  its provider, such as “Claude subscription token”;
   its workspaces; its state; and **Edit** and **Remove**. Workspaces show “Every
   workspace”, “Checkout”, “Checkout, Storefront, Billing” or, for more than three, “Checkout,
   Storefront and 3 more”. A key that the provider rejected shows “Needs a new key”, and a
@@ -2371,19 +2389,19 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   **Provider**; an address, for a provider that needs one, such as LiteLLM; **Key**
   (**Sign in with ChatGPT** for a provider whose keys are sign-ins); **Workspaces**;
   **Resets**; **Pause for**; and, for a provider with limit windows, **Use up to**.
-  **Workspaces** shows when the organisation has two or more workspaces: “Every workspace
-  in Northwind” or “Only these workspaces”, with a checkbox per workspace and the current
-  workspace ticked. With none ticked, the save shows “Choose at least one workspace.”
-  Without **Workspaces**, the key serves the current workspace. A person with access to
-  only some workspaces adds a key for those, and for every workspace only when they have
-  access to all of them. A save returns to the list with “key-3 is added.”
-- A new key is named `key-<n>`, the number after the highest among the organisation's keys
-  of that provider kind. **Edit key** has no **Name**: a key keeps the name it was given.
+  **Workspaces** shows also when the organisation has one workspace: “Every workspace in
+  Northwind” or “Only these workspaces”, with a checkbox per workspace and the current
+  workspace ticked. With none ticked, the save shows “Choose at least one workspace.” A
+  person with access to only some workspaces adds a key for those, and for every
+  workspace only when they have access to all of them. A save returns to the list with
+  “Team subscription is added.”
+- A new key gets the value ID `key-<n>`, the number after the highest among the
+  organisation's keys of that provider kind, which no page shows.
   **Edit key** has **Workspaces** as **New model provider key** has. A save with other
   workspaces moves the key, with its name, value, settings and state, to a provider of its
   key group that serves them, or to a new one, under the rules of **Remove** for a
-  provider's last key. Where the keys of that provider already use the key's name, the key
-  gets the next free name, such as `key-3`.
+  provider's last key. Where the keys of that provider already use the key's value ID,
+  the key gets the next free one.
   The message “Northwind Claude has 32 keys, the most it can have. Delete a key to add
   another.” is gone: a 33rd key is added like the others.
 - A run uses every key of its key group: the keys of the organisation's model providers
@@ -2413,21 +2431,21 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   because it uses the same keys as the model.”, and for two or more, “Model saved.
   Northwind Claude and Checkout Claude are no longer fallbacks, because they use the same
   keys as the model.” Before, the page showed “Model saved.” and one fallback fewer.
-- **Remove** on a row asks inline, “Remove key-2? Runs in Checkout stop using it.” (“Runs in
-  every workspace stop using it.” for a key of every workspace), with **Remove key** and
-  **Cancel**, and removes the key. When the key is its provider's default, the key added
-  first of the others becomes the default. When it is the provider's last key, each model
-  choice and fallback that uses the provider moves to another provider of the key group
-  that has a key and serves the choice's workspace; the organisation's default moves
-  only to a provider whose keys are a secret of the organisation and that serves every
-  workspace the removed provider served. A fallback that then equals its choice's provider
-  or another fallback of the choice is removed. When the key group has no such provider,
-  the page shows “Add another key, or choose another provider in Workspace settings ›
-  Model, then remove key-2. It is the last Claude subscription token key for Checkout.”,
-  or, for the organisation's default, “Add another key for every workspace in Northwind,
-  then remove key-2. The organisation's default model uses Claude subscription token.”,
-  and nothing is removed. While a run uses the provider, the page shows “Wait until the
-  runs that use key-2 end, then remove it.”
+- **Remove** on a row asks inline, “Remove Night runs? Runs in Checkout stop using it.”
+  (“Runs in every workspace stop using it.” for a key of every workspace), with **Remove
+  key** and **Cancel**, and removes the key. When the key is its provider's default, the
+  key added first of the others becomes the default. When it is the provider's last key,
+  each model choice and fallback that uses the provider moves to another provider of the
+  key group that has a key and serves the choice's workspace; the organisation's default
+  moves only to a provider whose keys are a secret of the organisation and that serves
+  every workspace the removed provider served. A fallback that then equals its choice's
+  provider or another fallback of the choice is removed. When the key group has no such
+  provider, the page shows “Add another key, or choose another provider in Workspace
+  settings › Model, then remove Night runs. It is the last Claude subscription token key
+  for Checkout.”, or, for the organisation's default, “Add another key for every workspace
+  in Northwind, then remove Night runs. The organisation's default model uses Claude
+  subscription token.”, and nothing is removed. While a run uses the provider, the page
+  shows “Wait until the runs that use Night runs end, then remove it.”
 - A waiting run counts a sign-in that is being refreshed in the background in its reason
   only for the keys it would get, the first 6 in order and none that needs a new key or a
   new sign-in.
@@ -2671,29 +2689,29 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   provider's models or suggestions.
 - A run takes its tiers from the model choice in effect alone, and its model and effort from
   the Thinking tier.
-- A model provider's key has no name that a person gives. **Add key** and **Edit key** have
-  no **Name** field, and Qory Apiary sets the key's value ID to `key-<n>` (one more than the
-  last number it gave the provider's secret, so a deleted key's number is not given
-  again), which no page shows. A key shows as its
-  identity line: for an API key, the provider's name and the last 4 characters of the key,
-  “Northwind Claude · …9c2e”, or the provider's name alone when the key has fewer than 12
-  characters, when its last 4 characters hold a control character, a format character or a
-  line or paragraph separator, or when it was saved before this change; for an OpenAI
-  sign-in, the provider's name and the email of the ChatGPT account, “Northwind OpenAI · dana@example.com”, or, when the
-  sign-in has no email, the name and “account …” with the last 4 characters of the account
-  ID. The line shows on the provider's page, as the title of **Edit key** (“Edit key” stays
-  in the breadcrumb), in “%{identity} is added.” and “%{identity} is saved.”, on Workspace
-  settings and Organisation settings › Secrets and variables, in the Activity and audit
-  lines of a key, and in the four waiting lines of a run, where it links to the key's **Edit
-  key** page. The page of **Edit key** is at `…/keys/<row id>/edit`, with the key's row id,
-  and a value ID in that address is not found.
+- Qory Apiary sets a model provider key's value ID to `key-<n>` (one more than the last
+  number it gave the provider's secret, so a deleted key's number is not given again),
+  which no page shows. A key without a name shows as its identity line: for an API key,
+  the provider's name and the last 4 characters of the key, “Northwind Claude · …9c2e”, or
+  the provider's name alone when the key has fewer than 12 characters, when its last 4
+  characters hold a control character, a format character or a line or paragraph
+  separator, or when it was saved before this change; for an OpenAI sign-in, the
+  provider's name and the email of the ChatGPT account, “Northwind OpenAI ·
+  dana@example.com”, or, when the sign-in has no email, the name and “account …” with the
+  last 4 characters of the account ID. The line shows on the provider's page, as the title
+  of **Edit key** (“Edit key” stays in the breadcrumb), in “%{identity} is added.” and
+  “%{identity} is saved.”, on Workspace settings and Organisation settings › Secrets and
+  variables, in the Activity and audit lines of a key, and in the four waiting lines of a
+  run, where it links to the key's **Edit key** page. The page of **Edit key** is at
+  `…/keys/<row id>/edit`, with the key's row id, and a value ID in that address is not
+  found.
 - On a model provider's secret under **Secrets and variables**, a key's line shows the
   identity line in place of the value ID and the mask. The secret's menu has no **Add
   value**, and a key's menu has no **Rename value**. **Change value** and **Delete value**
-  of a key are at the key's row id. The search over the secrets matches a key's identity
-  line as the page shows it: the provider's name, the last 4 characters or the email find
-  it, and `key-1` does not. A secret of any other kind keeps its value IDs, **Add value**
-  and **Rename value**.
+  of a key are at the key's row id. The search over the secrets matches a key's name and
+  identity line as the page shows them: the name, the provider's name, the last 4
+  characters or the email find it, and `key-1` does not. A secret of any other kind keeps
+  its value IDs, **Add value** and **Rename value**.
 - The waiting lines of a run for a model key read “Waiting for a model key: sign in to
   ChatGPT again for %{identity}.”, “…refreshing the ChatGPT sign-in of %{identity}.”, “…the
   server is restarting; the ChatGPT sign-in of %{identity} refreshes after it starts.” and
@@ -3439,23 +3457,24 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A feature that a later release adds starts at its default, even on an instance whose
   features were saved.
 - The integration contract and the data descriptions are vendored at integrations
-  `f00e38a`. Its schemas leave an undefined member open. A
-  description with a `publisher`, or a data description with a `program`, is read. The
-  `document` of the description keeps the member. The adapter declaration, the bodies of
-  calls to an adapter and source items still refuse an undefined member. So do the grant
-  end, the sources disconnect and the feed writer, and their tests keep that. The
-  `openai-subscription` description has the text of `f00e38a`. A description may have
-  `links`, 1 to 16 entries of a `system` and a `template` (a link with placeholders for a
-  path). The schema refuses a template that is not `https`, has a port, a query, a
-  fragment, an unknown placeholder or more than 2048 characters. The `document` of a
-  description keeps `links`. No page reads it yet. The contract states that the control
-  plane writes no `watch` entry; the kind stays defined. The reply to a change request
-  is checked against its `applied` list, and a source description against its
-  `applied_titles`: a reply or a description whose list breaks the contract is refused,
-  where before the member was not read. The run contract, with its findings records and
-  the check fixtures of `DocumentsCheck`, and the integration definitions that it refers
-  to are at `f00e38a`, and so are the run documents schema that the harness save reads,
-  the diagnostics contract and the provisioner contract. The explore contract is at
+  `8f7e990`. The Anthropic, Claude subscription and OpenRouter descriptions, and the Model
+  lists, offer Claude Fable 5.2 in place of Claude Fable 5.1. The contract's schemas leave
+  an undefined member open. A description with a `publisher`, or a data description with a
+  `program`, is read. The `document` of the description keeps the member. The adapter
+  declaration, the bodies of calls to an adapter and source items still refuse an
+  undefined member. So do the grant end, the sources disconnect and the feed writer, and
+  their tests keep that. The `openai-subscription` description has the text of `f00e38a`.
+  A description may have `links`, 1 to 16 entries of a `system` and a `template` (a link
+  with placeholders for a path). The schema refuses a template that is not `https`, has a
+  port, a query, a fragment, an unknown placeholder or more than 2048 characters. The
+  `document` of a description keeps `links`. No page reads it yet. The contract states
+  that the control plane writes no `watch` entry; the kind stays defined. The reply to a
+  change request is checked against its `applied` list, and a source description against
+  its `applied_titles`: a reply or a description whose list breaks the contract is
+  refused, where before the member was not read. The run contract, with its findings
+  records and the check fixtures of `DocumentsCheck`, and the integration definitions that
+  it refers to are at `f00e38a`, and so are the run documents schema that the harness save
+  reads, the diagnostics contract and the provisioner contract. The explore contract is at
   `4ad23d9`.
 - The reply to a change request (`changes-submitted.schema.json`) and the reports of a
   change request (`changes-failed.schema.json`) are vendored with their fixtures.
@@ -3941,6 +3960,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   rejected, cleared when a request seals another value for the run). They change no row, and
   a run registered before the change has none, so a report of its keys marks no sign-in.
   Rolling back drops the columns.
+- `secret_values` (20261204090000): a nullable column `label`, the name a person gives a
+  model provider's key. It changes no row: a key saved before this change has no name.
+  Rolling back drops the column with the names.
 - `secret_values` (20261119090200): a nullable column `hint`, the last 4 characters of a
   model provider's API key, written when the key has at least 12 characters. It changes no
   row, and a key saved before this change has none until its value is saved again. Rolling

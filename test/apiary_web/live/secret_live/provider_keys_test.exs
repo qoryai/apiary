@@ -568,6 +568,44 @@ defmodule ApiaryWeb.SecretLive.ProviderKeysTest do
     refute has_element?(lv, "#secret_value_pause_number")
   end
 
+  test "a key with a name shows it over its identity line, in its menu, its flash and the search",
+       ctx do
+    %{conn: conn, scope: scope, secret: secret} = ctx
+    row = "#secret-#{secret.public_id}"
+    key = "#{row}-#{row_id!(secret, "main")}"
+
+    Repo.update_all(from(v in Value, where: v.secret_id == ^secret.id),
+      set: [label: "Night runs"]
+    )
+
+    {:ok, lv, _html} = live(conn, secrets_path(scope, "?q=night"))
+    assert text(lv, "#{key}-value-id") =~ ~r/\A\s*Night runs\s*#{line()}\s*\z/u
+    assert has_element?(lv, ~s{[aria-label="Actions for Night runs of #{secret.name}"]})
+
+    lv |> element("#{key}-change") |> render_click()
+    lv |> form("#secret-form", secret_value: %{value: "changed-#{@key}"}) |> render_submit()
+    assert render(lv) =~ "Night runs of #{secret.name} is saved."
+
+    # The change is the provider's entry, with the key's name and identity line; the
+    # secret has no entry for the key's value, so no Activity line shows a value ID.
+    assert [] =
+             Repo.all(
+               from e in Apiary.Audit.Entry,
+                 where: e.action == "secret.write" and e.subject_id == ^secret.id
+             )
+
+    assert [%{details: %{"label" => "Night runs", "identity" => identity}}] =
+             Repo.all(
+               from e in Apiary.Audit.Entry,
+                 where:
+                   e.action == "provider.write" and e.subject_id == ^ctx.provider.id and
+                     e.details["change"] == "provider_keys_changed" and
+                     e.details["value_set"] == true
+             )
+
+    assert identity == line()
+  end
+
   describe "the search" do
     setup ctx do
       %{scope: scope, provider: provider} = ctx

@@ -495,6 +495,24 @@ defmodule ApiaryProWeb.SettingsLive.ProviderKeysTest do
           do: assert(found?(conn, scope, secret, q), q)
     end
 
+    test "a key with a name shows it over its identity line, and the search matches it", ctx do
+      %{conn: conn, scope: scope, secret: secret} = ctx
+      row = "#secret-#{secret.public_id}"
+
+      Repo.update_all(
+        from(v in Secrets.Value, where: v.secret_id == ^secret.id and v.value_id == "main"),
+        set: [label: "Night runs"]
+      )
+
+      {:ok, lv, _html} = live(conn, secrets_path(scope))
+
+      assert text(lv, "#{row}-#{row_id!(secret, "main")}-value-id") =~
+               ~r/\A\s*Night runs\s*#{line()}\s*\z/u
+
+      assert text(lv, "#{row}-#{row_id!(secret, "key-1")}-value-id") == line("9c2e")
+      assert found?(conn, scope, secret, "night")
+    end
+
     test "the search matches the value ids of an ordinary secret as before", ctx do
       %{conn: conn, scope: scope, plain: plain} = ctx
 

@@ -1411,9 +1411,13 @@ defmodule Apiary.Connections do
   # (`add_key/2`), which refreshes the waiting runs once its transaction commits. `names`
   # is `:given` for keys' value ids from the caller, where a `key-<n>` is refused, or
   # `:numbered` for the one `add_key/2` sets (`next_key_name/2`). `keys_opts` goes to
-  # `Apiary.Secrets.create_provider_keys/4`: `copy:` for a key that moves (`move_key/4`).
+  # `Apiary.Secrets.create_provider_keys/4`: `copy:` for a key that moves (`move_key/4`),
+  # less `label:`, the checked name of a provider's one new key (`add_key/2`), written
+  # before the entry. The entry of a provider of one key names that key, as the entries of
+  # a key added later do (`Apiary.ModelKeys.Identity.details_for_value_id/2`).
   defp insert_provider(scope, attrs, place, names, keys_opts \\ []) do
     attrs = scope |> placed(stringify(attrs), place)
+    {label, keys_opts} = Keyword.pop(keys_opts, :label)
 
     write(scope, fn scope, organisation ->
       with :ok <- providers_shown(scope),
@@ -1444,17 +1448,21 @@ defmodule Apiary.Connections do
              default_key(changeset, provider, secret, attrs["default_key"] || first_key(keys)),
            {:ok, inserted} <- insert_sealed(changeset),
            :ok <- insert_workspaces(inserted, workspace_ids),
+           :ok <- put_label(inserted, first_key(keys), label),
            {:ok, _entry} <-
              Audit.record(Repo, scope, :"provider.write", inserted, %{
                after: provider_audited(inserted),
-               details: %{
-                 change: "provider_created",
-                 connection_id: inserted.public_id,
-                 kind: inserted.kind,
-                 name: inserted.name,
-                 provider: inserted.provider_kind,
-                 secret_id: secret.public_id
-               }
+               details:
+                 inserted
+                 |> created_key(keys)
+                 |> Map.merge(%{
+                   change: "provider_created",
+                   connection_id: inserted.public_id,
+                   kind: inserted.kind,
+                   name: inserted.name,
+                   provider: inserted.provider_kind,
+                   secret_id: secret.public_id
+                 })
              }) do
         {:ok, inserted}
       end
@@ -1552,6 +1560,12 @@ defmodule Apiary.Connections do
   end
 
   defp in_order(_keys), do: []
+
+  # The name of the one key of a new provider, for its entry; nothing for more keys.
+  defp created_key(provider, [_one] = keys),
+    do: Identity.details_for_value_id(provider, first_key(keys))
+
+  defp created_key(_provider, _keys), do: %{}
 
   defp first_key(keys) do
     case List.first(keys) do
@@ -1895,11 +1909,14 @@ defmodule Apiary.Connections do
                  Audit.record(Repo, scope, :"provider.write", updated, %{
                    before: %{default_value_id: current.default_value_id},
                    after: %{default_value_id: value_id},
-                   details: %{
-                     change: "provider_default_key_changed",
-                     connection_id: updated.public_id,
-                     name: updated.name
-                   }
+                   details:
+                     current
+                     |> default_keys_audited(value_id)
+                     |> Map.merge(%{
+                       change: "provider_default_key_changed",
+                       connection_id: updated.public_id,
+                       name: updated.name
+                     })
                  }),
                do: {:ok, updated}
         end
@@ -1910,7 +1927,8 @@ defmodule Apiary.Connections do
   @doc """
   add_provider_key/4 adds a key to a model provider's keys (`provider.write`): `attrs` has
   `value` and, optionally, `value_id`, as `Apiary.Secrets.add_value/4` takes them, the
-  `value` without the whitespace at its ends (`String.trim/1`). With no `value_id` the key
+  `value` without the whitespace at its ends (`String.trim/1`), and, optionally, `label`,
+  the key's name (`Apiary.Secrets.Value.label_changeset/2`). With no `value_id` the key
   gets `key-<n>` (`Apiary.Secrets.next_key_id/1`); no page sends one.
   `settings` is the key's settings (`Apiary.ModelKeys.Setting.changeset/3`, with the
   provider's limit windows), nil for none. For a provider whose keys are logins the
@@ -1918,9 +1936,10 @@ defmodule Apiary.Connections do
   key and its settings are written in one transaction.
   `{:ok, provider}`, or `{:error, refusal}` as `Apiary.Secrets.add_value/4` returns, a
   value changeset whose error is on `value_id` for a given `value_id` of the form
-  `key-<n>` (as `create_provider/3` refuses it), a value changeset whose error "is invalid"
-  is on `value` for a text where a sign-in is expected, or a changeset of the settings.
-  No refusal leaves a key added.
+  `key-<n>` (as `create_provider/3` refuses it), a value changeset whose error is on
+  `label` for a name that is too long or has a control character, a value changeset whose
+  error "is invalid" is on `value` for a text where a sign-in is expected, or a changeset
+  of the settings. No refusal leaves a key added.
   """
   @spec add_provider_key(Scope.t(), Connection.t(), map, map | nil) ::
           {:ok, Connection.t()} | {:error, refusal}
@@ -1934,7 +1953,8 @@ defmodule Apiary.Connections do
       write_keys(scope, provider, fn scope, secret, current ->
         attrs = trim_value(stringify(attrs))
 
-        with :ok <- given_names([attrs], names) do
+        with :ok <- given_names([attrs], names),
+             {:ok, label} <- new_label(attrs) do
           value_id =
             Value.normalise_value_id(attrs["value_id"]) ||
               Secrets.next_key_id(current.secret)
@@ -1943,16 +1963,17 @@ defmodule Apiary.Connections do
 
           with {:ok, attrs, login} <- login_attrs(current, attrs),
                {:ok, _secret} <- Secrets.add_value(scope, secret, attrs, provider: current),
+               :ok <- put_label(current, value_id, label),
                {:ok, _setting} <- put_key_setting(current, value_id, settings),
                :ok <- put_login(current, value_id, login),
                do:
                  {:ok,
                   %{
                     after: %{value_id: value_id},
-                    details: %{
-                      value_id: value_id,
-                      identity: Identity.for_value_id(current, value_id)
-                    }
+                    details:
+                      current
+                      |> Identity.details_for_value_id(value_id)
+                      |> Map.put(:value_id, value_id)
                   }}
         end
       end)
@@ -1964,6 +1985,7 @@ defmodule Apiary.Connections do
 
     * `provider`, the name of a provider of the catalogue, else `:provider_unknown`;
     * `value`, the key, as `add_provider_key/4` takes it;
+    * `label`, the key's name, as `add_provider_key/4` takes it, nil or blank for none;
     * `settings`, the provider's plain settings, such as LiteLLM's address, `%{}` by
       default;
     * `applies_to`, `all` or `selected`, and with `selected`, `workspace_ids`, the
@@ -1992,8 +2014,9 @@ defmodule Apiary.Connections do
   `{:ok, provider, value_id}`, the provider that has the key, or `{:error, refusal}`:
   `:no_workspace` for `selected` without a workspace the person reaches,
   `:workspace_not_found` for a workspace that is not one of the organisation's, a
-  changeset whose error is on `provider_kind` for a provider not offered, or a refusal of
-  `create_provider/3` or `add_provider_key/4`, which adds no key.
+  changeset whose error is on `provider_kind` for a provider not offered, a value
+  changeset whose error is on `label` for a name `add_provider_key/4` refuses, or a refusal
+  of `create_provider/3` or `add_provider_key/4`, which adds no key.
   """
   @spec add_key(Scope.t(), map) :: {:ok, Connection.t(), String.t()} | {:error, refusal}
   def add_key(%Scope{} = scope, attrs) do
@@ -2004,6 +2027,7 @@ defmodule Apiary.Connections do
            :ok <- Access.check(scope, :"provider.write", organisation),
            {:ok, provider} <- fetch_provider(attrs["provider"]),
            :ok <- offered(change(%Connection{}), provider),
+           {:ok, _label} <- new_label(attrs),
            {:ok, reach} <- key_reach(scope, organisation.id, attrs) do
         value_id = next_key_name(organisation.id, provider.name)
 
@@ -2078,7 +2102,7 @@ defmodule Apiary.Connections do
 
     case found do
       %Connection{} = found ->
-        key = %{"value_id" => value_id, "value" => attrs["value"]}
+        key = %{"value_id" => value_id, "value" => attrs["value"], "label" => attrs["label"]}
 
         with {:ok, added} <-
                add_named_key(scope, found, key, attrs["key_settings"], :numbered),
@@ -2147,7 +2171,7 @@ defmodule Apiary.Connections do
   end
 
   # A new provider with the key: for one workspace, its key a secret of that workspace;
-  # else of the organisation. The key's settings are written with it.
+  # else of the organisation. The key's label and settings are written with it.
   defp new_key_provider(scope, %Provider{} = provider, reach, attrs, value_id) do
     created = %{
       "provider" => provider.name,
@@ -2155,7 +2179,8 @@ defmodule Apiary.Connections do
       "keys" => [%{"value_id" => value_id, "value" => attrs["value"]}]
     }
 
-    with {:ok, added} <- insert_for_reach(scope, created, reach, []),
+    with {:ok, label} <- new_label(attrs),
+         {:ok, added} <- insert_for_reach(scope, created, reach, label: label),
          {:ok, _setting} <- put_key_setting(added, value_id, attrs["key_settings"]),
          do: {:ok, added}
   end
@@ -2231,11 +2256,10 @@ defmodule Apiary.Connections do
                  do:
                    {:ok,
                     %{
-                      details: %{
-                        value_id: value_id,
-                        identity: Identity.for_value_id(current, value_id),
-                        value_set: true
-                      }
+                      details:
+                        current
+                        |> Identity.details_for_value_id(value_id)
+                        |> Map.merge(%{value_id: value_id, value_set: true})
                     }}
           end
         )
@@ -2264,11 +2288,10 @@ defmodule Apiary.Connections do
              do:
                {:ok,
                 %{
-                  details: %{
-                    value_id: value_id,
-                    identity: Identity.for_value_id(current, value_id),
-                    value_set: true
-                  }
+                  details:
+                    current
+                    |> Identity.details_for_value_id(value_id)
+                    |> Map.merge(%{value_id: value_id, value_set: true})
                 }}
       end)
 
@@ -2276,8 +2299,10 @@ defmodule Apiary.Connections do
   update_provider_key/4 changes a model provider's key with the value id `value_id`
   (`provider.write`): `attrs` has its new `value_id`, which renames it
   (`Apiary.Secrets.rename_value/5`), its `settings`
-  (`Apiary.ModelKeys.Setting.changeset/3`, with the provider's limit windows) and,
-  optionally, its new `value`. A rename keeps the settings and the states, which are the
+  (`Apiary.ModelKeys.Setting.changeset/3`, with the provider's limit windows),
+  optionally, its new `value`, and, optionally, its `label`, the key's name
+  (`Apiary.Secrets.Value.label_changeset/2`): a blank `label` clears the name, and without
+  `label` the name stays. A rename keeps the settings and the states, which are the
   value's row's; the new value id must be one no key of the provider's kind in the
   organisation has, else the error "is already the name of another key" on `value_id`, and
   it must not be of the form `key-<n>`, which only `add_key/2` sets, else "Choose another
@@ -2285,20 +2310,20 @@ defmodule Apiary.Connections do
   default key moves the default with it. The `value` loses the whitespace at its ends
   (`String.trim/1`). A `value` that is nil or then empty keeps the value and its states;
   any other replaces the value and deletes the states, as `set_provider_key/5` does, and
-  the details of the entry then have `value_set: true`. The value, the name and the
-  settings are written in one transaction, and a save that changes none of them leaves no
-  entry.
+  the details of the entry then have `value_set: true`. The value, the value id, the label
+  and the settings are written in one transaction, and a save that changes none of them
+  leaves no entry.
   `{:ok, provider}`, or `{:error, refusal}`: `:not_found` for a value id the provider's
   keys do not have, a refusal of the value as `Apiary.Secrets.set_value/5` returns, a
-  refusal of the rename as `Apiary.Secrets.rename_value/5` returns, or a changeset of the
-  settings; each leaves the key as it was.
+  refusal of the rename as `Apiary.Secrets.rename_value/5` returns, a value changeset whose
+  error is on `label`, or a changeset of the settings; each leaves the key as it was.
 
   With `applies_to`, `all` or `selected`, and with `selected`, `workspace_ids`, as
   `add_key/2` takes them, the key then serves those workspaces, in the same transaction
   under the organisation's integrations lock. For other workspaces than the provider's,
   the key moves to the provider that `add_key/2` would choose for them, else to a new
-  one, as `add_key/2` makes it: it keeps its value id, its value, its settings, its
-  states, its rejection and its sign-in. Where that provider has a key with its value id,
+  one, as `add_key/2` makes it: it keeps its value id, its value, its label, its settings,
+  its states, its rejection and its sign-in. Where that provider has a key with its value id,
   as two providers made before `add_key/2` numbered keys across the kind can have, the key
   first gets the next value id of the form `key-<n>`, as `add_key/2` would give, and its
   value is encrypted again under it; the default moves with it. It is then removed from
@@ -2331,9 +2356,9 @@ defmodule Apiary.Connections do
 
     write_keys(scope, provider, fn scope, secret, current ->
       with %Value{} = value <- Enum.find(current.secret.values, &(&1.value_id == value_id)),
-           # Only a rename can be refused for a key in use, with the line the key has now.
+           # Only a rename can be refused for a key in use, with the name the key has now.
            renaming = new_value_id not in [nil, value_id],
-           before_line = if(renaming, do: Identity.for_value_id(current, value_id)),
+           before_line = if(renaming, do: Identity.name_for_value_id(current, value_id)),
            changeset =
              ModelKeys.change_setting(
                value,
@@ -2341,9 +2366,12 @@ defmodule Apiary.Connections do
                ModelKeys.limit_windows(current)
              ),
            :ok <- valid(changeset),
+           label = Value.label_changeset(value, Map.take(attrs, ["label"])),
+           :ok <- valid(label),
            :ok <- if(renaming, do: name_free(current, new_value_id), else: :ok),
            :ok <-
              if(new_value, do: set_key(scope, secret, current, value_id, new_value), else: :ok),
+           :ok <- change_label(current, value_id, label),
            {:ok, current} <- follow_default(scope, current, value_id, renaming && new_value_id),
            {:ok, renamed} <-
              scope
@@ -2354,7 +2382,9 @@ defmodule Apiary.Connections do
         shown = (renamed && new_value_id) || value_id
 
         details =
-          Map.merge(set, %{value_id: shown, identity: Identity.for_value_id(current, shown)})
+          current
+          |> Identity.details_for_value_id(shown)
+          |> Map.merge(Map.put(set, :value_id, shown))
 
         cond do
           renamed ->
@@ -2365,7 +2395,7 @@ defmodule Apiary.Connections do
                details: details
              }}
 
-          new_value || changeset.changes != %{} ->
+          new_value || changeset.changes != %{} || label.changes != %{} ->
             {:ok, %{details: details}}
 
           true ->
@@ -2476,13 +2506,15 @@ defmodule Apiary.Connections do
              Audit.record(Repo, scope, :"provider.write", moved_to, %{
                before: reach_audited(current),
                after: reach_audited(moved_to),
-               details: %{
-                 change: "provider_key_moved",
-                 connection_id: moved_to.public_id,
-                 name: moved_to.name,
-                 value_id: key.value_id,
-                 identity: Identity.for_value_id(moved_to, key.value_id)
-               }
+               details:
+                 moved_to
+                 |> Identity.details_for_value_id(key.value_id)
+                 |> Map.merge(%{
+                   change: "provider_key_moved",
+                   connection_id: moved_to.public_id,
+                   name: moved_to.name,
+                   value_id: key.value_id
+                 })
              }) do
         {:ok, {moved_to, key.value_id}}
       end
@@ -2764,7 +2796,49 @@ defmodule Apiary.Connections do
 
   defp follow_default(_scope, current, _value_id, _new), do: {:ok, current}
 
-  # Adds the line `identity` to the refusal of a key in use that `Apiary.Secrets` returns.
+  # The label of a new key, `attrs["label"]`, as `Apiary.Secrets.Value.label_changeset/2`
+  # checks it: `{:ok, label}`, nil for none, or `{:error, changeset}` with the error on
+  # `label`.
+  defp new_label(attrs) do
+    changeset = Value.label_changeset(%Value{}, Map.take(attrs, ["label"]))
+    with :ok <- valid(changeset), do: {:ok, get_field(changeset, :label)}
+  end
+
+  # The label of the new key `value_id` of `current`'s keys, written after the key; nothing
+  # for none.
+  defp put_label(_current, _value_id, nil), do: :ok
+  defp put_label(current, value_id, label), do: write_label(current, value_id, label)
+
+  # A changed label of the key `value_id`, `changeset` from
+  # `Apiary.Secrets.Value.label_changeset/2`; a label changed to nil is cleared.
+  defp change_label(current, value_id, %Ecto.Changeset{changes: %{label: label}}),
+    do: write_label(current, value_id, label)
+
+  defp change_label(_current, _value_id, _unchanged), do: :ok
+
+  defp write_label(%Connection{secret_id: secret_id}, value_id, label) do
+    Repo.update_all(
+      from(v in Value, where: v.secret_id == ^secret_id and v.value_id == ^value_id),
+      set: [label: label]
+    )
+
+    :ok
+  end
+
+  # What the entry of a change of the default key stores about the two keys: the identity
+  # line and the label of the key that was the default, `from_identity` and `from_label`,
+  # and of the new one, `identity` and `label`; a label only for a key that has one
+  # (`Apiary.ModelKeys.Identity.details_for_value_id/2`).
+  defp default_keys_audited(%Connection{default_value_id: from} = current, value_id) do
+    was = if is_binary(from), do: Identity.details_for_value_id(current, from), else: %{}
+
+    %{from_identity: was[:identity], from_label: was[:label]}
+    |> Map.merge(Identity.details_for_value_id(current, value_id))
+    |> Map.reject(fn {_field, text} -> is_nil(text) end)
+  end
+
+  # Adds the key's name, `identity`, to the refusal of a key in use that `Apiary.Secrets`
+  # returns.
   defp with_identity({:error, {:in_use, uses}}, identity), do: {:error, {:in_use, uses, identity}}
   defp with_identity(result, _identity), do: result
 
@@ -2813,18 +2887,18 @@ defmodule Apiary.Connections do
   def delete_provider_key(%Scope{} = scope, %Connection{} = provider, value_id),
     do:
       write_keys(scope, provider, fn scope, secret, current ->
-        # Read before the key goes: the entry has the line the key had.
-        identity = Identity.for_value_id(current, value_id)
+        # Read before the key goes: the entry has the line and the label the key had.
+        known = Identity.details_for_value_id(current, value_id)
 
         with {:ok, _secret} <-
                scope
                |> Secrets.delete_value(secret, value_id, provider: current)
-               |> with_identity(identity),
+               |> with_identity(Identity.display_name(known[:label], known.identity)),
              do:
                {:ok,
                 %{
                   before: %{value_id: value_id},
-                  details: %{value_id: value_id, identity: identity}
+                  details: Map.put(known, :value_id, value_id)
                 }}
       end)
 
@@ -2901,7 +2975,7 @@ defmodule Apiary.Connections do
   defp default_elsewhere(_scope, current, _key, _values), do: {:ok, current}
 
   defp remove_last(scope, current, %Value{} = key) do
-    identity = Identity.for_value_id(current, key.value_id)
+    known = Identity.details_for_value_id(current, key.value_id)
 
     # The other providers of the group with at least one key.
     others =
@@ -2927,16 +3001,16 @@ defmodule Apiary.Connections do
          {:ok, _entry} <-
            Audit.record(Repo, scope, :"provider.write", deleted, %{
              before: provider_audited(current),
-             details: %{
-               change: "provider_deleted",
-               connection_id: deleted.public_id,
-               kind: deleted.kind,
-               name: deleted.name,
-               provider: deleted.provider_kind,
-               value_id: key.value_id,
-               identity: identity,
-               moved_to: Enum.map(moved_to, & &1.public_id)
-             }
+             details:
+               Map.merge(known, %{
+                 change: "provider_deleted",
+                 connection_id: deleted.public_id,
+                 kind: deleted.kind,
+                 name: deleted.name,
+                 provider: deleted.provider_kind,
+                 value_id: key.value_id,
+                 moved_to: Enum.map(moved_to, & &1.public_id)
+               })
            }) do
       {:ok, deleted}
     end
@@ -2957,9 +3031,9 @@ defmodule Apiary.Connections do
   # where `change` has the `before`, `after` and `details` that the provider's
   # `provider_keys_changed` entry records, or `{:ok, :unchanged}`, which records none. A key
   # that is the default key stays, with the reason on `value_id`.
-  # A refusal of a key in use has the identity line of the key as a third element
-  # (`with_identity/2`): the failed statement ends this transaction's reads, so the line is
-  # read before the write.
+  # A refusal of a key in use has the name of the key as a third element
+  # (`with_identity/2`, `Apiary.ModelKeys.Identity.display_name/2`): the failed statement
+  # ends this transaction's reads, so the name is read before the write.
   defp write_keys(scope, provider, fun) do
     write_provider(scope, provider, fn scope, _organisation, current ->
       # The level the keys are at is read again from the secret's row
