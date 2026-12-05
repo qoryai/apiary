@@ -36,7 +36,8 @@ defmodule Apiary.Runs.Waiting do
   #         another organisation has none of these two;
   #   * `{:image, target, build}`, it is held on a run that builds its target's
   #     environment image on every serving pool (`Apiary.Environments.held/1`): `build` is
-  #     `{:running, run}` while such a run is claimed or handed over, `run` its registered
+  #     `{:running, run}` while such a run is claimed or handed over, its build not over,
+  #     `run` its registered
   #     run, `%{number:, public_id:}`, both nil before its claim registered it, nil when
   #     none is live;
   #   * `{:busy, pool, in_use, limit}`, every serving pool runs as many machines as its
@@ -156,7 +157,8 @@ defmodule Apiary.Runs.Waiting do
 
   # Held on a run that builds its target's environment image on every serving pool, with
   # the newest such run of that target that is live on one of them, claimed or handed
-  # over, and its registered run.
+  # over with its build not over, as `Apiary.Environments.held/1` reads it, and its
+  # registered run.
   defp image(%DispatchRun{work_item_id: nil}, _pools), do: nil
   defp image(_queued, []), do: nil
 
@@ -188,7 +190,7 @@ defmodule Apiary.Runs.Waiting do
           on: g.dispatch_run_id == r.id,
           where: r.workspace_id == ^queued.workspace_id and r.step != ^DispatchRun.prebuild(),
           where: r.pool_id in ^pool_ids and r.state in [:claimed, :handed_over],
-          where: r.environment_ref == c.environment_ref,
+          where: is_nil(r.build_over_at) and r.environment_ref == c.environment_ref,
           where: c.target_system == ^item.target_system and c.target_path == ^item.target_path,
           order_by: [desc: r.environment_ref_at, desc: r.id],
           limit: 1,

@@ -505,11 +505,20 @@ first named collection of the target by id (`source_collection_id`), the pool
 (`pool_id`) and the collection's `environment_ref`, with `environment_ref_at`, the claim's
 time: these mark the run as one that builds (`Apiary.Dispatches.DispatchRun.builds?/1`).
 It makes the environment record of that collection and pool where there is none
-(`Apiary.Environments.make_record/2`, `ON CONFLICT DO NOTHING`), so the run's end can
-record a failure on it. A claim of a run that builds nothing clears the three columns. The
+(`Apiary.Environments.make_record/2`, `ON CONFLICT DO UPDATE … WHERE`, which locks a
+record that exists), so the run's end can record a failure on it. Every claim clears
+`build_over_at`, and a claim of a run that builds nothing clears the three columns. The
 claim holds the pool's row `FOR NO KEY UPDATE`, so two claims of one pool take turns and
 never give two runs the same build, and the unique index `dispatch_runs_live_build_index`
-allows one run claimed or handed over per collection, pool and `environment_ref`. A run
+allows one run claimed or handed over whose build is not over per collection, pool and
+`environment_ref`.
+
+A run's build is over once the run has a stored `dev.qory.run.built` or
+`dev.qory.session.started` event, whichever comes first, the moment its push ends (below).
+The receiver sets the run's `dispatch_runs.build_over_at` once, in the transaction that
+stores the first of them (`Apiary.Runs.Ingest`); it locks the run of the queue
+`FOR NO KEY UPDATE` before the run's row, and a duplicate or a conflicting event sets
+nothing. The run goes on, and builds for no other run from then on. A run
 whose lease lapses, or that a release gives back, waits again and records no failure:
 waiting, it holds no run, and the next claim gives the build again.
 
@@ -563,8 +572,8 @@ secret is made and sealed apart from the first and stored as its SHA-256 in
 `runs.registry_build_credential_sha256`. Only `registry_build` tokens may push: to the
 target's image name, and to the environment image's name while no environment record has
 that image; once one has, they may only pull it. Its push ends once the run has a stored `dev.qory.run.built` or
-`dev.qory.session.started` event, whichever comes first; it then may pull its target's
-image name alone. The `registry_build` entry comes from the claim alone, never from the
+`dev.qory.session.started` event, whichever comes first, when its build is over; it then
+may pull its target's image name alone. The `registry_build` entry comes from the claim alone, never from the
 run's events or its target's names, so it stays in the run's configuration for the whole
 run, a reload after `dev.qory.run.built` included: Forager refuses a reload whose
 credentials differ from the run's start, and leaves the entry out of its proxy from the
@@ -690,8 +699,8 @@ with no reason: `lost` when the lost-run check ends it at its `attach_by`, after
 silence, or when its machine stopped before it redeemed the run's code, and `timed_out`
 at its backstop; for an exit, `lost` when the exit is `lost`, and `failed` when it is
 `failed` with the reason `prebuild_failed`, `prebuilt_image_too_large` or
-`environment_image_missing`. Any other exit, a refusal and a run whose image was recorded
-record no failure. The record keeps its last good build. A run whose `environment_ref` is
+`environment_image_missing`. Any other exit, a refusal, a run whose image was recorded
+and a run whose build was over before its end record no failure. The record keeps its last good build. A run whose `environment_ref` is
 older than the record's image's (`Apiary.Environments.newer_build?/2`) records no
 failure, and so does a run whose reported image is the record's
 (`Apiary.Environments.built_by?/2`), whether its report came before its end or after it.
@@ -702,8 +711,9 @@ of the pool gives one of the held runs the build again. A failure (`failed` or
 `timed_out`), a second loss of the ref, or a loss on a deleted pool clears `lost_ref`, and
 the waiting runs held for the target end `build_failed`, with the outcome `error`
 (`Apiary.Dispatches.end_held/4`), unless a live pool keeps an image of the target from its
-collection's `environment_ref`. A run that comes to wait later gives the next claim of each
-pool a build again. After an end that records no failure, the runs that were held wait
+collection's `environment_ref`, or another run builds that `environment_ref` for a live
+pool, its build not over: a failure on one pool ends no run that another build may still
+serve. A run that comes to wait later gives the next claim of each pool a build again. After an end that records no failure, the runs that were held wait
 on no run: the next claim gives them the image where one was recorded, else gives one of
 them the build. The check and the projection's end of a run that builds
 hold the connections and then the collections of its target that name an
@@ -943,14 +953,17 @@ cleared, and nothing is queued again.
 **A run held for its build.** In a workspace whose domain has environment images, a
 waiting run of a work item whose target a live collection names with an
 `environment_ref` is held on the run that builds that `environment_ref` for a pool, while
-that run is claimed or handed over and no image of the pool that is not stale serves the
-target (`Apiary.Environments.held/1`): that pool's claim does not take it, and a claim
-that reads it before the build starts and finds it held after leaves it waiting
-(`Apiary.Environments.claim_image/2`, `:held`). Once the build is recorded, the next
-claims give the held runs that image. With no live run that builds, a waiting run is
-not held: the next claim of each pool gives it the build (A run that builds its
-environment image, above), so a key change while runs wait is built by the next run that
-a claim of each pool takes. The instance's pool does the same for the runs of every
+that run is claimed or handed over, its build is not over, and no image of the pool that
+is not stale serves the target (`Apiary.Environments.held/1`): that pool's claim does not
+take it, and a claim that reads it before the build starts and finds it held after leaves
+it waiting (`Apiary.Environments.claim_image/2`, `:held`). Once the build is over, the
+held runs are let go while that run goes on: the next claims give them the image where
+one was recorded. With no live run that builds, a waiting run is not held: the next claim
+of each pool gives it the build (A run that builds its environment image, above), so a
+key change while runs wait is built by the next run that a claim of each pool takes, and
+so is an image that serves no run once a build is over: one a Rebuild during the build
+left stale, one the registry lost, or none, for a run that started its session with no
+report. The instance's pool does the same for the runs of every
 workspace it serves. A run whose target no collection names, or of a workspace whose
 domain has no environment images, is never held and starts in the pool's default. A run
 is held for its target's build whatever its machine type, and whatever image the

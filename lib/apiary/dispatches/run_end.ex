@@ -51,7 +51,8 @@ defmodule Apiary.Dispatches.RunEnd do
   # records its last build's failure there too when the exit is `lost`, or `failed` with
   # one of the reasons of a build (`@build_failures`: `prebuild_failed`,
   # `prebuilt_image_too_large` or `environment_image_missing`), as that state; any other
-  # exit records no failure, and the next claim gives the build to a waiting run. The
+  # exit records no failure, and the next claim gives the build to a waiting run. Nor does
+  # any end of a run whose build was over before it (`build_over_at`). The
   # record keeps its last good build. The runs held on the build then go on as
   # `Apiary.Environments.build_failed/6` says: after the first loss of the collection's
   # `environment_ref` (`lost`) they wait, and the next claim gives the build to one of
@@ -968,7 +969,12 @@ defmodule Apiary.Dispatches.RunEnd do
   # `failed` for a `failed` exit with a reason of a build, `lost` for a `lost` exit; any
   # other exit records nothing. The last good build kept either way; the runs held on the
   # build go on as `Apiary.Environments.build_failed/6` says. A run whose ref is older
-  # than the record's image's, or whose reported image is the record's, records nothing.
+  # than the record's image's, or whose reported image is the record's, records nothing,
+  # and so does a run whose build was over before its end (`build_over_at`): its end is
+  # its work's, and the runs that waited on it were let go then.
+  defp build_ended(_held, %DispatchRun{build_over_at: %DateTime{}}, _cause, %Run{}, _now),
+    do: []
+
   defp build_ended(
          {:build, %Record{} = record, collections, work_item_ids},
          %DispatchRun{} = dispatch_run,

@@ -70,6 +70,7 @@ defmodule Apiary.Runs.Ingest do
   @digest ~r/\Asha256=[0-9a-f]{64}\z/
   @log "dev.qory.run.log"
   @exited "dev.qory.run.exited"
+  @build_over DispatchRun.build_over_events()
   @insert_chunk 500
 
   @typedoc """
@@ -188,6 +189,8 @@ defmodule Apiary.Runs.Ingest do
   end
 
   defp store(access_key, batch, meta, delivery_id, now) do
+    building = lock_building(batch)
+
     case held(access_key, batch, meta, now) do
       # A gateway's batch of a run that is not one it attached: a gateway opens no run.
       nil ->
@@ -198,7 +201,26 @@ defmodule Apiary.Runs.Ingest do
 
       run ->
         with {:ok, run} <- sender(run, access_key, meta),
-             do: stored(run, access_key, batch, meta, delivery_id, now)
+             do: stored(run, access_key, batch, meta, delivery_id, building, now)
+    end
+  end
+
+  # The id of the run of the queue under the batch's run id that builds and whose build
+  # is not over (`Apiary.Dispatches.DispatchRun`, `build_over_at`), locked
+  # `FOR NO KEY UPDATE`, for a batch with an event that ends a build; nil otherwise. It is
+  # locked before the run's row, as every path that locks both takes them
+  # (`Apiary.Dispatches.Slots`), and `FOR NO KEY UPDATE`, which the `FOR KEY SHARE` of a
+  # projection's foreign key check never waits on. Two batches with such events take
+  # turns here, and the second finds the build over and locks nothing.
+  defp lock_building(%Batch{subject: subject, events: events}) do
+    if Batch.uuid?(subject) and Enum.any?(events, &(&1.type in @build_over)) do
+      Repo.one(
+        from d in DispatchRun,
+          where: d.run_id == ^subject and d.step != ^DispatchRun.prebuild(),
+          where: not is_nil(d.environment_ref) and is_nil(d.build_over_at),
+          select: d.id,
+          lock: "FOR NO KEY UPDATE"
+      )
     end
   end
 
@@ -213,7 +235,7 @@ defmodule Apiary.Runs.Ingest do
     end
   end
 
-  defp stored(run, access_key, batch, meta, delivery_id, now) do
+  defp stored(run, access_key, batch, meta, delivery_id, building, now) do
     # The delivery's row, by Qory's id: a batch that named no delivery id has none to
     # find it by.
     row_id = Ecto.UUID.generate()
@@ -240,7 +262,11 @@ defmodule Apiary.Runs.Ingest do
       true ->
         {stored_batch, pruned} = without_pruned_log(run, batch)
         instance_id = placement(access_key, meta).node_instance_id
-        {inserted, duplicates, conflicts} = insert_events(run, stored_batch, instance_id, now)
+
+        {inserted, duplicates, conflicts, types} =
+          insert_events(run, stored_batch, instance_id, now)
+
+        build_over(run, building, types, now)
         record_delivery(row_id, inserted)
         run = count(run, inserted, run_configuration(meta), now)
 
@@ -531,7 +557,7 @@ defmodule Apiary.Runs.Ingest do
         {inserted, returned} =
           Repo.insert_all(Event, chunk,
             on_conflict: :nothing,
-            returning: [:node_event_id],
+            returning: [:node_event_id, :type],
             log: false
           )
 
@@ -540,8 +566,27 @@ defmodule Apiary.Runs.Ingest do
 
     skipped = length(rows) - inserted
     conflicts = if skipped > 0, do: conflicts(run, rows, stored), else: 0
-    {inserted, skipped - conflicts, conflicts}
+    {inserted, skipped - conflicts, conflicts, MapSet.new(stored, & &1.type)}
   end
+
+  # The build of the run of the queue `building`, locked by `lock_building/1`, is over at
+  # `now` when this batch stored the run's first event that ends a build, in the same
+  # transaction: from its commit, the run builds for no run that waits on it
+  # (`Apiary.Environments.held/1`), as its push ends (`Apiary.Registry.RunAccess`). A
+  # duplicate or a conflict stored nothing, and sets nothing. Its `updated_at` stays, as
+  # a run that ended keeps when it ended there (`Apiary.Dispatches.Settle`).
+  defp build_over(%Run{dispatch_run_id: id}, id, types, now) when is_binary(id) do
+    if Enum.any?(@build_over, &MapSet.member?(types, &1)) do
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^id and is_nil(d.build_over_at)),
+          set: [build_over_at: now]
+        )
+    end
+
+    :ok
+  end
+
+  defp build_over(%Run{}, _building, _types, _now), do: :ok
 
   # An event that was not inserted is a duplicate when the workspace holds the same id
   # in the same run at the same sequence, and a conflict otherwise: its id is

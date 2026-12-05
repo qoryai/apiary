@@ -1425,12 +1425,19 @@ defmodule Apiary.Dispatches do
       source_collection_id: collection.id,
       pool_id: pool.id,
       environment_ref: collection.environment_ref,
-      environment_ref_at: now
+      environment_ref_at: now,
+      build_over_at: nil
     ]
   end
 
   defp build(nil, _pool, _now),
-    do: [source_collection_id: nil, pool_id: nil, environment_ref: nil, environment_ref_at: nil]
+    do: [
+      source_collection_id: nil,
+      pool_id: nil,
+      environment_ref: nil,
+      environment_ref_at: nil,
+      build_over_at: nil
+    ]
 
   # fit/2 is the condition, on a run of the queue bound `:run`, that the pool `pool` may
   # take it by its machine type, given the default type `default`, nil for none: for a pool

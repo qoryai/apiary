@@ -108,10 +108,19 @@ defmodule Apiary.Dispatches.Slots do
   #   3. the environment records, `FOR UPDATE`, by collection and then pool, each path in
   #      one statement: a Rebuild locks every record of its collections before it marks
   #      them stale (`Apiary.Environments.rebuild/2`); the end of a run that builds and
-  #      the end of a run whose image was missing lock theirs. A claim that gives a run
-  #      the build inserts the record of its collection and pool where there is none, with
-  #      `ON CONFLICT DO NOTHING`, which never waits on a committed row
-  #      (`Apiary.Environments.make_record/2`);
+  #      the end of a run whose image was missing lock theirs, and so does the store of a
+  #      build's report (`Apiary.Dispatches.Built`). A claim that gives a run the build
+  #      inserts the record of its collection and pool where there is none
+  #      (`Apiary.Environments.make_record/2`), with `ON CONFLICT DO UPDATE … WHERE`,
+  #      which locks the record where there is one, whether it updates it or not, and so
+  #      waits on a path that holds it. It takes the record after the waiting run, as 5.,
+  #      out of this order. No path that holds a record then waits on that waiting run:
+  #      only the end of a run that builds goes on to lock waiting runs, to end those
+  #      held on its build (`Apiary.Environments.build_failed/6`), and only while that
+  #      run's build is not over and its `environment_ref` is still its collection's.
+  #      While so, that run is a live build of the record, so a claim of its pool gives
+  #      no run of the target the build and makes no record
+  #      (`Apiary.Environments.claim_image/2`);
   #   4. the runs of the queue whose dispatch lapsed, `FOR UPDATE`, by id (`free/2`), and
   #      the runs `Apiary.Dispatches` ends for an undo or a close; a run of the queue is
   #      locked before the run registered for it (`Apiary.Dispatches.RunEnd`), as every

@@ -19,7 +19,12 @@ defmodule Apiary.Dispatches.DispatchRun do
   # (`source_collection_id`), the pool that claimed it (`pool_id`) and the collection's
   # `environment_ref` it builds, with `environment_ref_at` the claim. A claim that takes a
   # run which builds nothing clears them. Any other run has none of the three
-  # (`dispatch_runs_step_shape_check`).
+  # (`dispatch_runs_step_shape_check`). `build_over_at` is when such a run's build was
+  # over: the receiver sets it once, in the transaction that stores the run's first
+  # `dev.qory.run.built` or `dev.qory.session.started` (`Apiary.Runs.Ingest`), the events
+  # after which its push ends (`Apiary.Registry.RunAccess`); every claim clears it. A run
+  # whose build is over builds no more for the runs that wait on it, though it goes on
+  # (`Apiary.Environments.held/1`).
   #
   # A run of the step `prebuild` has no work item and no take in: it built the
   # environment of a collection's target for one node pool, before a run built it itself.
@@ -159,6 +164,7 @@ defmodule Apiary.Dispatches.DispatchRun do
     field :queued_at, :utc_datetime_usec
     field :environment_ref, :string
     field :environment_ref_at, :utc_datetime_usec
+    field :build_over_at, :utc_datetime_usec
     field :result_outcome, Ecto.Enum, values: @result_outcomes
     field :result, :map
     field :image_requeue, :boolean, default: false
@@ -289,6 +295,13 @@ defmodule Apiary.Dispatches.DispatchRun do
   @spec builds?(t) :: boolean
   def builds?(%__MODULE__{step: step, environment_ref: ref}),
     do: step != @prebuild and is_binary(ref)
+
+  # build_over_events/0 is the types of the events of a run after the first of which its
+  # build is over (the moduledoc): its report of the image it built, and the start of its
+  # first session.
+  @doc false
+  @spec build_over_events() :: [String.t()]
+  def build_over_events, do: ["dev.qory.run.built", "dev.qory.session.started"]
 
   # prebuild/0 is the step of the runs that built a collection's environment for a node
   # pool before a run built it itself, all ended.

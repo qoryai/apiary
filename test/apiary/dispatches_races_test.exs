@@ -212,13 +212,14 @@ defmodule Apiary.DispatchesRacesTest do
     end
   end
 
-  # The runs claimed or handed over that build an `environment_ref` of `collection`,
-  # `{pool_id, environment_ref}`, sorted: one at most for each pool and ref.
+  # The runs claimed or handed over whose build is not over that build an
+  # `environment_ref` of `collection`, `{pool_id, environment_ref}`, sorted: one at most
+  # for each pool and ref.
   defp live_builds(collection) do
     Repo.all(
       from r in DispatchRun,
         where: r.source_collection_id == ^collection.id,
-        where: r.state in [:claimed, :handed_over],
+        where: r.state in [:claimed, :handed_over] and is_nil(r.build_over_at),
         order_by: [r.pool_id, r.environment_ref],
         select: {r.pool_id, r.environment_ref}
     )

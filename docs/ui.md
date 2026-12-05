@@ -1217,7 +1217,8 @@ reads are `Apiary.Targets`'s, the looks `ApiaryWeb.TargetComponents`'s).
     environment image is built." while no image serves the target, as its next run builds
     it; or "Runs use the pool's default image: this target no longer has an environment
     set." A pool's line adds "A build is running." while a run of the target that builds
-    the image for that pool is claimed or handed over, and the last build's failure, such
+    the image for that pool is claimed or handed over, until its build is over (its report
+    or its first session's start), and the last build's failure, such
     as "The last build failed.". With no pool the card reads "No
     pool serves the workspace of this target."; with no environment set, "This target has
     no environment set, so runs use each pool's default image."; on an instance without a
@@ -2377,7 +2378,8 @@ Forager claimed for the run, when it claimed one, under "Machine id".
      the first claim
      after that time takes the run.
   5. "Waiting for the environment image: run #128 is building it." while it is held on
-     a run that builds its target's environment image and is claimed or handed over,
+     a run that builds its target's environment image and is claimed or handed over, until
+     that run's build is over (its report or its first session's start),
      "#128" that run's number, a link to its page; or "Waiting for the environment image
      of northwind/storefront." with no such run, or before that run's claim registered it.
   6. "Waiting for a machine: build-pool runs 3 of its 3 machines." while every pool runs
@@ -2563,8 +2565,9 @@ Forager claimed for the run, when it claimed one, under "Machine id".
      above, such as "The image was not saved: the run reported it at
      `registry.example.com/northwind/other`, but this run saves images only under
      `registry.example.com/northwind/storefront`." A run that builds and whose report
-     was refused goes on to its agent session; the target's other waiting runs wait for
-     it until it ends, and then the next run builds the image again.
+     was refused goes on to its agent session; its build is over at its report, so the
+     target's other waiting runs wait for it no more, and the next run builds the image
+     again.
 
      An Agent session and its Run the agent are open when they appear on a live run, where
      the duration counts up, and closed on a run that ended. They open for a `?seq=` link

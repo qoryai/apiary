@@ -4,12 +4,13 @@ defmodule Apiary.Dispatches.BuildInRunTest do
   # build, with the `build` member and both registry credentials; the target's other runs
   # wait on it; its report records the image, which the next claim gives them; its
   # failure ends them `build_failed`; a first loss lets the next claim give the build to
-  # one of them; a Rebuild marks the image stale, so the next run builds again. No run of
-  # the step `prebuild` is queued.
+  # one of them; a Rebuild marks the image stale, so the next run builds again. A run's
+  # build is over at its first stored report or session start, and the runs held on it
+  # are let go then, while it goes on. No run of the step `prebuild` is queued.
   use Apiary.DataCase, async: true
 
   import Ecto.Query, only: [from: 2]
-  import Apiary.ContractFixtures, only: [attach_body: 1, instance_id: 0]
+  import Apiary.ContractFixtures, only: [attach_body: 1, instance_id: 0, wire_event: 4]
   import Apiary.DispatchedRunsFixtures
   import Apiary.OrganisationsFixtures
   import Apiary.RunEventsFixtures
@@ -18,7 +19,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Environments.Record
   alias Apiary.Registry.RunAccess
-  alias Apiary.Runs.{Attach, Projector, Run, Waiting}
+  alias Apiary.Runs.{Attach, Batch, Ingest, Run, Waiting}
 
   # A build pushes to the registry, and a run is given only an image there.
   @moduletag needs: [:factory, :registry]
@@ -99,21 +100,34 @@ defmodule Apiary.Dispatches.BuildInRunTest do
     Repo.get!(Run, build.run.id)
   end
 
-  defp report!(build) do
-    event_fixture(build.run, 5, "run.built", %{
+  # The event `type` of the run of `build`, at `sequence`, stored as its gateway sends it,
+  # through the receiver, which projects it.
+  defp deliver!(ctx, build, sequence, type, data) do
+    {gateway_key, _seed} = ctx.place.gateway_key
+    event = wire_event(build.dispatch_run.run_id, sequence, type, data)
+    {:ok, batch} = Batch.parse(Jason.encode!([event]))
+    meta = %{contract_version: 1, instance_id: instance_id()}
+    assert {:ok, %{status: 202, inserted: 1}} = Ingest.ingest(gateway_key, batch, meta)
+  end
+
+  defp report!(ctx, build) do
+    deliver!(ctx, build, 5, "run.built", %{
       "image" => destination_image(build.run, @digest),
       "size" => 734_003_200,
       "commit" => String.duplicate("4e1c9b0a", 5),
       "environment_ref" => build.collection.environment_ref
     })
-
-    assert {:ok, %Run{}} = Projector.project(build.run)
   end
 
-  defp exit!(build, data) do
-    event_fixture(build.run, 9, "run.exited", data)
-    assert {:ok, %Run{exited_at: %DateTime{}}} = Projector.project(build.run)
+  defp session!(ctx, build, sequence),
+    do: deliver!(ctx, build, sequence, "session.started", session_started_data())
+
+  defp exit!(ctx, build, data) do
+    deliver!(ctx, build, 9, "run.exited", data)
+    assert %Run{exited_at: %DateTime{}} = Repo.get!(Run, build.run.id)
   end
+
+  defp build_over_at(build), do: Repo.reload!(build.dispatch_run).build_over_at
 
   describe "who builds" do
     test "the first waiting run of a target with no image, with the build and both registry credentials",
@@ -216,7 +230,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
       second = queued(target_work_item!(ctx.scope, build.collection))
       _run = attach!(ctx, build)
 
-      report!(build)
+      report!(ctx, build)
       image = destination_image(build.run, @digest)
       assert %Record{image: ^image, built_ref: "env-1", stale_at: nil} = record!(ctx, build)
 
@@ -238,7 +252,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
       second = queued(target_work_item!(ctx.scope, build.collection))
       _run = attach!(ctx, build)
 
-      exit!(build, %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1})
+      exit!(ctx, build, %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1})
 
       assert %Record{failure_cause: :failed, lost_ref: nil} = record!(ctx, build)
 
@@ -252,7 +266,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
       second = queued(target_work_item!(ctx.scope, build.collection))
       _run = attach!(ctx, build)
 
-      exit!(build, %{"state" => "failed", "exit_code" => 1})
+      exit!(ctx, build, %{"state" => "failed", "exit_code" => 1})
 
       assert %Record{failure_cause: nil} = record!(ctx, build)
       assert %DispatchRun{state: :waiting} = Repo.reload!(second)
@@ -268,7 +282,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
       third = queued(target_work_item!(ctx.scope, build.collection))
       _run = attach!(ctx, build)
 
-      exit!(build, %{"state" => "failed", "reason" => "session_lost"})
+      exit!(ctx, build, %{"state" => "failed", "reason" => "session_lost"})
 
       assert %Record{failure_cause: :lost, lost_ref: "env-1"} = record!(ctx, build)
       assert %DispatchRun{state: :waiting} = Repo.reload!(second)
@@ -284,7 +298,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
 
       retried = %{build | dispatch_run: retry, run: registered, run_code: code}
       _run = attach!(ctx, retried)
-      exit!(retried, %{"state" => "failed", "reason" => "session_lost"})
+      exit!(ctx, retried, %{"state" => "failed", "reason" => "session_lost"})
 
       assert %Record{failure_cause: :lost, lost_ref: nil} = record!(ctx, build)
 
@@ -293,11 +307,72 @@ defmodule Apiary.Dispatches.BuildInRunTest do
     end
   end
 
+  describe "a build over" do
+    test "at the first session's start with no report: the held runs are let go, and the run's end records no failure",
+         ctx do
+      build = build_handed_over!(ctx.scope, ctx.place.key)
+      _run = attach!(ctx, build)
+      second = queued(target_work_item!(ctx.scope, build.collection))
+      assert held?(ctx, second)
+      assert [%{running: true}] = Environments.section(ctx.scope, target_of(ctx, build)).pools
+
+      session!(ctx, build, 4)
+      assert %DateTime{} = build_over_at(build)
+      assert %Record{image: nil} = record!(ctx, build)
+      refute held?(ctx, second)
+      refute match?({:image, _path, _build}, Waiting.reason(Repo.reload!(second)))
+      assert [%{running: false}] = Environments.section(ctx.scope, target_of(ctx, build)).pools
+
+      # The next claim gives the build of the same ref, on the same pool, to the held run,
+      # while the run whose build is over goes on.
+      %{run: retry, registered: registered, run_code: code} = dispatched!(ctx.place.key)
+      assert retry.id == second.id
+      assert %DispatchRun{state: :handed_over, environment_ref: "env-1"} = retry
+      assert %DispatchRun{state: :handed_over} = Repo.reload!(build.dispatch_run)
+
+      # A third run waits on the second build, and the first run's end, even with a reason
+      # of a build, records no failure and ends no run.
+      third = queued(target_work_item!(ctx.scope, build.collection))
+      assert held?(ctx, third)
+      exit!(ctx, build, %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1})
+      assert %Record{failure_cause: nil, lost_ref: nil} = record!(ctx, build)
+      assert %DispatchRun{state: :waiting} = Repo.reload!(third)
+      assert held?(ctx, third)
+
+      # The second build's failure ends it.
+      retried = %{build | dispatch_run: retry, run: registered, run_code: code}
+      _run = attach!(ctx, retried)
+      exit!(ctx, retried, %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1})
+      assert %Record{failure_cause: :failed} = record!(ctx, build)
+      assert %DispatchRun{state: :ended, end_cause: :build_failed} = Repo.reload!(third)
+    end
+
+    test "at the same stored event as the run's push, and once", ctx do
+      build = build_handed_over!(ctx.scope, ctx.place.key)
+      run = attach!(ctx, build)
+      target = Map.keys(RunAccess.rights(run, :registry))
+
+      assert build_over_at(build) == nil
+      assert Enum.any?(Map.values(RunAccess.rights(run, :registry_build)), &("push" in &1))
+
+      session!(ctx, build, 4)
+      over = build_over_at(build)
+      assert %DateTime{} = over
+      assert Map.keys(RunAccess.rights(run, :registry_build)) == target
+      assert Enum.all?(Map.values(RunAccess.rights(run, :registry_build)), &(&1 == ["pull"]))
+
+      # A later report, a second start, or the same event again changes nothing.
+      report!(ctx, build)
+      session!(ctx, build, 6)
+      assert build_over_at(build) == over
+    end
+  end
+
   describe "a Rebuild" do
     test "marks the image stale, so the next run builds again", ctx do
       build = build_handed_over!(ctx.scope, ctx.place.key)
       _run = attach!(ctx, build)
-      report!(build)
+      report!(ctx, build)
       assert %Record{stale_at: nil, image: image} = record!(ctx, build)
 
       target =
@@ -316,7 +391,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
 
       # The building run ended: the next run of the target is given the build again, with
       # no image.
-      exit!(build, %{"state" => "succeeded", "exit_code" => 0})
+      exit!(ctx, build, %{"state" => "succeeded", "exit_code" => 0})
       next = queued(target_work_item!(ctx.scope, build.collection))
       assert {:ok, %{run: %DispatchRun{id: id}, registered: registered}} = claim!(ctx)
       assert id == next.id
@@ -353,9 +428,10 @@ defmodule Apiary.Dispatches.BuildInRunTest do
 
       # A second Rebuild while the same run builds marks nothing more.
       assert {:ok, 0} = Environments.rebuild(ctx.scope, target_of(ctx, build))
+      assert held?(ctx, held)
 
       # The image the run reports is stored stale, so it serves no run.
-      report!(build)
+      report!(ctx, build)
       assert %Record{image: image, stale_at: %DateTime{}} = record!(ctx, build)
       assert image == destination_image(build.run, @digest)
 
@@ -364,12 +440,19 @@ defmodule Apiary.Dispatches.BuildInRunTest do
                path: build.collection.target_path
              }) == nil
 
-      # The held run waits for the building run, then is given the build again.
-      assert held?(ctx, held)
-      exit!(build, %{"state" => "succeeded", "exit_code" => 0})
+      # The run's build is over at its report: the held run is let go, and the next claim
+      # gives it the build while the run that built goes on with its session.
+      assert %DateTime{} = build_over_at(build)
+      session!(ctx, build, 6)
+      refute held?(ctx, held)
       assert {:ok, %{run: %DispatchRun{id: id}, registered: registered}} = claim!(ctx)
       assert id == held.id
-      assert DispatchRun.builds?(Repo.get!(DispatchRun, id))
+      assert %DispatchRun{state: :handed_over} = Repo.reload!(build.dispatch_run)
+
+      assert %DispatchRun{environment_ref: "env-1", build_over_at: nil} =
+               second = Repo.get!(DispatchRun, id)
+
+      assert DispatchRun.builds?(second)
       assert Repo.get!(Run, registered.id).configured_image == nil
     end
 
@@ -383,7 +466,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
         set: [stale_at: before]
       )
 
-      report!(build)
+      report!(ctx, build)
       assert %Record{stale_at: nil, image: image} = record!(ctx, build)
 
       assert Environments.image_for(ctx.place.pool, %{

@@ -33,7 +33,10 @@ defmodule Apiary.Registry.RunAccess do
   # not exist (`environment_exists?/2`), then pull it alone, the image it builds on;
   # this ends once the run has a stored `dev.qory.run.built` or
   # `dev.qory.session.started` event (`build_over?/1`), whichever comes first, and the
-  # credential then may pull its target's image name alone. Every run may also pull
+  # credential then may pull its target's image name alone. The receiver writes that
+  # moment on the run of the queue, `build_over_at`, in the transaction that stores the
+  # event (`Apiary.Runs.Ingest`), and the runs held on the build are let go then
+  # (`Apiary.Environments.held/1`). Every run may also pull
   # what `Apiary.Registry.Grant` grants every run, under `shared/`.
   #
   # **The environment image exists** when an environment record of the run's
@@ -98,7 +101,7 @@ defmodule Apiary.Registry.RunAccess do
   alias Apiary.Runs.{Event, ProviderCredential, Run, Target}
 
   # The events after which a build's `registry_build` may push no more.
-  @build_over ["dev.qory.run.built", "dev.qory.session.started"]
+  @build_over DispatchRun.build_over_events()
 
   @typedoc "What a run's run configuration gains: its credential, hosts and path rules."
   @type member :: %{

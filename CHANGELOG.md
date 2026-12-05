@@ -3474,11 +3474,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   that pool, and no other run builds it, that run builds the image before its work. Its
   documents have `build`, with the `environment_ref`, the registry addresses and, where
   one is saved, the largest prebuilt image, and `must_understand` lists `/build`. The
-  target's other waiting runs wait for that run while it is claimed or handed over, then
-  start in the image it built. If the build fails or runs past its time, or two runs in a
-  row that build the image are lost, the waiting runs end with the cause `build_failed`,
-  unless another pool has an image of the target. After the first loss, the next run
-  builds again. A run that
+  target's other waiting runs on that pool wait for that run until its build is over, at
+  its report of the image or at the start of its first session, whichever comes first;
+  they then start in the image it built while that run goes on with its work. Where no
+  image serves them then, because a Rebuild came during the build or the run started its
+  session with no report, the next run builds the image again. If the build fails or runs
+  past its time, or two runs in a row that build the image are lost, the waiting runs end
+  with the cause `build_failed`, unless another pool has an image of the target or
+  another pool's run builds it. A run whose build is over records no build failure when
+  it ends. After the first loss, the next run builds again. A run that
   builds has 75 minutes more before it counts as lost, and its machine lives 75 minutes
   longer. It gets its workspace's and target's variables, as any run. Up to this change,
   a separate prebuild run built the image, with no work item and none of the workspace's
@@ -3487,8 +3491,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - **Rebuild** on a target's page queues no build. It marks the image of each pool of the
   workspace stale, so the next run of the target on each pool builds the image again.
   Pressed while a run builds the image, it marks the record even with no image yet, and
-  the image that run then reports is kept stale, so the run after it builds again, as
-  a Rebuild during a prebuild queued another. A Rebuild also forgets a first loss of a
+  the image that run then reports is kept stale, so the next run builds again, as a
+  Rebuild during a prebuild queued another, without waiting for the end of the run that
+  built. A Rebuild also forgets a first loss of a
   build, as does a claim that builds a changed `environment_ref`, so the next loss is a
   first loss again.
   The dialog reads “On each pool of Main, the next run builds the image again first.” in

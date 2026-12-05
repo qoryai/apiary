@@ -19,7 +19,11 @@ defmodule Apiary.Repo.Migrations.BuildTheEnvironmentInTheRunThatNeedsIt do
   #   `environment_ref_at` to `environment_ref`.
   # - `dispatch_runs_waiting_prebuild_ref_index`, one waiting prebuild per collection, pool
   #   and `environment_ref`, goes; `dispatch_runs_live_build_index` holds one run claimed
-  #   or handed over that builds a collection's `environment_ref` for a pool.
+  #   or handed over whose build is not over that builds a collection's `environment_ref`
+  #   for a pool.
+  # - `dispatch_runs.build_over_at`: when the run that builds stored its first
+  #   `dev.qory.run.built` or `dev.qory.session.started` event (`Apiary.Runs.Ingest`), or
+  #   none. Its build is over then, though the run goes on.
   # - `environments.stale_at`: when a member's Rebuild asked for a new build of the
   #   record's image (`Apiary.Environments.rebuild/2`), or none.
   # - `runs.registry_build_credential_sha256`: the SHA-256 of the second registry
@@ -31,7 +35,8 @@ defmodule Apiary.Repo.Migrations.BuildTheEnvironmentInTheRunThatNeedsIt do
   # The new check is added NOT VALID and validated in the same migration. Rolled back,
   # the old shape and index come back, and the rollback raises an error while a run that
   # is not a prebuild names a build; the prebuilds it ended stay ended. The rollback also
-  # drops `environments.stale_at`, so an image a Rebuild marked stale is served again.
+  # drops `environments.stale_at`, so an image a Rebuild marked stale is served again, and
+  # `dispatch_runs.build_over_at`.
   @old_prebuild_shape "step = 'prebuild' AND work_item_id IS NULL AND take_in IS NULL AND " <>
                         "attempt IS NULL AND of IS NULL AND source_collection_id IS NOT NULL AND " <>
                         "pool_id IS NOT NULL AND environment_ref IS NOT NULL AND " <>
@@ -43,7 +48,8 @@ defmodule Apiary.Repo.Migrations.BuildTheEnvironmentInTheRunThatNeedsIt do
   @build "source_collection_id IS NOT NULL AND pool_id IS NOT NULL AND " <>
            "environment_ref IS NOT NULL AND char_length(environment_ref) BETWEEN 1 AND 200"
 
-  @live_build "step <> 'prebuild' AND state IN ('claimed', 'handed_over')"
+  @live_build "step <> 'prebuild' AND state IN ('claimed', 'handed_over') AND " <>
+                "build_over_at IS NULL"
 
   def up do
     execute "ALTER TABLE dispatch_runs DROP CONSTRAINT dispatch_runs_step_shape_check"
@@ -65,6 +71,10 @@ defmodule Apiary.Repo.Migrations.BuildTheEnvironmentInTheRunThatNeedsIt do
     drop index(:dispatch_runs, [:source_collection_id, :pool_id, :environment_ref],
            name: :dispatch_runs_waiting_prebuild_ref_index
          )
+
+    alter table(:dispatch_runs) do
+      add :build_over_at, :utc_datetime_usec
+    end
 
     create unique_index(:dispatch_runs, [:source_collection_id, :pool_id, :environment_ref],
              where: @live_build,
@@ -118,6 +128,10 @@ defmodule Apiary.Repo.Migrations.BuildTheEnvironmentInTheRunThatNeedsIt do
     drop index(:dispatch_runs, [:source_collection_id, :pool_id, :environment_ref],
            name: :dispatch_runs_live_build_index
          )
+
+    alter table(:dispatch_runs) do
+      remove :build_over_at
+    end
 
     create unique_index(:dispatch_runs, [:source_collection_id, :pool_id, :environment_ref],
              where: "step = 'prebuild' AND state = 'waiting'",

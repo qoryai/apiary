@@ -655,7 +655,8 @@ defmodule Apiary.Dispatches.SchemaTest do
     end
 
     @tag needs: :factory
-    test "one run claimed or handed over builds a collection's ref for a pool", %{scope: scope} do
+    test "one run claimed or handed over whose build is not over builds a collection's ref for a pool",
+         %{scope: scope} do
       %{pool: pool} = pool!(scope)
       collection = Ecto.UUID.dump!(collection_fixture(scope).id)
       pool_id = Ecto.UUID.dump!(pool.id)
@@ -677,14 +678,24 @@ defmodule Apiary.Dispatches.SchemaTest do
         end)
       end
 
-      # Another ref, or the first run ended, lets another build.
+      # Another ref, the first run's build over, or the first run ended, lets another
+      # build.
       assert %{num_rows: 1} =
                update!("dispatch_runs", third.id, "environment_ref = 'env-2', state = 'claimed'")
+
+      assert %{num_rows: 1} = update!("dispatch_runs", first.id, "build_over_at = now()")
+      assert %{num_rows: 1} = update!("dispatch_runs", second.id, "state = 'handed_over'")
+
+      # A third run's build of the ref is refused while the second's is not over.
+      refused("dispatch_runs_live_build_index", fn ->
+        update!("dispatch_runs", third.id, "environment_ref = 'env-1'")
+      end)
 
       assert %{num_rows: 1} =
                update!("dispatch_runs", first.id, "state = 'ended', end_cause = 'superseded'")
 
-      assert %{num_rows: 1} = update!("dispatch_runs", second.id, "state = 'handed_over'")
+      assert %{num_rows: 1} = update!("dispatch_runs", second.id, "build_over_at = now()")
+      assert %{num_rows: 1} = update!("dispatch_runs", third.id, "environment_ref = 'env-1'")
     end
 
     @tag needs: :factory
