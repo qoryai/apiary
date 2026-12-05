@@ -2,14 +2,16 @@ defmodule Apiary.Dispatches.InstancePoolTest do
   # The claims of the instance's node pool (`Apiary.Dispatches.claim/2`): it takes the
   # oldest waiting run of any workspace with no pool in use, across organisations, writes
   # the dispatch and the registered run in the run's workspace, counts its limit across
-  # them, and leaves a run held for its build waiting until its prebuild, which it queues
-  # in the run's workspace, made the image. Its release is in the trail of the run's
+  # them, gives the first run of a target with no image the build of that image, in the
+  # run's workspace, and leaves the target's other runs waiting until that run made the
+  # image. Its release is in the trail of the run's
   # organisation. Then the gateway a claim with no workspace goes through, and the claim's
   # query on 200 workspaces. Not async: the instance has one pool and one gateway in use.
   use Apiary.DataCase, async: false
 
   import Ecto.Query, only: [from: 2]
   import Apiary.AccessKeysFixtures
+  import Apiary.DispatchedRunsFixtures, only: [target_work_item!: 2]
   import Apiary.NodesFixtures
   import Apiary.OrganisationsFixtures
   import Apiary.WorkItemsFixtures
@@ -41,6 +43,9 @@ defmodule Apiary.Dispatches.InstancePoolTest do
     {:ok, run} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
     run
   end
+
+  defp queued_of(%{id: work_item_id}),
+    do: Repo.one!(from r in DispatchRun, where: r.work_item_id == ^work_item_id)
 
   defp claim(key), do: Apiary.DispatchedRunsFixtures.walked_claim(key, Dispatches.now())
 
@@ -135,26 +140,34 @@ defmodule Apiary.Dispatches.InstancePoolTest do
     end
 
     @tag needs: [:factory, :registry]
-    test "leaves a run held for its build waiting, and takes the next", ctx do
-      held = work_item_fixture(ctx.a)
+    test "gives the first run of a target the build, leaves the next run of the target held on it, and takes the next",
+         ctx do
+      work_item = work_item_fixture(ctx.a)
 
-      _collection =
+      collection =
         collection_fixture(ctx.a,
-          target_system: held.target_system,
-          target_path: held.target_path
+          target_system: work_item.target_system,
+          target_path: work_item.target_path
         )
 
-      {:ok, held_run} = Repo.transact(fn -> Dispatches.queue(held, 1) end)
+      {:ok, first} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
+      held = queued_of(target_work_item!(ctx.a, collection))
       b1 = queued!(ctx.b)
 
       assert {:ok, %{run: %{id: id}}} = claim(ctx.key)
-      assert id == b1.id
-      assert Repo.get!(DispatchRun, held_run.id).state == :waiting
+      assert id == first.id
+      assert DispatchRun.builds?(Repo.get!(DispatchRun, first.id))
 
-      # In a workspace whose domain has no prebuilds, the same run is taken.
+      assert {:ok, %{run: %{id: id}}} = claim(ctx.key)
+      assert id == b1.id
+      assert Repo.get!(DispatchRun, held.id).state == :waiting
+
+      # In a workspace whose domain has no prebuilt images, the same run is taken, with
+      # no build.
       with_domain(ctx.a, "example")
       assert {:ok, %{run: %{id: id}}} = claim(ctx.key)
-      assert id == held_run.id
+      assert id == held.id
+      refute DispatchRun.builds?(Repo.get!(DispatchRun, held.id))
     end
 
     test "claims nothing while the instance's gateway has no active key", ctx do
@@ -184,7 +197,7 @@ defmodule Apiary.Dispatches.InstancePoolTest do
     end
   end
 
-  describe "a prebuild for the instance's pool" do
+  describe "a build for the instance's pool" do
     # An image under the registry's place of the organisation of `scope`, the only place a
     # claim gives an image from.
     defp image(scope),
@@ -195,8 +208,8 @@ defmodule Apiary.Dispatches.InstancePoolTest do
         )
 
     # A waiting run of a work item of `scope` with a target, and a collection of that
-    # target with an `environment_ref`: the run is held for the pool's build.
-    defp held!(scope) do
+    # target with an `environment_ref`: the pool has no image of the target.
+    defp target_run!(scope) do
       work_item = work_item_fixture(scope)
 
       collection =
@@ -210,15 +223,18 @@ defmodule Apiary.Dispatches.InstancePoolTest do
     end
 
     @tag needs: [:factory, :registry]
-    test "is queued in a served workspace, and its image is the held run's", ctx do
-      {held, collection, target} = held!(ctx.a)
+    test "is given to a run of a served workspace, and its image is the next run's", ctx do
+      {first, collection, target} = target_run!(ctx.a)
+      held = queued_of(target_work_item!(ctx.a, collection))
 
-      assert {:ok, %{run: %DispatchRun{step: "prebuild"} = prebuild, collection: %{id: id}}} =
-               claim(ctx.key)
-
-      assert id == collection.id
-      assert prebuild.pool_id == ctx.pool.id
-      assert place(prebuild) == place_of(ctx.a)
+      assert {:ok, %{run: %DispatchRun{step: "workflow", id: id} = builder}} = claim(ctx.key)
+      assert id == first.id
+      assert DispatchRun.builds?(builder)
+      assert builder.source_collection_id == collection.id
+      assert builder.pool_id == ctx.pool.id
+      assert place(builder) == place_of(ctx.a)
+      assert Repo.get!(DispatchRun, held.id).state == :waiting
+      assert claim(ctx.key) == {:ok, :none}
 
       assert [%Apiary.Environments.Record{} = record] =
                Repo.all(
@@ -232,7 +248,7 @@ defmodule Apiary.Dispatches.InstancePoolTest do
         Repo.transact(fn ->
           {:ok,
            Apiary.Environments.record_build(
-             Repo.get!(DispatchRun, prebuild.id),
+             Repo.get!(DispatchRun, builder.id),
              %{
                image: image(ctx.a),
                size: 1_048_576,
@@ -253,9 +269,9 @@ defmodule Apiary.Dispatches.InstancePoolTest do
       assert id == held.id
     end
 
-    test "is not queued for a workspace with a pool in use", ctx do
+    test "is given to no run of a workspace with a pool in use", ctx do
       _theirs = pool_fixture(ctx.c)
-      {held, collection, _target} = held!(ctx.c)
+      {held, collection, _target} = target_run!(ctx.c)
 
       assert claim(ctx.key) == {:ok, :none}
       assert Repo.get!(DispatchRun, held.id).state == :waiting

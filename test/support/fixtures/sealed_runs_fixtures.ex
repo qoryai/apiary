@@ -49,6 +49,12 @@ defmodule Apiary.SealedRunsFixtures do
   (`Apiary.WorkItemsFixtures.work_item_fixture/2`), such as `target_system: nil` and
   `target_path: nil` for a run with no repository.
 
+  With `build: true`, the run builds its target's environment image: its target gets a
+  collection with the `environment_ref` `env-1` after the claim
+  (`Apiary.DispatchedRunsFixtures.target_collection!/2`), and the run the build of it
+  (`Apiary.DispatchedRunsFixtures.give_build!/3`), before the attach. The map then also
+  has `collection`.
+
   With `attach: false`, the gateway does not attach the run: the map has `run` as the
   claim registered it, `run_key`, the run key its run code was redeemed for, and no
   `attached`, for a test that sends the attach.
@@ -99,6 +105,14 @@ defmodule Apiary.SealedRunsFixtures do
     {:ok, claimed} = Apiary.DispatchedRunsFixtures.walked_claim(place.key, Dispatches.now())
     run_key = Apiary.DispatchedRunsFixtures.redeemed_run_key!(claimed.run_code)
 
+    built =
+      if opts[:build] do
+        collection = Apiary.DispatchedRunsFixtures.target_collection!(work_item)
+        dispatch_run_id = claimed.registered.dispatch_run_id
+        :ok = Apiary.DispatchedRunsFixtures.give_build!(dispatch_run_id, collection, place.pool)
+        %{collection: collection}
+      end
+
     attached =
       if Keyword.get(opts, :attach, true) do
         {:ok, attach} = Attach.parse(Apiary.ContractFixtures.attach_body(run_key))
@@ -122,6 +136,7 @@ defmodule Apiary.SealedRunsFixtures do
     })
     |> Map.merge(attached)
     |> Map.merge(adapter || %{})
+    |> Map.merge(built || %{})
   end
 
   defp machine(scope, nil),

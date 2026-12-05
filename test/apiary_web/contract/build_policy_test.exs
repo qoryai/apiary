@@ -1,10 +1,11 @@
-defmodule ApiaryWeb.Contract.PrebuildPolicyTest do
-  # A prebuild of a workspace that serves no run configuration: its attach and its
-  # reloads give it the workspace's default policy, the mode `observe`, no rules and the
-  # hosts the integrations reaching the workspace require, composed with the registry's
-  # path rules and credential; never the document of no policy, which would leave the
-  # machine's local policy in force. Every other run of the workspace is given the
-  # document of no policy as before. Not async: the features are the whole node's.
+defmodule ApiaryWeb.Contract.BuildPolicyTest do
+  # A run that builds its target's environment image, of a workspace that serves no run
+  # configuration: its attach and its reloads give it the workspace's default policy, the
+  # mode `observe`, no rules and the hosts the integrations reaching the workspace
+  # require, composed with the registry's path rules and both its registry credentials;
+  # never the document of no policy, which would leave the machine's local policy in
+  # force. Every other run of the workspace is given the document of no policy as before.
+  # Not async: the features are the whole node's.
   use ApiaryWeb.ConnCase, async: false
 
   import Ecto.Query, only: [from: 2]
@@ -16,6 +17,7 @@ defmodule ApiaryWeb.Contract.PrebuildPolicyTest do
   import Apiary.WorkItemsFixtures
 
   alias Apiary.{Connections, Dispatches, Policy, Registry, Repo}
+  alias Apiary.Dispatches.DispatchRun
   alias Apiary.Policy.{ComposedConfiguration, Render}
   alias Apiary.Registry.{Credential, RunAccess}
   alias Apiary.Runs.{Attach, Registration, Run}
@@ -65,10 +67,14 @@ defmodule ApiaryWeb.Contract.PrebuildPolicyTest do
     {Repo.get!(Run, registered.id), answer}
   end
 
-  defp prebuild!(ctx) do
+  # A run of a fresh work item of a fresh collection's target, which the pool's claim
+  # gives the build, attached: the registered run and the attach's answer.
+  defp build!(ctx) do
     collection = Apiary.NodesFixtures.collection_fixture(ctx.scope)
-    [_queued] = queue_builds!(collection)
-    attached!(ctx)
+    _work_item = target_work_item!(ctx.scope, collection)
+    {run, answer} = attached!(ctx)
+    assert DispatchRun.builds?(Repo.get!(DispatchRun, run.dispatch_run_id))
+    {run, answer}
   end
 
   defp reload!(ctx, run) do
@@ -77,10 +83,10 @@ defmodule ApiaryWeb.Contract.PrebuildPolicyTest do
     settings
   end
 
-  describe "a prebuild of a workspace that serves no run configuration" do
-    test "is given the default policy in observe, with the required hosts, the registry's path rules and credential, and no model credential",
+  describe "a run that builds, of a workspace that serves no run configuration" do
+    test "is given the default policy in observe, with the required hosts, the registry's path rules and both its credentials, and no model credential",
          ctx do
-      {run, answer} = prebuild!(ctx)
+      {run, answer} = build!(ctx)
       document = Jason.decode!(answer.settings)
       egress = document["security_policy"]["egress"]
 
@@ -93,8 +99,8 @@ defmodule ApiaryWeb.Contract.PrebuildPolicyTest do
       assert egress["paths"][RunAccess.instance_host()] == [RunAccess.token_path()]
       assert egress["deny"] in [nil, []]
 
-      assert [%{"name" => name}] = document["credentials"]
-      assert name == Credential.name()
+      assert [%{"name" => name}, %{"name" => build_name}] = document["credentials"]
+      assert {name, build_name} == {Credential.name(), Credential.name(:registry_build)}
       refute Map.has_key?(document, "default_model_provider_credential_name")
       refute Map.has_key?(document, "image")
 
@@ -113,7 +119,7 @@ defmodule ApiaryWeb.Contract.PrebuildPolicyTest do
     end
 
     test "is given the same document and digest on its reloads", ctx do
-      {run, answer} = prebuild!(ctx)
+      {run, answer} = build!(ctx)
 
       reloaded = reload!(ctx, run)
       assert reloaded.digest == answer.digest
@@ -131,8 +137,9 @@ defmodule ApiaryWeb.Contract.PrebuildPolicyTest do
       assert length(Jason.decode!(document)["security_policy"]["egress"]["allow_first"]) == 64
 
       collection = Apiary.NodesFixtures.collection_fixture(ctx.scope)
-      [_queued] = queue_builds!(collection)
-      %{registered: registered, run_code: code} = dispatched!(ctx.key)
+      _work_item = target_work_item!(ctx.scope, collection)
+      %{run: dispatch_run, registered: registered, run_code: code} = dispatched!(ctx.key)
+      assert DispatchRun.builds?(dispatch_run)
       {:ok, attach} = Attach.parse(attach_body(redeemed_run_key!(code)))
       {key, _seed} = ctx.gateway_key
 
@@ -150,7 +157,7 @@ defmodule ApiaryWeb.Contract.PrebuildPolicyTest do
     end
 
     test "names no version: its digest is not read as the document of no policy", ctx do
-      {_run, answer} = prebuild!(ctx)
+      {_run, answer} = build!(ctx)
 
       assert ComposedConfiguration.policy_digests(ctx.scope.workspace.id, [answer.digest]) ==
                %{}

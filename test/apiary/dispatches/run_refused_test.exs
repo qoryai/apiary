@@ -13,6 +13,7 @@ defmodule Apiary.Dispatches.RunRefusedTest do
 
   alias Apiary.{Dispatches, Repo, WorkItems}
   alias Apiary.Dispatches.{Dispatch, DispatchRun, RunEnd, Slots}
+  alias Apiary.Environments.Record
   alias Apiary.Runs.{Liveness, Projector, Run}
 
   @moduletag needs: :factory
@@ -34,6 +35,10 @@ defmodule Apiary.Dispatches.RunRefusedTest do
     do: event_fixture(run, sequence, "run.refused", %{"code" => code, "names" => ["MODEL_KEY"]})
 
   defp queue_run!(%DispatchRun{id: id}), do: Repo.get!(DispatchRun, id)
+
+  defp queued_of(%{id: work_item_id}),
+    do: Repo.one!(from r in DispatchRun, where: r.work_item_id == ^work_item_id)
+
   defp dispatch!(%Dispatch{id: id}), do: Repo.get!(Dispatch, id)
   defp run!(%Run{id: id}), do: Repo.get!(Run, id)
 
@@ -144,16 +149,31 @@ defmodule Apiary.Dispatches.RunRefusedTest do
     end
 
     @tag needs: [:factory, :registry]
-    test "of a prebuild ends nothing of the queue", ctx do
-      handed = prebuild_handed_over!(ctx.scope, ctx.key)
-      refuse!(handed.run, "model_key_missing")
-      {:ok, _run} = Projector.project(handed.run)
+    test "of a run that builds ends it as any run, records no failure of the build, and the next claim gives the build again",
+         ctx do
+      build = build_handed_over!(ctx.scope, ctx.key)
+      held = queued_of(target_work_item!(ctx.scope, build.collection))
+      refuse!(build.run, "model_key_missing")
+      {:ok, _run} = Projector.project(build.run)
 
-      assert %DispatchRun{state: :handed_over, end_cause: nil, end_detail: nil} =
-               queue_run!(handed.dispatch_run)
+      assert_ended(
+        %{queued: build.dispatch_run, dispatch: build.dispatch},
+        :run_refused,
+        "model_key_missing"
+      )
 
-      assert [] = RunEnd.refused(run!(handed.run))
-      assert %DispatchRun{state: :handed_over} = queue_run!(handed.dispatch_run)
+      assert [] = RunEnd.refused(run!(build.run))
+
+      assert %Record{failure_cause: nil} =
+               Repo.get_by!(Record,
+                 source_collection_id: build.collection.id,
+                 pool_id: ctx.pool.id
+               )
+
+      assert %DispatchRun{state: :waiting} = queue_run!(held)
+      assert {:ok, %{run: %DispatchRun{id: id}}} = walked_claim(ctx.key, Dispatches.now())
+      assert id == held.id
+      assert DispatchRun.builds?(queue_run!(held))
     end
   end
 

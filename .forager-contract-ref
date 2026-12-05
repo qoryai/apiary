@@ -133,12 +133,19 @@
 # variable left out as `not_agent` had it been passed as `AGENT_` followed by its name;
 # and a signed request to the run API whose target has the session's number,
 # `?session=<n>`; and an apply item's `methods`, the HTTP methods that the item sets the
-# value on, absent for every method, in a run configuration and in a sealed value.
+# value on, absent for every method, in a run configuration and in a sealed value; and
+# `build_only` on a host credential, the one credential of a run that builds its image
+# that the run's proxy sets only during the build join, which may share the paths of each
+# of its hosts with one credential that is not build_only; and a walled session's
+# refusal of a run API request that no session sent, a refused `dev.qory.run.egress`
+# with `channel` `run_api`, the rule `wall:run-api` and the status 403; and
+# `images.start` of a link run request, the image a run starts in when its policy
+# selects none, in place of the machine's default.
 #
 # The lines after the commit are the files copied byte for byte from that commit, each a
 # path from this directory: a schema under priv/contract/, a fixture of fixtures/<path>
 # under test/fixtures/forager-contract/<path>.
-42f0a413d231bfc001ce9e62ceefec63215baeea
+02a63c0be75e8de908118ffcf3207c2ef2b3f08d
 priv/contract/api-format.schema.json
 priv/contract/events/runtime.text.schema.json
 priv/contract/events/runtime.result.schema.json

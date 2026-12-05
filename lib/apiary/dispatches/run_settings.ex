@@ -13,7 +13,8 @@ defmodule Apiary.Dispatches.RunSettings do
   # `hold/1`, and `build/1` with what `hold/1` returned.
   #
   # Every run of the step `workflow`, the runs of the stage runner among them, has
-  # `run_settings`, whatever the features; a prebuild has none. The choice in effect is the
+  # `run_settings`, whatever the features; a run of the step `prebuild` from before has
+  # none. The choice in effect is the
   # first in the order of `Apiary.ModelChoices.Resolution`: a locked choice of the
   # workspace, then the workflow's at the target (level 2), the target's (3), the
   # workflow's at the workspace (4), the workspace's (5) and the organisation's default
@@ -223,8 +224,8 @@ defmodule Apiary.Dispatches.RunSettings do
     ]
 
   # hold/1 is what the claim of the run of the queue `dispatch_run` holds before it
-  # locks anything: nil for a prebuild, which has no `run_settings`, else what `build/1`
-  # takes.
+  # locks anything: what `build/1` takes for a run of the step `workflow`, nil for a run
+  # of another step, which has no `run_settings`.
   @doc false
   @spec hold(DispatchRun.t()) :: map | :unstable | nil
   def hold(%DispatchRun{step: @step, workspace_id: workspace_id, work_item_id: id} = dispatch_run) do

@@ -5,18 +5,22 @@ defmodule ApiaryWeb.TargetLive.EnvironmentTest do
   in (`Apiary.Environments.image_for/2`), in mono, its digest shortened and the whole
   reference its title, when it was built and its commit, or that runs use the pool's
   default image and why, or that runs wait until the target's environment image is
-  built, whatever image the workspace's policy sets; whether a build runs or waits; the last build's failure by its cause, never a starter's
-  reason; one line where no pool serves the workspace or the target names no environment.
-  Rebuild, for whoever may ask for a build, where the target names an environment and a
-  pool serves the workspace, with its toasts and its Activity line; no card where the
-  reader is not shown the feature.
+  built, whatever image the workspace's policy sets; whether a run builds it; the last
+  build's failure by its cause, never a starter's reason; one line where no pool serves
+  the workspace or the target names no environment. Rebuild, for whoever may ask for a
+  build, where the target names an environment and a pool serves the workspace: each
+  pool's image marked stale, so the next run of the target builds it again, with its
+  toast and its Activity line; no card where the reader is not shown the feature.
   """
   use ApiaryWeb.ConnCase, async: true
 
   import Ecto.Query
   import Phoenix.LiveViewTest
   import Apiary.AccessKeysFixtures
-  import Apiary.DispatchedRunsFixtures, only: [gateway_for!: 2, registry_image: 2]
+
+  import Apiary.DispatchedRunsFixtures,
+    only: [gateway_for!: 2, registry_image: 2, target_work_item!: 2]
+
   import Apiary.NodesFixtures
   import Apiary.OrganisationsFixtures
   import Apiary.RunListFixtures
@@ -48,8 +52,7 @@ defmodule ApiaryWeb.TargetLive.EnvironmentTest do
     view
   end
 
-  # A collection assigned to the workspace with the target, made after the pools it is
-  # given, so nothing is queued for it.
+  # A collection assigned to the workspace with the target.
   defp collection(scope, attrs \\ []) do
     collection_fixture(
       scope,
@@ -178,10 +181,9 @@ defmodule ApiaryWeb.TargetLive.EnvironmentTest do
     end
 
     @tag needs: [:factory, :registry]
-    test "no image yet: runs wait for the build, and a build waiting",
-         %{conn: conn, scope: scope, path: path} do
+    test "no image yet: runs wait for the build", %{conn: conn, scope: scope, path: path} do
       pool = pool_fixture(scope, name: "linux-pool")
-      shop = collection(scope)
+      collection(scope)
       view = open(conn, path)
 
       assert has_element?(
@@ -190,39 +192,29 @@ defmodule ApiaryWeb.TargetLive.EnvironmentTest do
                "Runs wait until this repository's environment image is built."
              )
 
-      refute has_element?(view, "#{pool_id(pool)}-waiting")
-
-      {:ok, {:ok, _run}} =
-        Repo.transact(fn -> {:ok, Dispatches.queue_prebuild(shop, pool, "env-1")} end)
-
-      view = open(conn, path)
-
-      assert has_element?(
-               view,
-               "#{pool_id(pool)}-held",
-               "Runs wait until this repository's environment image is built."
-             )
-
-      assert has_element?(view, "#{pool_id(pool)}-waiting", "A build is waiting.")
       refute has_element?(view, "#{pool_id(pool)}-running")
     end
 
-    # A claim takes a prebuild only on an instance with a registry.
+    # A claim gives a run the build only on an instance with a registry.
     @tag needs: [:factory, :registry]
-    test "a build running", %{conn: conn, scope: scope, path: path} do
+    test "a build running: a run of the target the claim gave the build",
+         %{conn: conn, scope: scope, path: path} do
       pool = pool_fixture(scope)
       shop = collection(scope)
-
-      {:ok, {:ok, _run}} =
-        Repo.transact(fn -> {:ok, Dispatches.queue_prebuild(shop, pool, "env-1")} end)
-
+      _work_item = target_work_item!(scope, shop)
       _gateway = gateway_for!(scope, pool)
       %{access_key: key} = enrolled_key_fixture(scope, pool)
-      {:ok, _claimed} = Apiary.DispatchedRunsFixtures.walked_claim(key, Dispatches.now())
+
+      {:ok, %{run: claimed}} =
+        Apiary.DispatchedRunsFixtures.walked_claim(key, Dispatches.now())
+
+      assert Apiary.Dispatches.DispatchRun.builds?(
+               Repo.get!(Apiary.Dispatches.DispatchRun, claimed.id)
+             )
+
       view = open(conn, path)
 
       assert has_element?(view, "#{pool_id(pool)}-running", "A build is running.")
-      refute has_element?(view, "#{pool_id(pool)}-waiting")
     end
 
     @tag needs: [:factory, :registry]
@@ -326,7 +318,7 @@ defmodule ApiaryWeb.TargetLive.EnvironmentTest do
       for {cause, words} <- [
             lost: "The last build was lost before it finished.",
             failed: "The last build failed.",
-            timed_out: "The last build failed: it ran past 1 hour and 15 minutes."
+            timed_out: "The last build failed: the run that built it ran out of time."
           ] do
         record
         |> Ecto.Changeset.change(failure_cause: cause, failure_reason: nil)
@@ -356,7 +348,7 @@ defmodule ApiaryWeb.TargetLive.EnvironmentTest do
       assert has_element?(
                view,
                "#{pool_id(pool)}-failure",
-               "The last build failed: it ran past 1 hour and 15 minutes."
+               "The last build failed: the run that built it ran out of time."
              )
     end
 
@@ -387,7 +379,7 @@ defmodule ApiaryWeb.TargetLive.EnvironmentTest do
       assert has_element?(
                view,
                "#{pool_id(pool)}-failure",
-               "The last build failed: it ran past 1 hour and 15 minutes."
+               "The last build failed: the run that built it ran out of time."
              )
     end
 
@@ -562,12 +554,15 @@ defmodule ApiaryWeb.TargetLive.EnvironmentTest do
 
   describe "Rebuild" do
     @tag needs: [:factory, :registry]
-    test "an owner's: a build queued for each pool, with its toast; again, already waiting",
+    test "an owner's: each pool's image marked stale, so runs wait for a build, with its toast; again, the same toast",
          %{conn: conn, scope: scope, path: path} do
       mac = pool_fixture(scope, name: "mac-pool")
       linux = pool_fixture(scope, name: "linux-pool")
-      collection(scope)
+      shop = collection(scope)
+      for pool <- [mac, linux], do: record!(scope, pool, shop, built(DateTime.utc_now()))
       view = open(conn, path)
+      assert has_element?(view, "#{pool_id(mac)}-image")
+      assert has_element?(view, "#{pool_id(linux)}-image")
 
       assert has_element?(
                view,
@@ -577,7 +572,7 @@ defmodule ApiaryWeb.TargetLive.EnvironmentTest do
 
       assert has_element?(view, "#target-environment-rebuild .btn-busy", "Asking")
 
-      # A click on Rebuild opens the dialog and queues nothing, nor does Cancel.
+      # A click on Rebuild opens the dialog and marks nothing, nor does Cancel.
       view |> element("#target-environment-rebuild") |> render_click()
       assert has_element?(view, "#spend-dialog-title", "Rebuild?")
       assert has_element?(view, "#spend-dialog-go", "Rebuild")
@@ -586,35 +581,56 @@ defmodule ApiaryWeb.TargetLive.EnvironmentTest do
       assert has_element?(
                view,
                "#spend-dialog-line",
-               "Starts one build machine per pool of #{scope.workspace.name}."
+               "On each pool of #{scope.workspace.name}, the next run builds the image again first."
              )
 
       refute has_element?(view, "#spend-dialog-line", "model tokens")
-      refute has_element?(view, "#{pool_id(mac)}-waiting")
+      assert %Record{stale_at: nil} = Environments.fetch(mac.id, shop.id)
       view |> element("#spend-dialog-cancel") |> render_click()
       refute has_element?(view, "#spend-dialog")
-      refute has_element?(view, "#{pool_id(mac)}-waiting")
+      assert has_element?(view, "#{pool_id(mac)}-image")
+      assert %Record{stale_at: nil} = Environments.fetch(mac.id, shop.id)
 
       view |> element("#target-environment-rebuild") |> render_click()
       view |> form("#spend-dialog-form") |> render_submit()
-      assert has_element?(view, "#flash-info", "A build of acme/shop is queued.")
-      assert has_element?(view, "#{pool_id(mac)}-waiting", "A build is waiting.")
-      assert has_element?(view, "#{pool_id(linux)}-waiting", "A build is waiting.")
+
+      assert has_element?(
+               view,
+               "#flash-info",
+               "The next run of acme/shop builds its environment image again."
+             )
+
+      for pool <- [mac, linux] do
+        assert %Record{stale_at: %DateTime{}} = Environments.fetch(pool.id, shop.id)
+        refute has_element?(view, "#{pool_id(pool)}-image")
+
+        assert has_element?(
+                 view,
+                 "#{pool_id(pool)}-held",
+                 "Runs wait until this repository's environment image is built."
+               )
+      end
 
       view |> element("#target-environment-rebuild") |> render_click()
       confirm_spend(view)
-      assert has_element?(view, "#flash-info", "A build of acme/shop is already waiting.")
+
+      assert has_element?(
+               view,
+               "#flash-info",
+               "The next run of acme/shop builds its environment image again."
+             )
     end
 
     # Rebuild's event, as the button sends it: without the feature `registry` the page
     # draws no Rebuild, and the dialog opens all the same.
-    test "a URL change closes the dialog and queues nothing", %{
+    test "a URL change closes the dialog and marks nothing", %{
       conn: conn,
       scope: scope,
       path: path
     } do
       pool = pool_fixture(scope)
       shop = collection(scope)
+      record!(scope, pool, shop, built(DateTime.utc_now(), image: @other_image))
       view = open(conn, path)
 
       render_click(view, "rebuild_environment", %{})
@@ -623,27 +639,36 @@ defmodule ApiaryWeb.TargetLive.EnvironmentTest do
       render_patch(view, path <> "?from=search")
       refute has_element?(view, "#spend-dialog")
       render_hook(view, "spend_confirm", %{})
-      refute has_element?(view, "#{pool_id(pool)}-waiting")
-      assert Environments.fetch(pool.id, shop.id) == nil
+      refute has_element?(view, "#flash-info")
+      assert %Record{stale_at: nil} = Environments.fetch(pool.id, shop.id)
     end
 
     @tag needs: [:factory, :registry]
     test "a member's, as every member may", %{scope: scope, path: path} do
       pool = pool_fixture(scope)
-      collection(scope)
+      shop = collection(scope)
+      record!(scope, pool, shop, built(DateTime.utc_now()))
       %{user: member} = member_fixture(scope, :member)
       view = open(log_in_user(build_conn(), member), path)
 
       view |> element("#target-environment-rebuild") |> render_click()
       confirm_spend(view)
-      assert has_element?(view, "#flash-info", "A build of acme/shop is queued.")
-      assert has_element?(view, "#{pool_id(pool)}-waiting")
+
+      assert has_element?(
+               view,
+               "#flash-info",
+               "The next run of acme/shop builds its environment image again."
+             )
+
+      assert %Record{stale_at: %DateTime{}} = Environments.fetch(pool.id, shop.id)
+      assert has_element?(view, "#{pool_id(pool)}-held")
     end
 
-    test "a member who may not ask for a build sees no button; sent anyway, nothing is queued",
+    test "a member who may not ask for a build sees no button; sent anyway, nothing is marked",
          %{scope: scope, path: path} do
       pool = pool_fixture(scope)
       shop = collection(scope)
+      record!(scope, pool, shop, built(DateTime.utc_now(), image: @other_image))
       :ok = Apiary.Edition.put_test_stub(Apiary.EditionStubs.NoRebuild)
       %{user: member} = member_fixture(scope, :member)
       view = open(log_in_user(build_conn(), member), path)
@@ -654,8 +679,7 @@ defmodule ApiaryWeb.TargetLive.EnvironmentTest do
       render_click(view, "rebuild_environment", %{})
       confirm_spend(view)
       refute has_element?(view, "#flash-info")
-      refute has_element?(view, "#{pool_id(pool)}-waiting")
-      assert Environments.fetch(pool.id, shop.id) == nil
+      assert %Record{stale_at: nil} = Environments.fetch(pool.id, shop.id)
     end
 
     test "no button where the target's collection is not assigned to the workspace",
@@ -672,8 +696,9 @@ defmodule ApiaryWeb.TargetLive.EnvironmentTest do
     @tag needs: [:factory, :registry]
     test "Activity says it, about the target, and offers it in its filter",
          %{conn: conn, scope: scope, path: path} do
-      pool_fixture(scope)
-      collection(scope)
+      pool = pool_fixture(scope)
+      shop = collection(scope)
+      record!(scope, pool, shop, built(DateTime.utc_now()))
       view = open(conn, path)
       view |> element("#target-environment-rebuild") |> render_click()
       confirm_spend(view)

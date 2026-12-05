@@ -1,9 +1,10 @@
 defmodule Apiary.Runs.RunCredentialsTest do
   # The work credential entry a claim records for its run (`Apiary.Runs.RunCredentials`,
   # through `Apiary.Dispatches.claim/3`): the adapter's apply items filled with the run's
-  # target path, its collection as the resource and its access level. The collection is a
-  # prebuild's, or for a run with a work item one that can change the run's target; none
-  # where there is no such collection or no apply item, and the run ended
+  # target path, its collection as the resource and its access level. The collection is,
+  # for a run with a work item, one that can change the run's target, whether or not the
+  # run builds its environment image; none where there is no such collection or no apply
+  # item, and the run ended
   # `target_access_gone` where the collection or its connection ended, or the target path
   # is refused.
   use Apiary.DataCase, async: true
@@ -84,7 +85,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
 
   # A live collection of the scope's workspace, on a connected connection, that can change
   # `target`, as a code forge's adapter's is, its adapter declaring `@apply`. It has no
-  # environment, so a claim takes no prebuild of it before the run.
+  # environment, so a claim gives the run no build of it.
   defp forge_collection!(ctx, target \\ @target) do
     collection =
       collection_fixture(ctx.scope,
@@ -1128,31 +1129,40 @@ defmodule Apiary.Runs.RunCredentialsTest do
     end
   end
 
-  describe "a prebuild" do
+  describe "a run that builds its target's environment image" do
     @describetag needs: [:factory, :registry]
 
-    test "gets read access to its collection's target", ctx do
-      # Its collection's adapter has never said `targets`, and another collection of the
-      # workspace can change the same target: the prebuild takes its collection still.
-      collection = collection_fixture(ctx.scope, target_path: "acme/app")
-      set!(Node, collection.adapter_id, source_apply: @apply)
-      assert Repo.get!(Node, collection.adapter_id).targets == nil
-      forge_collection!(ctx, %{system: "code.example.com", path: "acme/app"})
+    test "gets the work entry of a run of its work item: the collection that can change its target, at its access level",
+         ctx do
+      # The collection whose environment the run builds: its adapter declares apply items
+      # but has never said `targets`, so it cannot change the target.
+      building =
+        collection_fixture(ctx.scope,
+          target_system: @target.system,
+          target_path: @target.path,
+          environment_ref: "env-1"
+        )
 
-      {:ok, _run} =
-        Repo.transact(fn -> Dispatches.queue_prebuild(collection, ctx.pool, "env-1") end)
+      set!(Node, building.adapter_id, source_apply: @apply)
+      assert Repo.get!(Node, building.adapter_id).targets == nil
+      {work_item, queued} = queued!(ctx)
 
       assert {:ok, %{registered: %Run{}}} = claim(ctx)
+      assert %DispatchRun{source_collection_id: building_id} = Repo.get!(DispatchRun, queued.id)
+      assert building_id == building.id
 
+      # The run's walk reads, so its entry is read and it has no push entry.
       assert [
                %RunCredential{
+                 name: "work-1",
                  access: :read,
-                 resources: [%{"path" => "acme/app", "collection_id" => collection_id}],
-                 apply: [%{"paths" => ["/acme/app.git/*", "/acme/app/*"]}, _api]
+                 resources: [%{"path" => "acme/shop", "collection_id" => collection_id}],
+                 apply: [%{"paths" => ["/acme/shop.git/*", "/acme/shop/*"]}, _api] = apply
                }
              ] = entries()
 
-      assert collection_id == collection.id
+      assert collection_id == collection_of(work_item).id
+      refute Enum.any?(apply, &Map.has_key?(&1, "push_ref"))
     end
   end
 
@@ -1375,20 +1385,6 @@ defmodule Apiary.Runs.RunCredentialsTest do
                "refs/heads/qory/wi_01HZX",
                "refs/heads/qory/wi_01HZX"
              ]
-    end
-
-    @tag needs: [:factory, :registry]
-    test "a prebuild has no push_ref and no push entry", ctx do
-      collection = collection_fixture(ctx.scope, target_path: "acme/app")
-      set!(Node, collection.adapter_id, source_apply: @apply)
-      forge_collection!(ctx, %{system: "code.example.com", path: "acme/app"})
-
-      {:ok, _run} =
-        Repo.transact(fn -> Dispatches.queue_prebuild(collection, ctx.pool, "env-1") end)
-
-      assert {:ok, %{registered: %Run{}}} = claim(ctx)
-      assert [%RunCredential{name: "work-1", apply: apply}] = entries()
-      refute Enum.any?(apply, &Map.has_key?(&1, "push_ref"))
     end
 
     test "the run configuration with push_ref passes the schema, one with another member fails",

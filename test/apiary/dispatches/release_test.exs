@@ -3,10 +3,10 @@ defmodule Apiary.Dispatches.ReleaseTest do
   # (`Apiary.Dispatches.Release`): each refusal in the contract's order, the lapse judged
   # before anything else and committed, a dispatch handed over by its `dispatched` or by
   # the redemption of its run code `machine_exists`, writing nothing; an explore run that
-  # waits again, and a prebuild that waits again or is superseded, with no failure
-  # recorded; the registered run failed, `machine_not_made`, out of its run of the queue,
-  # and the starter's reason kept on the dispatch; and the one audit entry,
-  # about the pool. A release that cannot be written is
+  # waits again, and a run that builds its target's environment image that waits again,
+  # with no failure recorded, and is given the build again; the registered run failed,
+  # `machine_not_made`, out of its run of the queue, and the starter's reason kept on the
+  # dispatch; and the one audit entry, about the pool. A release that cannot be written is
   # `ApiaryWeb.Contract.ReleaseControllerTest`'s.
   use Apiary.DataCase, async: true
 
@@ -27,7 +27,6 @@ defmodule Apiary.Dispatches.ReleaseTest do
   @moduletag needs: :factory
 
   @reason "The job could not start."
-  @image "registry.example.com:5000/acme/shop-env@sha256:" <> String.duplicate("3b9d", 16)
 
   setup do
     %{scope: scope} = sign_up_fixture()
@@ -40,29 +39,13 @@ defmodule Apiary.Dispatches.ReleaseTest do
     {work_item, run}
   end
 
-  # A collection, the pool's environment record of it, `env-1` queued and a good build
-  # kept, and a prebuild of it queued for the pool.
-  defp prebuild!(ctx) do
+  # A run of a fresh work item whose target a fresh collection names with `env-1`,
+  # queued: a claim of the pool gives it the build and makes the pool's environment record
+  # of the collection. The run of the queue and the collection.
+  defp build!(ctx) do
     collection = collection_fixture(ctx.scope)
-
-    record =
-      Repo.insert!(%Record{
-        organisation_id: ctx.scope.organisation.id,
-        workspace_id: ctx.scope.workspace.id,
-        pool_id: ctx.pool.id,
-        source_collection_id: collection.id,
-        image: @image,
-        size: 734_003_200,
-        commit: "9c1e4a7b",
-        built_at: DateTime.utc_now(),
-        reported_ref: "env-1",
-        built_ref: "env-1"
-      })
-
-    {:ok, run} =
-      Repo.transact(fn -> Dispatches.queue_prebuild(collection, ctx.pool, "env-1") end)
-
-    {collection, record, run}
+    work_item = target_work_item!(ctx.scope, collection)
+    {Repo.get_by!(DispatchRun, work_item_id: work_item.id), collection}
   end
 
   # A run claimed, which registers it: what the claim answered, its dispatch not yet
@@ -88,7 +71,10 @@ defmodule Apiary.Dispatches.ReleaseTest do
 
   defp dispatch!(%Dispatch{id: id}), do: Repo.get!(Dispatch, id)
   defp queue_run!(%DispatchRun{id: id}), do: Repo.get!(DispatchRun, id)
-  defp record!(%Record{id: id}), do: Repo.get!(Record, id)
+  # The pool's environment record of `collection`, which the claim that gave the build
+  # made.
+  defp record!(ctx, collection),
+    do: Repo.get_by!(Record, pool_id: ctx.pool.id, source_collection_id: collection.id)
 
   defp registered(%DispatchRun{id: id}),
     do:
@@ -390,75 +376,49 @@ defmodule Apiary.Dispatches.ReleaseTest do
     end
   end
 
-  describe "a prebuild" do
+  describe "a run that builds its target's environment image" do
     @describetag needs: [:factory, :registry]
 
-    test "waits again with its ref, and no failure is recorded", ctx do
-      {_collection, record, queued} = prebuild!(ctx)
+    test "waits again, no failure is recorded, and the next claim gives it the build again",
+         ctx do
+      {queued, collection} = build!(ctx)
       dispatch = started!(ctx)
+      assert DispatchRun.builds?(queue_run!(queued))
 
       assert release(ctx.key, dispatch) == :ok
 
       run = queue_run!(queued)
-      assert %DispatchRun{state: :waiting, environment_ref: "env-1"} = run
+      assert %DispatchRun{state: :waiting} = run
       assert {run.run_id, run.queued_at} == {queued.run_id, queued.queued_at}
       released!(ctx, dispatch, queued)
 
-      assert %Record{failure_cause: nil, failure_reason: nil, failed_at: nil, image: @image} =
-               record!(record)
+      assert %Record{failure_cause: nil, failure_reason: nil, failed_at: nil, lost_ref: nil} =
+               record!(ctx, collection)
 
       assert %Run{state: "failed", start_failure: "machine_not_made", dispatch_run_id: nil} =
                Repo.one!(from r in Run, where: r.dispatch_id == ^dispatch.id)
 
       entry!(ctx, dispatch, {"node", ctx.pool.id}, %{
-        "step" => "prebuild",
+        "step" => "workflow",
         "handed_over" => false,
         "waits" => true
       })
+
+      # No other run took the build meanwhile: the next claim gives it to the same run.
+      %{run: %DispatchRun{id: id}} = claimed!(ctx)
+      assert id == queued.id
+      assert DispatchRun.builds?(queue_run!(queued))
     end
 
-    test "waits again beside a prebuild of another ref of its collection and pool", ctx do
-      {collection, _record, queued} = prebuild!(ctx)
-      dispatch = started!(ctx)
-
-      {:ok, waiting} =
-        Repo.transact(fn -> Dispatches.queue_prebuild(collection, ctx.pool, "env-2") end)
-
-      assert release(ctx.key, dispatch) == :ok
-
-      assert %DispatchRun{state: :waiting, environment_ref: "env-1"} = queue_run!(queued)
-      assert %DispatchRun{state: :waiting, environment_ref: "env-2"} = queue_run!(waiting)
-      released!(ctx, dispatch, queued)
-    end
-
-    test "ends superseded while another prebuild of its collection, pool and ref waits", ctx do
-      {collection, record, queued} = prebuild!(ctx)
-      dispatch = started!(ctx)
-
-      {:ok, waiting} =
-        Repo.transact(fn -> Dispatches.queue_prebuild(collection, ctx.pool, "env-1") end)
-
-      assert release(ctx.key, dispatch) == :ok
-
-      assert %DispatchRun{state: :ended, end_cause: :superseded} = queue_run!(queued)
-      assert %DispatchRun{state: :waiting, environment_ref: "env-1"} = queue_run!(waiting)
-      released!(ctx, dispatch, queued)
-      assert %Record{failure_cause: nil} = record!(record)
-
-      entry!(ctx, dispatch, {"node", ctx.pool.id}, %{
-        "step" => "prebuild",
-        "handed_over" => false,
-        "superseded" => true
-      })
-    end
-
-    test "after dispatched is machine_exists, and the record keeps its last build", ctx do
-      {_collection, record, queued} = prebuild!(ctx)
+    test "after dispatched is machine_exists, and the record is left as it was", ctx do
+      {queued, collection} = build!(ctx)
       {dispatch, _run} = handed_over!(ctx)
+      kept = record!(ctx, collection)
 
       assert release(ctx.key, dispatch) == {:error, :machine_exists}
       assert %DispatchRun{state: :handed_over} = queue_run!(queued)
-      assert %Record{failure_cause: nil, image: @image} = record!(record)
+      assert DispatchRun.builds?(queue_run!(queued))
+      assert record!(ctx, collection) == kept
       assert entries() == []
     end
   end

@@ -34,10 +34,12 @@ defmodule Apiary.Runs.Waiting do
   #         id is nil for a key deleted since the reason was found, and the name is the
   #         provider's name); a provider of
   #         another organisation has none of these two;
-  #   * `{:image, target, build}`, it is held for the build of its target's environment
-  #     image on every serving pool (`Apiary.Environments.held/1`): `build` is `:queued`
-  #     while a prebuild of the target waits, `:running` while one is claimed or handed
-  #     over, nil when none is live;
+  #   * `{:image, target, build}`, it is held on a run that builds its target's
+  #     environment image on every serving pool (`Apiary.Environments.held/1`): `build` is
+  #     `{:running, run}` while such a run is claimed or handed over, its build not over,
+  #     `run` its registered
+  #     run, `%{number:, public_id:}`, both nil before its claim registered it, nil when
+  #     none is live;
   #   * `{:busy, pool, in_use, limit}`, every serving pool runs as many machines as its
   #     limit allows (`Apiary.Nodes.instances_in_use/2`), as the claim counts them: the
   #     first pool, with its numbers; `{:busy, :instance}` for the instance's pool, whose
@@ -68,7 +70,8 @@ defmodule Apiary.Runs.Waiting do
           | {:cooldown | :cooldown_or_new_key, String.t() | nil, DateTime.t()}
           | {:refreshing | :restart | :sign_in | :new_key, String.t(),
              %{id: Ecto.UUID.t() | nil, identity: String.t()}}
-          | {:image, String.t(), :queued | :running | nil}
+          | {:image, String.t(),
+             {:running, %{number: pos_integer | nil, public_id: String.t() | nil}} | nil}
           | {:busy, String.t(), non_neg_integer, pos_integer}
           | {:busy, :instance}
           | {:behind, pos_integer}
@@ -152,8 +155,10 @@ defmodule Apiary.Runs.Waiting do
     end
   end
 
-  # Held for the build of its target's environment image on every serving pool, with the
-  # state of the newest live prebuild of that target on one of them.
+  # Held on a run that builds its target's environment image on every serving pool, with
+  # the newest such run of that target that is live on one of them, claimed or handed
+  # over with its build not over, as `Apiary.Environments.held/1` reads it, and its
+  # registered run.
   defp image(%DispatchRun{work_item_id: nil}, _pools), do: nil
   defp image(_queued, []), do: nil
 
@@ -176,24 +181,23 @@ defmodule Apiary.Runs.Waiting do
   end
 
   defp build(queued, item, pool_ids) do
-    state =
+    building =
       Repo.one(
         from r in DispatchRun,
           join: c in Collection,
           on: c.id == r.source_collection_id,
-          where: r.workspace_id == ^queued.workspace_id and r.step == ^DispatchRun.prebuild(),
-          where: r.pool_id in ^pool_ids and r.state in [:waiting, :claimed, :handed_over],
+          left_join: g in subquery(Apiary.Runs.Run.registered()),
+          on: g.dispatch_run_id == r.id,
+          where: r.workspace_id == ^queued.workspace_id and r.step != ^DispatchRun.prebuild(),
+          where: r.pool_id in ^pool_ids and r.state in [:claimed, :handed_over],
+          where: is_nil(r.build_over_at) and r.environment_ref == c.environment_ref,
           where: c.target_system == ^item.target_system and c.target_path == ^item.target_path,
-          order_by: [desc: r.queued_at],
-          select: r.state,
-          limit: 1
+          order_by: [desc: r.environment_ref_at, desc: r.id],
+          limit: 1,
+          select: %{number: g.number, public_id: g.public_id}
       )
 
-    case state do
-      nil -> nil
-      :waiting -> :queued
-      _taken -> :running
-    end
+    if building, do: {:running, building}
   end
 
   # Every serving pool at its limit, counted as the claim counts it; the first, with its

@@ -1325,10 +1325,10 @@ defmodule ApiaryWeb.RunListTest do
             {:harness, "Waiting until Qory Apiary reads the harness."},
             {:no_pool, "Waiting: no pool can take the run"},
             {{:no_fit, "large", "build-pool"}, "Waiting: no pool can start machine type large"},
-            {{:image, "acme/shop", :queued},
-             "Waiting for the environment image: a build of acme/shop is queued."},
-            {{:image, "acme/shop", :running},
-             "Waiting for the environment image: a build of acme/shop is running."},
+            {{:image, "acme/shop", {:running, %{number: 12, public_id: "rn_0123456789abcdef"}}},
+             "Waiting for the environment image: run #12 is building it."},
+            {{:image, "acme/shop", {:running, %{number: nil, public_id: nil}}},
+             "Waiting for the environment image of acme/shop."},
             {{:image, "acme/shop", nil}, "Waiting for the environment image of acme/shop."},
             {{:busy, "build-pool", 3, 3},
              "Waiting for a machine: build-pool runs 3 of its 3 machines."},
@@ -1342,6 +1342,23 @@ defmodule ApiaryWeb.RunListTest do
           do: assert(why(reason) == words, inspect(reason))
 
       assert why({:pool, nil}) == ""
+    end
+
+    test "names the run that builds the environment image by its number, a link to its page" do
+      reason = {:image, "acme/shop", {:running, %{number: 12, public_id: "rn_0123456789abcdef"}}}
+
+      html =
+        reason
+        |> queued()
+        |> put_in([:queued, :organisation], %Apiary.Organisations.Organisation{slug: "acme"})
+        |> put_in([:queued, :workspace], %Apiary.Organisations.Workspace{slug: "main"})
+        |> list(alive: true, run_state: "queued")
+        |> LazyHTML.query("#prepare-machine-why")
+
+      assert text(html) == "Waiting for the environment image: run #12 is building it."
+      link = LazyHTML.query(html, "a")
+      assert text(link) == "#12"
+      assert LazyHTML.attribute(link, "href") == ["/acme/main/runs/12"]
     end
   end
 
@@ -1432,9 +1449,10 @@ defmodule ApiaryWeb.RunListTest do
                {"The image was not saved: this run has no registry address to check the " <>
                   "image against.", []}
 
-      assert line(:not_prebuild, {:support, "rn_0123456789abcdef"}) ==
-               {"The image was not saved: this run is not recorded as a prebuild handed over " <>
-                  "to a machine. Contact support with run rn_0123456789abcdef.", []}
+      assert line(:not_build, {:support, "rn_0123456789abcdef"}) ==
+               {"The environment image was not saved, because this run was not asked to " <>
+                  "build it. Later runs are not affected. Contact support with run " <>
+                  "rn_0123456789abcdef.", []}
     end
 
     test "a member that breaks its form, with its rule" do

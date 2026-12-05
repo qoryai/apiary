@@ -3776,6 +3776,11 @@ msgstr ""
 msgid "%{tool} failed: %{summary}"
 msgstr ""
 
+#: lib/apiary_web/live/stages_live/words.ex
+#, elixir-autogen, elixir-format
+msgid "%{tracks}: %{steps}"
+msgstr ""
+
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{track} is not offered, because this work item already went through %{stage}."
@@ -4300,21 +4305,6 @@ msgstr ""
 msgid "A build is running."
 msgstr ""
 
-#: lib/apiary_web/live/target_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "A build is waiting."
-msgstr ""
-
-#: lib/apiary_web/live/target_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "A build of %{target} is already waiting."
-msgstr ""
-
-#: lib/apiary_web/live/target_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "A build of %{target} is queued."
-msgstr ""
-
 #: lib/apiary_web/live/instance_live/configuration.ex
 #, elixir-autogen, elixir-format
 msgctxt "plain"
@@ -4330,7 +4320,7 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/configuration.ex
 #, elixir-autogen, elixir-format
 msgctxt "plain"
-msgid "A change applies to prebuilds that start after it."
+msgid "A change applies to builds that start after it."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/configuration.ex
@@ -6920,6 +6910,11 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Builds asked for"
 msgstr ""
+
+#: lib/apiary_web/live/run_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "Built for this target"
+msgstr "Built for this repository"
 
 #: lib/apiary_web/live/node_live/access_key.ex
 #: lib/apiary_web/live/settings_live.ex
@@ -10323,6 +10318,11 @@ msgstr ""
 msgid "Environment"
 msgstr ""
 
+#: lib/apiary_web/live/instance_live/configuration.ex
+#, elixir-autogen, elixir-format
+msgid "Environment images"
+msgstr ""
+
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Escalation resolved"
@@ -12003,7 +12003,7 @@ msgstr ""
 
 #: lib/apiary_web/live/instance_live/configuration.ex
 #, elixir-autogen, elixir-format
-msgid "How large an image a prebuild may keep. A prebuild whose image is larger fails."
+msgid "How large an environment image a run may build. A build whose image is larger fails."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/configuration.ex
@@ -13167,12 +13167,12 @@ msgstr ""
 #: lib/apiary_web/activity/describer/core.ex
 #: lib/apiary_web/live/instance_live/configuration.ex
 #, elixir-autogen, elixir-format
-msgid "Largest prebuilt image"
+msgid "Largest environment image"
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/configuration.ex
 #, elixir-autogen, elixir-format
-msgid "Largest prebuilt image saved."
+msgid "Largest environment image saved."
 msgstr ""
 
 #: lib/apiary/runs/filters.ex
@@ -16195,6 +16195,11 @@ msgid_plural "On changes requested: return to %{stage}, at most %{count} returns
 msgstr[0] ""
 msgstr[1] ""
 
+#: lib/apiary_web/components/spend_dialog.ex
+#, elixir-autogen, elixir-format
+msgid "On each pool of %{workspace}, the next run builds the image again first."
+msgstr ""
+
 #: lib/apiary_web/live/instance_live/mail_form.ex
 #, elixir-autogen, elixir-format
 msgid "On port 465, TLS from the start, whatever this says."
@@ -17510,21 +17515,6 @@ msgstr ""
 msgid "Powered by Qory Apiary"
 msgstr ""
 
-#: lib/apiary_web/components/run_components.ex
-#, elixir-autogen, elixir-format
-msgid "Prebuild"
-msgstr ""
-
-#: lib/apiary_web/live/instance_live/configuration.ex
-#, elixir-autogen, elixir-format
-msgid "Prebuilds"
-msgstr ""
-
-#: lib/apiary_web/live/run_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "Prebuilt for this target"
-msgstr "Prebuilt for this repository"
-
 #: lib/apiary_web/live/user_live/confirmation.ex
 #, elixir-autogen, elixir-format
 msgid "Prefer a password? You can set one in account settings."
@@ -18381,7 +18371,7 @@ msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
-msgid "Recorded the image a prebuild built"
+msgid "Recorded the image the run built"
 msgstr ""
 
 #: lib/apiary_web/components/submission_components.ex
@@ -21259,11 +21249,6 @@ msgstr ""
 msgid "Starts a run of qory's hello example on %{machine}. The run uses model tokens."
 msgstr ""
 
-#: lib/apiary_web/components/spend_dialog.ex
-#, elixir-autogen, elixir-format
-msgid "Starts one build machine per pool of %{workspace}."
-msgstr ""
-
 #: lib/apiary_web/components/set_up_components.ex
 #, elixir-autogen, elixir-format
 msgid "Starts one run to check the set-up"
@@ -22476,6 +22461,11 @@ msgstr ""
 msgid "The enclosure the agent runs in. Its only route out leads to the gateway."
 msgstr ""
 
+#: lib/apiary_web/components/preparation_components.ex
+#, elixir-autogen, elixir-format
+msgid "The environment image was not saved, because this run was not asked to build it. Later runs are not affected."
+msgstr ""
+
 #: lib/apiary_web/live/policy_live/target.ex
 #, elixir-autogen, elixir-format
 msgid "The first rule added here, or a mode override, gives it a separate policy, numbered from version 1."
@@ -22670,9 +22660,19 @@ msgstr ""
 msgid "The hosts this workspace's runs may reach, and those they may not."
 msgstr ""
 
+#: lib/apiary/runs/preparation.ex
+#, elixir-autogen, elixir-format
+msgid "The image is larger than the size limit. Make the image smaller, or contact support to raise the limit."
+msgstr ""
+
 #: lib/apiary_web/components/host_components.ex
 #, elixir-autogen, elixir-format
 msgid "The image registry"
+msgstr ""
+
+#: lib/apiary/runs/preparation.ex
+#, elixir-autogen, elixir-format
+msgid "The image this build starts from is no longer in the registry. Contact support with run %{run}."
 msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
@@ -22713,11 +22713,6 @@ msgstr ""
 #: lib/apiary_web/components/preparation_components.ex
 #, elixir-autogen, elixir-format
 msgid "The image was not saved: this run has no registry address to check the image against."
-msgstr ""
-
-#: lib/apiary_web/components/preparation_components.ex
-#, elixir-autogen, elixir-format
-msgid "The image was not saved: this run is not recorded as a prebuild handed over to a machine."
 msgstr ""
 
 #: lib/apiary_web/controllers/adapter_redirect_controller.ex
@@ -22787,7 +22782,7 @@ msgstr ""
 
 #: lib/apiary_web/live/target_live/show.ex
 #, elixir-autogen, elixir-format
-msgid "The last build failed: it ran past %{duration}."
+msgid "The last build failed: the run that built it ran out of time."
 msgstr ""
 
 #: lib/apiary_web/live/target_live/show.ex
@@ -23008,6 +23003,11 @@ msgstr ""
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "The next run can change only the criteria you tick. Tick none if your note changes no criterion."
+msgstr ""
+
+#: lib/apiary_web/live/target_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "The next run of %{target} builds its environment image again."
 msgstr ""
 
 #: lib/apiary_web/components/policy_components.ex
@@ -24153,11 +24153,6 @@ msgstr ""
 msgid "This path cannot be written as a path rule."
 msgstr ""
 
-#: lib/apiary_web/live/run_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "This prebuild ran under Qory Apiary's default policy, because this workspace had no policy version when the run started."
-msgstr ""
-
 #: lib/apiary/policy.ex
 #, elixir-autogen, elixir-format
 msgid "This rule is gone: somebody removed it a moment ago."
@@ -24167,6 +24162,11 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "This rule is locked: it holds against every target, and removing it lets target rules decide again."
 msgstr "This rule is locked: it holds against every repository, and removing it lets repository rules decide again."
+
+#: lib/apiary_web/live/run_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "This run built the environment image under Qory Apiary's default policy, because this workspace had no policy version when the run started."
+msgstr ""
 
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
@@ -25493,12 +25493,7 @@ msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
 #, elixir-autogen, elixir-format
-msgid "Waiting for the environment image: a build of %{target} is queued."
-msgstr ""
-
-#: lib/apiary_web/components/preparation_components.ex
-#, elixir-autogen, elixir-format
-msgid "Waiting for the environment image: a build of %{target} is running."
+msgid "Waiting for the environment image: run %{run} is building it."
 msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex
@@ -27579,6 +27574,16 @@ msgstr ""
 msgid "enforces"
 msgstr ""
 
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "environment image build failed"
+msgstr ""
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "environment image over the size limit"
+msgstr ""
+
 #: lib/apiary/runs/record/timeline.ex
 #, elixir-autogen, elixir-format
 msgid "error"
@@ -27721,6 +27726,11 @@ msgstr ""
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "image has nested Docker"
+msgstr ""
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "image to build from not found"
 msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex

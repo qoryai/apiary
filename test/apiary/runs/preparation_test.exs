@@ -12,7 +12,7 @@ defmodule Apiary.Runs.PreparationTest do
   import Apiary.RunEventsFixtures
 
   alias Apiary.Dispatches
-  alias Apiary.Dispatches.Dispatch
+  alias Apiary.Dispatches.{Dispatch, DispatchRun}
   alias Apiary.Runs.{Preparation, Projector, Run}
 
   @moduletag needs: :factory
@@ -814,12 +814,14 @@ defmodule Apiary.Runs.PreparationTest do
     end
   end
 
-  describe "a prebuild" do
-    # A prebuild as qory runs it (`internal/pool/prebuild`): no step of the kind `build`,
-    # and one session, which Forager writes as a join, the session's start, the image
-    # step, its wall and its exit, then `dev.qory.run.built` with the image. Forager
-    # marks the session's start `bare` from its commit c6c20c6b on, so each case runs
-    # with and without the mark.
+  describe "a run of the step prebuild from before" do
+    # A prebuild as qory ran it (`internal/pool/prebuild`), before a run built its
+    # environment image itself: no step of the kind `build`, and one session, which
+    # Forager writes as a join, the session's start, the image step, its wall and its
+    # exit, then `dev.qory.run.built` with the image. Forager marks the session's start
+    # `bare` from its commit c6c20c6b on, so each case runs with and without the mark. No
+    # run of the step `prebuild` is queued any more, and each one stored has ended: its
+    # page reads as before.
     @describetag needs: [:factory, :registry]
     # A report that fails its check is logged as a warning (`Apiary.Dispatches.Built`).
     @describetag :capture_log
@@ -831,9 +833,48 @@ defmodule Apiary.Runs.PreparationTest do
 
     setup ctx do
       _gateway = gateway_for!(ctx.scope, ctx.pool)
-      %{run: run, dispatch: dispatch} = prebuild_handed_over!(ctx.scope, ctx.key)
+      %{run: run, dispatch: dispatch} = old_prebuild!(ctx.scope, ctx.key)
       %{run: run, dispatch: dispatch}
     end
+
+    # A prebuild as a claim registered and handed it over before, now ended: a run that
+    # builds, made by `build_handed_over!/3`, its run of the queue given the shape of a
+    # prebuild, and its documents the ones a claim sent a prebuild, with the destinations
+    # at their top level.
+    defp old_prebuild!(scope, key) do
+      build = build_handed_over!(scope, key)
+
+      {1, _rows} =
+        Repo.update_all(from(r in DispatchRun, where: r.id == ^build.dispatch_run.id),
+          set: [
+            step: DispatchRun.prebuild(),
+            work_item_id: nil,
+            take_in: nil,
+            attempt: nil,
+            of: nil,
+            state: :ended,
+            end_cause: :superseded
+          ]
+        )
+
+      {destinations, documents} = Map.pop!(Jason.decode!(build.run.run_documents), "build")
+
+      documents =
+        documents
+        |> Map.merge(Map.take(destinations, ["image_destination", "environment_destination"]))
+        |> Map.put("step", DispatchRun.prebuild())
+        |> Map.update("must_understand", [], &List.delete(&1, "/build"))
+
+      {1, _rows} =
+        Repo.update_all(from(r in Run, where: r.id == ^build.run.id),
+          set: [run_documents: Jason.encode!(documents)]
+        )
+
+      %{build | run: Repo.get!(Run, build.run.id)}
+    end
+
+    # An image by `@digest` at the `image_destination` the claim sent the prebuild `run`.
+    defp sent_image(run), do: sent(run, "image_destination") <> "@sha256:" <> @digest
 
     # The run's events: the session's join, its start, the image step and its wall with
     # `wall_state`;
@@ -919,7 +960,7 @@ defmodule Apiary.Runs.PreparationTest do
     for bare <- [false, true] do
       test "with bare #{bare}: Build the image has the session, Save the outputs the image",
            ctx do
-        image = destination_image(ctx.run, @digest)
+        image = sent_image(ctx.run)
         run = project!(ctx.run, prebuild_events(bare: unquote(bare), image: image))
         preparation = Preparation.read(ctx.scope, run)
 
@@ -1073,7 +1114,7 @@ defmodule Apiary.Runs.PreparationTest do
 
     test "a report whose environment image was not sent shows it and the run's", ctx do
       place = sent(ctx.run, "environment_destination")
-      image = destination_image(ctx.run, @digest)
+      image = sent_image(ctx.run)
       environment = place <> "-x@sha256:" <> @digest
 
       events =
@@ -1098,7 +1139,7 @@ defmodule Apiary.Runs.PreparationTest do
 
     test "a report that breaks its form shows the member, the rule, and support", ctx do
       events =
-        Enum.map(prebuild_events(image: destination_image(ctx.run, @digest)), fn
+        Enum.map(prebuild_events(image: sent_image(ctx.run)), fn
           {10, "run.built", data} -> {10, "run.built", Map.put(data, "commit", "ABC")}
           event -> event
         end)
@@ -1131,7 +1172,7 @@ defmodule Apiary.Runs.PreparationTest do
       run =
         project!(
           Repo.get!(Run, ctx.run.id),
-          prebuild_events(image: destination_image(ctx.run, @digest))
+          prebuild_events(image: sent_image(ctx.run))
         )
 
       {1, _rows} =
@@ -1539,6 +1580,31 @@ defmodule Apiary.Runs.PreparationTest do
       assert stopped.text ==
                "Start the agent failed. An admin of #{ctx.scope.workspace.name} reads the " <>
                  "cause in the step's output."
+    end
+
+    test "a failed build whose output does not say why: the cause instead of the output", ctx do
+      %{run: run} = handed_over_fixture(ctx.scope, ctx.key)
+      run = project!(run, [step_started(1, 1, "build", "build"), step_exited(2, 1, "failed", 1)])
+      admin = "An admin of #{ctx.scope.workspace.name} reads the cause in the step's output."
+
+      assert %{stopped: %{fix: ^admin}} =
+               Preparation.read(ctx.scope, %{run | reason: "prebuild_failed"})
+
+      assert %{stopped: %{fix: too_large}} =
+               Preparation.read(ctx.scope, %{run | reason: "prebuilt_image_too_large"})
+
+      assert too_large ==
+               "The image is larger than the size limit. Make the image smaller, or contact " <>
+                 "support to raise the limit."
+
+      assert %{stopped: %{what: what, fix: missing, text: text}} =
+               Preparation.read(ctx.scope, %{run | reason: "environment_image_missing"})
+
+      assert missing ==
+               "The image this build starts from is no longer in the registry. Contact " <>
+                 "support with run ##{run.number}."
+
+      assert text == what <> " " <> missing
     end
 
     test "a step with only its exit: no name and no start, named by its number", ctx do

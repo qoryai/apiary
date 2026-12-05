@@ -1,24 +1,23 @@
 defmodule Apiary.Dispatches.BuiltTest do
-  # The image a prebuild reports in its record, `dev.qory.run.built`
-  # (`Apiary.Dispatches.Built`): stored on the environment record of its pool and
-  # collection once a projection folds it, whether its run of the queue has ended or not,
-  # from a prebuild alone, and only at the place in the registry its claim sent it.
+  # The image a run that builds its target's environment image reports in its record,
+  # `dev.qory.run.built` (`Apiary.Dispatches.Built`): stored on the environment record of
+  # its pool and collection once a projection folds it, whether its run of the queue has
+  # ended or not, from such a run alone, and only at the place in the registry its claim
+  # sent it.
   use Apiary.DataCase, async: true
 
   import Ecto.Query, only: [from: 2]
   import ExUnit.CaptureLog
   import Apiary.AccessKeysFixtures
   import Apiary.DispatchedRunsFixtures
-  import Apiary.NodesFixtures
   import Apiary.OrganisationsFixtures
   import Apiary.RunEventsFixtures
 
-  alias Apiary.Dispatches
   alias Apiary.Dispatches.{Built, DispatchRun}
   alias Apiary.Environments.Record
   alias Apiary.Runs.{Liveness, Projector, Run}
 
-  # A prebuild's claim sends it its destinations only with the registry.
+  # A claim gives a run the build, with its destinations, only with the registry.
   @moduletag needs: [:factory, :registry]
 
   @old_digest String.duplicate("3b9d", 16)
@@ -38,46 +37,50 @@ defmodule Apiary.Dispatches.BuiltTest do
     )
   end
 
-  # A collection with a target, the pool's environment record of it, `env-1` queued and a
-  # good build of an older image kept, and a prebuild of it queued for a pool with a
-  # gateway, claimed and handed over: its registered run, and the image at its
-  # `image_destination`.
+  # A run of a fresh work item that builds the image of a fresh collection with a target,
+  # `env-1`, claimed through a pool with a gateway and handed over; then the record its
+  # claim made keeps a good build of an older image of `env-1`, marked stale, and a lost
+  # build: its registered run, and the image at its `image_destination`.
   setup do
     %{scope: scope} = sign_up_fixture()
     place = handover_place_fixture(scope)
-    collection = collection_fixture(scope, target_system: "code.example.com")
+    build = build_handed_over!(scope, place.key, %{target_system: "code.example.com"})
+    now = DateTime.utc_now()
+    # The Rebuild that asked for this build, before its claim.
+    marked = DateTime.add(build.dispatch_run.environment_ref_at, -60, :second)
 
-    record =
-      Repo.insert!(%Record{
-        organisation_id: scope.organisation.id,
-        workspace_id: scope.workspace.id,
-        pool_id: place.pool.id,
-        source_collection_id: collection.id,
-        image: registry_image(scope.organisation.id, @old_digest),
-        size: 1000,
-        commit: "9c1e4a7b",
-        built_at: DateTime.utc_now(),
-        reported_ref: "env-1",
-        built_ref: "env-1",
-        failure_cause: :lost,
-        failed_at: DateTime.utc_now()
-      })
-
-    {:ok, _queued} =
-      Repo.transact(fn -> Dispatches.queue_prebuild(collection, place.pool, "env-1") end)
-
-    %{run: dispatch_run, registered: run} = dispatched!(place.key)
+    {1, _rows} =
+      Repo.update_all(
+        from(r in Record,
+          where: r.pool_id == ^place.pool.id and r.source_collection_id == ^build.collection.id
+        ),
+        set: [
+          image: registry_image(scope.organisation.id, @old_digest),
+          size: 1000,
+          commit: "9c1e4a7b",
+          built_at: now,
+          reported_ref: "env-1",
+          built_ref: "env-1",
+          stale_at: marked,
+          failure_cause: :lost,
+          failed_at: now
+        ]
+      )
 
     %{
       scope: scope,
       place: place,
-      collection: collection,
-      record: record,
-      dispatch_run: dispatch_run,
-      run: run,
-      image: destination_image(run, @digest)
+      collection: build.collection,
+      record:
+        Repo.get_by!(Record, pool_id: place.pool.id, source_collection_id: build.collection.id),
+      dispatch_run: build.dispatch_run,
+      run: build.run,
+      image: destination_image(build.run, @digest)
     }
   end
+
+  # The member `member` of the `build` the claim sent the run.
+  defp build_sent(%Run{} = run, member), do: sent(run, "build")[member]
 
   defp record!(%{record: %Record{id: id}}), do: Repo.get!(Record, id)
   defp queue_run!(%{dispatch_run: %DispatchRun{id: id}}), do: Repo.get!(DispatchRun, id)
@@ -92,7 +95,8 @@ defmodule Apiary.Dispatches.BuiltTest do
     assert {:ok, %Run{exited_at: %DateTime{}}} = Projector.project(ctx.run)
   end
 
-  # The record holds the build the prebuild of `ctx` reported, and no failure.
+  # The record has the build the run of `ctx` reported, no failure, no lost ref, and is
+  # not stale.
   defp assert_stored(ctx) do
     collection = ctx.collection
 
@@ -108,7 +112,9 @@ defmodule Apiary.Dispatches.BuiltTest do
              built_queued_at: built_queued_at,
              failure_cause: nil,
              failure_reason: nil,
-             failed_at: nil
+             failed_at: nil,
+             lost_ref: nil,
+             stale_at: nil
            } = record!(ctx)
 
     assert image == ctx.image
@@ -116,7 +122,7 @@ defmodule Apiary.Dispatches.BuiltTest do
     assert built_queued_at == queue_run!(ctx).environment_ref_at
   end
 
-  test "a prebuild's report, once folded, stores its image on the record of its pool and collection",
+  test "a building run's report, once folded, stores its image on the record of its pool and collection",
        ctx do
     report!(ctx)
     assert_stored(ctx)
@@ -131,18 +137,18 @@ defmodule Apiary.Dispatches.BuiltTest do
            }) == ctx.image
   end
 
-  test "a report and a failed exit folded together store the image and record no failure",
+  test "a report and a failed build's exit folded together store the image and record no failure",
        ctx do
     event_fixture(ctx.run, 5, "run.built", built(ctx))
-    exit!(ctx, %{"state" => "failed", "exit_code" => 1})
+    exit!(ctx, %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1})
 
     assert %DispatchRun{state: :ended, end_cause: :run_ended} = queue_run!(ctx)
     assert_stored(ctx)
   end
 
-  test "a report that arrives after the exit ended the prebuild is stored, the exit's failure cleared",
+  test "a report that arrives after the exit ended the building run is stored, the exit's failure cleared",
        ctx do
-    exit!(ctx, %{"state" => "failed", "exit_code" => 1})
+    exit!(ctx, %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1})
     assert %DispatchRun{state: :ended, end_cause: :run_ended} = queue_run!(ctx)
     assert %Record{failure_cause: :failed, image: old_image} = record!(ctx)
     assert old_image == ctx.record.image
@@ -153,9 +159,11 @@ defmodule Apiary.Dispatches.BuiltTest do
     assert %DispatchRun{state: :ended, end_cause: :run_ended} = queue_run!(ctx)
   end
 
-  test "a report that arrives after the lost-run check ended the prebuild is stored", ctx do
+  test "a report that arrives after the lost-run check ended the building run is stored, the loss cleared",
+       ctx do
     Liveness.check(DateTime.add(ctx.run.attach_by, 1, :second))
     assert %DispatchRun{state: :ended, end_cause: :lost} = queue_run!(ctx)
+    assert %Record{failure_cause: :lost, lost_ref: "env-1"} = record!(ctx)
 
     report!(ctx)
     assert_stored(ctx)
@@ -174,7 +182,7 @@ defmodule Apiary.Dispatches.BuiltTest do
        ctx do
     report!(ctx)
 
-    {:ok, []} =
+    {:ok, :ok} =
       Repo.transact(fn ->
         {:ok, Apiary.Environments.forget_image([record!(ctx)], [], DateTime.utc_now())}
       end)
@@ -232,9 +240,10 @@ defmodule Apiary.Dispatches.BuiltTest do
     assert_stored(ctx)
   end
 
-  test "the report of a run that is not a prebuild records nothing", ctx do
+  test "the report of a run that builds nothing records nothing", ctx do
     %{access_key: key} = enrolled_key_fixture(ctx.scope, ctx.place.pool)
-    %{run: explore} = handed_over_fixture(ctx.scope, key)
+    %{run: explore, dispatch_run: other} = handed_over_fixture(ctx.scope, key)
+    refute DispatchRun.builds?(other)
 
     event_fixture(explore, 5, "run.built", built(ctx))
     assert {:ok, %Run{}} = Projector.project(explore)
@@ -249,12 +258,50 @@ defmodule Apiary.Dispatches.BuiltTest do
     assert record!(ctx) == ctx.record
   end
 
+  test "a refused report shows on the page of the run that sent it, whether it builds or not",
+       ctx do
+    destination = build_sent(ctx.run, "image_destination")
+    report!(ctx, built(ctx, %{"image" => destination <> "-x@sha256:" <> @digest}))
+    run = Repo.get!(Run, ctx.run.id)
+
+    # The page of a run that builds is no prebuild's: no Save the outputs step, but its
+    # header has the check's line.
+    preparation = Apiary.Runs.Preparation.read(ctx.scope, run)
+    refute preparation.prebuild
+
+    assert %{refused: {:image_place, reported, ^destination}, fix: nil} = preparation.built
+    assert reported == destination <> "-x"
+
+    assert ApiaryWeb.PreparationComponents.built_line(preparation) ==
+             "The image was not saved: the run reported it at #{destination}-x, but this run " <>
+               "saves images only under #{destination}."
+
+    # A run that was not asked to build reports an image all the same.
+    %{access_key: key} = enrolled_key_fixture(ctx.scope, ctx.place.pool)
+    %{run: explore} = handed_over_fixture(ctx.scope, key)
+    event_fixture(explore, 5, "run.built", built(ctx))
+    assert {:ok, %Run{}} = Projector.project(explore)
+    explore = Repo.get!(Run, explore.id)
+    preparation = Apiary.Runs.Preparation.read(ctx.scope, explore)
+
+    assert %{refused: :not_build, fix: {:support, public_id}} = preparation.built
+    assert public_id == explore.public_id
+
+    assert ApiaryWeb.PreparationComponents.built_line(preparation) ==
+             "The environment image was not saved, because this run was not asked to build " <>
+               "it. Later runs are not affected."
+
+    # A run with no report has none.
+    %{run: quiet} = handed_over_fixture(ctx.scope, key)
+    assert Apiary.Runs.Preparation.read(ctx.scope, quiet).built == nil
+  end
+
   describe "an image away from the run's destinations" do
     # The run's `image_destination` with its part `index` replaced: 0 the registry's
     # address, 1 the instance, 2 the organisation.
     defp moved(ctx, index, value) do
       ctx.run
-      |> sent("image_destination")
+      |> build_sent("image_destination")
       |> String.split("/")
       |> List.replace_at(index, value)
       |> Enum.join("/")
@@ -271,7 +318,7 @@ defmodule Apiary.Dispatches.BuiltTest do
     end
 
     test "records nothing, and logs the run and the member, never the image", ctx do
-      destination = sent(ctx.run, "image_destination")
+      destination = build_sent(ctx.run, "image_destination")
       [host, instance, organisation, "targets", _target] = String.split(destination, "/")
       assert host == Apiary.Registry.service()
       assert instance == Apiary.InstanceConfig.registry_instance()
@@ -298,7 +345,7 @@ defmodule Apiary.Dispatches.BuiltTest do
 
     test "records nothing for a tag in place of a digest, or a path that leaves the destination",
          ctx do
-      destination = sent(ctx.run, "image_destination")
+      destination = build_sent(ctx.run, "image_destination")
 
       for image <- [
             destination <> ":latest",
@@ -313,12 +360,12 @@ defmodule Apiary.Dispatches.BuiltTest do
 
     test "an environment image is stored with its report only at the run's environment_destination",
          ctx do
-      place = sent(ctx.run, "environment_destination")
+      place = build_sent(ctx.run, "environment_destination")
       assert place =~ ~r"/environments/[0-9a-f]{16}\z"
-      assert sent(ctx.run, "environment_image") == nil
+      assert build_sent(ctx.run, "environment_image") == nil
 
       for wrong <- [
-            sent(ctx.run, "image_destination"),
+            build_sent(ctx.run, "image_destination"),
             place <> "-x",
             String.replace(place, Apiary.Registry.service(), "registry.other.example")
           ] do
@@ -336,16 +383,27 @@ defmodule Apiary.Dispatches.BuiltTest do
     end
 
     test "a run sent an environment image reports exactly that one", ctx do
-      sent_image = sent(ctx.run, "environment_destination") <> "@sha256:" <> @old_digest
+      sent_image = build_sent(ctx.run, "environment_destination") <> "@sha256:" <> @old_digest
 
+      # The run's documents with the build's environment_destination replaced by the image
+      # the build starts from.
       documents =
         ctx.run.run_documents
         |> Jason.decode!(objects: :ordered_objects)
         |> then(fn %{values: values} = object ->
           values =
             Enum.map(values, fn
-              {"environment_destination", _place} -> {"environment_image", sent_image}
-              member -> member
+              {"build", %{values: build} = member} ->
+                build =
+                  Enum.map(build, fn
+                    {"environment_destination", _place} -> {"environment_image", sent_image}
+                    other -> other
+                  end)
+
+                {"build", %{member | values: build}}
+
+              member ->
+                member
             end)
 
           %{object | values: values}
@@ -376,7 +434,7 @@ defmodule Apiary.Dispatches.BuiltTest do
          ctx do
       {1, _rows} =
         Repo.update_all(from(r in Run, where: r.id == ^ctx.run.id),
-          set: [run_documents: ~s({"step":"prebuild"})]
+          set: [run_documents: ~s({"step":"workflow"})]
         )
 
       log = record_alone(ctx, built(ctx))
@@ -409,7 +467,7 @@ defmodule Apiary.Dispatches.BuiltTest do
 
     test "returns the place the image was reported at and the run's image_destination",
          ctx do
-      destination = sent(ctx.run, "image_destination")
+      destination = build_sent(ctx.run, "image_destination")
       image = destination <> "-x@sha256:" <> @digest
 
       assert Built.check(ctx.run, built(ctx, %{"image" => image})) ==
@@ -418,7 +476,7 @@ defmodule Apiary.Dispatches.BuiltTest do
 
     test "returns the environment image's place and the run's environment_destination",
          ctx do
-      place = sent(ctx.run, "environment_destination")
+      place = build_sent(ctx.run, "environment_destination")
       image = place <> "-x@sha256:" <> @digest
 
       assert Built.check(ctx.run, built(ctx, %{"environment_image" => image})) ==
@@ -426,15 +484,17 @@ defmodule Apiary.Dispatches.BuiltTest do
     end
 
     test "returns the environment image and the one the run was sent to start from", ctx do
-      sent_image = sent(ctx.run, "environment_destination") <> "@sha256:" <> @old_digest
+      sent_image = build_sent(ctx.run, "environment_destination") <> "@sha256:" <> @old_digest
       other = String.replace(sent_image, @old_digest, @digest)
 
       run = %{
         ctx.run
         | run_documents:
             Jason.encode!(%{
-              "image_destination" => sent(ctx.run, "image_destination"),
-              "environment_image" => sent_image
+              "build" => %{
+                "image_destination" => build_sent(ctx.run, "image_destination"),
+                "environment_image" => sent_image
+              }
             })
       }
 
@@ -442,12 +502,12 @@ defmodule Apiary.Dispatches.BuiltTest do
                {:refused, {:environment_image, other, {:image, sent_image}}}
     end
 
-    test "returns :no_destination for documents with none, and :not_prebuild for no prebuild",
+    test "returns :no_destination for documents with none, and :not_build for a run that builds nothing",
          ctx do
-      assert Built.check(%{ctx.run | run_documents: ~s({"step":"prebuild"})}, built(ctx)) ==
+      assert Built.check(%{ctx.run | run_documents: ~s({"step":"workflow"})}, built(ctx)) ==
                {:refused, :no_destination}
 
-      assert Built.check(run_fixture(ctx.scope), built(ctx)) == {:refused, :not_prebuild}
+      assert Built.check(run_fixture(ctx.scope), built(ctx)) == {:refused, :not_build}
     end
   end
 

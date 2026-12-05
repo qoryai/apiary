@@ -1,16 +1,20 @@
 defmodule Apiary.DispatchesTest do
   # The queue of a workspace and its claims (`Apiary.Dispatches`): a run queued in its
-  # work item's workspace, the next runs of a take in up to its `of`, a prebuild held for
-  # one pool and the claims that take it or never see it, an undo before, during and after
-  # a claim, one try at a claim against the pool's limit, the slots freed once, the sweep
-  # of lapsed leases on one clock, and the instance limit of a pool that counts both its
-  # dispatched and its other runs. A claim asks `dispatch.claim`, of the `factory` feature.
+  # work item's workspace, the next runs of a take in up to its `of`, the run a claim gives
+  # the build of its target's environment image and the runs held on it, the end of that
+  # run when its build fails, an undo before, during and after a claim, one try at a claim
+  # against the pool's limit, the slots freed once, the sweep of lapsed leases on one
+  # clock, and the instance limit of a pool that counts both its dispatched and its other
+  # runs. A claim asks `dispatch.claim`, of the `factory` feature.
   use Apiary.DataCase, async: true
   use Oban.Testing, repo: Apiary.Repo
 
   import Ecto.Query, only: [from: 2]
   import Apiary.AccessKeysFixtures
-  import Apiary.DispatchedRunsFixtures, only: [workspace_gateway!: 1]
+
+  import Apiary.DispatchedRunsFixtures,
+    only: [build_handed_over!: 2, target_work_item!: 2, workspace_gateway!: 1]
+
   import Apiary.NodesFixtures
   import Apiary.OrganisationsFixtures
   import Apiary.WorkItemsFixtures
@@ -252,237 +256,95 @@ defmodule Apiary.DispatchesTest do
     end
   end
 
-  describe "queue_prebuild/3" do
-    @describetag needs: :factory
+  describe "claim/2 and a build" do
+    @describetag needs: [:factory, :registry]
 
-    test "writes a waiting prebuild held for the pool, with no work item and no take in",
+    test "two claims of one pool, two waiting runs of one target: one run is given the build, the other is held, and no prebuild is queued",
          ctx do
       collection = collection_fixture(ctx.scope)
-      :ok = Dispatches.subscribe(ctx.scope.workspace.id)
+      first = ctx.scope |> target_work_item!(collection) |> queued_of()
+      second = ctx.scope |> target_work_item!(collection) |> queued_of()
 
-      {:ok, run} =
-        Repo.transact(fn -> Dispatches.queue_prebuild(collection, ctx.pool, "env-1") end)
+      claims =
+        for _claim <- 1..2,
+            do: Apiary.DispatchedRunsFixtures.walked_claim(ctx.key, Dispatches.now())
 
-      assert %DispatchRun{
-               step: "prebuild",
-               state: :waiting,
-               work_item_id: nil,
-               take_in: nil,
-               attempt: nil,
-               of: nil,
-               environment_ref: "env-1"
-             } = run!(run)
+      assert [{:ok, %{run: %{id: id}, image: nil}}, {:ok, :none}] = claims
+      assert id == first.id
 
-      assert run.source_collection_id == collection.id
-      assert run.pool_id == ctx.pool.id
-      assert run.workspace_id == ctx.scope.workspace.id
-      assert {:ok, _uuid} = Ecto.UUID.cast(run.run_id)
-      assert_receive {Dispatches, :changed}
+      assert %DispatchRun{state: :claimed, environment_ref: "env-1"} = builder = run!(first)
+      assert DispatchRun.builds?(builder)
+      assert {builder.source_collection_id, builder.pool_id} == {collection.id, ctx.pool.id}
+
+      assert %DispatchRun{state: :waiting} = waiting = run!(second)
+      refute DispatchRun.builds?(waiting)
+      assert held?(ctx.pool, waiting)
+
+      assert prebuilds() == 0
     end
 
-    test "while one of the ref waits for the collection and the pool, gives it back; another ref waits beside it",
+    test "gives no build for a target whose collection ended, is in no or another workspace, has no target or no environment_ref: the run starts in the pool's default image",
          ctx do
-      collection = collection_fixture(ctx.scope)
-      other = pool_fixture(ctx.scope)
-
-      {:ok, first} =
-        Repo.transact(fn -> Dispatches.queue_prebuild(collection, ctx.pool, "env-1") end)
-
-      {:ok, again} =
-        Repo.transact(fn -> Dispatches.queue_prebuild(collection, ctx.pool, "env-1") end)
-
-      assert {again.id, again.run_id, again.queued_at} ==
-               {first.id, first.run_id, first.queued_at}
-
-      {:ok, beside} =
-        Repo.transact(fn -> Dispatches.queue_prebuild(collection, ctx.pool, "env-2") end)
-
-      assert beside.id != first.id
-      assert %DispatchRun{state: :waiting, environment_ref: "env-1"} = run!(first)
-      assert %DispatchRun{state: :waiting, environment_ref: "env-2"} = run!(beside)
-
-      # Another pool gets a separate one.
-      {:ok, theirs} =
-        Repo.transact(fn -> Dispatches.queue_prebuild(collection, other, "env-1") end)
-
-      assert theirs.id != first.id
-
-      # The database holds one waiting per collection, pool and ref.
-      assert_raise Postgrex.Error, ~r/dispatch_runs_waiting_prebuild_ref_index/, fn ->
-        Repo.update_all(from(r in DispatchRun, where: r.id == ^beside.id),
-          set: [environment_ref: "env-1"]
-        )
-      end
-    end
-
-    test "refuses a pool of another workspace, and runs only inside a transaction", ctx do
-      collection = collection_fixture(ctx.scope)
-
-      assert_raise ArgumentError, ~r/caller's transaction/, fn ->
-        Dispatches.queue_prebuild(collection, ctx.pool, "env-1")
-      end
-
       workspace = workspace_fixture(ctx.scope.organisation)
-      theirs = pool_fixture(%{ctx.scope | workspace: workspace})
+      cases = [:ended, :unassigned, :moved, :bare, :no_ref]
 
-      assert_raise FunctionClauseError, fn ->
-        Repo.transact(fn -> Dispatches.queue_prebuild(collection, theirs, "env-1") end)
+      runs =
+        for change <- cases do
+          collection = collection_fixture(ctx.scope)
+          run = ctx.scope |> target_work_item!(collection) |> queued_of()
+          :ok = lose!(collection, change, workspace)
+          run
+        end
+
+      for run <- runs do
+        assert {:ok, %{run: %{id: id}, image: nil, registered: registered}} =
+                 Apiary.DispatchedRunsFixtures.walked_claim(ctx.key, Dispatches.now())
+
+        assert id == run.id
+        assert %DispatchRun{state: :claimed, environment_ref: nil} = claimed = run!(run)
+        refute DispatchRun.builds?(claimed)
+        assert Repo.get!(Apiary.Runs.Run, registered.id).configured_image == nil
       end
 
-      assert {:error, %Ecto.Changeset{errors: [environment_ref: _]}} =
-               Repo.transact(fn ->
-                 Dispatches.queue_prebuild(collection, ctx.pool, String.duplicate("é", 201))
-               end)
+      assert Repo.aggregate(Record, :count) == 0
+      assert prebuilds() == 0
     end
   end
 
-  describe "claim/2 and a prebuild" do
-    @describetag needs: [:factory, :registry]
-
-    defp prebuild!(collection, pool, ref \\ "env-1") do
-      {:ok, run} = Repo.transact(fn -> Dispatches.queue_prebuild(collection, pool, ref) end)
-      run
-    end
-
-    test "only the pool it is held for takes it, in the queue's order with every other run",
-         ctx do
-      other = pool_fixture(ctx.scope)
-      %{access_key: other_key} = enrolled_key_fixture(ctx.scope, other)
-      collection = collection_fixture(ctx.scope)
-      run = prebuild!(collection, ctx.pool)
-      explore = queued!(ctx.scope)
-
-      # Another pool of the workspace passes it and takes the next run.
-      assert {:ok, %{run: %{id: id}, work_item: %{}, collection: nil}} =
-               Apiary.DispatchedRunsFixtures.walked_claim(other_key, Dispatches.now())
-
-      assert id == explore.id
-
-      assert Apiary.DispatchedRunsFixtures.walked_claim(other_key, Dispatches.now()) ==
-               {:ok, :none}
-
-      assert run!(run).state == :waiting
-
-      # Its pool takes the oldest of the prebuilds held for it and the workspace's other
-      # runs.
-      later = queued!(ctx.scope)
-      run_id = run.id
-
-      assert {:ok, %{run: %{id: ^run_id}}} =
-               Apiary.DispatchedRunsFixtures.walked_claim(ctx.key, Dispatches.now())
-
-      assert {:ok, %{run: %{id: later_id}}} =
-               Apiary.DispatchedRunsFixtures.walked_claim(ctx.key, Dispatches.now())
-
-      assert later_id == later.id
-    end
-
-    test "ends collection_ended when its collection can no longer be built, and takes the next",
-         ctx do
-      workspace = workspace_fixture(ctx.scope.organisation)
-      ended = collection_fixture(ctx.scope)
-      unassigned = collection_fixture(ctx.scope)
-      moved = collection_fixture(ctx.scope)
-      bare = collection_fixture(ctx.scope)
-      cut = collection_fixture(ctx.scope)
-
-      runs =
-        for collection <- [ended, unassigned, moved, bare, cut],
-            do: prebuild!(collection, ctx.pool)
-
-      kept = collection_fixture(ctx.scope)
-      next = prebuild!(kept, ctx.pool)
-
-      now = Dispatches.now()
-
-      Repo.update_all(from(c in Collection, where: c.id == ^ended.id),
-        set: [ended_at: now, ended_reason: :disconnected]
-      )
-
-      Repo.update_all(from(c in Collection, where: c.id == ^unassigned.id),
-        set: [workspace_id: nil]
-      )
-
-      Repo.update_all(from(c in Collection, where: c.id == ^moved.id),
-        set: [workspace_id: workspace.id]
-      )
-
-      Repo.update_all(from(c in Collection, where: c.id == ^bare.id),
-        set: [target_collection_external_ref: nil, target_system: nil, target_path: nil]
-      )
-
-      Repo.update_all(from(c in Connection, where: c.id == ^cut.connection_id),
-        set: [state: :ended, ended_at: now, ended_reason: :adapter_reported]
-      )
-
-      :ok = Dispatches.subscribe(ctx.scope.workspace.id)
-
-      assert {:ok, %{run: %{id: id}, collection: %{id: kept_id}}} =
-               Apiary.DispatchedRunsFixtures.walked_claim(ctx.key, Dispatches.now())
-
-      assert {id, kept_id} == {next.id, kept.id}
-
-      for run <- runs do
-        assert %DispatchRun{state: :ended, end_cause: :collection_ended} = run!(run)
-        refute Repo.exists?(from d in Dispatch, where: d.dispatch_run_id == ^run.id)
-      end
-
-      assert_received {Dispatches, :changed}
-    end
-
-    test "a deleted pool's waiting prebuild holds no slot, and holds back no other claim nor the queue's order",
-         ctx do
-      other = pool_fixture(ctx.scope)
-      %{access_key: other_key} = enrolled_key_fixture(ctx.scope, other)
-      deleted = pool_fixture(ctx.scope)
-      collection = collection_fixture(ctx.scope)
-
-      held = prebuild!(collection, deleted)
-      explore = queued!(ctx.scope)
-      mine = prebuild!(collection, ctx.pool)
-      later = queued!(ctx.scope)
-      {:ok, _deleted} = Nodes.delete_node(ctx.scope, deleted)
-
-      # The other pools take the runs in the queue's order, the oldest held for none.
-      assert {:ok, %{run: %{id: first}}} =
-               Apiary.DispatchedRunsFixtures.walked_claim(other_key, Dispatches.now())
-
-      assert {:ok, %{run: %{id: second}}} =
-               Apiary.DispatchedRunsFixtures.walked_claim(ctx.key, Dispatches.now())
-
-      assert {:ok, %{run: %{id: third}}} =
-               Apiary.DispatchedRunsFixtures.walked_claim(ctx.key, Dispatches.now())
-
-      assert [first, second, third] == [explore.id, mine.id, later.id]
-
-      assert Apiary.DispatchedRunsFixtures.walked_claim(ctx.key, Dispatches.now()) == {:ok, :none}
-
-      assert Apiary.DispatchedRunsFixtures.walked_claim(other_key, Dispatches.now()) ==
-               {:ok, :none}
-
-      # It still waits, and counts toward no pool's slots.
-      assert run!(held).state == :waiting
-      assert Slots.held(deleted.id) == 0
-      assert Slots.held(ctx.pool.id) == 2
-      assert Slots.held(other.id) == 1
-    end
-
-    test "a prebuild whose collection no longer names an environment_ref ends, collection_ended, and none is handed out",
-         ctx do
-      collection = collection_fixture(ctx.scope)
-      run = prebuild!(collection, ctx.pool)
-
+  # Leaves `collection` out of the ones a claim reads for its target, for each case of the
+  # test above.
+  defp lose!(collection, change, workspace) do
+    {1, _rows} =
       Repo.update_all(from(c in Collection, where: c.id == ^collection.id),
-        set: [environment_ref: nil]
+        set: lost(change, workspace)
       )
 
-      assert Apiary.DispatchedRunsFixtures.walked_claim(ctx.key, Dispatches.now()) == {:ok, :none}
-      assert %DispatchRun{state: :ended, end_cause: :collection_ended} = run!(run)
+    :ok
+  end
 
-      # The claim's pick ended its record with it.
-      assert %Apiary.Runs.Run{state: "failed", reason: "collection_ended"} =
-               Repo.get_by!(Apiary.Runs.Run, dispatch_run_id: run.id)
-    end
+  defp lost(:ended, _workspace), do: [ended_at: Dispatches.now(), ended_reason: :disconnected]
+  defp lost(:unassigned, _workspace), do: [workspace_id: nil]
+  defp lost(:moved, workspace), do: [workspace_id: workspace.id]
+
+  defp lost(:bare, _workspace),
+    do: [target_collection_external_ref: nil, target_system: nil, target_path: nil]
+
+  defp lost(:no_ref, _workspace), do: [environment_ref: nil]
+
+  defp queued_of(%WorkItem{id: id}),
+    do: Repo.one!(from r in DispatchRun, where: r.work_item_id == ^id)
+
+  defp prebuilds,
+    do: Repo.aggregate(from(r in DispatchRun, where: r.step == ^DispatchRun.prebuild()), :count)
+
+  # Whether the waiting run `run` is held on a run that builds for `pool`.
+  defp held?(pool, %DispatchRun{id: id}) do
+    Repo.exists?(
+      from r in DispatchRun,
+        as: :run,
+        where: r.id == ^id,
+        where: exists(Apiary.Environments.held(pool.id))
+    )
   end
 
   describe "cancel_for_undo/1" do
@@ -991,6 +853,38 @@ defmodule Apiary.DispatchesTest do
       assert id == run.id
     end
 
+    @tag needs: [:factory, :registry]
+    test "a run that builds, of a pool deleted since its claim, waits again with its build at its lease's end, and another pool's claim gives it the build",
+         ctx do
+      collection = collection_fixture(ctx.scope)
+      building = ctx.scope |> target_work_item!(collection) |> queued_of()
+      dispatch = claimed!(ctx.key)
+
+      assert %DispatchRun{state: :claimed, pool_id: pool_id, environment_ref: "env-1"} =
+               run!(building)
+
+      assert pool_id == ctx.pool.id
+      {:ok, _} = Nodes.delete_node(ctx.scope, ctx.pool)
+
+      Dispatches.sweep(DateTime.add(dispatch.lease_until, -1, :microsecond))
+      assert run!(building).state == :claimed
+
+      Dispatches.sweep(dispatch.lease_until)
+      assert %DispatchRun{state: :waiting, environment_ref: "env-1"} = run!(building)
+      assert Slots.held(ctx.pool.id) == 0
+
+      other = pool_fixture(ctx.scope)
+      %{access_key: other_key} = enrolled_key_fixture(ctx.scope, other)
+
+      assert {:ok, %{run: %{id: id}}} =
+               Apiary.DispatchedRunsFixtures.walked_claim(other_key, dispatch.lease_until)
+
+      assert id == building.id
+      assert %DispatchRun{pool_id: other_id, environment_ref: "env-1"} = again = run!(building)
+      assert other_id == other.id
+      assert DispatchRun.builds?(again)
+    end
+
     test "a claim frees its pool's lapsed slots before it counts", ctx do
       pool = pool_fixture(ctx.scope, instance_limit: 1)
       %{access_key: key} = enrolled_key_fixture(ctx.scope, pool)
@@ -1248,8 +1142,7 @@ defmodule Apiary.DispatchesTest do
 
       # A dispatch whose claim ended its run before registering it keeps no lifetime
       # (`Apiary.Dispatches.Handover.end_claimed/3`), and is never handed over; once a
-      # machine shows up late for it, the net gives it the 1470 minutes of a step that is
-      # not a prebuild.
+      # machine shows up late for it, the net gives it the 1470 minutes of its step.
       queued!(ctx.scope)
       ended = claimed!(ctx.key)
       at = DateTime.add(ended.claimed_at, 1, :second)
@@ -1337,92 +1230,91 @@ defmodule Apiary.DispatchesTest do
     end
   end
 
-  describe "the sweep and a deleted pool's prebuilds" do
-    @describetag needs: :factory
+  describe "the end of a run that builds, lost on a deleted pool" do
+    @describetag needs: [:factory, :registry]
 
-    setup ctx do
-      %{collection: collection_fixture(ctx.scope), deleted: pool_fixture(ctx.scope)}
+    # A run that builds the image of a fresh collection for the pool of `ctx`, handed
+    # over, and a waiting run of a fresh work item of its target, held on it.
+    defp build_and_held!(ctx) do
+      build = build_handed_over!(ctx.scope, ctx.key)
+      held = ctx.scope |> target_work_item!(build.collection) |> queued_of()
+      true = held?(ctx.pool, held)
+      {build, held}
     end
 
-    defp queue_prebuild!(collection, pool) do
-      {:ok, run} = Repo.transact(fn -> Dispatches.queue_prebuild(collection, pool, "env-1") end)
-      run
-    end
-
-    # A waiting run of a fresh work item in Explore with the collection's target.
-    defp held!(ctx) do
-      ctx.scope
-      |> work_item_fixture(%{
-        target_system: ctx.collection.target_system,
-        target_path: ctx.collection.target_path
-      })
-      |> queue!()
+    # The pool of `ctx` deleted, then the run that builds lost by the lost-run check: its
+    # gateway never attached it by its run key's `attach_by`. A loss on a deleted pool is
+    # never a first loss that leaves the held runs waiting.
+    defp lose_on_deleted_pool!(ctx, build) do
+      {:ok, _deleted} = Nodes.delete_node(ctx.scope, ctx.pool)
+      Apiary.Runs.Liveness.check(DateTime.add(build.run.attach_by, 1, :second))
+      :ok
     end
 
     defp record!(collection, pool),
       do: Repo.get_by!(Record, source_collection_id: collection.id, pool_id: pool.id)
 
-    test "ends its waiting prebuild lost, records the build failed, lost, and ends the held runs build_failed",
+    test "records the build failed, lost, and ends the held runs build_failed; a run of another target waits",
          ctx do
-      prebuild = queue_prebuild!(ctx.collection, ctx.deleted)
-      mine = queue_prebuild!(ctx.collection, ctx.pool)
-      held = held!(ctx)
+      {build, held} = build_and_held!(ctx)
       unheld = queued!(ctx.scope)
-      {:ok, _deleted} = Nodes.delete_node(ctx.scope, ctx.deleted)
       :ok = Dispatches.subscribe(ctx.scope.workspace.id)
 
-      assert ctx.scope.workspace.id in Dispatches.sweep(Dispatches.now())
+      :ok = lose_on_deleted_pool!(ctx, build)
 
-      assert %DispatchRun{state: :ended, end_cause: :lost} = run!(prebuild)
+      assert %DispatchRun{state: :ended, end_cause: :lost} = run!(build.dispatch_run)
+      assert %Apiary.Runs.Run{state: "lost"} = Repo.get!(Apiary.Runs.Run, build.run.id)
 
-      assert %Record{failure_cause: :lost, failure_reason: nil, failed_at: %DateTime{}} =
-               record!(ctx.collection, ctx.deleted)
+      assert %Record{
+               failure_cause: :lost,
+               failure_reason: nil,
+               failed_at: %DateTime{},
+               lost_ref: nil
+             } = record!(build.collection, ctx.pool)
 
       assert %DispatchRun{state: :ended, end_cause: :build_failed, result_outcome: :error} =
                run!(held)
 
-      # The records of the runs that ended while they waited end with them, their numbers
-      # kept (`Apiary.Dispatches.Queued`).
-      assert %Apiary.Runs.Run{state: "cancelled", reason: "lost"} =
-               Repo.get_by!(Apiary.Runs.Run, dispatch_run_id: prebuild.id)
-
+      # The record of the held run ends with it, its number kept
+      # (`Apiary.Dispatches.Queued`).
       assert %Apiary.Runs.Run{state: "failed", reason: "build_failed"} =
                Repo.get_by!(Apiary.Runs.Run, dispatch_run_id: held.id)
 
-      # The live pool's prebuild and a run of another target wait.
-      assert run!(mine).state == :waiting
       assert run!(unheld).state == :waiting
       assert_received {Dispatches, :changed}
 
-      # A second sweep ends nothing more.
-      assert Dispatches.sweep(Dispatches.now()) == []
+      # A second check ends nothing more.
+      assert Apiary.Runs.Liveness.check(DateTime.add(build.run.attach_by, 2, :second)) == []
+      assert run!(unheld).state == :waiting
+      refute_received {Dispatches, :changed}
     end
 
-    @tag needs: [:factory, :workflow_model]
+    @tag needs: [:factory, :registry, :workflow_model]
     test "with the workflow model, a held run's end escalates its stage run_stopped", ctx do
-      queue_prebuild!(ctx.collection, ctx.deleted)
-      held = held!(ctx)
-      {:ok, _deleted} = Nodes.delete_node(ctx.scope, ctx.deleted)
+      {build, held} = build_and_held!(ctx)
+      public_id = Repo.get!(WorkItem, held.work_item_id).public_id
+      :ok = Apiary.WorkItems.subscribe(ctx.scope)
 
-      assert {:work_item, ctx.scope.workspace.id,
-              Repo.get!(WorkItem, held.work_item_id).public_id} in Dispatches.sweep(
-               Dispatches.now()
-             )
+      :ok = lose_on_deleted_pool!(ctx, build)
 
+      assert %DispatchRun{state: :ended, end_cause: :build_failed} = run!(held)
       assert %WorkItem{stage_state: :escalated} = Repo.get!(WorkItem, held.work_item_id)
+      assert_received {:work_items_changed, told}
+      assert public_id in told
 
       target = Repo.get!(WorkItem, held.work_item_id).target_path
 
       assert %Apiary.Stages.Escalation{cause: :run_stopped, points: points} =
                Repo.get_by!(Apiary.Stages.Escalation, work_item_id: held.work_item_id)
 
+      # The fix names the page of the run that built, which has the build's log.
       assert points == [
                %{
                  "text" =>
                    "The run stopped: it did not start, because the build of the environment for target #{target} failed.",
                  "action" => "run_again",
                  "fix" =>
-                   "Read why on the page of target #{target}, under Targets, then choose Rebuild there."
+                   "Read the build's log on the page of run #{build.run.public_id}, under Runs. Then choose Rebuild on the page of target #{target}, under Targets."
                }
              ]
     end
@@ -1430,16 +1322,14 @@ defmodule Apiary.DispatchesTest do
     # The stage runner cannot read the held run's questions: the run still ends with the
     # build's failure, and the stage sweep of the lost-run check moves the stage once they
     # can be read.
-    @tag needs: [:factory, :workflow_model]
+    @tag needs: [:factory, :registry, :workflow_model]
     test "with the workflow model, a held run with unreadable questions still ends", ctx do
-      queue_prebuild!(ctx.collection, ctx.deleted)
-      held = held!(ctx)
+      {build, held} = build_and_held!(ctx)
       work_item = Repo.get!(WorkItem, held.work_item_id)
       asked_run = Apiary.StagesFixtures.asked_before!(held)
       path = Apiary.StagesFixtures.unreadable_questions!(ctx.scope, work_item, asked_run)
-      {:ok, _deleted} = Nodes.delete_node(ctx.scope, ctx.deleted)
 
-      {_changed, log} = ExUnit.CaptureLog.with_log(fn -> Dispatches.sweep(Dispatches.now()) end)
+      {:ok, log} = ExUnit.CaptureLog.with_log(fn -> lose_on_deleted_pool!(ctx, build) end)
 
       assert log =~
                "stage end left for later, newest questions unreadable dispatch_run=#{held.id}"
@@ -1453,57 +1343,29 @@ defmodule Apiary.DispatchesTest do
     end
 
     test "ends no held run while a live pool has the image for the target", ctx do
-      prebuild = queue_prebuild!(ctx.collection, ctx.deleted)
-      held = held!(ctx)
+      {build, held} = build_and_held!(ctx)
+      other = pool_fixture(ctx.scope)
 
       Repo.insert!(%Record{
         organisation_id: ctx.scope.organisation.id,
         workspace_id: ctx.scope.workspace.id,
-        pool_id: ctx.pool.id,
-        source_collection_id: ctx.collection.id,
+        pool_id: other.id,
+        source_collection_id: build.collection.id,
         image: "registry.example.com/acme/env@sha256:" <> String.duplicate("3b9d", 16),
         size: 734_003_200,
         commit: "9c1e4a7b",
         built_at: DateTime.utc_now(),
         reported_ref: "env-1",
         built_ref: "env-1",
-        built_target_system: ctx.collection.target_system,
-        built_target_path: ctx.collection.target_path
+        built_target_system: build.collection.target_system,
+        built_target_path: build.collection.target_path
       })
 
-      {:ok, _deleted} = Nodes.delete_node(ctx.scope, ctx.deleted)
-      Dispatches.sweep(Dispatches.now())
+      :ok = lose_on_deleted_pool!(ctx, build)
 
-      assert %DispatchRun{state: :ended, end_cause: :lost} = run!(prebuild)
-      assert %Record{failure_cause: :lost} = record!(ctx.collection, ctx.deleted)
+      assert %DispatchRun{state: :ended, end_cause: :lost} = run!(build.dispatch_run)
+      assert %Record{failure_cause: :lost} = record!(build.collection, ctx.pool)
       assert run!(held).state == :waiting
-    end
-
-    @tag needs: [:factory, :registry]
-    test "ends a prebuild claimed before the deletion once its lease lapses, with its dispatch",
-         ctx do
-      %{access_key: key} = enrolled_key_fixture(ctx.scope, ctx.deleted)
-      prebuild = queue_prebuild!(ctx.collection, ctx.deleted)
-
-      assert {:ok, %{run: %{id: id}, dispatch: dispatch}} =
-               Apiary.DispatchedRunsFixtures.walked_claim(key, Dispatches.now())
-
-      assert id == prebuild.id
-      {:ok, _deleted} = Nodes.delete_node(ctx.scope, ctx.deleted)
-
-      # Before its lease lapses, the claimed prebuild is left as it is.
-      Dispatches.sweep(DateTime.add(dispatch.lease_until, -1, :second))
-      assert run!(prebuild).state == :claimed
-
-      Dispatches.sweep(dispatch.lease_until)
-
-      assert %DispatchRun{state: :ended, end_cause: :lost} = run!(prebuild)
-
-      assert %Dispatch{stale_at: %DateTime{}, slot_freed_at: %DateTime{}} =
-               ended = dispatch!(dispatch)
-
-      assert {ended.end_cause, ended.ended_at} == {:run_ended, dispatch.lease_until}
-      assert Slots.held(ctx.deleted.id) == 0
     end
   end
 

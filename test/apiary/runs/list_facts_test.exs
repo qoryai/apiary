@@ -67,11 +67,12 @@ defmodule Apiary.Runs.ListFactsTest do
       assert facts(scope, run).workflow == nil
     end
 
-    test "a prebuild is :prebuild, with no work item and no start", %{scope: scope} do
+    test "a run of the step prebuild from before has no workflow, no work item and no start",
+         %{scope: scope} do
       run = started_run(scope)
       queue_run!(scope, run, step: "prebuild")
 
-      assert %{workflow: :prebuild, work_item: nil, started_by: nil, stage: nil} =
+      assert %{workflow: nil, work_item: nil, started_by: nil, stage: nil} =
                facts(scope, run)
     end
   end

@@ -72,9 +72,10 @@ defmodule Apiary.Adapters.Collections do
   # it; the old target stays, as on a move. No target is made in a workspace marked for
   # deletion.
   #
-  # **Prebuilds**: neither a part nor an assign queues a build. A run of a collection's
-  # target waits for a node pool's build of the collection's `environment_ref`, which the
-  # pool's next claim queues (`Apiary.Environments`).
+  # **Builds**: neither a part nor an assign starts a build. The next run of a
+  # collection's target that a node pool's claim takes builds the collection's
+  # `environment_ref` for the pool, and the target's other runs wait for it
+  # (`Apiary.Environments`).
   #
   # **The end of a collection** is final: by `POST /v1/sources/disconnect`
   # (`disconnect/2`), by a listing of another connection of the adapter that names its

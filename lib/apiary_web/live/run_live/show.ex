@@ -1235,7 +1235,7 @@ defmodule ApiaryWeb.RunLive.Show do
                   {@run.configured_image}
                 </span>
                 <span :if={source == :configured} id="run-image-source" class="q-rail-sub">
-                  {gettext("Prebuilt for this target")}
+                  {gettext("Built for this target")}
                 </span>
               <% source -> %>
                 <span
@@ -1561,7 +1561,7 @@ defmodule ApiaryWeb.RunLive.Show do
 
   attr :default_policy, :boolean,
     default: false,
-    doc: "whether the reported digest is of the default policy a prebuild was given"
+    doc: "whether the reported digest is of the default policy a run that builds was given"
 
   attr :in_force, :any, default: nil, doc: "the version in force, only while the run is behind"
   attr :last_at, :any, default: nil
@@ -1667,7 +1667,7 @@ defmodule ApiaryWeb.RunLive.Show do
         ),
       default_policy:
         gettext(
-          "This prebuild ran under Qory Apiary's default policy, because this workspace had no policy version when the run started."
+          "This run built the environment image under Qory Apiary's default policy, because this workspace had no policy version when the run started."
         )
     }
   end
@@ -2678,14 +2678,14 @@ defmodule ApiaryWeb.RunLive.Show do
   defp assign_ending(socket), do: assign(socket, ending: nil)
 
   # A run that ended badly ends with the failed step of its preparation
-  # (`Preparation.stop_line/1`), or with the image a prebuild did not save
+  # (`Preparation.stop_line/1`), or with the image it reported and did not save
   # (`PreparationComponents.built_line/1`); else with the item the candidates find; else
-  # with its failed push or copy (`Preparation.push_line/1`); else, for a prebuild lost
-  # before its image arrived, that (`unsaved_ending/2`). A paused run ends with why it
-  # paused and the run that continues it, where one does (`ApiaryWeb.PauseWords`). A
-  # prebuild that ended in another state ends with the image it did not save, as one
-  # that completed whose report failed its check, or one cancelled before its image
-  # arrived. A step's ending has no `seq`.
+  # with its failed push or copy (`Preparation.push_line/1`); else, for a prebuild from
+  # before lost before its image arrived, that (`unsaved_ending/2`). A paused run ends
+  # with why it paused and the run that continues it, where one does
+  # (`ApiaryWeb.PauseWords`). A run that ended in another state ends with the image it
+  # did not save, as one that completed whose report failed its check, or a prebuild
+  # from before cancelled before its image arrived. A step's ending has no `seq`.
   defp assign_ending(socket, state, run, index) do
     preparation = socket.assigns.preparation
     scope = socket.assigns.current_scope
@@ -2732,7 +2732,7 @@ defmodule ApiaryWeb.RunLive.Show do
     end
   end
 
-  # A prebuild lost or cancelled before its image arrived ends with that
+  # A prebuild from before, lost or cancelled before its image arrived, ends with that
   # (`PreparationComponents.unsaved_line/1`) only when the header has no other line on its
   # end: the starter's outcome in the place of the state, or the end reason beside it.
   defp unsaved_ending(run, preparation) do

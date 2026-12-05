@@ -45,26 +45,21 @@ defmodule Apiary.Dispatches.RunEndTest do
     assert Map.take(record!(record), kept) == Map.take(record, kept)
   end
 
-  # No run of the queue for the collection but the prebuild that was handed over.
+  # No run of the queue builds the collection but the one handed over.
   defp assert_nothing_queued(%{collection: collection, handed: handed}) do
     assert Repo.all(
-             from r in DispatchRun, where: r.source_collection_id == ^collection.id, select: r.id
+             from r in DispatchRun,
+               where: r.source_collection_id == ^collection.id,
+               select: r.id
            ) == [handed.dispatch_run.id]
   end
 
   # A first loss of the collection's `environment_ref`: the record has it as `lost_ref`,
-  # and one more prebuild of it waits for the pool (`Apiary.Environments.build_failed/6`).
-  defp assert_queued_again(%{collection: collection, handed: handed, record: record}) do
+  # and no run is queued: the next claim of the pool gives a waiting run of the target the
+  # build again (`Apiary.Environments.build_failed/6`).
+  defp assert_first_loss(%{record: record} = ctx) do
     assert %Record{lost_ref: "env-1"} = Repo.get!(Record, record.id)
-
-    assert [%DispatchRun{state: :waiting, environment_ref: "env-1", pool_id: pool_id}] =
-             Repo.all(
-               from r in DispatchRun,
-                 where: r.source_collection_id == ^collection.id,
-                 where: r.id != ^handed.dispatch_run.id
-             )
-
-    assert pool_id == handed.dispatch_run.pool_id
+    assert_nothing_queued(ctx)
   end
 
   # The registered run of `dispatch_run` cancelled, `released`, as a release after the
@@ -102,19 +97,15 @@ defmodule Apiary.Dispatches.RunEndTest do
     :ok
   end
 
-  describe "backstop_seconds/2 and lifetime_minutes/2" do
+  describe "backstop_seconds/1 and lifetime_minutes/2" do
     # The seconds of sessions of `limits`: each session's setup, limit and margin.
     defp seconds(limits), do: limits |> Enum.map(&RunEnd.session_seconds/1) |> Enum.sum()
 
     test "a backstop is the first session's setup, limit and margin; fixed with no limit" do
       # 30 minutes of setup, the limit, and 90 minutes of margin.
-      assert Dispatches.backstop_seconds("workflow", 15) == (30 + 15 + 90) * 60
-      assert Dispatches.backstop_seconds("workflow", 30) == 150 * 60
-      assert Dispatches.backstop_seconds("workflow", nil) == 87_300
-      assert Dispatches.backstop_seconds("prebuild", nil) == 4500
-      assert Dispatches.backstop_seconds("prebuild", 30) == 4500
-      assert Dispatches.backstop_seconds("another_step", nil) == 87_300
-      assert Dispatches.backstop_seconds(nil, nil) == 87_300
+      assert Dispatches.backstop_seconds(15) == (30 + 15 + 90) * 60
+      assert Dispatches.backstop_seconds(30) == 150 * 60
+      assert Dispatches.backstop_seconds(nil) == 87_300
       assert RunEnd.session_seconds(90) == 210 * 60
     end
 
@@ -126,37 +117,49 @@ defmodule Apiary.Dispatches.RunEndTest do
       assert RunEnd.lifetime_minutes("workflow", seconds([30, 90, 30, 90, 30, 90, 30])) == 1255
     end
 
-    test "a lifetime is at most the contract's most; a prebuild's and a run's with no limit are fixed" do
+    test "a lifetime is at most the contract's most; a run's with no limit is fixed" do
       # 25 + 30 + 1440 + 90, and 25 + 2 × (30 + 1440 + 90).
       assert RunEnd.lifetime_minutes("workflow", seconds([1440])) == 1585
       assert RunEnd.lifetime_minutes("workflow", seconds([1440, 1440])) == 3145
       # 25 + 6 × 1560 is 9385 and 25 + 7 × 1560 is 10,945: 7 days, 10,080, at most.
       assert RunEnd.lifetime_minutes("workflow", seconds(List.duplicate(1440, 6))) == 9385
       assert RunEnd.lifetime_minutes("workflow", seconds(List.duplicate(1440, 7))) == 10_080
-      # The attach window and the fixed backstop: 25 + 1455, and 25 + 75.
+      # The attach window and the fixed backstop: 25 + 1455.
       assert RunEnd.lifetime_minutes("workflow", nil) == 1480
-      assert RunEnd.lifetime_minutes("prebuild", nil) == 100
-      assert RunEnd.lifetime_minutes("prebuild", seconds([1440])) == 100
+    end
+
+    test "a run that builds has the build's 4500 s, 75 minutes, more, within the contract's most" do
+      assert RunEnd.build_seconds() == 4500
+      # 25 + 30 + 15 + 90 + 75, and 25 + 1455 + 75.
+      assert RunEnd.lifetime_minutes("workflow", seconds([15]), true) == 235
+      assert RunEnd.lifetime_minutes("workflow", nil, true) == 1555
+      # 9385 + 75, and 7 days, 10,080, at most.
+      assert RunEnd.lifetime_minutes("workflow", seconds(List.duplicate(1440, 6)), true) == 9460
+      assert RunEnd.lifetime_minutes("workflow", seconds(List.duplicate(1440, 7)), true) == 10_080
     end
 
     test "a run attached at the end of the attach window, 25 minutes after its claim, keeps its whole backstop" do
       claimed_at = ~U[2026-11-27 10:00:00.000000Z]
       attached_at = DateTime.add(claimed_at, 25 * 60, :second)
 
-      for {step, limits, first} <- [
-            {"workflow", [15], 15},
-            {"workflow", [30, 90, 30], 30},
-            {"prebuild", nil, nil},
-            {"workflow", nil, nil}
+      # A run that builds has the build's seconds more on both.
+      for {limits, first, builds?} <- [
+            {[15], 15, false},
+            {[30, 90, 30], 30, false},
+            {nil, nil, false},
+            {[15], 15, true},
+            {nil, nil, true}
           ] do
-        backstop_at = DateTime.add(attached_at, Dispatches.backstop_seconds(step, first), :second)
-        lifetime = RunEnd.lifetime_minutes(step, limits && seconds(limits))
-        assert RunEnd.capped(backstop_at, claimed_at, lifetime) == backstop_at, step
+        build = if builds?, do: RunEnd.build_seconds(), else: 0
+        total = Dispatches.backstop_seconds(first) + build
+        backstop_at = DateTime.add(attached_at, total, :second)
+        lifetime = RunEnd.lifetime_minutes("workflow", limits && seconds(limits), builds?)
+        assert RunEnd.capped(backstop_at, claimed_at, lifetime) == backstop_at, inspect(limits)
       end
 
       # One second later, the end of the lifetime cuts the backstop of a run of one session.
       late = DateTime.add(attached_at, 1, :second)
-      backstop_at = DateTime.add(late, Dispatches.backstop_seconds("workflow", 15), :second)
+      backstop_at = DateTime.add(late, Dispatches.backstop_seconds(15), :second)
       lifetime = RunEnd.lifetime_minutes("workflow", seconds([15]))
       assert RunEnd.capped(backstop_at, claimed_at, lifetime) != backstop_at
     end
@@ -684,58 +687,85 @@ defmodule Apiary.Dispatches.RunEndTest do
     end
   end
 
-  describe "a prebuild after its handover" do
+  describe "a run that builds its target's environment image, after its handover" do
     @describetag needs: [:factory, :registry]
 
-    # A collection, the pool's environment record of it, `env-1` queued and a good build
-    # kept, and a prebuild of it queued for a pool with a gateway, claimed, said started
-    # and handed over: its registered run, its gateway not yet attached.
+    # A run of a fresh work item whose target a fresh collection names with `env-1`, given
+    # the build by its claim through a pool with a gateway, said started and handed over,
+    # its gateway not yet attached; then the record its claim made keeps a good build of
+    # `env-1` from before, for no target, so it serves no run.
     setup ctx do
       place = handover_place_fixture(ctx.scope)
-      collection = collection_fixture(ctx.scope)
+      build = build_handed_over!(ctx.scope, place.key)
+
+      {1, _rows} =
+        Repo.update_all(
+          from(r in Record,
+            where: r.pool_id == ^place.pool.id and r.source_collection_id == ^build.collection.id
+          ),
+          set: [
+            image: @image,
+            size: 734_003_200,
+            commit: "9c1e4a7b",
+            built_at: DateTime.utc_now(),
+            reported_ref: "env-1",
+            built_ref: "env-1"
+          ]
+        )
 
       record =
-        Repo.insert!(%Record{
-          organisation_id: ctx.scope.organisation.id,
-          workspace_id: ctx.scope.workspace.id,
-          pool_id: place.pool.id,
-          source_collection_id: collection.id,
-          image: @image,
-          size: 734_003_200,
-          commit: "9c1e4a7b",
-          built_at: DateTime.utc_now(),
-          reported_ref: "env-1",
-          built_ref: "env-1"
-        })
+        Repo.get_by!(Record, pool_id: place.pool.id, source_collection_id: build.collection.id)
 
-      {:ok, queued} =
-        Repo.transact(fn -> Dispatches.queue_prebuild(collection, place.pool, "env-1") end)
-
-      %{dispatch: dispatch, registered: run, run_code: code} = dispatched!(place.key)
-      run_key = redeemed_run_key!(code)
-      run = Repo.get!(Run, run.id)
+      run_key = redeemed_run_key!(build.run_code)
+      run = Repo.get!(Run, build.run.id)
 
       {gateway_key, _seed} = place.gateway_key
       {:ok, body} = Attach.parse(attach_body(run_key))
+      run_id = build.dispatch_run.run_id
 
       %{
         place: place,
-        collection: collection,
+        collection: build.collection,
         record: record,
-        handed: %{dispatch_run: queue_run!(queued), dispatch: dispatch!(dispatch), run: run},
+        handed: %{
+          dispatch_run: queue_run!(build.dispatch_run),
+          dispatch: dispatch!(build.dispatch),
+          run: run
+        },
         attach: fn ->
-          Attach.attach(gateway_key, queued.run_id, body, %{instance_id: instance_id()})
+          Attach.attach(gateway_key, run_id, body, %{instance_id: instance_id()})
         end
       }
     end
 
-    test "its attach sets its backstop 4500 s, 1 hour and 15 minutes, after it", ctx do
+    # The time limit of the first session in the run's documents, as its attach reads it;
+    # nil for none.
+    defp first_limit(%Run{run_documents: documents}),
+      do: Jason.decode!(documents)["time_limit_minutes"]
+
+    test "its attach sets its backstop at its first session's and the build's 4500 s after it",
+         ctx do
+      assert DispatchRun.builds?(ctx.handed.dispatch_run)
+      assert RunEnd.build_seconds() == 4500
       assert {:ok, %{run: run}} = ctx.attach.()
-      assert DateTime.diff(run.backstop_at, run.attached_at, :microsecond) == 4500 * 1_000_000
+
+      seconds = Dispatches.backstop_seconds(first_limit(ctx.handed.run)) + 4500
+      assert DateTime.diff(run.backstop_at, run.attached_at, :microsecond) == seconds * 1_000_000
+
+      # The machine's lifetime from the claim counts the build too, so it cuts nothing.
+      %Dispatch{claimed_at: claimed_at, machine_lifetime_minutes: lifetime} =
+        ctx.handed.dispatch
+
+      limit = first_limit(ctx.handed.run)
+      assert lifetime == RunEnd.lifetime_minutes("workflow", limit && seconds([limit]), true)
+
+      refute DateTime.compare(DateTime.add(claimed_at, lifetime * 60, :second), run.backstop_at) ==
+               :lt
     end
 
-    test "lost at its run key's attach_by records the build failed, lost, and queues it again",
+    test "lost at its run key's attach_by records the build failed, lost, and queues nothing",
          ctx do
+      held = [held!(ctx)]
       attach_by = ctx.handed.run.attach_by
 
       assert Liveness.check(attach_by) == []
@@ -750,7 +780,8 @@ defmodule Apiary.Dispatches.RunEndTest do
                record!(ctx.record)
 
       assert_build_kept(ctx)
-      assert_queued_again(ctx)
+      assert_first_loss(ctx)
+      assert_held_waiting(held)
     end
 
     test "ended by its backstop records the build failed, timed_out, queues nothing and ends the held runs",
@@ -788,7 +819,7 @@ defmodule Apiary.Dispatches.RunEndTest do
                lost_ref: nil
              } = record!(ctx.record)
 
-      # A build past its backstop failed: it is not queued again, and the runs held for
+      # A build past its backstop failed: no run is given it again, and the runs held for
       # it end.
       assert_build_kept(ctx)
       assert_nothing_queued(ctx)
@@ -800,7 +831,7 @@ defmodule Apiary.Dispatches.RunEndTest do
       assert record!(ctx.record) == ended
     end
 
-    test "silent 600 s after its attach records the build failed, lost, and queues it again",
+    test "silent 600 s after its attach records the build failed, lost, and queues nothing",
          ctx do
       assert {:ok, %{run: run}} = ctx.attach.()
       after_it = DateTime.add(run.attached_at, 601, :second)
@@ -813,7 +844,7 @@ defmodule Apiary.Dispatches.RunEndTest do
 
       assert %Run{state: "lost"} = run!(ctx.handed.run)
       assert_build_kept(ctx)
-      assert_queued_again(ctx)
+      assert_first_loss(ctx)
     end
 
     # Its fetch's exit, stored and folded onto the registered run.
@@ -832,10 +863,14 @@ defmodule Apiary.Dispatches.RunEndTest do
     end
 
     for {state, data} <- [
-          {"failed", %{"state" => "failed", "exit_code" => 1}},
+          {"failed", %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1}},
+          {"failed",
+           %{"state" => "failed", "reason" => "prebuilt_image_too_large", "exit_code" => 1}},
+          {"failed",
+           %{"state" => "failed", "reason" => "environment_image_missing", "exit_code" => 1}},
           {"lost", %{"state" => "failed", "reason" => "session_lost"}}
         ] do
-      test "its #{state} exit, once folded, ends it run_ended and records the build failed, #{state}",
+      test "its #{state} exit (#{data["reason"]}), once folded, ends it run_ended and records the build failed, #{state}",
            ctx do
         assert {:ok, %{run: _run}} = ctx.attach.()
         assert %Run{exit_state: unquote(state)} = exited!(ctx, unquote(Macro.escape(data)))
@@ -847,8 +882,8 @@ defmodule Apiary.Dispatches.RunEndTest do
 
         assert_build_kept(ctx)
 
-        # A lost build is queued once more; a failed one is not.
-        if cause == :lost, do: assert_queued_again(ctx), else: assert_nothing_queued(ctx)
+        # A first loss keeps the ref as lost; a failure does not. No run is queued.
+        if cause == :lost, do: assert_first_loss(ctx), else: assert_nothing_queued(ctx)
         assert Slots.held(ctx.place.pool.id) == 1
 
         # The lost-run check changes nothing of the queue or the record, and the pool's
@@ -860,17 +895,27 @@ defmodule Apiary.Dispatches.RunEndTest do
       end
     end
 
+    test "its failed exit for another reason records no failure, and the next claim gives a held run the build",
+         ctx do
+      held = [first | _rest] = [held!(ctx), held!(ctx)]
+      assert {:ok, %{run: _run}} = ctx.attach.()
+      exited!(ctx, %{"state" => "failed", "exit_code" => 1})
+
+      assert_ended(ctx.handed, :run_ended)
+      assert record!(ctx.record) == ctx.record
+      assert_nothing_queued(ctx)
+      assert_held_waiting(held)
+
+      %{run: retry} = dispatched!(ctx.place.key)
+      assert retry.id == first.id
+      assert DispatchRun.builds?(retry)
+    end
+
     # A waiting run of a fresh work item in Explore with the collection's target, held
     # for the pool's build of it.
     defp held!(ctx) do
-      work_item =
-        work_item_fixture(ctx.scope, %{
-          target_system: ctx.collection.target_system,
-          target_path: ctx.collection.target_path
-        })
-
-      {:ok, run} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
-      run
+      %{id: work_item_id} = target_work_item!(ctx.scope, ctx.collection)
+      Repo.one!(from r in DispatchRun, where: r.work_item_id == ^work_item_id)
     end
 
     # The runs held for the build, ended `build_failed` with the outcome `error`, never
@@ -885,7 +930,11 @@ defmodule Apiary.Dispatches.RunEndTest do
     end
 
     defp assert_held_waiting(runs),
-      do: for(run <- runs, do: assert(%DispatchRun{state: :waiting} = queue_run!(run)))
+      do:
+        for(
+          run <- runs,
+          do: assert(%DispatchRun{state: :waiting, environment_ref: nil} = queue_run!(run))
+        )
 
     test "its failed exit ends the runs held for its build build_failed, with the outcome error",
          ctx do
@@ -900,7 +949,7 @@ defmodule Apiary.Dispatches.RunEndTest do
       {:ok, unheld} = Repo.transact(fn -> Dispatches.queue(other, 1) end)
 
       assert {:ok, %{run: _run}} = ctx.attach.()
-      exited!(ctx, %{"state" => "failed", "exit_code" => 1})
+      exited!(ctx, %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1})
 
       assert %Record{failure_cause: :failed, lost_ref: nil} = record!(ctx.record)
       assert_held_ended(held)
@@ -924,60 +973,48 @@ defmodule Apiary.Dispatches.RunEndTest do
       })
 
       assert {:ok, %{run: _run}} = ctx.attach.()
-      exited!(ctx, %{"state" => "failed", "exit_code" => 1})
+      exited!(ctx, %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1})
 
       assert %Record{failure_cause: :failed} = record!(ctx.record)
       assert_held_ended(held)
     end
 
-    test "a first loss queues the build once more and the held runs wait; a second loss ends them",
+    test "a first loss leaves the held runs waiting, and the next claim gives one the build; a second loss ends the rest",
          ctx do
-      held = [held!(ctx)]
+      held = [first, second] = [held!(ctx), held!(ctx)]
       attach_by = ctx.handed.run.attach_by
       assert [%Run{state: "lost"}] = Liveness.check(DateTime.add(attach_by, 1, :microsecond))
 
-      assert_queued_again(ctx)
+      assert_first_loss(ctx)
       assert_held_waiting(held)
 
-      # The build queued again is claimed past the held run, and lost too.
-      %{dispatch: dispatch, registered: run} = dispatched!(ctx.place.key)
+      # The next claim gives the oldest held run the build, and it is lost too.
+      %{dispatch: dispatch, run: retry, registered: run} = dispatched!(ctx.place.key)
+      assert retry.id == first.id
+      assert %DispatchRun{environment_ref: "env-1"} = retry
+      assert DispatchRun.builds?(retry)
 
       assert Liveness.check(DateTime.add(run.attach_by, 1, :microsecond)) != []
       assert %Dispatch{end_cause: :lost} = dispatch!(dispatch)
       assert %Record{failure_cause: :lost, lost_ref: nil} = record!(ctx.record)
-      assert_held_ended(held)
-    end
-
-    test "a failed build ends no held run while another pool has the image for the target",
-         ctx do
-      held = [held!(ctx)]
-      other = pool_fixture(ctx.scope)
-
-      %Record{} = record = ctx.record
-
-      Repo.insert!(%{
-        record
-        | id: nil,
-          pool_id: other.id,
-          built_target_system: ctx.collection.target_system,
-          built_target_path: ctx.collection.target_path
-      })
-
-      assert {:ok, %{run: _run}} = ctx.attach.()
-      exited!(ctx, %{"state" => "failed", "exit_code" => 1})
-
-      assert %Record{failure_cause: :failed} = record!(ctx.record)
-      assert_held_waiting(held)
+      assert_held_ended([second])
     end
 
     for deleted? <- [false, true] do
-      test "a failed build ends the held runs while another pool's build waits (that pool deleted: #{deleted?})",
+      test "a failed build ends the held runs only where no live pool has the image for the target (the other pool deleted: #{deleted?})",
            ctx do
         held = [held!(ctx)]
         other = pool_fixture(ctx.scope)
 
-        {:ok, waiting} =
-          Repo.transact(fn -> Dispatches.queue_prebuild(ctx.collection, other, "env-1") end)
+        %Record{} = record = ctx.record
+
+        Repo.insert!(%{
+          record
+          | id: nil,
+            pool_id: other.id,
+            built_target_system: ctx.collection.target_system,
+            built_target_path: ctx.collection.target_path
+        })
 
         if unquote(deleted?) do
           {1, _rows} =
@@ -987,25 +1024,28 @@ defmodule Apiary.Dispatches.RunEndTest do
         end
 
         assert {:ok, %{run: _run}} = ctx.attach.()
-        exited!(ctx, %{"state" => "failed", "exit_code" => 1})
-        assert_held_ended(held)
-        assert %DispatchRun{state: :waiting} = queue_run!(waiting)
+        exited!(ctx, %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1})
+
+        assert %Record{failure_cause: :failed} = record!(ctx.record)
+
+        # A deleted pool's image serves no run: the held runs end.
+        if unquote(deleted?), do: assert_held_ended(held), else: assert_held_waiting(held)
       end
     end
 
     test "two pools whose builds fail one after the other: the first failure ends the held runs, once",
          ctx do
-      held = [held!(ctx)]
+      # The second pool's claim gives a run of the target the build for that pool, before
+      # the held run is queued.
       second = handover_place_fixture(ctx.scope)
-
-      {:ok, _queued} =
-        Repo.transact(fn -> Dispatches.queue_prebuild(ctx.collection, second.pool, "env-1") end)
-
+      _work_item = target_work_item!(ctx.scope, ctx.collection)
       %{run: other_build, registered: registered, run_code: code} = dispatched!(second.key)
       assert other_build.pool_id == second.pool.id
+      assert DispatchRun.builds?(other_build)
+      held = [held!(ctx)]
 
       assert {:ok, %{run: _run}} = ctx.attach.()
-      exited!(ctx, %{"state" => "failed", "exit_code" => 1})
+      exited!(ctx, %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1})
       assert_held_ended(held)
       ended = Enum.map(held, &queue_run!/1)
 
@@ -1021,7 +1061,12 @@ defmodule Apiary.Dispatches.RunEndTest do
       assert {:ok, %{run: _run}} =
                Attach.attach(gateway_key, other_build.run_id, body, %{instance_id: instance_id()})
 
-      event_fixture(registered, 9, "run.exited", %{"state" => "failed", "exit_code" => 1})
+      event_fixture(registered, 9, "run.exited", %{
+        "state" => "failed",
+        "reason" => "prebuild_failed",
+        "exit_code" => 1
+      })
+
       assert {:ok, %Run{state: "failed"}} = Projector.project(registered)
 
       assert %DispatchRun{state: :ended, end_cause: :run_ended} = queue_run!(other_build)
@@ -1061,14 +1106,19 @@ defmodule Apiary.Dispatches.RunEndTest do
       assert Slots.held(ctx.place.pool.id) == 1
     end
 
-    test "its failed exit whose end was not written: the lost-run check ends it run_ended, failed",
+    test "its failed build's exit whose end was not written: the lost-run check ends it run_ended, failed",
          ctx do
       assert {:ok, %{run: _run}} = ctx.attach.()
 
       # The exit folded, and the projection stopped before the end of the run of the queue.
       {1, _rows} =
         Repo.update_all(from(r in Run, where: r.id == ^ctx.handed.run.id),
-          set: [state: "failed", exit_state: "failed", exited_at: DateTime.utc_now()]
+          set: [
+            state: "failed",
+            exit_state: "failed",
+            exit_reason: "prebuild_failed",
+            exited_at: DateTime.utc_now()
+          ]
         )
 
       assert_live(ctx.handed)
@@ -1079,10 +1129,11 @@ defmodule Apiary.Dispatches.RunEndTest do
       assert_nothing_queued(ctx)
     end
 
-    test "its failed exit records nothing when the record's image is of a newer ref", ctx do
+    test "its failed build's exit records nothing when the record's image is of a newer ref",
+         ctx do
       assert {:ok, %{run: _run}} = ctx.attach.()
 
-      # The image on the record was built by a prebuild that took its ref after this one.
+      # The image on the record was built by a run that took its ref after this one.
       newer = DateTime.add(ctx.handed.dispatch_run.environment_ref_at, 60, :second)
 
       {1, _rows} =
@@ -1091,7 +1142,7 @@ defmodule Apiary.Dispatches.RunEndTest do
         )
 
       kept = record!(ctx.record)
-      exited!(ctx, %{"state" => "failed", "exit_code" => 1})
+      exited!(ctx, %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1})
       assert_ended(ctx.handed, :run_ended)
       assert record!(ctx.record) == kept
     end
@@ -1104,17 +1155,19 @@ defmodule Apiary.Dispatches.RunEndTest do
       assert record!(ctx.record) == ctx.record
     end
 
-    test "its slot, its machine never reported gone, is freed 100 and 60 minutes after its last sign of a machine",
+    # The safety net of the slot of `dispatch`, whose machine was never reported gone: its
+    # machine's lifetime and 60 minutes after its last sign of a machine.
+    defp net(%Dispatch{} = dispatch) do
+      last = Enum.max([dispatch.dispatched_at, dispatch.handed_over_at], DateTime)
+      DateTime.add(last, (dispatch.machine_lifetime_minutes + 60) * 60, :second)
+    end
+
+    test "its slot, its machine never reported gone, is freed its lifetime and 60 minutes after its last sign of a machine",
          ctx do
       assert {:ok, %{run: _run}} = ctx.attach.()
       exited!(ctx)
       assert_ended(ctx.handed, :run_ended)
-
-      %Dispatch{dispatched_at: dispatched_at, handed_over_at: handed_over_at} =
-        dispatch!(ctx.handed.dispatch)
-
-      last = Enum.max([dispatched_at, handed_over_at], DateTime)
-      net = DateTime.add(last, (100 + 60) * 60, :second)
+      net = net(dispatch!(ctx.handed.dispatch))
 
       Dispatches.sweep(DateTime.add(net, -1, :microsecond))
       assert Slots.held(ctx.place.pool.id) == 1
@@ -1124,15 +1177,10 @@ defmodule Apiary.Dispatches.RunEndTest do
       assert Slots.held(ctx.place.pool.id) == 0
     end
 
-    test "its slot, its run not ended and its machine never reported gone, is freed 100 and 60 minutes after its last sign of a machine",
+    test "its slot, its run not ended and its machine never reported gone, is freed its lifetime and 60 minutes after its last sign of a machine",
          ctx do
       assert {:ok, %{run: _run}} = ctx.attach.()
-
-      %Dispatch{dispatched_at: dispatched_at, handed_over_at: handed_over_at} =
-        dispatch!(ctx.handed.dispatch)
-
-      last = Enum.max([dispatched_at, handed_over_at], DateTime)
-      net = DateTime.add(last, (100 + 60) * 60, :second)
+      net = net(dispatch!(ctx.handed.dispatch))
 
       # The run still beats at the net, so the lost-run check leaves it live.
       beat!(ctx.handed.run, net)

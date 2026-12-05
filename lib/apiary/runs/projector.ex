@@ -173,7 +173,7 @@ defmodule Apiary.Runs.Projector do
   it. So is a run of a workspace's queue that has no events, queued or ended before it
   started: its state is the one recorded for it. A run that lost only its log events is rebuilt from the rest; its log chunks were
   deleted with them, and `projected_sequence` does not fall back to the first of the gaps
-  they left. A rebuild stores no image a prebuild reported (`dev.qory.run.built`): only
+  they left. A rebuild stores no image a run reported (`dev.qory.run.built`): only
   the projection that first folded the report stores it.
   """
   @spec rebuild(struct()) :: {:ok, struct()} | {:error, :not_found}
@@ -640,8 +640,8 @@ defmodule Apiary.Runs.Projector do
   # A run of a workspace's queue whose passes folded the `dev.qory.run.built` that counts,
   # its lowest sequence, has the image it reports stored, once its passes have committed
   # and before its end, in a separate transaction that holds the environment record of a
-  # prebuild (`Apiary.Dispatches.Built.record/1`), which stores nothing for a run that is
-  # not a prebuild. Only that pass stores it: a later pass, with a second report or
+  # run that builds (`Apiary.Dispatches.Built.record/1`), which stores nothing for a run
+  # its claim gave no build. Only that pass stores it: a later pass, with a second report or
   # without one, and a rebuild of the projection (`rebuild/1`) store nothing, so an image
   # cleared since because the registry lost it (`Apiary.Environments.forget_image/3`) is
   # not stored again. A failure is logged by run and the kind of the error, and the image
@@ -667,8 +667,8 @@ defmodule Apiary.Runs.Projector do
 
   # A run a workspace's queue handed over whose pass folded its exit ends the queue's run
   # with it, once its passes have committed, in a separate transaction that locks the
-  # queue's run before the registered run, after its work item or, for a prebuild, its
-  # environment record (`Apiary.Dispatches.RunEnd.run_ended/1`); the workspaces whose
+  # queue's run before the registered run, after its work item and, for a run that
+  # builds, its environment record (`Apiary.Dispatches.RunEnd.run_ended/1`); the workspaces whose
   # slots changed are told. A failure is logged and the lost-run check ends it at a later
   # tick (`Apiary.Dispatches.RunEnd.lose/3`).
   defp end_handed_over(%Run{dispatch_run_id: id, exited_at: %DateTime{}} = run)
@@ -753,8 +753,8 @@ defmodule Apiary.Runs.Projector do
     connections |> Map.values() |> Enum.map(& &1.denied) |> Enum.sum()
   end
 
-  # The run's target. A run of a workspace's queue has its work item's target, or a
-  # prebuild its collection's, by adapter and collection ref (`Target.dispatched/1`),
+  # The run's target. A run of a workspace's queue has its work item's target, or a run of
+  # the step `prebuild` from before its collection's, by adapter and collection ref (`Target.dispatched/1`),
   # made in the run's workspace where it has no row yet (`Target.id_of/3`). A target seen
   # before keeps its row, its public id and its address. Any other run has the one target
   # at the address as the run's labels contain it (`Apiary.Runs.Target.id_at/3`), none

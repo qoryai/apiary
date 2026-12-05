@@ -101,16 +101,18 @@ defmodule Apiary.Runs.Attach do
 
   # With the `factory` feature:
   #
-  # - Among the runs that have ended (5. above) is a prebuild whose run of the queue its
-  #   starter's `prebuilt` ended, to any attach but a repeat.
+  # - Among the runs that have ended (5. above) is a prebuild from before whose run of the
+  #   queue its starter's `prebuilt` ended, to any attach but a repeat.
   # - A run a workspace's queue handed over that is not a prebuild is given its target's
   #   prebuilt image: the image its claim read for it, the one the node pool that claimed
   #   it recorded for the run's target on its environment record
   #   (`Apiary.Environments.claim_image/2`), kept from the claim
   #   (`runs.configured_image`); for such a run its claim gave none, the image the pool
   #   recorded for the target its registration's labels name, read at the attach. Either
-  #   is fixed at the attach; that is the run given an image at the attach. A prebuild,
-  #   and a run with neither, is given no image and starts in the machine's default image.
+  #   is fixed at the attach; that is the run given an image at the attach. A prebuild
+  #   from before, and a run with neither, is given no image and starts in the machine's
+  #   default image; so does a run that builds its environment image, which its gateway
+  #   switches to the image it built.
   #   A run with no recorded image is given the configuration as stored, without the image
   #   a policy sets.
 
@@ -448,7 +450,7 @@ defmodule Apiary.Runs.Attach do
     with {:ok, settings, image} <-
            Registration.configuration(Sender.place_key(run, access_key), run.registration_labels,
              image: image(run, workspace, dispatched),
-             prebuild: prebuild?(dispatched),
+             builds: builds?(dispatched),
              run: run
            ) do
       {started_from, started_image} = started(image)
@@ -494,6 +496,7 @@ defmodule Apiary.Runs.Attach do
         limit: 1,
         select: %{
           step: r.step,
+          environment_ref: r.environment_ref,
           pool_id: d.pool_id,
           claimed_at: d.claimed_at,
           lifetime: d.machine_lifetime_minutes
@@ -501,8 +504,9 @@ defmodule Apiary.Runs.Attach do
     )
   end
 
-  defp prebuild?(%{step: step}), do: step == DispatchRun.prebuild()
-  defp prebuild?(nil), do: false
+  # Whether the run builds its environment image (`Apiary.Dispatches.DispatchRun.builds?/1`).
+  defp builds?(%{step: step, environment_ref: ref}) when step != @prebuild, do: is_binary(ref)
+  defp builds?(_dispatched), do: false
 
   # The image a run starts in: for a run a workspace's queue handed over, not a prebuild,
   # its target's image: the one its claim read for it (`runs.configured_image`,
@@ -510,9 +514,11 @@ defmodule Apiary.Runs.Attach do
   # the run's organisation (`Apiary.Environments.own_image/2`), as a claim made before
   # that check could read an image elsewhere, or, where its claim gave none, the image the
   # pool that claimed it recorded for the run's target, the one its registration's labels
-  # name (`Apiary.Environments.image_for/3`). Nil for a prebuild and for any other run,
-  # which start in the machine's default image.
+  # name (`Apiary.Environments.image_for/3`). Nil for a prebuild from before, for a run
+  # that builds its environment image, which its gateway switches to the image it built,
+  # and for any other run: each starts in the machine's default image.
   defp image(%Run{}, _workspace, %{step: @prebuild}), do: nil
+  defp image(%Run{}, _workspace, %{environment_ref: ref}) when is_binary(ref), do: nil
 
   defp image(%Run{} = run, workspace, %{pool_id: pool_id}) when is_binary(pool_id),
     do: target_image(run, workspace, pool_id)
@@ -533,20 +539,29 @@ defmodule Apiary.Runs.Attach do
   end
 
   # A run a workspace's queue handed over is lost should it have no exit by its backstop,
-  # nor, for a run that is not a prebuild, an outcome stored on it before a run of the
-  # queue was refused one (`Apiary.Dispatches.RunEnd`): from its attach, the setup, the
-  # time limit and the margin of its first session, the limit its documents have
-  # (`time_limit_minutes`), or its step's fixed backstop for a prebuild and a run with no
-  # limit (`Apiary.Dispatches.backstop_seconds/2`); at the latest when the lifetime its
+  # nor an outcome stored on it before a run of the queue was refused one
+  # (`Apiary.Dispatches.RunEnd`): from its attach, the setup, the time limit and the
+  # margin of its first session, the limit its documents have (`time_limit_minutes`), or
+  # the fixed backstop for a run with no limit (`Apiary.Dispatches.backstop_seconds/1`),
+  # with the time of the build for a run that builds; at the latest when the lifetime its
   # claim gave its machine ends (`Apiary.Dispatches.RunEnd.capped/3`). Any other run has
   # no such deadline.
   defp backstop_at(nil, _run, _now), do: nil
 
-  defp backstop_at(%{step: step} = dispatched, run, now) do
+  defp backstop_at(%{} = dispatched, run, now) do
     now
-    |> DateTime.add(Dispatches.backstop_seconds(step, first_limit(run)), :second)
+    |> DateTime.add(
+      Dispatches.backstop_seconds(first_limit(run)) + build_seconds(dispatched),
+      :second
+    )
     |> RunEnd.capped(dispatched.claimed_at, dispatched.lifetime)
   end
+
+  # The seconds of the build of a run that builds its target's environment image
+  # (`Apiary.Dispatches.RunEnd.build_seconds/0`), before its first session; none for any
+  # other run.
+  defp build_seconds(dispatched),
+    do: if(builds?(dispatched), do: RunEnd.build_seconds(), else: 0)
 
   # The time limit of the run's first session, its documents' `time_limit_minutes`; nil
   # for none.

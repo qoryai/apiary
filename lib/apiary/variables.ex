@@ -2,7 +2,7 @@ defmodule Apiary.Variables do
   @moduledoc """
   A workspace's variables: names and values for a run's process, set for the workspace or
   for one of its repositories (a target), resolved for each holder by
-  `Apiary.Variables.Resolution`. A run receives them, a prebuild excepted: when its claim registers it, the
+  `Apiary.Variables.Resolution`. A run receives them: when its claim registers it, the
   variables its workspace and target resolve to (`for_run/2`) are stored with it and
   sent in its run configuration's `variables`, as they are then. A later change reaches
   the next run.
@@ -145,9 +145,8 @@ defmodule Apiary.Variables do
   edition keeps one, the workspace, and the repository.
 
   Empty while the `secrets` feature is off. The claim that registers a run reads it once,
-  and refuses a run that is not a prebuild and has more than the run configuration takes: 126 names, or
-  64 KiB of names and values. A prebuild gets none of these variables: its image is shared
-  by the organisation's workspaces, so it holds no workspace's value.
+  and refuses a run that has more than the run configuration takes: 126 names, or
+  64 KiB of names and values.
   """
   @spec for_run(%Workspace{}, Target.t() | nil) :: %{String.t() => String.t()}
   def for_run(%Workspace{} = workspace, target \\ nil) do

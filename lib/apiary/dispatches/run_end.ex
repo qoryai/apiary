@@ -4,21 +4,21 @@ defmodule Apiary.Dispatches.RunEnd do
   # The end of a run of the queue once it was handed over (`Apiary.Dispatches.DispatchRun`,
   # `:handed_over`), with its dispatches and the slot its dispatch holds. The run registered
   # for it (`Apiary.Runs.Run`, whose `dispatch_run_id` names it) ends in one of four ways,
-  # a prebuild in one of three, and the first to come decides the end cause:
+  # and the first to come decides the end cause:
   #
   # - its exit once folded, whatever its state: `run_ended`, by the projection that folded
-  #   it, right after its pass (`run_ended/1`, from `Apiary.Runs.Projector`). A run that
-  #   is not a prebuild, ended so, has what it gave stored on the run of the queue in the
+  #   it, right after its pass (`run_ended/1`, from `Apiary.Runs.Projector`). A run ended
+  #   so has what it gave stored on the run of the queue in the
   #   same transaction (`Apiary.Dispatches.Settle`), read from the artifacts it pushed.
   #   No outcome is given to a run of the queue (`Apiary.Runs.Outcome` refuses
-  #   one); a run that is not a prebuild and has an outcome given before that rule ends
+  #   one); a run that has an outcome given before that rule ends
   #   `run_ended` as by its exit;
   # - its gateway's refusal, once folded (`refused/1`, from `Apiary.Runs.Projector`):
-  #   `run_refused`, for a run that is not a prebuild. The run did not start
+  #   `run_refused`. The run did not start
   #   (`dev.qory.run.refused`), so no retry can help: it is not queued again, and the
   #   refusal's code is kept as `end_detail`. The registered run stays failed with that
   #   code as its reason (`Apiary.Runs.Fold`). A refusal that comes after an exit or any
-  #   other end changes nothing, and a prebuild's refusal ends nothing of the queue;
+  #   other end changes nothing;
   # - the lost-run check (`lose/3`, from `Apiary.Runs.Liveness`): `lost`, for a run its
   #   gateway never attached by its `attach_by`, or with no exit by its `backstop_at`
   #   (**The backstop**). The check
@@ -31,45 +31,48 @@ defmodule Apiary.Dispatches.RunEnd do
   #   heartbeat or start revives it (`Apiary.Runs.Liveness`), with `silenced_at` set to
   #   when it ended; a run already past its backstop keeps it. It also ends, `run_ended`,
   #   one whose exit came and whose end was not written, should a projection have stopped
-  #   between its pass and its end, and, for a run that is not a prebuild, one whose exit
-  #   its projection skipped unfolded (`Apiary.Runs.Projector`). A run that is not a
-  #   prebuild whose refusal was folded and whose end was not written ends `run_refused`
-  #   the same way;
+  #   between its pass and its end, and one whose exit its projection skipped unfolded
+  #   (`Apiary.Runs.Projector`). A run whose refusal was folded and whose end was not
+  #   written ends `run_refused` the same way;
   # - its machine's log, when it arrives before the machine redeemed the run's code
   #   (`machine_stopped/1`, from `Apiary.Dispatches.MachineLogs`): `lost`, as the lost-run
   #   check ends it at the code's expiry, at once. The registered run fails,
   #   `machine_stopped` (`runs.start_failure`), where the check would mark it lost; the
   #   check ends `lost` such a run whose end was not written.
   #
-  # A prebuild the check ends `lost` records that end as its last build's failure, on the
-  # environment record of its collection and of its pool, the one that claimed it
+  # **A build.** A run that builds its target's environment image
+  # (`Apiary.Dispatches.DispatchRun.builds?/1`) and that the check ends `lost` records
+  # that end as its last build's failure, on the environment record of its collection
+  # and of its pool, the one that claimed it, which its claim made where there was none
   # (`Apiary.Environments.record_end_failure/3`): `lost` when its gateway never attached
   # it by its run key's `attach_by`, its machine stopped before it redeemed the run's code
-  # or it went silent, `timed_out` when nothing ended it by its backstop.
-  # Its run of the queue and its dispatch end `lost` either way. A prebuild its exit ends,
-  # `run_ended`, records its last build's failure there too when the exit is `failed` or
-  # `lost` (`Apiary.Runs.Fold.exit_state/2`), as that state; any other exit records no
-  # failure. The record keeps its last good build. The runs held for the build then go on
-  # as `Apiary.Environments.build_failed/6` says: the first loss of the collection's
-  # `environment_ref` (`lost`) queues one more prebuild of it for the pool; a failure
-  # (`failed` or `timed_out`) or a second loss ends the runs held for it `build_failed`,
-  # with the outcome `error`, unless another live pool keeps the image; a prebuild of
-  # another pool keeps no run held. A prebuild whose
-  # ref is older than the record's image's records no failure
+  # or it went silent, `timed_out` when nothing ended it by its backstop. Its run of the
+  # queue and its dispatch end `lost` either way. Such a run its exit ends, `run_ended`,
+  # records its last build's failure there too when the exit is `lost`, or `failed` with
+  # one of the reasons of a build (`@build_failures`: `prebuild_failed`,
+  # `prebuilt_image_too_large` or `environment_image_missing`), as that state; any other
+  # exit records no failure, and the next claim gives the build to a waiting run. Nor does
+  # any end of a run whose build was over before it (`build_over_at`). The
+  # record keeps its last good build. The runs held on the build then go on as
+  # `Apiary.Environments.build_failed/6` says: after the first loss of the collection's
+  # `environment_ref` (`lost`) they wait, and the next claim gives the build to one of
+  # them; a failure (`failed` or `timed_out`) or a second loss ends the runs held on it
+  # `build_failed`, with the outcome `error`, unless another live pool keeps the image. A
+  # run whose ref is older than the record's image's records no failure
   # (`Apiary.Environments.newer_build?/2`, asked under the record's lock), and ends all
-  # the same; so does a prebuild whose reported image is the record's
+  # the same; so does a run whose reported image is the record's
   # (`Apiary.Environments.built_by?/2`, `Apiary.Dispatches.Built`), as its build is the
-  # last good one, whether its report came before its end or comes after it.
+  # last good one, whether its report came before its end or comes after it. Every other
+  # end of such a run ends it as any run.
   #
-  # **An image missing.** A run that is not a prebuild, whose exit is `failed` with the
+  # **An image missing.** A run whose exit is `failed` with the
   # reason `image_missing` and that started in the image its pool's record gave it
   # (`runs.configured_image`), ends `run_ended` as any exit ends it, and then, in the same
   # transaction, the records of the pool that claimed it whose image is that image, built
-  # for the run's target, have their build cleared, and a prebuild of each record's
-  # collection is queued for the pool where one is due
+  # for the run's target, have their build cleared
   # (`Apiary.Environments.forget_image/3`). The next run of its take in is then queued
-  # with the attempt total raised by one, so the take in loses no attempt, and waits for
-  # that build (`Apiary.Dispatches.requeue_for_image/1`); a run that came from such a
+  # with the attempt total raised by one, so the take in loses no attempt, and a claim
+  # gives it, or the run it waits on, the build of that image (`Apiary.Dispatches.requeue_for_image/1`); a run that came from such a
   # requeue ends with no requeue. An end that finds such an exit with that image not held
   # (`hold/1` read the run before the exit was folded) ends nothing; the projection's end
   # or the next check ends it with the image held. An exit with one of Forager's other
@@ -77,7 +80,7 @@ defmodule Apiary.Dispatches.RunEnd do
   # `image_registry_unreachable`, ends as any exit ends it: a build or a new run pulls
   # from the same registry, so nothing is cleared or queued again.
   #
-  # **A pause.** A run that is not a prebuild, whose folded exit paused it
+  # **A pause.** A run whose folded exit paused it
   # (`Apiary.Runs.Run.paused?/1`: the reason `model_key_limit`, at its model keys' limit,
   # or `model_key_switch`), ends `run_ended` as any exit ends it, and then, in the same
   # transaction, the run that continues it is queued
@@ -94,9 +97,10 @@ defmodule Apiary.Dispatches.RunEnd do
   # was folded, ends nothing, and the next check ends it with the work item held.
   #
   # **The backstop.** The attach sets `backstop_at` to the attach and
-  # `backstop_seconds/2`: the setup, the time limit and the margin of the run's first
-  # session (`session_seconds/1`), or a prebuild's 4,500 seconds, or 87,300 for a run with
-  # no time limit. Each next-session answer of a shared run (`Apiary.Stages`) moves it to
+  # `backstop_seconds/1`: the setup, the time limit and the margin of the run's first
+  # session (`session_seconds/1`), or 87,300 for a run with no time limit; a run that
+  # builds its target's environment image has `build_seconds/0` more, for the build
+  # before its first session. Each next-session answer of a shared run (`Apiary.Stages`) moves it to
   # the answer's time and `session_seconds/1` of the next session's limit, where that is
   # later (`extend/3`): the next session's setup starts after the answer. Neither sets it
   # past the end of the lifetime the claim gave the run's machine (`capped/3`,
@@ -120,22 +124,27 @@ defmodule Apiary.Dispatches.RunEnd do
   #
   # **Locks.** The lost-run check and a projection's end first hold what `hold/1` holds,
   # from the run of the queue read without a lock, for its columns that never change. For
-  # a prebuild (`Apiary.Environments.hold_build/2`), in the order of
+  # a run that builds (`Apiary.Environments.hold_build/3`), in the order of
   # `Apiary.Dispatches.Slots`: the connections and then the collections of its target
-  # that name an `environment_ref` `FOR SHARE`, by id, as a Rebuild holds them; then the
-  # work items in Explore whose runs wait for its build `FOR KEY SHARE`, or `FOR UPDATE`
-  # with the workflow model on, by id; then its environment record `FOR UPDATE`, as a release holds it (`Apiary.Dispatches.Release`):
-  # so each of them and a Rebuild take turns at the record, a listing's part that holds a
+  # that name an `environment_ref` `FOR SHARE`, by id, as a Rebuild holds them; then its
+  # work item and the work items in Explore whose runs wait on its build, `FOR UPDATE`,
+  # by id, in one statement, as the end may write the work item's place in its stage or
+  # queue the run that continues a pause; then its environment record `FOR UPDATE`: so
+  # the end and a Rebuild take turns at the record, and a listing's part that holds a
   # collection `FOR NO KEY UPDATE` and a close that holds a work item `FOR UPDATE` take
-  # turns with the end before the record. With the workflow model off, a claim, which takes
-  # no held run and holds the collections it queues a build of `FOR SHARE` as well, never
-  # waits on the end for a run the end ends. With it on, a claim waits for the end at one
-  # of those work items once it writes a run of that work item a second time in its
-  # transaction, as its registration and an end at the claim do: Postgres then checks
+  # turns with the end before the record. A claim waits for the end at one of those work
+  # items once it writes a run of that work item a second time in its transaction, as
+  # its registration and an end at the claim do: Postgres then checks
   # `dispatch_runs.work_item_id` with a `FOR KEY SHARE` lock on the work item. A claim's
   # free that sets a lapsed run of that work item back to waiting, then takes it, can so
   # wait at the work item while the end waits for that run: Postgres aborts one side
   # (40P01), an aborted claim returns `{:error, :unavailable}`, and its caller retries.
+  # A claim also takes its workspace's run counter in its free before the record of a
+  # build, so it can wait at the record while an end that holds it waits at the counter:
+  # the end of a run that builds once its build is over or its collection's ref moved
+  # on, with the workflow model, for the next run of its stage, and the end of a run
+  # whose image was missing, for the next run of its take in. Postgres refuses one side; a refused end writes nothing, and the lost-run check
+  # ends the run at its next tick (the lock order in `Apiary.Dispatches.Slots`).
   # For any other run, its work item
   # `FOR KEY SHARE`, which a release and a close hold `FOR UPDATE` before the run of the
   # queue: so the end and either of them take turns at the work item. A run whose folded
@@ -145,11 +154,9 @@ defmodule Apiary.Dispatches.RunEnd do
   # (`Apiary.Environments.hold_missing/3`), as a Rebuild holds them; then its work item
   # `FOR UPDATE`, as `Apiary.Dispatches.queue_next/3` holds it before it reads the take
   # in's runs, since the end inserts the next run of the take in; then those records
-  # `FOR UPDATE` (`Apiary.Environments.lock_missing/3`). The prebuild it queues inserts a
-  # run of the queue whose foreign key takes `FOR KEY SHARE` on its collection, which the
-  # end then holds already: a listing's part or an assign, which holds its collections
-  # `FOR NO KEY UPDATE`, waits for the end at the connection or at the collection, and never
-  # holds what the end waits for. A release, a close or a next run of the work item waits
+  # `FOR UPDATE` (`Apiary.Environments.lock_missing/3`): a listing's part or an assign,
+  # which holds its collections `FOR NO KEY UPDATE`, waits for the end at the connection
+  # or at the collection, and never holds what the end waits for. A release, a close or a next run of the work item waits
   # for the end at the work item. For any other run with the workflow model off,
   # `FOR KEY SHARE` is enough on the work item: the end writes no work item and inserts
   # no run of it, it only writes the run of the queue, and a release or a close still
@@ -190,16 +197,20 @@ defmodule Apiary.Dispatches.RunEnd do
   @type held_build ::
           {:build, Record.t() | nil, [Apiary.Adapters.Collection.t()], [Ecto.UUID.t()]}
 
-  @prebuild DispatchRun.prebuild()
+  # The reasons of a `failed` exit that end a run's build of its environment image as
+  # failed (the run contract's outcome).
+  @build_failures ~w(prebuild_failed prebuilt_image_too_large environment_image_missing)
   # The reason of a run's exit whose image the registry does not have.
   @image_missing "image_missing"
 
   # The seconds from its attach by which a run with no time limit has its exit, or is
-  # lost: a prebuild's 1 hour and 15 minutes, and for any other step 24 hours and 15
-  # minutes, the longest time limit (1440 minutes, `Apiary.TimeLimits`) and a margin. Its
-  # claim lets its machine live the attach window and these (`lifetime_minutes/2`).
-  @backstops %{"prebuild" => 4500}
+  # lost: 24 hours and 15 minutes, the longest time limit (1440 minutes,
+  # `Apiary.TimeLimits`) and a margin. Its claim lets its machine live the attach window
+  # and these (`lifetime_minutes/3`).
   @default_backstop 87_300
+  # The seconds a run that builds its target's environment image has beside its sessions
+  # for the build: 1 hour and 15 minutes.
+  @build_seconds 4500
   # The minutes a run takes beside its sessions' time limits, from qory's limits:
   # - the attach window, 25 minutes, once per run: the run code works for 15 minutes
   #   after the claim (`Apiary.Runs.RunCode.ttl_seconds/0`), and the run key its
@@ -225,15 +236,20 @@ defmodule Apiary.Dispatches.RunEnd do
   # The runs of the queue one check looks at at most; the rest wait for the next.
   @batch 100
 
-  # backstop_seconds/2 is the seconds after its attach by which a run of `step` whose
-  # first session has the time limit `minutes` has its exit, or is lost: the setup, the
-  # limit and the margin of one session (`session_seconds/1`). A prebuild, and a run with
-  # no time limit (nil), has the fixed backstop of its step.
+  # backstop_seconds/1 is the seconds after its attach by which a run whose first session
+  # has the time limit `minutes` has its exit, or is lost: the setup, the limit and the
+  # margin of one session (`session_seconds/1`). A run with no time limit (nil) has the
+  # fixed backstop.
   @doc false
-  @spec backstop_seconds(String.t() | nil, pos_integer | nil) :: pos_integer
-  def backstop_seconds(@prebuild, _minutes), do: Map.fetch!(@backstops, @prebuild)
-  def backstop_seconds(_step, minutes) when is_integer(minutes), do: session_seconds(minutes)
-  def backstop_seconds(step, nil), do: Map.get(@backstops, step, @default_backstop)
+  @spec backstop_seconds(pos_integer | nil) :: pos_integer
+  def backstop_seconds(minutes) when is_integer(minutes), do: session_seconds(minutes)
+  def backstop_seconds(nil), do: @default_backstop
+
+  # build_seconds/0 is the seconds a run that builds its target's environment image has
+  # beside its sessions for the build, from its attach (`@build_seconds`).
+  @doc false
+  @spec build_seconds() :: pos_integer
+  def build_seconds, do: @build_seconds
 
   # session_seconds/1 is the seconds a session whose time limit is `minutes` may take from
   # the attach, or from the next-session answer that starts it: its setup, its limit and
@@ -243,27 +259,35 @@ defmodule Apiary.Dispatches.RunEnd do
   def session_seconds(minutes) when is_integer(minutes) and minutes > 0,
     do: (@setup_minutes + minutes + @margin_minutes) * 60
 
-  # lifetime_minutes/2 is the minutes the machine of a claim of a run of the queue of
+  # lifetime_minutes/3 is the minutes the machine of a claim of a run of the queue of
   # `step` may live, the claim answer's `max_lifetime_minutes`, for `seconds`, the seconds
   # of the most sessions the run can run, each session's setup, limit and margin
   # (`Apiary.Stages.session_seconds/3`): the attach window once, then those sessions, at
   # most the contract's most
   # (`Apiary.Dispatches.DispatchRun.max_machine_lifetime_minutes/0`), and never below the
-  # contract's least, 15, as one session takes more than 120. A prebuild, and a run with
-  # no limits (nil), has the attach window and the fixed backstop of its step: 100 and
-  # 1480 minutes. So the run's backstop, set at its attach and moved at each next session,
+  # contract's least, 15, as one session takes more than 120. A run with no limits (nil)
+  # has the attach window and the fixed backstop: 1480 minutes. A run that builds
+  # (`builds?` true) has `build_seconds/0` more, within the same most. So the run's
+  # backstop, set at its attach and moved at each next session,
   # comes before its machine powers off, however late in the attach window the run
   # attaches.
   @doc false
-  @spec lifetime_minutes(String.t(), pos_integer | nil) :: pos_integer
-  def lifetime_minutes(@prebuild, _seconds),
-    do: @attach_minutes + div(backstop_seconds(@prebuild, nil), 60)
+  @spec lifetime_minutes(String.t(), pos_integer | nil, boolean) :: pos_integer
+  def lifetime_minutes(step, seconds, builds? \\ false)
 
-  def lifetime_minutes(step, seconds) when is_binary(step) and is_integer(seconds),
-    do: min(@attach_minutes + div(seconds, 60), DispatchRun.max_machine_lifetime_minutes())
+  def lifetime_minutes(step, seconds, builds?)
+      when is_binary(step) and is_integer(seconds) and is_boolean(builds?),
+      do:
+        min(
+          @attach_minutes + div(seconds + build(builds?), 60),
+          DispatchRun.max_machine_lifetime_minutes()
+        )
 
-  def lifetime_minutes(step, nil) when is_binary(step),
-    do: @attach_minutes + div(backstop_seconds(step, nil), 60)
+  def lifetime_minutes(step, nil, builds?) when is_binary(step) and is_boolean(builds?),
+    do: @attach_minutes + div(backstop_seconds(nil) + build(builds?), 60)
+
+  defp build(true), do: @build_seconds
+  defp build(false), do: 0
 
   # capped/3 is `at`, a backstop, or the end of the lifetime of the machine of the claim
   # made at `claimed_at` when that comes first: `minutes`, the lifetime the claim kept on
@@ -346,12 +370,14 @@ defmodule Apiary.Dispatches.RunEnd do
 
   # hold/1 locks what an end of the run of the queue `dispatch_run_id` locks before the
   # run of the queue, inside the caller's transaction, from the run of the queue read
-  # without a lock, for its columns that never change. For a prebuild, what
-  # `Apiary.Environments.hold_build/2` holds: the collections of its target `FOR SHARE`,
-  # the work items whose runs wait for its build `FOR KEY SHARE` (`FOR UPDATE` with the
-  # workflow model on), then its environment
-  # record `FOR UPDATE`, returned as `{:build, record, collections, work_item_ids}`. For
-  # any other run, its work item `FOR KEY SHARE`, or `FOR UPDATE` with the workflow model
+  # without a lock, for its columns that are fixed from its handover on: its work item
+  # and the build its claim set (`source_collection_id`, `pool_id`, `environment_ref`).
+  # The ends that call it end only a run handed over. For a run that builds, what
+  # `Apiary.Environments.hold_build/3` holds: the collections of its target `FOR SHARE`,
+  # its work item and the work items whose runs wait on its build `FOR UPDATE`, then its
+  # environment record `FOR UPDATE`, returned as `{:build, record, collections,
+  # work_item_ids}`, the ids of the waiting ones. Such a run's configuration names no
+  # image, so its exit never says its image was missing. For any other run, its work item `FOR KEY SHARE`, or `FOR UPDATE` with the workflow model
   # on, and nil returned: an end
   # that writes the run of the queue twice in its transaction makes Postgres check
   # `dispatch_runs_work_item_id_fkey` again at the second write, with that same lock on
@@ -362,8 +388,8 @@ defmodule Apiary.Dispatches.RunEnd do
   # those records `FOR UPDATE` (`Apiary.Environments.lock_missing/3`), returned as
   # `{:image_missing, records, collections}`; both empty when the run's pool or target is
   # not found. For such a run whose registered run paused (`paused?/1`), its work item
-  # `FOR UPDATE`, returned as `:paused`. A prebuild has no work item
-  # (`dispatch_runs_step_shape_check`). nil for no run.
+  # `FOR UPDATE`, returned as `:paused`. nil for no run, and for a run of the step
+  # `prebuild`, which has no work item and has ended.
   @doc false
   @spec hold(Ecto.UUID.t() | nil) :: held_build | held_missing | :paused | nil
   def hold(nil), do: nil
@@ -373,15 +399,16 @@ defmodule Apiary.Dispatches.RunEnd do
 
     from(d in DispatchRun,
       where: d.id == ^dispatch_run_id,
-      select: {d.step, d.pool_id, d.source_collection_id, d.work_item_id}
+      select: {d.environment_ref, d.pool_id, d.source_collection_id, d.work_item_id}
     )
     |> Repo.one()
     |> case do
-      {@prebuild, pool_id, collection_id, nil}
-      when is_binary(pool_id) and is_binary(collection_id) ->
-        Environments.hold_build(pool_id, collection_id)
+      {ref, pool_id, collection_id, work_item_id}
+      when is_binary(ref) and is_binary(pool_id) and is_binary(collection_id) and
+             is_binary(work_item_id) ->
+        Environments.hold_build(pool_id, collection_id, work_item_id)
 
-      {_step, _pool_id, _collection_id, work_item_id} when is_binary(work_item_id) ->
+      {_ref, _pool_id, _collection_id, work_item_id} when is_binary(work_item_id) ->
         case missing(dispatch_run_id) do
           nil ->
             if paused?(dispatch_run_id) do
@@ -446,14 +473,15 @@ defmodule Apiary.Dispatches.RunEnd do
 
   # finish/5 ends `dispatch_run`, locked by `lock/1` in the caller's transaction, with
   # `cause`, when it is still handed over and `run` is its registered run, locked after it,
-  # and, for a prebuild that ends `lost` or by a `failed` or `lost` exit, records its last
-  # build as failed on the record of `held`, what `hold/1` held before, then queues the
-  # build once more or ends the runs held for it (the moduledoc). Ended `run_ended`, or
+  # and, for a run that builds and ends `lost` or by an exit that fails its build,
+  # records its last build as failed on the record of `held`, what `hold/1` held before,
+  # then leaves the runs held on it waiting for one more build or ends them (the
+  # moduledoc). Ended `run_ended`, or
   # `lost` with questions left open, what the run gave is stored
   # (`Apiary.Dispatches.Settle`); a run
   # whose exit says its image was missing, with `held` `{:image_missing, records,
-  # collections}`, then has that image cleared, its build queued and the next run of its
-  # take in queued (the moduledoc). Such a run whose image `hold/1` did not hold ends
+  # collections}`, then has that image cleared and the next run of its take in queued
+  # (the moduledoc). Such a run whose image `hold/1` did not hold ends
   # nothing. The ids of the workspaces whose slots or queue changed, and the work items
   # to tell, for the caller to tell once its transaction commits
   # (`Apiary.Dispatches.broadcast/1`); none otherwise.
@@ -493,8 +521,6 @@ defmodule Apiary.Dispatches.RunEnd do
   # Hand-over: with the workflow model, the stage runner acts on the run's end
   # (`Apiary.Stages.run_ended/1`), after a requeue for a missing image, which it then reads
   # as the stage's newest run.
-  defp staged(%DispatchRun{step: @prebuild}), do: []
-
   defp staged(%DispatchRun{id: id}),
     do: if(Apiary.Stages.on?(), do: Apiary.Stages.run_ended(id), else: [])
 
@@ -506,11 +532,10 @@ defmodule Apiary.Dispatches.RunEnd do
 
   defp settled(_dispatch_run, _run, _cause, _now), do: []
 
-  # A run that is not a prebuild whose locked registered run says its image was missing,
+  # A run whose locked registered run says its image was missing,
   # while `held` is not what `hold/1` holds for such a run: `hold/1` read the run before
   # its exit was folded, and neither that image's records nor their collections are
   # held.
-  defp missing_unheld?(%DispatchRun{step: @prebuild}, _run, _held), do: false
   defp missing_unheld?(_dispatch_run, _run, {:image_missing, _records, _collections}), do: false
 
   defp missing_unheld?(_dispatch_run, %Run{} = run, _held), do: missing_exit?(run)
@@ -524,9 +549,9 @@ defmodule Apiary.Dispatches.RunEnd do
 
   defp missing_exit?(%Run{}), do: false
 
-  # A run that is not a prebuild ended by its exit, `failed` with the reason
-  # `image_missing`, whose records and collections `hold/1` held: that image cleared, a
-  # build queued, and the next run of its take in queued with one more attempt, unless
+  # A run ended by its exit, `failed` with the reason
+  # `image_missing`, whose records and collections `hold/1` held: that image cleared, and
+  # the next run of its take in queued with one more attempt, unless
   # the run came from such a requeue (the moduledoc) or a member cancelled it
   # (`Apiary.Runs.Run.cancel_requested?/1`): its image is still cleared, as the pool
   # lacks it, and no run follows it. The workspaces whose queue changed, and the work
@@ -539,8 +564,8 @@ defmodule Apiary.Dispatches.RunEnd do
          now
        ) do
     if missing_exit?(run) do
-      queued = Enum.map(Environments.forget_image(records, collections, now), & &1.workspace_id)
-      queued ++ requeue_for_image(dispatch_run, run)
+      :ok = Environments.forget_image(records, collections, now)
+      requeue_for_image(dispatch_run, run)
     else
       []
     end
@@ -557,21 +582,19 @@ defmodule Apiary.Dispatches.RunEnd do
     end
   end
 
-  # A run that is not a prebuild whose locked registered run paused, while its work item
+  # A run whose locked registered run paused, while its work item
   # is not held `FOR UPDATE`: `hold/1` read the run before its exit was folded, with the
   # workflow model off.
-  defp paused_unheld?(%DispatchRun{step: @prebuild}, _run, _held), do: false
   defp paused_unheld?(_dispatch_run, _run, :paused), do: false
+  defp paused_unheld?(_dispatch_run, _run, {:build, _record, _collections, _ids}), do: false
 
   defp paused_unheld?(_dispatch_run, %Run{} = run, _held),
     do: Run.paused?(run) and not Apiary.Stages.on?()
 
-  # A run that is not a prebuild ended by its exit at its model keys' limit: the run that
+  # A run ended by its exit at its model keys' limit: the run that
   # continues it queued (the moduledoc), unless a member cancelled it
   # (`Apiary.Runs.Run.cancel_requested?/1`), which then changes nothing more. The
   # workspaces whose queue changed, and the work item to tell.
-  defp paused(_held, %DispatchRun{step: @prebuild}, _run, _cause, _now), do: []
-
   defp paused(_held, %DispatchRun{} = dispatch_run, %Run{} = run, :run_ended, now) do
     if Run.paused?(run) and not Run.cancel_requested?(run) do
       providers = Run.session_provider_ids(run, run.paused_session)
@@ -630,8 +653,6 @@ defmodule Apiary.Dispatches.RunEnd do
 
   # The refusal's code, which the fold kept as the run's reason (`Apiary.Runs.Fold`); nil
   # for any other cause.
-  defp unformed_outcome(%DispatchRun{step: @prebuild}, _cause), do: []
-
   defp unformed_outcome(%DispatchRun{}, cause),
     do: if(cause in Apiary.Dispatches.Handover.unformed(), do: [result_outcome: :error], else: [])
 
@@ -694,8 +715,8 @@ defmodule Apiary.Dispatches.RunEnd do
     changed
   end
 
-  # refused/1 ends the run of the queue of `run`, a run that is not a prebuild whose
-  # projection folded a refusal, `run_refused`, in a separate transaction: with the
+  # refused/1 ends the run of the queue of `run`, a run whose projection folded a
+  # refusal, `run_refused`, in a separate transaction: with the
   # workflow model, its work item locked first; then the run of the queue, then the
   # registered run. It changes nothing when the run of the
   # queue is not handed over any more, or when an exit came, stored or folded, which ends
@@ -712,7 +733,7 @@ defmodule Apiary.Dispatches.RunEnd do
         # order every path keeps.
         if Apiary.Stages.on?(), do: :ok = Apiary.Stages.hold_work_item(dispatch_run_id)
 
-        with %DispatchRun{state: :handed_over, step: step} = dispatch_run when step != @prebuild <-
+        with %DispatchRun{state: :handed_over} = dispatch_run <-
                lock(dispatch_run_id),
              %Run{} = run <- locked_run(run_id),
              true <- refused?(run) do
@@ -733,7 +754,7 @@ defmodule Apiary.Dispatches.RunEnd do
   # code unredeemed, with no exit, refusal, outcome or release. The registered run fails,
   # `machine_stopped` (`start_failure`), with the dispatch as its `dispatch_id`, and the
   # run of the queue and the dispatch end `lost`, as the lost-run check ends them at the
-  # code's expiry (`lose/3`), with what that end does for a prebuild's build. In a
+  # code's expiry (`lose/3`), with what that end does for a run's build. In a
   # separate transaction, the run of the queue locked first, then the registered run.
   # Nothing changes for a dispatch not handed over, of a run of the queue not handed over
   # any more, or of a run that redeemed its code. The ids of the workspaces whose slots
@@ -823,10 +844,8 @@ defmodule Apiary.Dispatches.RunEnd do
         on: r.dispatch_run_id == d.id,
         where: fragment("? = 'handed_over'", d.state),
         where:
-          (d.step != ^@prebuild and
-             (not is_nil(r.outcome_state) or not is_nil(r.exited_at) or not is_nil(r.exit_state) or
-                not is_nil(r.refused_at))) or
-            (d.step == ^@prebuild and (not is_nil(r.exited_at) or not is_nil(r.exit_state))) or
+          not is_nil(r.outcome_state) or not is_nil(r.exited_at) or not is_nil(r.exit_state) or
+            not is_nil(r.refused_at) or
             not is_nil(r.released_at) or not is_nil(r.start_failure) or
             (is_nil(r.attached_at) and r.attach_by < ^now) or
             r.backstop_at < ^now or
@@ -871,8 +890,8 @@ defmodule Apiary.Dispatches.RunEnd do
   end
 
   # The rules again, under the locks: an exit that came meanwhile ends it as its run's
-  # end, and an attach that came meanwhile leaves it to its backstop. A
-  # prebuild's record is held first, and a prebuild lost records its build as failed.
+  # end, and an attach that came meanwhile leaves it to its backstop. The record of a run
+  # that builds is held first, and such a run lost records its build as failed.
   # A silent run is lost for good first (`silenced/2`), and returned beside the ids.
   defp lose_one(id, now) do
     held = hold(id)
@@ -950,17 +969,21 @@ defmodule Apiary.Dispatches.RunEnd do
     |> Repo.update!()
   end
 
-  # A prebuild lost: its build failed, `lost` at its run key's `attach_by`, never
+  # A run that builds, lost: its build failed, `lost` at its run key's `attach_by`, never
   # attached, once its machine stopped before it redeemed the run's code, or once silent,
-  # else `timed_out` at its backstop. A prebuild its exit
-  # ended: its build failed, `failed` or `lost` as its exit, when the exit is one of those
-  # two; any other exit records nothing. The last good build kept either way; the runs
-  # held for the build go on as `Apiary.Environments.build_failed/6` says. A prebuild
-  # whose ref is older than the record's image's, or whose reported image is the
-  # record's, records nothing.
+  # else `timed_out` at its backstop. Such a run its exit ended: its build failed,
+  # `failed` for a `failed` exit with a reason of a build, `lost` for a `lost` exit; any
+  # other exit records nothing. The last good build kept either way; the runs held on the
+  # build go on as `Apiary.Environments.build_failed/6` says. A run whose ref is older
+  # than the record's image's, or whose reported image is the record's, records nothing,
+  # and so does a run whose build was over before its end (`build_over_at`): its end is
+  # its work's, and the runs that waited on it were let go then.
+  defp build_ended(_held, %DispatchRun{build_over_at: %DateTime{}}, _cause, %Run{}, _now),
+    do: []
+
   defp build_ended(
          {:build, %Record{} = record, collections, work_item_ids},
-         %DispatchRun{step: @prebuild} = dispatch_run,
+         %DispatchRun{} = dispatch_run,
          cause,
          %Run{} = run,
          now
@@ -985,7 +1008,13 @@ defmodule Apiary.Dispatches.RunEnd do
 
   defp build_ended(_held, _dispatch_run, _cause, %Run{}, _now), do: []
 
-  defp failure(:run_ended, %Run{exit_state: "failed"}, _now), do: :failed
+  # A build fails by the run's exit, `failed` with one of the reasons of a build
+  # (`@build_failures`), or `lost`; any other exit leaves the build as it was, and the
+  # next claim gives a waiting run the build.
+  defp failure(:run_ended, %Run{exit_state: "failed", exit_reason: reason}, _now)
+       when reason in @build_failures,
+       do: :failed
+
   defp failure(:run_ended, %Run{exit_state: "lost"}, _now), do: :lost
   defp failure(:run_ended, _run, _now), do: nil
 
@@ -995,19 +1024,6 @@ defmodule Apiary.Dispatches.RunEnd do
         do: :lost,
         else: :timed_out
       )
-
-  # A prebuild ends by its exit, whatever its state, a release recorded on its registered
-  # run (`released_at`, which only a release before a release after the handover was
-  # refused wrote), or its attach_by, its backstop, or its silence before an exit.
-  defp cause(%DispatchRun{step: @prebuild}, run, now) do
-    cond do
-      exited?(run) -> :run_ended
-      not is_nil(run.released_at) -> :released
-      stopped?(run) -> :lost
-      unattached_past?(run, now) or past?(run.backstop_at, now) or silent?(run, now) -> :lost
-      true -> nil
-    end
-  end
 
   defp cause(%DispatchRun{}, run, now) do
     cond do
@@ -1020,10 +1036,7 @@ defmodule Apiary.Dispatches.RunEnd do
   end
 
   # What ends the run of the queue as its registered run's end once a projection folded an
-  # exit: its exit, or, for a run that is not a prebuild, an outcome given before a run of
-  # the queue was refused one.
-  defp ends?(%DispatchRun{step: @prebuild}, %Run{} = run), do: exited?(run)
-
+  # exit: its exit, or an outcome given before a run of the queue was refused one.
   defp ends?(%DispatchRun{}, %Run{} = run), do: outcome_or_exit?(run)
 
   # A refusal folded, and no exit, stored or folded, when the run of the queue is locked:
@@ -1044,9 +1057,6 @@ defmodule Apiary.Dispatches.RunEnd do
       if(unattached_past?(run, now) or past?(run.backstop_at, now) or silent?(run, now),
         do: :lost
       )
-
-  # An exit folded onto the run, whatever its state.
-  defp exited?(%Run{} = run), do: not is_nil(run.exited_at) or not is_nil(run.exit_state)
 
   # An exit, or an outcome given before a run of the queue was refused one.
   defp outcome_or_exit?(%Run{} = run),
@@ -1087,7 +1097,7 @@ defmodule Apiary.Dispatches.RunEnd do
   # whether or not the slot was freed. Its end may leave its workflow's overrides unused
   # (`Apiary.Processes.delete_leftovers_after_runs/1`).
   # A cause of a handover that cannot form a run (`Apiary.Dispatches.Handover.unformed/0`)
-  # comes with the outcome `error` on a run that is not a prebuild, as at the claim.
+  # comes with the outcome `error`, as at the claim.
   defp end_locked(%DispatchRun{id: id, workspace_id: workspace_id} = run, cause, now, detail) do
     {1, _rows} =
       Repo.update_all(from(r in DispatchRun, where: r.id == ^id),

@@ -1070,8 +1070,8 @@ only the agent's variables. `QORY_RUN_SYSTEM` and `QORY_RUN_REPOSITORIES` reach 
 unprefixed, as before. A value that a setup command writes into the working folder is
 readable by the agent. A save at any level refuses `AGENT_` alone, `AGENT_` followed by a
 digit, and `AGENT_` followed by `QORY_`, whatever its case.
-A prebuild's image is shared by the organisation's workspaces and keyed by commit and
-environment only, so a prebuild gets none of the workspace's variables.
+A run that builds its target's environment image is a run of a work item, and receives
+the variables of its workspace and target as any run does.
 
 - **The rows** (`organisation_variables`) are a name, a value and a lock each, with the
   core's checks of `variables` copied: a name's rule, a value of one line of at most 4096

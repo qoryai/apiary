@@ -70,7 +70,7 @@
         },
         {
           "const": "prebuilt_image_too_large",
-          "description": "The image that the build made from the target is larger than largest_prebuilt_image_bytes of the run documents, measured before qory adds its layer, so qory removes the image."
+          "description": "The image that the build in the run made from the target is larger than largest_prebuilt_image_bytes of the build in the run documents, measured before qory adds its layer, so qory removes the image."
         },
         {
           "const": "push_not_recorded",
@@ -78,7 +78,7 @@
         },
         {
           "const": "environment_image_missing",
-          "description": "The prebuild's environment image, environment_image of the run documents, is not in the registry."
+          "description": "The environment image of the build in the run, build.environment_image of the run documents, is not in the registry."
         },
         {
           "const": "push_head_changed",
@@ -126,7 +126,7 @@
         },
         {
           "const": "prebuild_failed",
-          "description": "A prebuild failed: its build, the pull of its base image, or the push or verification of the image it built."
+          "description": "The build in the run failed: its build, the pull of its base image, or the push or verification of the image it built."
         },
         {
           "const": "next_session_failed",

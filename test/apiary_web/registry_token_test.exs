@@ -17,7 +17,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
   alias Apiary.Contract.Ed25519
   alias Apiary.Environments.Record
   alias Apiary.Registry.{Credential, Names, RunAccess}
-  alias Apiary.Runs.{Attach, RateLimit, Run, Target}
+  alias Apiary.Runs.{Attach, RateLimit, Registration, Run, Target}
   alias ApiaryWeb.Contract.SignedRequest
 
   @moduletag needs: :registry
@@ -38,34 +38,13 @@ defmodule ApiaryWeb.RegistryTokenTest do
     Map.merge(ctx, %{target: target_name(scope, "forge.example.com", "acme/shop")})
   end
 
-  # A prebuild of a fresh collection, claimed through a gateway whose key is not allowed
-  # stored secrets, and attached by it: a build with no model key.
+  # A run of the queue that builds its target's environment image, with a model key,
+  # attached by its gateway: its target has a collection with an `environment_ref`.
   defp build(%{scope: scope}) do
-    place = handover_place_fixture(scope)
-    collection = Apiary.NodesFixtures.collection_fixture(scope)
+    ctx = sealed_run_fixture(scope, build: true)
+    collection = ctx.collection
 
-    :ok =
-      Target.insert_new(scope.organisation.id, scope.workspace.id, [
-        Apiary.Adapters.Collection.target(collection)
-      ])
-
-    [_queued] = queue_builds!(collection)
-
-    %{registered: registered, run_code: code} = dispatched!(place.key)
-    {:ok, attach} = Attach.parse(attach_body(redeemed_run_key!(code)))
-    {key, _seed} = place.gateway_key
-
-    {:ok, attached} =
-      Attach.attach(key, registered.node_run_id, attach, %{
-        forager_version: "0.7.0",
-        instance_id: instance_id()
-      })
-
-    Map.merge(place, %{
-      run: Repo.get!(Run, registered.id),
-      attached: attached,
-      secrets_key: place.gateway_key,
-      collection: collection,
+    Map.merge(ctx, %{
       target: target_name(scope, collection.target_system, collection.target_path)
     })
   end
@@ -92,10 +71,10 @@ defmodule ApiaryWeb.RegistryTokenTest do
       )
   end
 
-  # A registry credential for `run`, as a seal stores it.
-  defp issue(run) do
+  # A registry credential of `kind` for `run`, as a seal stores it.
+  defp issue(run, kind \\ :registry) do
     secret = Credential.new_secret()
-    :ok = Credential.store(run, secret)
+    :ok = Credential.store(run, kind, secret)
     secret
   end
 
@@ -148,6 +127,26 @@ defmodule ApiaryWeb.RegistryTokenTest do
 
   defp token_for(%{run: run, secret: secret}, query), do: token(run.public_id, secret, query)
 
+  # A token request with the build's credential, `registry_build`.
+  defp build_token(%{run: run, build_secret: secret}, query),
+    do: token(Credential.username(run, :registry_build), secret, query)
+
+  defp stored_event(run, type) do
+    now = DateTime.utc_now()
+
+    Repo.insert!(%Apiary.Runs.Event{
+      run_id: run.id,
+      organisation_id: run.organisation_id,
+      workspace_id: run.workspace_id,
+      node_event_id: Ecto.UUID.generate(),
+      sequence: 1_000 + System.unique_integer([:positive]),
+      type: type,
+      time: now,
+      data: %{},
+      received_at: now
+    })
+  end
+
   defp scopes(names_actions),
     do: [{"service", @service} | for(scope <- names_actions, do: {"scope", scope})]
 
@@ -194,8 +193,8 @@ defmodule ApiaryWeb.RegistryTokenTest do
     Jason.decode!(plaintext)
   end
 
-  defp registry_value(plaintext) do
-    [value] = for %{"credential" => "registry", "value" => v} <- plaintext["values"], do: v
+  defp registry_value(plaintext, name \\ "registry") do
+    [value] = for %{"credential" => ^name, "value" => v} <- plaintext["values"], do: v
     value
   end
 
@@ -247,13 +246,13 @@ defmodule ApiaryWeb.RegistryTokenTest do
       assert plaintext["credentials"] == Enum.sort(credentials)
       assert Enum.map(plaintext["values"], & &1["credential"]) == Enum.sort(credentials)
       first = registry_value(plaintext)
-      assert {:ok, %Run{id: id}} = Credential.verify(ctx.run.public_id, first)
+      assert {:ok, %Run{id: id}, :registry} = Credential.verify(ctx.run.public_id, first)
       assert id == ctx.run.id
 
       second = registry_value(open(ctx, seal(ctx, credentials)))
       assert first != second
       assert Credential.verify(ctx.run.public_id, first) == :error
-      assert {:ok, _run} = Credential.verify(ctx.run.public_id, second)
+      assert {:ok, _run, :registry} = Credential.verify(ctx.run.public_id, second)
 
       assert token(ctx.run.public_id, second, scopes(["repository:#{ctx.target}:pull"])).status ==
                200
@@ -271,7 +270,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
       assert [%{"credential" => model}] = plaintext["values"]
       assert model == "#{ctx.provider.public_id}-1"
       # The credential stored before stays the one that matches.
-      assert {:ok, _run} = Credential.verify(ctx.run.public_id, ctx.secret)
+      assert {:ok, _run, :registry} = Credential.verify(ctx.run.public_id, ctx.secret)
     end
 
     test "is sealed a new registry secret alone for a request that names it alone", ctx do
@@ -290,7 +289,9 @@ defmodule ApiaryWeb.RegistryTokenTest do
       assert [%{"credential" => "registry"}] = plaintext["values"]
       refute Jason.encode!(plaintext) =~ model_key()
 
-      assert {:ok, _run} = Credential.verify(ctx.run.public_id, registry_value(plaintext))
+      assert {:ok, _run, :registry} =
+               Credential.verify(ctx.run.public_id, registry_value(plaintext))
+
       assert Credential.verify(ctx.run.public_id, ctx.secret) == :error
       # No model key sealed, so no seal recorded.
       assert seals.() == before
@@ -300,7 +301,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
       conn = seal(ctx, ["registry", "#{ctx.provider.public_id}-1"])
       assert conn.status == 409
       assert Jason.decode!(conn.resp_body)["error"] == "credentials_differ"
-      assert {:ok, _run} = Credential.verify(ctx.run.public_id, ctx.secret)
+      assert {:ok, _run, :registry} = Credential.verify(ctx.run.public_id, ctx.secret)
     end
 
     test "is sealed nothing for a key of its gateway not allowed stored secrets", ctx do
@@ -344,7 +345,9 @@ defmodule ApiaryWeb.RegistryTokenTest do
       plaintext = open(ctx, conn)
       assert [%{"credential" => "registry"}] = plaintext["values"]
       refute Jason.encode!(plaintext) =~ model_key()
-      assert {:ok, _run} = Credential.verify(ctx.run.public_id, registry_value(plaintext))
+
+      assert {:ok, _run, :registry} =
+               Credential.verify(ctx.run.public_id, registry_value(plaintext))
     end
 
     # The gate checks the credential once, and the controller takes that check.
@@ -365,7 +368,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
           set: [registry_credential_sha256: :crypto.hash(:sha256, "another")]
         )
 
-      assert {:ok, %Run{id: id}} =
+      assert {:ok, %Run{id: id}, :registry} =
                ApiaryWeb.Contract.RunFeatures.verified_credential(
                  conn,
                  ctx.run.public_id,
@@ -377,10 +380,10 @@ defmodule ApiaryWeb.RegistryTokenTest do
 
     test "has its target's image name, to pull, and a run without a gateway has nothing",
          ctx do
-      assert RunAccess.rights(ctx.run) == %{ctx.target => ["pull"]}
+      assert RunAccess.rights(ctx.run, :registry) == %{ctx.target => ["pull"]}
       direct = %{ctx.run | run_key_payload: nil, run_code_sha256: nil}
       refute RunAccess.applies?(direct)
-      assert RunAccess.rights(direct) == %{}
+      assert RunAccess.rights(direct, :registry) == %{}
       assert RunAccess.member(direct) == nil
     end
 
@@ -521,14 +524,41 @@ defmodule ApiaryWeb.RegistryTokenTest do
   describe "a build" do
     setup ctx do
       ctx = build(ctx)
-      Map.put(ctx, :secret, issue(ctx.run))
+
+      Map.merge(ctx, %{
+        secret: issue(ctx.run),
+        build_secret: issue(ctx.run, :registry_build)
+      })
     end
 
-    test "gains the push path rules for its target and environment image", ctx do
+    test "gains the build's credential and the push path rules for its target and environment image",
+         ctx do
+      # Both registry credentials on one host and path: the build's is `build_only`.
       assert Apiary.ForagerSchemas.validate("run-configuration.schema.json", document(ctx)) ==
                :ok
 
-      assert [%{"name" => "registry"}] = document(ctx)["credentials"]
+      username = Credential.username(ctx.run, :registry_build)
+      host = RunAccess.instance_host()
+
+      assert [
+               %{"endpoint" => "https://api.anthropic.com"},
+               %{"name" => "registry", "apply" => [%{"username" => public_id}]},
+               %{
+                 "name" => "registry_build",
+                 "build_only" => true,
+                 "apply" => [
+                   %{
+                     "hosts" => [^host],
+                     "scheme" => "basic",
+                     "username" => ^username,
+                     "paths" => ["/registry/token"]
+                   }
+                 ]
+               }
+             ] = document(ctx)["credentials"]
+
+      assert public_id == ctx.run.public_id
+      assert username == ctx.run.public_id <> ".build"
       t = ctx.target
       e = environment(ctx)
       assert e =~ ~r|\A[0-9a-f]{16}/[0-9a-f]{16}/environments/[0-9a-f]{16}\z|
@@ -548,15 +578,128 @@ defmodule ApiaryWeb.RegistryTokenTest do
                  ]
     end
 
-    test "is sealed the registry credential alone, under a key not allowed stored secrets",
+    test "is sealed both registry credentials, each with a separate secret, stored once sealed",
          ctx do
-      {key, _seed} = ctx.secrets_key
-      refute key.allow_secrets
-      conn = seal(ctx, ["registry"])
+      conn = seal(ctx, [hd(document(ctx)["credentials"])["name"], "registry", "registry_build"])
       assert conn.status == 200, conn.resp_body
       plaintext = open(ctx, conn)
-      assert plaintext["credentials"] == ["registry"]
-      assert {:ok, _run} = Credential.verify(ctx.run.public_id, registry_value(plaintext))
+      pull = registry_value(plaintext, "registry")
+      push = registry_value(plaintext, "registry_build")
+      refute pull == push
+
+      assert {:ok, _run, :registry} = Credential.verify(ctx.run.public_id, pull)
+      username = Credential.username(ctx.run, :registry_build)
+      assert {:ok, _run, :registry_build} = Credential.verify(username, push)
+
+      # Each secret matches its credential alone.
+      assert Credential.verify(ctx.run.public_id, push) == :error
+      assert Credential.verify(username, pull) == :error
+    end
+
+    test "a run that does not build has no build credential to verify", ctx do
+      # A run of another target of the workspace, claimed by the same pool, which waits on
+      # no build.
+      work_item =
+        Apiary.WorkItemsFixtures.work_item_fixture(ctx.scope,
+          external_ref: "acme/docs#1",
+          target_path: "acme/docs"
+        )
+
+      {:ok, queued} = Repo.transact(fn -> Apiary.Dispatches.queue(work_item, 1) end)
+      %{run: reader} = handed_over(ctx.scope, ctx.key, queued, %{})
+      username = Credential.username(reader, :registry_build)
+      assert Credential.verify(username, ctx.build_secret) == :error
+      assert RunAccess.credentials(reader) == [:registry]
+      assert RunAccess.credentials(ctx.run) == [:registry, :registry_build]
+    end
+
+    test "pushes with registry_build alone; registry pulls its target", ctx do
+      e = environment(ctx)
+      query = scopes(["repository:#{ctx.target}:pull,push", "repository:#{e}:pull,push"])
+
+      assert RunAccess.rights(ctx.run, :registry) == %{ctx.target => ["pull"]}
+
+      assert RunAccess.rights(ctx.run, :registry_build) == %{
+               ctx.target => ["pull", "push"],
+               e => ["pull", "push"]
+             }
+
+      conn = token_for(ctx, query)
+
+      assert access(conn) == [
+               %{"type" => "repository", "name" => ctx.target, "actions" => ["pull"]}
+             ]
+
+      assert Jason.decode!(conn.resp_body)["expires_in"] == 900
+      claims = claims(Jason.decode!(conn.resp_body)["token"])
+      assert (claims["exp"] - DateTime.to_unix(DateTime.utc_now())) in 890..900
+
+      # A push alone with the pull credential grants nothing.
+      for name <- [ctx.target, e] do
+        assert {401, "UNAUTHORIZED", _message} =
+                 error(token_for(ctx, scopes(["repository:#{name}:push"])))
+      end
+
+      conn = build_token(ctx, query)
+
+      assert access(conn) == [
+               %{"type" => "repository", "name" => ctx.target, "actions" => ["pull", "push"]},
+               %{"type" => "repository", "name" => e, "actions" => ["pull", "push"]}
+             ]
+
+      # A token that grants push lives 120 seconds.
+      assert Jason.decode!(conn.resp_body)["expires_in"] == 120
+      claims = claims(Jason.decode!(conn.resp_body)["token"])
+      assert (claims["exp"] - DateTime.to_unix(DateTime.utc_now())) in 110..120
+
+      # A pull alone with the build's credential lives 900 seconds.
+      conn = build_token(ctx, scopes(["repository:#{ctx.target}:pull"]))
+      assert Jason.decode!(conn.resp_body)["expires_in"] == 900
+    end
+
+    for type <- ["dev.qory.run.built", "dev.qory.session.started"] do
+      test "may push no more once the run has a stored #{type} event", ctx do
+        e = environment(ctx)
+        query = scopes(["repository:#{ctx.target}:pull,push", "repository:#{e}:pull,push"])
+        _event = stored_event(ctx.run, unquote(type))
+
+        assert RunAccess.rights(ctx.run, :registry_build) == %{ctx.target => ["pull"]}
+        conn = build_token(ctx, query)
+
+        assert access(conn) == [
+                 %{"type" => "repository", "name" => ctx.target, "actions" => ["pull"]}
+               ]
+
+        assert Jason.decode!(conn.resp_body)["expires_in"] == 900
+
+        assert {401, "UNAUTHORIZED", _message} =
+                 error(build_token(ctx, scopes(["repository:#{e}:push"])))
+      end
+    end
+
+    test "keeps registry_build, unchanged, in a reload after its build is recorded, and pushes no more",
+         ctx do
+      before = document(ctx)["credentials"]
+      assert Enum.any?(before, &(&1["name"] == "registry_build"))
+      _event = stored_event(ctx.run, "dev.qory.run.built")
+
+      # The gateway refuses a reload whose credentials differ from the run's start: the
+      # entry comes from the claim alone, and its push ends here.
+      {key, _seed} = ctx.secrets_key
+
+      assert {:ok, %{settings: settings}} =
+               Registration.fetch(key, ctx.run.node_run_id, instance_id())
+
+      assert Jason.decode!(settings)["credentials"] == before
+      assert RunAccess.credentials(Repo.reload!(ctx.run)) == [:registry, :registry_build]
+
+      e = environment(ctx)
+
+      assert {401, "UNAUTHORIZED", _message} =
+               error(build_token(ctx, scopes(["repository:#{e}:push"])))
+
+      assert {401, "UNAUTHORIZED", _message} =
+               error(build_token(ctx, scopes(["repository:#{ctx.target}:push"])))
     end
 
     test "may push its environment image while it does not exist, then pull it alone", ctx do
@@ -564,24 +707,35 @@ defmodule ApiaryWeb.RegistryTokenTest do
       query = scopes(["repository:#{ctx.target}:pull,push", "repository:#{e}:pull,push"])
       paths = registry_paths(ctx)
 
-      assert access(token_for(ctx, query)) == [
+      assert access(build_token(ctx, query)) == [
                %{"type" => "repository", "name" => ctx.target, "actions" => ["pull", "push"]},
                %{"type" => "repository", "name" => e, "actions" => ["pull", "push"]}
              ]
 
-      {1, _rows} =
-        Repo.update_all(from(r in Record, where: r.organisation_id == ^ctx.scope.organisation.id),
-          set: [
-            image: "#{@service}/#{e}@sha256:" <> String.duplicate("0", 64),
-            size: 1,
-            commit: String.duplicate("a", 40),
-            built_at: DateTime.utc_now(),
-            reported_ref: "env-1",
-            built_ref: "env-1"
-          ]
+      {_count, _rows} =
+        Repo.insert_all(
+          Record,
+          [
+            %{
+              id: Ecto.UUID.generate(),
+              organisation_id: ctx.scope.organisation.id,
+              workspace_id: ctx.scope.workspace.id,
+              pool_id: ctx.pool.id,
+              source_collection_id: ctx.collection.id,
+              image: "#{@service}/#{e}@sha256:" <> String.duplicate("0", 64),
+              size: 1,
+              commit: String.duplicate("a", 40),
+              built_at: DateTime.utc_now(),
+              reported_ref: "env-1",
+              built_ref: "env-1",
+              inserted_at: DateTime.utc_now(),
+              updated_at: DateTime.utc_now()
+            }
+          ],
+          on_conflict: :nothing
         )
 
-      assert access(token_for(ctx, query)) == [
+      assert access(build_token(ctx, query)) == [
                %{"type" => "repository", "name" => ctx.target, "actions" => ["pull", "push"]},
                %{"type" => "repository", "name" => e, "actions" => ["pull"]}
              ]
@@ -591,22 +745,6 @@ defmodule ApiaryWeb.RegistryTokenTest do
 
       for rule <- ["manifests/sha256:*", "blobs/*", "referrers/*"],
           do: assert("/v2/#{e}/#{rule}" in paths)
-    end
-
-    test "pushes to its target and its environment image while its collection keeps the target",
-         ctx do
-      e = environment(ctx)
-      query = scopes(["repository:#{ctx.target}:pull,push", "repository:#{e}:pull,push"])
-
-      assert RunAccess.rights(ctx.run) == %{
-               ctx.target => ["pull", "push"],
-               e => ["pull", "push"]
-             }
-
-      assert access(token_for(ctx, query)) == [
-               %{"type" => "repository", "name" => ctx.target, "actions" => ["pull", "push"]},
-               %{"type" => "repository", "name" => e, "actions" => ["pull", "push"]}
-             ]
     end
 
     test "pushes nowhere once a listing changes its collection's target after the claim",
@@ -620,8 +758,11 @@ defmodule ApiaryWeb.RegistryTokenTest do
           set: [target_system: "code.example.com", target_path: "acme/other"]
         )
 
+      # The entry stays, as the run's gateway refuses a reload whose credentials differ
+      # from the run's start; its rights end here.
       run = Repo.get!(Run, ctx.run.id)
-      assert RunAccess.rights(run) == %{ctx.target => ["pull"]}
+      assert RunAccess.rights(run, :registry_build) == %{ctx.target => ["pull"]}
+      assert RunAccess.credentials(run) == [:registry, :registry_build]
 
       query =
         scopes([
@@ -630,7 +771,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
           "repository:#{e}:pull,push"
         ])
 
-      assert access(token_for(ctx, query)) == [
+      assert access(build_token(ctx, query)) == [
                %{"type" => "repository", "name" => ctx.target, "actions" => ["pull"]}
              ]
 
@@ -643,35 +784,9 @@ defmodule ApiaryWeb.RegistryTokenTest do
                  ]
     end
 
-    test "has no target without a dispatched target, whatever its labels are", ctx do
-      e = environment(ctx)
-      query = scopes(["repository:#{ctx.target}:pull,push", "repository:#{e}:pull,push"])
-
-      # The collection has no target any more; the labels are still those of its old target.
-      {1, _rows} =
-        Repo.update_all(from(c in Collection, where: c.id == ^ctx.collection.id),
-          set: [target_collection_external_ref: nil, target_system: nil, target_path: nil]
-        )
-
-      run = Repo.get!(Run, ctx.run.id)
-      assert RunAccess.rights(run) == %{}
-      assert {401, "UNAUTHORIZED", _message} = error(token_for(ctx, query))
-      assert RunAccess.member(run).paths == @base
-
-      # A run of no queue with the target's labels, as a registration stores them.
-      {1, _rows} =
-        Repo.update_all(from(r in Run, where: r.id == ^ctx.run.id), set: [dispatch_run_id: nil])
-
-      assert RunAccess.rights(Repo.get!(Run, ctx.run.id)) == %{ctx.target => ["pull"]}
-
-      assert access(token_for(ctx, query)) == [
-               %{"type" => "repository", "name" => ctx.target, "actions" => ["pull"]}
-             ]
-    end
-
     test "never pushes under shared/, and gets nothing under upstream/", ctx do
       assert access(
-               token_for(
+               build_token(
                  ctx,
                  scopes([
                    "repository:shared/base:push,pull",
@@ -681,7 +796,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
              ) == [%{"type" => "repository", "name" => "shared/base", "actions" => ["pull"]}]
 
       assert {401, "UNAUTHORIZED", _message} =
-               error(token_for(ctx, scopes(["repository:shared/base:push"])))
+               error(build_token(ctx, scopes(["repository:shared/base:push"])))
     end
   end
 

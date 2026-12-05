@@ -3,25 +3,29 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
   # harness members of the run's documents, from the run's harness walk
   # (`Apiary.Harnesses.WalkJob`): `target_version`, `workflow`, `harness_hidden` and,
   # for a walk whose document came from the stacks or is a test work item's built-in
-  # one, `harness`. None of the four for a prebuild, and for a run with no workflow only
-  # where its walk is a row from before such runs ended at the queue: a run with no
-  # workflow ends when it is queued, and no claim takes it. The run's `access` is the
-  # level its walk resolved, and `read` for a prebuild and for such a row. Each answer and
-  # each documents object is valid under the vendored schemas, so the module is tagged
-  # `:contract`. Not async: the features are the whole node's.
+  # one, `harness`. None of the four for a run with no workflow, only where its walk is a
+  # row from before such runs ended at the queue: a run with no workflow ends when it is
+  # queued, and no claim takes it. The run's `access` is the level its walk resolved, and
+  # `read` for such a row. A run the claim gives the build of its target's environment
+  # image has the same members, and `build`, with its destinations in the registry, and
+  # `must_understand` naming it. Each answer and each documents object is valid under the
+  # vendored schemas, so the module is tagged `:contract`. Not async: the features are the
+  # whole node's.
   use ApiaryWeb.ConnCase, async: false
 
   import Ecto.Query, only: [from: 2]
   import ExUnit.CaptureLog
   import Apiary.ContractFixtures, only: [signed_post: 5, signed_answer?: 1]
-  import Apiary.DispatchedRunsFixtures, only: [handover_place_fixture: 1, walk_resolved!: 2]
+
+  import Apiary.DispatchedRunsFixtures,
+    only: [handover_place_fixture: 1, target_work_item!: 2, walk_resolved!: 2]
+
   import Apiary.NodesFixtures, only: [collection_fixture: 1]
   import Apiary.OrganisationsFixtures
   import Apiary.WorkItemsFixtures
 
   alias Apiary.{Dispatches, Repo, Stacks, TimeLimits, WorkItems}
   alias Apiary.Harnesses.{Builtin, Reader}
-  alias Apiary.Nodes.Node
   alias Apiary.Policy.ComposedConfiguration
   alias Apiary.Processes.Version
   alias Apiary.QoryHarnessFixture
@@ -1119,46 +1123,54 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
     end
   end
 
-  describe "a prebuild" do
-    # A claim takes a prebuild only on an instance with a registry.
+  describe "a run that builds" do
+    # A claim gives the build only on an instance with a registry.
     @describetag needs: [:factory, :registry]
 
-    # The claim of a prebuild of `collection` for `env-1`: its documents.
-    defp prebuild_documents(ctx, collection) do
-      {:ok, _run} =
-        Repo.transact(fn -> Dispatches.queue_prebuild(collection, ctx.pool, "env-1") end)
+    setup ctx do
+      workflow!(ctx)
+      :ok
+    end
 
+    # The run of a fresh work item of the target of `collection`, its walk resolved with
+    # the workflow of the workspace's stack row: the pool has no image of the target, so
+    # its claim gives it the build of `env-1`. Returns the run of the queue.
+    defp target_run!(ctx, collection) do
+      work_item = target_work_item!(ctx.scope, collection)
+      run = Repo.get_by!(Apiary.Dispatches.DispatchRun, work_item_id: work_item.id)
+      walk_resolved!(run, origin: :file, target_version: @version)
+      run
+    end
+
+    # The claim of the run `target_run!/2` queued: the answer, after the documents it
+    # stored were checked to have the build.
+    defp build_claim(ctx) do
       claim = claim(ctx)
       assert members(claim) == @claim ++ @code
-      documents(claim)
+      assert %{"build" => %{"environment_ref" => "env-1"}} = documents(claim)
+      claim
     end
 
-    test "of a workspace with a stack row with a workflow has no harness members", ctx do
-      workflow!(ctx)
-      documents = prebuild_documents(ctx, collection_fixture(ctx.scope))
-      assert Map.take(documents, @harness) == %{}
-      assert documents["access"] == "read"
-      assert documents["inputs"] == %{"version" => 1, "environment_ref" => "env-1"}
+    defp build_documents(ctx, collection) do
+      _run = target_run!(ctx, collection)
+      ctx |> build_claim() |> documents()
     end
 
-    test "has no submit and no submit_module, where its collection's adapter has targets",
-         ctx do
-      workflow!(ctx)
-      collection = collection_fixture(ctx.scope)
+    test "has the harness members of its walk, and must_understand naming its build", ctx do
+      documents = build_documents(ctx, collection_fixture(ctx.scope))
 
-      {1, _rows} =
-        Repo.update_all(from(n in Node, where: n.id == ^collection.adapter_id),
-          set: [targets: true]
-        )
+      assert %{
+               "step" => "workflow",
+               "target_version" => @version,
+               "workflow" => "explore-a-ticket"
+             } = documents
 
-      documents = prebuild_documents(ctx, collection)
-      refute Map.has_key?(documents, "submit")
-      refute Map.has_key?(documents, "submit_module")
+      assert documents["must_understand"] == ["/build"]
     end
 
     test "has its destinations in the registry under the organisation's place, valid", ctx do
       collection = collection_fixture(ctx.scope)
-      documents = prebuild_documents(ctx, collection)
+      build = build_documents(ctx, collection)["build"]
 
       target =
         Repo.get_by!(Apiary.Runs.Target,
@@ -1177,16 +1189,16 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
           "/"
         )
 
-      assert documents["image_destination"] ==
+      assert build["image_destination"] ==
                "#{place}/targets/#{Apiary.Registry.Names.target(target.public_id)}"
 
-      assert documents["environment_destination"] =~ ~r"\A#{place}/environments/[0-9a-f]{16}\z"
-      refute Map.has_key?(documents, "environment_image")
+      assert build["environment_destination"] =~ ~r"\A#{place}/environments/[0-9a-f]{16}\z"
+      refute Map.has_key?(build, "environment_image")
     end
 
     test "is sent the organisation's environment image for its key, where a record has one",
          ctx do
-      first = prebuild_documents(ctx, collection_fixture(ctx.scope))
+      first = build_documents(ctx, collection_fixture(ctx.scope))["build"]
       image = first["environment_destination"] <> "@sha256:" <> String.duplicate("5", 64)
 
       {1, _rows} =
@@ -1203,7 +1215,7 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
 
       # Another target of the workspace, built from the same environment on the same pool:
       # the same environment image's name.
-      second = prebuild_documents(ctx, collection_fixture(ctx.scope))
+      second = build_documents(ctx, collection_fixture(ctx.scope))["build"]
       assert second["environment_image"] == image
       refute Map.has_key?(second, "environment_destination")
       refute second["image_destination"] == first["image_destination"]
@@ -1212,31 +1224,39 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
     test "has largest_prebuilt_image_bytes, the instance's largest prebuilt image in bytes, after its destinations",
          ctx do
       largest_prebuilt_image!(20)
-
-      {:ok, _run} =
-        Repo.transact(fn ->
-          Dispatches.queue_prebuild(collection_fixture(ctx.scope), ctx.pool, "env-1")
-        end)
-
-      claim = claim(ctx)
+      _run = target_run!(ctx, collection_fixture(ctx.scope))
+      claim = build_claim(ctx)
       documents = documents(claim)
 
-      assert documents["largest_prebuilt_image_bytes"] == 20_000_000_000
+      assert documents["build"]["largest_prebuilt_image_bytes"] == 20_000_000_000
 
-      assert claim |> stored() |> members() |> Enum.take(-3) ==
-               ~w(environment_destination largest_prebuilt_image_bytes inputs)
+      build_members =
+        claim
+        |> stored()
+        |> Jason.decode!(objects: :ordered_objects)
+        |> Map.get(:values)
+        |> List.keyfind("build", 0)
+        |> elem(1)
+        |> Map.get(:values)
+        |> Enum.map(&elem(&1, 0))
+
+      assert build_members ==
+               ~w(environment_ref image_destination environment_destination largest_prebuilt_image_bytes)
+
+      assert claim |> stored() |> members() |> Enum.take(-3) == ~w(build must_understand inputs)
     end
 
     test "has no largest_prebuilt_image_bytes where the instance has no largest prebuilt image",
          ctx do
       largest_prebuilt_image!(nil)
-      documents = prebuild_documents(ctx, collection_fixture(ctx.scope))
-      refute Map.has_key?(documents, "largest_prebuilt_image_bytes")
-      assert is_binary(documents["image_destination"])
+      build = build_documents(ctx, collection_fixture(ctx.scope))["build"]
+      refute Map.has_key?(build, "largest_prebuilt_image_bytes")
+      assert is_binary(build["image_destination"])
     end
 
     test "makes its target where its workspace has none, for the target image's name", ctx do
       collection = collection_fixture(ctx.scope)
+      _run = target_run!(ctx, collection)
 
       Repo.delete_all(
         from t in Apiary.Runs.Target,
@@ -1244,7 +1264,7 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
           where: t.system == ^collection.target_system and t.path == ^collection.target_path
       )
 
-      documents = prebuild_documents(ctx, collection)
+      documents = ctx |> build_claim() |> documents()
 
       target =
         Repo.get_by!(Apiary.Runs.Target,
@@ -1254,7 +1274,7 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
         )
 
       assert String.ends_with?(
-               documents["image_destination"],
+               documents["build"]["image_destination"],
                "/targets/#{Apiary.Registry.Names.target(target.public_id)}"
              )
     end

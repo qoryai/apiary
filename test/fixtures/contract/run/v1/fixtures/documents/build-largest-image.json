@@ -10,13 +10,19 @@
     }
   },
   "target_version": "0123456789abcdef0123456789abcdef01234567",
-  "largest_prebuilt_image_bytes": 5368709120,
+  "build": {
+    "environment_ref": "env-3f2a91c4",
+    "image_destination": "registry.example.com/targets/0123456789abcdef",
+    "environment_destination": "registry.example.com/environments/0123456789abcdef",
+    "largest_prebuilt_image_bytes": 5368709120
+  },
   "subject": {
     "kind": "work_item",
     "id": "wi_8Kx2mQ4vT9",
     "url": "https://control.example.com/work-items/wi_8Kx2mQ4vT9",
     "title": "Checkout fails on an empty cart"
   },
+  "trigger": "take_in",
   "run_settings": {
     "runtime": "claude"
   },

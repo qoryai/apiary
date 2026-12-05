@@ -4,8 +4,10 @@ defmodule Apiary.Dispatches.HandoverTest do
   # (`dispatched/3`): the run registered on the pool, its instance the run's id, its labels
   # and its run variables from the target, what it is about from the step and the work
   # item, its run code bound to the gateway and its grant, the dispatch and the run of the
-  # queue left claimed; the runs the claim cannot form ended in its transaction, and the
-  # claim's next run taken; no gateway and a failure, after which nothing is written;
+  # queue left claimed; a run the claim gives the build of its target's environment image,
+  # with the `build` member, waiting again with it when its lease lapses; the runs the
+  # claim cannot form ended in its transaction, and the claim's next run taken; no
+  # gateway and a failure, after which nothing is written;
   # each refusal of `dispatched/3` in the contract's order, the lapse judged before
   # anything else and committed, and the handover at the first `dispatched`.
   use Apiary.DataCase, async: true
@@ -45,13 +47,12 @@ defmodule Apiary.Dispatches.HandoverTest do
     {work_item, run}
   end
 
-  defp prebuild!(ctx, attrs \\ %{}) do
+  # A fresh collection with the `environment_ref` `env-1`, changed by `attrs`, and a run of
+  # a fresh work item of its target, queued: the next claim gives that run the build.
+  defp build!(ctx, attrs \\ %{}) do
     collection = collection_fixture(ctx.scope, attrs)
-
-    {:ok, run} =
-      Repo.transact(fn -> Dispatches.queue_prebuild(collection, ctx.pool, "env-1") end)
-
-    {collection, run}
+    work_item = target_work_item!(ctx.scope, collection)
+    {collection, Repo.get_by!(DispatchRun, work_item_id: work_item.id)}
   end
 
   defp claim(ctx),
@@ -135,12 +136,10 @@ defmodule Apiary.Dispatches.HandoverTest do
     do: {1, _rows} = Repo.update_all(from(n in Node, where: n.id == ^id), set: fields)
 
   # The run of the queue and the dispatch the claim wrote for it ended with `cause`, the
-  # slot freed once, no run registered. An explore run the claim could not form gave an
-  # error, stored with its end; a prebuild gave nothing.
+  # slot freed once, no run registered. A run the claim could not form gave an error,
+  # stored with its end.
   defp ended!(ctx, %DispatchRun{} = run, cause) do
-    outcome =
-      if run.step != "prebuild" and cause in [:variables_invalid, :ticket_gone, :inputs_invalid],
-        do: :error
+    outcome = if cause in [:variables_invalid, :ticket_gone, :inputs_invalid], do: :error
 
     assert %DispatchRun{state: :ended, end_cause: ^cause, result_outcome: ^outcome, result: nil} =
              queue_run!(run)
@@ -334,105 +333,91 @@ defmodule Apiary.Dispatches.HandoverTest do
     end
   end
 
-  describe "the run a claim of a prebuild registers" do
-    # A claim takes a prebuild only on an instance with a registry.
+  describe "the run a claim gives the build registers" do
+    # A claim gives a build only on an instance with a registry.
     @describetag needs: [:factory, :registry]
 
-    test "has its collection's target, its input exactly the ref it was queued for", ctx do
-      {collection, queued} = prebuild!(ctx)
+    test "is a run of its work item, with the build of the ref its collection names", ctx do
+      {collection, queued} = build!(ctx)
       claimed = claimed!(ctx)
 
-      assert claimed.documents.work_item == nil
+      assert claimed.run.id == queued.id
+      assert DispatchRun.builds?(Repo.get!(DispatchRun, queued.id))
+      assert claimed.documents.work_item != nil
       assert claimed.documents.domain == "software"
 
-      assert claimed.documents.target == Apiary.Adapters.Collection.target(collection)
-
-      assert Jason.encode!(claimed.documents.inputs) ==
-               ~s({"version":1,"environment_ref":"env-1"})
-
       run = Repo.get!(Run, claimed.registered.id)
-      assert run.registration_about == %{"kind" => "prebuild"}
-
-      assert run.registration_labels == %{
-               "forge" => collection.target_system,
-               "repository" => collection.target_path,
-               "repositories" => collection.target_path
-             }
-
-      assert run.registration_variables == %{
-               "QORY_RUN_SYSTEM" => collection.target_system,
-               "QORY_RUN_REPOSITORIES" => collection.target_path
-             }
-
+      refute run.registration_about["kind"] == DispatchRun.prebuild()
+      assert run.registration_labels["repository"] == collection.target_path
+      assert run.registration_variables["QORY_RUN_SYSTEM"] == collection.target_system
+      assert %{"environment_ref" => "env-1"} = sent(run, "build")
+      assert "/build" in sent(run, "must_understand")
       assert queue_run!(queued).state == :claimed
     end
 
-    test "is registered with its Backlog switch off, or a collection with no items", ctx do
-      {collection, _queued} = prebuild!(ctx)
+    test "is given the build with its collection's Backlog switch off, or with no items", ctx do
+      {collection, queued} = build!(ctx)
 
       {1, _rows} =
         Repo.update_all(from(c in Apiary.Adapters.Collection, where: c.id == ^collection.id),
           set: [backlog: false, items: false]
         )
 
-      assert %{registered: %Run{}} = claimed!(ctx)
+      assert %{registered: %Run{}, run: %DispatchRun{id: id}} = claimed!(ctx)
+      assert id == queued.id
+      assert DispatchRun.builds?(Repo.get!(DispatchRun, id))
     end
 
-    test "keeps the ref it was claimed for, while a newer one waits", ctx do
-      {collection, _queued} = prebuild!(ctx)
+    test "keeps the ref it was claimed for when its collection names a newer one", ctx do
+      {collection, queued} = build!(ctx)
       claimed = claimed!(ctx)
 
-      # The collection's ref changes after the claim: another prebuild waits for the new
-      # one, and the claimed run keeps the ref it was queued for.
-      {:ok, _waiting} =
-        Repo.transact(fn -> Dispatches.queue_prebuild(collection, ctx.pool, "env-2") end)
+      # The collection's ref changes after the claim: the claimed run keeps the ref it was
+      # given.
+      {1, _rows} =
+        Repo.update_all(from(c in Apiary.Adapters.Collection, where: c.id == ^collection.id),
+          set: [environment_ref: "env-2"]
+        )
 
       assert :ok = dispatched(ctx.key, claimed)
       assert runs() == 1
       run = Repo.get!(Run, claimed.registered.id)
       assert run.dispatch_run_id == claimed.run.id
+      assert %{"environment_ref" => "env-1"} = sent(run, "build")
+      assert %DispatchRun{state: :handed_over, environment_ref: "env-1"} = queue_run!(queued)
     end
 
-    test "superseded while its lease lapsed is gone, its registered run failed", ctx do
-      {collection, queued} = prebuild!(ctx)
+    test "whose lease lapsed waits again with its build, holds no run, and is given the build again",
+         ctx do
+      {collection, queued} = build!(ctx)
       claimed = claimed!(ctx)
 
-      # Another prebuild of the collection, pool and ref waits while the first is claimed.
-      {:ok, _waiting} =
-        Repo.transact(fn -> Dispatches.queue_prebuild(collection, ctx.pool, "env-1") end)
+      second =
+        Repo.get_by!(DispatchRun, work_item_id: target_work_item!(ctx.scope, collection).id)
 
       lapse!(claimed)
-      assert dispatched(ctx.key, claimed) == {:error, :gone}
-      assert %DispatchRun{state: :ended, end_cause: :superseded} = queue_run!(queued)
-      assert %Dispatch{end_cause: :run_ended, stale_at: %DateTime{}} = dispatch!(claimed)
+      assert dispatched(ctx.key, claimed) == {:error, :lease_expired}
+      assert %Dispatch{stale_at: %DateTime{}} = dispatch!(claimed)
       assert queue_runs() == 0
       start_failed!(claimed, "lease_lapsed")
-    end
 
-    test "ends collection_ended when its collection ended, was unassigned, moved or lost its target",
-         ctx do
-      other = workspace_fixture(ctx.scope.organisation)
+      # The run waits again with its build columns; waiting, it holds no other run.
+      waiting = queue_run!(queued)
+      assert %DispatchRun{state: :waiting, environment_ref: "env-1"} = waiting
+      assert DispatchRun.builds?(waiting)
 
-      # The claim ends the run as it takes it, before it claims it: no dispatch.
-      for change <- [
-            [ended_at: DateTime.utc_now(), ended_reason: :not_listed],
-            [workspace_id: nil],
-            [workspace_id: other.id],
-            [target_collection_external_ref: nil, target_system: nil, target_path: nil]
-          ] do
-        {collection, queued} = prebuild!(ctx)
-        before = dispatches()
+      refute Repo.exists?(
+               from r in DispatchRun,
+                 as: :run,
+                 where: r.id == ^second.id,
+                 where: exists(Apiary.Environments.held(ctx.pool.id))
+             )
 
-        {1, _rows} =
-          Repo.update_all(from(c in Apiary.Adapters.Collection, where: c.id == ^collection.id),
-            set: change
-          )
-
-        assert claim(ctx) == {:ok, :none}
-        assert %DispatchRun{state: :ended, end_cause: :collection_ended} = queue_run!(queued)
-        assert dispatches() == before
-        assert runs() == 0
-      end
+      # The next claim takes it again, the oldest, and gives it the build again.
+      later = claimed!(ctx)
+      assert later.run.id == queued.id
+      assert DispatchRun.builds?(queue_run!(queued))
+      assert %{"environment_ref" => "env-1"} = sent(Repo.get!(Run, later.registered.id), "build")
     end
   end
 
@@ -1943,10 +1928,11 @@ defmodule Apiary.Dispatches.HandoverTest do
     end
 
     @tag needs: [:factory, :registry]
-    test "the net of a prebuild whose dispatched came 70 minutes after its claim counts from that dispatched",
+    test "the net of a run that builds whose dispatched came 70 minutes after its claim counts from that dispatched",
          ctx do
-      {_collection, _run} = prebuild!(ctx)
+      {_collection, _run} = build!(ctx)
       claimed = claimed!(ctx)
+      assert DispatchRun.builds?(claimed.run)
       now = DateTime.utc_now()
       claimed_at = DateTime.add(now, -70 * 60, :second)
 
@@ -1962,13 +1948,13 @@ defmodule Apiary.Dispatches.HandoverTest do
       assert Slots.held(ctx.pool.id) == 0
 
       assert dispatched(ctx.key, claimed) in [{:error, :lease_expired}, {:error, :gone}]
-      %Dispatch{late_machine_at: late} = dispatch!(claimed)
+      %Dispatch{late_machine_at: late, machine_lifetime_minutes: lifetime} = dispatch!(claimed)
       assert DateTime.diff(late, claimed_at, :second) >= 70 * 60
 
-      # 100 + 60 minutes from the claim is too early, and so is a microsecond before the
-      # net counted from the dispatched.
-      net = DateTime.add(late, (100 + 60) * 60, :second)
-      Dispatches.sweep(DateTime.add(claimed_at, (100 + 60) * 60, :second))
+      # The lifetime and 60 minutes from the claim is too early, and so is a microsecond
+      # before the net counted from the dispatched.
+      net = DateTime.add(late, (lifetime + 60) * 60, :second)
+      Dispatches.sweep(DateTime.add(claimed_at, (lifetime + 60) * 60, :second))
       Dispatches.sweep(DateTime.add(net, -1, :microsecond))
       assert Slots.held(ctx.pool.id) == 1
 

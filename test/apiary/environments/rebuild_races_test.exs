@@ -10,7 +10,7 @@ defmodule Apiary.Environments.RebuildRacesTest do
   # collections, before their environment records, in the order a part and an assign keep
   # (`Apiary.Dispatches.Slots`), so a part that holds its connection `FOR UPDATE` and its
   # collections `FOR NO KEY UPDATE` and then changes them, and a Rebuild, take turns, and
-  # neither deadlocks.
+  # neither deadlocks. The Rebuild marks the records stale and queues no run.
   use ExUnit.Case, async: false
 
   @before_compile Apiary.TestSetup
@@ -23,7 +23,6 @@ defmodule Apiary.Environments.RebuildRacesTest do
   alias Apiary.AccessKeys.{AccessKey, EnrolmentCode, PublicKey}
   alias Apiary.Adapters.{Collection, Connection}
   alias Apiary.Audit.Entry
-  alias Apiary.Dispatches.DispatchRun
   alias Apiary.Environments.Record
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.Organisation
@@ -39,8 +38,8 @@ defmodule Apiary.Environments.RebuildRacesTest do
   setup :setup_races
 
   # A node pool, a target of the workspace, and a collection assigned there with it and
-  # the `environment_ref` `env-1`, whose record for the pool was queued for that ref and
-  # target, with no prebuild waiting: a Rebuild queues one. All committed.
+  # the `environment_ref` `env-1`, whose record for the pool keeps an image built for
+  # that ref and target: a Rebuild marks it stale. All committed.
   setup do
     started = database_now()
     %{scope: scope} = sign_up()
@@ -79,12 +78,7 @@ defmodule Apiary.Environments.RebuildRacesTest do
       Sandbox.checkin(Repo)
     end)
 
-    Repo.insert!(%Record{
-      organisation_id: scope.organisation.id,
-      workspace_id: scope.workspace.id,
-      pool_id: pool.id,
-      source_collection_id: collection.id
-    })
+    recorded!(scope, pool, collection)
 
     :ok =
       Target.insert_new(scope.organisation.id, scope.workspace.id, [
@@ -99,14 +93,39 @@ defmodule Apiary.Environments.RebuildRacesTest do
     }
   end
 
-  # The prebuilds of `collection` that wait, `{pool_id, environment_ref}` by pool.
-  defp waiting(%Collection{id: id}) do
+  # The record of `collection` for `pool`, with an image built for the target from
+  # `env-1`.
+  defp recorded!(scope, pool, collection) do
+    now = DateTime.utc_now()
+
+    Repo.insert!(%Record{
+      organisation_id: scope.organisation.id,
+      workspace_id: scope.workspace.id,
+      pool_id: pool.id,
+      source_collection_id: collection.id,
+      image:
+        Apiary.DispatchedRunsFixtures.registry_image(
+          scope.organisation.id,
+          String.duplicate("3b9d", 16)
+        ),
+      size: 734_003_200,
+      commit: String.duplicate("4e1c9b0a", 5),
+      built_at: now,
+      reported_ref: "env-1",
+      built_ref: "env-1",
+      built_target_system: @system,
+      built_target_path: @path,
+      built_queued_at: now
+    })
+  end
+
+  # The pools whose record of `collection` is stale, by id.
+  defp stale(%Collection{id: id}) do
     Repo.all(
-      from r in DispatchRun,
-        where: r.step == ^DispatchRun.prebuild() and r.source_collection_id == ^id,
-        where: r.state == :waiting,
+      from r in Record,
+        where: r.source_collection_id == ^id and not is_nil(r.stale_at),
         order_by: r.pool_id,
-        select: {r.pool_id, r.environment_ref}
+        select: r.pool_id
     )
   end
 
@@ -128,10 +147,11 @@ defmodule Apiary.Environments.RebuildRacesTest do
     assert statement(rebuild.backend) =~ ~s(FROM "adapter_connections")
     commit(part)
 
-    # The Rebuild read the collection as the part left it, and queued its prebuild of
-    # `env-2` for the pool.
+    # The Rebuild marked the collection's record for the pool stale once the part
+    # committed.
     assert Task.await(rebuild.task, 10_000) == {:ok, 1}
-    assert waiting(ctx.collection) == [{ctx.pool.id, "env-2"}]
+    assert stale(ctx.collection) == [ctx.pool.id]
+    assert %Collection{environment_ref: "env-2"} = Repo.get!(Collection, ctx.collection.id)
   end
 
   test "a part of one connection holds its collections by ref, a Rebuild of two of them waits at the connection: neither deadlocks",
@@ -150,12 +170,7 @@ defmodule Apiary.Environments.RebuildRacesTest do
         )
       )
 
-    Repo.insert!(%Record{
-      organisation_id: scope.organisation.id,
-      workspace_id: scope.workspace.id,
-      pool_id: pool.id,
-      source_collection_id: second.id
-    })
+    recorded!(scope, pool, second)
 
     [low, high] = Enum.sort([first.id, second.id])
 
@@ -184,48 +199,11 @@ defmodule Apiary.Environments.RebuildRacesTest do
     assert statement(rebuild.backend) =~ ~s(FROM "adapter_connections")
     commit(part)
 
-    # The Rebuild read both collections as the part left them, and queued their prebuilds
-    # of `env-2` for the pool.
+    # The Rebuild marked both collections' records for the pool stale once the part
+    # committed.
     assert Task.await(rebuild.task, 10_000) == {:ok, 2}
 
     for collection <- [first, second],
-        do: assert(waiting(collection) == [{pool.id, "env-2"}])
-  end
-
-  test "a registration on the second pool holds its row, then takes a run number, beside a Rebuild of both pools: neither deadlocks",
-       ctx do
-    second = pool_fixture(ctx.scope, name: "linux-pool")
-    [first, last] = Enum.sort_by([ctx.pool, second], & &1.id)
-
-    {1, _rows} =
-      Repo.update_all(from(n in Node, where: n.id == ^last.id), set: [instance_limit: 5])
-
-    last = Repo.get!(Node, last.id)
-
-    # A registration on `last`: the instance limit's check holds the pool's row
-    # `FOR UPDATE` (`Apiary.Nodes.check_instance_limit/3`), and the run's number comes
-    # next.
-    {registration, registration_backend} =
-      hold(fn -> Apiary.Nodes.check_instance_limit(last, "i-1", DateTime.utc_now()) end)
-
-    rebuild =
-      start(fn ->
-        try do
-          Environments.rebuild(ctx.scope, ctx.target)
-        rescue
-          error -> {:raised, Exception.message(error)}
-        end
-      end)
-
-    # The Rebuild waits at `last`'s row. Had it taken the run counter before that row, the
-    # registration would now wait on it for the counter, and Postgres would abort the
-    # Rebuild, which has waited longer (`deadlock_detected`).
-    await_waited(rebuild.backend, registration_backend)
-    number = continue(registration, fn -> Apiary.Runs.Number.next(ctx.scope.workspace, last) end)
-    commit(registration)
-
-    assert Task.await(rebuild.task, 10_000) == {:ok, 2}
-    assert is_integer(number)
-    assert waiting(ctx.collection) == [{first.id, "env-1"}, {last.id, "env-1"}]
+        do: assert(stale(collection) == [pool.id])
   end
 end

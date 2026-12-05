@@ -8,21 +8,31 @@ defmodule Apiary.Registry.Token do
   # The header is `{"alg":"ES256","typ":"JWT","kid":…}`, `kid` the first 8 bytes of the
   # SHA-256 of the key's SubjectPublicKeyInfo in hex. The claims are `iss`, the instance's
   # public URL; `aud`, the registry's `QORY_REGISTRY`; `sub`, the run's public id; `exp`,
-  # 15 minutes after the time of issue, always set, since the registry takes a token
-  # without `exp` as one that never expires; `jti`, 16 random bytes in hex; and `access`,
+  # the token's lifetime after the time of issue (`lifetime_seconds/1`), always set, since
+  # the registry takes a token without `exp` as one that never expires; `jti`, 16 random bytes in hex; and `access`,
   # the entries granted (`Apiary.Registry.Grant`). The registry checks neither `iss` nor
   # `aud`, nor `jti`, so a token stays valid until `exp`, also after its run ends.
 
   alias Apiary.Registry
 
+  # A token that grants push lives 2 minutes: a build's push right ends mid-run
+  # (`Apiary.Registry.RunAccess.rights/2`), and a token already issued stays valid until
+  # its `exp`. A client fetches a new token for each push. Any other lives 15 minutes.
+  @push_lifetime_seconds 120
   @lifetime_seconds 900
 
   @doc false
-  @spec lifetime_seconds() :: pos_integer
-  def lifetime_seconds, do: @lifetime_seconds
+  # lifetime_seconds/1 is how long a token with `access` lives, in seconds.
+  @spec lifetime_seconds([map]) :: pos_integer
+  def lifetime_seconds(access) do
+    if Enum.any?(access, &("push" in &1.actions)),
+      do: @push_lifetime_seconds,
+      else: @lifetime_seconds
+  end
 
   @doc false
-  # issue/4 is the JWT for the run `subject` with `access`, issued at `now`.
+  # issue/4 is the JWT for the run `subject` with `access`, issued at `now`, valid for
+  # `lifetime_seconds/1`.
   @spec issue(String.t(), String.t(), [map], DateTime.t()) :: String.t()
   def issue(issuer, subject, access, %DateTime{} = now) do
     %{key: key, kid: kid, service: service} = Registry.settings()
@@ -34,7 +44,7 @@ defmodule Apiary.Registry.Token do
         {"iss", issuer},
         {"aud", service},
         {"sub", subject},
-        {"exp", DateTime.to_unix(now) + @lifetime_seconds},
+        {"exp", DateTime.to_unix(now) + lifetime_seconds(access)},
         {"jti", Base.encode16(:crypto.strong_rand_bytes(16), case: :lower)},
         {"access", Enum.map(access, &entry/1)}
       ])

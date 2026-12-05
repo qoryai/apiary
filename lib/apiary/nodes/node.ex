@@ -126,8 +126,8 @@ defmodule Apiary.Nodes.Node do
     # role says (`targets`): true where it says so, false where it says nothing; nil
     # before its first start and on every other node. Set at each start
     # (`source_role_changeset/2`) and never cast. A run with a work item takes its work
-    # credential only from a collection of an adapter with true; a prebuild takes its
-    # collection's (`Apiary.Runs.RunCredentials`).
+    # credential only from a collection of an adapter with true
+    # (`Apiary.Runs.RunCredentials`).
     field :targets, :boolean
     # An adapter's alone (`nodes_comments_check`): whether its source takes the comments
     # members write in Qory Apiary, from `comments` in the source role of its latest

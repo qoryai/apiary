@@ -199,8 +199,8 @@ defmodule ApiaryWeb.TargetLive.Show do
     end
   end
 
-  # Rebuild opens the spend's dialog (`ApiaryWeb.SpendDialog`): a build machine starts
-  # for each pool. Its Confirm rebuilds.
+  # Rebuild opens the spend's dialog (`ApiaryWeb.SpendDialog`): the next run of the
+  # target on each pool builds the image again. Its Confirm rebuilds.
   def handle_event("rebuild_environment", _params, %{assigns: %{tab: :overview}} = socket) do
     spend =
       SpendDialog.ask("rebuild_environment", %{},
@@ -230,30 +230,22 @@ defmodule ApiaryWeb.TargetLive.Show do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
-  # Rebuild: a build queued for each pool whose build of the target does not wait
-  # unclaimed, with a toast that says whether one was queued or every pool's waits
-  # already. A refusal, or a target that names no environment any more, reads the card
+  # Rebuild: the image each pool keeps for the target marked stale, so the next run of
+  # the target on each pool builds it again, with a toast that says so. A refusal, or a target that names no environment any more, reads the card
   # again and says nothing.
   defp rebuild(socket) do
     %{current_scope: scope, target: target, shared: shared} = socket.assigns
 
     case Environments.rebuild(scope, target) do
-      {:ok, 0} ->
+      {:ok, _marked} ->
         {:noreply,
          socket
          |> load_environment()
          |> put_flash(
            :info,
-           gettext("A build of %{target} is already waiting.", target: name(target, shared))
-         )}
-
-      {:ok, _queued} ->
-        {:noreply,
-         socket
-         |> load_environment()
-         |> put_flash(
-           :info,
-           gettext("A build of %{target} is queued.", target: name(target, shared))
+           gettext("The next run of %{target} builds its environment image again.",
+             target: name(target, shared)
+           )
          )}
 
       {:error, _refused} ->
@@ -754,9 +746,6 @@ defmodule ApiaryWeb.TargetLive.Show do
                 <span :if={pool.running} id={"target-environment-pool-#{pool.id}-running"}>
                   {gettext("A build is running.")}
                 </span>
-                <span :if={pool.waiting} id={"target-environment-pool-#{pool.id}-waiting"}>
-                  {gettext("A build is waiting.")}
-                </span>
               </p>
               <p
                 :if={pool.serves == :image && pool.commit}
@@ -1054,16 +1043,10 @@ defmodule ApiaryWeb.TargetLive.Show do
   defp failure_words(:lost), do: gettext("The last build was lost before it finished.")
   defp failure_words(:failed), do: gettext("The last build failed.")
 
-  # The time a build has before it is lost, as it is now: the record keeps no time with
-  # its failure.
+  # A build past its backstop: the run's sessions and the build's allowance, which the
+  # record keeps no time of.
   defp failure_words(:timed_out),
-    do:
-      gettext("The last build failed: it ran past %{duration}.",
-        duration:
-          ApiaryWeb.OverviewComponents.duration_words(
-            Apiary.Dispatches.backstop_seconds(Apiary.Dispatches.DispatchRun.prebuild(), nil)
-          )
-      )
+    do: gettext("The last build failed: the run that built it ran out of time.")
 
   defp own_mode_words("observe"), do: gettext("overrides the mode: observe")
   defp own_mode_words("enforce"), do: gettext("overrides the mode: enforce")

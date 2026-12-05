@@ -10,7 +10,7 @@ defmodule Apiary.Dispatches do
   #
   # ## Queueing: `queue/2`, `queue_next/3`, `cancel_for_undo/1` and `cancel_for_close/2`
   #
-  # Every run written to the queue, a prebuild included, is written with its run record,
+  # Every run written to the queue is written with its run record,
   # in the same transaction, as its last step: `pending`, with no machine, its `rn_` id
   # and the next number of its workspace (`Apiary.Dispatches.Queued`). A run of the queue
   # that ends before its handover ends its record too, which keeps its number.
@@ -38,16 +38,6 @@ defmodule Apiary.Dispatches do
   # in take turns on the work item: the second reads the runs only once the first
   # committed, so the two never write the same attempt.
   #
-  # `queue_prebuild(collection, pool, environment_ref)` writes, inside the caller's
-  # transaction, a run for the step `prebuild`: waiting in the pool's workspace, which is
-  # the collection's, held for that pool, for `environment_ref`, and the pool's
-  # environment record of the collection where there is none. At most one waits per
-  # collection, pool and `environment_ref`: while one waits, it is that run, its place in
-  # the queue kept; one of another ref waits beside it, and a claimed or handed-over one
-  # is left as it is. It has no work item and counts toward no take in; like any run, it
-  # takes a slot of the pool when it is claimed. `Apiary.Environments` decides when one
-  # is due (`Apiary.Dispatches.Slots` names the order of every lock).
-  #
   # `requeue_for_image(dispatch_run)` writes, inside the caller's transaction, which holds
   # the work item `FOR UPDATE`, the next run of the take in of a run whose exit found its
   # image missing from the registry (`Apiary.Dispatches.RunEnd`): waiting, with its
@@ -72,14 +62,13 @@ defmodule Apiary.Dispatches do
   # (`keys_free/2`), so the paused run's model keys report, which can arrive after the
   # exit, is recorded before the claim orders the keys. The paused run
   # keeps `paused_until`. A continuation that pauses is continued again. It writes none for
-  # a prebuild, for a work item no longer in Explore, in another workspace or at another
+  # a work item no longer in Explore, in another workspace or at another
   # take in, for a work item placed at another stage or whose stage does not run, or while
   # another run of the take in has not ended: `{:error, :not_requeued}`.
   #
   # `end_held(work_item_ids, workspace_id, target, now)` ends, inside the caller's
-  # transaction, the waiting runs of those work items with `target` that are not
-  # prebuilds, `build_failed`, with the outcome `error`, when the build they were held
-  # for failed (`Apiary.Environments.build_failed/6`).
+  # transaction, the waiting runs of those work items with `target`, `build_failed`,
+  # with the outcome `error`, when the build they were held on failed (`Apiary.Environments.build_failed/6`).
   #
   # `cancel_for_undo(work_item)`, inside the caller's transaction, is what an undo of
   # the work item's take in asks first. An undo works while no claim holds a run of the
@@ -119,30 +108,20 @@ defmodule Apiary.Dispatches do
   #   2. `dispatch.claim` asked of the key's workspace, or of the instance's pool for its
   #      key (`Apiary.Access`): any refusal is
   #      `{:error, :forbidden}`, one answer whatever its reason;
-  #   3. the connections and then the collections a build for the pool is due for, with
-  #      the collections of the pool's prebuilds whose dispatch lapsed at `now`, held
-  #      `FOR SHARE`, by id, in one statement (`Apiary.Environments.hold_builds/3`): a
-  #      build is due for the collections of the targets of the runs held for the pool's
-  #      build (`Apiary.Environments.held/1`) with no prebuild of their `environment_ref`
-  #      for the pool waiting, claimed or handed over; then the pool's
-  #      row locked `FOR NO KEY UPDATE`, so two claims of one pool, and a claim and a
-  #      registration on the pool (`Apiary.Nodes.check_instance_limit/3`, which locks it
-  #      `FOR UPDATE`), take turns, while a prebuild's writes, whose foreign keys to the
-  #      pool take `FOR KEY SHARE`, never wait on it (`Apiary.Dispatches.Slots`); then
+  #   3. the pool's row locked `FOR NO KEY UPDATE`, so two claims of one pool, and a
+  #      claim and a registration on the pool (`Apiary.Nodes.check_instance_limit/3`,
+  #      which locks it `FOR UPDATE`), take turns, and two claims of one pool never give
+  #      two runs the same build (`Apiary.Environments.claim_image/2`), while writes whose
+  #      foreign keys to the pool take `FOR KEY SHARE` never wait on it
+  #      (`Apiary.Dispatches.Slots`); then
   #      the claim's offers kept as the pool's (`nodes.offers`), written only when they
   #      differ;
   #   4. the gateway the pool's choice resolves to now (`Apiary.Gateways.resolve/1`),
   #      read `FOR SHARE`, with its active keys: a choice that leads to no gateway,
   #      direct among them, is `{:error, :no_gateway}`
   #      (`Apiary.Dispatches.Handover.gateway/1`);
-  #   5. the slots due freed (`Apiary.Dispatches.Slots.free/3`), which, once it has
-  #      locked the records of the lapsed prebuilds, their runs and their dispatches,
-  #      locks, in one pass by workspace, the run counters of the collections held at 3
-  #      and of the runs it sets waiting again, and inserts the missing environment
-  #      records of the collections held at 3 with no live prebuild of their ref for the
-  #      pool (`Apiary.Environments.make_records/3`), then a prebuild of each collection
-  #      held at 3 queued for the pool, where none is live yet
-  #      (`Apiary.Environments.queue_builds/2`), then the pool's limit counted: its held
+  #   5. the slots due freed (`Apiary.Dispatches.Slots.free/2`), then the pool's limit
+  #      counted: its held
   #      slots and its live runs that were not dispatched; at the limit, `{:ok, :none}`;
   #   6. the oldest waiting run of the key's workspace, by `queued_at`, that the claim may
   #      take, or, for the instance's pool, of any workspace with no pool in use: no pool
@@ -153,22 +132,20 @@ defmodule Apiary.Dispatches do
   #      type's spec (`Apiary.MachineTypes.fits?/2`), the default type's for a run queued
   #      before machine types; without offers, the run is of the default type, was
   #      queued on the type that was the default then, or was queued before machine
-  #      types. A prebuild is taken only by
-  #      the pool it is held for, and only on an instance with a registry
-  #      (`Apiary.Registry.configured?/0`). A run held for the pool's build of its target
-  #      is not taken (`Apiary.Environments.held/1`), nor one that a key change or a
-  #      cleared image held again after that read (`Apiary.Environments.claim_image/2`): it
+  #      types. A run held on a run that builds its target's image for the pool is not
+  #      taken (`Apiary.Environments.held/1`), nor one that a build that started after
+  #      that read holds again (`Apiary.Environments.claim_image/2`): it
   #      waits, and so does a run whose harness walk is pending
   #      (`Apiary.Harnesses.WalkJob`), whose harness the claim reads again later
-  #      (`Apiary.Dispatches.HarnessReads`). A run of the step `workflow` is given
-  #      the image its target's build made for the pool, nil for the pool's default. A run whose work item has no target is taken as any
-  #      other. A run whose work item is no longer live (closed, undone, its
+  #      (`Apiary.Dispatches.HarnessReads`). A run is given the image its target's build
+  #      made for the pool, nil for the pool's default; the first run a claim takes while
+  #      no image and no building run serve its target is given the build of that image
+  #      instead, with no image (`Apiary.Environments.claim_image/2`), and its run of the
+  #      queue keeps the collection, the pool and the `environment_ref` it builds, with
+  #      the environment record of that collection and pool made where there is none.
+  #      A run whose work item has no target is taken as any other. A run whose work item is no longer live (closed, undone, its
   #      connection ended, or gone) or no longer in the run's workspace is not handed
-  #      out: it ends, `undone` for a work item undone and `closed` otherwise; nor is a
-  #      prebuild whose collection ended, is assigned to no workspace or another one, has
-  #      no target or no `environment_ref`, or whose connection ended: it ends,
-  #      `collection_ended`; nor is a prebuild of an `environment_ref` its collection no
-  #      longer has: it ends, `superseded`. A stale dispatch of a run ended so ends with
+  #      out: it ends, `undone` for a work item undone and `closed` otherwise. A stale dispatch of a run ended so ends with
   #      it (`run_ended`), and the next is taken, up to 100 per claim;
   #   7. the run claimed and its dispatch written: its pool, its access key, its
   #      organisation and its workspace from the run, `claimed_at` `now`, `lease_until`
@@ -184,8 +161,7 @@ defmodule Apiary.Dispatches do
   #      rolls it back too, is logged by its module alone, and is
   #      `{:error, :unavailable}`.
   #
-  # `{:ok, claimed}` carries the dispatch, its run, the run's work item (nil for a
-  # prebuild), the prebuild's collection (nil for any other step), the pool, the
+  # `{:ok, claimed}` carries the dispatch, its run, the run's work item, the pool, the
   # registered run, its run code and the address of the gateway the code is bound to. The
   # workspaces whose queue the freed slots or the ended runs changed are told, and the
   # registered run is broadcast as changed, once the transaction commits.
@@ -227,31 +203,14 @@ defmodule Apiary.Dispatches do
   # ## The sweep: `sweep/1`
   #
   # `sweep(now)` frees what is due on every pool (`Apiary.Dispatches.Slots.free/2`), in
-  # its transaction, then ends the waiting prebuilds of deleted node pools
-  # (`end_deleted_prebuilds/1`), and tells the workspaces it changed.
-  # `Apiary.Dispatches.Sweep` runs it every minute.
+  # its transaction, and tells the workspaces it changed. `Apiary.Dispatches.Sweep` runs
+  # it every minute.
   #
-  # Only a prebuild's pool may claim it, and a deleted pool claims nothing, so a prebuild
-  # of a deleted pool that waits, from before the deletion or back in the queue after its
-  # lease lapsed, would wait for good. `end_deleted_prebuilds(now)` ends such a prebuild
-  # `lost`, at most `@max_deleted` per sweep, each in a separate transaction, as the
-  # lost-run check ends a prebuild handed over (`Apiary.Dispatches.RunEnd`): it holds
-  # what `Apiary.Dispatches.RunEnd.hold/1` holds, the connections and then the
-  # collections of its target `FOR SHARE`, the work items whose runs wait for its build
-  # `FOR KEY SHARE`, then its environment record `FOR UPDATE`; then the run of the queue
-  # `FOR UPDATE`, ended only while it still waits, with a stale dispatch of it not yet
-  # ended (`run_ended`). The record then has its last build failed, `lost`, unless its
-  # image is newer than the prebuild's ref or was made by it
-  # (`Apiary.Environments.newer_build?/2`, `Apiary.Environments.built_by?/2`), and the
-  # runs held for the build go on as `Apiary.Environments.build_failed/6` has a loss on a
-  # deleted pool: they end `build_failed`, unless a live pool has an image for their
-  # target from its collection's `environment_ref`.
-  #
-  # ## The end of a run handed over: `backstop_seconds/2`
+  # ## The end of a run handed over: `backstop_seconds/1`
   #
   # A run handed over ends with its registered run: by its exit, by its gateway's refusal,
   # or by the lost-run check, at its gateway's `attach_by` should it never attach, at its
-  # backstop should it have no exit by then (`backstop_seconds/2` after its attach, moved
+  # backstop should it have no exit by then (`backstop_seconds/1` after its attach, moved
   # at each next session of a shared run), or
   # once it went 600 seconds without a heartbeat after its attach and before an exit
   # (`Apiary.Dispatches.RunEnd`). Its dispatch ends with it and the slot
@@ -275,7 +234,6 @@ defmodule Apiary.Dispatches do
   alias Apiary.Dispatches.{MachineLogs, Queued, Release}
   alias Apiary.Dispatches.{RunEnd, RunSettings, Settle}
   alias Apiary.Dispatches.Slots
-  alias Apiary.Environments.Record
   alias Apiary.Harnesses.{RunHarness, WalkJob}
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.{Organisation, Workspace}
@@ -284,24 +242,15 @@ defmodule Apiary.Dispatches do
 
   # The step every run of a take in is queued for: the contract's `workflow`.
   @step "workflow"
-  # The step of a run that builds a collection's environment for one node pool.
-  @prebuild DispatchRun.prebuild()
-  # The index that holds one waiting prebuild per collection, node pool and
-  # `environment_ref`.
-  @waiting_prebuild "(source_collection_id, pool_id, environment_ref) " <>
-                      "WHERE step = 'prebuild' AND state = 'waiting'"
   # The runs a take in has at most, the explore contract's `run.of`.
   @of 3
   # How long a dispatch is the starter's, from its claim, in seconds.
   @lease_seconds 600
   # The waiting runs of work items no longer live one claim ends at most.
   @max_ended 100
-  # The waiting prebuilds of deleted node pools one sweep ends at most.
-  @max_deleted 100
 
   @typedoc """
-  What a claim took: the dispatch, its run, the run's work item, or for a prebuild its
-  collection, the pool, the run registered for it, its run code, the address of the
+  What a claim took: the dispatch, its run, the run's work item, the pool, the run registered for it, its run code, the address of the
   gateway the code is bound to, and what the run's documents are made from.
   """
   @type claimed :: %{
@@ -651,101 +600,9 @@ defmodule Apiary.Dispatches do
   defp harness_place(%{test: true, connection_id: nil}), do: :test
   defp harness_place(work_item), do: WorkItem.target(work_item)
 
-  # queue_prebuild/3 writes a run for the step `prebuild` of `collection`, held for the
-  # node pool `pool` of the collection's workspace, or the instance's pool, for
-  # `environment_ref`, unless one waits for that ref already, which it answers, and the
-  # environment record of the collection and pool where there is none, inside the
-  # caller's transaction (the moduledoc). The run and the record are in the collection's
-  # workspace. It locks the pool and the workspace's run counter first
-  # (`Apiary.Runs.Number.hold/2`), before it inserts the record or the run, and takes the
-  # run's number last.
-  @doc false
-  @spec queue_prebuild(Collection.t(), Node.t(), String.t()) ::
-          {:ok, DispatchRun.t()} | {:error, Ecto.Changeset.t()}
-  def queue_prebuild(
-        %Collection{workspace_id: workspace_id} = collection,
-        %Node{kind: :pool, id: pool_id, organisation_id: nil, workspace_id: nil},
-        environment_ref
-      )
-      when is_binary(workspace_id) and is_binary(environment_ref),
-      do: insert_prebuild(collection, pool_id, environment_ref)
-
-  def queue_prebuild(
-        %Collection{organisation_id: organisation_id, workspace_id: workspace_id} =
-          collection,
-        %Node{
-          kind: :pool,
-          id: pool_id,
-          organisation_id: organisation_id,
-          workspace_id: workspace_id
-        },
-        environment_ref
-      )
-      when is_binary(workspace_id) and is_binary(environment_ref),
-      do: insert_prebuild(collection, pool_id, environment_ref)
-
-  defp insert_prebuild(
-         %Collection{
-           id: collection_id,
-           organisation_id: organisation_id,
-           workspace_id: workspace_id
-         },
-         pool_id,
-         environment_ref
-       ) do
-    in_transaction!("queue_prebuild/3")
-    workspace = %Workspace{id: workspace_id, organisation_id: organisation_id}
-    :ok = Apiary.Runs.Number.hold(workspace, [pool_id])
-    now = now()
-
-    {_count, _rows} =
-      Repo.insert_all(
-        Record,
-        [
-          %{
-            id: Ecto.UUID.generate(),
-            organisation_id: organisation_id,
-            workspace_id: workspace_id,
-            pool_id: pool_id,
-            source_collection_id: collection_id,
-            inserted_at: now,
-            updated_at: now
-          }
-        ],
-        on_conflict: :nothing,
-        conflict_target: [:pool_id, :source_collection_id]
-      )
-
-    result =
-      %DispatchRun{organisation_id: organisation_id, workspace_id: workspace_id}
-      |> struct!(machine_type(%{}))
-      |> DispatchRun.prebuild_changeset(%{
-        source_collection_id: collection_id,
-        pool_id: pool_id,
-        environment_ref: environment_ref,
-        queued_at: now
-      })
-      |> Repo.insert(
-        on_conflict: {:replace, [:updated_at]},
-        conflict_target: {:unsafe_fragment, @waiting_prebuild},
-        returning: true
-      )
-
-    # A prebuild that repeats one already waiting is that run: only a new one is written
-    # with its run record, and so takes a number. The upsert keeps the waiting run's
-    # `queued_at`, so a run whose `queued_at` is this call's is new.
-    with {:ok, run} <- result do
-      if DateTime.compare(run.queued_at, now) == :eq, do: Queued.insert!(run)
-      broadcast([workspace_id])
-    end
-
-    result
-  end
-
   # end_held/4 ends the waiting runs of the work items `work_item_ids`, which the caller
-  # holds `FOR KEY SHARE`, or `FOR UPDATE` with the workflow model on
-  # (`Apiary.Environments.hold_build/2`), that are not prebuilds, in the workspace `workspace_id`, of
-  # work items with `target`, `build_failed`, with the outcome `error`, with any stale
+  # holds `FOR UPDATE` (`Apiary.Environments.hold_build/3`), in the workspace
+  # `workspace_id`, of work items with `target`, `build_failed`, with the outcome `error`, with any stale
   # dispatch of them (`run_ended`), inside the caller's transaction
   # (`Apiary.Environments.build_failed/6`): the workspace and the work items to tell. A
   # run a claim took is no longer waiting and is left as it is.
@@ -770,7 +627,7 @@ defmodule Apiary.Dispatches do
           as: :work_item,
           on: w.id == r.work_item_id,
           where: r.work_item_id in ^work_item_ids and r.workspace_id == ^workspace_id,
-          where: r.step != ^@prebuild and fragment("? = 'waiting'", r.state),
+          where: fragment("? = 'waiting'", r.state),
           where: w.target_system == ^system and w.target_path == ^path,
           select: {r.id, r.work_item_id}
         ),
@@ -919,7 +776,7 @@ defmodule Apiary.Dispatches do
         paused_until,
         report_wait_until
       )
-      when is_binary(id) and is_integer(take_in) and step != @prebuild do
+      when is_binary(id) and is_integer(take_in) and is_binary(step) do
     in_transaction!("requeue_for_pause/3")
 
     work_item =
@@ -1208,17 +1065,15 @@ defmodule Apiary.Dispatches do
         Repo.transact(fn ->
           with {:ok, key} <- current_key(key_id),
                :ok <- may_claim(key),
-               builds = Environments.hold_builds(key.workspace_id, key.node_id, now),
                {:ok, pool} <- lock_pool(key),
                pool = keep_offers(pool, offers),
                {:ok, gateway, keys} <- Handover.gateway(pool) do
-            freed = Slots.free(pool.id, now, &Environments.make_records(builds, pool, &1))
-            queued = Environments.queue_builds(builds, pool)
+            freed = Slots.free(pool.id, now)
             through = %{gateway: gateway, keys: keys, body: body, reads: reads}
 
             case take(key, pool, through, now) do
               {:error, :unavailable} = error -> error
-              {taken, ended} -> {:ok, {taken, freed ++ queued_in(queued) ++ ended, through}}
+              {taken, ended} -> {:ok, {taken, freed ++ ended, through}}
             end
           end
         end)
@@ -1257,9 +1112,6 @@ defmodule Apiary.Dispatches do
 
   defp taken_in(%{run: %DispatchRun{workspace_id: workspace_id}}), do: [workspace_id]
   defp taken_in(:none), do: []
-
-  defp queued_in([]), do: []
-  defp queued_in([%DispatchRun{workspace_id: workspace_id} | _rest]), do: [workspace_id]
 
   # current_key/1 is the key `key_id` as a request's verification reads it now: of the
   # same pool, workspace and organisation as when the request verified, or
@@ -1342,8 +1194,7 @@ defmodule Apiary.Dispatches do
     end
   end
 
-  # A waiting run whose work item, or a prebuild whose collection, can no longer be
-  # handed out is ended, with any stale dispatch of it (`run_ended`), and the next one
+  # A waiting run whose work item can no longer be handed out is ended, with any stale dispatch of it (`run_ended`), and the next one
   # looked at; so is a run claimed that the claim cannot form
   # (`Apiary.Dispatches.Handover.register/2`): `max` at most per claim. A run whose
   # harness the claim reads again later (`Apiary.Dispatches.HarnessReads.at_claim/3`)
@@ -1451,66 +1302,20 @@ defmodule Apiary.Dispatches do
   end
 
   # A run of a work item the claim ended, for the stage runner once the claim commits.
-  defp staged(%DispatchRun{step: @prebuild}), do: []
-
   defp staged(%DispatchRun{id: id}),
     do: if(Apiary.Stages.on?(), do: [{:stage_run, id}], else: [])
 
-  # What the run is for: its work item, with the image `pool` keeps for its target, or a
-  # prebuild's collection. A run whose image went since `waiting_query/2` read it is
-  # held again (`Apiary.Environments.claim_image/2`): `:held`, and it waits.
-  defp for_run(%DispatchRun{step: @prebuild} = run, _pool) do
-    with {:ok, collection} <- collection_of(run), do: {:ok, %{collection: collection}}
-  end
-
+  # What the run is for: its work item, with the image `pool` keeps for its target, or,
+  # for the run that builds that image, the collection whose environment it builds
+  # (`Apiary.Environments.claim_image/2`), with no image. A run held on a building run
+  # since `waiting_query/2` read it is held again: `:held`, and it waits.
   defp for_run(%DispatchRun{} = run, pool) do
-    with {:ok, work_item} <- work_item_of(run),
-         {:ok, image} <- Environments.claim_image(pool, work_item) do
-      {:ok, %{work_item: work_item, image: image}}
-    end
-  end
-
-  # A prebuild's collection when it is live, assigned to the run's workspace, has a target
-  # and an `environment_ref`, and its connection has not ended; else the run ends,
-  # `collection_ended`. A prebuild of another `environment_ref` than its collection's
-  # ends `superseded`: a held run asks for the build of the ref its collection has
-  # (`Apiary.Environments.queue_builds/2`). Read without a lock, as a work item is: the run
-  # is locked, and its pool too.
-  defp collection_of(%DispatchRun{
-         source_collection_id: collection_id,
-         workspace_id: workspace_id,
-         environment_ref: run_ref
-       }) do
-    found =
-      Repo.one(
-        from c in Collection,
-          join: n in Connection,
-          on: n.id == c.connection_id,
-          where: c.id == ^collection_id,
-          select: {c, n.state}
-      )
-
-    case found do
-      {%Collection{
-         ended_at: nil,
-         workspace_id: ^workspace_id,
-         target_system: system,
-         environment_ref: ^run_ref
-       } = collection, connection}
-      when is_binary(system) and connection in [:pending, :connected] ->
-        {:ok, collection}
-
-      {%Collection{
-         ended_at: nil,
-         workspace_id: ^workspace_id,
-         target_system: system,
-         environment_ref: ref
-       }, connection}
-      when is_binary(system) and is_binary(ref) and connection in [:pending, :connected] ->
-        {:end, :superseded}
-
-      _ended_moved_or_without_target ->
-        {:end, :collection_ended}
+    with {:ok, work_item} <- work_item_of(run) do
+      case Environments.claim_image(pool, work_item) do
+        {:ok, image} -> {:ok, %{work_item: work_item, image: image}}
+        {:build, collection} -> {:ok, %{work_item: work_item, image: nil, build: collection}}
+        :held -> :held
+      end
     end
   end
 
@@ -1576,11 +1381,18 @@ defmodule Apiary.Dispatches do
     :ok
   end
 
+  # The run claimed, with the build of its target's environment image where `for` has
+  # one, and none where it has none, whatever an earlier claim of it gave it
+  # (`Apiary.Dispatches.DispatchRun.builds?/1`).
   defp claim_run(key, pool, run, for, now, machine) do
+    build = build(Map.get(for, :build), pool, now)
+
     {1, _rows} =
       Repo.update_all(from(r in DispatchRun, where: r.id == ^run.id),
-        set: [state: :claimed, updated_at: now]
+        set: [state: :claimed, updated_at: now] ++ build
       )
+
+    run = struct(run, build)
 
     dispatch =
       %Dispatch{
@@ -1600,9 +1412,32 @@ defmodule Apiary.Dispatches do
 
     Map.merge(
       %{dispatch: dispatch, run: %{run | state: :claimed}, work_item: nil, collection: nil},
-      Map.put(for, :pool, pool)
+      for |> Map.delete(:build) |> Map.put(:pool, pool)
     )
   end
+
+  # The record of the build is made where there is none, so the run's end can record a
+  # failure on it (`Apiary.Environments.make_record/2`).
+  defp build(%Collection{} = collection, pool, now) do
+    :ok = Environments.make_record(collection, pool.id)
+
+    [
+      source_collection_id: collection.id,
+      pool_id: pool.id,
+      environment_ref: collection.environment_ref,
+      environment_ref_at: now,
+      build_over_at: nil
+    ]
+  end
+
+  defp build(nil, _pool, _now),
+    do: [
+      source_collection_id: nil,
+      pool_id: nil,
+      environment_ref: nil,
+      environment_ref_at: nil,
+      build_over_at: nil
+    ]
 
   # fit/2 is the condition, on a run of the queue bound `:run`, that the pool `pool` may
   # take it by its machine type, given the default type `default`, nil for none: for a pool
@@ -1662,9 +1497,8 @@ defmodule Apiary.Dispatches do
   # waiting_query/4 is the query of the oldest waiting run the pool of `key` may take at
   # `now`, the queue's clock when not given, locked `FOR UPDATE SKIP LOCKED`, of the runs
   # that pass `fit`, a condition on a run bound `:run`, by its machine type (`fit/2`), any
-  # run when not given. A prebuild goes only to the pool it is held for, only on an
-  # instance with a registry (`prebuild_taken/0`); a run held for the pool's build of its
-  # target (`Apiary.Environments.held/1`) is left waiting, and so is a run while every key
+  # run when not given. A run held on a run that builds its target's image for the pool
+  # (`Apiary.Environments.held/1`) is left waiting, and so is a run while every key
   # of each of its model providers is in cooldown at `now`, the providers `except` counted
   # as cooling (`keys_free/2`).
   @doc false
@@ -1693,8 +1527,6 @@ defmodule Apiary.Dispatches do
         where: r.organisation_id == ^organisation_id and r.workspace_id == ^workspace_id,
         where: fragment("? = 'waiting'", r.state),
         where: ^fitting(fit),
-        where: r.step != ^@prebuild or r.pool_id == ^pool_id,
-        where: ^prebuild_taken(),
         where: ^keys_free(now, except),
         where: not exists(walk_unresolved()),
         order_by: [asc: r.queued_at, asc: r.id],
@@ -1702,32 +1534,21 @@ defmodule Apiary.Dispatches do
         lock: "FOR UPDATE SKIP LOCKED"
 
     if Environments.holds?(workspace_id),
-      do:
-        from(r in query,
-          where: r.step == ^@prebuild or not exists(Environments.held(pool_id))
-        ),
+      do: from(r in query, where: not exists(Environments.held(pool_id))),
       else: query
   end
 
   # The instance's pool takes the oldest waiting run of any workspace with no pool in use,
-  # across organisations, and the prebuilds held for it, each in a place in use
-  # (`in_use_place/0`). A workspace whose pool never enrolled has a pool in use: its runs
+  # across organisations, each in a place in use (`in_use_place/0`). A workspace whose pool never enrolled has a pool in use: its runs
   # wait for that pool.
   def waiting_query(%AccessKey{workspace_id: nil, node_id: pool_id}, fit, now, except) do
-    takes =
-      dynamic(
-        [run: r],
-        (r.step == ^@prebuild and r.pool_id == ^pool_id) or
-          (r.step != ^@prebuild and ^no_pool_in_use() and
-             not exists(Environments.held(pool_id)))
-      )
+    takes = dynamic([run: _r], ^no_pool_in_use() and not exists(Environments.held(pool_id)))
 
     from r in DispatchRun,
       as: :run,
       where: fragment("? = 'waiting'", r.state),
       where: ^takes,
       where: ^fitting(fit),
-      where: ^prebuild_taken(),
       where: ^keys_free(now, except),
       where: ^in_use_place(),
       where: not exists(walk_unresolved()),
@@ -1790,19 +1611,8 @@ defmodule Apiary.Dispatches do
     )
   end
 
-  # The condition, on a run of the queue bound `:run`, that a claim may take it: a run
-  # that is not a prebuild; a prebuild only on an instance with a registry
-  # (`Apiary.Registry.configured?/0`), as its documents have its destinations there
-  # (`Apiary.Dispatches.Handover`). A prebuild that is not taken waits.
-  defp prebuild_taken do
-    if Apiary.Registry.configured?(),
-      do: dynamic([run: _r], true),
-      else: dynamic([run: r], r.step != ^@prebuild)
-  end
-
   # The harness walk of a run bound `:run` that has not resolved: pending, or failed, which
-  # ends the run in the transaction that writes it (`Apiary.Harnesses.WalkJob`). A run
-  # with no walk, a prebuild, has none.
+  # ends the run in the transaction that writes it (`Apiary.Harnesses.WalkJob`).
   defp walk_unresolved do
     from h in RunHarness,
       where: h.dispatch_run_id == parent_as(:run).id and h.state != :resolved,
@@ -1893,107 +1703,25 @@ defmodule Apiary.Dispatches do
 
   ## The end of a run handed over
 
-  # backstop_seconds/2 is the seconds after its attach by which a run of `step` whose
-  # first session has the time limit `minutes` has its exit, or is lost
-  # (`Apiary.Dispatches.RunEnd.backstop_seconds/2`): 4500 for `prebuild`, 87,300 for a run
-  # with no time limit (nil).
+  # backstop_seconds/1 is the seconds after its attach by which a run whose first session
+  # has the time limit `minutes` has its exit, or is lost
+  # (`Apiary.Dispatches.RunEnd.backstop_seconds/1`): 87,300 for a run with no time limit
+  # (nil).
   @doc false
-  @spec backstop_seconds(String.t() | nil, pos_integer | nil) :: pos_integer
-  def backstop_seconds(step, minutes), do: RunEnd.backstop_seconds(step, minutes)
+  @spec backstop_seconds(pos_integer | nil) :: pos_integer
+  def backstop_seconds(minutes), do: RunEnd.backstop_seconds(minutes)
 
   ## The sweep
 
-  # sweep/1 frees what is due at `now` on every pool, ends the waiting prebuilds of
-  # deleted pools (`end_deleted_prebuilds/1`) and tells what changed: the ids of the
-  # workspaces, and the work items whose run ended.
+  # sweep/1 frees what is due at `now` on every pool and tells what changed: the ids of
+  # the workspaces.
   @doc false
   @spec sweep(DateTime.t()) :: [Ecto.UUID.t() | Settle.told()]
   def sweep(%DateTime{} = now) do
     {:ok, freed} = Repo.transact(fn -> {:ok, Slots.free(:all, now)} end)
-    changed = Enum.uniq(freed ++ end_deleted_prebuilds(now))
+    changed = Enum.uniq(freed)
     broadcast(changed)
     changed
-  end
-
-  # end_deleted_prebuilds/1 ends `lost`, at `now`, the waiting prebuilds of deleted node
-  # pools, `@max_deleted` at most, by id, each in a separate transaction (the moduledoc).
-  # One that raises is logged by its id and the exception's module, and the rest are
-  # still ended. The ids of the workspaces whose queue changed, and the work items whose
-  # held runs ended, for the caller to tell (`broadcast/1`).
-  @doc false
-  @spec end_deleted_prebuilds(DateTime.t()) :: [Ecto.UUID.t() | Settle.told()]
-  def end_deleted_prebuilds(%DateTime{} = now) do
-    from(r in DispatchRun,
-      join: n in Node,
-      on: n.id == r.pool_id,
-      where: r.step == ^@prebuild and fragment("? = 'waiting'", r.state),
-      where: not is_nil(n.deleted_at),
-      order_by: r.id,
-      limit: @max_deleted,
-      select: r.id
-    )
-    |> Repo.all()
-    |> Enum.flat_map(&end_deleted_guarded(&1, now))
-    |> Enum.uniq()
-  end
-
-  defp end_deleted_guarded(id, now) do
-    {:ok, changed} = Repo.transact(fn -> {:ok, end_deleted(id, now)} end)
-    changed
-  rescue
-    error ->
-      Logger.error("prebuild end failed dispatch_run=#{id} error=#{inspect(error.__struct__)}")
-      []
-  end
-
-  # The rules again, under the locks: the prebuild still waits, and its pool is deleted.
-  defp end_deleted(id, now) do
-    held = RunEnd.hold(id)
-
-    case RunEnd.lock(id) do
-      %DispatchRun{step: @prebuild, state: :waiting, pool_id: pool_id} = run ->
-        if Repo.exists?(from n in Node, where: n.id == ^pool_id and not is_nil(n.deleted_at)),
-          do: [run.workspace_id | end_lost(run, held, now)],
-          else: []
-
-      _ended_or_claimed ->
-        []
-    end
-  end
-
-  # The waiting prebuild `run` ended `lost`, with a stale dispatch of it not yet ended
-  # (`run_ended`); its slot was freed when its lease lapsed. Then its build failed on the
-  # record `held` has, and the runs held for it go on (the moduledoc).
-  defp end_lost(%DispatchRun{id: id} = run, held, now) do
-    {1, _rows} =
-      Repo.update_all(from(r in DispatchRun, where: r.id == ^id),
-        set: [state: :ended, end_cause: :lost, updated_at: now]
-      )
-
-    {_count, _rows} =
-      Repo.update_all(
-        from(d in Dispatch,
-          where: d.dispatch_run_id == ^id,
-          where: not is_nil(d.stale_at) and is_nil(d.ended_at)
-        ),
-        set: [ended_at: now, end_cause: :run_ended, updated_at: now]
-      )
-
-    _ended = Queued.ended([id], now)
-
-    case held do
-      {:build, %Record{} = record, collections, work_item_ids} ->
-        if Environments.newer_build?(record, run) or Environments.built_by?(record, run) do
-          []
-        else
-          :ok = Environments.record_end_failure(record, :lost, now)
-          lost = %{record | failure_cause: :lost}
-          Environments.build_failed(lost, run, :lost, collections, work_item_ids, now)
-        end
-
-      _no_record ->
-        []
-    end
   end
 
   ## The wake

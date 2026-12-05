@@ -173,8 +173,8 @@ defmodule Apiary.Policy do
   The run configuration rendered for the workspace `workspace_id` with no change made:
   the mode `observe`, no rule of the workspace or of a target, and the hosts the runtimes,
   the integrations reaching the workspace and the level above require, as every holder's
-  document is rendered. Stored nowhere: a prebuild of a workspace with no row yet
-  (`managed?/1`) is given it (`Apiary.Runs.Registration`). `{:ok, bytes}`, or
+  document is rendered. Stored nowhere: a run that builds its environment image in a
+  workspace with no row yet (`managed?/1`) is given it (`Apiary.Runs.Registration`). `{:ok, bytes}`, or
   `{:error, error}` where the render refuses.
   """
   @spec default_document(Ecto.UUID.t()) :: {:ok, binary} | {:error, Error.t()}
@@ -1044,8 +1044,8 @@ defmodule Apiary.Policy do
     do: ComposedConfiguration.policy_digests(workspace_id, digests)
 
   @doc """
-  Whether `digest`, as a run reported it, is of the default policy a prebuild of the
-  scope's workspace was given while the workspace served no run configuration
+  Whether `digest`, as a run reported it, is of the default policy a run that builds its
+  environment image in the scope's workspace was given while the workspace served no run configuration
   (`Apiary.Policy.ComposedConfiguration.default_policy?/2`). False for nil.
   """
   @spec default_policy_digest?(Scope.t(), String.t() | nil) :: boolean

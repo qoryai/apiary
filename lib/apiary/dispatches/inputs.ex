@@ -4,8 +4,6 @@ defmodule Apiary.Dispatches.Inputs do
   # The input of a step, `inputs` of the run's documents, which Qory forms at the claim
   # (`Apiary.Dispatches.Handover`) and the job reads.
   #
-  # - `prebuild/1`: exactly `{"version": 1, "environment_ref": ref}`, as the contract closes
-  #   it, the ref the run of the queue was queued for (`dispatch_runs.environment_ref`).
   # - `explore/4`: the explore contract's `inputs.schema.json`, version 1, every member in
   #   the schema's order, and for a run of a stage other than Explore's one more member,
   #   `track`, from the rows Qory keeps and nothing the starter sent:
@@ -91,13 +89,6 @@ defmodule Apiary.Dispatches.Inputs do
   @doc false
   @spec former_member() :: String.t()
   def former_member, do: @former_member
-
-  # prebuild/1 is the input of a prebuild queued for `environment_ref`, exactly
-  # `{"version": 1, "environment_ref": environment_ref}`.
-  @doc false
-  @spec prebuild(String.t()) :: Jason.OrderedObject.t()
-  def prebuild(environment_ref) when is_binary(environment_ref),
-    do: Jason.OrderedObject.new([{"version", @version}, {"environment_ref", environment_ref}])
 
   # explore/4 is the input of the explore run `dispatch_run` of `work_item`, for the run's
   # `target`, nil for none, the name of its workspace's `domain`, and the optional

@@ -5,8 +5,7 @@ defmodule Apiary.Dispatches.HandoverVariablesTest do
   # (`runs.registration_variables`) beside the run's two names; a name Forager leaves out
   # of a run is not given; and a run that takes more than 126 of them, or more than 64 KiB
   # of names and values, does not start, with the count or the size kept as the end's
-  # detail. A prebuild's image is shared by the organisation's workspaces, so a prebuild
-  # has its two names alone and is never refused for the variables.
+  # detail. A run that builds its target's environment image gets them as any run does.
   # Not async: the features are the whole node's, and some tests turn one off.
   use Apiary.DataCase, async: false
 
@@ -210,13 +209,19 @@ defmodule Apiary.Dispatches.HandoverVariablesTest do
                Map.merge(@own, %{"NODE_ENV" => "development", "EXTRA" => "later"})
     end
 
-    test "of a prebuild are the run's two names alone: no level's variable reaches it", ctx do
-      # The prebuild's image is shared by the organisation's workspaces, so no workspace's
-      # value goes into it, while a run of a work item gets them.
+    @tag needs: [:factory, :organisation_variables, :registry]
+    test "of a run that builds its target's environment image are those of any run", ctx do
       organisation!(ctx, "ORG_ONLY", "from the organisation")
       workspace!(ctx, "WORKSPACE_ONLY", "from the workspace")
       target!(ctx, "TARGET_ONLY", "from the target")
-      {_work_item, _queued} = queued!(ctx)
+
+      _collection =
+        collection_fixture(ctx.scope,
+          target_system: ctx.target.system,
+          target_path: ctx.target.path
+        )
+
+      {_work_item, queued} = queued!(ctx)
 
       assert claimed!(ctx) ==
                Map.merge(@own, %{
@@ -225,17 +230,7 @@ defmodule Apiary.Dispatches.HandoverVariablesTest do
                  "TARGET_ONLY" => "from the target"
                })
 
-      collection =
-        collection_fixture(ctx.scope,
-          target_system: ctx.target.system,
-          target_path: ctx.target.path
-        )
-
-      {:ok, prebuild} =
-        Repo.transact(fn -> Dispatches.queue_prebuild(collection, ctx.pool, "env-1") end)
-
-      assert claimed!(ctx) == @own
-      assert queue_run!(prebuild).state == :claimed
+      assert DispatchRun.builds?(queue_run!(queued))
     end
   end
 
@@ -374,27 +369,6 @@ defmodule Apiary.Dispatches.HandoverVariablesTest do
 
       assert line =~ "variable=TOO_LONG"
       refute log =~ "secretvalue"
-    end
-
-    test "a prebuild is not refused for variables: 127 are set and it starts with none of them",
-         ctx do
-      rows!(ctx, names(127))
-
-      collection =
-        collection_fixture(ctx.scope,
-          target_system: ctx.target.system,
-          target_path: ctx.target.path
-        )
-
-      {:ok, prebuild} =
-        Repo.transact(fn -> Dispatches.queue_prebuild(collection, ctx.pool, "env-1") end)
-
-      log = capture_log(fn -> assert claimed!(ctx) == @own end)
-
-      assert %DispatchRun{state: :claimed, end_cause: nil, end_detail: nil} =
-               queue_run!(prebuild)
-
-      refute log =~ "variables_invalid"
     end
 
     test "names left out of the run do not count toward the 126", ctx do

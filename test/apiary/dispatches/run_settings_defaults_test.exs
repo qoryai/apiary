@@ -2,7 +2,8 @@ defmodule Apiary.Dispatches.RunSettingsDefaultsTest do
   # Every explore run's `run_settings` (`Apiary.Dispatches.RunSettings`): the runtime and
   # model of the choice in effect, in the order a workflow's choice, the workspace's, the
   # organisation's default, then the catalogue's default runtime alone; the same with the
-  # feature `factory` or `secrets` off, with no key for the run; and none for a prebuild.
+  # feature `factory` or `secrets` off, with no key for the run; and none for a run of the
+  # step `prebuild` from before.
   # Not async: the tests set the features in the application environment.
   use Apiary.DataCase, async: false
 
@@ -222,7 +223,7 @@ defmodule Apiary.Dispatches.RunSettingsDefaultsTest do
     end
   end
 
-  describe "a prebuild" do
+  describe "a run of the step prebuild from before" do
     @describetag with_features: Apiary.Features.all()
     test "has no run settings, whatever the features", _ctx do
       prebuild = %DispatchRun{step: DispatchRun.prebuild()}

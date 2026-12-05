@@ -10,7 +10,6 @@ defmodule Apiary.Runs.RunCredentials do
   # a lock: a collection that can change the run's target, the connection through which
   # it came, and its adapter's apply items (`Apiary.Nodes.Node`'s `source_apply`).
   #
-  #   * A prebuild's collection is the one it builds (`source_collection_id`).
   #   * A run with a work item takes a matching collection: one assigned to the run's
   #     workspace, whose adapter's latest start said its collections have targets
   #     (`Apiary.Nodes.Node`'s `targets`), and whose target system and path equal the
@@ -32,7 +31,6 @@ defmodule Apiary.Runs.RunCredentials do
   #     (`Apiary.Integrations.ApplyTemplates.fill/2`).
   #   * The run ends `write_without_work_item`: its access level is `write` and it has no
   #     work item, or one with no public id, so it has no branch to limit its push
-  #     credential to. A prebuild has no work item and access `:read`: it is not this case.
   #     A `write-no-push` run forms a read `work-1` with no work item.
   #   * Else the entry: the apply items filled with the run's target path, exactly as the
   #     adapter wrote it, a filled path that repeats an earlier one of its item left out;
@@ -46,8 +44,8 @@ defmodule Apiary.Runs.RunCredentials do
   # connection, adapter, resource and filled apply items, with purpose `:push` and access
   # `:write`, and `"push_ref"` on each apply item: `refs/heads/qory/` and the work item's
   # public id (`wi_`...), the one branch Forager's push proxy lets the run push. Only a run
-  # whose access level is `write` has one: a `read` run, a `write-no-push` run and a
-  # prebuild have the work entry alone. Only Forager's push proxy gets the push entry's
+  # whose access level is `write` has one: a `read` run and a `write-no-push` run have the
+  # work entry alone. Only Forager's push proxy gets the push entry's
   # value; the run's sessions get the work entry's.
   #
   # ## The harness entries
@@ -97,11 +95,10 @@ defmodule Apiary.Runs.RunCredentials do
   @max_paths 32
   @push_name "push-1"
   @push_ref "refs/heads/qory/"
-  @prebuild DispatchRun.prebuild()
 
   @doc false
   # form_work/4 is the work entry of the run of the queue `dispatch_run`, whose work item
-  # is `work_item` (nil for a prebuild), whose target is `target` (`%{system:, path:}`,
+  # is `work_item` (nil for none), whose target is `target` (`%{system:, path:}`,
   # nil for none) and whose access level is `level`, as the claim computed it for the
   # run's documents (`run_access/1`), else read now: `{:ok, entry}`, not yet stored,
   # `{:ok, nil}` for none, or `{:end, :target_access_gone}` (the moduledoc).
@@ -219,13 +216,9 @@ defmodule Apiary.Runs.RunCredentials do
     end
   end
 
-  # The collection the run's work entry comes from, with its connection and adapter: a
-  # prebuild's, or for a run with a work item the matching collection it takes (the
-  # moduledoc). Nil where there is none.
-  defp collection(%DispatchRun{source_collection_id: id}, _work_item, _target)
-       when is_binary(id),
-       do: Repo.one(from([c, n, a] in with_adapter(), where: c.id == ^id))
-
+  # The collection the run's work entry comes from, with its connection and adapter: for
+  # a run with a work item the matching collection it takes, whether or not the run
+  # builds its environment image (the moduledoc). Nil where there is none.
   defp collection(%DispatchRun{} = dispatch_run, %WorkItem{} = work_item, target),
     do:
       target_collection(
@@ -612,13 +605,12 @@ defmodule Apiary.Runs.RunCredentials do
   # walk's. With the workflow model, the lower of the walk's and the stage entry's, and
   # for a run of a stage that shares one run, the highest level of the stage's entries,
   # each no higher than its workflow resolves (`Apiary.Stages.run_access/2`). A harness
-  # that reads for every workflow keeps the run at `:read`, whatever its stage: a
-  # prebuild, a run with no walk, and a run whose walk is the built-in harness of a test
+  # that reads for every workflow keeps the run at `:read`, whatever its stage: a run with
+  # no walk, and a run whose walk is the built-in harness of a test
   # work item (`Apiary.Harnesses.Builtin`), which reads only. The claim computes the level
   # once, for the run's documents and its work entry (`Apiary.Dispatches.Handover`), and
   # Cancel run reads it for a run the claim recorded no level for (`Apiary.Runs.Cancel`).
   @spec run_access(DispatchRun.t()) :: :read | :write_no_push | :write
-  def run_access(%DispatchRun{step: @prebuild}), do: :read
 
   def run_access(%DispatchRun{id: id} = dispatch_run) do
     walk =

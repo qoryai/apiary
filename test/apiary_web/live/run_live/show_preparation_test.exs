@@ -20,8 +20,8 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
 
   alias Apiary.Contract.{Ed25519, Enrolment, SignedMessage}
   alias Apiary.Dispatches
-  alias Apiary.Dispatches.Dispatch
-  alias Apiary.Runs.{Projector, RunCode}
+  alias Apiary.Dispatches.{Dispatch, DispatchRun}
+  alias Apiary.Runs.{Projector, Run, RunCode}
   alias ApiaryWeb.Format
 
   @moduletag needs: :factory
@@ -119,6 +119,43 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
 
     {:ok, claimed} = Apiary.DispatchedRunsFixtures.walked_claim(key, Dispatches.now())
     Map.merge(claimed, %{key: key, gateway: gateway})
+  end
+
+  # A run of the step `prebuild` from before, as a claim registered and handed it over
+  # under `key`, now ended, as every one stored is: a run that builds, made by
+  # `build_handed_over!/3`, its run of the queue given the shape of a prebuild, and its
+  # documents the ones a claim sent a prebuild, with the destinations at their top level.
+  # Its page reads as before. Returns as `build_handed_over!/3` does.
+  defp old_prebuild!(scope, key) do
+    build = build_handed_over!(scope, key)
+
+    {1, _rows} =
+      Apiary.Repo.update_all(from(r in DispatchRun, where: r.id == ^build.dispatch_run.id),
+        set: [
+          step: DispatchRun.prebuild(),
+          work_item_id: nil,
+          take_in: nil,
+          attempt: nil,
+          of: nil,
+          state: :ended,
+          end_cause: :superseded
+        ]
+      )
+
+    {destinations, documents} = Map.pop!(Jason.decode!(build.run.run_documents), "build")
+
+    documents =
+      documents
+      |> Map.merge(Map.take(destinations, ["image_destination", "environment_destination"]))
+      |> Map.put("step", DispatchRun.prebuild())
+      |> Map.update("must_understand", [], &List.delete(&1, "/build"))
+
+    {1, _rows} =
+      Apiary.Repo.update_all(from(r in Run, where: r.id == ^build.run.id),
+        set: [run_documents: Jason.encode!(documents)]
+      )
+
+    %{build | run: Apiary.Repo.get!(Run, build.run.id)}
   end
 
   # The machine redeems the run's code through the gateway, as at its enrolment.
@@ -2061,11 +2098,12 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
     end
 
     @tag needs: [:factory, :registry]
-    test "a prebuild on another runtime: the note is in Build the image", ctx do
+    test "a run of the step prebuild from before on another runtime: the note is in Build the image",
+         ctx do
       pool = pool_fixture(ctx.scope, name: "build-pool")
       %{access_key: key} = enrolled_key_fixture(ctx.scope, pool)
       _gateway = gateway_for!(ctx.scope, pool)
-      %{run: run} = prebuild_handed_over!(ctx.scope, key)
+      %{run: run} = old_prebuild!(ctx.scope, key)
 
       run =
         project!(run, [
@@ -2245,7 +2283,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
     end
   end
 
-  describe "a prebuild whose image was not saved" do
+  describe "a run of the step prebuild from before whose image was not saved" do
     setup :register_and_log_in_user
 
     # A report that fails its check is logged as a warning (`Apiary.Dispatches.Built`).
@@ -2254,14 +2292,15 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
 
     @digest String.duplicate("4c1e", 16)
 
-    # A prebuild on a pool of the workspace whose build session exited 0, with `report`
-    # as its `dev.qory.run.built`, if any, and its run's exit. `items` are events of the
-    # build session, `{type, data}` each, before the session's exit.
+    # A prebuild from before (`old_prebuild!/2`) on a pool of the workspace whose build
+    # session exited 0, with `report` as its `dev.qory.run.built`, if any, and its run's
+    # exit. `items` are events of the build session, `{type, data}` each, before the
+    # session's exit.
     defp prebuild!(ctx, report, exited, items \\ []) do
       pool = pool_fixture(ctx.scope, name: "build-pool")
       %{access_key: key} = enrolled_key_fixture(ctx.scope, pool)
       _gateway = gateway_for!(ctx.scope, pool)
-      %{run: run} = prebuild_handed_over!(ctx.scope, key)
+      %{run: run} = old_prebuild!(ctx.scope, key)
 
       report =
         case report do

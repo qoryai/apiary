@@ -8,11 +8,13 @@ defmodule ApiaryWeb.RegistryTokenController do
   # whose credential is of a run that has not ended and kept the feature when it was
   # claimed (`ApiaryWeb.Contract.RunFeatures`).
   #
-  # The run's gateway sets the run's registry credential on the request, `basic`, the
-  # run's public id and its secret (`Apiary.Registry.Credential`). The answer is `200`,
+  # The run's gateway sets one of the run's registry credentials on the request, `basic`,
+  # its user name and its secret (`Apiary.Registry.Credential`): `registry`, or, for a run
+  # that builds its environment image, `registry_build`. The answer is `200`,
   # `{"token", "expires_in", "issued_at"}`, the token (`Apiary.Registry.Token`) with the
-  # entries `Apiary.Registry.Grant` grants of the request's scopes for the run
-  # (`Apiary.Registry.RunAccess.rights/1`).
+  # entries `Apiary.Registry.Grant` grants of the request's scopes for the run and that
+  # credential (`Apiary.Registry.RunAccess.rights/2`), and its lifetime in seconds: 120
+  # for a token that grants push, 900 for any other (`Apiary.Registry.Token`).
   #
   # The refusals, in order, each `{"errors":[{"code","message"}]}`, the message the fix
   # and then the cause:
@@ -82,13 +84,13 @@ defmodule ApiaryWeb.RegistryTokenController do
 
   defp answer(conn, query) do
     with {:ok, username, secret} <- basic(conn),
-         {:ok, run} <- verified(conn, username, secret),
+         {:ok, run, kind} <- verified(conn, username, secret),
          {:ok, window} <- limited(run) do
-      case issued(run, query, window) do
-        {:ok, token, now} ->
+      case issued(run, kind, query, window) do
+        {:ok, token, access, now} ->
           json(conn, %{
             token: token,
-            expires_in: Token.lifetime_seconds(),
+            expires_in: Token.lifetime_seconds(access),
             issued_at: DateTime.to_iso8601(now)
           })
 
@@ -107,14 +109,15 @@ defmodule ApiaryWeb.RegistryTokenController do
     end
   end
 
-  # The token for `run`, once it reserved one of its limit in `window`, which an
-  # exception gives back before it is answered `503`.
-  defp issued(run, query, window) do
+  # The token for `run` and its credential of `kind`, with what it grants, once it
+  # reserved one of its limit in `window`, which an exception gives back before it is
+  # answered `503`.
+  defp issued(run, kind, query, window) do
     with :ok <- live(run),
          :ok <- service(query),
-         {:ok, access} <- granted(run, query) do
+         {:ok, access} <- granted(run, kind, query) do
       now = DateTime.truncate(DateTime.utc_now(), :second)
-      {:ok, Token.issue(ApiaryWeb.Endpoint.url(), run.public_id, access, now), now}
+      {:ok, Token.issue(ApiaryWeb.Endpoint.url(), run.public_id, access, now), access, now}
     end
   rescue
     exception ->
@@ -138,8 +141,8 @@ defmodule ApiaryWeb.RegistryTokenController do
   # The credential's check, as the feature gate made it (`ApiaryWeb.Contract.RunFeatures`).
   defp verified(conn, username, secret) do
     case ApiaryWeb.Contract.RunFeatures.verified_credential(conn, username, secret) do
-      {:ok, run} ->
-        {:ok, run}
+      {:ok, run, kind} ->
+        {:ok, run, kind}
 
       :error ->
         unauthorized(
@@ -187,8 +190,8 @@ defmodule ApiaryWeb.RegistryTokenController do
     |> String.slice(0, 253)
   end
 
-  defp granted(run, %{scopes: scopes}) do
-    rights = if RunAccess.applies?(run), do: RunAccess.rights(run), else: :none
+  defp granted(run, kind, %{scopes: scopes}) do
+    rights = if RunAccess.applies?(run), do: RunAccess.rights(run, kind), else: :none
 
     case rights != :none && Grant.grant(rights, scopes) do
       result when result in [false, {:ok, []}] ->

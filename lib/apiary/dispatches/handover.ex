@@ -21,13 +21,13 @@ defmodule Apiary.Dispatches.Handover do
   #      answer, `{:error, :forbidden}`, so nobody learns whether an id exists;
   #   3. the slots due freed for the dispatch's run (`Apiary.Dispatches.Slots.free/2`), so
   #      a lease that lapsed and was not yet swept lapses now, before anything is judged:
-  #      its run waits again, or a prebuild ends `superseded`;
+  #      its run waits again;
   #   4. the run of the queue locked `FOR UPDATE` (`Apiary.Dispatches.RunEnd.lock/1`), then
   #      the dispatch, and the clock read once both are held;
   #   5. a dispatch that ended, or of a run that ended, is `{:error, :gone}`.
   #
   # The release asks the same, in the same transaction (`transact/5`), and holds one row
-  # between steps 2 and 3: its run's work item or environment record
+  # between steps 2 and 3: its run's work item
   # (`Apiary.Dispatches.Release`).
   #
   # ## `dispatched/3`
@@ -58,19 +58,15 @@ defmodule Apiary.Dispatches.Handover do
   #   1. what the run is formed from, which the claim cannot form: the run of the queue
   #      and its dispatch end, in the claim's transaction, with a cause the run of the
   #      queue keeps, a stale dispatch of it `run_ended`, and the slot the dispatch took is
-  #      freed once (`end_claimed/3`); the claim then takes the next waiting run. A
-  #      prebuild whose collection ended, is assigned to no workspace or another one, or
-  #      has no target ends `collection_ended`: its assignment, its workspace, its end and
-  #      its target are read, never its Backlog switch or whether it has items. Run
+  #      freed once (`end_claimed/3`); the claim then takes the next waiting run. Run
   #      variables of the target, and of the further paths its runs also read where the
   #      workspace's domain has a label for them (`Apiary.Targets.further_repositories/1`),
   #      that break the domain's rules (`Apiary.Lingo.Domain.run_variables/3`), or a
   #      further path that is not one of the collections of the target's adapter
   #      (`Apiary.Targets.further_collections/2`), end it `variables_invalid`. So do the
-  #      variables of a run that is not a prebuild, from its workspace and target
+  #      variables of the run from its workspace and target
   #      (`Apiary.Variables.for_run/2`), when they are more than 126, or take more than
-  #      64 KiB, with the count or the size kept as `end_detail`; a prebuild gets none
-  #      of them, and no refusal for them; an explore run whose
+  #      64 KiB, with the count or the size kept as `end_detail`; an explore run whose
   #      work item's ticket is no longer kept, `ticket_gone`; one whose input cannot be
   #      formed (`Apiary.Dispatches.Inputs`), or
   #      whose work item has no target in a domain that requires one
@@ -97,7 +93,7 @@ defmodule Apiary.Dispatches.Handover do
   #      of an adapter that declares apply items, while the collection ended, its
   #      connection is not connected, or the target path is one the apply items refuse,
   #      ends `target_access_gone` (`Apiary.Runs.RunCredentials.form_work/4`, which picks
-  #      that collection: a prebuild's, or one that can change the run's target). The
+  #      that collection: one that can change the run's target). The
   #      same check ends a run with write access and no work item `write_without_work_item`,
   #      as it has no branch to limit its push credential to. A run
   #      with a work credential entry also ends `secrets_not_allowed` when one of those
@@ -122,9 +118,8 @@ defmodule Apiary.Dispatches.Handover do
   # target's (`Apiary.Lingo.Domain.target_labels/1`) and, where the domain has one and
   # gives the run variables, the label of its paths (`Apiary.Lingo.Domain.paths_label/1`)
   # with its QORY_RUN_REPOSITORIES as the value, `about` the step and, for an explore run,
-  # its work item, its run variables (`registration_variables`: the domain's, and for a
-  # run that is not a prebuild the variables of its workspace and target as they are at
-  # the claim, `Apiary.Variables.for_run/2`; none where there are none), for a
+  # its work item, its run variables (`registration_variables`: the domain's, and the
+  # variables of its workspace and target as they are at the claim, `Apiary.Variables.for_run/2`; none where there are none), for a
   # continuation of a paused run its `resume` (`Apiary.Runs.Transcript.resume_at_claim/2`,
   # none where the run's runtime is not that of the session that paused), its registration
   # digest the SHA-256 of the claim's body, with no heartbeat interval, no answer digest
@@ -137,14 +132,19 @@ defmodule Apiary.Dispatches.Handover do
   # with a work credential entry has it stored with the run
   # (`Apiary.Runs.RunCredentials.insert!/2`). With the features `factory` and `secrets`
   # on, a run has one package source stored with it for each secret its workspace has
-  # marked as one (`Apiary.Runs.RunPackageSources.insert_all!/2`), a prebuild too. The
-  # dispatch stays claimed, and so does the run of the queue.
+  # marked as one (`Apiary.Runs.RunPackageSources.insert_all!/2`). The dispatch stays
+  # claimed, and so does the run of the queue.
   #
-  # A prebuild's documents have its destinations in the registry: `image_destination`,
-  # and `environment_destination` or `environment_image`
-  # (`Apiary.Registry.RunAccess.destinations/1`), and `largest_prebuilt_image_bytes`
-  # where the instance has a largest prebuilt image. Its target is made in its workspace
-  # where the workspace has no row of it.
+  # The documents of a run the claim gave the build of its target's environment image
+  # (`Apiary.Dispatches.DispatchRun.builds?/1`) have `build`: the `environment_ref` it
+  # builds, its destinations in the registry, `image_destination`, and
+  # `environment_destination` or `environment_image`
+  # (`Apiary.Registry.RunAccess.destinations/1`), and `largest_prebuilt_image_bytes` where
+  # the instance has a largest prebuilt image; and `must_understand` lists `/build`
+  # (`ApiaryWeb.Contract.DispatchAnswer`). Its target is made in its workspace where the
+  # workspace has no row of it. Its registered run is given no image
+  # (`configured_image` nil), and its run configuration names none
+  # (`Apiary.Policy.ComposedConfiguration`).
   #
   # An explore run has `run_settings` (`Apiary.Dispatches.RunSettings`), and keeps them on
   # its registered run, with, where it is given its provider's key, the provider's row id,
@@ -253,7 +253,7 @@ defmodule Apiary.Dispatches.Handover do
 
   alias Apiary.AccessKeys.AccessKey
   alias Apiary.Accounts.Scope
-  alias Apiary.Adapters.{Collection, Grant}
+  alias Apiary.Adapters.Grant
 
   alias Apiary.Dispatches.{
     Dispatch,
@@ -290,7 +290,6 @@ defmodule Apiary.Dispatches.Handover do
   alias Apiary.WorkItems.WorkItem
   alias ApiaryWeb.Contract.{DispatchAnswer, DocumentsCheck}
 
-  @prebuild DispatchRun.prebuild()
   # The causes a claimed run ends for when the claim cannot form what it is made from.
   @unformed [:variables_invalid, :ticket_gone, :inputs_invalid] ++
               RunSettings.causes() ++
@@ -336,7 +335,7 @@ defmodule Apiary.Dispatches.Handover do
           | :unavailable
 
   # unformed/0 is every cause a claimed run ends for when the claim cannot form what it
-  # is made from, each with the outcome `error` on a run that is not a prebuild.
+  # is made from, each with the outcome `error`.
   @doc false
   @spec unformed() :: [atom]
   def unformed, do: @unformed
@@ -440,8 +439,9 @@ defmodule Apiary.Dispatches.Handover do
 
       :no_destination ->
         Logger.error(
-          "a claim could not be made: the prebuild has no destination in the registry, " <>
-            "as the instance's registry name could not be made"
+          "a claim could not be made: the run that builds its environment image has no " <>
+            "destination in the registry: the instance's registry name could not be made, " <>
+            "or the target's collections changed during the claim; the pool claims again"
         )
 
         {:error, :unavailable}
@@ -509,8 +509,9 @@ defmodule Apiary.Dispatches.Handover do
     end
   end
 
-  # The lifetime of the claim's machine, from the time limits the claim read for the run
-  # (`RunEnd.lifetime_minutes/2`), kept on its dispatch, which the claim answer gives.
+  # The lifetime of the claim's machine, from the time limits the claim read for the run,
+  # with the time of the build for a run that builds (`RunEnd.lifetime_minutes/3`), kept
+  # on its dispatch, which the claim answer gives.
   defp keep_lifetime(%{run: %DispatchRun{step: step} = run, dispatch: %Dispatch{id: id}} = locked) do
     seconds =
       case locked.held do
@@ -521,7 +522,7 @@ defmodule Apiary.Dispatches.Handover do
           nil
       end
 
-    lifetime = RunEnd.lifetime_minutes(step, seconds)
+    lifetime = RunEnd.lifetime_minutes(step, seconds, DispatchRun.builds?(run))
 
     {1, _rows} =
       Repo.update_all(from(d in Dispatch, where: d.id == ^id),
@@ -697,7 +698,8 @@ defmodule Apiary.Dispatches.Handover do
   end
 
   # What `hold` locks, on the dispatch's run of the queue read without a lock: only the
-  # columns a run of the queue never changes are read from it.
+  # columns that are fixed from the handover on, its work item and the build its claim
+  # set, are read from it.
   defp hold(nil, _dispatch), do: nil
 
   defp hold(hold, %Dispatch{dispatch_run_id: id}) do
@@ -920,25 +922,18 @@ defmodule Apiary.Dispatches.Handover do
   # none, or the cause its run of the queue ends for. A run with access `write` has a push
   # entry beside it (`Apiary.Runs.RunCredentials.push_from/3`). An explore run's entry
   # comes from the collection the claim read once (`work_collection/3`), which
-  # `with_collection/2` puts in the formed run; a prebuild's from the collection it builds,
-  # and reads.
-  defp with_work({:ok, %{answer: answer} = formed}) do
+  # `with_collection/2` puts in the formed run.
+  defp with_work({:ok, %{answer: answer, work_collection: collection} = formed}) do
     level = Map.get(answer, :access, :read)
 
     work =
-      case formed do
-        %{work_collection: collection} ->
-          RunCredentials.work_from(
-            answer.dispatch_run,
-            answer.work_item,
-            collection,
-            answer.target,
-            level
-          )
-
-        _prebuild ->
-          RunCredentials.form_work(answer.dispatch_run, answer.work_item, answer.target, level)
-      end
+      RunCredentials.work_from(
+        answer.dispatch_run,
+        answer.work_item,
+        collection,
+        answer.target,
+        level
+      )
 
     case work do
       {:ok, work} ->
@@ -965,22 +960,6 @@ defmodule Apiary.Dispatches.Handover do
 
   defp with_packages(not_formed, _dispatch_run), do: not_formed
 
-  # What the run is formed from, or the cause its run of the queue ends for. A prebuild
-  # has its destinations in the registry (`destinations/3`).
-  defp formed(%{run: %DispatchRun{step: @prebuild} = dispatch_run}, workspace) do
-    case collection(dispatch_run) do
-      {:ok, target} ->
-        dispatch_run
-        |> formed(workspace, target, nil, {nil, []}, nil, fn _domain ->
-          {:ok, Inputs.prebuild(dispatch_run.environment_ref)}
-        end)
-        |> destinations(dispatch_run, target)
-
-      :ended ->
-        {:end, :collection_ended}
-    end
-  end
-
   # An explore run has its work item's target, nil for none; a work item without one in
   # a domain that requires a target ends `inputs_invalid`, except a test work item
   # (`Apiary.WorkItems.WorkItem.test_changeset/2`), which has no target in any domain and
@@ -1003,6 +982,7 @@ defmodule Apiary.Dispatches.Handover do
          level = RunCredentials.run_access(dispatch_run),
          collection = RunCredentials.work_collection(dispatch_run, work_item, target),
          harness = with_level(harness, level),
+         {:ok, build} <- build(dispatch_run, target),
          {:ok, settings, cooling} <- cooling(RunSettings.build(held, locked.now)) do
       session = session_members(dispatch_run, held, level)
 
@@ -1017,7 +997,8 @@ defmodule Apiary.Dispatches.Handover do
           run_settings: settings && settings.wire,
           session: session,
           harness: harness,
-          deliver: delivered(dispatch_run)
+          deliver: delivered(dispatch_run),
+          build: build
         }
 
         run = %{
@@ -1029,12 +1010,14 @@ defmodule Apiary.Dispatches.Handover do
         Inputs.explore(work_item, dispatch_run, run, budget(rest))
       end)
       |> answer_level(level)
+      |> with_build(build)
       |> with_cooling(cooling)
       |> with_collection(collection)
       |> with_harness(entries)
     else
       true -> {:end, :inputs_invalid}
       {:end, _cause} = ended -> ended
+      :no_destination -> :no_destination
       :unavailable -> :unavailable
       :unstable -> :unstable
       {:unchecked, _provider} = unchecked -> unchecked
@@ -1450,11 +1433,7 @@ defmodule Apiary.Dispatches.Handover do
 
   # The run's variables: `own`, its two names (nil without a target or in a domain that
   # sets none), and what its workspace and target resolve to (`Apiary.Variables.for_run/2`),
-  # read now and kept with the run, within the contract's limits. A prebuild has `own`
-  # only: its image is shared by the organisation's workspaces, so no workspace's value
-  # goes into it, and it is never refused for their count or size.
-  defp resolved(%DispatchRun{step: @prebuild}, _workspace, _target, own), do: {:ok, own}
-
+  # read now and kept with the run, within the contract's limits.
   defp resolved(_dispatch_run, workspace, target, own) do
     row = target && target_row(workspace, target)
     RunVariables.with_resolved(own, Variables.for_run(workspace, row))
@@ -1499,46 +1478,58 @@ defmodule Apiary.Dispatches.Handover do
     {:end, :variables_invalid}
   end
 
-  # A prebuild's destinations in the registry, the documents' `image_destination`, then
-  # `environment_destination` or `environment_image`: the names its tokens grant, read
-  # for its collection's target row (`Apiary.Registry.RunAccess.destinations/1`); then
-  # `largest_prebuilt_image_bytes` (`largest_prebuilt_image/0`). The
-  # target image's name is made from the target's public id, so the target is made in the
-  # workspace first where the workspace has no row of it, as an assign makes it
-  # (`Apiary.Runs.Target.insert_new/3`). A claim takes a prebuild only on an instance with
-  # a registry (`Apiary.Dispatches.waiting_query/2`); the instance's registry name is
-  # made here where it is not yet (`Apiary.InstanceConfig.registry_instance/0`). Where it
-  # cannot be, on a schema whose migration of it has not run, `:no_destination`, and the
-  # claim is refused, rolled back. The registered run keeps the documents
-  # (`runs.run_documents`), and the run's report of what it built is checked against them
-  # (`Apiary.Dispatches.Built`).
-  defp destinations({:ok, formed}, %DispatchRun{} = dispatch_run, target) do
-    run = %Run{
-      organisation_id: dispatch_run.organisation_id,
-      workspace_id: dispatch_run.workspace_id,
-      dispatch_run_id: dispatch_run.id,
-      target_id: Target.id_of(dispatch_run.organisation_id, dispatch_run.workspace_id, target)
-    }
+  # The `build` member of the documents of a run that builds its target's environment
+  # image (`Apiary.Dispatches.DispatchRun.builds?/1`), `{:ok, nil}` for any other run:
+  # the `environment_ref` it builds; its destinations in the registry, `image_destination`
+  # and then `environment_destination` or `environment_image`, the names its tokens
+  # grant, read for its target row (`Apiary.Registry.RunAccess.destinations/1`); and
+  # `largest_prebuilt_image_bytes` (`largest_prebuilt_image/0`). The target image's name
+  # is made from the target's public id, so the target is made in the workspace first
+  # where the workspace has no row of it (`Apiary.Runs.Target.id_of/3`). The instance's
+  # registry name is made here where it is not yet
+  # (`Apiary.InstanceConfig.registry_instance/0`). Where it cannot be, on a schema whose
+  # migration of it has not run, or where the run builds no image for its target as the
+  # rights read it, `:no_destination`, and the claim is refused, rolled back. The
+  # registered run keeps the documents (`runs.run_documents`), and the run's report of
+  # what it built is checked against them (`Apiary.Dispatches.Built`).
+  defp build(%DispatchRun{} = dispatch_run, target) do
+    if DispatchRun.builds?(dispatch_run) and is_map(target) do
+      run = %Run{
+        organisation_id: dispatch_run.organisation_id,
+        workspace_id: dispatch_run.workspace_id,
+        dispatch_run_id: dispatch_run.id,
+        target_id: Target.id_of(dispatch_run.organisation_id, dispatch_run.workspace_id, target)
+      }
 
-    case RunAccess.destinations(run) do
-      %{image_destination: image, environment: environment} ->
-        environment =
-          case environment do
-            {:destination, place} -> {"environment_destination", place}
-            {:image, existing} -> {"environment_image", existing}
-          end
+      case RunAccess.destinations(run) do
+        %{image_destination: image, environment: environment} ->
+          environment =
+            case environment do
+              {:destination, place} -> {"environment_destination", place}
+              {:image, existing} -> {"environment_image", existing}
+            end
 
-        members = [{"image_destination", image}, environment | largest_prebuilt_image()]
-        {:ok, put_in(formed, [:answer, :destinations], members)}
+          {:ok,
+           Jason.OrderedObject.new(
+             [
+               {"environment_ref", dispatch_run.environment_ref},
+               {"image_destination", image},
+               environment
+             ] ++ largest_prebuilt_image()
+           )}
 
-      nil ->
-        :no_destination
+        nil ->
+          :no_destination
+      end
+    else
+      {:ok, nil}
     end
   end
 
-  defp destinations(not_formed, _dispatch_run, _target), do: not_formed
+  defp with_build({:ok, formed}, build), do: {:ok, put_in(formed, [:answer, :build], build)}
+  defp with_build(not_formed, _build), do: not_formed
 
-  # The largest image a prebuild may keep, in bytes, as the instance has it at the claim
+  # The largest image a build may keep, in bytes, as the instance has it at the claim
   # (`Apiary.InstanceConfig`, saved in GB, a GB being 1,000,000,000 bytes); none for no
   # limit.
   defp largest_prebuilt_image do
@@ -1603,46 +1594,10 @@ defmodule Apiary.Dispatches.Handover do
     )
   end
 
-  # A prebuild's collection's target, while the collection is live, assigned to the run's
-  # workspace and has a target with an address, which a prebuild needs: its assignment,
-  # its workspace, its end and its target, of the collection's adapter, read without a
-  # lock. Its Backlog switch and whether it has items are not read: neither ends a
-  # prebuild.
-  defp collection(%DispatchRun{source_collection_id: id, workspace_id: workspace_id}) do
-    found =
-      Repo.one(
-        from c in Collection,
-          where: c.id == ^id,
-          select: %{
-            ended_at: c.ended_at,
-            workspace_id: c.workspace_id,
-            adapter_id: c.adapter_id,
-            ref: c.target_collection_external_ref,
-            system: c.target_system,
-            path: c.target_path
-          }
-      )
-
-    case found do
-      %{ended_at: nil, workspace_id: ^workspace_id, system: system, path: path} = found
-      when is_binary(system) and is_binary(path) ->
-        {:ok,
-         %{
-           adapter_id: found.adapter_id,
-           collection_external_ref: found.ref,
-           system: system,
-           path: path
-         }}
-
-      _ended_moved_or_without_target ->
-        :ended
-    end
-  end
-
   # The run's kind, and for a run of a work item its work item by its public id: nothing
   # of its ticket's text. The kind is the workflow the run runs, the one its documents
   # have (`harness`, else its stage entry's), which the run page shows; for a run with no
-  # workflow, such as a prebuild, its step (`about_kind/2`).
+  # workflow, its step (`about_kind/2`).
   defp about(%DispatchRun{} = dispatch_run, harness, nil),
     do: %{"kind" => about_kind(dispatch_run, harness)}
 
@@ -1660,8 +1615,7 @@ defmodule Apiary.Dispatches.Handover do
   defp about_kind(%DispatchRun{step: step}, _harness), do: step
 
   # end_claimed/3 ends the run of the queue, claimed, and its dispatch with `cause`; a
-  # stale dispatch of it `run_ended`; the slot freed once. A run that is not a prebuild,
-  # ended because the claim could not form it, gave an error, stored in the same
+  # stale dispatch of it `run_ended`; the slot freed once. A run ended because the claim could not form it, gave an error, stored in the same
   # write (`Apiary.Dispatches.Settle`). The workspaces whose queue or slots changed.
   # Inside the transaction that holds the run of the queue.
   @doc false
@@ -1715,9 +1669,7 @@ defmodule Apiary.Dispatches.Handover do
     [workspace_id | Slots.free({:runs, [id]}, now)]
   end
 
-  defp gave(%DispatchRun{step: step}, cause)
-       when step != @prebuild and cause in @unformed,
-       do: [result_outcome: :error]
+  defp gave(%DispatchRun{}, cause) when cause in @unformed, do: [result_outcome: :error]
 
   defp gave(%DispatchRun{}, _cause), do: []
 

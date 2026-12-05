@@ -5,9 +5,10 @@ defmodule Apiary.Dispatches.SettleTest do
   # queue was refused one (`Apiary.Dispatches.RunEnd`), a projection that folded an exit
   # (`Apiary.Runs.Projector`), and the sweep of the lost-run check
   # (`Apiary.Runs.Liveness`); and the handover's error (`Apiary.Dispatches.Handover`).
-  # Only a run that is not a prebuild and ended `run_ended`, or `lost` with questions left
-  # open, is settled; `updated_at` never changes; `result` is never written; and what the
-  # pages read once the run's events are pruned comes from the artifacts.
+  # Only a run of a work item that ended `run_ended`, or `lost` with questions left open,
+  # is settled, never a run of the step `prebuild` from before; `updated_at` never
+  # changes; `result` is never written; and what the pages read once the run's events are
+  # pruned comes from the artifacts.
   use Apiary.DataCase, async: true
 
   import Ecto.Query, only: [from: 2]
@@ -752,16 +753,24 @@ defmodule Apiary.Dispatches.SettleTest do
   end
 
   describe "what is never settled" do
-    @tag needs: [:factory, :registry]
-    test "a prebuild, whatever ends it", ctx do
-      place = handover_place_fixture(ctx.scope)
-      handed = prebuild_handed_over!(ctx.scope, place.key)
-      event_fixture(handed.run, 9, "run.exited", %{"state" => "failed", "exit_code" => 1})
-      project!(handed)
+    test "a run of the step prebuild from before, ended run_ended", ctx do
+      prebuild =
+        Repo.insert!(%DispatchRun{
+          organisation_id: ctx.scope.organisation.id,
+          workspace_id: ctx.scope.workspace.id,
+          step: DispatchRun.prebuild(),
+          source_collection_id: collection_fixture(ctx.scope).id,
+          pool_id: ctx.pool.id,
+          environment_ref: "env-1",
+          environment_ref_at: Dispatches.now(),
+          run_id: Ecto.UUID.generate(),
+          queued_at: Dispatches.now(),
+          state: :ended,
+          end_cause: :run_ended
+        })
 
-      assert %DispatchRun{state: :ended, end_cause: :run_ended} = queue_run!(handed)
-      assert stored(handed) == {nil, nil}
-      assert Settle.settle(handed.dispatch_run.id) == []
+      handed = %{dispatch_run: prebuild}
+      assert Settle.settle(prebuild.id) == []
       assert Settle.sweep(DateTime.add(Dispatches.now(), 3600, :second)) == []
       assert stored(handed) == {nil, nil}
     end

@@ -3,7 +3,7 @@ defmodule ApiaryWeb.InstanceLive.ConfigurationTest do
   Instance settings › Configuration (`ApiaryWeb.InstanceLive.Configuration`): the
   instance's settings, for the instance's admins after a recent sign-in, behind the Qory
   Apiary menu's Instance settings; anyone else is answered as a path that does not exist.
-  Retention, Prebuilds (with the `registry` feature), Deletion and Invitations each have
+  Retention, Environment images (with the `registry` feature), Deletion and Invitations each have
   a form with its Save, a field for each setting the server's environment does not set;
   the rest is read only. The suite's instance has had its first sign-up; a test that
   needs an instance admin hides its organisation inside its sandbox
@@ -395,7 +395,7 @@ defmodule ApiaryWeb.InstanceLive.ConfigurationTest do
     end
 
     @tag needs: :registry
-    test "Prebuilds, between Retention and Deletion: the largest prebuilt image, in GB, empty for no limit",
+    test "Environment images, between Retention and Deletion: the largest environment image, in GB, empty for no limit",
          %{conn: conn} do
       {:ok, view, html} = live(conn, ~p"/instance/configuration")
 
@@ -406,8 +406,8 @@ defmodule ApiaryWeb.InstanceLive.ConfigurationTest do
         end
 
       assert order == Enum.sort(order)
-      assert text(view, "#config-prebuilds h2") == "Prebuilds"
-      assert text(view, "#config-prebuilt-image dt label") == "Largest prebuilt image"
+      assert text(view, "#config-prebuilds h2") == "Environment images"
+      assert text(view, "#config-prebuilt-image dt label") == "Largest environment image"
 
       assert has_element?(
                view,
@@ -419,16 +419,16 @@ defmodule ApiaryWeb.InstanceLive.ConfigurationTest do
       assert text(view, "#config-prebuilt-image-hint") == "Empty: no limit."
 
       assert text(view, "#config-prebuilt-image") =~
-               "How large an image a prebuild may keep. A prebuild whose image is larger fails."
+               "How large an environment image a run may build. A build whose image is larger fails."
 
       refute has_element?(view, "#config-prebuilt-image-source")
 
       assert text(view, "#config-prebuilds-save > span") ==
-               "A change applies to prebuilds that start after it."
+               "A change applies to builds that start after it."
 
       # Saved, the field shows the number; emptied, there is no limit again.
       save(view, :prebuilds, %{prebuilt_image_max_gb: " 20 "})
-      assert text(view, "#flash-info") =~ "Largest prebuilt image saved."
+      assert text(view, "#flash-info") =~ "Largest environment image saved."
       assert has_element?(view, "#config-prebuilt-image-input[value='20']")
       assert InstanceConfig.load().prebuilt_image_max_gb == 20
 
@@ -453,11 +453,11 @@ defmodule ApiaryWeb.InstanceLive.ConfigurationTest do
     end
 
     @tag with_features: Apiary.Features.all() -- [:registry]
-    test "has no Prebuilds without the registry feature, and saves none", %{conn: conn} do
+    test "has no Environment images without the registry feature, and saves none", %{conn: conn} do
       {:ok, view, html} = live(conn, ~p"/instance/configuration")
 
       refute has_element?(view, "#config-prebuilds")
-      refute html =~ "Largest prebuilt image"
+      refute html =~ "Largest environment image"
       assert has_element?(view, "#config-retention-form")
       assert has_element?(view, "#config-deletion-form")
 

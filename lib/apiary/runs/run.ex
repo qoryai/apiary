@@ -280,6 +280,9 @@ defmodule Apiary.Runs.Run do
     # request sealed for the run's gateway last (`Apiary.Registry.Credential`), never the
     # credential; nil until then. Not folded: a rebuild keeps it.
     field :registry_credential_sha256, :binary, redact: true
+    # For a run that builds its environment image: the SHA-256 of its second registry
+    # credential, the one that may push (`Apiary.Registry.Credential`), as above.
+    field :registry_build_credential_sha256, :binary, redact: true
 
     # The run of a workspace's queue this run is, set when its claim registers it, unique;
     # nil for every other run.

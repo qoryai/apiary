@@ -4,10 +4,11 @@ defmodule ApiaryWeb.Contract.ComposedRunConfigurationTest do
   # target, beside the security_policy, under the composed document's digest; its reloads
   # and its batches carry the same image and digest, a policy change moving the digest and
   # never the image. Every run under a policy that sets an image is given the policy
-  # without it, beside the image recorded for its target where there is one; a prebuild
-  # of a workspace that serves no run configuration, the workspace's default policy
-  # (`ApiaryWeb.Contract.PrebuildPolicyTest`). Every other run is answered the bytes it
-  # was before. A run of the queue is given its run variables
+  # without it, beside the image recorded for its target where there is one; a run that
+  # builds its target's environment image is given no image, and, in a workspace that
+  # serves no run configuration, the workspace's default policy
+  # (`ApiaryWeb.Contract.BuildPolicyTest`). Every other run is answered the bytes it was
+  # before. A run of the queue is given its run variables
   # after the document's last member, and every digest is that of the bytes sent. Not
   # async, as the other contract tests of a pool: the features are the whole node's.
   use ApiaryWeb.ConnCase, async: false
@@ -16,7 +17,12 @@ defmodule ApiaryWeb.Contract.ComposedRunConfigurationTest do
   import Apiary.ContractFixtures
 
   import Apiary.DispatchedRunsFixtures,
-    only: [handover_place_fixture: 1, redeemed_run_key!: 1, registry_image: 2]
+    only: [
+      handover_place_fixture: 1,
+      redeemed_run_key!: 1,
+      registry_image: 2,
+      target_work_item!: 2
+    ]
 
   import Apiary.NodesFixtures, only: [collection_fixture: 2]
   import Apiary.OrganisationsFixtures
@@ -31,7 +37,7 @@ defmodule ApiaryWeb.Contract.ComposedRunConfigurationTest do
   @moduletag needs: :factory
   # Without the `registry` feature, whose members `ApiaryWeb.RegistryTokenTest`
   # covers: the features are the whole node's, so the module is not async. A claim runs
-  # with it (`claim/1`): only there is a run given an image and a prebuild taken.
+  # with it (`claim/1`): only there is a run given an image or the build.
   setup {Apiary.DataCase, :without_registry}
 
   # The image a pool recorded: under the registry's place of the scope's organisation,
@@ -137,15 +143,17 @@ defmodule ApiaryWeb.Contract.ComposedRunConfigurationTest do
     {claimed.registered.node_run_id, redeemed_run_key!(claimed.run_code)}
   end
 
-  # A prebuild of a fresh collection, queued by the trigger, claimed by the pool and its
-  # run code redeemed: its id and run key.
-  defp prebuild!(ctx) do
-    collection = collection_fixture(ctx.scope, target_path: "acme/shop")
-
-    {:ok, _queued} =
-      {:ok, Apiary.DispatchedRunsFixtures.queue_builds!(collection)}
-
+  # A run that builds the environment image of a fresh collection of `target` (`@shop`
+  # unless given): a run of a fresh work item of the target, claimed by the pool, which
+  # gives it the build, its machine started and its run code redeemed: its id and run
+  # key.
+  defp build!(ctx, target \\ @shop) do
+    {system, path} = target
+    collection = collection_fixture(ctx.scope, target_system: system, target_path: path)
+    _work_item = target_work_item!(ctx.scope, collection)
     {:ok, claimed} = claim(ctx)
+    assert Apiary.Dispatches.DispatchRun.builds?(claimed.run)
+    assert pool_post(ctx, claimed.dispatch, "dispatched").status == 204
     {claimed.registered.node_run_id, redeemed_run_key!(claimed.run_code)}
   end
 
@@ -371,7 +379,7 @@ defmodule ApiaryWeb.Contract.ComposedRunConfigurationTest do
       assert digest_header(reloaded) == [digest]
       assert Jason.decode!(reloaded.resp_body)["image"] == image(ctx)
 
-      # A newer prebuild recorded since gives the run nothing new: its image is fixed.
+      # A newer build recorded since gives the run nothing new: its image is fixed.
       Repo.update_all(from(r in Record, where: r.pool_id == ^ctx.pool.id),
         set: [image: "registry.example.com/acme/shop-env@sha256:" <> String.duplicate("7e0a", 16)]
       )
@@ -564,10 +572,11 @@ defmodule ApiaryWeb.Contract.ComposedRunConfigurationTest do
       assert_as_before(ctx, explore!(ctx), policy.document)
     end
 
-    test "a prebuild under a policy that names no image", ctx do
+    test "a run that builds, under a policy that names no image, beside an image of another target",
+         ctx do
       policy = managed!(ctx)
       recorded!(ctx, {"code.example.com", "acme/shop"})
-      assert_as_before(ctx, prebuild!(ctx), policy.document)
+      assert_as_before(ctx, build!(ctx), policy.document)
     end
   end
 
@@ -614,22 +623,29 @@ defmodule ApiaryWeb.Contract.ComposedRunConfigurationTest do
       assert run(run_id).configured_image == nil
     end
 
-    test "of a type not the default waits for the build of its target", ctx do
+    test "of a type not the default is given the build of its target, on its type", ctx do
       managed!(ctx)
       collection_fixture(ctx.scope, target_system: "forge.example.com", target_path: "acme/shop")
       work_item = work_item_fixture(ctx.scope)
       {:ok, _queued} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
       :ok = on_type!(work_item, "browser")
 
-      assert {:ok, %{run: %{step: "prebuild"}}} = claim(ctx)
+      assert {:ok, %{run: run, dispatch: dispatch, registered: registered}} = claim(ctx)
+      assert run.work_item_id == work_item.id
+      assert Apiary.Dispatches.DispatchRun.builds?(run)
+      # The run keeps its type; a pool without offers names none on the dispatch.
+      assert {run.machine_type, dispatch.machine_type} == {"browser", nil}
+      assert registered.configured_image == nil
     end
   end
 
   describe "a policy that names an image" do
-    test "gives a prebuild the policy without it, on its attach and its reloads", ctx do
+    test "gives a run that builds the policy without it, and no image, on its attach and its reloads",
+         ctx do
       managed!(ctx)
       naming = naming!(ctx)
-      {run_id, run_key} = prebuild!(ctx)
+      {run_id, run_key} = build!(ctx)
+      assert ComposedConfiguration.builds?(run(run_id))
 
       attached = attach(ctx, run_id, run_key)
       assert attached.status == 200
@@ -763,6 +779,80 @@ defmodule ApiaryWeb.Contract.ComposedRunConfigurationTest do
       assert attached.resp_body == attach_bytes(composed, run(next_id))
       assert digest_header(attached) == [digest_of(composed, next_id)]
       assert run(next_id).configured_image == image(ctx)
+    end
+  end
+
+  describe "a run that builds" do
+    test "is given no image under a policy that sets one, while a run that does not build is given its recorded image beside the policy without the policy's image",
+         ctx do
+      managed!(ctx)
+      naming = naming!(ctx)
+      recorded!(ctx, @shop)
+
+      # The run that builds the image of another target: no image at the top level, none
+      # in its security_policy.
+      {build_id, build_key} = build!(ctx, {"forge.example.com", "acme/docs"})
+      built = attach(ctx, build_id, build_key)
+      assert built.status == 200
+      decoded = Jason.decode!(built.resp_body)
+      refute Map.has_key?(decoded, "image")
+      refute Map.has_key?(decoded["security_policy"], "image")
+
+      assert built.resp_body ==
+               attach_bytes(ComposedConfiguration.without_image(@naming), run(build_id))
+
+      assert {run(build_id).configured_image, run(build_id).started_image_from} == {nil, "none"}
+
+      # A run of `@shop`, which does not build, is given the image recorded for it, at the
+      # top level, beside the policy without its image.
+      {run_id, run_key} = explore!(ctx)
+      refute ComposedConfiguration.builds?(run(run_id))
+      attached = attach(ctx, run_id, run_key)
+      assert attached.status == 200
+      decoded = Jason.decode!(attached.resp_body)
+      assert decoded["image"] == image(ctx)
+      refute Map.has_key?(decoded["security_policy"], "image")
+      refute_two_images(attached.resp_body)
+      assert run(run_id).configured_image == image(ctx)
+
+      # Both under the policy in force: each digest maps back to it.
+      for id <- [build_id, run_id] do
+        assert [digest] = digest_header(reload(ctx, id))
+        assert Policy.policy_digest(ctx.scope, digest) == naming.digest
+      end
+    end
+
+    test "of a workspace that serves no run configuration is given the workspace's default policy, without an image",
+         ctx do
+      no_policy_version!(ctx.scope.workspace)
+      {run_id, run_key} = build!(ctx, {"forge.example.com", "acme/docs"})
+
+      attached = attach(ctx, run_id, run_key)
+      assert attached.status == 200
+      decoded = Jason.decode!(attached.resp_body)
+      assert decoded["security_policy"]["egress"]["mode"] == "observe"
+      refute Map.has_key?(decoded, "image")
+      refute Map.has_key?(decoded["security_policy"], "image")
+      assert run(run_id).configured_image == nil
+
+      [digest] = digest_header(attached)
+
+      assert [%ComposedConfiguration{run_configuration_id: nil, image: nil} = row] =
+               Enum.filter(composed_rows(ctx), &(&1.digest == digest))
+
+      assert Render.digest(row.document) == digest
+      assert ComposedConfiguration.default_policy?(ctx.scope.workspace.id, digest)
+
+      # A run of the workspace that does not build is given the document of no policy.
+      {explore_id, explore_key} = explore!(ctx)
+      explored = attach(ctx, explore_id, explore_key)
+      assert explored.status == 200
+      refute Map.has_key?(Jason.decode!(explored.resp_body), "security_policy")
+
+      refute ComposedConfiguration.default_policy?(
+               ctx.scope.workspace.id,
+               List.first(digest_header(explored))
+             )
     end
   end
 

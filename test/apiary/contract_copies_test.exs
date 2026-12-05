@@ -2,14 +2,15 @@ defmodule Apiary.ContractCopiesTest do
   use ExUnit.Case, async: true
 
   # Every copy of the qoryai/integrations integration contract and data descriptions in this
-  # repository is the file at the integrations commit `@ref`. The run, diagnostics and
-  # provisioner contracts are at `@ref` too, and the explore contract at another commit;
+  # repository is the file at the integrations commit `@ref`. The run and diagnostics
+  # contracts are at `@ref` too, the provisioner contract at a commit whose files are the
+  # same, and the explore contract at another commit;
   # other tests check those copies (see @other_ref_files). CI has no integrations checkout,
   # so the files are checked against `test/fixtures/contract-copies.sha256`: the SHA-256
   # and the path here of each file at `@ref`, one per line, sorted by path.
   # `.integration-contract-ref` has the command that writes that manifest again after a
   # new copy.
-  @ref "8f7e990355d3099ba87a55297f46b99e3bdc3105"
+  @ref "203f06bede412067bf72add9a2e829279d460dc0"
 
   @root Path.expand("../..", __DIR__)
 

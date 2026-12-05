@@ -3,11 +3,11 @@ defmodule Apiary.EnvironmentsTest do
   # (one record per pool and collection, the last good build set together, the image
   # pinned by its digest, the bounds of the refs, a failure's cause and reason), the
   # trigger that holds a record to its pool's workspace and the composite key that holds
-  # it to its collection's organisation, the purges of a workspace and of an organisation, a run held for its
-  # pool's build of its target's `environment_ref` and the build its pool's claim queues
-  # for it, a build recorded with the target it was built for and the ref it was queued
-  # for, whether a prebuild took its ref before the recorded build took its, and a run's
-  # image: which record gives it.
+  # it to its collection's organisation, the purges of a workspace and of an organisation,
+  # the run a pool's claim gives the build of its target's `environment_ref` and the runs
+  # held on it, a build recorded with the target it was built for and the ref its run was
+  # given, whether a run that builds took its ref before the recorded build took its, and
+  # a run's image: which record gives it.
   use Apiary.DataCase, async: true
 
   import Ecto.Query
@@ -80,12 +80,13 @@ defmodule Apiary.EnvironmentsTest do
     Repo.get_by!(Collection, external_ref: "SHOP")
   end
 
-  # The prebuilds queued, `{pool_id, environment_ref}` in the order they were queued.
-  defp prebuilds(collection) do
+  # The runs a claim gave the build of `collection`, `{pool_id, environment_ref}` in the
+  # order they took their ref.
+  defp builds(collection) do
     Repo.all(
       from r in DispatchRun,
-        where: r.step == ^DispatchRun.prebuild() and r.source_collection_id == ^collection.id,
-        order_by: [asc: r.queued_at, asc: r.pool_id],
+        where: r.source_collection_id == ^collection.id,
+        order_by: [asc: r.environment_ref_at, asc: r.pool_id],
         select: {r.pool_id, r.environment_ref}
     )
   end
@@ -301,8 +302,8 @@ defmodule Apiary.EnvironmentsTest do
       run
     end
 
-    # Records the build of the prebuild `run`, as stored now, for SHOP's target, with the
-    # image `n`, reporting its ref.
+    # Records the build of `run`, a run that builds, as stored now, for SHOP's target, with
+    # the image `n`, reporting its ref.
     defp land!(run, n) do
       run = Repo.get!(DispatchRun, run.id)
 
@@ -330,56 +331,67 @@ defmodule Apiary.EnvironmentsTest do
       claimed
     end
 
-    test "waits while its pool has no image of its collection's ref; the pool's claim queues the build and takes it",
+    test "while its pool has no image of its collection's ref, the first run a claim takes builds it and the next waits",
          ctx do
       shop = list(ctx, 1, %{environment_ref: "env-1"})
       assert shop.workspace_id == ctx.scope.workspace.id
 
-      # A listing queues no build.
-      assert prebuilds(shop) == []
+      # A listing starts no build and makes no record.
+      assert builds(shop) == []
       assert Environments.for_collection(shop.id) == []
 
-      run = explore!(ctx)
+      first = explore!(ctx)
+      second = explore!(ctx)
 
-      assert %{run: %DispatchRun{step: "prebuild", environment_ref: "env-1"} = build} =
+      assert %{run: %DispatchRun{step: "workflow", environment_ref: "env-1"} = build} =
                claim(ctx, ctx.pool)
 
-      assert build.source_collection_id == shop.id
-      assert %DispatchRun{state: :waiting} = Repo.get!(DispatchRun, run.id)
+      assert build.id == first.id
+      assert DispatchRun.builds?(build)
+      assert {build.source_collection_id, build.pool_id} == {shop.id, ctx.pool.id}
+      assert %DispatchRun{state: :waiting} = Repo.get!(DispatchRun, second.id)
       assert %Record{image: nil, built_ref: nil} = Environments.fetch(ctx.pool.id, shop.id)
 
-      # Held, and its build claimed: the next claim takes nothing and queues nothing.
+      # Held on the run that builds: the next claim takes nothing and gives no build.
+      held_item = Repo.get!(Apiary.WorkItems.WorkItem, second.work_item_id)
+      assert Environments.claim_image(ctx.pool, held_item) == :held
       assert claim(ctx, ctx.pool) == :none
-      assert prebuilds(shop) == [{ctx.pool.id, "env-1"}]
+      assert builds(shop) == [{ctx.pool.id, "env-1"}]
 
-      # The build lands: the run goes, given that image at its claim.
+      # The build lands: the held run goes, given that image at its claim.
       land!(build, "1")
       assert %{run: taken, registered: registered} = claim(ctx, ctx.pool)
-      assert taken.id == run.id
+      assert taken.id == second.id
+      refute DispatchRun.builds?(taken)
       assert registered.configured_image == shop_image(ctx.scope.organisation.id, "1")
     end
 
-    test "a key change while it waits: the next claim queues the new ref's build, and ends the old ref's that waits, superseded",
+    test "a key change while a run builds the old ref: the next claim gives a waiting run the new ref's build",
          ctx do
       shop = list(ctx, 1, %{environment_ref: "env-1"})
-      [old] = Apiary.DispatchedRunsFixtures.queue_builds!(shop)
+      _first = explore!(ctx)
+      assert %{run: %DispatchRun{environment_ref: "env-1"} = old} = claim(ctx, ctx.pool)
       run = explore!(ctx)
+      assert claim(ctx, ctx.pool) == :none
 
       list(ctx, 2, %{environment_ref: "env-2"})
       assert %{run: %DispatchRun{environment_ref: "env-2"} = build} = claim(ctx, ctx.pool)
+      assert build.id == run.id
 
-      assert %DispatchRun{state: :ended, end_cause: :superseded} = Repo.get!(DispatchRun, old.id)
-      assert %DispatchRun{state: :waiting} = Repo.get!(DispatchRun, run.id)
-      assert prebuilds(shop) == [{ctx.pool.id, "env-1"}, {ctx.pool.id, "env-2"}]
+      # The run that builds the old ref goes on; it ends nothing.
+      assert %DispatchRun{state: :claimed} = Repo.get!(DispatchRun, old.id)
+      assert builds(shop) == [{ctx.pool.id, "env-1"}, {ctx.pool.id, "env-2"}]
 
+      next = explore!(ctx)
+      assert claim(ctx, ctx.pool) == :none
       land!(build, "2")
       assert %{run: taken, registered: %{configured_image: image}} = claim(ctx, ctx.pool)
-      assert {taken.id, image} == {run.id, shop_image(ctx.scope.organisation.id, "2")}
+      assert {taken.id, image} == {next.id, shop_image(ctx.scope.organisation.id, "2")}
     end
 
     test "an image of a ref its collection no longer has serves no run", ctx do
       shop = list(ctx, 1, %{environment_ref: "env-1"})
-      [first] = Apiary.DispatchedRunsFixtures.queue_builds!(shop)
+      first = explore!(ctx)
       assert %{run: %DispatchRun{id: id}} = claim(ctx, ctx.pool)
       assert id == first.id
       land!(first, "1")
@@ -390,52 +402,63 @@ defmodule Apiary.EnvironmentsTest do
       list(ctx, 2, %{environment_ref: "env-2"})
       assert Environments.image_for(ctx.pool, @shop_target) == nil
 
-      assert Environments.claim_image(
-               ctx.pool,
-               work_item_fixture(ctx.scope, %{
-                 target_system: "code.example.com",
-                 target_path: "acme/shop"
-               })
-             ) == :held
+      # No run builds `env-2`: the next run a claim takes is given its build.
+      shop_id = shop.id
+
+      assert {:build, %Collection{id: ^shop_id, environment_ref: "env-2"}} =
+               Environments.claim_image(
+                 ctx.pool,
+                 work_item_fixture(ctx.scope, %{
+                   target_system: "code.example.com",
+                   target_path: "acme/shop"
+                 })
+               )
 
       run = explore!(ctx)
       assert %{run: %DispatchRun{environment_ref: "env-2"} = second} = claim(ctx, ctx.pool)
+      assert second.id == run.id
       land!(second, "2")
+      next = explore!(ctx)
       assert %{run: taken, registered: %{configured_image: image}} = claim(ctx, ctx.pool)
-      assert {taken.id, image} == {run.id, shop_image(ctx.scope.organisation.id, "2")}
+      assert {taken.id, image} == {next.id, shop_image(ctx.scope.organisation.id, "2")}
     end
 
-    test "is held for each pool apart: a pool with the image takes it, one without builds",
+    test "is held for each pool apart: a pool with the image gives it, one without builds",
          ctx do
       shop = list(ctx, 1, %{environment_ref: "env-1"})
       other = pool_fixture(ctx.scope)
 
-      {:ok, built} =
-        Repo.transact(fn -> Dispatches.queue_prebuild(shop, ctx.pool, "env-1") end)
-
-      assert %{run: %DispatchRun{id: id}} = claim(ctx, ctx.pool)
-      assert id == built.id
+      first = explore!(ctx)
+      assert %{run: %DispatchRun{id: id} = built} = claim(ctx, ctx.pool)
+      assert id == first.id
       land!(built, "1")
 
-      run = explore!(ctx)
-      assert %{run: %DispatchRun{step: "prebuild", pool_id: pool_id}} = claim(ctx, other)
-      assert pool_id == other.id
-      assert %{run: taken} = claim(ctx, ctx.pool)
-      assert taken.id == run.id
+      second = explore!(ctx)
+      assert %{run: %DispatchRun{id: id, pool_id: pool_id} = building} = claim(ctx, other)
+      assert {id, pool_id} == {second.id, other.id}
+      assert DispatchRun.builds?(building)
+      assert building.source_collection_id == shop.id
+
+      third = explore!(ctx)
+      assert %{run: taken, registered: %{configured_image: image}} = claim(ctx, ctx.pool)
+      assert {taken.id, image} == {third.id, shop_image(ctx.scope.organisation.id, "1")}
+      refute DispatchRun.builds?(taken)
     end
 
-    test "no run waits in a workspace whose domain has no prebuilds, nor for a target that names no environment",
+    test "no run waits or builds in a workspace whose domain has no prebuilt images, nor for a target that names no environment",
          ctx do
       named = explore!(ctx, %{system: "code.example.com", path: "acme/app"})
       assert %{run: taken, registered: %{configured_image: nil}} = claim(ctx, ctx.pool)
       assert taken.id == named.id
+      refute DispatchRun.builds?(taken)
 
       with_domain(ctx.scope, "example")
       shop = list(ctx, 1, %{environment_ref: "env-1"})
       run = explore!(ctx)
       assert %{run: taken, registered: %{configured_image: nil}} = claim(ctx, ctx.pool)
       assert taken.id == run.id
-      assert prebuilds(shop) == []
+      refute DispatchRun.builds?(taken)
+      assert builds(shop) == []
     end
 
     # A version of the run configuration of the workspace, for `target` (a
@@ -462,13 +485,11 @@ defmodule Apiary.EnvironmentsTest do
     end
 
     @tag needs: [:factory, :security, :registry]
-    test "a run whose target's run configuration sets an image is held for its build as any other",
-         ctx do
-      list(ctx, 1, %{environment_ref: "env-1"})
+    test "a run whose run configuration sets an image is given the build as any other", ctx do
+      shop = list(ctx, 1, %{environment_ref: "env-1"})
       run = explore!(ctx)
 
-      # The policy's image starts no run: the run waits for its target's build, and the
-      # claim queues it.
+      # The policy's image starts no run: the claim gives the run its target's build.
       configuration!(
         ctx,
         nil,
@@ -476,63 +497,52 @@ defmodule Apiary.EnvironmentsTest do
       )
 
       item = Repo.get!(Apiary.WorkItems.WorkItem, run.work_item_id)
-      assert Environments.claim_image(ctx.pool, item) == :held
+      shop_id = shop.id
+      assert {:build, %Collection{id: ^shop_id}} = Environments.claim_image(ctx.pool, item)
 
-      assert %{run: %DispatchRun{step: "prebuild", environment_ref: "env-1"}} =
-               claim(ctx, ctx.pool)
+      assert %{
+               run: %DispatchRun{environment_ref: "env-1"} = build,
+               registered: %{configured_image: nil}
+             } = claim(ctx, ctx.pool)
 
-      assert %DispatchRun{state: :waiting} = Repo.get!(DispatchRun, run.id)
+      assert build.id == run.id
+      assert DispatchRun.builds?(build)
     end
 
-    test "the claim's builds run only inside the caller's transaction", ctx do
-      assert_raise ArgumentError, ~r/caller's transaction/, fn ->
-        Environments.hold_builds(ctx.scope.workspace.id, ctx.pool.id, DateTime.utc_now())
+    test "make_record/2 runs only inside the caller's transaction", ctx do
+      assert_raise ArgumentError, ~r/make_record.*caller's transaction/, fn ->
+        Environments.make_record(ctx.app, ctx.pool.id)
       end
 
-      assert_raise ArgumentError, ~r/make_records.*caller's transaction/, fn ->
-        Environments.make_records([ctx.app], ctx.pool, [])
-      end
-
-      assert_raise ArgumentError, ~r/queue_builds.*caller's transaction/, fn ->
-        Environments.queue_builds([ctx.app], ctx.pool)
+      assert_raise ArgumentError, ~r/hold_build.*caller's transaction/, fn ->
+        Environments.hold_build(ctx.pool.id, ctx.app.id, Ecto.UUID.generate())
       end
     end
 
-    test "make_records/3 writes a record only for a collection queue_builds/2 queues a build of",
+    test "make_record/2 writes a record where there is none, and leaves one there as it is",
          ctx do
-      due = collection_fixture(ctx.scope, external_ref: "DUE")
-      ended = collection_fixture(ctx.scope, external_ref: "ENDED")
-      live = collection_fixture(ctx.scope, external_ref: "LIVE")
+      kept = Repo.insert!(record(ctx, Map.put(built(), :source_collection_id, ctx.docs.id)))
 
-      Repo.update_all(from(c in Collection, where: c.id == ^ended.id),
-        set: [ended_at: DateTime.utc_now(), ended_reason: :disconnected]
-      )
-
-      {:ok, waiting} = Repo.transact(fn -> Dispatches.queue_prebuild(live, ctx.pool, "env-1") end)
-      kept = Environments.fetch(ctx.pool.id, live.id)
-      collections = [ctx.app, Repo.get!(Collection, ended.id), live, due]
-
-      # Nothing to queue: no record is written.
       {:ok, :ok} =
-        Repo.transact(fn -> {:ok, Environments.make_records([ctx.app, live], ctx.pool, [])} end)
-
-      assert Environments.fetch(ctx.pool.id, ctx.app.id) == nil
-      assert Environments.fetch(ctx.pool.id, live.id) == kept
-
-      {:ok, queued} =
         Repo.transact(fn ->
-          :ok = Environments.make_records(collections, ctx.pool, [])
-          {:ok, Environments.queue_builds(collections, ctx.pool)}
+          :ok = Environments.make_record(ctx.app, ctx.pool.id)
+          {:ok, Environments.make_record(ctx.docs, ctx.pool.id)}
         end)
 
-      assert Enum.map(queued, & &1.source_collection_id) == [due.id]
-      assert %Record{image: nil} = Environments.fetch(ctx.pool.id, due.id)
+      assert %Record{image: nil, built_ref: nil, failure_cause: nil, stale_at: nil} =
+               made = Environments.fetch(ctx.pool.id, ctx.app.id)
 
-      for collection <- [ctx.app, ended],
-          do: assert(Environments.fetch(ctx.pool.id, collection.id) == nil)
+      assert {made.organisation_id, made.workspace_id} ==
+               {ctx.scope.organisation.id, ctx.scope.workspace.id}
 
-      assert Environments.fetch(ctx.pool.id, live.id) == kept
-      assert %DispatchRun{state: :waiting} = Repo.get!(DispatchRun, waiting.id)
+      assert Environments.fetch(ctx.pool.id, ctx.docs.id) == kept
+
+      # A second call writes nothing more.
+      {:ok, :ok} =
+        Repo.transact(fn -> {:ok, Environments.make_record(ctx.app, ctx.pool.id)} end)
+
+      assert Environments.fetch(ctx.pool.id, ctx.app.id) == made
+      assert length(Environments.for_collection(ctx.app.id)) == 1
     end
   end
 
@@ -545,14 +555,15 @@ defmodule Apiary.EnvironmentsTest do
       environment_ref: "env-2"
     }
 
-    # A prebuild of APP for the pool, queued for `env-1`, as the run of the queue holds it.
-    defp prebuild_run(ctx) do
+    # A run that builds APP for the pool, given `env-1` at its claim, as the run of the
+    # queue holds it.
+    defp building_run(ctx) do
       %DispatchRun{
         organisation_id: ctx.scope.organisation.id,
         workspace_id: ctx.scope.workspace.id,
         pool_id: ctx.pool.id,
         source_collection_id: ctx.app.id,
-        step: DispatchRun.prebuild(),
+        step: "workflow",
         environment_ref: "env-1",
         queued_at: ~U[2026-10-15 10:00:00.000000Z],
         environment_ref_at: ~U[2026-10-15 11:00:00.000000Z]
@@ -562,13 +573,13 @@ defmodule Apiary.EnvironmentsTest do
     defp record_build!(ctx, target \\ @target, now \\ DateTime.utc_now()) do
       {:ok, :ok} =
         Repo.transact(fn ->
-          {:ok, Environments.record_build(prebuild_run(ctx), @build, target, now)}
+          {:ok, Environments.record_build(building_run(ctx), @build, target, now)}
         end)
 
       Environments.fetch(ctx.pool.id, ctx.app.id)
     end
 
-    test "keeps the build, its target, the ref it was queued for, the reported ref as it is, and clears the last failure and the lost ref",
+    test "keeps the build, its target, the ref its run was given, the reported ref as it is, and clears the last failure, the lost ref and a stale mark from before its run took its ref",
          ctx do
       failed_at = DateTime.add(DateTime.utc_now(), -60, :second)
 
@@ -579,7 +590,8 @@ defmodule Apiary.EnvironmentsTest do
             failure_cause: :released,
             failure_reason: "no space",
             failed_at: failed_at,
-            lost_ref: "env-1"
+            lost_ref: "env-1",
+            stale_at: ~U[2026-10-15 10:30:00.000000Z]
           })
         )
       )
@@ -598,7 +610,8 @@ defmodule Apiary.EnvironmentsTest do
                failure_cause: nil,
                failure_reason: nil,
                failed_at: nil,
-               lost_ref: nil
+               lost_ref: nil,
+               stale_at: nil
              } = recorded
 
       assert image == @build.image
@@ -606,7 +619,33 @@ defmodule Apiary.EnvironmentsTest do
       assert recorded.built_queued_at == ~U[2026-10-15 11:00:00.000000Z]
     end
 
-    test "makes a record that is missing, with the ref its run was queued for and the built target",
+    test "a claim's record clears the lost ref of another key, and keeps one of its key", ctx do
+      app = %{ctx.app | environment_ref: "env-2"}
+      Repo.insert!(record(ctx, %{lost_ref: "env-1"}))
+
+      make! = fn ->
+        {:ok, :ok} = Repo.transact(fn -> {:ok, Environments.make_record(app, ctx.pool.id)} end)
+        Environments.fetch(ctx.pool.id, ctx.app.id)
+      end
+
+      assert %Record{lost_ref: nil} = make!.()
+
+      Repo.update_all(from(r in Record, where: r.source_collection_id == ^ctx.app.id),
+        set: [lost_ref: "env-2"]
+      )
+
+      assert %Record{lost_ref: "env-2"} = make!.()
+    end
+
+    test "keeps the stale mark of a Rebuild pressed after its run took its ref", ctx do
+      marked = ~U[2026-10-15 11:30:00.000000Z]
+      Repo.insert!(record(ctx, Map.merge(built(), %{stale_at: marked})))
+
+      assert %Record{stale_at: ^marked, image: image} = record_build!(ctx)
+      assert image == @build.image
+    end
+
+    test "makes a record that is missing, with the ref its run was given and the built target",
          ctx do
       assert Environments.fetch(ctx.pool.id, ctx.app.id) == nil
 
@@ -626,21 +665,21 @@ defmodule Apiary.EnvironmentsTest do
 
     test "runs only inside the caller's transaction", ctx do
       assert_raise ArgumentError, ~r/caller's transaction/, fn ->
-        Environments.record_build(prebuild_run(ctx), @build, @target, DateTime.utc_now())
+        Environments.record_build(building_run(ctx), @build, @target, DateTime.utc_now())
       end
     end
   end
 
   describe "a build whose ref is older than the image's" do
-    # A prebuild queued an hour before it took its ref at `at`, as one that waited again.
+    # A run that builds, queued an hour before its claim gave it its ref at `at`.
     defp run_queued_at(at),
       do: %DispatchRun{
-        step: DispatchRun.prebuild(),
+        step: "workflow",
         queued_at: DateTime.add(at, -3600, :second),
         environment_ref_at: at
       }
 
-    test "is newer where the record's image was made by a prebuild that took its ref after the run took its, whatever the run's queued_at",
+    test "is newer where the record's image was made by a run that took its ref after the run took its, whatever the run's queued_at",
          ctx do
       at = ~U[2026-10-15 11:00:00.000000Z]
       record = record(ctx, Map.put(built(), :built_queued_at, at))
@@ -740,8 +779,8 @@ defmodule Apiary.EnvironmentsTest do
       built!(ctx, shop, "1", 1)
       assert Environments.image_for(ctx.pool, @shop) == image(ctx, "1")
 
-      # The collection's target moved, and no prebuild for the new one has landed: the
-      # image built for the old target is no run's of either.
+      # The collection's target moved, and no build for the new one has landed: the image
+      # built for the old target is no run's of either.
       Repo.update_all(from(c in Collection, where: c.id == ^shop.id),
         set: [target_path: "acme/moved"]
       )

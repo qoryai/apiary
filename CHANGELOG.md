@@ -402,13 +402,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   as it is or Run another round." With no points the point is "3 of 3 rounds ran." as
   before.
 <!-- /feature -->
-- With the `registry` feature, Instance settings › Configuration has a part Prebuilds,
-  between Retention and Deletion, with the setting Largest prebuilt image: how large an
-  image a prebuild may keep, a whole number of GB from 1 to 10,000, or empty for no
-  limit, the default. A change applies to prebuilds that start after it. A prebuild's run
-  documents have the member `largest_prebuilt_image_bytes`, the setting at the claim
-  times 1,000,000,000. When the setting is empty, the member is absent. No other run has
-  the member. The run contract is vendored at integrations `f00e38a`.
+- With the `registry` feature, Instance settings › Configuration has a part Environment
+  images, between Retention and Deletion, with the setting Largest environment image: how
+  large an image a run that builds its target's environment image may keep, a whole
+  number of GB from 1 to 10,000, or empty for no limit, the default. A change applies to
+  builds that start after it. The `build` member of such a run's documents has
+  `largest_prebuilt_image_bytes`, the setting at the claim times 1,000,000,000. When the
+  setting is empty, the member is absent. No other run has the member. The run contract
+  is vendored at integrations `f00e38a`.
 <!-- feature: factory -->
 - Providers whose description lists no models, such as LiteLLM, are hidden where a
   provider is offered, unless the feature `model_proxies` is on (off by default). With
@@ -1054,11 +1055,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the run runs and closed once it has ended, and **Save the outputs**, with the artifact
   versions the session saved and its push steps; **Stop the run**; and **Stop machine**.
   A session whose runtime is not Claude Code shows, above its events, that only Claude
-  Code sends session events and where its output and connections are. A prebuild has
-  **Build the image**, its session, with its join as **Start the build**, and **Save the
-  outputs**, the image it built, as steps of the run, with no Start session. Each
-  top-level row shows its time and how long it took; the rows inside a step show no
-  times. After a failed step, the steps that did not run show as **Skipped** until a
+  Code sends session events and where its output and connections are. A prebuild run
+  from before prebuild runs were removed (Removed, below) has **Build the image**, its
+  session, with its join as **Start the build**, and **Save the outputs**, the image it
+  built, as steps of the run, with no Start session. Each top-level row shows its time
+  and how long it took; the rows inside a step show no times. After a failed step, the steps that did not run show as **Skipped** until a
   step after it runs; **Stop machine** still shows its result. The step that copies the
   run's work back, and the join and wall steps of the helper session it starts, have no
   row.
@@ -1941,7 +1942,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- feature: factory -->
 - A run is queued on the type its workflow picks, else on its workspace's default, else
   on the instance's default, and keeps that type's key and spec, so a later change of
-  the type changes no queued run. A prebuild runs on the default type.
+  the type changes no queued run.
 - A node pool's claim may have `offers`, the machines the pool can start, each a
   `machine_spec` of the provisioner contract. A pool with offers takes only the runs
   whose type one of them fits, and its claim answer has the type as `machine` and its
@@ -1964,7 +1965,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   a machine: build-pool runs 3 of its 3 machines.” At the claim, the page becomes the
   page of the running run without a reload. A run that ends while it waits keeps its
   number.
-- Every run starts in its target's prebuilt image, else the machine's default image; a
+- Every run starts in its target's environment image, else the machine's default image; a
   machine type sets the size only.
 - When an instance admin changes a type's key, every run that waits in the queue on a
   version of a workspace's process that the change replaces moves to the new version,
@@ -2521,7 +2522,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   target, the target's choice, the workflow's choice at the workspace, the workspace's on
   Workspace settings › Model, and the organisation's default. With no choice,
   `run_settings` has the catalogue's default runtime alone, and the run uses the
-  gateway's key. A prebuild gets no `run_settings`.
+  gateway's key.
 <!-- /feature -->
 <!-- feature: workflow_model -->
 - The answer to a next-session request has `model_choice`, the runtime and model of the
@@ -2732,14 +2733,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   holds. The organisation's level is included while the feature `organisation_variables`
   is on. A later change reaches the next run: a run keeps what it received at its start,
   and its run configuration, and the digest of it, do not change. A run registered
-  outside the workspace's queue, with `qory run register`, receives none, and a prebuild
-  receives none of the workspace's variables, because its image is shared by the
-  organisation's workspaces. The Variables tab of **Workspace settings › Secrets
-  and variables** and its pages read “A run receives these variables when it starts. A
-  change reaches the next run.” The organisation's **Variables** page reads “A run
-  receives the variables that its workspace and target inherit from this organisation, as
-  they are when it starts. A later change reaches the next run.” The Secrets tab and the
-  integration pages still read “A run receives only its security policy.”
+  outside the workspace's queue, with `qory run register`, receives none. A run that
+  builds its target's environment image receives them as any run. The Variables tab of
+  **Workspace settings › Secrets and variables** and its pages read “A run receives
+  these variables when it starts. A change reaches the next run.” The organisation's
+  **Variables** page reads “A run receives the variables that its workspace and target
+  inherit from this organisation, as they are when it starts. A later change reaches the
+  next run.” The Secrets tab and the integration pages still read “A run receives only
+  its security policy.”
 <!-- /feature -->
 <!-- feature: factory, secrets -->
 - Forager's deny list, `denied-variables.json`, is vendored, and a run receives no
@@ -3079,9 +3080,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   overview's To review, and in a repository's “Denied, 14 days”. The `host:` filter, the
   search and the Host filter find them by either host, and **Copy** copies the host shown.
 <!-- /feature -->
-- An action that starts a run or a build machine opens a confirmation dialog over the
-  page first: the action's name as a question, what starts and whether the run uses
-  model tokens, the action's note where it has one, and Cancel. Run Explore again, the
+- An action that starts a run, and a target's Rebuild, open a confirmation dialog over
+  the page first: the action's name as a question, what starts and whether the run uses
+  model tokens, or for Rebuild what the next run does, the action's note where it has
+  one, and Cancel. Run Explore again, the
   stage card's Run another round and Rebuild open it on every click. Explore's **Run
   another round** opens it where it sends an answer, a comment or open comments; Run the
   test opens it for a line that is not blank while no test run is running. Approve,
@@ -3301,14 +3303,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   (engine_unreachable).” Any other code keeps “did not start: <code>”.
 <!-- feature: factory -->
 - With a private image registry set (`QORY_REGISTRY` and the `registry` feature), Qory
-  Apiary sends each prebuild the image address of its target, under the instance and the
-  organisation, and a run starts only in an image at its organisation's address. A run
-  whose stored image is elsewhere starts in the pool's default image. Without a registry,
-  no prebuild runs, and a target's page shows “Ask an instance admin to set up a registry
-  to build this target's environment image. Until then, runs start in the pool's default
-  image.” A prebuild in a workspace with no policy version runs under Qory Apiary's
-  default policy, in observe mode with the hosts the integrations require, and its run
-  page shows why on **Not a version made in this workspace**.
+  Apiary sends each run that builds its target's environment image the image address of
+  its target, under the instance and the organisation, and a run starts only in an image
+  at its organisation's address. A run whose stored image is elsewhere starts in the
+  pool's default image. Without a registry, no image is built, and a target's page shows
+  “Ask an instance admin to set up a registry to build this target's environment image.
+  Until then, runs start in the pool's default image.” A run that builds the image in a
+  workspace with no policy version runs under Qory Apiary's default policy, in observe
+  mode with the hosts the integrations require, and its run page shows why on **Not a
+  version made in this workspace**.
 <!-- /feature -->
 <!-- feature: factory -->
 - A work item has no Declined state. A person who does not want a work item closes it,
@@ -3359,8 +3362,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The access action `work_item.decline` is removed. **Close work item…** on the run-limit
   card needs `work_item.close`.
 - After a run ends, a node pool with a machine limit waits until its starter reports the
-  run's machine `gone`, or up to 1,530 minutes after `dispatched` (150 minutes for a
-  prebuild). A starter that never reports `gone` keeps each slot that long. The limit
+  run's machine `gone`, or up to the machine's lifetime plus 60 minutes after
+  `dispatched`. A starter that never reports `gone` keeps each slot that long. The limit
   counts the machines that may still exist. A claim whose machine was made, by
   `dispatched`, by the redemption of its run code, or by a report to
   `POST /v1/dispatches/<dispatch_id>/machine-end`, keeps its slot after its run ends,
@@ -3371,8 +3374,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the limit, so the pool's next claims wait: after a lapse, a release, a close or an
   undo, a `dispatched` refused with `409` or `410`, or a report other than `gone`; after
   a lapse, a release or a close, a run code redemption refused because the claim is
-  stale or ended. The 1,530 or 150 minutes are the machine's lifetime (1,470 or 90) plus 60,
-  counted from the last `dispatched`, handover, report or late machine, or from the
+  stale or ended. The machine's lifetime is the claim answer's `max_lifetime_minutes`,
+  or 1,470 minutes for a claim that ended its run before it registered it. The time
+  counts from the last `dispatched`, handover, report or late machine, or from the
   claim when there is none. The endpoints' responses do not change.
 <!-- /feature -->
 <!-- feature: workflow_model -->
@@ -3486,6 +3490,67 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   page shows the fix. Before, when the file listed modules, the run stopped later on the
   machine, where qory refused the hooks; when it listed none, the run took the next
   harness.
+<!-- feature: factory -->
+- A target's environment image is built by the run that needs it. When a pool takes the
+  first waiting run of a target and no image of the target's `environment_ref` serves
+  that pool, and no other run builds it, that run builds the image before its work. Its
+  documents have `build`, with the `environment_ref`, the registry addresses and, where
+  one is saved, the largest prebuilt image, and `must_understand` lists `/build`. The
+  target's other waiting runs on that pool wait for that run until its build is over, at
+  its report of the image or at the start of its first session, whichever comes first;
+  they then start in the image it built while that run goes on with its work. Where no
+  image serves them then, because a Rebuild came during the build or the run started its
+  session with no report, the next run builds the image again. If the build fails or runs
+  past its time, or two runs in a row that build the image are lost, the waiting runs end
+  with the cause `build_failed`, unless another pool has an image of the target. A run
+  whose build is over records no build failure when it ends. After the first loss, the
+  next run builds again. A run that builds has 75 minutes more before it counts as lost,
+  and its machine lives 75 minutes longer. It gets its workspace's and target's
+  variables, as any run. Up to this change,
+  a separate prebuild run built the image, with no work item and none of the workspace's
+  variables, and the target's runs waited for it. The run contract copy moves to
+  integrations `203f06b`.
+- **Rebuild** on a target's page queues no build. It marks the image of each pool of the
+  workspace stale, so the next run of the target on each pool builds the image again.
+  Pressed while a run builds the image, it marks the record even with no image yet, and
+  the image that run then reports is kept stale, so the next run builds again, as a
+  Rebuild during a prebuild queued another, without waiting for the end of the run that
+  built. A Rebuild also forgets a first loss of a
+  build, as does a claim that builds a changed `environment_ref`, so the next loss is a
+  first loss again.
+  The dialog reads “On each pool of Main, the next run builds the image again first.” in
+  place of “Starts one build machine per pool of Main.”, and the toast reads “The next run
+  of northwind/storefront builds its environment image again.” in place of “A build of
+  northwind/storefront is queued.” or “… is already waiting.”. A Rebuild's audit entry
+  keeps how many records it marked, and a Rebuild that marked none writes no entry.
+- On **Instance settings › Configuration**, the part **Prebuilds** is called
+  **Environment images**, its setting **Largest environment image** in place of
+  **Largest prebuilt image**, in Activity too, and its note reads “A change applies to
+  builds that start after it.”. A save reads “Largest environment image saved.”. The
+  setting's hint reads
+  “How large an environment image a run may build. A build whose image is larger fails.”
+  A run's line while it waits for its target's image reads “Waiting for the environment
+  image: run #128 is building it.”, the number a link to that run's page, or “Waiting for
+  the environment image of northwind/storefront.”, in place of “Waiting for the
+  environment image: a build of northwind/storefront is running.”. The Activity entries of images recorded
+  before this change read “Recorded the image the run built”, and a run page's policy
+  note reads “This run
+  built the environment image under Qory Apiary's default policy, because this workspace
+  had no policy version when the run started.”
+- A run page's Image row reads “Built for this target” in place of “Prebuilt for this
+  target”. A run that builds its environment image and fails reads, as how it ended,
+  “environment image build failed”, “environment image over the size limit” or “image
+  to build from not found” in place of “prebuild failed”, “prebuilt image too large” or
+  “environment image missing”. For the last two, the cause line of the failed step says
+  why in place of pointing at the step's output, which does not show it: “The image is
+  larger than the size limit. Make the image smaller, or contact support to raise the
+  limit.” and “The image this build starts from is no longer in the registry. Contact
+  support with run #128.”. The report of an image is checked on the page of any run
+  that sent one, not only of a prebuild, and where the image was not saved, How it
+  ended in the header says what happened. A report from a run that was not asked to
+  build reads “The environment image was not saved, because this run was not asked to
+  build it. Later runs are not affected.”
+<!-- /feature -->
 
 ### Removed
 
@@ -3514,6 +3579,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
     `model_choice_chain/1`, `operator_chain_organisation/1`, `operator_chain_writer?/1`,
     `operated?/1`, `harness_owner/1`, `harness_source_allowed?/3`, `client_reads/4`,
     `serving_organisations/1` and `served_organisations/1`.
+<!-- /feature -->
+
+<!-- feature: factory -->
+- Prebuild runs: the run of the step `prebuild` that a claim, a Rebuild or a missing image
+  queued for each pool, its 100-minute machine and 75-minute limit, the end of waiting
+  prebuilds of a deleted pool, and their requeue after a lapsed lease or a release. On a
+  target's page, the pool line “A build is waiting.” is gone, and so is the waiting line
+  “Waiting for the environment image: a build of northwind/storefront is queued.”. In
+  the runs list, the Workflow cell no longer shows “Prebuild” or “n/a”: it is empty for a
+  run with no workflow. A prebuild run that ended keeps its run page.
 <!-- /feature -->
 
 ### Fixed
@@ -3586,22 +3661,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   could not see.
 <!-- /feature -->
 <!-- feature: factory -->
-- A claim that queues a build no longer fails when a member's Rebuild of the same target
-  runs at the same time. The two waited on each other, and Postgres aborted the claim
-  (`deadlock_detected`). Both now lock the workspace's run counter before they write an
-  environment record or a waiting prebuild, so the second waits for the first. Run
-  numbers stay in order, without gaps.
-- A claim that frees a lapsed prebuild no longer fails when a listing of the prebuild's
-  connection, an assign, an unlink, a disconnect, a Backlog switch, a choice or an
-  adapter's start writes the same collections at the same time. Those changes now lock
-  collections `FOR NO KEY UPDATE`, which the claim's foreign key check on a collection
-  does not wait for, so Postgres no longer aborts the claim (`deadlock_detected`).
-- A claim of the instance's node pool that queues a build no longer fails, and the sweep
-  of lapsed leases no longer fails, when the two run at the same time with lapsed runs in
-  two workspaces. They locked the workspaces' run counters in opposite orders, and
-  Postgres aborted one of them (`deadlock_detected`). The claim now locks the run
-  counters of its builds and of the runs it puts back in the queue in one pass, in the
-  sweep's order.
+- A listing of a connection, an assign, an unlink, a disconnect, a Backlog switch, a
+  choice and an adapter's start now lock the collections they write `FOR NO KEY UPDATE`,
+  which a claim's foreign key check on a collection does not wait for. Before, Postgres
+  could abort a claim that freed a lapsed prebuild run while one of them wrote the same
+  collections (`deadlock_detected`).
+- A claim and the sweep of lapsed leases lock the run counters of the runs they put back
+  in the queue last, by workspace, so they lock them in the same order. Before, a claim
+  of the instance's node pool that queued a prebuild run and the sweep could lock the
+  counters of two workspaces in opposite orders when they ran at the same time, and
+  Postgres aborted one of them (`deadlock_detected`).
 <!-- /feature -->
 
 <!-- feature: factory, secrets -->
@@ -3638,9 +3707,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   whose sessions ran no agent has the runtime note after the list.
   Before, such a run showed no runtime note, and a run of Claude Code and another
   runtime lost the note about the wall.
-- A prebuild's run page shows **Save the outputs** failed, with a cause line, when the
-  image was not saved: its report failed the check that stores it, or the run failed
-  after the build and sent no image. “How it ended” shows the first sentence of that
+- The page of a prebuild run from before prebuild runs were removed (Removed, above)
+  shows **Save the outputs** failed, with a cause line, when the image was not saved:
+  its report failed the check that stores it, or the run failed after the build and
+  sent no image. “How it ended” shows the first sentence of that
   line. A prebuild lost or cancelled after its build shows **Save the outputs** failed
   too, and “How it ended” shows that sentence only when the run has no other line on how
   it ended. The cause line shows the addresses that differ and what to do. Before, the
@@ -3816,8 +3886,24 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The log filter replaces a run key, `qrk_`, and its signature, and a diagnostics key's
   enrolment code, `qecd_`. The run page's header and its **Run** list
   show a pool's reason for releasing a machine through the same filter.
-- A prebuild's image is accepted only at the place Qory Apiary sent the prebuild, so one
-  organisation's build cannot make another organisation's runs start in its image.
+- A built environment image is accepted only at the place Qory Apiary sent the run that
+  built it, so one organisation's build cannot make another organisation's runs start in
+  its image.
+<!-- feature: factory -->
+- A run that builds its target's environment image has a second registry credential,
+  `registry_build`, with `build_only: true`, the user name `<run public id>.build` and a
+  separate secret, stored as its SHA-256 in `runs.registry_build_credential_sha256`.
+  Only `registry_build` may push, and only until the run has a stored
+  `dev.qory.run.built` or `dev.qory.session.started` event; the `registry` credential
+  pulls only. The `registry_build` entry stays in the run's configuration for the whole
+  run, as Forager refuses a reload whose credentials differ from the run's start. A
+  registry token that grants push expires after 120 seconds, any other after 900 seconds.
+  The copy of Forager's contract moves to `02a63c0`, whose `build_only` credential may
+  share the paths of each of its hosts with one other credential, and whose machine may
+  name the image a run starts in when its policy selects none. A run API request
+  that no session sent, which Forager's wall refuses with 403 and the rule
+  `wall:run-api`, shows on the run's page as any denied request to the run API.
+<!-- /feature -->
 
 ### Upgrading
 
@@ -4601,6 +4687,24 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   check that only an adapter has it, as a JSON object. The first migration adds them
   without a scan; the second validates the check with a scan that does not block writes.
   Rolling back drops the column.
+<!-- /feature -->
+<!-- feature: factory -->
+- `dispatch_runs`, `dispatches`, `environments` and `runs` (20261205100000): ends every run
+  of the step `prebuild` that has not ended, `superseded`, with its dispatches not ended,
+  a stale one `run_ended`. The run registered for it ends as any run of the queue ended
+  `superseded` does:
+  a queued one is cancelled by the lost-run check, one registered at its claim is lost at
+  its `attach_by`, one that started ends by its exit or its backstop. Replaces
+  `dispatch_runs_step_shape_check`, so a run of a work item may have
+  `source_collection_id`, `pool_id` and `environment_ref` together, and a run of the step
+  `prebuild` must have ended; the check is added `NOT VALID` and validated in the same
+  migration, which holds `dispatch_runs` until it commits. Replaces the index
+  `dispatch_runs_waiting_prebuild_ref_index` with `dispatch_runs_live_build_index`, one
+  run claimed or handed over per collection, pool and `environment_ref`. Adds the
+  nullable columns `environments.stale_at` and `runs.registry_build_credential_sha256`,
+  with a check of 32 bytes. Rolling back puts back the earlier check and index and drops
+  the columns; it fails while a run of a work item has an `environment_ref`, and the
+  prebuild runs it ended stay ended.
 <!-- /feature -->
 
 ## [0.1.0] - 2026-10-13

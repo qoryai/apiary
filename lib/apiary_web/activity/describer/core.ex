@@ -889,9 +889,9 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   defp said(:"dispatch.machine_end", %{"state" => "delete_failed"}, _actor),
     do: gettext("Reported that the removal of a run's machine failed")
 
-  # The image a prebuild built, recorded; the entry is the run's.
+  # The image a run built, recorded; the entry is the run's.
   defp said(:"dispatch.prebuilt", _details, _actor),
-    do: gettext("Recorded the image a prebuild built")
+    do: gettext("Recorded the image the run built")
 
   # A build of a target's environment asked for; the entry is the target's.
   defp said(:"target.rebuild_environment", _details, _actor),
@@ -1457,7 +1457,7 @@ defmodule ApiaryWeb.Activity.Describer.Core do
     for {field, label} <- [
           {"audit_retention_days", gettext("Audit log entries")},
           {"audit_address_retention_days", gettext("IP addresses in the audit log")},
-          {"prebuilt_image_max_gb", gettext("Largest prebuilt image")},
+          {"prebuilt_image_max_gb", gettext("Largest environment image")},
           {"deletion_grace_days", gettext("Grace period")},
           {"invitations_per_day", gettext("Invitations a day")}
         ],

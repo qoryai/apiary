@@ -208,6 +208,23 @@ defmodule ApiaryWeb.RunComponentsTest do
       assert pot =~ ~s(\nmsgid "#{words}"\n)
     end
 
+    test "reason_words says why a run that builds its environment image failed, in the catalogue" do
+      pot = File.read!(Path.expand("../../../priv/gettext/default.pot", __DIR__))
+
+      for {reason, words} <- [
+            {"prebuild_failed", "environment image build failed"},
+            {"prebuilt_image_too_large", "environment image over the size limit"},
+            {"environment_image_missing", "image to build from not found"}
+          ] do
+        ended = %Apiary.Runs.Run{state: "failed", reason: reason, exited_at: DateTime.utc_now()}
+
+        assert RunComponents.reason_words(%{reason: reason, state: "failed"}) == words
+        assert RunComponents.reason_words(ended) == words
+        assert RunComponents.exit_note(ended) == words
+        assert pot =~ ~s(\nmsgid "#{words}"\n), reason
+      end
+    end
+
     test "workflow_not_in_harness names the workflow and where the run's harness comes from" do
       alias Apiary.Dispatches.DispatchRun
       alias Apiary.Harnesses.RunHarness
@@ -1039,6 +1056,20 @@ defmodule ApiaryWeb.RunComponentsTest do
 
       assert text(allowed) =~ "Rule wall:run-api"
       refute text(allowed) =~ "The wall denies it"
+
+      # A walled session's refusal of a request that no session sent, 403, reads as any
+      # denied request to the run API.
+      no_session =
+        row(
+          %{
+            run_api
+            | path: "/v1/runs/0193b1c2/verdict",
+              last_request_method: "POST"
+          }
+          |> Map.merge(%{last_decision: "denied", last_outcome: "refused", last_status: 403})
+        )
+
+      assert text(no_session) =~ denied
     end
 
     @host_form "Forager refuses a host that is neither a name nor an address in canonical form,"

@@ -2,7 +2,8 @@ defmodule ApiaryWeb.Contract.PoolClaimTest do
   # `POST /v1/pools/claim` (`ApiaryWeb.Contract.PoolClaimController`): the claim answer,
   # signed, held to the vendored `claim-answer.schema.json`, with nothing of the run in it
   # but its run code and the gateway the code is bound to, the run registered at the
-  # claim, a prebuild taken by its pool alone; the refusals in their order;
+  # claim, a run that builds its target's environment image with its `build` member and
+  # its stage's machine type; the refusals in their order;
   # another pool's id refused as an unknown one is; `dispatch.claim` refused or not found
   # as one answer; the hold, its wake, its end and its cap per key; and the key read again
   # after the wait. Not async: the features, the hold's settings and the registry of holds
@@ -12,7 +13,7 @@ defmodule ApiaryWeb.Contract.PoolClaimTest do
   import Ecto.Query, only: [from: 2]
   import Apiary.AccessKeysFixtures
   import Apiary.ContractFixtures, only: [signed_post: 5, signed_answer?: 1, unsigned_answer?: 1]
-  import Apiary.DispatchedRunsFixtures, only: [gateway_for!: 2]
+  import Apiary.DispatchedRunsFixtures, only: [gateway_for!: 2, target_work_item!: 2]
   import Apiary.MachineTypesFixtures
   import Apiary.NodesFixtures
   import Apiary.OrganisationsFixtures
@@ -99,10 +100,19 @@ defmodule ApiaryWeb.Contract.PoolClaimTest do
     )
   end
 
-  defp prebuild!(collection, pool) do
-    {:ok, run} = Repo.transact(fn -> Dispatches.queue_prebuild(collection, pool, "env-1") end)
-    run
+  # The waiting run of a fresh work item of a fresh collection's target, with the
+  # `environment_ref` `env-1`: the pool has no image of the target, so a claim that takes
+  # it gives it the build.
+  defp target_run!(ctx) do
+    collection = collection_fixture(ctx.scope, target_path: "acme/shop")
+    work_item = target_work_item!(ctx.scope, collection)
+    Repo.get_by!(DispatchRun, work_item_id: work_item.id)
   end
+
+  # The documents the claim stored on the run it registered for the run of the queue
+  # `run`.
+  defp documents(%DispatchRun{id: id}),
+    do: Jason.decode!(Repo.get_by!(Run, dispatch_run_id: id).run_documents)
 
   # The members of a JSON object, in their order.
   defp members(json),
@@ -250,12 +260,11 @@ defmodule ApiaryWeb.Contract.PoolClaimTest do
     end
   end
 
-  describe "a claim of a prebuild or of a run without a target" do
+  describe "a claim of a run that builds or of a run without a target" do
     @tag needs: [:factory, :registry]
-    test "takes a prebuild held for its pool, answered 200, signed, its machine living 100 minutes",
+    test "gives the build to a run of a target with no image, answered 200, signed, as the contract's claim answer, its machine living the build's 75 minutes longer",
          ctx do
-      collection = collection_fixture(ctx.scope, target_path: "acme/shop")
-      run = prebuild!(collection, ctx.pool)
+      run = target_run!(ctx)
 
       conn = claim(ctx, body(%{"pool_id" => ctx.pool.public_id}))
       assert conn.status == 200
@@ -281,11 +290,49 @@ defmodule ApiaryWeb.Contract.PoolClaimTest do
                "lease_until" => lease_until,
                "run_code" => answer["run_code"],
                "gateway_url" => "https://gateway.example",
-               "max_lifetime_minutes" => 100
+               # The run's one session of 180 minutes with 25 minutes to attach, 30 of
+               # setup and 90 of margin, and 75 minutes for the build.
+               "max_lifetime_minutes" => 25 + 30 + 180 + 90 + 75
              }
 
-      assert dispatch.machine_lifetime_minutes == 100
-      assert Repo.get!(DispatchRun, run.id).state == :claimed
+      assert dispatch.machine_lifetime_minutes == 400
+
+      claimed = Repo.get!(DispatchRun, run.id)
+      assert %DispatchRun{state: :claimed, environment_ref: "env-1"} = claimed
+      assert DispatchRun.builds?(claimed)
+
+      # The registered run's documents have the build, and must_understand names it.
+      documents = documents(run)
+      assert %{"environment_ref" => "env-1", "image_destination" => _} = documents["build"]
+      assert "/build" in documents["must_understand"]
+    end
+
+    @tag needs: [:factory, :registry]
+    test "a run given the build keeps its stage's machine type, and the answer has it", ctx do
+      run = target_run!(ctx)
+
+      Repo.update_all(from(r in DispatchRun, where: r.id == ^run.id),
+        set: [machine_type: "large", machine_spec: spec(), machine_type_was_default: false]
+      )
+
+      conn = claim(ctx, body(%{"offers" => [spec()]}))
+      assert conn.status == 200
+      assert signed_answer?(conn)
+
+      answer = Jason.decode!(conn.resp_body)
+      assert {:ok, _} = JSV.validate(answer, validator("claim-answer"))
+      assert {answer["machine"], answer["machine_spec"]} == {"large", spec()}
+
+      dispatch = Repo.one!(from d in Dispatch, where: d.dispatch_run_id == ^run.id)
+      assert {dispatch.machine_type, dispatch.machine_spec} == {"large", spec()}
+
+      claimed = Repo.get!(DispatchRun, run.id)
+      assert DispatchRun.builds?(claimed)
+      assert {claimed.machine_type, claimed.machine_spec} == {"large", spec()}
+
+      documents = documents(run)
+      assert %{"environment_ref" => "env-1"} = documents["build"]
+      assert "/build" in documents["must_understand"]
     end
 
     test "takes an explore run without a target, in the example domain, answered as any other",
@@ -311,19 +358,6 @@ defmodule ApiaryWeb.Contract.PoolClaimTest do
 
       assert answer["max_lifetime_minutes"] == 325
       assert claimed_run_id(conn) == run.run_id
-    end
-
-    test "another pool never takes a prebuild held for a pool", ctx do
-      # The pool made before the collection, whose fixture applies no trigger.
-      other = pool_fixture(ctx.scope)
-      gateway_for!(ctx.scope, other)
-      %{access_key: other_key, pair: other_pair} = enrolled_key_fixture(ctx.scope, other)
-      run = prebuild!(collection_fixture(ctx.scope), ctx.pool)
-
-      conn = claim(ctx, body(), key_id: other_key.key_id, seed: other_pair.secret)
-      assert {conn.status, conn.resp_body} == {204, ""}
-      assert Repo.get!(DispatchRun, run.id).state == :waiting
-      assert dispatches() == 0
     end
   end
 
@@ -520,13 +554,6 @@ defmodule ApiaryWeb.Contract.PoolClaimTest do
 
       assert offers(ctx) == nil
       assert dispatches() == 0
-    end
-
-    test "a prebuild is queued on the default type", ctx do
-      run = prebuild!(collection_fixture(ctx.scope), ctx.pool)
-
-      assert {run.machine_type, run.machine_spec["vcpus"], run.machine_type_was_default} ==
-               {"standard", 2, true}
     end
   end
 

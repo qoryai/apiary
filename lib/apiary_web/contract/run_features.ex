@@ -69,7 +69,8 @@ defmodule ApiaryWeb.Contract.RunFeatures do
   # verified_credential/3 is `Apiary.Registry.Credential.verify/2` of `username` and
   # `secret`, as the gate of the registry token route checked them for `conn`, else
   # checked now.
-  @spec verified_credential(Plug.Conn.t(), String.t(), String.t()) :: {:ok, Run.t()} | :error
+  @spec verified_credential(Plug.Conn.t(), String.t(), String.t()) ::
+          {:ok, Run.t(), Credential.kind()} | :error
   def verified_credential(
         %Plug.Conn{private: %{@credential => {username, secret, verified}}},
         username,
@@ -146,7 +147,7 @@ defmodule ApiaryWeb.Contract.RunFeatures do
         conn = Plug.Conn.put_private(conn, @credential, {username, secret, verified})
 
         case verified do
-          {:ok, %Run{} = run} -> {Run.kept_features(run), conn}
+          {:ok, %Run{} = run, _kind} -> {Run.kept_features(run), conn}
           :error -> {nil, conn}
         end
 

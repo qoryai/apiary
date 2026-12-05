@@ -14,15 +14,21 @@ defmodule Apiary.Dispatches.DispatchRun do
   # from 1 to `of`: the database holds `1 <= attempt <= of`, and one row per work item,
   # take in and attempt.
   #
-  # A run for the step `prebuild` (`prebuild_changeset/2`) has no work item and no take
-  # in: it builds the environment of a collection's target (`source_collection_id`) for
-  # one node pool of its workspace, or the instance's pool, `pool_id`, which alone may
-  # claim it, and names the
-  # collection's `environment_ref` it was queued for. At most one waits per collection,
-  # pool and `environment_ref` (`Apiary.Dispatches.queue_prebuild/3`). `environment_ref_at`
-  # is when it was queued for that `environment_ref`, which no write changes since. Every
-  # other run is held for no pool and has none of the three
-  # (`20261017160000_queue_prebuilds`).
+  # A run of a work item that builds its target's environment image (`builds?/1`) names,
+  # as the claim that took it set them, the collection whose environment it builds
+  # (`source_collection_id`), the pool that claimed it (`pool_id`) and the collection's
+  # `environment_ref` it builds, with `environment_ref_at` the claim. A claim that takes a
+  # run which builds nothing clears them. Any other run has none of the three
+  # (`dispatch_runs_step_shape_check`). `build_over_at` is when such a run's build was
+  # over: the receiver sets it once, in the transaction that stores the run's first
+  # `dev.qory.run.built` or `dev.qory.session.started` (`Apiary.Runs.Ingest`), the events
+  # after which its push ends (`Apiary.Registry.RunAccess`); every claim clears it. A run
+  # whose build is over builds no more for the runs that wait on it, though it goes on
+  # (`Apiary.Environments.held/1`).
+  #
+  # A run of the step `prebuild` has no work item and no take in: it built the
+  # environment of a collection's target for one node pool, before a run built it itself.
+  # Each has ended; the lists and pages still read them.
   #
   # `image_requeue` is true for a run queued after the run before it in its take in
   # ended by an exit that found its image missing from the registry, with one more
@@ -39,7 +45,7 @@ defmodule Apiary.Dispatches.DispatchRun do
   # `result_outcome` is what the run gave once Qory reads it as decided
   # (`Apiary.Dispatches.Settle`, `result_outcomes/0`), and `result` the run's result, a
   # JSON object, for a `:proposal` or `:questions` only, until retention clears it
-  # (`Apiary.Retention`). Only a run that is not a prebuild has an outcome: one ended
+  # (`Apiary.Retention`). Only a run of a work item has an outcome: one ended
   # `run_ended`, once decided, and `:error` for one whose claim could not form it
   # (`Apiary.Dispatches.Handover`). Qory writes both; no changeset casts them
   # (`20261019001000_keep_what_a_run_of_the_queue_gave`).
@@ -56,21 +62,19 @@ defmodule Apiary.Dispatches.DispatchRun do
   # The causes a run of the queue, or a dispatch of one, ends for, and where each is named:
   # `released`, the starter's release (release.schema.json); `closed` and `undone`, its
   # work item closed or undone before its handover (refusal.schema.json, 410 gone);
-  # `run_ended`, the run ended by its exit after its handover, or, for a run that is not
-  # a prebuild, by an outcome stored on it before a run of the queue was refused one, and
-  # a stale
-  # dispatch with its run; `lost`, a handed-over run the liveness
-  # check ended, or a waiting prebuild of a deleted node pool, which the sweep ended
-  # (`Apiary.Dispatches.end_deleted_prebuilds/1`); `collection_ended`, the collection of
-  # a prebuild ended, was assigned to none or to another workspace, has no target or no
-  # `environment_ref`, or its connection ended, before its handover; `superseded`, a claimed prebuild whose lease
-  # lapsed while another prebuild of its collection, pool and `environment_ref` waited or
-  # went back to waiting (`Apiary.Dispatches.Slots`), or a prebuild a claim took whose
-  # `environment_ref` is no longer its collection's (`Apiary.Dispatches`); `variables_invalid`, `ticket_gone` and
-  # `inputs_invalid`, a claimed run whose claim could not form its run variables, its
-  # work item's ticket, or the step's input (`Apiary.Dispatches.Handover`), 410 gone;
+  # `run_ended`, the run ended by its exit after its handover, or by an outcome stored on
+  # it before a run of the queue was refused one, and a stale dispatch with its run;
+  # `lost`, a handed-over run the liveness check ended, or, from before, a waiting
+  # prebuild of a deleted node pool; `collection_ended`, from before, a prebuild whose
+  # collection ended before its handover; `superseded`, from before, a prebuild that
+  # another prebuild of its collection, pool and `environment_ref` replaced, or that was
+  # still live when runs came to build their environment themselves
+  # (`20261205100000_build_the_environment_in_the_run_that_needs_it`);
+  # `variables_invalid`, `ticket_gone` and `inputs_invalid`, a claimed run whose claim
+  # could not form its run variables, its work item's ticket, or the step's input
+  # (`Apiary.Dispatches.Handover`), 410 gone;
   # `prebuilt`, a prebuild handed over that a report of the image it built ended, which
-  # no request makes any more, its registered run left to its outcome; `provider_gone`,
+  # no request makes any more; `provider_gone`,
   # `runtime_unserved`, `key_gone` and `model_gone`, a claimed explore run whose model
   # choice its claim could not form: its model provider is gone, fails its integrity code,
   # does not apply to the workspace, has settings that no longer fit the catalogue's entry
@@ -139,7 +143,8 @@ defmodule Apiary.Dispatches.DispatchRun do
   # `:refused` only on runs that ended before Explore's runs pushed artifacts.
   @result_outcomes [:proposal, :questions, :error, :none, :refused]
 
-  # The step that builds a collection's environment for a node pool.
+  # The step of the runs that built a collection's environment for a node pool before a
+  # run built it itself: such a run of the queue has ended (the moduledoc).
   @prebuild "prebuild"
 
   # The contract's step pattern, definitions.schema.json `$defs.step`.
@@ -159,6 +164,7 @@ defmodule Apiary.Dispatches.DispatchRun do
     field :queued_at, :utc_datetime_usec
     field :environment_ref, :string
     field :environment_ref_at, :utc_datetime_usec
+    field :build_over_at, :utc_datetime_usec
     field :result_outcome, Ecto.Enum, values: @result_outcomes
     field :result, :map
     field :image_requeue, :boolean, default: false
@@ -283,55 +289,41 @@ defmodule Apiary.Dispatches.DispatchRun do
     |> foreign_key_constraint(:work_item_id, name: :dispatch_runs_work_item_id_fkey)
   end
 
-  # prebuild/0 is the step that builds a collection's environment for a node pool.
+  # builds?/1 is whether `run`, a run of a work item, builds its target's environment
+  # image: its claim gave it the build (the moduledoc).
+  @doc false
+  @spec builds?(t) :: boolean
+  def builds?(%__MODULE__{step: step, environment_ref: ref}),
+    do: step != @prebuild and is_binary(ref)
+
+  # build_over_events/0 is the types of the events of a run after the first of which its
+  # build is over (the moduledoc): its report of the image it built, and the start of its
+  # first session.
+  @doc false
+  @spec build_over_events() :: [String.t()]
+  def build_over_events, do: ["dev.qory.run.built", "dev.qory.session.started"]
+
+  # prebuild/0 is the step of the runs that built a collection's environment for a node
+  # pool before a run built it itself, all ended.
   @doc false
   @spec prebuild() :: String.t()
   def prebuild, do: @prebuild
 
-  # machine_lifetime_minutes/1 is the minutes the slot net gives the machine of a claim of
-  # a run of the queue of `step` whose dispatch keeps no lifetime
-  # (`dispatches.machine_lifetime_minutes`): 90 for a prebuild and 1470 for any other
-  # step, read from the step of its run of the queue, which never changes
+  # machine_lifetime_minutes/0 is the minutes the slot net gives the machine of a claim
+  # whose dispatch keeps no lifetime (`dispatches.machine_lifetime_minutes`): 1470
   # (`Apiary.Dispatches.Slots`). Only a dispatch whose claim ended its run before it
   # registered it has none: the claim inserts the dispatch first, and only a registration
   # keeps a lifetime (`Apiary.Dispatches.Handover.end_claimed/3`). A claim that registers
   # its run gives the lifetime of `Apiary.Dispatches.RunEnd.lifetime_minutes/2`.
   @doc false
-  @spec machine_lifetime_minutes(String.t()) :: pos_integer
-  def machine_lifetime_minutes(@prebuild), do: 90
-  def machine_lifetime_minutes(step) when is_binary(step), do: 1470
+  @spec machine_lifetime_minutes() :: pos_integer
+  def machine_lifetime_minutes, do: 1470
 
   # max_machine_lifetime_minutes/0 is the contract's most, 10080, 7 days: the longest
   # lifetime the machine of a claim is given.
   @doc false
   @spec max_machine_lifetime_minutes() :: pos_integer
   def max_machine_lifetime_minutes, do: 10_080
-
-  # prebuild_changeset/2 is the changeset of a new run of the queue for the step
-  # `prebuild`: the collection whose target it builds, the node pool it is held for, the
-  # collection's `environment_ref` it is queued for, 1 to 200 characters, and when it was
-  # queued, which is when it took that ref (`environment_ref_at`), waiting, with a fresh
-  # `run_id`. The organisation and the workspace are the
-  # caller's to put.
-  @doc false
-  @spec prebuild_changeset(t, map) :: Ecto.Changeset.t()
-  def prebuild_changeset(%__MODULE__{} = run, attrs) do
-    run
-    |> cast(attrs, [:source_collection_id, :pool_id, :environment_ref, :queued_at])
-    |> validate_required([:source_collection_id, :pool_id, :environment_ref, :queued_at])
-    |> validate_length(:environment_ref, min: 1, max: 200, count: :codepoints)
-    |> then(&put_change(&1, :environment_ref_at, get_field(&1, :queued_at)))
-    |> put_change(:step, @prebuild)
-    |> put_change(:run_id, Ecto.UUID.generate())
-    |> put_change(:state, :waiting)
-    |> check_constraint(:step, name: :dispatch_runs_step_shape_check)
-    |> unique_constraint(:run_id, name: :dispatch_runs_run_id_index)
-    |> foreign_key_constraint(:source_collection_id,
-      name: :dispatch_runs_source_collection_id_fkey
-    )
-    |> foreign_key_constraint(:pool_id, name: :dispatch_runs_pool_id_fkey)
-    |> check_constraint(:pool_id, name: :pool_place_matches, message: "does not exist")
-  end
 
   # At most `of`, in the words Ecto gives a bound.
   defp validate_attempt(changeset) do

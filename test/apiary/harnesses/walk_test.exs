@@ -3106,7 +3106,7 @@ defmodule Apiary.Harnesses.WalkTest do
     defp claimed_level(ctx), do: claimed_harness(ctx).access
 
     # The harness members of the documents of the next run a machine claims. The workspace's
-    # collections lose their environments, so the claim takes that run and no prebuild.
+    # collections lose their environments, so the claim gives that run no build.
     defp claimed_harness(ctx) do
       workspace_id = ctx.scope.workspace.id
 

@@ -1,10 +1,11 @@
 defmodule Apiary.Dispatches.ImageMissingTest do
   # A run of a work item whose exit says the registry has no copy of the image its pool's
   # record gave it (`failed`, `image_missing`): the end of its run of the queue clears that
-  # image from the pool's records for the run's target and queues a build of it; the run
+  # image from the pool's records for the run's target and queues no other run; the run
   # of the queue ends as any failed run does, and the next run of its take in is queued
-  # with the attempt total raised by one, once (`Apiary.Dispatches.RunEnd`,
-  # `Apiary.Environments.forget_image/3`, `Apiary.Dispatches.requeue_for_image/1`).
+  # with the attempt total raised by one, once, and the next claim gives it the build of
+  # the image (`Apiary.Dispatches.RunEnd`, `Apiary.Environments.forget_image/3`,
+  # `Apiary.Dispatches.requeue_for_image/1`).
   use Apiary.DataCase, async: true
 
   import Ecto.Query, only: [from: 2]
@@ -113,12 +114,25 @@ defmodule Apiary.Dispatches.ImageMissingTest do
         from d in DispatchRun, where: d.work_item_id == ^work_item_id and d.attempt == ^attempt
       )
 
-  defp prebuilds(ctx) do
+  # The runs of the queue given the build of the collection for the pool: none until a
+  # claim gives one the build.
+  defp builds(ctx) do
     Repo.all(
       from d in DispatchRun,
         where: d.source_collection_id == ^ctx.collection.id and d.pool_id == ^ctx.pool.id,
         select: {d.state, d.environment_ref}
     )
+  end
+
+  # The next claim of the pool takes the run of the queue `queued` and gives it the build
+  # of the collection's `env-1`, with no image.
+  defp assert_claim_builds(ctx, %DispatchRun{id: id}) do
+    assert {:ok, %{run: %DispatchRun{id: ^id}, registered: registered}} =
+             walked_claim(ctx.key, Dispatches.now())
+
+    assert %DispatchRun{environment_ref: "env-1"} = claimed = Repo.get!(DispatchRun, id)
+    assert DispatchRun.builds?(claimed)
+    assert Repo.get!(Run, registered.id).configured_image == nil
   end
 
   defp assert_cleared(ctx) do
@@ -136,7 +150,7 @@ defmodule Apiary.Dispatches.ImageMissingTest do
     assert Environments.image_for(ctx.pool, @target) == nil
   end
 
-  test "clears the image, queues a build of it, and queues the next attempt with one more",
+  test "clears the image, queues the next attempt with one more, and the next claim gives it the build",
        ctx do
     %{dispatch_run: dispatch_run, run: run} =
       handed_over_fixture(ctx.scope, ctx.key, ctx.given)
@@ -146,7 +160,7 @@ defmodule Apiary.Dispatches.ImageMissingTest do
 
     assert %Run{state: "failed", exit_reason: "image_missing"} = Repo.get!(Run, run.id)
     assert_cleared(ctx)
-    assert prebuilds(ctx) == [{:waiting, "env-1"}]
+    assert builds(ctx) == []
 
     assert runs_of(dispatch_run.work_item_id) == [
              {1, :ended, :run_ended},
@@ -156,10 +170,11 @@ defmodule Apiary.Dispatches.ImageMissingTest do
     of = dispatch_run.of + 1
 
     assert %DispatchRun{take_in: take_in, of: ^of, image_requeue: true} =
-             run_of(dispatch_run.work_item_id, 2)
+             requeued = run_of(dispatch_run.work_item_id, 2)
 
     assert take_in == dispatch_run.take_in
     assert Dispatches.requeued_for_image?(Repo.get!(Run, run.id))
+    assert_claim_builds(ctx, requeued)
   end
 
   # Forager's other image codes: a build or a new run pulls from the same registry, so
@@ -174,7 +189,7 @@ defmodule Apiary.Dispatches.ImageMissingTest do
 
       assert %Run{state: "failed", exit_reason: unquote(code)} = Repo.get!(Run, run.id)
       assert Environments.image_for(ctx.pool, @target) == image(ctx.scope)
-      assert prebuilds(ctx) == []
+      assert builds(ctx) == []
       assert runs_of(dispatch_run.work_item_id) == [{1, :ended, :run_ended}]
       refute Dispatches.requeued_for_image?(Repo.get!(Run, run.id))
     end
@@ -219,10 +234,11 @@ defmodule Apiary.Dispatches.ImageMissingTest do
 
     exit!(run, @missing)
 
-    # The pool lacks the image, so it is cleared and built; the cancelled run changes
-    # nothing more, so no attempt follows it.
+    # The pool lacks the image, so it is cleared; the cancelled run changes nothing more,
+    # so no attempt follows it, and no run builds the image until another run of the
+    # target is claimed.
     assert_cleared(ctx)
-    assert prebuilds(ctx) == [{:waiting, "env-1"}]
+    assert builds(ctx) == []
     assert runs_of(dispatch_run.work_item_id) == [{1, :ended, :run_ended}]
     refute Dispatches.requeued_for_image?(Repo.get!(Run, run.id))
   end
@@ -232,18 +248,11 @@ defmodule Apiary.Dispatches.ImageMissingTest do
     exit!(run, @missing)
     requeued = run_of(dispatch_run.work_item_id, 2)
 
-    # The build that was queued ran and recorded the image again, and the requeued run
-    # was claimed and started in it.
-    {1, _rows} =
-      Repo.update_all(
-        from(d in DispatchRun,
-          where: d.source_collection_id == ^ctx.collection.id and d.state == :waiting
-        ),
-        set: [state: :ended, end_cause: :superseded]
-      )
-
+    # A build of another run recorded the image again, and the requeued run was claimed
+    # and started in it.
     rebuilt!(ctx)
-    %{run: again} = handed_over(ctx.scope, ctx.key, requeued, ctx.given)
+    %{run: again, dispatch_run: taken} = handed_over(ctx.scope, ctx.key, requeued, ctx.given)
+    refute DispatchRun.builds?(taken)
     exit!(again, @missing)
 
     assert_cleared(ctx)
@@ -282,16 +291,8 @@ defmodule Apiary.Dispatches.ImageMissingTest do
     exit!(run, @missing)
     requeued = run_of(dispatch_run.work_item_id, 2)
 
-    # The build that was queued ran and recorded the image again, and the requeued run
-    # was claimed, started in it, and failed.
-    {1, _rows} =
-      Repo.update_all(
-        from(d in DispatchRun,
-          where: d.source_collection_id == ^ctx.collection.id and d.state == :waiting
-        ),
-        set: [state: :ended, end_cause: :superseded]
-      )
-
+    # A build of another run recorded the image again, and the requeued run was claimed,
+    # started in it, and failed.
     rebuilt!(ctx)
     %{run: again} = handed_over(ctx.scope, ctx.key, requeued, ctx.given)
     exit!(again, %{"state" => "failed", "exit_code" => 1})
@@ -307,30 +308,29 @@ defmodule Apiary.Dispatches.ImageMissingTest do
     assert input!(next)["run"] == %{"attempt" => 2}
   end
 
-  test "an image recorded again and missing again is cleared and queued again", ctx do
+  test "an image recorded again and missing again is cleared again, and the next claim builds it",
+       ctx do
     %{dispatch_run: dispatch_run, run: run} = handed_over_fixture(ctx.scope, ctx.key, ctx.given)
     exit!(run, @missing)
 
-    # The build that was queued ran and recorded the image again, which is missing again
-    # for a run of another work item; the requeued run of the first ended.
-    {2, _rows} =
+    # A build recorded the image again, which is missing again for a run of another work
+    # item; the requeued run of the first ended.
+    {1, _rows} =
       Repo.update_all(
         from(d in DispatchRun,
-          where:
-            d.source_collection_id == ^ctx.collection.id or
-              d.work_item_id == ^dispatch_run.work_item_id,
-          where: d.state == :waiting
+          where: d.work_item_id == ^dispatch_run.work_item_id and d.state == :waiting
         ),
         set: [state: :ended, end_cause: :superseded]
       )
 
     rebuilt!(ctx)
 
-    %{run: run} = handed_over_fixture(ctx.scope, ctx.key, ctx.given)
+    %{dispatch_run: second, run: run} = handed_over_fixture(ctx.scope, ctx.key, ctx.given)
     exit!(run, @missing)
 
     assert_cleared(ctx)
-    assert {:waiting, "env-1"} in prebuilds(ctx)
+    assert builds(ctx) == []
+    assert_claim_builds(ctx, run_of(second.work_item_id, 2))
   end
 
   test "an end that read the run before its exit was folded ends nothing", ctx do
@@ -370,15 +370,16 @@ defmodule Apiary.Dispatches.ImageMissingTest do
            ]
   end
 
-  test "a record whose collection the end does not hold is cleared and queues no build",
+  test "a record whose collection the end does not hold is cleared, and no run is queued",
        ctx do
-    {:ok, []} =
+    {:ok, :ok} =
       Repo.transact(fn ->
         {:ok, Environments.forget_image([record!(ctx)], [], DateTime.utc_now())}
       end)
 
     assert_cleared(ctx)
-    assert prebuilds(ctx) == []
+    assert builds(ctx) == []
+    assert Repo.aggregate(DispatchRun, :count) == 0
   end
 
   test "an image_missing whose end the lost-run check writes acts the same", ctx do
@@ -399,12 +400,14 @@ defmodule Apiary.Dispatches.ImageMissingTest do
     Liveness.check(DateTime.utc_now())
 
     assert_cleared(ctx)
-    assert prebuilds(ctx) == [{:waiting, "env-1"}]
+    assert builds(ctx) == []
 
     assert runs_of(dispatch_run.work_item_id) == [
              {1, :ended, :run_ended},
              {2, :waiting, nil}
            ]
+
+    assert_claim_builds(ctx, run_of(dispatch_run.work_item_id, 2))
   end
 
   test "a run that started in no recorded image clears nothing and queues nothing", ctx do
@@ -414,7 +417,7 @@ defmodule Apiary.Dispatches.ImageMissingTest do
     exit!(run, @missing)
 
     assert record!(ctx) == ctx.record
-    assert prebuilds(ctx) == []
+    assert builds(ctx) == []
     assert runs_of(dispatch_run.work_item_id) == [{1, :ended, :run_ended}]
   end
 
@@ -425,7 +428,7 @@ defmodule Apiary.Dispatches.ImageMissingTest do
     exit!(run, %{"state" => "failed", "reason" => "no_session", "exit_code" => -1})
 
     assert record!(ctx) == ctx.record
-    assert prebuilds(ctx) == []
+    assert builds(ctx) == []
     assert runs_of(dispatch_run.work_item_id) == [{1, :ended, :run_ended}]
   end
 

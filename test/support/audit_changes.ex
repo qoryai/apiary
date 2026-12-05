@@ -713,9 +713,9 @@ defmodule Apiary.AuditChanges do
     %{scope: ctx.scope, subject: {"target", target.id}, before: before}
   end
 
-  # A member asks for a build of the environment of a target of the workspace, whose
-  # collection names one, for the workspace's node pool, in the workspace's trail, about
-  # the target.
+  # A member asks for a new build of the environment of a target of the workspace, whose
+  # collection names one, for the workspace's node pool, which has a record of it, in the
+  # workspace's trail, about the target.
   def make(:"target.rebuild_environment", ctx) do
     target = prepare(:"target.rebuild_environment", ctx)
     before = entries()
@@ -1717,14 +1717,18 @@ defmodule Apiary.AuditChanges do
   # with the target and an `environment_ref`, made after the pool, so nothing is queued
   # for it yet.
   defp prepare(:"target.rebuild_environment", %{scope: scope}) do
-    pool_fixture(scope)
+    pool = pool_fixture(scope)
 
-    collection_fixture(scope,
-      external_ref: "SHOP",
-      target_system: "code.example.com",
-      target_path: "acme/shop",
-      environment_ref: "env-1"
-    )
+    collection =
+      collection_fixture(scope,
+        external_ref: "SHOP",
+        target_system: "code.example.com",
+        target_path: "acme/shop",
+        environment_ref: "env-1"
+      )
+
+    {:ok, :ok} =
+      Repo.transact(fn -> {:ok, Apiary.Environments.make_record(collection, pool.id)} end)
 
     :ok =
       Apiary.Runs.Target.insert_new(scope.organisation.id, scope.workspace.id, [

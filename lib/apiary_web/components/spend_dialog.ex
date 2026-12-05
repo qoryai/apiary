@@ -1,6 +1,6 @@
 defmodule ApiaryWeb.SpendDialog do
   # The confirmation before an action that spends: one that starts a run, which uses a
-  # machine and model tokens, or a build machine. The action's click opens a dialog over
+  # machine and model tokens, or a Rebuild, after which the next run builds its image. The action's click opens a dialog over
   # the page, with the action's name as a question, one line on what starts, the
   # action's fields where it has them, and Cancel and the action's name. Only the
   # confirm button acts.
@@ -228,12 +228,15 @@ defmodule ApiaryWeb.SpendDialog do
     )
   end
 
-  # build_line/1 is what a target's Rebuild starts: a build for each pool of the
-  # target's workspace. A build uses no model.
+  # build_line/1 is what a target's Rebuild asks for: on each pool of the target's
+  # workspace, the next run of the target builds the image again, before its work.
   @doc false
   @spec build_line(Workspace.t()) :: String.t()
   def build_line(%Workspace{name: name}),
-    do: gettext("Starts one build machine per pool of %{workspace}.", workspace: name)
+    do:
+      gettext("On each pool of %{workspace}, the next run builds the image again first.",
+        workspace: name
+      )
 
   # The machine a run takes: of the one pool that serves the workspace's runs
   # (`Apiary.WorkspaceSetup.serving_pools/1`), by its name; with more than one, of a pool

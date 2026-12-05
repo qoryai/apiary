@@ -12,8 +12,8 @@ defmodule Apiary.Runs.ListFacts do
   #
   #   * `workflow`: the name of the workflow the claim handed to the machine, its harness
   #     walk's `workflow`, only while that walk is resolved with the origin `:file`,
-  #     `:setting` or `:builtin` (`Apiary.Dispatches.Handover`, the harness members); the
-  #     atom `:prebuild` for a run of the step `prebuild`; nil for every other run: a walk
+  #     `:setting` or `:builtin` (`Apiary.Dispatches.Handover`, the harness members); nil
+  #     for every other run: a run of the step `prebuild`, which has no walk, a walk
   #     pending or failed, the origin `:none`, a run of the queue queued before walks were
   #     kept, and a run of no queue.
   #   * `stage`: `%{name: name, round: round or nil}`, the stage of the process that
@@ -172,9 +172,6 @@ defmodule Apiary.Runs.ListFacts do
 
   defp workflow(row) do
     cond do
-      row.step == DispatchRun.prebuild() ->
-        :prebuild
-
       row.walk_state == :resolved and row.walk_origin in @handed_over and
         is_binary(row.walk_workflow) and row.walk_workflow != "" ->
         row.walk_workflow

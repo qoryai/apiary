@@ -322,8 +322,8 @@ defmodule Apiary.Runs do
   @doc """
   What the runs list shows of each of `runs`, runs of the scope's workspace, beside the
   fields of their rows, by run id: `%{workflow:, stage:, work_item:, started_by:}`. `workflow` is
-  the name of the workflow the run's claim handed to its machine, `:prebuild` for a run
-  that builds an environment, or nil where the run was handed none; `stage` the stage of
+  the name of the workflow the run's claim handed to its machine, or nil where the run
+  was handed none; `stage` the stage of
   the workspace's process that placed it, `%{name:, round:}`, where its name adds to the
   workflow's, else nil; `work_item` its work item, `%{number:, public_id:, title:, here:,
   target_system:, target_path:}`, where the work item moved to another workspace `here`

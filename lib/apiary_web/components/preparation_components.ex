@@ -23,13 +23,13 @@ defmodule ApiaryWeb.PreparationComponents do
       session, in the order they ran; Run the agent, from the session's start to its exit,
       with Started, Finished, the result and the model, then the session's events (the
       `session` slot); and Save the outputs, the artifact versions the session saved and
-      its push steps. A prebuild, a run of the queue for the step `prebuild`, has in their
-      place Build the image, its session, with the session's join and wall, Started,
-      Finished and the session's events, and Save the outputs, its `dev.qory.run.built`
-      with the image, as steps of the run (`prebuild_nodes/3`). Save the outputs is
-      failed, with its cause line (`built_cause/1`), when the image was not saved: its
-      report failed the check that stores it, or the run failed, was lost or was
-      cancelled after the build and sent none;
+      its push steps. A prebuild from before, a run of the queue for the step `prebuild`,
+      has in their place Build the image, its session, with the session's join and wall,
+      Started, Finished and the session's events, and Save the outputs, its
+      `dev.qory.run.built` with the image, as steps of the run (`prebuild_nodes/3`). Save
+      the outputs is failed, with its cause line (`built_cause/1`), when the image was not
+      saved: its report failed the check that stores it, or the run failed, was lost or
+      was cancelled after the build and sent none;
     * Stop the run, the run's end, with Run ended;
     * Stop machine, last (`clean_up/3`), with Machine removed, the cause and the machine's
       time alive; for a run on a permanent machine, Machine stays registered in its place.
@@ -131,7 +131,8 @@ defmodule ApiaryWeb.PreparationComponents do
 
   @doc """
   Whether the list is shown (`shown?/2`) and an agent session started, so that the
-  session's events are inside its Run the agent, or a prebuild's Build the image.
+  session's events are inside its Run the agent, or the Build the image of a prebuild from
+  before.
   """
   @spec session_group?(Preparation.t() | nil, clean_up | nil) :: boolean
   def session_group?(preparation, clean_up),
@@ -492,14 +493,16 @@ defmodule ApiaryWeb.PreparationComponents do
                 />
               </li>
             </ol>
-            <%!-- A prebuild's Build the image: after its steps, its session's events, the
-            session's cause line and its events, as Run the agent has them. --%>
+            <%!-- The Build the image of a prebuild from before: after its steps, its
+            session's events, the session's cause line and its events, as Run the agent
+            has them. --%>
             <%= if node.kind == :build do %>
               <.events lines={node.events} />
               <.cause :if={node.cause} id={"#{@id}-cause"} text={node.cause} />
               {if node.session, do: render_slot(@session, node.session.sequence)}
             <% end %>
-            <%!-- A prebuild's Save the outputs whose image was not saved: its cause line. --%>
+            <%!-- The Save the outputs of a prebuild from before whose image was not saved:
+            its cause line. --%>
             <.cause
               :if={node.kind == :outputs and node.cause}
               id={"#{@id}-outputs-cause"}
@@ -776,8 +779,8 @@ defmodule ApiaryWeb.PreparationComponents do
         do: prebuild_nodes(preparation, plan, {alive, going_on, session_open}),
         else: Enum.map(plan.sessions, &session_node(&1, alive, going_on, session_open, wall))
 
-    # Prepare machine runs, on a live run, until a step of an agent session, or of a
-    # prebuild's Build the image, begins.
+    # Prepare machine runs, on a live run, until a step of an agent session begins. A
+    # prebuild from before has ended, so its list is never live.
     machine_going_on = going_on and Enum.all?(plan.sessions, &unbegun?/1)
 
     ([
@@ -826,10 +829,10 @@ defmodule ApiaryWeb.PreparationComponents do
         open: true
       )
 
-  # A prebuild (the preparation's `prebuild`): `qory` builds its image in one session,
-  # so the session is the step Build the image, and its `dev.qory.run.built` the step
-  # Save the outputs, with no Start session. One Build the image per place, as a run
-  # has one session.
+  # A prebuild from before (the preparation's `prebuild`): `qory` built its image in one
+  # session, so the session is the step Build the image, and its `dev.qory.run.built`
+  # the step Save the outputs, with no Start session. One Build the image per place, as
+  # a run has one session.
   defp prebuild_nodes(preparation, plan, {alive, going_on, session_open}) do
     places = plan.sessions
 
@@ -875,7 +878,7 @@ defmodule ApiaryWeb.PreparationComponents do
     }
   end
 
-  # Save the outputs of a prebuild (`Apiary.Runs.Preparation`'s `built`): its
+  # Save the outputs of a prebuild from before (`Apiary.Runs.Preparation`'s `built`): its
   # `dev.qory.run.built`, with the image it reports. One event, so the row has its time
   # and no duration. Failed, with its cause line, when the image was not saved: the
   # report failed its check, or the run failed after the build and sent none.
@@ -898,10 +901,11 @@ defmodule ApiaryWeb.PreparationComponents do
   end
 
   @doc """
-  The cause line of a prebuild's Save the outputs whose image was not saved
-  (`Apiary.Runs.Preparation`'s `built`), as rich text: what happened, with the values
-  that differ as code, then what the reader does about it, where there is a step to take
-  (`t:Apiary.Runs.Preparation.built_fix/0`). Nil for an image that was saved.
+  The cause line of an image that was not saved (`Apiary.Runs.Preparation`'s `built`),
+  as a prebuild from before shows it under Save the outputs, as rich text: what
+  happened, with the values that differ as code, then what the reader does about it,
+  where there is a step to take (`t:Apiary.Runs.Preparation.built_fix/0`). Nil for an
+  image that was saved.
   """
   @spec built_cause(Preparation.built() | nil) :: term
   def built_cause(%{refused: refused, fix: fix}) when refused != nil do
@@ -914,10 +918,11 @@ defmodule ApiaryWeb.PreparationComponents do
   def built_cause(_built), do: nil
 
   @doc """
-  How a prebuild whose image was not saved ended, as the run page's header shows it: what
+  How a run whose image was not saved ended, as the run page's header shows it: what
   happened, the first sentence of its cause line (`built_cause/1`), in plain text, with
-  no advice. Nil for any other preparation, and for a prebuild lost or cancelled before
-  its image arrived (`unsaved_line/1`).
+  no advice: a run whose report failed its check, a prebuild from before or any other
+  run. Nil for any other preparation, and for a prebuild from before lost or cancelled
+  before its image arrived (`unsaved_line/1`).
   """
   @spec built_line(Preparation.t() | nil) :: String.t() | nil
   def built_line(%{built: %{refused: refused}}) when refused not in [nil, :lost, :cancelled],
@@ -926,10 +931,11 @@ defmodule ApiaryWeb.PreparationComponents do
   def built_line(_preparation), do: nil
 
   @doc """
-  How a prebuild ended that was lost or cancelled after its build finished and before an
-  image arrived, as `built_line/1` has it; nil for any other preparation. The run page's
-  header shows it only when the header has no other line on how the run ended: a lost or
-  cancelled run often has one, the starter's outcome or the reason it was lost.
+  How a prebuild from before ended that was lost or cancelled after its build finished
+  and before an image arrived, as `built_line/1` has it; nil for any other
+  preparation. The run page's header shows it only when the header has no other line on
+  how the run ended: a lost or cancelled run often has one, the starter's outcome or the
+  reason it was lost.
   """
   @spec unsaved_line(Preparation.t() | nil) :: String.t() | nil
   def unsaved_line(%{built: %{refused: refused}}) when refused in [:lost, :cancelled],
@@ -989,10 +995,10 @@ defmodule ApiaryWeb.PreparationComponents do
         "The image was not saved: this run has no registry address to check the image against."
       )
 
-  defp built_what(:not_prebuild),
+  defp built_what(:not_build),
     do:
       gettext(
-        "The image was not saved: this run is not recorded as a prebuild handed over to a machine."
+        "The environment image was not saved, because this run was not asked to build it. Later runs are not affected."
       )
 
   # The rule of the image report's member that the report broke
@@ -1046,9 +1052,9 @@ defmodule ApiaryWeb.PreparationComponents do
   # that started before it; a version to the last that started before its time. A step
   # or a push with no such session, as on a run that failed before any session started,
   # goes to a session that has not started, after the others. A step with only its exit
-  # goes to the last session that started before its exit. A prebuild's `image` step,
-  # which Forager writes in the session's join after the session's start, goes to
-  # Prepare machine. Helper steps, and the step of the kind `machine` of a run a pool
+  # goes to the last session that started before its exit. The `image` step of a
+  # prebuild from before, which Forager wrote in the session's join after the session's
+  # start, goes to Prepare machine. Helper steps, and the step of the kind `machine` of a run a pool
   # claimed, which is Start machine, have no place.
   defp plan(preparation) do
     steps =
@@ -1351,7 +1357,12 @@ defmodule ApiaryWeb.PreparationComponents do
   # A queued run's list: Queue run, running since the run of the queue began
   # to wait, then each step after it, not run yet.
   defp queued_nodes(%{queued_at: at} = queued) do
-    reason = queued |> Map.get(:reason) |> with_key_page(Map.get(queued, :organisation))
+    reason =
+      queued
+      |> Map.get(:reason)
+      |> with_key_page(Map.get(queued, :organisation))
+      |> with_run_page(Map.get(queued, :organisation), Map.get(queued, :workspace))
+
     type = Map.get(queued, :machine_type)
 
     queue =
@@ -1450,6 +1461,20 @@ defmodule ApiaryWeb.PreparationComponents do
 
   defp with_key_page(reason, _organisation), do: reason
 
+  # The run that builds the environment image a run waits for, by its number, with the
+  # path of its page where the organisation and the workspace are known, else nil. A
+  # run that builds before its claim registered it has no number yet.
+  defp with_run_page({:image, target, {:running, %{number: n}}}, organisation, workspace)
+       when is_integer(n) do
+    path =
+      if is_map(organisation) and is_map(workspace),
+        do: ~p"/#{organisation}/#{workspace}/runs/#{n}"
+
+    {:image, target, {:running, n, path}}
+  end
+
+  defp with_run_page(reason, _organisation, _workspace), do: reason
+
   defp pool_words(:instance), do: gettext("Qory Pool")
   defp pool_words(pool), do: ExternalText.line(pool)
 
@@ -1519,17 +1544,15 @@ defmodule ApiaryWeb.PreparationComponents do
         identity: key_link(path, key)
       )
 
-  defp waiting_words({:image, target, :queued}),
+  # The run's number, "#128", is a link to its page where there is a path.
+  defp waiting_words({:image, _target, {:running, number, path}}),
     do:
-      gettext("Waiting for the environment image: a build of %{target} is queued.",
-        target: target
+      rich_gettext("Waiting for the environment image: run %{run} is building it.",
+        run: run_link(path, number)
       )
 
-  defp waiting_words({:image, target, :running}),
-    do:
-      gettext("Waiting for the environment image: a build of %{target} is running.",
-        target: target
-      )
+  defp waiting_words({:image, target, {:running, _run}}),
+    do: gettext("Waiting for the environment image of %{target}.", target: target)
 
   defp waiting_words({:image, target, nil}),
     do: gettext("Waiting for the environment image of %{target}.", target: target)
@@ -1561,6 +1584,9 @@ defmodule ApiaryWeb.PreparationComponents do
     do: gettext("Waiting for %{node} to run it.", node: ExternalText.line(name))
 
   defp waiting_words(_reason), do: nil
+
+  defp run_link(nil, number), do: "#" <> Integer.to_string(number)
+  defp run_link(path, number), do: {:link, path, "#" <> Integer.to_string(number)}
 
   defp key_link(nil, identity), do: ExternalText.line(identity)
   defp key_link(path, identity), do: {:link, path, ExternalText.line(identity)}
