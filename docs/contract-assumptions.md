@@ -725,9 +725,11 @@ statement; then that record `FOR UPDATE`, before the run of the queue
 A claim takes its workspace's run counter in its free, for a lapsed run that waits again
 (`Apiary.Dispatches.Queued.requeue!/2`), before it makes the record of a build, while two
 ends take a record before that counter: the end of a run whose exit says its image was
-missing, for the next run of its take in, and the end of a run whose build is over, with
-the workflow model, for the next run of its stage. Until a run's build is over no claim of
-its pool makes its record; after, a claim may give another run the build there. So a
+missing, for the next run of its take in, and the end of a run that builds, with the
+workflow model, for the next run of its stage. While a run's build is not over and its
+`environment_ref` is still its collection's, no claim of its pool makes its record; once
+its build is over or the collection's ref moved on, a claim may give another run the build
+there. So a
 claim and one of these ends can wait on each other, and Postgres refuses one of them
 (`deadlock_detected`). The refused side writes nothing and is tried again: a refused claim
 is `503` `unavailable`, and its caller claims again; a refused end is logged, and the

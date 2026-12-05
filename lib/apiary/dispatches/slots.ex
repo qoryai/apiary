@@ -182,10 +182,12 @@ defmodule Apiary.Dispatches.Slots do
   #
   #   - the end of a run whose exit says its image was missing holds the records of that
   #     image, then takes the counter for the next run of its take in;
-  #   - the end of a run whose build is over (`build_over_at`) holds its environment
-  #     record, then, with the workflow model, takes the counter for the next run of its
-  #     stage. Until its build is over, no claim of its pool makes that record, as the run
-  #     is a live build of it; after, a claim may give another run the build there.
+  #   - the end of a run that builds holds its environment record, then, with the
+  #     workflow model, takes the counter for the next run of its stage. While its build
+  #     is not over and its `environment_ref` is still its collection's, the run is a
+  #     live build of the record, and no claim of its pool makes it; once its build is
+  #     over (`build_over_at`) or its collection's ref moved on, a claim may give another
+  #     run the build there.
   #
   # The refused side writes nothing, as its whole transaction rolls back, and is tried
   # again. A refused claim is `{:error, :unavailable}`, which the claim's answer gives as

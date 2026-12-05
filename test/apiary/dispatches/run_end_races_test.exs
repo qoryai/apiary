@@ -26,7 +26,8 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
   # with a projection and the lost-run check there, and what is stored is the same
   # whichever comes first. Two pairs can deadlock, as the lock order allows
   # (`Apiary.Dispatches.Slots`): a claim that holds the run counter and the end of a run
-  # whose image was missing, or of a run whose build is over, that holds a record. Their
+  # whose image was missing, or of a run that builds once its build is over or its
+  # collection's ref moved on, that holds a record. Their
   # tests hold one side open and let the other wait longer, so Postgres refuses that one:
   # it writes nothing, and the next claim or lost-run check makes it.
   use ExUnit.Case, async: false
