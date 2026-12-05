@@ -31,10 +31,9 @@ defmodule ApiaryWeb.WorkItemLive.View do
 
   use ApiaryWeb, :verified_routes
 
-  alias Apiary.{Access, Organisations}
   alias Apiary.Accounts.Scope
   alias Apiary.Artifacts.ArtifactFile
-  alias ApiaryWeb.{ArtifactComponents, People, RunComponents, WorkItemComponents}
+  alias ApiaryWeb.{ArtifactComponents, People, RunComponents, RunPaths, WorkItemComponents}
 
   @qory [:started, :asked, :proposed, :replied, :no_result, :lost, :time_limit, :cancelled]
 
@@ -144,7 +143,7 @@ defmodule ApiaryWeb.WorkItemLive.View do
 
   # A question of the newest questions, with its context rendered, each answer's person and
   # the path of the page of the run that asked it, nil where the reader may not read it
-  # (`run_path/2`).
+  # (`ApiaryWeb.RunPaths.run_path/2`).
   defp question(question, ctx) do
     %{
       question
@@ -154,7 +153,7 @@ defmodule ApiaryWeb.WorkItemLive.View do
     |> Map.put(:rendered, WorkItemComponents.markdown(question.context))
     |> Map.put(
       :run_path,
-      run_path(ctx, %{number: question.run, workspace_id: question.run_workspace_id})
+      RunPaths.run_path(ctx, %{number: question.run, workspace_id: question.run_workspace_id})
     )
   end
 
@@ -246,7 +245,7 @@ defmodule ApiaryWeb.WorkItemLive.View do
       number: row.number,
       images?: ApiaryWeb.Features.visible?(scope, :workflow_model),
       people: people(scope, ids),
-      readable: readable(scope, workspace_ids)
+      readable: RunPaths.readable(scope, workspace_ids)
     }
   end
 
@@ -266,35 +265,6 @@ defmodule ApiaryWeb.WorkItemLive.View do
 
     answers ++ comments
   end
-
-  # The workspaces of `ids` whose runs the scope's person may read, by id.
-  @doc false
-  # readable/2 is the workspaces of `ids` where the reader may read runs, by id.
-  def readable(scope, ids) do
-    case ids |> Enum.reject(&is_nil/1) |> Enum.uniq() do
-      [] ->
-        %{}
-
-      ids ->
-        for workspace <- Organisations.list_workspaces(scope),
-            workspace.id in ids,
-            Access.can?(%{scope | workspace: workspace}, :"run.read", workspace),
-            into: %{},
-            do: {workspace.id, workspace}
-    end
-  end
-
-  @doc false
-  # run_path/2 is the path of the run's page; nil where the run has no number yet, or the
-  # reader may not read runs in its workspace (`readable/2`).
-  def run_path(ctx, %{number: number, workspace_id: workspace_id}) when is_integer(number) do
-    case Map.get(ctx.readable, workspace_id) do
-      nil -> nil
-      workspace -> ~p"/#{ctx.scope.organisation}/#{workspace}/runs/#{number}"
-    end
-  end
-
-  def run_path(_ctx, _run), do: nil
 
   defp work_item(row, explore, names, latest, ctx) do
     %{
@@ -358,7 +328,7 @@ defmodule ApiaryWeb.WorkItemLive.View do
           id: latest.id,
           number: latest.number,
           attempt: latest.attempt,
-          path: run_path(ctx, latest)
+          path: RunPaths.run_path(ctx, latest)
         },
         count: length(runs),
         running: Enum.count(runs, &(&1.state == :running)),
@@ -407,8 +377,9 @@ defmodule ApiaryWeb.WorkItemLive.View do
 
   defp run(run, ctx) do
     Map.merge(run, %{
-      path: run_path(ctx, run),
-      paused_path: run[:paused] && run_path(ctx, run.paused),
+      path: RunPaths.run_path(ctx, run),
+      paused_path: run[:paused] && RunPaths.run_path(ctx, run.paused),
+      build: run[:build] && Map.put(run.build, :path, RunPaths.run_path(ctx, run.build)),
       other_stage: other_stage?(run, ctx),
       liveness: liveness_of(run[:heard]),
       duration: run.duration_ms && RunComponents.format_duration_ms(run.duration_ms),
@@ -555,7 +526,7 @@ defmodule ApiaryWeb.WorkItemLive.View do
     %{
       id: run.id,
       number: run.number,
-      path: run_path(ctx, run),
+      path: RunPaths.run_path(ctx, run),
       stage_id: run[:stage_id],
       attempt: run.attempt,
       of: run.of

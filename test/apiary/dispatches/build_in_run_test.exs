@@ -19,7 +19,8 @@ defmodule Apiary.Dispatches.BuildInRunTest do
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Environments.Record
   alias Apiary.Registry.RunAccess
-  alias Apiary.Runs.{Attach, Batch, Ingest, Run, Waiting}
+  alias Apiary.Runs.{Attach, Batch, Ingest, Liveness, Run, Waiting}
+  alias Apiary.WorkItems.WorkItem
 
   # A build pushes to the registry, and a run is given only an image there.
   @moduletag needs: [:factory, :registry]
@@ -304,6 +305,225 @@ defmodule Apiary.Dispatches.BuildInRunTest do
 
       assert %DispatchRun{state: :ended, end_cause: :build_failed} = Repo.reload!(third)
       assert prebuilds() == 0
+    end
+  end
+
+  describe "why a failed build stopped the runs" do
+    # Why the run of the queue `queued` stopped, after "The run stopped:", and its fix
+    # (`Apiary.Stages.StopCause.parts/3`), read again from the database.
+    defp stopped(%DispatchRun{} = queued) do
+      queued = Repo.reload!(queued)
+      Apiary.Stages.StopCause.parts(queued, Repo.get!(WorkItem, queued.work_item_id))
+    end
+
+    defp fails!(ctx, build, reason) do
+      _run = attach!(ctx, build)
+      exit!(ctx, build, %{"state" => "failed", "reason" => reason, "exit_code" => 1})
+    end
+
+    test "a failed build: the run that built and the held run name the build's run, with no fix",
+         ctx do
+      build = build_handed_over!(ctx.scope, ctx.place.key)
+      held = queued(target_work_item!(ctx.scope, build.collection))
+      fails!(ctx, build, "prebuild_failed")
+
+      line =
+        "The run did not start, because the environment for #{build.collection.target_path} could not be built. " <>
+          "Its development container configuration, for example .devcontainer/devcontainer.json, may need a change; " <>
+          "run ##{build.run.number}'s log shows why."
+
+      assert stopped(held) == {line, nil}
+      assert stopped(build.dispatch_run) == {line, nil}
+    end
+
+    test "an image too large: the repository makes it smaller, or asks support", ctx do
+      build = build_handed_over!(ctx.scope, ctx.place.key)
+      held = queued(target_work_item!(ctx.scope, build.collection))
+      fails!(ctx, build, "prebuilt_image_too_large")
+
+      line =
+        "The run did not start, because the environment image of #{build.collection.target_path} is larger than Qory accepts. " <>
+          "Make it smaller, for example with a smaller base image in .devcontainer/devcontainer.json, " <>
+          "or ask support to accept a larger image."
+
+      assert stopped(held) == {line, nil}
+      assert stopped(build.dispatch_run) == {line, nil}
+    end
+
+    test "a missing image to build from is Qory's: nothing in the repository changes", ctx do
+      build = build_handed_over!(ctx.scope, ctx.place.key)
+      held = queued(target_work_item!(ctx.scope, build.collection))
+      fails!(ctx, build, "environment_image_missing")
+      path = build.collection.target_path
+
+      line =
+        "The run did not start, because Qory could not prepare the environment for repository #{path}. " <>
+          "Nothing in #{path} needs to change."
+
+      assert stopped(held) == {line, nil}
+      assert stopped(build.dispatch_run) == {line, nil}
+    end
+
+    test "a build past its time is Qory's", ctx do
+      build = build_handed_over!(ctx.scope, ctx.place.key)
+      held = queued(target_work_item!(ctx.scope, build.collection))
+      run = attach!(ctx, build)
+
+      # Heard 100 s before its backstop, and nothing after it: the run ran out of time.
+      {1, _rows} =
+        Repo.update_all(from(r in Run, where: r.id == ^run.id),
+          set: [last_heartbeat_at: DateTime.add(run.backstop_at, -100, :second)]
+        )
+
+      Liveness.check(DateTime.add(run.backstop_at, 1, :microsecond))
+      assert %Record{failure_cause: :timed_out} = record!(ctx, build)
+      path = build.collection.target_path
+
+      assert stopped(held) ==
+               {"The run did not start, because Qory could not prepare the environment for repository #{path}. " <>
+                  "Nothing in #{path} needs to change.", nil}
+    end
+
+    test "a second loss is Qory's, and the lost run keeps its line", ctx do
+      build = build_handed_over!(ctx.scope, ctx.place.key)
+      second = queued(target_work_item!(ctx.scope, build.collection))
+      third = queued(target_work_item!(ctx.scope, build.collection))
+      _run = attach!(ctx, build)
+      exit!(ctx, build, %{"state" => "failed", "reason" => "session_lost"})
+
+      %{run: retry, registered: registered, run_code: code} = dispatched!(ctx.place.key)
+      assert retry.id == second.id
+      retried = %{build | dispatch_run: retry, run: registered, run_code: code}
+      _run = attach!(ctx, retried)
+      exit!(ctx, retried, %{"state" => "failed", "reason" => "session_lost"})
+
+      path = build.collection.target_path
+
+      assert stopped(third) ==
+               {"The run did not start, because Qory could not prepare the environment for repository #{path}. " <>
+                  "Nothing in #{path} needs to change.", nil}
+
+      assert stopped(retry) == {"The run ended without a result.", nil}
+    end
+
+    test "each held run names the build that ended it, not a later one", ctx do
+      first = build_handed_over!(ctx.scope, ctx.place.key)
+      held = queued(target_work_item!(ctx.scope, first.collection))
+      fails!(ctx, first, "prebuild_failed")
+
+      # The target's next run is given the build again, and fails for another reason.
+      _queued = target_work_item!(ctx.scope, first.collection)
+      %{run: again, registered: registered, run_code: code} = dispatched!(ctx.place.key)
+      assert DispatchRun.builds?(again)
+      later = queued(target_work_item!(ctx.scope, first.collection))
+
+      fails!(
+        ctx,
+        %{first | dispatch_run: again, run: registered, run_code: code},
+        "prebuilt_image_too_large"
+      )
+
+      assert Apiary.Stages.StopCause.build_run(Repo.reload!(held), first.work_item).public_id ==
+               first.run.public_id
+
+      assert {"The run did not start, because the environment for " <> _rest, nil} = stopped(held)
+      assert elem(stopped(held), 0) =~ "run ##{first.run.number}'s log shows why."
+
+      assert {"The run did not start, because the environment image of " <> _rest, nil} =
+               stopped(later)
+    end
+  end
+
+  describe "why a failed build stopped the runs, as stored and on Explore's tab" do
+    # The point the work item of the run of the queue `queued` stores for its escalation,
+    # written when the run ended.
+    defp stored_points(%DispatchRun{work_item_id: id}) do
+      assert %Apiary.Stages.Escalation{cause: :run_stopped, points: points} =
+               Repo.get_by!(Apiary.Stages.Escalation, work_item_id: id)
+
+      points
+    end
+
+    # Why a build stopped the run of the queue `queued`, as Explore's tab of its work item
+    # has it (`Apiary.WorkItems.ExploreView`).
+    defp explore_build(%DispatchRun{work_item_id: id}),
+      do:
+        Apiary.WorkItems.ExploreView.explore(Repo.get!(WorkItem, id), Dispatches.now()).run.build
+
+    @tag needs: [:factory, :registry, :workflow_model]
+    test "a failed build: the held run and the run that built store the line", ctx do
+      build = build_handed_over!(ctx.scope, ctx.place.key)
+      held = queued(target_work_item!(ctx.scope, build.collection))
+      _run = attach!(ctx, build)
+      exit!(ctx, build, %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1})
+
+      point = [
+        %{
+          "text" =>
+            "The run stopped: it did not start, because the environment for #{build.collection.target_path} could not be built. " <>
+              "Its development container configuration, for example .devcontainer/devcontainer.json, may need a change; " <>
+              "run ##{build.run.number}'s log shows why.",
+          "action" => "run_again"
+        }
+      ]
+
+      assert stored_points(held) == point
+      assert stored_points(build.dispatch_run) == point
+    end
+
+    @tag needs: [:factory, :registry, :workflow_model]
+    test "an image too large: the held run and the run that built store the line", ctx do
+      build = build_handed_over!(ctx.scope, ctx.place.key)
+      held = queued(target_work_item!(ctx.scope, build.collection))
+      _run = attach!(ctx, build)
+
+      exit!(ctx, build, %{
+        "state" => "failed",
+        "reason" => "prebuilt_image_too_large",
+        "exit_code" => 1
+      })
+
+      point = [
+        %{
+          "text" =>
+            "The run stopped: it did not start, because the environment image of #{build.collection.target_path} is larger than Qory accepts. " <>
+              "Make it smaller, for example with a smaller base image in .devcontainer/devcontainer.json, " <>
+              "or ask support to accept a larger image.",
+          "action" => "run_again"
+        }
+      ]
+
+      assert stored_points(held) == point
+      assert stored_points(build.dispatch_run) == point
+    end
+
+    for reason <- ~w(prebuild_failed prebuilt_image_too_large environment_image_missing) do
+      test "Explore's tab of the run that built and of the held run, after #{reason}", ctx do
+        reason = unquote(reason)
+        build = build_handed_over!(ctx.scope, ctx.place.key)
+        held = queued(target_work_item!(ctx.scope, build.collection))
+        _run = attach!(ctx, build)
+        exit!(ctx, build, %{"state" => "failed", "reason" => reason, "exit_code" => 1})
+
+        expected = %{
+          number: build.run.number,
+          exit_state: "failed",
+          exit_reason: reason,
+          workspace_id: ctx.scope.workspace.id,
+          target: build.collection.target_path
+        }
+
+        assert explore_build(build.dispatch_run) == expected
+        assert Map.delete(explore_build(held), :public_id) == expected
+      end
+    end
+
+    test "Explore's tab of a run that built and lost its session has no build line", ctx do
+      build = build_handed_over!(ctx.scope, ctx.place.key)
+      _run = attach!(ctx, build)
+      exit!(ctx, build, %{"state" => "failed", "reason" => "session_lost"})
+
+      assert explore_build(build.dispatch_run) == nil
     end
   end
 

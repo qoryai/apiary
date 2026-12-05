@@ -523,7 +523,8 @@ defmodule Apiary.Gateways do
   in use that name it, wherever they are, and those on `:default` whose default resolves
   to it now, in any workspace it may serve (`serves/1`), by name; and the runs through it
   that are live or waiting as of `now`, the clock unless given (see the moduledoc), in
-  the order they registered, then by run id. Nothing stops it when there are none.
+  the order they registered, then by run id, each with its workspace. Nothing stops it
+  when there are none.
   """
   @spec delete_blockers(Node.t(), DateTime.t()) :: blockers
   def delete_blockers(
@@ -626,14 +627,16 @@ defmodule Apiary.Gateways do
   defp defaulting(%Node{}), do: dynamic(false)
 
   # The runs through the gateway that are live or waiting as of `now`: not ended and not
-  # lost, and attached or within their attach window.
+  # lost, and attached or within their attach window. Each has its workspace, which a
+  # refusal names the run by.
   defp holding_runs(gateway_id, now) do
     from(r in Run,
       where: r.gateway_id == ^gateway_id,
       where: r.state not in ~w(completed failed cancelled lost paused),
       where: is_nil(r.exited_at) and is_nil(r.outcome_state) and is_nil(r.events_pruned_at),
       where: not is_nil(r.attached_at) or r.attach_by >= ^now,
-      order_by: [asc: r.registered_at, asc: r.node_run_id]
+      order_by: [asc: r.registered_at, asc: r.node_run_id],
+      preload: [:workspace]
     )
     |> Repo.all()
   end

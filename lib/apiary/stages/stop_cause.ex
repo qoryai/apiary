@@ -13,7 +13,7 @@ defmodule Apiary.Stages.StopCause do
 
   alias Apiary.Adapters.Collection
   alias Apiary.Connections.Connection
-  alias Apiary.Dispatches.DispatchRun
+  alias Apiary.Dispatches.{Dispatch, DispatchRun, RunEnd}
   alias Apiary.Gateways
   alias Apiary.Harnesses.{Qory, RunHarness, Walk, WorkflowGap}
   alias Apiary.Integrations.ApplyTemplates
@@ -135,6 +135,7 @@ defmodule Apiary.Stages.StopCause do
   defp stopped_split(%DispatchRun{} = run, %WorkItem{} = work_item, context) do
     case lines(run, work_item |> names() |> Map.put(:run, run), context) do
       {:whole, line} -> {:whole, line}
+      {:one, cause} -> {:one, cause}
       {cause, fix} -> {:lines, cause, fix}
     end
   end
@@ -199,29 +200,57 @@ defmodule Apiary.Stages.StopCause do
 
   def set_up_step(_run), do: nil
 
-  # build_run/1 is the public id of the newest registered run that built the environment
-  # of the work item's target, whose page has the build's log: a run its claim gave the
-  # build (`Apiary.Dispatches.DispatchRun.builds?/1`), or a run of the step `prebuild`
-  # from before; nil for none.
+  # build_run/2 is the registered run whose end ended `run`, a run held on the build of its
+  # work item's target that ended `build_failed`: the run that built that target's
+  # environment in the work item's workspace, and failed, ended at the held run's end
+  # (`Apiary.Dispatches.RunEnd` ends both with one time, and a dispatch keeps its
+  # `ended_at`). Its page has the build's log. Its public id, number and exit; nil for none.
+  # The match holds as long as nothing writes an ended run of the queue after its end:
+  # the held run's `updated_at` is the time its end wrote
+  # (`Apiary.Dispatches.end_held/4`). Two builds ended in one sweep both match; the one
+  # with the highest id is taken, the same on every read.
   @doc false
-  @spec build_run(WorkItem.t()) :: String.t() | nil
-  def build_run(%WorkItem{target_system: system, target_path: path} = work_item)
+  @spec build_run(DispatchRun.t(), WorkItem.t()) ::
+          %{
+            public_id: String.t(),
+            number: pos_integer,
+            exit_state: String.t() | nil,
+            exit_reason: String.t() | nil
+          }
+          | nil
+  def build_run(
+        %DispatchRun{end_cause: :build_failed, updated_at: %DateTime{} = ended_at},
+        %WorkItem{target_system: system, target_path: path} = work_item
+      )
       when is_binary(system) and is_binary(path) do
     Repo.one(
       from d in DispatchRun,
+        as: :build,
         join: c in Collection,
         on: c.id == d.source_collection_id,
         join: r in subquery(Run.registered()),
         on: r.dispatch_run_id == d.id,
         where: d.workspace_id == ^work_item.workspace_id and not is_nil(d.environment_ref),
+        where: d.state == :ended and d.end_cause in [:lost, :run_ended],
+        where: is_nil(d.build_over_at),
         where: c.target_system == ^system and c.target_path == ^path,
-        order_by: [desc: d.updated_at, desc: d.id],
+        where:
+          exists(
+            from x in Dispatch,
+              where: x.dispatch_run_id == parent_as(:build).id and x.ended_at == ^ended_at
+          ),
+        order_by: [desc: d.id],
         limit: 1,
-        select: r.public_id
+        select: %{
+          public_id: r.public_id,
+          number: r.number,
+          exit_state: r.exit_state,
+          exit_reason: r.exit_reason
+        }
     )
   end
 
-  def build_run(%WorkItem{}), do: nil
+  def build_run(_run, _work_item), do: nil
 
   ## The causes
 
@@ -247,7 +276,7 @@ defmodule Apiary.Stages.StopCause do
     Repo.one(
       from r in Run.registered(),
         where: r.dispatch_run_id == ^id,
-        select: map(r, [:reason, :node_id])
+        select: map(r, [:reason, :node_id, :number, :exit_state, :exit_reason])
     )
   end
 
@@ -263,8 +292,41 @@ defmodule Apiary.Stages.StopCause do
        when reason in ~w(next_session_failed outputs_invalid run_api_failed),
        do: end_code(reason, run, work_item)
 
-  defp timed_out_or_no_result(_registered, _run, _work_item),
-    do: {:one, @no_result}
+  # The run that built its target's environment, and failed (`failed_build?/2`): the line
+  # of the runs held on it (`build_failed/2`), with this run's number.
+  defp timed_out_or_no_result(registered, run, work_item) do
+    if failed_build?(registered, run),
+      do: {:one, build_failed(registered, names(work_item))},
+      else: {:one, @no_result}
+  end
+
+  @doc false
+  # failed_build?/2 is whether `run`, a run of the queue, built its target's environment
+  # and the build failed, by `registered`, its registered run: a `failed` exit with one of
+  # the reasons of a build (`Apiary.Dispatches.RunEnd.build_failures/0`). A run whose build
+  # was over before its end recorded its image, so its end is its work's.
+  @spec failed_build?(map | nil, DispatchRun.t()) :: boolean
+  def failed_build?(
+        %{exit_state: "failed", exit_reason: reason},
+        %DispatchRun{environment_ref: ref, build_over_at: nil}
+      )
+      when is_binary(ref),
+      do: reason in RunEnd.build_failures()
+
+  def failed_build?(_registered, _run), do: false
+
+  @doc false
+  # build_failure/1 is whose fix a failed build of a target's environment is, by the exit
+  # of the run that built it, `build` (`build_run/2`), nil where none is found:
+  # `:too_large`, an image too large, the repository's to make smaller; `:failed`, a
+  # failed build, the repository's or Qory's, which that run's log shows; `:qory`, any
+  # other end, a loss or a missing image to build from, and no run found.
+  @spec build_failure(map | nil) :: :too_large | :failed | :qory
+  def build_failure(%{exit_state: "failed", exit_reason: "prebuilt_image_too_large"}),
+    do: :too_large
+
+  def build_failure(%{exit_state: "failed", exit_reason: "prebuild_failed"}), do: :failed
+  def build_failure(_build), do: :qory
 
   # The end codes qory closes a run with for a cause it knows. Each cause follows "The run
   # stopped:" on the work item page (`Apiary.Stages.Points.run_stopped/2`), so two of them
@@ -448,20 +510,11 @@ defmodule Apiary.Stages.StopCause do
   defp lines(%DispatchRun{end_cause: :run_refused, end_detail: code}, n, _ctx),
     do: unknown("The gateway did not start the run.", "refusal", code, n)
 
-  defp lines(%DispatchRun{end_cause: :build_failed}, n, _ctx) do
-    cause =
-      "The run did not start, because the build of the environment for target #{n.target} failed."
-
-    case build_run(n.work_item) do
-      nil ->
-        {cause,
-         "Read why on the page of target #{n.target}, under Targets, then choose Rebuild there."}
-
-      run ->
-        {cause,
-         "Read the build's log on the page of run #{run}, under Runs. Then choose Rebuild on the page of target #{n.target}, under Targets."}
-    end
-  end
+  # A run held on the build of its target's environment, which failed: the line of the
+  # run that built (`build_run/2`), with no fix, so the card asks for another round, which
+  # builds again. With no such run, a run lost before a claim registered it, Qory's line.
+  defp lines(%DispatchRun{end_cause: :build_failed} = run, n, _ctx),
+    do: {:one, build_failed(build_run(run, n.work_item), n)}
 
   defp lines(%DispatchRun{end_cause: :harness_unresolved} = run, n, _ctx),
     do: harness(Repo.get_by(RunHarness, dispatch_run_id: run.id), n)
@@ -574,18 +627,44 @@ defmodule Apiary.Stages.StopCause do
   defp lines(%DispatchRun{end_cause: cause}, n, _ctx),
     do: unknown("The run ended before it started.", "end cause", cause, n)
 
+  # build_failed/2 is why a run stopped whose target's environment was not built, by the
+  # exit of the run that built it, `build`, nil for none found (`build_failure/1`). In
+  # the words of the workspace's domain, stored once.
+  defp build_failed(build, n) do
+    in_domain_words(n, fn ->
+      case build_failure(build) do
+        :too_large ->
+          gettext(
+            "The run did not start, because the environment image of %{target} is larger than Qory accepts. Make it smaller, for example with a smaller base image in .devcontainer/devcontainer.json, or ask support to accept a larger image.",
+            target: n.target
+          )
+
+        :failed ->
+          gettext(
+            "The run did not start, because the environment for %{target} could not be built. Its development container configuration, for example .devcontainer/devcontainer.json, may need a change; run %{run}'s log shows why.",
+            target: n.target,
+            run: Run.number_ref(build)
+          )
+
+        :qory ->
+          gettext(
+            "The run did not start, because Qory could not prepare the environment for target %{target}. Nothing in %{target} needs to change.",
+            target: n.target
+          )
+      end
+    end)
+  end
+
   defp unknown(first, kind, code, n),
     do: {"#{first} Qory Apiary has no description for its #{kind} (#{code}).", support(n)}
 
-  # Contact support, with the reference the person can give: the registered run's public
-  # id, or, for a run that ended before a claim registered it, the work item's number.
-  # Support finds the details in the instance's log by either.
+  # Contact support, with the reference the person can give: the registered run's number,
+  # or, for a run that ended before a claim registered it, the work item's number. The
+  # run's page has its Run id, which support finds the details by.
   defp support(%{run: %DispatchRun{id: id}} = n) when is_binary(id) do
-    case Repo.one(
-           from r in Run.registered(), where: r.dispatch_run_id == ^id, select: r.public_id
-         ) do
+    case Repo.one(from r in Run.registered(), where: r.dispatch_run_id == ^id, select: r.number) do
       nil -> support(Map.delete(n, :run))
-      public_id -> "Contact support with run #{public_id}."
+      number -> "Contact support with run #{Run.number_ref(number)}."
     end
   end
 

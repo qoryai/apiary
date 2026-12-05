@@ -1147,8 +1147,8 @@ defmodule Apiary.Runs.PreparationTest do
       run = project!(ctx.run, events)
       preparation = Preparation.read(ctx.scope, run)
 
-      assert %{refused: {:form, "commit"}, fix: {:support, public_id}} = preparation.built
-      assert public_id == run.public_id
+      assert %{refused: {:form, "commit"}, fix: {:support, number}} = preparation.built
+      assert number == "##{run.number}"
 
       what =
         "The image was not saved: commit in the image report is not 40 or 64 lower-case " <>
@@ -1157,7 +1157,7 @@ defmodule Apiary.Runs.PreparationTest do
       assert ApiaryWeb.PreparationComponents.built_line(preparation) == what
 
       assert outputs_cause(run_list(preparation, "completed", @gone)) ==
-               {what <> " Contact support with run #{run.public_id}.", ["commit"]}
+               {what <> " Contact support with run ##{run.number}.", ["commit"]}
     end
 
     test "a run whose documents have no destination: Rebuild, or ask an admin, by reader",
@@ -1235,7 +1235,7 @@ defmodule Apiary.Runs.PreparationTest do
       # The instance's pool: support, with the run.
       change_dispatch!(ctx.dispatch, pool_id: instance_pool_fixture(%{name: "qory-pool"}).id)
       preparation = Preparation.read(ctx.scope, run)
-      assert cause.(preparation) == what <> " Contact support with run #{run.public_id}."
+      assert cause.(preparation) == what <> " Contact support with run ##{run.number}."
 
       # An instance admin: the machine log, under Start machine. The reader's
       # organisation made the instance's in place of the suite's.
@@ -1435,13 +1435,13 @@ defmodule Apiary.Runs.PreparationTest do
                fixer: :support,
                text:
                  "The machine did not start the run within 15 minutes of the request. " <>
-                   "Contact support with run #{run.public_id}.",
+                   "Contact support with run ##{run.number}.",
                what: "The machine did not start the run within 15 minutes of the request.",
-               fix: "Contact support with run #{run.public_id}.",
+               fix: "Contact support with run ##{run.number}.",
                detail: nil
              }
 
-      assert stopped.fix =~ run.public_id
+      refute stopped.fix =~ run.public_id
 
       # Version 1 of the diagnostics contract has `instance_admin` for this fixer.
       document = Apiary.Runs.Diagnostics.document(run, :instance)
@@ -1542,7 +1542,7 @@ defmodule Apiary.Runs.PreparationTest do
 
       assert stopped.text ==
                "Pull the images failed with exit code 0 (fetch image registry.example/agent). " <>
-                 "Contact support with run #{run.public_id}."
+                 "Contact support with run ##{run.number}."
     end
 
     test "a failed machine step takes the pool's row", ctx do
@@ -1563,7 +1563,7 @@ defmodule Apiary.Runs.PreparationTest do
 
       assert stopped.text ==
                "Start machine failed with exit code 1. " <>
-                 "Contact support with run #{run.public_id}."
+                 "Contact support with run ##{run.number}."
     end
 
     test "a refused join has no exit status: its line shows no exit code", ctx do
@@ -1591,11 +1591,16 @@ defmodule Apiary.Runs.PreparationTest do
                Preparation.read(ctx.scope, %{run | reason: "prebuild_failed"})
 
       assert %{stopped: %{fix: too_large}} =
-               Preparation.read(ctx.scope, %{run | reason: "prebuilt_image_too_large"})
+               Preparation.read(ctx.scope, %{
+                 run
+                 | reason: "prebuilt_image_too_large",
+                   target_path: "acme/shop"
+               })
 
       assert too_large ==
-               "The image is larger than the size limit. Make the image smaller, or contact " <>
-                 "support to raise the limit."
+               "The environment image of acme/shop is larger than Qory accepts. Make it " <>
+                 "smaller, for example with a smaller base image in " <>
+                 ".devcontainer/devcontainer.json, or ask support to accept a larger image."
 
       assert %{stopped: %{what: what, fix: missing, text: text}} =
                Preparation.read(ctx.scope, %{run | reason: "environment_image_missing"})

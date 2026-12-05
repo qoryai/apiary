@@ -2318,9 +2318,9 @@ defmodule Apiary.Runs.RunCredentialsTest do
                  "Owners and admins of #{ctx.scope.organisation.name} check #{two.integration} in Organisation settings › Integrations."
     end
 
-    test "a run a claim registered is named to support by its public id", ctx do
+    test "a run a claim registered is named to support by its number", ctx do
       {work_item, queued} = queued!(ctx)
-      assert {:ok, %{registered: %Run{public_id: public_id}}} = claim(ctx)
+      assert {:ok, %{registered: %Run{number: number}}} = claim(ctx)
 
       run = %{
         Repo.get!(DispatchRun, queued.id)
@@ -2331,7 +2331,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
 
       assert Apiary.Stages.StopCause.text(run, work_item) ==
                "The gateway did not start the run. Qory Apiary has no description for its refusal (machine_busy).\n" <>
-                 "Contact support with run #{public_id}."
+                 "Contact support with run ##{number}."
     end
   end
 end

@@ -1354,9 +1354,10 @@ address under `/machines`, with what followed `/nodes` and the query.
   error notice says why (`NodeComponents.in_use_words/2`): "Machines and pools use this
   gateway: build-01, spot-runners. Point them to another gateway or to direct, then delete it.",
   and for runs going through it, where the refusal names any, "Runs are going through
-  this gateway: … Delete it once they end.", or both in one notice. It names the first
-  five of this workspace, then "and 3 more", which counts those of other workspaces too,
-  never named.
+  this gateway: run #15 in Main, run #16 in Main. Delete it once they end.", or both in
+  one notice. Each run's number links to its page where the reader may read runs there.
+  It names the first five of this workspace, then "and 3 more", which counts those of
+  other workspaces too, never named.
 - **An organisation's gateways** (`ApiaryWeb.NodeLive.Gateways`, `/:org/gateways`) are
   offered only where an organisation may have more than one workspace
   (`NodeComponents.organisation_gateways?/0`, from `c:Apiary.Edition.limits/0`); with one,
@@ -2116,9 +2117,8 @@ lists and the titles show a run as "Run 14"; Details' Record shows "Run id", the
 id, with Copy, because support and diagnostics find a run by it on the whole server
 (`GET /v1/runs`, signed with a diagnostics key, lists the instance's runs with this id);
 the run id on the machine on the next row, "Run id on the machine", and the search finds
-a run by its `rn_` id or the run id on the machine. Other than on Details and in a line
-that sends the reader to support, the run page, the lists and the titles show no `rn_`
-id. Details and the runs list's preview show the instance id
+a run by its `rn_` id or the run id on the machine. Other than on Details, the run page,
+the lists and the titles show no `rn_` id. Details and the runs list's preview show the instance id
 Forager claimed for the run, when it claimed one, under "Machine id".
 
 - **The header** is "Run" and the run's number, `Run 14`, alone; then the title the run
@@ -2361,9 +2361,9 @@ Forager claimed for the run, when it claimed one, under "Machine id".
      an instance admin, "An instance admin makes the type fit an offer in Instance
      settings › Machine types, or the admin of build-pool adds an offer that fits." with
      the first such pool, "Qory Pool" for the instance's pool. Anyone else reads, in
-     plain text, "Contact support with run rn_…, or ask the admin of build-pool to add
+     plain text, "Contact support with run #128, or ask the admin of build-pool to add
      an offer that fits." where the first such pool is a pool of the workspace, and
-     "Contact support with run rn_…." where it is the
+     "Contact support with run #128." where it is the
      instance's pool, whose admins are the instance admins. The header has the cause
      too, after "Why it waits". "Waiting: no pool can start machine type large", under
      the fold, where the run has no spec.
@@ -2590,13 +2590,13 @@ Forager claimed for the run, when it claimed one, under "Machine id".
        environment image differs from the one the run was sent, as an address or as the
        image the build started from. A member breaks its form, such as `commit` that "is
        not 40 or 64 lower-case hexadecimal characters", with "Contact support with run
-       rn_…". The run's documents have no registry address, as for a run claimed before
+       #128". The run's documents have no registry address, as for a run claimed before
        the claim sent one, with "Rebuild **northwind/storefront** to build the image
        again." for a reader who may rebuild the target's environment, else "Ask an admin
        of Main to rebuild **northwind/storefront**." The run is not recorded as a run
        that builds, handed over to a machine: "The environment image was not saved,
        because this run was not asked to build it. Later runs are not affected.", with
-       "Contact support with run rn_…".
+       "Contact support with run #128".
      - The run failed after its build session exited 0 and sent no report, as `qory` does
        when its check of the build's result fails: "The image was not saved: the build
        finished, but no image arrived." The cause is in the output of `qory`, so the line
@@ -2780,12 +2780,36 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   software workspace), and on the Qory Pool "Contact support." replaces the fix. A run
   that builds its environment image and fails gives one of three codes: `prebuild_failed`
   reads "environment image build failed", `prebuilt_image_too_large` "environment image
-  over the size limit" and `environment_image_missing` "image to build from not found".
+  too large" and `environment_image_missing` "image to build from not found".
   The cause line of the failed step keeps "A workspace admin reads the cause in the
-  step's output." for the first; for the second it reads "The image is larger than the
-  size limit. Make the image smaller, or contact support to raise the limit.", and for
-  the third "The image this build starts from is no longer in the registry. Contact
-  support with run #128.", as the step's output does not say why. A run that ended with `timeout` reads "time limit
+  step's output." for the first; for the second it reads "The environment image of
+  northwind/storefront is larger than Qory accepts. Make it smaller, for example with a
+  smaller base image in .devcontainer/devcontainer.json, or ask support to accept a
+  larger image.", and for the third "The image this build starts from is no longer in
+  the registry. Contact support with run #128.", as the step's output does not say why. The work item of that
+  run, and of each run that waited for its build, shows after "The run stopped:" a line by
+  how the build ended, with no fix, so the card asks for another round, which builds again
+  (`Apiary.Stages.StopCause`): for `prebuilt_image_too_large` "it did not start, because
+  the environment image of northwind/storefront is larger than Qory accepts. Make it
+  smaller, for example with a smaller base image in .devcontainer/devcontainer.json, or
+  ask support to accept a larger image."; for `prebuild_failed` "it did not start,
+  because the environment for northwind/storefront could not be built. Its development
+  container configuration, for example .devcontainer/devcontainer.json, may need a
+  change; run #128's log shows why.", with "#128" linked to the run's page where the
+  reader may read runs; for any other end, a loss or a missing image to build from, and
+  for a run that waited when no run that built is found, "it did not start, because
+  Qory could not prepare the environment for target northwind/storefront. Nothing in
+  northwind/storefront needs to change." ("repository" in a software workspace). The run
+  that built gets these lines only when it ended `failed` with one of the three codes. A
+  run that built and was lost keeps its line: "The run stopped reporting and was marked
+  lost." when it was marked lost, and "it ended without a result." when it ended with its
+  session lost. Explore's tab shows "The run did not start." for a run that waited, and
+  "The run ended without a result." for the run that built, over the same cause without
+  its opening: "The environment for northwind/storefront could not be built. …", "The
+  environment image of northwind/storefront is larger than Qory accepts. …" or "Qory
+  could not prepare the environment for target northwind/storefront. …", then "Run
+  Explore again.".
+  A run that ended with `timeout` reads "time limit
   reached" on its run page; the work item shows "Attempt 3 reached its time limit, so
   Build has no result." ("Attempt" stays capitalised after "The run stopped:"; "Build" is
   the stage's name, and "the stage" stands for a run with no stage), with no fix: another

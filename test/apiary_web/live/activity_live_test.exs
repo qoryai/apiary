@@ -607,9 +607,10 @@ defmodule ApiaryWeb.ActivityLiveTest do
       [deleted] = entries(scope, %{action: "node.delete"})
 
       assert action.(pool_made) =~ "Created a pool"
-      assert text(view, "#entry-#{pool_made.id}-change") =~ "Pool #{pool.public_id}"
+      assert text(view, "#entry-#{pool_made.id}-change") == "Pool spot-runners"
       assert action.(gateway_made) =~ "Created a gateway"
-      assert text(view, "#entry-#{gateway_made.id}-change") =~ "Gateway #{gateway.public_id}"
+      # The name the gateway was created with, edge-01, before its rename.
+      assert text(view, "#entry-#{gateway_made.id}-change") == "Gateway edge-01"
       assert action.(key_added) =~ "Added an access key to a pool"
       assert action.(changed) =~ "Changed a gateway"
       assert action.(deleted) =~ "Deleted a machine"

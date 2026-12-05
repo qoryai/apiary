@@ -174,7 +174,7 @@ defmodule Apiary.WorkItems.ExploreView do
   alias Apiary.Nodes.Node
   alias Apiary.Runs.{ReadNeeds, WriteNeeds}
   alias Apiary.Explore.{Given, Questions, ReviewComments}
-  alias Apiary.Stages.Withdrawals
+  alias Apiary.Stages.{StopCause, Withdrawals}
   alias Apiary.WorkItems.{Explore, Proposal, State, WorkItem}
 
   @ends [:closed, :undone]
@@ -797,6 +797,12 @@ defmodule Apiary.WorkItems.ExploreView do
       # `{:session_key_missing, :other_api, workflow, api, provider, earlier}`; nil for
       # none.
       shared_models: shared_models(step.dispatch_run),
+      # Why a build of the target's environment stopped the run: for a run held on the
+      # build, which failed, the run that built (`Apiary.Stages.StopCause.build_run/2`),
+      # its number and exit, with no number where none is found; for the run that built,
+      # whose build failed (`Apiary.Stages.StopCause.failed_build?/2`), this run. With
+      # the run's workspace and the target; nil for any other run.
+      build: build(step.dispatch_run, step.run, work_item),
       adapter_failure: adapter_failure(step.dispatch_run),
       harness_failure: harness_failure(step.dispatch_run),
       workflow_gap: workflow_gap(step, work_item),
@@ -864,6 +870,17 @@ defmodule Apiary.WorkItems.ExploreView do
   end
 
   defp shared_models(_dispatch_run), do: nil
+
+  defp build(%DispatchRun{end_cause: :build_failed} = dispatch_run, _run, work_item),
+    do: build_of(StopCause.build_run(dispatch_run, work_item), dispatch_run, work_item)
+
+  defp build(%DispatchRun{} = dispatch_run, run, work_item) do
+    if StopCause.failed_build?(run, dispatch_run),
+      do: build_of(Map.take(run, [:number, :exit_state, :exit_reason]), dispatch_run, work_item)
+  end
+
+  defp build_of(build, dispatch_run, %WorkItem{target_path: target}),
+    do: Map.merge(build || %{}, %{workspace_id: dispatch_run.workspace_id, target: target})
 
   defp confirmed_result(
          %{take_in: take_in, attempt: attempt},

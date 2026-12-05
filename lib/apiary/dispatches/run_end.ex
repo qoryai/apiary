@@ -251,6 +251,12 @@ defmodule Apiary.Dispatches.RunEnd do
   @spec build_seconds() :: pos_integer
   def build_seconds, do: @build_seconds
 
+  # build_failures/0 is the reasons of a `failed` exit that end a run's build of its
+  # environment image as failed (`@build_failures`), which `Apiary.Stages.StopCause` words.
+  @doc false
+  @spec build_failures() :: [String.t()]
+  def build_failures, do: @build_failures
+
   # session_seconds/1 is the seconds a session whose time limit is `minutes` may take from
   # the attach, or from the next-session answer that starts it: its setup, its limit and
   # the margin.

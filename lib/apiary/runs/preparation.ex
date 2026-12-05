@@ -323,7 +323,7 @@ defmodule Apiary.Runs.Preparation do
     * `{:pool_log, pool}`: for anyone else, on a pool of the run's workspace, it is in
       the log of the pool named `pool` on its host.
     * `{:support, run}`: on the instance's pool, and for a report whose form or run does
-      not pass the check, support, given the run's public id `run`.
+      not pass the check, support, given the run's number `run`, as "#128".
     * `{:rebuild, target}`: for a run whose documents have no destination, a reader who
       may rebuild the environment of the run's target, `target`
       (`target.rebuild_environment`), rebuilds it.
@@ -405,7 +405,7 @@ defmodule Apiary.Runs.Preparation do
   # A queued run (`Apiary.Runs.Run.queued?/1`): when it began to wait, its record's
   # `inserted_at` (`Apiary.Dispatches.Queued`), the machine type it was queued on, and why
   # it waits (`Apiary.Runs.Waiting`); the scope's organisation and workspace, for the
-  # links of that line; the run's public id, and whether the reader is an instance
+  # links of that line; the run's number, "#128", and whether the reader is an instance
   # admin, for who fixes why it waits. Nil for any other run.
   defp queued(scope, %Run{dispatch_run_id: id, workspace_id: workspace_id} = run)
        when is_binary(id) do
@@ -425,7 +425,7 @@ defmodule Apiary.Runs.Preparation do
         reason: Waiting.reason(queued),
         organisation: scope.organisation,
         workspace: scope.workspace,
-        run: run.public_id,
+        run: Run.number_ref(run),
         instance_admin: Access.instance_admin?(scope)
       }
     else
@@ -942,7 +942,7 @@ defmodule Apiary.Runs.Preparation do
     else
       case machine && machine.pool do
         %{place: :workspace, name: pool} -> {:pool_log, pool}
-        _instance -> {:support, run.public_id}
+        _instance -> {:support, Run.number_ref(run)}
       end
     end
   end
@@ -960,8 +960,10 @@ defmodule Apiary.Runs.Preparation do
     end
   end
 
-  defp built_fix(_scope, run, _machine, :not_build), do: {:support, run.public_id}
-  defp built_fix(_scope, run, _machine, {:form, _member}), do: {:support, run.public_id}
+  defp built_fix(_scope, run, _machine, :not_build), do: {:support, Run.number_ref(run)}
+
+  defp built_fix(_scope, run, _machine, {:form, _member}),
+    do: {:support, Run.number_ref(run)}
 
   defp built_fix(_scope, _run, _machine, _why), do: nil
 
@@ -1260,18 +1262,20 @@ defmodule Apiary.Runs.Preparation do
 
   # A build whose image is too large, or whose image to build from is missing: the
   # step's output shows a build that worked, or none, so it does not say why.
-  defp build_fix(%Run{reason: "prebuilt_image_too_large"}),
-    do:
-      gettext(
-        "The image is larger than the size limit. Make the image smaller, or contact support to raise the limit."
-      )
+  defp build_fix(%Run{reason: "prebuilt_image_too_large", target_path: target})
+       when is_binary(target),
+       do:
+         gettext(
+           "The environment image of %{target} is larger than Qory accepts. Make it smaller, for example with a smaller base image in .devcontainer/devcontainer.json, or ask support to accept a larger image.",
+           target: target
+         )
 
   defp build_fix(%Run{reason: "environment_image_missing", number: number})
        when is_integer(number),
        do:
          gettext(
            "The image this build starts from is no longer in the registry. Contact support with run %{run}.",
-           run: "#" <> Integer.to_string(number)
+           run: Run.number_ref(number)
          )
 
   defp build_fix(_run), do: nil
@@ -1413,8 +1417,10 @@ defmodule Apiary.Runs.Preparation do
 
   # Who fixes a cause in the pool: support for the instance's pool, an admin of the
   # workspace for the workspace's and for a pool that is not known.
-  defp pool_fixer(_scope, %{place: :instance}, %Run{public_id: run}),
-    do: {:support, {:support, gettext("Contact support with run %{run}.", run: run)}}
+  defp pool_fixer(_scope, %{place: :instance}, %Run{number: number}),
+    do:
+      {:support,
+       {:support, gettext("Contact support with run %{run}.", run: Run.number_ref(number))}}
 
   defp pool_fixer(scope, _pool, _run), do: workspace_fixer(scope)
 

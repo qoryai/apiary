@@ -425,8 +425,7 @@ defmodule ApiaryWeb.RunComponents do
   # A run that builds its environment image fails with one of these three.
   defp words_of("prebuild_failed", _run), do: gettext("environment image build failed")
 
-  defp words_of("prebuilt_image_too_large", _run),
-    do: gettext("environment image over the size limit")
+  defp words_of("prebuilt_image_too_large", _run), do: gettext("environment image too large")
 
   defp words_of("environment_image_missing", _run), do: gettext("image to build from not found")
 

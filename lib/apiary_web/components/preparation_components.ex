@@ -1585,8 +1585,8 @@ defmodule ApiaryWeb.PreparationComponents do
 
   defp waiting_words(_reason), do: nil
 
-  defp run_link(nil, number), do: "#" <> Integer.to_string(number)
-  defp run_link(path, number), do: {:link, path, "#" <> Integer.to_string(number)}
+  defp run_link(nil, number), do: Apiary.Runs.Run.number_ref(number)
+  defp run_link(path, number), do: {:link, path, Apiary.Runs.Run.number_ref(number)}
 
   defp key_link(nil, identity), do: ExternalText.line(identity)
   defp key_link(path, identity), do: {:link, path, ExternalText.line(identity)}
