@@ -1,8 +1,8 @@
 defmodule Apiary.Environments.RebuildTest do
   # A member's Rebuild of a target's environment (`Apiary.Environments.rebuild/2`): it
-  # marks stale each record of the target's named collections that keeps an image and is
-  # not stale yet, for each live node pool of the target's workspace, and answers how many
-  # it marked; it queues no run. A stale image is given to no run, so the next claim of
+  # marks stale each record of the target's named collections that is not stale yet, with
+  # an image or not, for each live node pool of the target's workspace, and answers how
+  # many it marked; it queues no run. A stale image is given to no run, so the next claim of
   # the pool gives a run of the target the build again. One audit entry about the target
   # with how many it marked, none when it marked none; every member may, and a target
   # that names no environment there, a workspace without a pool, and a target of another
@@ -144,7 +144,7 @@ defmodule Apiary.Environments.RebuildTest do
   end
 
   @tag needs: [:factory, :registry]
-  test "leaves out a record with no image, a record already stale, and a deleted pool's record",
+  test "marks a record with no image too, and leaves out a record already stale and a deleted pool's record",
        %{scope: scope, mac: mac, linux: linux, shop: shop, target: target} do
     gone = pool_fixture(scope, name: "gone-pool")
     _mac = recorded!(scope, mac, shop)
@@ -152,14 +152,15 @@ defmodule Apiary.Environments.RebuildTest do
     _gone = recorded!(scope, gone, shop)
     {:ok, _deleted} = Apiary.Nodes.delete_node(scope, gone)
 
-    assert Environments.rebuild(scope, target) == {:ok, 1}
-    assert stale(shop) == [mac.id]
+    assert Environments.rebuild(scope, target) == {:ok, 2}
+    assert stale(shop) == Enum.sort([mac.id, linux.id])
 
-    # A second Rebuild marks nothing, and the record keeps the time it was marked.
+    # With no run building, a second Rebuild marks nothing, and the record keeps the time
+    # it was marked.
     %Record{stale_at: marked_at} = Environments.fetch(mac.id, shop.id)
     assert Environments.rebuild(scope, target) == {:ok, 0}
     assert %Record{stale_at: ^marked_at} = Environments.fetch(mac.id, shop.id)
-    assert stale(shop) == [mac.id]
+    assert stale(shop) == Enum.sort([mac.id, linux.id])
   end
 
   @tag needs: [:factory, :registry]
