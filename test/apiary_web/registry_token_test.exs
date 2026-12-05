@@ -585,7 +585,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
                  ]
     end
 
-    test "is sealed both registry credentials, each with its own secret, stored once sealed",
+    test "is sealed both registry credentials, each with a separate secret, stored once sealed",
          ctx do
       conn = seal(ctx, [hd(document(ctx)["credentials"])["name"], "registry", "registry_build"])
       assert conn.status == 200, conn.resp_body

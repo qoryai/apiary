@@ -144,8 +144,8 @@ defmodule Apiary.Registry.RunAccess do
   # gave the build (`claimed_build?/1`); none for a run without registry access. They
   # come from the claim alone, never from the run's events or its target's names, so
   # they stay the same for the whole run: its gateway refuses a reload whose
-  # credentials differ from the run's start. The rights of `registry_build` end on
-  # their own (`rights/2`).
+  # credentials differ from the run's start. The rights of `registry_build` end at the
+  # token route (`rights/2`).
   @spec credentials(map | nil) :: [Credential.kind()]
   def credentials(run) do
     cond do
