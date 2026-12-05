@@ -67,6 +67,9 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
     )
   end
 
+  # The text the page shows, without its ids and links, where a row id may begin with digits.
+  defp page_text(view), do: view |> render() |> LazyHTML.from_fragment() |> LazyHTML.text()
+
   defp text(view, selector),
     do:
       view
@@ -448,7 +451,7 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
                "Waiting for a model key: sign in to ChatGPT again for #{identity}."
 
       assert has_element?(view, ~s{#prepare-machine-why a[href="#{edit}"]}, identity)
-      refute render(view) =~ "key-1"
+      refute page_text(view) =~ ~r/\bkey-\d+\b/
 
       # A refresh that returned no account id leaves the same line: the row says it.
       Repo.update_all(login, set: [sign_in_cause: "no_account"])
@@ -524,7 +527,7 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
         ~p"/#{scope.organisation}/settings/model-providers/#{provider.public_id}/keys/#{value.id}/edit"
 
       assert has_element?(view, ~s{#prepare-machine-why a[href="#{edit}"]}, identity)
-      refute render(view) =~ "key-1"
+      refute page_text(view) =~ ~r/\bkey-\d+\b/
     end
 
     @tag needs: [:factory, :secrets]

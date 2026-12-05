@@ -585,6 +585,25 @@ defmodule ApiaryWeb.SecretLive.ProviderKeysTest do
     lv |> element("#{key}-change") |> render_click()
     lv |> form("#secret-form", secret_value: %{value: "changed-#{@key}"}) |> render_submit()
     assert render(lv) =~ "Night runs of #{secret.name} is saved."
+
+    # The change is the provider's entry, with the key's name and identity line; the
+    # secret has no entry for the key's value, so no Activity line shows a value ID.
+    assert [] =
+             Repo.all(
+               from e in Apiary.Audit.Entry,
+                 where: e.action == "secret.write" and e.subject_id == ^secret.id
+             )
+
+    assert [%{details: %{"label" => "Night runs", "identity" => identity}}] =
+             Repo.all(
+               from e in Apiary.Audit.Entry,
+                 where:
+                   e.action == "provider.write" and e.subject_id == ^ctx.provider.id and
+                     e.details["change"] == "provider_keys_changed" and
+                     e.details["value_set"] == true
+             )
+
+    assert identity == line()
   end
 
   describe "the search" do
