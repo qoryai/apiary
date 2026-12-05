@@ -1035,6 +1035,20 @@ defmodule ApiaryWeb.RunComponentsTest do
 
       assert text(allowed) =~ "Rule wall:run-api"
       refute text(allowed) =~ "The wall denies it"
+
+      # A walled session's refusal of a request that no session sent, 403, reads as any
+      # denied request to the run API.
+      no_session =
+        row(
+          %{
+            run_api
+            | path: "/v1/runs/0193b1c2/verdict",
+              last_request_method: "POST"
+          }
+          |> Map.merge(%{last_decision: "denied", last_outcome: "refused", last_status: 403})
+        )
+
+      assert text(no_session) =~ denied
     end
 
     @host_form "Forager refuses a host that is neither a name nor an address in canonical form,"

@@ -3876,6 +3876,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   pulls only. The `registry_build` entry stays in the run's configuration for the whole
   run, as Forager refuses a reload whose credentials differ from the run's start. A
   registry token that grants push expires after 120 seconds, any other after 900 seconds.
+  The copy of Forager's contract moves to `2b8b0f3`, whose `build_only` credential may
+  share the paths of each of its hosts with one other credential. A run API request
+  that no session sent, which Forager's wall refuses with 403 and the rule
+  `wall:run-api`, shows on the run's page as any denied request to the run API.
 <!-- /feature -->
 
 ### Upgrading

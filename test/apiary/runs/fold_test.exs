@@ -1631,6 +1631,36 @@ defmodule Apiary.Runs.FoldTest do
       assert %{attempts: 1} = connections[{"api.example.com", 8443, "", "session"}]
     end
 
+    test "a walled session's refusal of a run API request no session sent is a denied request to the run API" do
+      refused =
+        egress(6, %{
+          "host" => "run-api.qory.invalid",
+          "port" => 80,
+          "method" => "HTTP",
+          "channel" => "run_api",
+          "rule" => "wall:run-api",
+          "decision" => "denied",
+          "outcome" => "refused",
+          "status" => 403,
+          "request_id" => "6f1c2a9e0b7d4e85",
+          "request_method" => "POST",
+          "path" => "/v1/runs/0193b1c2/verdict"
+        })
+
+      # It folds with the run proxy's requests to the run API, as each of them does.
+      %{connections: connections} = Fold.fold(@run, [refused])
+
+      assert %{
+               attempts: 1,
+               denied: 1,
+               last_decision: "denied",
+               last_outcome: "refused",
+               last_rule: "wall:run-api",
+               last_status: 403,
+               last_request_method: "POST"
+             } = connections[{"run-api.qory.invalid", 80, "/v1/runs/0193b1c2/verdict", "session"}]
+    end
+
     test "the highest sequence is the last, at equal times and against the clock" do
       events = [
         egress(6, %{"outcome" => "connected"}, 50),
