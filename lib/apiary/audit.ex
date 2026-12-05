@@ -45,13 +45,15 @@ defmodule Apiary.Audit do
   when it shows them. Two actions have one exception, `details.identity`:
   `provider.write` (a change of a model provider's keys) and `model_key.refresh` (a refresh
   of a ChatGPT sign-in) keep the identity line of the key as it was when the entry was
-  written (`Apiary.ModelKeys.Identity`), so that an Activity line keeps its text. The line
-  is the provider's name, and after a middle dot the email of the ChatGPT account of a
-  sign-in, or the last 4 characters of a pasted key or of the account id, never the key or
-  a token. The email is the vendor account's, not an account of Qory Apiary; the entry
-  keeps it as long as it keeps the rest. The edition may add to `details` as each entry is written
-  (`c:Apiary.Edition.audit_details/3`), such as how the actor reached the organisation,
-  which the entry keeps after that way is gone.
+  written (`Apiary.ModelKeys.Identity`), and `details.label`, the name a person gave the
+  key, where it has one, so that an Activity line keeps its text; a change of a provider's
+  default key keeps those of the key that was the default too, `details.from_identity` and
+  `details.from_label`. The line is the provider's name, and after a middle dot the email
+  of the ChatGPT account of a sign-in, or the last 4 characters of a pasted key or of the
+  account id, never the key or a token. The email is the vendor account's, not an account
+  of Qory Apiary; the entry keeps it as long as it keeps the rest. The edition may add to
+  `details` as each entry is written (`c:Apiary.Edition.audit_details/3`), such as how the
+  actor reached the organisation, which the entry keeps after that way is gone.
 
   ## What is audited
 

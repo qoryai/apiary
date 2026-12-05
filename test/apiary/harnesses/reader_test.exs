@@ -269,14 +269,14 @@ defmodule Apiary.Harnesses.ReaderTest do
 
     test "reads a module listed with a path, and a list of both forms" do
       assert Reader.exports(
-               "exports:\n  modules:\n    - {name: nextjs, path: software-factory/technologies/nextjs}\n"
+               "exports:\n  modules:\n    - {name: nextjs, path: software-factory/plugins/nextjs}\n"
              ) ==
                {:ok,
                 %{
                   dir: nil,
                   stacks: [],
                   modules: ["nextjs"],
-                  paths: %{"nextjs" => "software-factory/technologies/nextjs"}
+                  paths: %{"nextjs" => "software-factory/plugins/nextjs"}
                 }}
 
       root = """
@@ -285,7 +285,7 @@ defmodule Apiary.Harnesses.ReaderTest do
           - core
           - software-factory
           - name: nextjs
-            path: software-factory/technologies/nextjs
+            path: software-factory/plugins/nextjs
           - {name: redis, path: .tools/redis@7}
       """
 
@@ -293,7 +293,7 @@ defmodule Apiary.Harnesses.ReaderTest do
                Reader.exports(root)
 
       assert paths == %{
-               "nextjs" => "software-factory/technologies/nextjs",
+               "nextjs" => "software-factory/plugins/nextjs",
                "redis" => ".tools/redis@7"
              }
     end
@@ -301,25 +301,25 @@ defmodule Apiary.Harnesses.ReaderTest do
     test "reads modules as :invalid for a map entry with a wrong key, name or path" do
       for entry <- [
             "{name: nextjs}",
-            "{path: technologies/nextjs}",
-            "{name: nextjs, path: technologies/nextjs, ref: main}",
+            "{path: plugins/nextjs}",
+            "{name: nextjs, path: plugins/nextjs, ref: main}",
             "{name: nextjs, path: ''}",
             "{name: nextjs, path: ~}",
-            "{name: ~, path: technologies/nextjs}",
-            "{name: 1, path: technologies/nextjs}",
+            "{name: ~, path: plugins/nextjs}",
+            "{name: 1, path: plugins/nextjs}",
             "{name: nextjs, path: 1}",
-            "{name: '', path: technologies/nextjs}",
-            "{name: a/b, path: technologies/nextjs}",
-            "{name: .nextjs, path: technologies/nextjs}",
-            "{name: nextjs@1, path: technologies/nextjs}",
-            "{name: nextjs, path: /technologies/nextjs}",
+            "{name: '', path: plugins/nextjs}",
+            "{name: a/b, path: plugins/nextjs}",
+            "{name: .nextjs, path: plugins/nextjs}",
+            "{name: nextjs@1, path: plugins/nextjs}",
+            "{name: nextjs, path: /plugins/nextjs}",
             "{name: nextjs, path: ../nextjs}",
-            "{name: nextjs, path: technologies/../nextjs}",
+            "{name: nextjs, path: plugins/../nextjs}",
             "{name: nextjs, path: ./nextjs}",
-            "{name: nextjs, path: technologies/nextjs/}",
-            "{name: nextjs, path: technologies//nextjs}",
+            "{name: nextjs, path: plugins/nextjs/}",
+            "{name: nextjs, path: plugins//nextjs}",
             "{name: nextjs, path: '..'}",
-            "{name: nextjs, path: 'technologies\\\\nextjs'}",
+            "{name: nextjs, path: 'plugins\\\\nextjs'}",
             "[nextjs]"
           ] do
         assert Reader.exports("exports:\n  stacks: [web]\n  modules: [core, #{entry}]\n") ==
@@ -423,13 +423,13 @@ defmodule Apiary.Harnesses.ReaderTest do
       exports:
         modules:
           - software-factory
-          - {name: nextjs, path: software-factory/technologies/nextjs}
+          - {name: nextjs, path: software-factory/plugins/nextjs}
       """
 
       {:ok, exports} = Reader.exports(root)
 
       assert Reader.module_file(exports, "nextjs", "process.yaml") ==
-               {:ok, "modules/software-factory/technologies/nextjs/process.yaml"}
+               {:ok, "modules/software-factory/plugins/nextjs/process.yaml"}
 
       assert Reader.module_file(exports, "software-factory", "process.yaml") ==
                {:ok, "modules/software-factory/process.yaml"}
@@ -438,13 +438,13 @@ defmodule Apiary.Harnesses.ReaderTest do
         Reader.exports("exports:\n  dir: ./harness\n" <> String.trim_leading(root, "exports:\n"))
 
       assert Reader.module_file(exports, "nextjs", "process.yaml") ==
-               {:ok, "harness/modules/software-factory/technologies/nextjs/process.yaml"}
+               {:ok, "harness/modules/software-factory/plugins/nextjs/process.yaml"}
 
       map_dir = "exports:\n  dir: {stacks: s, modules: delivered/./modules}\n"
       {:ok, exports} = Reader.exports(map_dir <> String.trim_leading(root, "exports:\n"))
 
       assert Reader.module_file(exports, "nextjs", "process.yaml") ==
-               {:ok, "delivered/modules/software-factory/technologies/nextjs/process.yaml"}
+               {:ok, "delivered/modules/software-factory/plugins/nextjs/process.yaml"}
     end
 
     test "refuses a file outside the module's folder" do

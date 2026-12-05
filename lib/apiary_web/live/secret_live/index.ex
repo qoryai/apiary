@@ -47,8 +47,10 @@ defmodule ApiaryWeb.SecretLive.Index do
     (`Apiary.Connections.set_provider_key/5`, `Apiary.Connections.update_provider_key/4`
     and `Apiary.Connections.delete_provider_key/3`), under `provider.write`; Change value
     also takes the key's settings, Resets and Pause for (`Apiary.ModelKeys.Setting`),
-    written with it. A key is added in Organisation settings › Model provider keys, and
-    renamed on its Edit key there: such a secret has no Add value and no Rename value. For
+    written with it. A key is added in Organisation settings › Model provider keys, and its
+    name is set there, on New model provider key and Edit key: such a secret has no Add
+    value and no Rename value. A key's line shows its name, with the identity line under a
+    key that has a label (`Apiary.ModelKeys.Identity`), never its value id. For
     a provider whose keys are logins (`Apiary.ModelKeys.Login`), Change value has the
     button Sign in with ChatGPT in place of the Value field (a device sign-in,
     `Apiary.ModelKeys.DeviceSignIn`), and a save before the person has signed in writes
@@ -413,8 +415,10 @@ defmodule ApiaryWeb.SecretLive.Index do
               <span
                 :if={@keys[secret.id]}
                 id={"#{row_id(row, @identities)}-value-id"}
+                class="grid"
               >
-                {@identities[value.id]}
+                <span :if={value.label} class="text-base-content">{value.label}</span>
+                <span>{@identities[value.id]}</span>
               </span>
               <span
                 :if={!@keys[secret.id]}
@@ -513,8 +517,8 @@ defmodule ApiaryWeb.SecretLive.Index do
   defp key_row?({:secret, secret}, keys), do: Map.has_key?(keys, secret.id)
   defp key_row?({:value, secret, _value}, keys), do: Map.has_key?(keys, secret.id)
 
-  # The id of a row in the page's source. The page shows a model key by its identity line,
-  # not its value id: its row has the key's row id, which is in `identities`.
+  # The id of a row in the page's source. The page shows a model key by its name and
+  # identity line, not its value id: its row has the key's row id, which is in `identities`.
   defp row_id({:secret, secret}, _identities), do: "secret-#{secret.public_id}"
 
   defp row_id({:value, secret, value}, identities) do
@@ -1329,10 +1333,14 @@ defmodule ApiaryWeb.SecretLive.Index do
     """
   end
 
-  # What a value is called: a model key by its identity line, a value of any other secret by
-  # its value id.
-  defp value_name(identities, %Value{} = value),
-    do: Map.get(identities, value.id) || value.value_id
+  # What a value is called: a model key by its name (`Identity.display_name/2`), a value of
+  # any other secret by its value id.
+  defp value_name(identities, %Value{} = value) do
+    case Map.fetch(identities, value.id) do
+      {:ok, line} -> Identity.display_name(value, line)
+      :error -> value.value_id
+    end
+  end
 
   # The page's title, the act and what it acts on.
   defp form_title(%{act: :new_secret}), do: gettext("New secret")
@@ -2181,8 +2189,8 @@ defmodule ApiaryWeb.SecretLive.Index do
   end
 
   # Add value and Rename value are for ordinary secrets: a model provider's secret is not
-  # found by these paths, as its keys are added on New model provider key and renamed on
-  # Edit key.
+  # found by these paths, as its keys are added on New model provider key, and a key's name
+  # is set there and on Edit key.
   defp open(socket, :add_value, %{"id" => id}) do
     with_secret(
       socket,
@@ -2605,7 +2613,10 @@ defmodule ApiaryWeb.SecretLive.Index do
              do:
                gettext("%{value} of %{name} is saved.",
                  value:
-                   if(provider, do: Identity.for_key(provider, value.id), else: value.value_id),
+                   if(provider,
+                     do: Identity.name_for_key(provider, value.id),
+                     else: value.value_id
+                   ),
                  name: secret.name
                ),
              else: gettext("The value of %{name} is saved.", name: secret.name)

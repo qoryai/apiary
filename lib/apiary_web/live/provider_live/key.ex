@@ -1,14 +1,17 @@
 defmodule ApiaryWeb.ProviderLive.Key do
   # A model provider key's Edit key (`:edit`), a separate page of Organisation settings ›
   # Model provider keys, with the features `factory` and `secrets`, of a key by its
-  # provider's public id and its row id, which the address has. It shows the key's identity
-  # line (`Apiary.ModelKeys.Identity`) as its title, and takes a New value, which keeps
+  # provider's public id and its row id, which the address has. Its title is the key's name
+  # (`Apiary.ModelKeys.Identity.display_name/2`): the key's label, with the identity line
+  # under it, else the identity line. Under them, "Added" and the day the key was added,
+  # which a move keeps. It takes Name (optional), the key's label, a New value, which keeps
   # the key's value when it is left empty, where New model provider key shows it,
-  # Workspaces (`ApiaryWeb.ModelKeyComponents.workspaces_field/1`), and its settings,
-  # Resets, Pause for and, for a provider with limit windows, Use up to
+  # Workspaces (`ApiaryWeb.ModelKeyComponents.workspaces_field/1`), where the edition shows
+  # the setting (`c:Apiary.Edition.scope_setting?/1`), also with one workspace, and its
+  # settings, Resets, Pause for and, for a provider with limit windows, Use up to
   # (`ApiaryWeb.ModelKeyComponents`), written in one transaction
-  # (`Apiary.Connections.update_provider_key/4`). Elsewhere the workspaces the key serves
-  # show as text, in the same place. A change of the workspaces moves the key to the
+  # (`Apiary.Connections.update_provider_key/4`). Without Workspaces, a save keeps the
+  # key's workspaces. A change of the workspaces moves the key to the
   # provider of those workspaces, under the next free name where that provider's keys have
   # the key's name; a move that Remove's rules stop, `{:last_key, place}` or
   # `{:provider_in_use, uses}`, or of a key of a provider that fails its integrity code,
@@ -46,7 +49,7 @@ defmodule ApiaryWeb.ProviderLive.Key do
   alias ApiaryWeb.{ModelKeyComponents, ModelKeyDevice, SettingsComponents, UserAuth}
 
   # The fields the form sends, each a string, and the workspace ids a list of strings.
-  @fields ["key", "reach", "workspace_ids" | ModelKeyComponents.fields()]
+  @fields ["name", "key", "reach", "workspace_ids" | ModelKeyComponents.fields()]
 
   @impl true
   def mount(%{"provider_id" => public_id} = params, _session, socket) do
@@ -59,7 +62,7 @@ defmodule ApiaryWeb.ProviderLive.Key do
       setting = ModelKeys.setting(key.id)
       login? = Login.provider?(provider)
       rejection = ModelKeys.rejections(provider)[key.id]
-      workspaces = Organisations.list_workspaces(scope)
+      identity = Identity.of(provider, key, Login.by_key(provider))
 
       {:ok,
        socket
@@ -71,10 +74,10 @@ defmodule ApiaryWeb.ProviderLive.Key do
          login: login?,
          sign_in: login? && sign_in_needed(provider, key, rejection),
          new_key: ModelKeyComponents.new_key(rejection, provider),
-         identity: Identity.of(provider, key, Login.by_key(provider)),
-         workspaces: workspaces,
-         workspaces_words: workspaces_words(workspaces, provider),
-         choose_workspaces: Apiary.Edition.scope_setting?(scope) and length(workspaces) > 1,
+         identity: identity,
+         title: Identity.display_name(key, identity),
+         workspaces: Organisations.list_workspaces(scope),
+         choose_workspaces: Apiary.Edition.scope_setting?(scope),
          limit_windows: ModelKeys.limit_windows(provider),
          sections: SettingsComponents.sections(scope, :organisation),
          attempt: 0,
@@ -89,6 +92,7 @@ defmodule ApiaryWeb.ProviderLive.Key do
          setting
          |> ModelKeyComponents.params(scope, subscription)
          |> Map.merge(%{
+           "name" => key.label || "",
            "reach" => if(provider.applies_to == "all", do: "all", else: "selected"),
            "workspace_ids" => Connections.workspace_ids_of(provider)
          }),
@@ -122,16 +126,7 @@ defmodule ApiaryWeb.ProviderLive.Key do
     end
   end
 
-  # The workspaces the key serves, in the words of the list of keys.
-  defp workspaces_words(workspaces, provider) do
-    names = Map.new(workspaces, &{&1.id, &1.name})
-
-    provider
-    |> ModelKeyComponents.workspace_names(names)
-    |> ModelKeyComponents.workspaces_words()
-  end
-
-  # The form, from what was sent but the key, with `errors` on its Key and
+  # The form, from what was sent but the key, with `errors` on its Name and Key and
   # `settings_errors` on Resets, Pause for and Use up to; the key's field is always empty.
   defp assign_form(socket, params, errors, settings_errors) do
     params =
@@ -202,10 +197,14 @@ defmodule ApiaryWeb.ProviderLive.Key do
     end
   end
 
-  # The New value as `Apiary.Connections` checks it: without the whitespace at its ends. An
-  # empty New value keeps the key's value. For a provider whose keys are logins, the value
-  # is the sign-in, once the person has signed in (`signed_in`).
-  defp input_errors(params, login, signed_in) do
+  # The Name and the New value as `Apiary.Connections` checks them: the New value without
+  # the whitespace at its ends. An empty New value keeps the key's value. For a provider
+  # whose keys are logins, the value is the sign-in, once the person has signed in
+  # (`signed_in`).
+  defp input_errors(params, login, signed_in),
+    do: Index.name_errors(params["name"]) ++ value_errors(params, login, signed_in)
+
+  defp value_errors(params, login, signed_in) do
     cond do
       login and signed_in ->
         []
@@ -231,27 +230,28 @@ defmodule ApiaryWeb.ProviderLive.Key do
 
     attrs =
       Map.merge(reach(socket.assigns, params), %{
+        "label" => params["name"],
         "value" => ModelKeyDevice.value(socket, socket.assigns.login, params["key"]),
         "settings" => settings
       })
 
     case Connections.update_provider_key(scope, provider, key.value_id, attrs) do
       {:ok, _saved} ->
-        saved(socket, Identity.for_key(provider, key.id))
+        saved(socket, Identity.name_for_key(provider, key.id))
 
       # With Workspaces: the provider that has the key, and its value id there.
       {:ok, saved, value_id} ->
-        saved(socket, Identity.for_value_id(saved, value_id))
+        saved(socket, Identity.name_for_value_id(saved, value_id))
 
       {:error, reason} ->
         refused(socket, params, reason)
     end
   end
 
-  defp saved(socket, line) do
+  defp saved(socket, name) do
     {:noreply,
      socket
-     |> put_flash(:info, gettext("%{identity} is saved.", identity: line))
+     |> put_flash(:info, gettext("%{identity} is saved.", identity: name))
      |> push_navigate(to: list_path(socket.assigns.current_scope))}
   end
 
@@ -303,29 +303,26 @@ defmodule ApiaryWeb.ProviderLive.Key do
 
   defp refused(socket, params, reason), do: shown(socket, params, reason)
 
-  defp move_refusal(%{current_scope: scope, provider: provider, key: key}, {:last_key, nil}),
+  defp move_refusal(%{current_scope: scope, provider: provider, title: key}, {:last_key, nil}),
     do:
       gettext(
         "Add another key for every workspace in %{organisation}, then change the workspaces of %{key}. The organisation's default model uses %{provider}.",
-        key: key.value_id,
+        key: key,
         provider: Index.kind_title(provider),
         organisation: scope.organisation.name
       )
 
-  defp move_refusal(%{current_scope: scope, provider: provider, key: key}, {:last_key, place}),
+  defp move_refusal(%{current_scope: scope, provider: provider, title: key}, {:last_key, place}),
     do:
       gettext(
         "Add another key, or choose another provider in Workspace settings › Model, then change the workspaces of %{key}. It is the last %{provider} key for %{place}.",
-        key: key.value_id,
+        key: key,
         provider: Index.kind_title(provider),
         place: Index.place_name(scope, place)
       )
 
-  defp move_refusal(%{key: key}, {:provider_in_use, _uses}),
-    do:
-      gettext("Wait until the runs that use %{key} end, then change its workspaces.",
-        key: key.value_id
-      )
+  defp move_refusal(%{title: key}, {:provider_in_use, _uses}),
+    do: gettext("Wait until the runs that use %{key} end, then change its workspaces.", key: key)
 
   defp move_refusal(%{provider: provider}, {:integrity, _public_ids}),
     do:
@@ -344,9 +341,10 @@ defmodule ApiaryWeb.ProviderLive.Key do
      |> assign_form(params, [], %{})}
   end
 
-  # The errors of a refused key, each on New value.
+  # The errors of a refused key, each on the field it is about: the label's on Name, the
+  # others on New value.
   defp key_errors(%Ecto.Changeset{errors: errors}),
-    do: for({_field, {message, opts}} <- errors, do: {:key, {message, opts}})
+    do: for({field, error} <- errors, do: {Index.value_field(field), error})
 
   @impl true
   def render(assigns) do
@@ -362,7 +360,13 @@ defmodule ApiaryWeb.ProviderLive.Key do
     >
       <:crumb>{gettext("Edit key")}</:crumb>
 
-      <.settings_page section={:model_providers} title={@identity}>
+      <.settings_page section={:model_providers} title={@title}>
+        <:subtitle>
+          <span :if={@key.label} id="key-identity" class="block">{@identity}</span>
+          <span id="key-added" class="block">
+            {gettext("Added %{date}", date: Format.date(@key.inserted_at))}
+          </span>
+        </:subtitle>
         <.notice :if={@refusal} kind={:error}>
           <span id="key-refusal">{@refusal}</span>
         </.notice>
@@ -376,6 +380,7 @@ defmodule ApiaryWeb.ProviderLive.Key do
           class="grid gap-4"
           novalidate
         >
+          <Index.name_field field={@form[:name]} id="key-name" />
           <ModelKeyComponents.sign_in_with_chatgpt
             :if={@login}
             id="key-sign-in"
@@ -412,10 +417,6 @@ defmodule ApiaryWeb.ProviderLive.Key do
             workspaces={@workspaces}
             organisation={@current_scope.organisation.name}
           />
-          <div :if={!@choose_workspaces} id="key-workspaces" class="grid gap-1">
-            <p class="text-[13px]/[18px] font-medium">{gettext("Workspaces")}</p>
-            <p id="key-workspaces-names" class="text-[13.5px]/5">{@workspaces_words}</p>
-          </div>
           <ModelKeyComponents.settings_fields
             form={@form}
             errors={@settings_errors}

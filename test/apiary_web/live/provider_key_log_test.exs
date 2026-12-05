@@ -117,7 +117,7 @@ defmodule ApiaryWeb.ProviderKeyLogTest do
     log =
       capture_log([level: :debug], fn ->
         assert {:error, {:live_redirect, _to}} =
-                 render_submit(lv, "save", %{"key" => %{"key" => key}})
+                 render_submit(lv, "save", %{"key" => %{"key" => key, "reach" => "all"}})
       end)
 
     refute log =~ key

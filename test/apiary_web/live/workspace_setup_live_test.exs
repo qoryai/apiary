@@ -4792,6 +4792,50 @@ defmodule ApiaryWeb.WorkspaceSetupLive.ModelTest do
     assert choice.connection_id == shared.id
   end
 
+  test "Add a key has Name after Kind of provider, and adds the key with its name",
+       %{conn: conn} do
+    %{user: user, organisation: organisation, scope: scope} = sign_up_fixture()
+    {:ok, lv, html} = conn |> log_in_user(user) |> live(model_path(organisation))
+
+    assert words(lv, ~s{#set-up-model-form label[for="set-up-model-name"]}) == "Name (optional)"
+
+    assert words(lv, "#set-up-model-name-hint") ==
+             "Tell keys apart by name, for example Team subscription or Night runs."
+
+    {kind_at, _length} = :binary.match(html, ~s{name="model[provider]"})
+    {name_at, _length} = :binary.match(html, ~s{id="set-up-model-name"})
+    assert kind_at < name_at
+
+    # A name too long is refused under Name, and adds no key.
+    lv
+    |> form("#set-up-model-form",
+      model: %{
+        provider: "anthropic",
+        name: String.duplicate("a", 61),
+        key: @key,
+        tiers: tiers(hd(models("anthropic")))
+      }
+    )
+    |> render_submit()
+
+    assert words(lv, "#set-up-model-name-error") == "should be at most 60 character(s)"
+    assert {:ok, []} = Connections.list_providers(scope)
+
+    lv
+    |> form("#set-up-model-form",
+      model: %{
+        provider: "anthropic",
+        name: "Night runs",
+        key: @key,
+        tiers: tiers(hd(models("anthropic")))
+      }
+    )
+    |> render_submit()
+
+    assert {:ok, [provider]} = Connections.list_providers(scope)
+    assert [%{label: "Night runs"}] = provider.secret.values
+  end
+
   test "Add a key with the setting shown and off: the provider of the workspace",
        %{conn: conn} do
     %{user: user, organisation: organisation, scope: scope} = sign_up_fixture()

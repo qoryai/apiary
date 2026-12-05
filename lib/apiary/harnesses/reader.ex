@@ -308,7 +308,7 @@ defmodule Apiary.Harnesses.Reader do
   value that is not a list of names and maps, such as `[1]`. The value is not converted
   to text: qory reads `0x10` as the name `"0x10"`, and this module as the integer 16.
 
-  A map entry, such as `{name: nextjs, path: software-factory/technologies/nextjs}`, puts
+  A map entry, such as `{name: nextjs, path: software-factory/plugins/nextjs}`, puts
   its name in `modules` and its path in `paths`. `modules` is `:invalid` when a map has a
   key other than `name` and `path`, lacks one of them, has a name or a path that is not
   text, has a name that is not one path segment (`segment?/1`), or has a path that is
@@ -405,7 +405,7 @@ defmodule Apiary.Harnesses.Reader do
   for a `dir` map. The folder of the modules is cleaned as qory cleans it: a `.` part
   goes, and a `..` part goes with the part before it. For a module that `exports` lists
   with a path, the module's folder is that path in the folder of the modules in place of
-  `<name>`, such as `modules/software-factory/technologies/nextjs`. `exports/1` checks
+  `<name>`, such as `modules/software-factory/plugins/nextjs`. `exports/1` checks
   the path, and `exports` without `paths` lists no module with a path.
 
   `{:ok, path}`, or one of:

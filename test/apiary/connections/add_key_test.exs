@@ -284,6 +284,127 @@ defmodule Apiary.Connections.AddKeyTest do
     end
   end
 
+  describe "a key's name" do
+    defp label(provider, value_id),
+      do: Repo.get_by!(Value, secret_id: provider.secret_id, value_id: value_id).label
+
+    defp keys_entries(provider, change),
+      do:
+        Repo.all(
+          from e in Audit.Entry,
+            where: e.subject_id == ^provider.id and e.details["change"] == ^change,
+            order_by: e.inserted_at
+        )
+
+    test "is stored trimmed, on a new provider and on one there, and blank is none",
+         %{scope: scope} do
+      {provider, "key-1"} = add!(scope, every(), %{"label" => "  Team subscription  "})
+      {_same, "key-2"} = add!(scope, every(), %{"label" => "Night runs"})
+      {_same, "key-3"} = add!(scope, every(), %{"label" => " \u200D "})
+      {_same, "key-4"} = add!(scope, every())
+
+      assert label(provider, "key-1") == "Team subscription"
+      assert label(provider, "key-2") == "Night runs"
+      assert label(provider, "key-3") == nil
+      assert label(provider, "key-4") == nil
+
+      assert [%{details: %{"label" => "Night runs", "identity" => "Anthropic API key · …cdef"}}] =
+               provider
+               |> keys_entries("provider_keys_changed")
+               |> Enum.filter(&(&1.details["value_id"] == "key-2"))
+    end
+
+    test "two keys may have the same name", %{scope: scope} do
+      {provider, "key-1"} = add!(scope, every(), %{"label" => "Night runs"})
+      {_same, "key-2"} = add!(scope, every(), %{"label" => "Night runs"})
+      assert label(provider, "key-2") == "Night runs"
+    end
+
+    test "over 60 characters, or with a control or format character, is refused and adds no key",
+         %{scope: scope} do
+      for {name, error} <- [
+            {String.duplicate("é", 61), "should be at most 60 character(s)"},
+            {"Night\u202Eruns", "must not contain control characters"},
+            {"Night\nruns", "must not contain control characters"}
+          ] do
+        assert {:error, changeset} = add(scope, every(), %{"label" => name})
+        assert errors_on(changeset).label == [error]
+      end
+
+      assert {:ok, []} = Connections.list_providers(scope)
+      assert {_provider, "key-1"} = add!(scope, every(), %{"label" => String.duplicate("é", 60)})
+    end
+
+    test "Edit key sets, keeps, changes and clears it, each change with an entry",
+         %{scope: scope} do
+      {provider, "key-1"} = add!(scope, every())
+      update = &Connections.update_provider_key(scope, provider, "key-1", &1)
+
+      assert {:ok, _} = update.(%{"label" => "Night runs"})
+      assert label(provider, "key-1") == "Night runs"
+
+      assert {:ok, _} = update.(%{"settings" => %{}})
+      assert {:ok, _} = update.(%{"label" => " Night runs "})
+      assert label(provider, "key-1") == "Night runs"
+
+      assert {:ok, _} = update.(%{"label" => "Team subscription"})
+      assert label(provider, "key-1") == "Team subscription"
+
+      assert {:error, changeset} = update.(%{"label" => String.duplicate("a", 61)})
+      assert errors_on(changeset).label == ["should be at most 60 character(s)"]
+      assert label(provider, "key-1") == "Team subscription"
+
+      assert {:ok, _} = update.(%{"label" => ""})
+      assert label(provider, "key-1") == nil
+
+      assert [set, changed, cleared] = keys_entries(provider, "provider_keys_changed")
+      assert set.details["label"] == "Night runs"
+      assert changed.details["label"] == "Team subscription"
+      refute Map.has_key?(cleared.details, "label")
+      assert cleared.details["identity"] == "Anthropic API key · …cdef"
+    end
+
+    test "moves with the key to other workspaces", ctx do
+      %{scope: scope} = ctx
+      {provider, "key-1"} = add!(scope, every(), %{"label" => "Night runs"})
+      {_other, "key-2"} = add!(scope, only([ctx.checkout]))
+
+      assert {:ok, moved_to, "key-1"} =
+               Connections.update_provider_key(scope, provider, "key-1", %{
+                 "applies_to" => "selected",
+                 "workspace_ids" => [ctx.checkout.id]
+               })
+
+      assert label(moved_to, "key-1") == "Night runs"
+
+      assert [%{details: %{"label" => "Night runs"}}] =
+               keys_entries(moved_to, "provider_key_moved")
+    end
+
+    test "names the keys in the entries of a removal and of a change of the default key",
+         %{scope: scope} do
+      {provider, "key-1"} = add!(scope, every(), %{"label" => "Team subscription"})
+      {_same, "key-2"} = add!(scope, every(), %{"label" => "Night runs"})
+      {_same, "key-3"} = add!(scope, every())
+
+      assert {:ok, _} = Connections.remove_key(scope, provider, row(provider, "key-1"))
+
+      assert [default] = keys_entries(provider, "provider_default_key_changed")
+
+      assert %{
+               "from_label" => "Team subscription",
+               "from_identity" => "Anthropic API key · …cdef",
+               "label" => "Night runs",
+               "identity" => "Anthropic API key · …cdef"
+             } = default.details
+
+      assert [%{details: %{"label" => "Team subscription", "value_id" => "key-1"}}] =
+               provider
+               |> keys_entries("provider_keys_changed")
+               |> Enum.filter(&(&1.before["value_id"] == "key-1"))
+    end
+  end
+
   describe "remove_key/3" do
     defp row(provider, value_id),
       do: Repo.get_by!(Value, secret_id: provider.secret_id, value_id: value_id).id

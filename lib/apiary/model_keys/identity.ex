@@ -1,9 +1,11 @@
 defmodule Apiary.ModelKeys.Identity do
   @moduledoc """
-  The identity line of a model provider's key: how every page, entry of the Activity page
-  and sentence of a run's page shows a key. The key's name, the value id (`key-1`,
-  `key-2`, …) that Qory Apiary sets when the key is added, is what the list Organisation
-  settings › Model provider keys shows.
+  The identity line of a model provider's key, and the name a page shows for the key: the
+  key's label, the name a person gave it (`Apiary.Secrets.Value.label_changeset/2`), else
+  its identity line (`display_name/2`). Every page, entry of the Activity page and sentence
+  of a run's page shows a key by that name; where a key has a label, a page shows the
+  identity line under it. The value id (`key-1`, `key-2`, …) that Qory Apiary sets when
+  the key is added is internal, and no page shows it.
 
   The line is the provider's name (`provider.name`, as Edit key shows it), a
   middle dot and the text that distinguishes the keys of the provider:
@@ -16,9 +18,10 @@ defmodule Apiary.ModelKeys.Identity do
     * the provider's name alone for a key with none of these: a key whose value has fewer
       than 12 characters, and a key saved before the hint existed.
 
-  Two keys may have the same line. The line is text, to be shown as it is: the name and the
-  email come from people and from the provider's token. An entry of the Activity page
-  stores the line when the entry is written (`for_value_id/2`, `for_key/2`) and keeps it.
+  Two keys may have the same line, and the same label. The line and the label are text, to
+  be shown as they are: the names and the email come from people and from the provider's
+  token. An entry of the Activity page stores the line and the label when the entry is
+  written (`details_for_value_id/2`, `details_for_key/2`) and keeps them.
   """
 
   import Ecto.Query, warn: false
@@ -69,33 +72,78 @@ defmodule Apiary.ModelKeys.Identity do
   end
 
   @doc """
-  The identity line of the key of `provider` with the row id `row_id` (`secret_values.id`),
-  read from the database, `provider.name` alone for a key that is not there.
+  The name a page shows for a key: its label, `label` or the label of an
+  `Apiary.Secrets.Value`, else its identity line, `line`. The one rule for every place
+  that names a key.
   """
-  @spec for_key(Connection.t(), Ecto.UUID.t()) :: String.t()
-  def for_key(%Connection{} = provider, row_id), do: read(provider, dynamic([v], v.id == ^row_id))
+  @spec display_name(Value.t() | String.t() | nil, String.t() | nil) :: String.t() | nil
+  def display_name(%Value{label: label}, line), do: display_name(label, line)
+  def display_name(label, _line) when is_binary(label) and label != "", do: label
+  def display_name(_label, line), do: line
 
   @doc """
-  The identity line of the key of `provider` with the value id `value_id`, read from the
-  database, `provider.name` alone for a key that is not there. A write reads it before it
-  deletes the key, or after it sets the key's value, and stores it in its entry.
+  The name a page shows for the key of `provider` with the row id `row_id`
+  (`display_name/2`), read from the database, `provider.name` alone for a key that is not
+  there.
   """
-  @spec for_value_id(Connection.t(), String.t()) :: String.t()
-  def for_value_id(%Connection{} = provider, value_id),
-    do: read(provider, dynamic([v], v.value_id == ^value_id))
+  @spec name_for_key(Connection.t(), Ecto.UUID.t()) :: String.t()
+  def name_for_key(%Connection{} = provider, row_id), do: name_of(provider, by_row(row_id))
 
   @doc """
-  The row id and the identity line of the key of `provider` with the value id `value_id`,
-  `{row_id, line}`, nil for a key that is not there: a page links a key's page by its row id.
+  The name a page shows for the key of `provider` with the value id `value_id`
+  (`display_name/2`), read from the database, `provider.name` alone for a key that is not
+  there.
+  """
+  @spec name_for_value_id(Connection.t(), String.t()) :: String.t()
+  def name_for_value_id(%Connection{} = provider, value_id),
+    do: name_of(provider, by_value_id(value_id))
+
+  @doc """
+  What an entry of the Activity page stores about the key of `provider` with the row id
+  `row_id`, read from the database: `identity`, its identity line, `provider.name` alone
+  for a key that is not there, and `label`, its label, only for a key that has one.
+  """
+  @spec details_for_key(Connection.t(), Ecto.UUID.t()) :: %{atom => String.t()}
+  def details_for_key(%Connection{} = provider, row_id),
+    do: details_of(provider, by_row(row_id))
+
+  @doc """
+  What an entry of the Activity page stores about the key of `provider` with the value id
+  `value_id`, as `details_for_key/2` has it. A write reads it before it deletes the key, or
+  after it sets the key's value or label, and stores it in its entry.
+  """
+  @spec details_for_value_id(Connection.t(), String.t()) :: %{atom => String.t()}
+  def details_for_value_id(%Connection{} = provider, value_id),
+    do: details_of(provider, by_value_id(value_id))
+
+  @doc """
+  The row id and the name a page shows (`display_name/2`) of the key of `provider` with
+  the value id `value_id`, `{row_id, name}`, nil for a key that is not there: a page links
+  a key's page by its row id.
   """
   @spec ref(Connection.t(), String.t()) :: {Ecto.UUID.t(), String.t()} | nil
-  def ref(%Connection{} = provider, value_id),
-    do: fetch(provider, dynamic([v], v.value_id == ^value_id))
+  def ref(%Connection{} = provider, value_id) do
+    case fetch(provider, by_value_id(value_id)) do
+      {row_id, line, label} -> {row_id, display_name(label, line)}
+      nil -> nil
+    end
+  end
 
-  defp read(provider, match) do
+  defp by_row(row_id), do: dynamic([v], v.id == ^row_id)
+  defp by_value_id(value_id), do: dynamic([v], v.value_id == ^value_id)
+
+  defp name_of(provider, match) do
     case fetch(provider, match) do
-      {_row_id, line} -> line
+      {_row_id, line, label} -> display_name(label, line)
       nil -> provider.name
+    end
+  end
+
+  defp details_of(provider, match) do
+    case fetch(provider, match) do
+      {_row_id, line, label} when is_binary(label) -> %{identity: line, label: label}
+      {_row_id, line, nil} -> %{identity: line}
+      nil -> %{identity: provider.name}
     end
   end
 
@@ -111,11 +159,11 @@ defmodule Apiary.ModelKeys.Identity do
           on: l.secret_value_id == v.id,
           where: v.secret_id == ^secret_id and v.organisation_id == ^organisation_id,
           where: ^match,
-          select: {v.id, v.hint, l}
+          select: {v.id, v.hint, v.label, l}
       )
 
     case key do
-      {row_id, hint, login} -> {row_id, line(provider.name, hint, login)}
+      {row_id, hint, label, login} -> {row_id, line(provider.name, hint, login), label}
       nil -> nil
     end
   end

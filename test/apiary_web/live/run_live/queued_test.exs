@@ -67,6 +67,9 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
     )
   end
 
+  # The text the page shows, without its ids and links, where a row id may begin with digits.
+  defp page_text(view), do: view |> render() |> LazyHTML.from_fragment() |> LazyHTML.text()
+
   defp text(view, selector),
     do:
       view
@@ -448,7 +451,7 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
                "Waiting for a model key: sign in to ChatGPT again for #{identity}."
 
       assert has_element?(view, ~s{#prepare-machine-why a[href="#{edit}"]}, identity)
-      refute render(view) =~ "key-1"
+      refute page_text(view) =~ ~r/\bkey-\d+\b/
 
       # A refresh that returned no account id leaves the same line: the row says it.
       Repo.update_all(login, set: [sign_in_cause: "no_account"])
@@ -524,7 +527,48 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
         ~p"/#{scope.organisation}/settings/model-providers/#{provider.public_id}/keys/#{value.id}/edit"
 
       assert has_element?(view, ~s{#prepare-machine-why a[href="#{edit}"]}, identity)
-      refute render(view) =~ "key-1"
+      refute page_text(view) =~ ~r/\bkey-\d+\b/
+    end
+
+    @tag needs: [:factory, :secrets]
+    test "names a key with a name by it in the waiting line, as the link to the key",
+         %{conn: conn, scope: scope} do
+      {:ok, provider} =
+        Apiary.Connections.create_provider(scope, %{
+          provider: "anthropic",
+          keys: [%{value_id: "main", value: "sk-ant-queued-page-main"}]
+        })
+
+      value = key_value!(provider, "main")
+
+      Repo.update_all(from(v in Apiary.Secrets.Value, where: v.id == ^value.id),
+        set: [label: "Night runs"]
+      )
+
+      key = run_key!(scope, value)
+
+      {:ok, _choice} =
+        Apiary.ModelChoicesFixtures.put_choice(scope, :workspace, %{provider: provider.public_id})
+
+      {_work_item, queued} = queue!(scope)
+
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^queued.id),
+          set: [model_provider_ids: [provider.id]]
+        )
+
+      now = DateTime.utc_now()
+      :ok = Apiary.ModelKeys.reject([key], [%{credential: "model-1", at: now}], now)
+
+      view = open(conn, workspace_path(scope, "/runs/#{record(queued).number}"))
+
+      assert text(view, "#prepare-machine-why") ==
+               "Waiting for a model key: enter a new value for Night runs."
+
+      edit =
+        ~p"/#{scope.organisation}/settings/model-providers/#{provider.public_id}/keys/#{value.id}/edit"
+
+      assert has_element?(view, ~s{#prepare-machine-why a[href="#{edit}"]}, "Night runs")
     end
 
     @tag needs: [:factory, :secrets]

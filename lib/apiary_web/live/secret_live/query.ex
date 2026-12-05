@@ -100,8 +100,8 @@ defmodule ApiaryWeb.SecretLive.Query do
   `Apiary.Secrets.Secret` with its values. The search matches a secret's name and each
   value's value id, except for a model key, which has the identity line in `identities`
   (by the value's row id, `Apiary.ModelKeys.Identity`) in place of its value id: the
-  search matches the line as the page shows it, and the value id, which the Secrets page
-  does not show for a model key, is not searchable.
+  search matches the key's label and the line as the page shows them, and the value id,
+  which the Secrets page does not show for a model key, is not searchable.
   """
   @spec secrets([struct], t, %{Ecto.UUID.t() => String.t()}) :: [struct]
   def secrets(secrets, %__MODULE__{} = query, identities \\ %{}) do
@@ -111,7 +111,7 @@ defmodule ApiaryWeb.SecretLive.Query do
   end
 
   defp secret_matches?(secret, query, identities) do
-    found?(query.q, [secret.name | Enum.map(secret.values, &value_text(&1, identities))]) and
+    found?(query.q, [secret.name | Enum.flat_map(secret.values, &value_texts(&1, identities))]) and
       case query.values do
         nil -> true
         :one -> length(secret.values) == 1
@@ -144,7 +144,12 @@ defmodule ApiaryWeb.SecretLive.Query do
       end
   end
 
-  defp value_text(value, identities), do: Map.get(identities, value.id) || value.value_id
+  defp value_texts(value, identities) do
+    case Map.fetch(identities, value.id) do
+      {:ok, line} -> [value.label, line]
+      :error -> [value.value_id]
+    end
+  end
 
   defp found?("", _texts), do: true
 

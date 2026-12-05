@@ -13,8 +13,7 @@ defmodule ApiaryWeb.ModelKeyComponents do
   #   * `login/2` and `login_line/1` the sign-in of a key of a provider whose keys are
   #     logins (`Apiary.ModelKeys.Login`), in words;
   #   * `workspace_names/2` and `workspaces_words/1` the workspaces a key serves, in the
-  #     words of the list of keys and of Edit key, and `workspaces_field/1` the field that
-  #     chooses them.
+  #     words of the list of keys, and `workspaces_field/1` the field that chooses them.
   #
   # The module reference leaves out this module of the `factory` feature.
   @moduledoc false

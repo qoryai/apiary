@@ -1178,10 +1178,10 @@ defmodule Apiary.Stacks.SourcesTest do
     end
 
     test "reads a module listed with a path from that path", ctx do
-      nextjs = "modules/software-factory/technologies/nextjs/process.yaml"
+      nextjs = "modules/software-factory/plugins/nextjs/process.yaml"
 
       root =
-        root("[software-factory, {name: nextjs, path: software-factory/technologies/nextjs}]")
+        root("[software-factory, {name: nextjs, path: software-factory/plugins/nextjs}]")
 
       source = template_source(ctx, root, %{"software-factory" => template_file()})
       calls()

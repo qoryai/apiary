@@ -1164,9 +1164,10 @@ callbacks beside `Apiary.Access`), because sealing has no person to check.
   the core (`Apiary.Secrets.list_provider_keys/2`, `:organisation`) with their provider's
   name, "Model provider key" and a mask on each value: they need `factory` and `secrets`,
   not `organisation_variables`, and a person who changes them (`provider.write`) or reads
-  the organisation's secrets sees them; a member does not. Change, add a value, rename and
-  delete go through the core's `Apiary.Connections.add_provider_key/3` to
-  `delete_provider_key/3`, under `provider.write`. Without `organisation_variables` the
+  the organisation's secrets sees them; a member does not. Change value and Delete value
+  go through the core's `Apiary.Connections.set_provider_key/5` and
+  `delete_provider_key/3`, under `provider.write`; a key is added, and its name set, in
+  Organisation settings › Model provider keys. Without `organisation_variables` the
   page has these rows alone, no Variables tab and no way to a secret or a variable of the
   organisation (`ApiaryProWeb.SettingsLive.SecretsAndVariables.shown?/1`).
 
