@@ -133,12 +133,15 @@
 # variable left out as `not_agent` had it been passed as `AGENT_` followed by its name;
 # and a signed request to the run API whose target has the session's number,
 # `?session=<n>`; and an apply item's `methods`, the HTTP methods that the item sets the
-# value on, absent for every method, in a run configuration and in a sealed value.
+# value on, absent for every method, in a run configuration and in a sealed value; and
+# `build_only` on a host credential, the one credential of a run that builds its image
+# that the run's proxy sets until the run switches its image, which may share its host
+# and paths with one credential that is not build_only.
 #
 # The lines after the commit are the files copied byte for byte from that commit, each a
 # path from this directory: a schema under priv/contract/, a fixture of fixtures/<path>
 # under test/fixtures/forager-contract/<path>.
-42f0a413d231bfc001ce9e62ceefec63215baeea
+100a2e3c5f5d2fbf163aa31b20dfdf8708de2d40
 priv/contract/api-format.schema.json
 priv/contract/events/runtime.text.schema.json
 priv/contract/events/runtime.result.schema.json

@@ -533,15 +533,8 @@ defmodule ApiaryWeb.RegistryTokenTest do
 
     test "gains the build's credential and the push path rules for its target and environment image",
          ctx do
-      # shortcut: Forager's run configuration schema in this copy has no `build_only` and
-      # refuses two credentials on one host and path; the document is checked without the
-      # build's credential until the copy of Forager's next schema replaces it.
-      without_build =
-        Map.update!(document(ctx), "credentials", fn credentials ->
-          Enum.reject(credentials, &(&1["name"] == "registry_build"))
-        end)
-
-      assert Apiary.ForagerSchemas.validate("run-configuration.schema.json", without_build) ==
+      # Both registry credentials on one host and path: the build's is `build_only`.
+      assert Apiary.ForagerSchemas.validate("run-configuration.schema.json", document(ctx)) ==
                :ok
 
       username = Credential.username(ctx.run, :registry_build)
