@@ -1042,8 +1042,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   outputs**, the image it built, as steps of the run, with no Start session. Each
   top-level row shows its time and how long it took; the rows inside a step show no
   times. After a failed step, the steps that did not run show as **Skipped** until a
-  step after it runs; **Stop machine** still shows its result. The step that copies the run's work back, and the
-  join and wall steps of the helper session it starts, have no row.
+  step after it runs; **Stop machine** still shows its result. The step that copies the
+  run's work back, and the join and wall steps of the helper session it starts, have no
+  row.
   Owners, admins and members open a step's row to read its output, the last 64 KiB. A
   failed step's row is open, with what happened and no advice, such as “Start the wall
   failed with exit code 125.” “How it ended” in the header shows the same line, or the
@@ -1403,8 +1404,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   **Test**.
 - When the set-up's test run fails, the **Test run** step shows why and what fixes it, by
   cause, with **Run the test** above it. A test run that stopped while its machine was
-  prepared shows “The test run stopped at <step>.”, the cause line of the run's Timeline,
-  and **Open the run's Timeline**. A test run that ended shows how, such as “The test run
+  prepared shows “The test run stopped at <step>.”, the cause line of the run's steps,
+  and **Open the run's steps**. A test run that ended shows how, such as “The test run
   failed after the session started: <reason>.” or “The test run failed: the run's settings
   did not pass a check on the machine (image_unknown).”, with **See the run**. A test run
   that ended before a machine started it shows the fix where the set-up has one: shorten
@@ -1811,7 +1812,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   change it. The member is absent for a run with no target version and for a person's
   version.
 <!-- /feature -->
-- The **Run** list in a run's Timeline shows the run's `push` steps under **Save the
+- The **Run** list on a run's page shows the run's `push` steps under **Save the
   outputs**, as they happen. A failed push opens its row with the step's output, and it does
   not count as a failed preparation.
 <!-- feature: factory -->
@@ -2251,7 +2252,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   “22:14:29”, which links to the event, in place of its time since the run started and
   its number; one legend, **Time** and **Took**, labels the list. A run with no list of
   steps keeps the tab **Timeline**, and Network access keeps each connection's time
-  since the run started.
+  since the run started. The keys j, k, x, g e and the others move across every list of
+  steps in page order, and open a closed step when they move into it. A run Qory Apiary
+  refused has **Start run** failed, with Run refused under it, and the steps after it
+  Skipped; a run that ended with no Run ended, as a lost one, has **Stop the run**
+  Skipped. A queued run shows its list of steps with nothing under it. From a tablet's
+  width the times line up in their column, a connection's time included. Texts that
+  named an event by its number name it by its time, such as “The run reloaded at
+  21:59:14.” and “Last event at 21:59:14.”; a test run that stopped at the machine's
+  start says “The test run stopped at Start machine.”
 
 <!-- feature: workflow_model -->
 - On Workspace settings › Workflows, a stage's card shows a lane for each track that the
@@ -2975,19 +2984,19 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   status 1 when a workspace's render raised or exited.
   Before, it printed the workspaces and the new versions only, and exited with status 0.
 <!-- /feature -->
-- The run page's **Timeline** shows an overview of the run: its stages, a row for each
+- The run page's **Steps** tab shows an overview of the run: its stages, a row for each
   agent, the agents' messages, the artifact versions the run pushed, failures, denials,
   and the tool calls that were the only call running when a network connection was made.
   Each row that has a duration shows it under **Took**, and each row with a line in the
   **Terminal** links to that line. The **Terminal** lists every tool call.
-- A run's Timeline folds each subagent into one row: its agent type, how long it ran or
+- A run's page folds each subagent into one row: its agent type, how long it ran or
   that it is running, its calls, and the first line of its last message. A finished
   subagent is closed and a running one is open. The row's chevron shows or hides the
   subagent's events, which stay in time order among the other agents' events. A link to
   one of those events, or the subagent's lane button, opens the subagent. The x and
   Shift+x keys move to the next and previous denied call, including one inside a closed
   subagent, and open that subagent.
-- A run's Timeline loads more rows only through **Load earlier** and **Load newer**, so j,
+- A run's page loads more rows only through **Load earlier** and **Load newer**, so j,
   k and x work on a run with more than 300 items. The buttons count only events, and show
   no count of 0. The window drops rows only past 600 rows on the page, so **Load newer**
   skips no row.
@@ -3616,7 +3625,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   step read “Outputs saved” for an image that was not saved, or had no row, and Build
   the image was green. A long image reference wraps inside the step's column instead of
   covering **Details**.
-- Where the run's Terminal is hidden from a reader, the run's Timeline, header and
+- Where the run's Terminal is hidden from a reader, the run's events, header and
   Details show no text of the session: no prompt, text, command, argument, tool input or
   output, subagent message, notification message, or error. Each row keeps its kind,
   tool, agent, status, times and counts. Before, the run page showed these texts beside
@@ -3712,9 +3721,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   number, and **Take in again** has the title “Brings back the work item from another
   workspace”. Before, both showed “#” with no number.
 <!-- /feature -->
-- The keyboard shortcuts popover on a run's Timeline tab shows each description beside
+- The keyboard shortcuts popover on a run's Steps tab shows each description beside
   its key, inside the popover. Before, each description was outside the popover's right
-  edge, one word per line, over the Timeline.
+  edge, one word per line, over the list.
 - The Policy page's Keys panel shows its keys and their descriptions as a plain list, as
   wide as the panel. Before, the list had a second box inside the panel, with the border,
   background, shadow and width of the Timeline's keyboard shortcuts popover.
@@ -3783,7 +3792,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   enrolment code's prefix. Before, a token that contained one of them could leave up to
   39 of its 43 characters in the log line.
 - The log filter replaces a run key, `qrk_`, and its signature, and a diagnostics key's
-  enrolment code, `qecd_`. The run page's header and the **Run** list in its Timeline
+  enrolment code, `qecd_`. The run page's header and its **Run** list
   show a pool's reason for releasing a machine through the same filter.
 - A prebuild's image is accepted only at the place Qory Apiary sent the prebuild, so one
   organisation's build cannot make another organisation's runs start in its image.

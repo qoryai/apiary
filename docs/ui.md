@@ -2055,11 +2055,12 @@ A run is a work surface (`ApiaryWeb.RunLive.Show`, width `work`): the column tak
 width, and from 1280 px the **Details rail** (280 px, sticky under the top bar, scrolling
 separately) sits beside it on every tab, Terminal too; below 1280 px Details is a button
 under the header. The Steps tab's content, the Run list included, stops at 72rem,
-left aligned, so a row's time stays near it; the Details rail, the header and the tabs stay
-where they are, and Network access and Terminal keep the column's whole width. The terminal
-takes the whole window through Focus (The terminal, below). The top bar's breadcrumb ends with Runs, a link to the list,
-and `Run 14`, a link to the Steps tab on the other tabs; the run's target is on its meta line, not in the breadcrumb, and the
-page draws no other breadcrumb.
+left aligned, so a row's time stays near it; the Details rail, the header and the tabs
+stay where they are, and Network access and Terminal keep the column's whole width. The
+terminal takes the whole window through Focus (The terminal, below). The top bar's
+breadcrumb ends with Runs, a link to the list, and `Run 14`, a link to the Steps tab on
+the other tabs; the run's target is on its meta line, not in the breadcrumb, and the page
+draws no other breadcrumb.
 
 A run's address, `/:org/:workspace/runs/:run_id`, has the run's number, one count
 for each workspace, from 1 (`Apiary.Runs.Run`, `number`). A work item that moves into a
@@ -2101,7 +2102,8 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   either page. After the press, the run's state reads "Cancelling" until the run ends
   (`ApiaryWeb.RunCancelComponents.cancelling?/1`); a lost run that may still attach again
   reads "Cancelling" too. Every place that shows the run's state uses the word: the run
-  page's header, Details and Timeline heading, the runs list's row and preview, a
+  page's header, Details and the heading of its list of steps, the runs list's row and
+  preview, a
   machine's runs, a target's last runs, the last run on Repositories and on the
   overview's Active targets, the runs that reached a destination on Network access,
   Search or jump to, and on its work item's page the run's line, its row in the take in's
@@ -2141,13 +2143,12 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   else the lines of a deleted provider. A key of that provider that needs a new value is
   not told, so the line never has "or needs a new key". On the work item's page, the
   run's row on Explore and the stage's round show the same line in place of the run's
-  state, the number a link where the reader
-  may read the workspace of the run that continues it. For a run that a failed step of its preparation stopped, the line states
-  what happened at that step, with no advice, such as "Start the
-  wall failed with exit code 125.", on every pool. Else the line is the last result of its
-  timeline that was no success, else its
-  last failed turn or tool, in one cut line whole on hover, with "Jump to it", the
-  timeline at that item. A run with a failed push or copy step looks only at the newest
+  state, the number a link where the reader may read the workspace of the run that
+  continues it. For a run that a failed step of its preparation stopped, the line states
+  what happened at that step, with no advice, such as "Start the wall failed with exit
+  code 125.", on every pool. Else the line is the last result of its events that was no
+  success, else its last failed turn or tool, in one cut line whole on hover, with "Jump
+  to it", the Steps tab at that item. A run with a failed push or copy step looks only at the newest
   of its results and failed turns, and shows that item if it is a failure. Else a run
   whose push failed shows what happened at the push, with no advice, such as "Push work
   to git.example.com/acme/web-shop failed with exit code 1." A prebuild whose image was
@@ -2166,7 +2167,8 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   started) or that continues no run has no line. The line never shows the event's `fix`
   or `cause`, and an open page reads the event again when a session's agent starts or a
   session exits.
-- **The tabs**, Timeline, Terminal and Network access, stick under the top bar; each is a
+- **The tabs**, Steps (Timeline on a page with no Run list), Terminal and Network access,
+  stick under the top bar; each is a
   live action of the one LiveView, so a tab is a patch. Terminal is the log's
   (`run.read_log`): for a reader who may not read it, as where an edition hides the run's
   Terminal, there is no tab, no Raw log or Download log, no Terminal on Details, and the
@@ -2218,7 +2220,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   Overview's rows, Network access's hits and ⌘K's results), in a
   sentence too (`{:bdi, title}` of `ApiaryWeb.RichText`); a tooltip, the page's `<title>`,
   an `aria-label` and an announcement hold them as plain text.
-- **The Timeline is an overview of the run** (`Apiary.Runs.Record.Overview`). It lists
+- **The events are an overview of the run** (`Apiary.Runs.Record.Overview`). They are
   the run's and the sessions' events, one row per agent, the agents' texts, the artifact
   versions the run pushed, failures and denials, and each tool call that was the only
   open call at a connection. A routine tool call, one that finished or still runs with
@@ -2227,7 +2229,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   no end after its session or the run ended, is listed. A call to the subagent tool
   (`Task` or `Agent`) follows the same rule, as its subagent has a row. Thinking has no
   row.
-- **The Timeline's rows are one line each.** A tool row is the tool and the first line
+- **The events' rows are one line each.** A tool row is the tool and the first line
   of its `summary`, the part of its input Forager selects, never words Qory Apiary makes
   from a tool's name; a denied tool reads "Not run: denied"; a call with connections
   inside reads "only open call at a connection" under it. A text of the session is a
@@ -2258,11 +2260,11 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   subagent open, Main session and Pushed rows included, and the same on every tab: "Steps
   6" on a failed run with eight step rows. An allowed connection outside a call counts
   only while Connections inline is on. The Run list's step rows do not count.
-- **For a reader who may not read the log** the Timeline lists the same rows, with the
+- **For a reader who may not read the log** the Steps tab lists the same rows, with the
   same count, by their labels: no Terminal ›, and no text of the session, such as a
   prompt, a text, a call's summary, input or output, a subagent's message, the Main
   session's last text or a notification's message.
-- **Connections inline.** The switch above the Timeline (`?cx=1`) lists the allowed
+- **Connections inline.** The switch above the list of steps (`?cx=1`) lists the allowed
   connections outside a call as rows, and shows those inside a call under it; it is off
   when the page opens. A denied connection shows whether the switch is on or off, next to
   its tool call when it was the only open call, so a denial is always beside its cause.
@@ -2271,17 +2273,20 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   chevron, the content indented beside it, code with a faint label and no border, a
   connection line with a plain glyph and no row tint, the prompt as quoted text with a
   rule.
-- **The time columns.** From 1280 px the tab has two fixed, right-aligned columns in
+- **The time columns.** From 768 px the tab has two fixed, right-aligned columns in
   tabular numbers, so the Run list's rows, the event rows and the connection rows line
   up: Time, the time of day to the second, "22:14:29", and Took, how long the row took.
   Every duration of an event row is in Took, never beside its label. An event row's time
   is its link (`?seq=`, which `c` copies), with the date and time to the millisecond in
-  its title; the row shows no event number, which the run's record keeps. One small faint
+  its title; the row shows no event number, which the run's record keeps. A row with no
+  Took keeps the column's width, so every time lines up. From 1280 px one small faint
   legend labels the columns, at the right above the Run list's rows ("Time", "Took"); a
-  page with no Run list has it above its events. A faint band covers the row under the
-  pointer, so the eye can follow it to the time. Below 1280 px a row sets out its times
-  without columns or a legend; a connection keeps its time after its outcome. Network
-  access keeps each connection's time since the run's start.
+  page with no Run list has it above its events; and a faint band covers the row under
+  the pointer, so the eye can follow it to the time. Below 768 px a row sets out its
+  times without columns or a legend; a connection keeps its time after its outcome, on
+  the line of its host. The time of the row a `?seq=` link points at is in the accent,
+  for a connection too. Network access keeps each connection's time since the run's
+  start.
 - **The Run list** is the Steps tab's one list (`ApiaryWeb.PreparationComponents`, from
   `Apiary.Runs.Preparation`): the run's steps, with the run's events under the step they
   happened in, and no second list of events below it, whether the run failed before a
@@ -2349,9 +2354,9 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   8. "Waiting for build-pool to run it." otherwise.
 
   The page of a queued run has no duration in its header. Details has a Workflow row,
-  for a queued run alone, Arguments and Run id on the machine read n/a, and the empty
-  Timeline shows "Waiting for the run to start" and "Listening for the run's first
-  event." with no sentence that Forager pinged. Run id on the machine stays n/a for a run
+  for a queued run alone, Arguments and Run id on the machine read n/a, and the Steps
+  tab has its list of steps, with Queue run running, and nothing under it. Run id on the
+  machine stays n/a for a run
   that ended while it waited. At the claim the page becomes the page of
   the run the pool registered, without a reload. A run that ends while it waits keeps
   its number: Cancelled when its work item was closed or undone, or a prebuild was
@@ -2388,8 +2393,10 @@ Forager claimed for the run, when it claimed one, under "Machine id".
      s`) is no row: its lines are Start machine's, after a first line, `create machine
      14.8 s`, at the time of `dispatched`, with the seconds from `dispatched` to that step's
      start, written only when the step started no later than the redemption. Start
-     machine is failed once that step failed, and has the events made while that step ran. It also has, for an instance admin, the
-     machine type the pool started, "Started as (instance admins)" and the type its starter
+     machine is failed once that step failed, and has the events made while that step
+     ran; a second step of kind `machine` has no row either, and its events are under
+     Start machine. It also has, for an instance admin, the machine type the pool
+     started, "Started as (instance admins)" and the type its starter
      reported, absent while it reported none, then the machine log, numbered with no
      times; anyone else sees neither. With no machine log recorded, an instance admin reads
      "No machine log has arrived." until a day has passed since the claim (the least the
@@ -2406,13 +2413,15 @@ Forager claimed for the run, when it claimed one, under "Machine id".
      between two steps it has the word Running and no clock. A step of kind `fetch` is
      Clone the repository, `compose` Compose the harness, `image` Pull the images, `build`
      Build the image, `setup` Set up the dev container, `join` Start the agent, `wall`
-     Start the wall and `machine` Start the machine (a run no pool claimed has this step
+     Start the wall and `machine` Start machine (a run no pool claimed has this step
      here); a step of any other kind has qory's
      name, its first letter in upper case, or "Step" and its number when only its exit is
      recorded.
   5. **Start run**: the run's start, one moment, so it has a time and no duration. It is
      green once the run started, as on a run whose preparation failed after the start,
-     and opens to Run started and Policy applied. It is open when it appears.
+     and opens to Run started and Policy applied. It is open when it appears. A run
+     Qory Apiary refused (`Apiary.Runs.Run.refused?/1`) has Start run failed, with Run
+     refused under it, so the rows after it are Skipped.
   6. **Start session 1**, **Start session 2** and on, one for each agent session. An agent
      session is every session except a bare one and one whose wall failed. A bare session
      is a helper session that `qory run` starts with no runtime, whose
@@ -2471,8 +2480,9 @@ Forager claimed for the run, when it claimed one, under "Machine id".
        earlier is in the list of the first loaded row, Load newer in the list of the
        last, and the page keeps 600 rows across all lists; when the loaded rows start
        later in the run, Start run is open with no event in it, as an earlier session is.
-       The keys j and k move inside one list, and g e goes to the last row of the list
-       with the run's latest loaded row. A session with no exit on a run that ended shows
+       The keys j, k, x, g e and the others move across every list of the page in page
+       order, and open a closed step when focus moves into it; g e goes to the run's
+       latest loaded row. A session with no exit on a run that ended shows
        Cancelled. A run with no session's start at all, from an older record, has one
        Start session whose Run the agent has Finished, Result and Model alone, and its
        events under the last step that started before them.
@@ -2542,7 +2552,9 @@ Forager claimed for the run, when it claimed one, under "Machine id".
      that row.
   7. **Stop the run**: the run's end, one moment, so it has a time and no duration. It is
      green once the run ended, whatever its end, and opens to Run ended, which has the
-     exit and the run's duration. It is open when it appears.
+     exit and the run's duration. It is open when it appears. A run that ended with no
+     Run ended, as one marked lost or ended by its starter's report, has Stop the run as
+     a grey row with the word Skipped.
   8. **Stop machine**, last, shows what the pool's starter reported about the removal
      of the machine (`PreparationComponents.clean_up/3`). It starts at the end of the
      run's dispatch, or the run's end, and takes the time to the starter's `gone` report.
