@@ -364,6 +364,49 @@ defmodule Apiary.Dispatches.BuildInRunTest do
       assert stopped(build.dispatch_run) == {line, nil}
     end
 
+    # The line of each code that says on whose side the cause is, for the shop at `path`
+    # and the run that built, number `number`, after "The run did not start, because".
+    defp side_line("build_config_missing", path, _number),
+      do:
+        "#{path} has no development container configuration. " <>
+          "Add one on its default branch, for example .devcontainer/devcontainer.json."
+
+    defp side_line("build_config_refused", path, number),
+      do:
+        "the development container configuration of #{path} asks for something Qory does not build, " <>
+          "for example dockerComposeFile. Change it to name an image or a Dockerfile; " <>
+          "run ##{number}'s log shows what was refused."
+
+    defp side_line("build_commands_failed", path, number),
+      do:
+        "a build command in the development container configuration of #{path} failed. " <>
+          "Fix it; run ##{number}'s log shows which command and why."
+
+    defp side_line("build_platform_failed", path, _number),
+      do:
+        "Qory could not prepare the environment for repository #{path}. " <>
+          "Nothing in #{path} needs to change."
+
+    for reason <-
+          ~w(build_config_missing build_config_refused build_commands_failed build_platform_failed) do
+      test "#{reason}: the run that built and the held run get its line, with no fix", ctx do
+        reason = unquote(reason)
+        build = build_handed_over!(ctx.scope, ctx.place.key)
+        held = queued(target_work_item!(ctx.scope, build.collection))
+        fails!(ctx, build, reason)
+
+        assert %DispatchRun{state: :ended, end_cause: :build_failed} = Repo.reload!(held)
+
+        line =
+          "The run did not start, because " <>
+            side_line(reason, build.collection.target_path, build.run.number)
+
+        assert stopped(held) == {line, nil}
+        assert stopped(build.dispatch_run) == {line, nil}
+        refute line =~ "could not be built"
+      end
+    end
+
     test "a build past its time is Qory's", ctx do
       build = build_handed_over!(ctx.scope, ctx.place.key)
       held = queued(target_work_item!(ctx.scope, build.collection))
@@ -497,7 +540,33 @@ defmodule Apiary.Dispatches.BuildInRunTest do
       assert stored_points(build.dispatch_run) == point
     end
 
-    for reason <- ~w(prebuild_failed prebuilt_image_too_large environment_image_missing) do
+    for reason <-
+          ~w(build_config_missing build_config_refused build_commands_failed build_platform_failed) do
+      @tag needs: [:factory, :registry, :workflow_model]
+      test "#{reason}: the held run and the run that built store its line", ctx do
+        reason = unquote(reason)
+        build = build_handed_over!(ctx.scope, ctx.place.key)
+        held = queued(target_work_item!(ctx.scope, build.collection))
+        _run = attach!(ctx, build)
+        exit!(ctx, build, %{"state" => "failed", "reason" => reason, "exit_code" => 1})
+
+        point = [
+          %{
+            "text" =>
+              "The run stopped: it did not start, because " <>
+                side_line(reason, build.collection.target_path, build.run.number),
+            "action" => "run_again"
+          }
+        ]
+
+        assert stored_points(held) == point
+        assert stored_points(build.dispatch_run) == point
+      end
+    end
+
+    for reason <- ~w(build_config_missing build_config_refused build_commands_failed
+                     build_platform_failed prebuild_failed prebuilt_image_too_large
+                     environment_image_missing) do
       test "Explore's tab of the run that built and of the held run, after #{reason}", ctx do
         reason = unquote(reason)
         build = build_handed_over!(ctx.scope, ctx.place.key)

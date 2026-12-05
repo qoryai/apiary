@@ -1612,6 +1612,43 @@ defmodule Apiary.Runs.PreparationTest do
       assert text == what <> " " <> missing
     end
 
+    test "a failed build with a code that says the side: the code's line, naming this run",
+         ctx do
+      %{run: run} = handed_over_fixture(ctx.scope, ctx.key)
+
+      run =
+        project!(run, [
+          step_started(1, 1, "build environment image", "build_join"),
+          step_exited(2, 1, "failed", 1)
+        ])
+
+      run = %{run | target_path: "acme/shop"}
+      n = "##{run.number}"
+
+      for {reason, fix} <- [
+            {"build_config_missing",
+             "acme/shop has no development container configuration. Add one on its default " <>
+               "branch, for example .devcontainer/devcontainer.json."},
+            {"build_config_refused",
+             "The development container configuration of acme/shop asks for something Qory " <>
+               "does not build, for example dockerComposeFile. Change it to name an image or " <>
+               "a Dockerfile; run #{n}'s log shows what was refused."},
+            {"build_commands_failed",
+             "A build command in the development container configuration of acme/shop " <>
+               "failed. Fix it; run #{n}'s log shows which command and why."},
+            {"build_platform_failed",
+             "Qory could not prepare the environment for repository acme/shop. Nothing in " <>
+               "acme/shop needs to change."}
+          ] do
+        assert %{stopped: %{what: what, fix: ^fix, text: text}} =
+                 Preparation.read(ctx.scope, %{run | reason: reason})
+
+        assert what == "Build the environment image failed with exit code 1.", reason
+        assert text == what <> " " <> fix
+        refute fix =~ "reads the cause"
+      end
+    end
+
     test "a step with only its exit: no name and no start, named by its number", ctx do
       run = ctx.scope |> run_fixture() |> project!([step_exited(1, 1, "failed", 2)])
 

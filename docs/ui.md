@@ -2788,8 +2788,9 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   `environment_image_missing` "image to build from not found". `prebuild_failed` is the
   code of builds recorded before the four codes that say the side, and reads
   "environment image build failed".
-  The cause line of the failed step, after "Build the environment image failed with exit
-  code 1.", reads, by the code:
+  The fix of the failed step's cause line (`Apiary.Runs.Preparation`), which the
+  diagnostics document and the set-up's test run show after "Build the environment image
+  failed with exit code 1.", reads, by the code:
   - `build_config_missing`: "northwind/storefront has no development container
     configuration. Add one on its default branch, for example
     .devcontainer/devcontainer.json.";
@@ -2809,7 +2810,8 @@ Forager claimed for the run, when it claimed one, under "Machine id".
     registry. Contact support with run #128.";
   - `prebuild_failed` keeps "A workspace admin reads the cause in the step's output.".
 
-  "#128" is the run itself, so it has no link there. The work item of that run, and of each run that waited for its build, shows after "The run
+  "#128" is the run itself, so it has no link there. The run page shows the first
+  sentence alone in the step and the code's words in the header. The work item of that run, and of each run that waited for its build, shows after "The run
   stopped:" a line by how the build ended, with no fix, so the card asks for another
   round, which builds again (`Apiary.Stages.StopCause`):
   - `build_config_missing`: "it did not start, because northwind/storefront has no

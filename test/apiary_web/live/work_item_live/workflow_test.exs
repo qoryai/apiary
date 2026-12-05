@@ -7078,6 +7078,54 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, ~s|#{point} a[href="#{path}"]|, "##{built.number}")
     end
 
+    # The lines of a failed build that say the side and name the run that built, `number`.
+    defp side_lines(number),
+      do: [
+        "The run stopped: it did not start, because the development container configuration of " <>
+          "acme/shop asks for something Qory does not build, for example dockerComposeFile. " <>
+          "Change it to name an image or a Dockerfile; run ##{number}'s log shows what was refused.",
+        "The run stopped: it did not start, because a build command in the development container " <>
+          "configuration of acme/shop failed. Fix it; run ##{number}'s log shows which command and why."
+      ]
+
+    @tag needs: [:factory, :workflow_model, :observability]
+    test "links the run that built in a line that says the side of a failed build", %{
+      conn: conn,
+      scope: scope
+    } do
+      built = Apiary.RunEventsFixtures.run_fixture(scope)
+      path = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{built.number}"
+      point = "#work-item-needs-point-1"
+
+      for text <- side_lines(built.number) do
+        work_item = stopped_escalated!(scope, %{"text" => text})
+        {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
+
+        assert line(view, point) == text <> " Run another round."
+        assert has_element?(view, ~s|#{point} a[href="#{path}"]|, "##{built.number}")
+      end
+    end
+
+    test "has no run's page in a line that says the side for a reader who may not read runs",
+         %{scope: scope} do
+      built = Apiary.RunEventsFixtures.run_fixture(scope)
+      [text | _] = side_lines(built.number)
+      work_item = stopped_escalated!(scope, %{"text" => text})
+      path = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{built.number}"
+
+      run_paths = fn ->
+        Workflow.page(scope, Repo.get!(WorkItem, work_item.id)).escalation.run_paths
+      end
+
+      assert run_paths.() == %{built.number => path}
+
+      previous = Application.get_env(:apiary, :features)
+      Application.put_env(:apiary, :features, Apiary.Features.enabled() -- [:observability])
+      on_exit(fn -> Application.put_env(:apiary, :features, previous) end)
+
+      assert run_paths.() == %{}
+    end
+
     @tag needs: [:factory, :workflow_model, :observability]
     test "leaves a number plain that names no run of the workspace", %{conn: conn, scope: scope} do
       work_item = stopped_escalated!(scope, %{"text" => build_line(9999)})

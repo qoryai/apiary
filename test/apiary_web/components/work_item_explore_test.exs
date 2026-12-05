@@ -3344,6 +3344,20 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       }
 
       for {exit_reason, body} <- [
+            {"build_config_missing",
+             "acme/shop has no development container configuration. " <>
+               "Add one on its default branch, for example .devcontainer/devcontainer.json. " <>
+               "Run Explore again."},
+            {"build_config_refused",
+             "The development container configuration of acme/shop asks for something Qory does not build, " <>
+               "for example dockerComposeFile. Change it to name an image or a Dockerfile; " <>
+               "run #15's log shows what was refused. Run Explore again."},
+            {"build_commands_failed",
+             "A build command in the development container configuration of acme/shop failed. " <>
+               "Fix it; run #15's log shows which command and why. Run Explore again."},
+            {"build_platform_failed",
+             "Qory could not prepare the environment for repository acme/shop. " <>
+               "Nothing in acme/shop needs to change. Run Explore again."},
             {"prebuild_failed",
              "The environment for acme/shop could not be built. " <>
                "Its development container configuration, for example .devcontainer/devcontainer.json, " <>
@@ -3378,7 +3392,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         assert text(html, "#work-item-explore-none-h") == "The run did not start."
         assert texts(html, "#work-item-explore-none p") == ["The run did not start.", body]
 
-        if exit_reason == "prebuild_failed" do
+        if exit_reason in ~w(build_config_refused build_commands_failed prebuild_failed) do
           assert attr(html, "#work-item-explore-none a", "href") == ["/8wonders/main/runs/15"]
           assert texts(html, "#work-item-explore-none a") == ["#15"]
         else
@@ -3388,30 +3402,36 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     end
 
     test "a held run's build line names the run that built in plain text where the reader may not read it" do
-      r =
-        run(%{
-          id: nil,
-          path: nil,
-          state: :failed,
-          outcome: :error,
-          end_cause: :build_failed,
-          build: %{
-            number: 15,
-            workspace_id: nil,
-            target: "acme/shop",
+      for {exit_reason, ending} <- [
+            {"prebuild_failed", "run #15's log shows why."},
+            {"build_config_refused", "run #15's log shows what was refused."},
+            {"build_commands_failed", "run #15's log shows which command and why."}
+          ] do
+        r =
+          run(%{
+            id: nil,
             path: nil,
-            exit_state: "failed",
-            exit_reason: "prebuild_failed"
-          },
-          proposal: nil,
-          started_at: nil,
-          ended_at: ago(3600),
-          duration: nil
-        })
+            state: :failed,
+            outcome: :error,
+            end_cause: :build_failed,
+            build: %{
+              number: 15,
+              workspace_id: nil,
+              target: "acme/shop",
+              path: nil,
+              exit_state: "failed",
+              exit_reason: exit_reason
+            },
+            proposal: nil,
+            started_at: nil,
+            ended_at: ago(3600),
+            duration: nil
+          })
 
-      html = tab(work_item(%{number: 97, status: :no_result, run: r}))
-      assert Enum.at(texts(html, "#work-item-explore-none p"), 1) =~ "run #15's log shows why."
-      assert count(html, "#work-item-explore-none a") == 0
+        html = tab(work_item(%{number: 97, status: :no_result, run: r}))
+        assert Enum.at(texts(html, "#work-item-explore-none p"), 1) =~ ending
+        assert count(html, "#work-item-explore-none a") == 0
+      end
     end
 
     test "the run that built, whose build failed: the same line, its number linked" do
@@ -3443,6 +3463,35 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       assert "/8wonders/main/runs/15" in attr(html, "#work-item-explore-none p a", "href")
       refute html =~ "ended with an error"
+    end
+
+    test "the run that built, whose build command failed: its line, its number linked" do
+      r =
+        run(%{
+          state: :failed,
+          outcome: :error,
+          end_cause: :run_ended,
+          build: %{
+            number: 15,
+            workspace_id: nil,
+            target: "acme/shop",
+            path: "/8wonders/main/runs/15",
+            exit_state: "failed",
+            exit_reason: "build_commands_failed"
+          },
+          proposal: nil
+        })
+
+      html = tab(work_item(%{number: 97, status: :no_result, run: r}))
+
+      assert text(html, "#work-item-explore-none-h") == "The run ended without a result (Run 12)."
+
+      assert Enum.at(texts(html, "#work-item-explore-none p"), 1) ==
+               "A build command in the development container configuration of acme/shop failed. " <>
+                 "Fix it; run #15's log shows which command and why. Run Explore again."
+
+      assert "/8wonders/main/runs/15" in attr(html, "#work-item-explore-none p a", "href")
+      assert "#15" in texts(html, "#work-item-explore-none p a")
     end
 
     # A held run whose run that built is not found: one lost before a claim registered it.

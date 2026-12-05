@@ -212,6 +212,10 @@ defmodule ApiaryWeb.RunComponentsTest do
       pot = File.read!(Path.expand("../../../priv/gettext/default.pot", __DIR__))
 
       for {reason, words} <- [
+            {"build_config_missing", "no development container configuration"},
+            {"build_config_refused", "development container configuration not accepted"},
+            {"build_commands_failed", "a build command failed"},
+            {"build_platform_failed", "environment could not be prepared"},
             {"prebuild_failed", "environment image build failed"},
             {"prebuilt_image_too_large", "environment image too large"},
             {"environment_image_missing", "image to build from not found"}
