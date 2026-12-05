@@ -1128,8 +1128,8 @@ defmodule ApiaryWeb.NodeLive.GatewayTest do
       {:ok, lv, _html} = live(conn, "/#{scope.organisation.slug}/audit-log")
       render_async(lv)
 
-      assert text(lv, "#entry-#{created.id}-change") == "Gateway #{gateway.public_id}"
-      assert text(lv, "#entry-#{pooled.id}-change") == "Pool #{pool.public_id}"
+      assert text(lv, "#entry-#{created.id}-change") == "Gateway edge-01"
+      assert text(lv, "#entry-#{pooled.id}-change") == "Pool spot-runners"
     end
   end
 end

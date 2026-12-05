@@ -1408,6 +1408,11 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   def change(:"access_key.add", _before, %{"key_id" => key_id}, _details),
     do: [{:m, key_id}]
 
+  # A node created: its kind and the name it was created with, else its id.
+  def change(:"node.create", _before, %{"kind" => kind, "name" => name}, _details)
+      when is_binary(name) and name != "",
+      do: [[kind_word(kind), " ", name]]
+
   def change(:"node.create", _before, %{"kind" => kind, "public_id" => id}, _details),
     do: [[kind_word(kind), " ", {:m, id}]]
 
