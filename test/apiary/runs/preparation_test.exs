@@ -1666,6 +1666,47 @@ defmodule Apiary.Runs.PreparationTest do
       end
     end
 
+    test "a failed build whose log retention deleted: no fix that points to the log", ctx do
+      %{run: run} = handed_over_fixture(ctx.scope, ctx.key)
+
+      run =
+        project!(run, [
+          step_started(1, 1, "build environment image", "build_join"),
+          step_exited(2, 1, "failed", 1)
+        ])
+
+      run = %{run | target_path: "acme/shop", log_pruned_at: DateTime.utc_now()}
+
+      deleted =
+        "The step's output was deleted under the workspace's log retention, so the cause " <>
+          "is no longer shown."
+
+      to_log = ~w(build_config_refused build_commands_failed prebuild_failed)
+
+      kept = [
+        {"build_config_missing", "acme/shop has no development container configuration."},
+        {"build_platform_failed", "Qory could not prepare the environment for repository"},
+        {"prebuilt_image_too_large", "The environment image of acme/shop is larger"},
+        {"environment_image_missing", "The image this build starts from is no longer"}
+      ]
+
+      assert Enum.sort(to_log ++ Enum.map(kept, &elem(&1, 0))) ==
+               Enum.sort(Apiary.Dispatches.RunEnd.build_failures())
+
+      # A fix that points to the run's log gives way to the retention line.
+      for reason <- to_log do
+        assert %{stopped: %{fix: ^deleted}} =
+                 Preparation.read(ctx.scope, %{run | reason: reason}),
+               reason
+      end
+
+      # A fix that does not point to the log stays.
+      for {reason, start} <- kept do
+        assert %{stopped: %{fix: fix}} = Preparation.read(ctx.scope, %{run | reason: reason})
+        assert String.starts_with?(fix, start), reason
+      end
+    end
+
     test "a step with only its exit: no name and no start, named by its number", ctx do
       run = ctx.scope |> run_fixture() |> project!([step_exited(1, 1, "failed", 2)])
 

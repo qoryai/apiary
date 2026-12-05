@@ -1260,7 +1260,8 @@ defmodule Apiary.Runs.Preparation do
   # line, the same as on the work item (`Apiary.Stages.StopCause.build_failure/1`), with
   # this run's number. An image too large, or a missing image to build from: the step's
   # output shows a build that worked, or none, so it does not say why. `prebuild_failed`
-  # keeps the step's fix.
+  # keeps the step's fix. Once retention deleted the run's log lines, a line that points
+  # to the log is not shown: the step's fix says the output was deleted.
   defp build_fix(%Run{reason: "build_config_missing", target_path: target})
        when is_binary(target),
        do:
@@ -1269,7 +1270,9 @@ defmodule Apiary.Runs.Preparation do
            target: target
          )
 
-  defp build_fix(%Run{reason: "build_config_refused", target_path: target} = run)
+  defp build_fix(
+         %Run{reason: "build_config_refused", target_path: target, log_pruned_at: nil} = run
+       )
        when is_binary(target),
        do:
          gettext(
@@ -1278,7 +1281,9 @@ defmodule Apiary.Runs.Preparation do
            run: Run.number_ref(run)
          )
 
-  defp build_fix(%Run{reason: "build_commands_failed", target_path: target} = run)
+  defp build_fix(
+         %Run{reason: "build_commands_failed", target_path: target, log_pruned_at: nil} = run
+       )
        when is_binary(target),
        do:
          gettext(

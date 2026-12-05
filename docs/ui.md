@@ -2810,10 +2810,14 @@ Forager claimed for the run, when it claimed one, under "Machine id".
     registry. Contact support with run #128.";
   - `prebuild_failed` keeps "A workspace admin reads the cause in the step's output.".
 
-  "#128" is the run itself, so it has no link there. The run page shows the first
-  sentence alone in the step and the code's words in the header. The work item of that run, and of each run that waited for its build, shows after "The run
-  stopped:" a line by how the build ended, with no fix, so the card asks for another
-  round, which builds again (`Apiary.Stages.StopCause`):
+  "#128" is the run itself, so it has no link there. Once retention deleted the run's log
+  lines, `build_config_refused`, `build_commands_failed` and `prebuild_failed` show the
+  retention line as the fix instead: "The step's output was deleted under the
+  workspace's log retention, so the cause is no longer shown." The run page shows only
+  "Build the environment image failed with exit code 1." in the step, and the code's
+  words in the header. The work item of that run, and of each run that waited for its
+  build, shows after "The run stopped:" a line by how the build ended, with no fix, so
+  the card asks for another round, which builds again (`Apiary.Stages.StopCause`):
   - `build_config_missing`: "it did not start, because northwind/storefront has no
     development container configuration. Add one on its default branch, for example
     .devcontainer/devcontainer.json.";
