@@ -639,21 +639,56 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     accept = accept?(result, switch)
     start = if accept, do: Map.get(controls, :start)
 
+    points =
+      points(get(escalation, :points), Map.merge(controls, %{accept: accept, start: start}))
+
     %{
       cause: cause,
       accept: accept,
       start: start,
-      points:
-        points(get(escalation, :points), Map.merge(controls, %{accept: accept, start: start})),
+      points: points,
       round: get(escalation, :round),
       run: run,
       # The id of the run in the queue (`Apiary.Dispatches.DispatchRun`) that the versions
       # it pushed name (`ApiaryWeb.RunOutputs`).
       run_id: get(get(escalation, :run), :id),
       harness_path: harness_path(scope, get(escalation, :set_up_step)),
+      run_paths: run_paths(scope, cause, points),
       return_to: get(escalation, :return_to)
     }
   end
+
+  # The pages of the runs that a stopped run's points name as "run #15", by number
+  # (`Apiary.Stages.StopCause`): the run that built its environment, or the run to give
+  # support. That run is often another work item's, so it is found by its number in the
+  # work item's workspace, where the reader may read runs (`View.run_path/2`). None for an
+  # escalation of another cause, whose points a run may have written.
+  defp run_paths(%Scope{workspace: %{id: workspace_id}} = scope, :run_stopped, points) do
+    numbers =
+      for %{} = point <- points,
+          line <- [point.text, point[:fix]],
+          is_binary(line),
+          [digits] <- Regex.scan(~r/(?<=\brun #)\d+/, line),
+          {number, ""} = Integer.parse(digits),
+          uniq: true,
+          do: number
+
+    rows =
+      if numbers == [],
+        do: [],
+        else:
+          Repo.all(
+            from r in Run,
+              where: r.workspace_id == ^workspace_id and r.number in ^numbers,
+              select: %{number: r.number, workspace_id: r.workspace_id}
+          )
+
+    ctx = %{scope: scope, readable: View.readable(scope, Enum.map(rows, & &1.workspace_id))}
+
+    for row <- rows, path = View.run_path(ctx, row), into: %{}, do: {row.number, path}
+  end
+
+  defp run_paths(_scope, _cause, _points), do: %{}
 
   # The escalation with `entry`, the name of the entry of `stage`'s sequence that the
   # escalated run ran, else its workflow; nil with no run.

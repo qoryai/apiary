@@ -779,25 +779,56 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   attr :line, :string, required: true
   attr :path, :any, default: nil, doc: "the set-up step Harness, where the fix is on it"
+  attr :runs, :map, default: %{}, doc: "the paths of the runs the line names, by number"
 
   # A line of text, escaped; the words "the set-up step Harness" link to that step where
-  # the fix is on it.
+  # the fix is on it, and the number of each run it names, "run #15", to that run's page
+  # where `runs` has it (`run_links/2`).
   defp gap_line(assigns) do
     words = "the set-up step Harness"
 
     parts =
-      if is_binary(assigns.path), do: String.split(assigns.line, words, parts: 2), else: []
+      if is_binary(assigns.path),
+        do: String.split(assigns.line, words, parts: 2),
+        else: [assigns.line]
 
-    assigns = assign(assigns, words: words, parts: parts)
+    text =
+      case parts do
+        [before, rest] ->
+          [
+            run_links(before, assigns.runs),
+            {:link, assigns.path, words},
+            run_links(rest, assigns.runs)
+          ]
+
+        [line] ->
+          run_links(line, assigns.runs)
+      end
+
+    assigns = assign(assigns, :text, text)
 
     ~H"""
-    <%= case @parts do %>
-      <% [before, rest] -> %>
-        {before}<.link navigate={@path} class="q-link">{@words}</.link>{rest}
-      <% _none -> %>
-        {@line}
-    <% end %>
+    <.rich text={@text} />
     """
+  end
+
+  # `line` as rich text: in each "run #15" it names, "#15" links to the run's page where
+  # `runs` has the path of run 15. A stored stop cause names a run so
+  # (`Apiary.Stages.StopCause`).
+  defp run_links(line, runs) when map_size(runs) == 0, do: line
+
+  defp run_links(line, runs) do
+    ~r/(?<=\brun )#\d+/
+    |> Regex.split(line, include_captures: true, trim: true)
+    |> Enum.map(fn piece ->
+      with "#" <> digits <- piece,
+           {number, ""} <- Integer.parse(digits),
+           path when is_binary(path) <- runs[number] do
+        {:link, path, piece}
+      else
+        _text -> piece
+      end
+    end)
   end
 
   attr :id, :string, required: true
@@ -1095,6 +1126,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
                   "#{@question_path}##{@questions_id}-question-#{point.number}"
               }
               harness_path={@page.escalation && @page.escalation[:harness_path]}
+              run_paths={(@page.escalation && @page.escalation[:run_paths]) || %{}}
             />
           </li>
         </ol>
@@ -1146,15 +1178,18 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :point, :map, required: true
   attr :href, :string, default: nil, doc: "the question of an `answer` point, nil for none"
   attr :harness_path, :any, default: nil
+  attr :run_paths, :map, default: %{}, doc: "the paths of the runs the point names, by number"
 
   # A point's sentence, escaped, then the sentence of its action. An `answer` point adds
   # "Answer question N.", with "question N" linked to its question; a `run_again` point
   # adds "Run another round.", or its fix line, escaped, in its place: a run's or a stop
   # cause's. In a fix line, the words "the set-up step Harness" link to that step when
-  # `harness_path` is set (`gap_line/1`); only a run stopped at that step sets it. A point
-  # whose text opens with its action (`in_text`, a failed check's) adds nothing, nor does
-  # a point with no action sentence (`in_text` too): a return limit's count, where the
-  # card shows neither a switch nor Move back.
+  # `harness_path` is set (`gap_line/1`); only a run stopped at that step sets it. In the
+  # sentence and the fix line, the number of a run the line names, "run #15", links to
+  # that run's page where `run_paths` has it (`run_links/2`). A point whose text opens
+  # with its action (`in_text`, a failed check's) adds nothing, nor does a point with no
+  # action sentence (`in_text` too): a return limit's count, where the card shows neither
+  # a switch nor Move back.
   defp point(%{point: %{action: :answer, number: n}, href: href} = assigns)
        when is_integer(n) and is_binary(href) do
     # The sentence is split at a marker, so that the link keeps its place in any locale.
@@ -1195,7 +1230,12 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       )
 
     ~H"""
-    {@point.text} <.gap_line line={@line} path={@path} />
+    <.gap_line line={@point.text} runs={@run_paths} />
+    <.gap_line
+      line={@line}
+      path={@path}
+      runs={@run_paths}
+    />
     """
   end
 

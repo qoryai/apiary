@@ -29,6 +29,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
   alias Apiary.Stages.{Escalation, GateDecision}
   alias Apiary.WorkItems.{Confirmation, WorkItem, WorkList}
   alias ApiaryWeb.WorkflowFake
+  alias ApiaryWeb.WorkItemLive.Workflow
 
   @moduletag needs: [:factory, :workflow_model]
 
@@ -7021,6 +7022,90 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
       assert has_element?(view, "#work-item-needs-point-1", "on the set-up step Harness.")
       refute has_element?(view, "#work-item-needs-points a")
+    end
+  end
+
+  describe "an escalation whose point names a run" do
+    # A work item escalated at Explore because its run stopped, with the stored point
+    # `point`, as the stage runner writes it (`Apiary.Stages.StopCause`).
+    defp stopped_escalated!(scope, point) do
+      work_item = taken_in_fixture(scope)
+
+      run =
+        work_item
+        |> newest_run()
+        |> Ecto.Changeset.change(state: :ended, end_cause: :build_failed, result_outcome: :error)
+        |> Repo.update!()
+
+      Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
+        set: [stage_state: :escalated]
+      )
+
+      work_item = Repo.get!(WorkItem, work_item.id)
+      escalate!(work_item, :run_stopped, [Map.put(point, "action", "run_again")], run)
+      work_item
+    end
+
+    # The line of a failed build, naming run `number`, which another work item ran.
+    defp build_line(number),
+      do:
+        "The run stopped: it did not start, because the environment for acme/shop could not be built. " <>
+          "Its development container configuration, for example .devcontainer/devcontainer.json, " <>
+          "may need a change; run ##{number}'s log shows why."
+
+    @tag needs: [:factory, :workflow_model, :observability]
+    test "links the run's number to its page, in the sentence and in the fix, then Run another round",
+         %{conn: conn, scope: scope} do
+      built = Apiary.RunEventsFixtures.run_fixture(scope)
+      path = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{built.number}"
+
+      work_item =
+        stopped_escalated!(scope, %{"text" => build_line(built.number)})
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
+      point = "#work-item-needs-point-1"
+
+      assert line(view, point) == build_line(built.number) <> " Run another round."
+      assert has_element?(view, ~s|#{point} a[href="#{path}"]|, "##{built.number}")
+
+      other =
+        stopped_escalated!(scope, %{
+          "text" => "The run stopped: it lost contact.",
+          "fix" => "Contact support with run ##{built.number}."
+        })
+
+      {:ok, view, _html} = live(conn, page(scope, other.number) <> "/explore")
+      assert has_element?(view, ~s|#{point} a[href="#{path}"]|, "##{built.number}")
+    end
+
+    @tag needs: [:factory, :workflow_model, :observability]
+    test "leaves a number plain that names no run of the workspace", %{conn: conn, scope: scope} do
+      work_item = stopped_escalated!(scope, %{"text" => build_line(9999)})
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
+
+      assert line(view, "#work-item-needs-point-1") == build_line(9999) <> " Run another round."
+      refute has_element?(view, "#work-item-needs-points a")
+    end
+
+    # The work item's page needs the record's feature, so the escalation is read without
+    # the page: with the feature off, nobody reads runs (`run.read`).
+    test "has no run's page for a reader who may not read runs", %{scope: scope} do
+      built = Apiary.RunEventsFixtures.run_fixture(scope)
+      work_item = stopped_escalated!(scope, %{"text" => build_line(built.number)})
+      path = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{built.number}"
+
+      run_paths = fn ->
+        Workflow.page(scope, Repo.get!(WorkItem, work_item.id)).escalation.run_paths
+      end
+
+      assert run_paths.() == %{built.number => path}
+
+      previous = Application.get_env(:apiary, :features)
+      Application.put_env(:apiary, :features, Apiary.Features.enabled() -- [:observability])
+      on_exit(fn -> Application.put_env(:apiary, :features, previous) end)
+
+      assert run_paths.() == %{}
     end
   end
 
