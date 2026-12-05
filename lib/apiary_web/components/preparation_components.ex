@@ -22,13 +22,13 @@ defmodule ApiaryWeb.PreparationComponents do
       in the order they ran; Run the agent, from the session's start to its exit, with
       Started, Finished, the result and the model, then the session's Timeline (the
       `session` slot); and Save the outputs, the artifact versions the session saved and
-      its push steps. A prebuild, a run of the queue for the step `prebuild`, has in their
-      place Build the image, its session, with the session's join and wall, Started,
-      Finished and the session's Timeline, and Save the outputs, its `dev.qory.run.built`
-      with the image, as steps of the run (`prebuild_nodes/3`). Save the outputs is
-      failed, with its cause line (`built_cause/1`), when the image was not saved: its
-      report failed the check that stores it, or the run failed, was lost or was
-      cancelled after the build and sent none;
+      its push steps. A prebuild from before, a run of the queue for the step `prebuild`,
+      has in their place Build the image, its session, with the session's join and wall,
+      Started, Finished and the session's Timeline, and Save the outputs, its
+      `dev.qory.run.built` with the image, as steps of the run (`prebuild_nodes/3`). Save
+      the outputs is failed, with its cause line (`built_cause/1`), when the image was not
+      saved: its report failed the check that stores it, or the run failed, was lost or
+      was cancelled after the build and sent none;
     * Remove the machine, last (`clean_up/3`), with Machine removed, the cause and the
       machine's time alive; for a run on a permanent machine, Machine stays registered in
       its place.
@@ -125,9 +125,9 @@ defmodule ApiaryWeb.PreparationComponents do
   def shown?(preparation, clean_up), do: shown?(preparation) or clean_up != nil
 
   @doc """
-  Whether the run's Timeline is drawn inside the Run the agent rows, or a prebuild's Build
-  the image: the list is shown (`shown?/2`) and an agent session started. Else the
-  Timeline follows the list.
+  Whether the run's Timeline is drawn inside the Run the agent rows, or the Build the
+  image of a prebuild from before: the list is shown (`shown?/2`) and an agent session
+  started. Else the Timeline follows the list.
   """
   @spec session_group?(Preparation.t() | nil, clean_up | nil) :: boolean
   def session_group?(preparation, clean_up),
@@ -338,14 +338,16 @@ defmodule ApiaryWeb.PreparationComponents do
                 />
               </li>
             </ol>
-            <%!-- A prebuild's Build the image: after its steps, its session's events, the
-            session's cause line and its Timeline, as Run the agent has them. --%>
+            <%!-- The Build the image of a prebuild from before: after its steps, its
+            session's events, the session's cause line and its Timeline, as Run the agent
+            has them. --%>
             <%= if node.kind == :build do %>
               <.events lines={node.events} />
               <.cause :if={node.cause} id={"#{@id}-cause"} text={node.cause} />
               {if node.session, do: render_slot(@session, node.session.sequence)}
             <% end %>
-            <%!-- A prebuild's Save the outputs whose image was not saved: its cause line. --%>
+            <%!-- The Save the outputs of a prebuild from before whose image was not saved:
+            its cause line. --%>
             <.cause
               :if={node.kind == :outputs and node.cause}
               id={"#{@id}-outputs-cause"}
@@ -618,8 +620,8 @@ defmodule ApiaryWeb.PreparationComponents do
         do: prebuild_nodes(preparation, plan, {alive, going_on, session_open}),
         else: Enum.map(plan.sessions, &session_node(&1, alive, going_on, session_open, wall))
 
-    # Prepare the machine runs, on a live run, until a step of an agent session, or of a
-    # prebuild's Build the image, begins.
+    # Prepare the machine runs, on a live run, until a step of an agent session begins.
+    # A prebuild from before has ended, so its list is never live.
     machine_going_on = going_on and Enum.all?(plan.sessions, &unbegun?/1)
 
     ([
@@ -632,10 +634,10 @@ defmodule ApiaryWeb.PreparationComponents do
     |> elem(0)
   end
 
-  # A prebuild (the preparation's `prebuild`): `qory` builds its image in one session,
-  # so the session is the step Build the image, and its `dev.qory.run.built` the step
-  # Save the outputs, with no Agent session. One Build the image per place, as a run
-  # has one session.
+  # A prebuild from before (the preparation's `prebuild`): `qory` built its image in one
+  # session, so the session is the step Build the image, and its `dev.qory.run.built`
+  # the step Save the outputs, with no Agent session. One Build the image per place, as a
+  # run has one session.
   defp prebuild_nodes(preparation, plan, {alive, going_on, session_open}) do
     places = plan.sessions
 
@@ -681,7 +683,7 @@ defmodule ApiaryWeb.PreparationComponents do
     }
   end
 
-  # Save the outputs of a prebuild (`Apiary.Runs.Preparation`'s `built`): its
+  # Save the outputs of a prebuild from before (`Apiary.Runs.Preparation`'s `built`): its
   # `dev.qory.run.built`, with the image it reports. One event, so the row has its time
   # and no duration. Failed, with its cause line, when the image was not saved: the
   # report failed its check, or the run failed after the build and sent none.
@@ -704,10 +706,11 @@ defmodule ApiaryWeb.PreparationComponents do
   end
 
   @doc """
-  The cause line of a prebuild's Save the outputs whose image was not saved
-  (`Apiary.Runs.Preparation`'s `built`), as rich text: what happened, with the values
-  that differ as code, then what the reader does about it, where there is a step to take
-  (`t:Apiary.Runs.Preparation.built_fix/0`). Nil for an image that was saved.
+  The cause line of an image that was not saved (`Apiary.Runs.Preparation`'s `built`),
+  as a prebuild from before shows it under Save the outputs, as rich text: what
+  happened, with the values that differ as code, then what the reader does about it,
+  where there is a step to take (`t:Apiary.Runs.Preparation.built_fix/0`). Nil for an
+  image that was saved.
   """
   @spec built_cause(Preparation.built() | nil) :: term
   def built_cause(%{refused: refused, fix: fix}) when refused != nil do
@@ -720,10 +723,11 @@ defmodule ApiaryWeb.PreparationComponents do
   def built_cause(_built), do: nil
 
   @doc """
-  How a prebuild whose image was not saved ended, as the run page's header shows it: what
+  How a run whose image was not saved ended, as the run page's header shows it: what
   happened, the first sentence of its cause line (`built_cause/1`), in plain text, with
-  no advice. Nil for any other preparation, and for a prebuild lost or cancelled before
-  its image arrived (`unsaved_line/1`).
+  no advice: a run whose report failed its check, a prebuild from before or any other
+  run. Nil for any other preparation, and for a prebuild from before lost or cancelled
+  before its image arrived (`unsaved_line/1`).
   """
   @spec built_line(Preparation.t() | nil) :: String.t() | nil
   def built_line(%{built: %{refused: refused}}) when refused not in [nil, :lost, :cancelled],
@@ -732,10 +736,11 @@ defmodule ApiaryWeb.PreparationComponents do
   def built_line(_preparation), do: nil
 
   @doc """
-  How a prebuild ended that was lost or cancelled after its build finished and before an
-  image arrived, as `built_line/1` has it; nil for any other preparation. The run page's
-  header shows it only when the header has no other line on how the run ended: a lost or
-  cancelled run often has one, the starter's outcome or the reason it was lost.
+  How a prebuild from before ended that was lost or cancelled after its build finished
+  and before an image arrived, as `built_line/1` has it; nil for any other
+  preparation. The run page's header shows it only when the header has no other line on
+  how the run ended: a lost or cancelled run often has one, the starter's outcome or the
+  reason it was lost.
   """
   @spec unsaved_line(Preparation.t() | nil) :: String.t() | nil
   def unsaved_line(%{built: %{refused: refused}}) when refused in [:lost, :cancelled],
@@ -852,8 +857,9 @@ defmodule ApiaryWeb.PreparationComponents do
   # that started before it; a version to the last that started before its time. A step
   # or a push with no such session, as on a run that failed before any session started,
   # goes to a session that has not started, after the others. A step with only its exit
-  # goes to the last session that started before its exit. A prebuild's `image` step,
-  # which Forager writes in the session's join after the session's start, goes to
+  # goes to the last session that started before its exit. The `image` step of a
+  # prebuild from before, which Forager wrote in the session's join after the session's
+  # start, goes to
   # Prepare the machine. Helper steps, and the step of the kind `machine` of a run a pool
   # claimed, which is Start the machine, have no place.
   defp plan(preparation) do

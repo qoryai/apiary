@@ -53,11 +53,12 @@ defmodule Apiary.Runs.Preparation do
     * `outputs`: the artifact versions the run pushed, in the order they were pushed
       (`t:output_version/0`).
     * `stopped`: why the preparation failed, nil while it has not (`t:stopped/0`).
-    * `prebuild`: whether the run is a prebuild, a run of the queue for the step
-      `prebuild` that builds a collection's environment (`dispatch_runs.step`); false for
-      a run no queue started. A prebuild builds its image in one session that `qory`
-      starts with no agent, which Forager may mark bare: the session of a prebuild is
-      read as an agent session, bare or not, so its join and wall are no helper steps.
+    * `prebuild`: whether the run is a prebuild from before, a run of the queue for the
+      step `prebuild` that built a collection's environment (`dispatch_runs.step`);
+      false for a run no queue started, and for a run that builds its environment image
+      now. A prebuild built its image in one session that `qory` started with no agent,
+      which Forager may have marked bare: the session of a prebuild is read as an agent
+      session, bare or not, so its join and wall are no helper steps.
     * `built`: for a prebuild, a run that builds its environment image, and any other
       run that sent a report, how it saved its image (`t:built/0`): its first
       `dev.qory.run.built` by sequence, `at` its time, `image` the image it reports, nil
@@ -192,7 +193,8 @@ defmodule Apiary.Runs.Preparation do
   One step. `name` is qory's name with its first letter in upper case, nil when only the
   step's exit is recorded, as `started_at` and `started_sequence` are; `sent_name` is the
   name as qory or Forager sent it, for `step_detail/1`. `helper` is whether the step is
-  a helper step (the moduledoc). A join of a prebuild also has `prebuild: true`.
+  a helper step (the moduledoc). A join of a prebuild from before also has
+  `prebuild: true`.
   """
   @type step :: %{
           optional(:prebuild) => true,
@@ -309,8 +311,8 @@ defmodule Apiary.Runs.Preparation do
         }
 
   @typedoc """
-  What the reader does about a prebuild's image that was not saved, by why it was not
-  and who reads it:
+  What the reader does about a run's image that was not saved, by why it was not and
+  who reads it:
 
     * `:machine_log`: for an instance admin, the cause of a build whose image never
       arrived is in the machine log, under Start the machine.
@@ -837,8 +839,8 @@ defmodule Apiary.Runs.Preparation do
 
   defp outputs(_scope, _run), do: []
 
-  # Whether the run's run of the queue is for the step `prebuild`; false for a run no
-  # queue started.
+  # Whether the run's run of the queue is for the step `prebuild`, a prebuild from
+  # before; false for a run no queue started.
   defp prebuild?(%Scope{organisation: organisation, workspace: workspace}, %Run{
          dispatch_run_id: id
        })
@@ -852,13 +854,14 @@ defmodule Apiary.Runs.Preparation do
 
   defp prebuild?(_scope, _run), do: false
 
-  # A step of a prebuild, marked so its join reads Start the build (`step_label/1`).
+  # A step of a prebuild from before, marked so its join reads Start the build
+  # (`step_label/1`).
   defp prebuild_step(%{kind: "join"} = step), do: Map.put(step, :prebuild, true)
   defp prebuild_step(step), do: step
 
-  # A prebuild with no report whose build session exited with success: failed, lost or
-  # cancelled after its build, at its exit, or when it was found lost; nil while it goes
-  # on, and once it completed.
+  # A prebuild from before with no report whose build session exited with success:
+  # failed, lost or cancelled after its build, at its exit, or when it was found lost;
+  # nil once it completed.
   defp unsent(%Run{state: "failed", exited_at: at}), do: %{at: at, image: nil, refused: :not_sent}
 
   defp unsent(%Run{state: "lost"} = run),
@@ -870,10 +873,11 @@ defmodule Apiary.Runs.Preparation do
   defp unsent(%Run{}), do: nil
 
   # How a run saved its image (`t:built/0`): its first `dev.qory.run.built` by sequence,
-  # with the result of its check, for a prebuild, a run that builds its environment image
-  # and any other run that sent one; else, for a prebuild that failed after its build
-  # session exited with success, no report; else nil. A run that builds does so before
-  # its agent session, so its session's end says nothing of its report.
+  # with the result of its check, for a prebuild from before, a run that builds its
+  # environment image and any other run that sent one; else, for a prebuild from before
+  # that failed after its build session exited with success, no report; else nil. A run
+  # that builds does so before its agent session, so its session's end says nothing of
+  # its report.
   defp built(scope, run, prebuild, session_end, machine) do
     built =
       case Record.built(scope, run) do
@@ -1188,7 +1192,8 @@ defmodule Apiary.Runs.Preparation do
   defp step_line(step, who, pruned_at), do: {step_what(step), reads_cause(who, pruned_at)}
 
   @doc """
-  The cause line of a prebuild's session that failed, as the step Build the image:
+  The cause line of the session of a prebuild from before that failed, as the step
+  Build the image:
   "Build the image failed with exit code 1." for the session's `exit_code`, or "Build the
   image failed." with none, or with -1 (`t:session_end/0`).
   """
@@ -1259,7 +1264,8 @@ defmodule Apiary.Runs.Preparation do
   What a row of the preparation calls a step of `kind`: Clone the repository for
   `fetch`, Compose the harness for `compose`, Pull the images for `image`, Build the
   image for `build`, Set up the dev container for `setup`, Start the agent for `join`,
-  or Start the build for the join of a prebuild, whose step has `prebuild: true`, Start
+  or Start the build for the join of a prebuild from before, whose step has
+  `prebuild: true`, Start
   the wall for `wall` and Start the machine for `machine`; nil for any other kind, whose
   row has the step's name (`step_name/1`).
   """

@@ -16,11 +16,11 @@ defmodule Apiary.Environments do
   # of one: a listing, an assign and a new node pool start no build. A build pushes its
   # image to the instance's registry, so an instance without one
   # (`Apiary.Registry.configured?/0`) gives no build and holds no run, and a Rebuild there
-  # answers `{:error, :not_found}`: the rules here that ask whether a domain has prebuilt
-  # images (`holds?/1`) read no, and the runs start in the pool's default image. A
-  # target's page shows that, with no Rebuild (`section/2`, `:no_registry`).
+  # answers `{:error, :not_found}`: the rules here that ask whether a domain builds
+  # environment images (`holds?/1`) read no, and the runs start in the pool's default
+  # image. A target's page shows that, with no Rebuild (`section/2`, `:no_registry`).
   #
-  # In a workspace whose domain has prebuilt images (`holds?/1`,
+  # In a workspace whose domain builds environment images (`holds?/1`,
   # `Apiary.Lingo.Domain.prebuilds?/1`), a run of a work item whose target a live
   # collection of the workspace with an `environment_ref` has needs that collection's
   # image for the pool that claims it: the image of a record of the pool, not stale,
@@ -43,8 +43,8 @@ defmodule Apiary.Environments do
   # claimed or handed over and no image serves the target (`held/1`, a subquery on the
   # run as `:run`): a claim of the pool takes no held run, and `claim_image/2` answers
   # `:held` for one a build started for after the claim's read, so the claim leaves it
-  # waiting. A run whose target no collection names, or of a workspace whose domain has
-  # no prebuilt images, is never held and starts in the pool's default image. With no
+  # waiting. A run whose target no collection names, or of a workspace whose domain builds
+  # no environment images, is never held and starts in the pool's default image. With no
   # live building run, a waiting run is not held: the next claim gives it the build. So a
   # key change while runs wait is built by the next run that a claim of each pool takes.
   # The instance's pool (`workspace_id` nil) does the same for the runs of every
@@ -173,34 +173,35 @@ defmodule Apiary.Environments do
   # `Apiary.Dispatches.Slots`. One audit entry about the target, with how many records it
   # marked, and none when it marked none. It answers `{:ok, count}`, `Apiary.Access`'s
   # refusal, or `{:error, :not_found}` for a target that names no environment in its
-  # workspace, whose workspace has no node pool, or whose workspace's domain has no
-  # prebuilt images.
+  # workspace, whose workspace has no node pool, or whose workspace's domain builds no
+  # environment images.
   #
   # ## What a target's page says: `section/2`
   #
   # `section(scope, target)` is the environment of a target of the scope's workspace, to a
   # person who may read the workspace's work items (`work_item.read`, the feature
-  # `factory`'s), in a workspace whose domain has prebuilt images, nil for anyone else and
-  # in any other workspace: `state`, `:no_pool` where the workspace has no live node
-  # pool, `:no_environment` where no live collection assigned to the workspace with the
-  # target names an `environment_ref`, no pool's record of one keeps an image, and no run
-  # builds one, `:no_registry` where one of those collections names an `environment_ref`
-  # on an instance without a registry (`Apiary.Registry.configured?/0`), with no pool
-  # lines: no build runs there and the target's runs start in the pool's default image;
-  # else `:pools`; `named`, whether one of those collections names an `environment_ref`;
-  # and `pools`, one line for each live pool of the workspace, by id. Where the target
-  # names an environment, a pool's line gives the image a run of the target on the pool
-  # is given (`image_for/2`): the newest record of those collections for the pool, not
-  # stale, built for the target whose `built_ref` is its collection's `environment_ref`,
-  # with its image, `built_at` and `commit`, and `serves` `:image`; where that record's
-  # image is outside the organisation's place in the registry (`own?/2`), `serves`
-  # `:default`, with no image, as the run starts in the pool's default; where there is
-  # none, `serves` is `:held`, as the target's next run builds the image and the others
-  # wait for it (`held/1`), with no image, whatever older image a record keeps. Where the
-  # target names none, `serves` is `:retired` where a record of the pool keeps an image,
-  # else `:default`. `failure` is the cause of the last failure those records keep, where
-  # it failed after the newest build any of them keeps, nil for none; `running` is
-  # whether a run of those collections builds for the pool, claimed or handed over.
+  # `factory`'s), in a workspace whose domain builds environment images, nil for anyone
+  # else and in any other workspace: `state`, `:no_pool` where the workspace has no live
+  # node pool, `:no_environment` where no live collection assigned to the workspace with
+  # the target names an `environment_ref`, no pool's record of one keeps an image, and no
+  # run builds one, `:no_registry` where one of those collections names an
+  # `environment_ref` on an instance without a registry (`Apiary.Registry.configured?/0`),
+  # with no pool lines: no build runs there and the target's runs start in the pool's
+  # default image; else `:pools`; `named`, whether one of those collections names an
+  # `environment_ref`; and `pools`, one line for each live pool of the workspace, by id.
+  # Where the target names an environment, a pool's line gives the image a run of the
+  # target on the pool is given (`image_for/2`): the newest record of those collections
+  # for the pool, not stale, built for the target whose `built_ref` is its collection's
+  # `environment_ref`, with its image, `built_at` and `commit`, and `serves` `:image`;
+  # where that record's image is outside the organisation's place in the registry
+  # (`own?/2`), `serves` `:default`, with no image, as the run starts in the pool's
+  # default; where there is none, `serves` is `:held`, as the target's next run builds the
+  # image and the others wait for it (`held/1`), with no image, whatever older image a
+  # record keeps. Where the target names none, `serves` is `:retired` where a record of
+  # the pool keeps an image, else `:default`. `failure` is the cause of the last failure
+  # those records keep, where it failed after the newest build any of them keeps, nil for
+  # none; `running` is whether a run of those collections builds for the pool, claimed or
+  # handed over.
 
   import Ecto.Query, only: [dynamic: 2, from: 2, update: 3]
 
@@ -1106,19 +1107,20 @@ defmodule Apiary.Environments do
   ## A run held for its build
 
   # holds?/1 is whether the runs of the workspace `workspace_id` wait for their target's
-  # build: its domain has prebuilds, on an instance with a registry (the moduledoc).
+  # build: its domain builds environment images, on an instance with a registry (the
+  # moduledoc).
   @doc false
   @spec holds?(Ecto.UUID.t()) :: boolean
   def holds?(workspace_id) when is_binary(workspace_id), do: prebuilt?(workspace_id)
 
   # held/1 is the query of the work item of a run of the queue bound `:run`, for
   # `exists/1`, when the run is held for the node pool `pool_id`: the run's workspace has
-  # a domain with prebuilds, its work item's target has a live collection assigned to the
-  # run's workspace with an `environment_ref`, no such collection has a record for the
-  # pool whose image was built for the target from that `environment_ref`, and a run
-  # claimed or handed over builds that `environment_ref` of such a collection for the
-  # pool (`live_builds/1`): held on a building run (the moduledoc). It reads the run's
-  # workspace, so one query serves the instance's pool, whose runs are in many
+  # a domain that builds environment images, its work item's target has a live collection
+  # assigned to the run's workspace with an `environment_ref`, no such collection has a
+  # record for the pool whose image was built for the target from that `environment_ref`,
+  # and a run claimed or handed over builds that `environment_ref` of such a collection
+  # for the pool (`live_builds/1`): held on a building run (the moduledoc). It reads the
+  # run's workspace, so one query serves the instance's pool, whose runs are in many
   # workspaces.
   @doc false
   @spec held(Ecto.UUID.t()) :: Ecto.Query.t()
@@ -1161,8 +1163,8 @@ defmodule Apiary.Environments do
       where: b.step != ^DispatchRun.prebuild() and b.state in [:claimed, :handed_over]
   end
 
-  # The condition, on a workspace bound `:workspace`, that its domain has prebuilds
-  # (`Apiary.Lingo.Domain.prebuilds?/1`), on an instance with a registry
+  # The condition, on a workspace bound `:workspace`, that its domain builds environment
+  # images (`Apiary.Lingo.Domain.prebuilds?/1`), on an instance with a registry
   # (`Apiary.Registry.configured?/0`): a stored name no domain has any more reads as the
   # default's, as `Apiary.Lingo.Domain.for_workspace/1` reads it.
   defp prebuilt_domain do
@@ -1182,7 +1184,8 @@ defmodule Apiary.Environments do
 
   ## Helpers
 
-  # Those of `workspace_ids` whose domain has prebuilds (`Apiary.Lingo.Domain.prebuilds?/1`),
+  # Those of `workspace_ids` whose domain builds environment images
+  # (`Apiary.Lingo.Domain.prebuilds?/1`),
   # read without a lock: a workspace's domain never changes. None on an instance without
   # a registry (`Apiary.Registry.configured?/0`): a build pushes its image there.
   defp prebuilt_workspaces(workspace_ids) do
