@@ -64,6 +64,23 @@ defmodule Apiary.ModelChoicesSuggestionsTest do
     assert Enum.any?(ModelChoices.suggestions(provider, runtime), &(&1.effort != []))
   end
 
+  test "the Claude providers offer Claude Fable 5.2, with its effort values, and not 5.1" do
+    runtime = ModelChoices.default_runtime()
+
+    for {kind, fable, old} <- [
+          {"anthropic", "claude-fable-5-2", "claude-fable-5-1"},
+          {"claude-subscription", "claude-fable-5-2", "claude-fable-5-1"},
+          {"openrouter", "anthropic/claude-fable-5.2", "anthropic/claude-fable-5.1"}
+        ] do
+      suggested = ModelChoices.suggestions(connection(kind), runtime)
+
+      assert %{title: "Claude Fable 5.2", effort: [_ | _]} =
+               Enum.find(suggested, &(&1.id == fable))
+
+      refute Enum.any?(suggested, &(&1.id == old or &1.title == "Claude Fable 5.1")), kind
+    end
+  end
+
   test "a provider whose description lists no model gets the file's models, here none" do
     assert ModelChoices.suggestions(connection("litellm"), ModelChoices.default_runtime()) ==
              for(
