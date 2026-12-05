@@ -325,5 +325,71 @@ defmodule Apiary.Dispatches.BuildInRunTest do
 
       assert prebuilds() == 0
     end
+
+    # The address target of the collection `build` builds.
+    defp target_of(ctx, build),
+      do:
+        Apiary.NodesFixtures.address_target!(
+          ctx.scope.organisation.id,
+          ctx.scope.workspace.id,
+          build.collection.target_system,
+          build.collection.target_path
+        )
+
+    test "pressed while a run builds, with no image yet, keeps the image that run reports stale, so the run after it builds again",
+         ctx do
+      build = build_handed_over!(ctx.scope, ctx.place.key)
+      _run = attach!(ctx, build)
+      held = queued(target_work_item!(ctx.scope, build.collection))
+      assert %Record{image: nil, stale_at: nil} = record!(ctx, build)
+
+      # The record with no image yet is marked, and its lost ref cleared.
+      Repo.update_all(from(r in Record, where: r.source_collection_id == ^build.collection.id),
+        set: [lost_ref: "env-1"]
+      )
+
+      assert {:ok, 1} = Environments.rebuild(ctx.scope, target_of(ctx, build))
+      assert %Record{image: nil, stale_at: %DateTime{}, lost_ref: nil} = record!(ctx, build)
+
+      # A second Rebuild while the same run builds marks nothing more.
+      assert {:ok, 0} = Environments.rebuild(ctx.scope, target_of(ctx, build))
+
+      # The image the run reports is stored stale, so it serves no run.
+      report!(build)
+      assert %Record{image: image, stale_at: %DateTime{}} = record!(ctx, build)
+      assert image == destination_image(build.run, @digest)
+
+      assert Environments.image_for(ctx.place.pool, %{
+               system: build.collection.target_system,
+               path: build.collection.target_path
+             }) == nil
+
+      # The held run waits for the building run, then is given the build again.
+      assert held?(ctx, held)
+      exit!(build, %{"state" => "succeeded", "exit_code" => 0})
+      assert {:ok, %{run: %DispatchRun{id: id}, registered: registered}} = claim!(ctx)
+      assert id == held.id
+      assert DispatchRun.builds?(Repo.get!(DispatchRun, id))
+      assert Repo.get!(Run, registered.id).configured_image == nil
+    end
+
+    test "pressed before a run took its ref leaves the image that run reports serving", ctx do
+      build = build_handed_over!(ctx.scope, ctx.place.key)
+      _run = attach!(ctx, build)
+
+      before = DateTime.add(build.dispatch_run.environment_ref_at, -60, :second)
+
+      Repo.update_all(from(r in Record, where: r.source_collection_id == ^build.collection.id),
+        set: [stale_at: before]
+      )
+
+      report!(build)
+      assert %Record{stale_at: nil, image: image} = record!(ctx, build)
+
+      assert Environments.image_for(ctx.place.pool, %{
+               system: build.collection.target_system,
+               path: build.collection.target_path
+             }) == image
+    end
   end
 end

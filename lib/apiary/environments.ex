@@ -110,9 +110,11 @@ defmodule Apiary.Environments do
   # the job reported, kept as it is, `built_ref`, the `environment_ref` the claim gave the
   # run, `built_at`, `now`, the built target (`built_target_system`,
   # `built_target_path`), the registered run's target, and `built_queued_at`, when the
-  # run took the `environment_ref` it built (`environment_ref_at`). The last failure,
-  # `lost_ref` and `stale_at` are cleared. A record that is missing is made with the
-  # build. The image serves a run only through `built_ref`: the reported ref is stored as
+  # run took the `environment_ref` it built (`environment_ref_at`). The last failure and
+  # `lost_ref` are cleared, and so is `stale_at`, unless it is later than the run's
+  # `environment_ref_at`: a Rebuild pressed while the run built asked for a build after
+  # it, so the record stays stale, its image serves no run, and the next run builds
+  # again. A record that is missing is made with the build. The image serves a run only through `built_ref`: the reported ref is stored as
   # the job reports it, with no check. The runs held on the build then wait for no build,
   # and the next claims give them the image.
   #
@@ -159,9 +161,12 @@ defmodule Apiary.Environments do
   # (`target.rebuild_environment`, asked of the target's workspace): for each live
   # collection assigned to the target's workspace with the target's system and path and an
   # `environment_ref`, and each live node pool of that workspace, it marks the record
-  # stale (`stale_at`) where it keeps an image and is not stale yet. A stale image serves
-  # no run, so the next run of the target that a claim of each pool takes builds it
-  # again, changed or not. Before the records, it locks the connections of the
+  # stale (`stale_at`), with an image or not, where it is not stale yet or a run that
+  # builds it took its ref since it was marked, and clears its `lost_ref`, so a loss
+  # after it is a first loss. A stale image serves no run, so the next run of the target that a
+  # claim of each pool takes builds it again, changed or not; a build running while the
+  # Rebuild is pressed stores its image stale (`record_build/4`), so the run after it
+  # builds again. Before the records, it locks the connections of the
   # collections `FOR SHARE`, by id, then the collections `FOR SHARE`, by id, in the order
   # a Backlog switch holds them (`Apiary.Adapters.Collections`); then their records
   # `FOR UPDATE`, by collection and then pool, in one statement: the order of
@@ -197,7 +202,7 @@ defmodule Apiary.Environments do
   # it failed after the newest build any of them keeps, nil for none; `running` is
   # whether a run of those collections builds for the pool, claimed or handed over.
 
-  import Ecto.Query, only: [dynamic: 2, from: 2]
+  import Ecto.Query, only: [dynamic: 2, from: 2, update: 3]
 
   alias Apiary.{Access, Audit, Dispatches, InstanceConfig, Registry, Repo}
 
@@ -395,7 +400,9 @@ defmodule Apiary.Environments do
   # make_record/2 inserts the environment record of `collection` for the node pool
   # `pool_id`, where there is none, inside the caller's transaction: a claim makes it for
   # the run it gives the build (`Apiary.Dispatches.claim/4`), so the run's end can record
-  # its failure there (`record_end_failure/3`).
+  # its failure there (`record_end_failure/3`). Where there is one whose `lost_ref` is not
+  # the collection's `environment_ref`, the key changed since that loss, so it clears
+  # `lost_ref`: a loss of the new key is a first loss.
   @doc false
   @spec make_record(Collection.t(), Ecto.UUID.t()) :: :ok
   def make_record(%Collection{} = collection, pool_id) when is_binary(pool_id) do
@@ -416,12 +423,23 @@ defmodule Apiary.Environments do
             updated_at: now
           }
         ],
-        on_conflict: :nothing,
+        on_conflict: other_key_lost(collection.environment_ref, now),
         conflict_target: [:pool_id, :source_collection_id]
       )
 
     :ok
   end
+
+  # The update of a record whose `lost_ref` is not `ref`; nothing for a collection with no
+  # `environment_ref`.
+  defp other_key_lost(ref, now) when is_binary(ref),
+    do:
+      from(r in Record,
+        where: not is_nil(r.lost_ref) and r.lost_ref != ^ref,
+        update: [set: [lost_ref: nil, updated_at: ^now]]
+      )
+
+  defp other_key_lost(nil, _now), do: :nothing
 
   # record_end_failure/3 records the last build of `record`, locked by `lock_record/2`,
   # as failed by the end of its run that builds, `cause` (`:lost`, `:timed_out` or `:failed`), at
@@ -765,9 +783,26 @@ defmodule Apiary.Environments do
       failure_reason: nil,
       failed_at: nil,
       lost_ref: nil,
-      stale_at: nil,
       updated_at: now
     ]
+
+    # A Rebuild pressed after the run took its ref asked for a build after this one: the
+    # record stays stale.
+    ref_at = run.environment_ref_at
+
+    on_conflict =
+      from(r in Record, update: [set: ^built])
+      |> update([r],
+        set: [
+          stale_at:
+            fragment(
+              "CASE WHEN ? > ? THEN ? END",
+              r.stale_at,
+              type(^ref_at, :utc_datetime_usec),
+              r.stale_at
+            )
+        ]
+      )
 
     row =
       Map.new(built)
@@ -782,7 +817,7 @@ defmodule Apiary.Environments do
 
     {1, _rows} =
       Repo.insert_all(Record, [row],
-        on_conflict: [set: built],
+        on_conflict: on_conflict,
         conflict_target: [:pool_id, :source_collection_id]
       )
 
@@ -792,8 +827,8 @@ defmodule Apiary.Environments do
   ## A member's Rebuild
 
   # rebuild/2 marks stale the records of `target`'s named collections for each live node
-  # pool of its workspace that keep an image, so the next run of the target on that pool
-  # builds the image again (the moduledoc): how many it marked. It locks the records of
+  # pool of its workspace, so the next run of the target on that pool builds the image
+  # again (the moduledoc): how many it marked. It locks the records of
   # the target's collections after the collections, in the lock order of
   # `Apiary.Dispatches.Slots`.
   @doc false
@@ -816,17 +851,28 @@ defmodule Apiary.Environments do
     end)
   end
 
-  # Marks stale, at `now`, the records of `collections` for `pools` that keep an image
-  # and are not stale yet: how many.
+  # Marks stale, at `now`, the records of `collections` for `pools`, with an image or
+  # not, that are not stale yet, or whose run that builds took its ref after they were
+  # marked, so that build stores an image that serves no run (`record_build/4`); and
+  # clears their `lost_ref`, so the next loss is a first one: how many.
   defp mark_stale(collections, pools, now) do
     {count, _rows} =
       Repo.update_all(
         from(r in Record,
+          as: :record,
           where: r.source_collection_id in ^Enum.map(collections, & &1.id),
           where: r.pool_id in ^Enum.map(pools, & &1.id),
-          where: not is_nil(r.image) and is_nil(r.stale_at)
+          where:
+            is_nil(r.stale_at) or
+              exists(
+                from d in DispatchRun,
+                  where: d.source_collection_id == parent_as(:record).source_collection_id,
+                  where: d.pool_id == parent_as(:record).pool_id,
+                  where: d.state in [:claimed, :handed_over],
+                  where: d.environment_ref_at >= parent_as(:record).stale_at
+              )
         ),
-        set: [stale_at: now, updated_at: now]
+        set: [stale_at: now, lost_ref: nil, updated_at: now]
       )
 
     count

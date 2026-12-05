@@ -579,7 +579,7 @@ defmodule Apiary.EnvironmentsTest do
       Environments.fetch(ctx.pool.id, ctx.app.id)
     end
 
-    test "keeps the build, its target, the ref its run was given, the reported ref as it is, and clears the last failure, the lost ref and the stale mark",
+    test "keeps the build, its target, the ref its run was given, the reported ref as it is, and clears the last failure, the lost ref and a stale mark from before its run took its ref",
          ctx do
       failed_at = DateTime.add(DateTime.utc_now(), -60, :second)
 
@@ -591,7 +591,7 @@ defmodule Apiary.EnvironmentsTest do
             failure_reason: "no space",
             failed_at: failed_at,
             lost_ref: "env-1",
-            stale_at: failed_at
+            stale_at: ~U[2026-10-15 10:30:00.000000Z]
           })
         )
       )
@@ -617,6 +617,32 @@ defmodule Apiary.EnvironmentsTest do
       assert image == @build.image
       assert DateTime.compare(recorded.built_at, now) == :eq
       assert recorded.built_queued_at == ~U[2026-10-15 11:00:00.000000Z]
+    end
+
+    test "a claim's record clears the lost ref of another key, and keeps one of its key", ctx do
+      app = %{ctx.app | environment_ref: "env-2"}
+      Repo.insert!(record(ctx, %{lost_ref: "env-1"}))
+
+      make! = fn ->
+        {:ok, :ok} = Repo.transact(fn -> {:ok, Environments.make_record(app, ctx.pool.id)} end)
+        Environments.fetch(ctx.pool.id, ctx.app.id)
+      end
+
+      assert %Record{lost_ref: nil} = make!.()
+
+      Repo.update_all(from(r in Record, where: r.source_collection_id == ^ctx.app.id),
+        set: [lost_ref: "env-2"]
+      )
+
+      assert %Record{lost_ref: "env-2"} = make!.()
+    end
+
+    test "keeps the stale mark of a Rebuild pressed after its run took its ref", ctx do
+      marked = ~U[2026-10-15 11:30:00.000000Z]
+      Repo.insert!(record(ctx, Map.merge(built(), %{stale_at: marked})))
+
+      assert %Record{stale_at: ^marked, image: image} = record_build!(ctx)
+      assert image == @build.image
     end
 
     test "makes a record that is missing, with the ref its run was given and the built target",

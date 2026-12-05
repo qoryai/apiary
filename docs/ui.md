@@ -1228,7 +1228,9 @@ reads are `Apiary.Targets`'s, the looks `ApiaryWeb.TargetComponents`'s).
     "Rebuild?" with "On each pool of Main, the next run builds the image again first."
     (No modals, above). Confirmed, it marks each pool's image of the target stale, and the
     toast reads "The next run of northwind/storefront builds its environment image
-    again."
+    again." Pressed while a run builds the image, it marks the pool's record even with no
+    image yet, and the image that run reports serves no run: the run after it builds
+    again.
   - Its runs and its Network access are the workspace's lists narrowed to it
     (`/runs?target=tg_…`, `/network?target=tg_…`).
   - **Policy**: the target's view of the policy (`ApiaryWeb.PolicyLive.Target`): its

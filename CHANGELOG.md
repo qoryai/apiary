@@ -3481,11 +3481,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   integrations `203f06b`.
 - **Rebuild** on a target's page queues no build. It marks the image of each pool of the
   workspace stale, so the next run of the target on each pool builds the image again.
+  Pressed while a run builds the image, it marks the record even with no image yet, and
+  the image that run then reports is kept stale, so the run after it builds again, as
+  a Rebuild during a prebuild queued another. A Rebuild also forgets a first loss of a
+  build, as does a claim that builds a changed `environment_ref`, so the next loss is a
+  first loss again.
   The dialog reads “On each pool of Main, the next run builds the image again first.” in
   place of “Starts one build machine per pool of Main.”, and the toast reads “The next run
   of northwind/storefront builds its environment image again.” in place of “A build of
   northwind/storefront is queued.” or “… is already waiting.”. A Rebuild's audit entry
-  keeps how many images it marked, and a Rebuild that marked none writes no entry.
+  keeps how many records it marked, and a Rebuild that marked none writes no entry.
 - On **Instance settings › Configuration**, the part **Prebuilds** is called
   **Environment images**, its setting **Largest environment image** in place of
   **Largest prebuilt image**, in Activity too, and its note reads “A change applies to
