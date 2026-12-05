@@ -434,6 +434,99 @@ defmodule Apiary.Dispatches.BuildInRunTest do
     end
   end
 
+  describe "why a failed build stopped the runs, as stored and on Explore's tab" do
+    # The point the work item of the run of the queue `queued` stores for its escalation,
+    # written when the run ended.
+    defp stored_points(%DispatchRun{work_item_id: id}) do
+      assert %Apiary.Stages.Escalation{cause: :run_stopped, points: points} =
+               Repo.get_by!(Apiary.Stages.Escalation, work_item_id: id)
+
+      points
+    end
+
+    # Why a build stopped the run of the queue `queued`, as Explore's tab of its work item
+    # has it (`Apiary.WorkItems.ExploreView`).
+    defp explore_build(%DispatchRun{work_item_id: id}),
+      do:
+        Apiary.WorkItems.ExploreView.explore(Repo.get!(WorkItem, id), Dispatches.now()).run.build
+
+    @tag needs: [:factory, :registry, :workflow_model]
+    test "a failed build: the held run and the run that built store the line", ctx do
+      build = build_handed_over!(ctx.scope, ctx.place.key)
+      held = queued(target_work_item!(ctx.scope, build.collection))
+      _run = attach!(ctx, build)
+      exit!(ctx, build, %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1})
+
+      point = [
+        %{
+          "text" =>
+            "The run stopped: it did not start, because the environment for #{build.collection.target_path} could not be built. " <>
+              "Its development container configuration, for example .devcontainer/devcontainer.json, may need a change; " <>
+              "run ##{build.run.number}'s log shows why.",
+          "action" => "run_again"
+        }
+      ]
+
+      assert stored_points(held) == point
+      assert stored_points(build.dispatch_run) == point
+    end
+
+    @tag needs: [:factory, :registry, :workflow_model]
+    test "an image too large: the held run and the run that built store the line", ctx do
+      build = build_handed_over!(ctx.scope, ctx.place.key)
+      held = queued(target_work_item!(ctx.scope, build.collection))
+      _run = attach!(ctx, build)
+
+      exit!(ctx, build, %{
+        "state" => "failed",
+        "reason" => "prebuilt_image_too_large",
+        "exit_code" => 1
+      })
+
+      point = [
+        %{
+          "text" =>
+            "The run stopped: it did not start, because the environment image of #{build.collection.target_path} is larger than Qory accepts. " <>
+              "Make it smaller, for example with a smaller base image in .devcontainer/devcontainer.json, " <>
+              "or ask support to accept a larger image.",
+          "action" => "run_again"
+        }
+      ]
+
+      assert stored_points(held) == point
+      assert stored_points(build.dispatch_run) == point
+    end
+
+    for reason <- ~w(prebuild_failed prebuilt_image_too_large environment_image_missing) do
+      test "Explore's tab of the run that built and of the held run, after #{reason}", ctx do
+        reason = unquote(reason)
+        build = build_handed_over!(ctx.scope, ctx.place.key)
+        held = queued(target_work_item!(ctx.scope, build.collection))
+        _run = attach!(ctx, build)
+        exit!(ctx, build, %{"state" => "failed", "reason" => reason, "exit_code" => 1})
+
+        expected = %{
+          number: build.run.number,
+          exit_state: "failed",
+          exit_reason: reason,
+          workspace_id: ctx.scope.workspace.id,
+          target: build.collection.target_path
+        }
+
+        assert explore_build(build.dispatch_run) == expected
+        assert Map.delete(explore_build(held), :public_id) == expected
+      end
+    end
+
+    test "Explore's tab of a run that built and lost its session has no build line", ctx do
+      build = build_handed_over!(ctx.scope, ctx.place.key)
+      _run = attach!(ctx, build)
+      exit!(ctx, build, %{"state" => "failed", "reason" => "session_lost"})
+
+      assert explore_build(build.dispatch_run) == nil
+    end
+  end
+
   describe "a build over" do
     test "at the first session's start with no report: the held runs are let go, and the run's end records no failure",
          ctx do

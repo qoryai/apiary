@@ -3283,9 +3283,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
             {:target_access_gone,
              "Check the integration that brings in this repository on the organisation's Integrations page, then run Explore again. The run had no access to its repository: the integration no longer reaches it, or the repository's path has a character that access rules do not allow."},
             {:write_without_work_item,
-             "Contact support: a run that writes needs a branch, which comes from its work item."},
-            {:build_failed,
-             "Check why the build failed on the repository's page, then run Explore again. The run did not start because Qory Apiary could not build its environment image."}
+             "Contact support: a run that writes needs a branch, which comes from its work item."}
           ] do
         r =
           run(%{
@@ -3337,7 +3335,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       end
     end
 
-    test "a run held on a build that failed: the line of the run that built, then Run Explore again" do
+    test "a run held on a build that failed: why, under the heading, then Run Explore again" do
       built = %{
         number: 15,
         workspace_id: nil,
@@ -3347,19 +3345,19 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       for {exit_reason, body} <- [
             {"prebuild_failed",
-             "The run did not start, because the environment for acme/shop could not be built. " <>
+             "The environment for acme/shop could not be built. " <>
                "Its development container configuration, for example .devcontainer/devcontainer.json, " <>
                "may need a change; run #15's log shows why. Run Explore again."},
             {"prebuilt_image_too_large",
-             "The run did not start, because the environment image of acme/shop is larger than Qory accepts. " <>
+             "The environment image of acme/shop is larger than Qory accepts. " <>
                "Make it smaller, for example with a smaller base image in .devcontainer/devcontainer.json, " <>
                "or ask support to accept a larger image. Run Explore again."},
             # A software workspace's word for the target.
             {"environment_image_missing",
-             "The run did not start, because Qory could not prepare the environment for repository acme/shop. " <>
+             "Qory could not prepare the environment for repository acme/shop. " <>
                "Nothing in acme/shop needs to change. Run Explore again."},
             {nil,
-             "The run did not start, because Qory could not prepare the environment for repository acme/shop. " <>
+             "Qory could not prepare the environment for repository acme/shop. " <>
                "Nothing in acme/shop needs to change. Run Explore again."}
           ] do
         r =
@@ -3414,6 +3412,31 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       html = tab(work_item(%{number: 97, status: :no_result, run: r}))
       assert Enum.at(texts(html, "#work-item-explore-none p"), 1) =~ "run #15's log shows why."
       assert count(html, "#work-item-explore-none a") == 0
+    end
+
+    # A held run whose run that built is not found: one lost before a claim registered it.
+    test "a held run with no run that built found reads Qory's line" do
+      r =
+        run(%{
+          id: nil,
+          path: nil,
+          state: :failed,
+          outcome: :error,
+          end_cause: :build_failed,
+          build: %{workspace_id: nil, target: "acme/shop", path: nil},
+          proposal: nil,
+          started_at: nil,
+          ended_at: ago(3600),
+          duration: nil
+        })
+
+      html = tab(work_item(%{number: 97, status: :no_result, run: r}))
+
+      assert texts(html, "#work-item-explore-none p") == [
+               "The run did not start.",
+               "Qory could not prepare the environment for repository acme/shop. " <>
+                 "Nothing in acme/shop needs to change. Run Explore again."
+             ]
     end
 
     test "a run that stopped at a call to an adapter says which, what for and what to do, beside its end words" do

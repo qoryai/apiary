@@ -1207,8 +1207,9 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
              "Check the integration that brings in this repository on the organisation's Integrations page, then run Explore again. The run had no access to its repository: the integration no longer reaches it, or the repository's path has a character that access rules do not allow."},
             {:write_without_work_item,
              "Contact support: a run that writes needs a branch, which comes from its work item."},
+            # A run held on a build with no run that built found, as no build ran here.
             {:build_failed,
-             "Check why the build failed on the repository's page, then run Explore again. The run did not start because Qory Apiary could not build its environment image."}
+             "Qory could not prepare the environment for repository acme/shop. Nothing in acme/shop needs to change. Run Explore again."}
           ] do
         work_item = work_item_fixture(scope)
         explore_run_fixture(work_item, end_cause: cause)

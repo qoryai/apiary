@@ -84,11 +84,12 @@ defmodule Apiary.Stages.StopCauseTest do
              "\nWhoever can edit the ticket where it comes from shortens or corrects it, then takes it in again."
   end
 
-  test "a failed build with no build run names the target's page, with no Rebuild",
+  # A run lost before a claim registered it is the one case with no run that built found.
+  test "a failed build with no run that built found is Qory's, in the domain's words",
        %{work_item: work_item} do
     assert text(:build_failed, work_item) ==
-             "The run did not start, because the build of the environment for target acme/web-shop failed.\n" <>
-               "Read why on the page of target acme/web-shop, under Targets."
+             "The run did not start, because Qory could not prepare the environment for repository acme/web-shop. " <>
+               "Nothing in acme/web-shop needs to change."
 
     held = %DispatchRun{end_cause: :build_failed, updated_at: DateTime.utc_now()}
     assert StopCause.build_run(held, work_item) == nil

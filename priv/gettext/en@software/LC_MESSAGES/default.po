@@ -7879,11 +7879,6 @@ msgstr ""
 msgid "Check the work item's stage and act again. It moved from %{stage} before your click."
 msgstr ""
 
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Check why the build failed on the target's page, then run Explore again. The run did not start because Qory Apiary could not build its environment image."
-msgstr "Check why the build failed on the repository's page, then run Explore again. The run did not start because Qory Apiary could not build its environment image."
-
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Check your connection, then copy again. The diagnostics did not arrive."
@@ -18057,6 +18052,11 @@ msgstr ""
 msgid "Qory Pool: machines Qory Apiary provides for the runs of every workspace that has no pool."
 msgstr ""
 
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "Qory could not prepare the environment for target %{target}. Nothing in %{target} needs to change."
+msgstr "Qory could not prepare the environment for repository %{target}. Nothing in %{target} needs to change."
+
 #: lib/apiary_web/components/harness_components.ex
 #: lib/apiary_web/components/harness_update_components.ex
 #: lib/apiary_web/components/set_up_components.ex
@@ -22466,7 +22466,13 @@ msgstr ""
 msgid "The enclosure the agent runs in. Its only route out leads to the gateway."
 msgstr ""
 
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "The environment for %{target} could not be built. Its development container configuration, for example .devcontainer/devcontainer.json, may need a change; run %{run}'s log shows why."
+msgstr ""
+
 #: lib/apiary/runs/preparation.ex
+#: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "The environment image of %{target} is larger than Qory accepts. Make it smaller, for example with a smaller base image in .devcontainer/devcontainer.json, or ask support to accept a larger image."
 msgstr ""
@@ -23293,7 +23299,6 @@ msgid "The rules stay as they are, locked ones too."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
-#: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "The run did not start, because Qory could not prepare the environment for target %{target}. Nothing in %{target} needs to change."
 msgstr "The run did not start, because Qory could not prepare the environment for repository %{target}. Nothing in %{target} needs to change."
@@ -23304,13 +23309,11 @@ msgid "The run did not start, because target %{target} is among the targets its 
 msgstr "The run did not start, because target %{target} is among the repositories its runs also read."
 
 #: lib/apiary/stages/stop_cause.ex
-#: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "The run did not start, because the environment for %{target} could not be built. Its development container configuration, for example .devcontainer/devcontainer.json, may need a change; run %{run}'s log shows why."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
-#: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "The run did not start, because the environment image of %{target} is larger than Qory accepts. Make it smaller, for example with a smaller base image in .devcontainer/devcontainer.json, or ask support to accept a larger image."
 msgstr ""
