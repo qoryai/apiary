@@ -29,10 +29,16 @@ defmodule Apiary.Environments.RetiredImageMigrationTest do
   @validate {20_261_023_090_100, Apiary.Repo.Migrations.ValidateTheHeldRunChecks,
              "validate_the_held_run_checks"}
 
+  # The later migration that builds the environment image in the run that needs it. It
+  # drops the index of the waiting prebuilds, which `@hold` drops again on its way down:
+  # down first, up last.
+  @build {20_261_205_100_000, Apiary.Repo.Migrations.BuildTheEnvironmentInTheRunThatNeedsIt,
+          "build_the_environment_in_the_run_that_needs_it"}
+
   defp image(ctx), do: registry_image(ctx.scope.organisation.id, String.duplicate("3b9d", 16))
 
   setup_all do
-    for {version, migration, name} <- [@forget, @hold, @validate],
+    for {version, migration, name} <- [@forget, @hold, @validate, @build],
         not Code.ensure_loaded?(migration) do
       Application.app_dir(:apiary, "priv/repo/migrations")
       |> Path.join("#{version}_#{name}.exs")
@@ -91,6 +97,7 @@ defmodule Apiary.Environments.RetiredImageMigrationTest do
     retired = collection_fixture(ctx.scope, target_path: "acme/retired")
     kept = collection_fixture(ctx.scope, target_path: "acme/kept")
 
+    down!(@build)
     down!(@validate)
     down!(@hold)
     down!(@forget)
@@ -101,6 +108,7 @@ defmodule Apiary.Environments.RetiredImageMigrationTest do
     up!(@forget)
     up!(@hold)
     up!(@validate)
+    up!(@build)
 
     assert %Record{
              image: nil,
