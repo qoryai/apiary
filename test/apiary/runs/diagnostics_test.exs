@@ -443,6 +443,32 @@ defmodule Apiary.Runs.DiagnosticsTest do
       assert text =~ "Set up the dev container failed with exit code 2."
     end
 
+    test "keeps a build's step as stored when the run ended with a code of its build",
+         %{schema: schema} do
+      %{scope: scope} = sign_up_fixture()
+      run = run_fixture(scope, %{public_id: Run.new_public_id()})
+
+      events_fixture(run, [
+        {1, "run.started", started_data()},
+        {2, "run.step_started",
+         %{"step" => 1, "name" => "build environment image", "kind" => "build_join"}},
+        {3, "run.step_exited",
+         %{"step" => 1, "state" => "succeeded", "exit_code" => 0, "duration_ms" => 100}},
+        {4, "run.exited", %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1}}
+      ])
+
+      {:ok, run} = Apiary.Runs.Projector.project(run)
+      document = valid!(schema, Diagnostics.document(run, :instance))
+
+      assert [%{"number" => 1, "kind" => "build_join", "state" => "succeeded", "exit_code" => 0}] =
+               document["preparation"]["steps"]
+
+      refute Map.has_key?(document["preparation"], "stopped")
+
+      # The run page marks it failed.
+      assert [%{state: "failed", exit_code: nil}] = Apiary.Runs.Preparation.read(scope, run).steps
+    end
+
     test "lists every step in number order, a push step too, and a failed push is no stop",
          %{schema: schema} do
       %{scope: scope} = sign_up_fixture()

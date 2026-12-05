@@ -243,7 +243,7 @@ defmodule ApiaryWeb.MachineTypeWords do
   def type_words(type), do: words(type, @key_class)
 
   @doc """
-  fact_words/1 is `type_words/1` for a run's facts, as under Queue the run: the key at
+  fact_words/1 is `type_words/1` for a run's facts, as under Queue run: the key at
   the size of the name.
   """
   @spec fact_words(%{key: String.t(), name: String.t() | nil}) :: term

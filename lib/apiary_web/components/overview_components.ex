@@ -2306,7 +2306,7 @@ defmodule ApiaryWeb.OverviewComponents do
     </.rich>
     <.rich text={@what} /> <.rich text={@fix} />
     <.link id="set-up-test-preparation" navigate={@path <> "#prepare-machine"} class="q-link">
-      {gettext("Open the run's Timeline")}
+      {gettext("Open the run's steps")}
     </.link>
     """
   end

@@ -349,7 +349,8 @@ defmodule Apiary.Runs.Diagnostics do
   # `session_started_at` is the time of the run's first `dev.qory.session.started`, as
   # the contract has it, bare or not, and also when that session's wall failed.
   defp preparation(%Scope{} = scope, %Run{} = run) do
-    preparation = Preparation.read(scope, run, log: true, release_reason: :as_stored)
+    preparation =
+      Preparation.read(scope, run, log: true, release_reason: :as_stored, steps: :as_stored)
 
     steps = Enum.sort_by(preparation.steps ++ preparation.after_session, & &1.number)
 

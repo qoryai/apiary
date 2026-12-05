@@ -68,7 +68,7 @@ defmodule ApiaryWeb.WorkItemLive.CancelTest do
     refute has_element?(lv, "#{line}-cancel")
   end
 
-  test "the take in's runs, the machine's runs and the run's Timeline read Cancelling",
+  test "the take in's runs, the machine's runs and the run's steps read Cancelling",
        ctx do
     {:ok, _cancelled} = Runs.cancel(ctx.scope, ctx.run)
 

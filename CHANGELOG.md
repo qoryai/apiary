@@ -1042,42 +1042,42 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - Qory Apiary keeps each step of a run from `dev.qory.run.step_started` and
   `dev.qory.run.step_exited`: a fetch, compose, image, setup, join or wall, with its state,
   exit code and duration, and its log lines under the step's number.
-- A run's Timeline starts with **Run**, the run as one list of steps in the order they
-  ran, on every pool, with its total time and a heading with the pool and the run's
-  state, such as “Run on Qory Pool · Failed”: **Queue the run** and **Request a
-  machine**, with the pool and the machine type, for a run a node pool claimed; **Start
-  the machine**; **Prepare the machine**, a row for each step that ran before the first
-  agent session, except the joins and walls; for each agent session, **Agent session
-  <n>** with **Prepare the session**, the session's join and wall and any step that ran
-  after the start of the session before, **Run the agent**, with when the session
-  started and finished, its result and its model, which opens to the Timeline of that
-  session's events and its **Main session** row, open while the run runs and closed once
-  it has ended, and **Save the outputs**, with the artifact versions the session saved
-  and its push steps; and **Remove the machine**. A session whose runtime is not Claude
-  Code shows, above its Timeline, that only Claude Code sends session events and where
-  its output and connections are. A prebuild has **Build the image**, its session, with
-  its join as **Start the build**, and **Save the outputs**, the image it built, as
-  steps of the run, with no Agent session. Each top-level row shows its start time and
-  how long it took; the rows inside a step show no times. After a failed step, the steps
-  that did not run show as **Skipped** until a step after it runs; **Remove the
-  machine** still shows its result. The step that copies the run's work back, and the
-  join and wall steps of the helper session it starts, have no row.
+- A run's page shows **Run**, the run as one list of steps, on every pool, with its total
+  time and a heading with the pool and the run's state, such as “Run on Qory Pool ·
+  Failed”: **Queue run** and **Request machine**, with the pool and the machine type, for
+  a run a node pool claimed; **Start machine**; **Prepare machine**, a row for each step
+  that ran before the first agent session, except the joins and walls; **Start run**;
+  for each agent session, **Start session <n>** with **Prepare the session**, the
+  session's join and wall and any step that ran after the start of the session before,
+  **Run the agent**, with when the session started and finished, its result and its
+  model, which opens to that session's events and its **Main session** row, open while
+  the run runs and closed once it has ended, and **Save the outputs**, with the artifact
+  versions the session saved and its push steps; **Stop the run**; and **Stop machine**.
+  A session whose runtime is not Claude Code shows, above its events, that only Claude
+  Code sends session events and where its output and connections are. A prebuild has
+  **Build the image**, its session, with its join as **Start the build**, and **Save the
+  outputs**, the image it built, as steps of the run, with no Start session. Each
+  top-level row shows its time and how long it took; the rows inside a step show no
+  times. After a failed step, the steps that did not run show as **Skipped** until a
+  step after it runs; **Stop machine** still shows its result. The step that copies the
+  run's work back, and the join and wall steps of the helper session it starts, have no
+  row.
   Owners, admins and members open a step's row to read its output, the last 64 KiB. A
   failed step's row is open, with what happened and no advice, such as “Start the wall
   failed with exit code 125.” “How it ended” in the header shows the same line, or the
   line of a failed push; when the copy of the run's work back fails, it reads “The run's
   work did not come back from the machine.” A run that stopped before its session
-  started has no note above the Timeline. An instance admin also reads the machine log
-  under **Start the machine**. The list updates without a reload while the run runs.
+  started has no note after the list. An instance admin also reads the machine log
+  under **Start machine**. The list updates without a reload while the run runs.
 - A run whose pull of its image ends with `image_access_denied`, `image_rate_limited` or
   `image_registry_unreachable` shows the failed step under **Pull the images** and ends
   as any failed run does: it queues no build and no run again.
-- **Remove the machine** shows what the node pool reported about removing the run's
+- **Stop machine** shows what the node pool reported about removing the run's
   machine: "Machine removal requested" or "Removal failed: the machine still exists",
   or, once the machine is gone, how long the removal took and why: "Run ended" or
   "Keep-alive lost". With no report, a run that ended shows "Waiting for a report" for
   15 minutes, then "No removal report". A run on a permanent machine ends with **Machine
-  stays registered** in place of **Remove the machine**. A pool's starter reports at
+  stays registered** in place of **Stop machine**. A pool's starter reports at
   `POST /v1/dispatches/<dispatch_id>/machine-end`, and the audit log records its first
   report, its first failed removal and the removal.
 - **Copy diagnostics**, in the menu of a run's page, copies the run's diagnostics as
@@ -1421,8 +1421,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   **Test**.
 - When the set-up's test run fails, the **Test run** step shows why and what fixes it, by
   cause, with **Run the test** above it. A test run that stopped while its machine was
-  prepared shows “The test run stopped at <step>.”, the cause line of the run's Timeline,
-  and **Open the run's Timeline**. A test run that ended shows how, such as “The test run
+  prepared shows “The test run stopped at <step>.”, the cause line of the run's steps,
+  and **Open the run's steps**. A test run that ended shows how, such as “The test run
   failed after the session started: <reason>.” or “The test run failed: the run's settings
   did not pass a check on the machine (image_unknown).”, with **See the run**. A test run
   that ended before a machine started it shows the fix where the set-up has one: shorten
@@ -1829,7 +1829,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   change it. The member is absent for a run with no target version and for a person's
   version.
 <!-- /feature -->
-- The **Run** list in a run's Timeline shows the run's `push` steps under **Save the
+- The **Run** list on a run's page shows the run's `push` steps under **Save the
   outputs**, as they happen. A failed push opens its row with the step's output, and it does
   not count as a failed preparation.
 <!-- feature: factory -->
@@ -1874,7 +1874,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   “No pool can take the run.” The page shows the run as queued again once a machine
   enrols a key that makes a pool ready.
 <!-- /feature -->
-- On a run's page, **Start the machine** shows an instance admin the machine type that
+- On a run's page, **Start machine** shows an instance admin the machine type that
   the node pool started, such as “Started as (instance admins) example-type”, above the
   machine log. Nobody else sees it, and the line is absent when
   the pool reports no type. A pool's starter reports the type as the optional
@@ -1954,13 +1954,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   shows “Waiting: no pool can start machine type <name>” in its header, with the type's
   name, or its key where no type has the key.
 - The runs list reads `machine-type:<key>`: the runs queued on that type.
-- On a run's page, **Request a machine** shows the run's type by name and key, and its
+- On a run's page, **Request machine** shows the run's type by name and key, and its
   spec, such as “Large `large` (4 vCPUs, 16 GiB, 60 GiB disk)”, and **Details** show
   **Machine type** after **Key**, by name and key, then **Image**.
 - A run that waits in the queue for a machine shows on the runs list and has its page
   from the moment it is queued, with its number. The list shows it first, newest first,
   as **Queued**, and the **State** filter and `state:queued` select it. Its page shows
-  **Queue the run** running, the steps to come, and why it waits, such as “Waiting for
+  **Queue run** running, the steps to come, and why it waits, such as “Waiting for
   a machine: build-pool runs 3 of its 3 machines.” At the claim, the page becomes the
   page of the running run without a reload. A run that ends while it waits keeps its
   number.
@@ -1970,7 +1970,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   version of a workspace's process that the change replaces moves to the new version,
   and the runs on the key move to the new key. A run that started keeps its key.
 - A queued run on a type that no pool offer fits shows **Why it waits** in its header,
-  and under **Queue the run**, as “Waiting for a machine: no pool offers a machine that
+  and under **Queue run**, as “Waiting for a machine: no pool offers a machine that
   fits UI tests, large (`ui-tests-large`: 8 vCPUs, 32 GiB, 100 GiB disk).”, then, for an
   instance admin, “An instance admin makes the type fit an offer in Instance settings ›
   Machine types, or the admin of build-pool adds an offer that fits.” with the first
@@ -2096,7 +2096,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   a paused run's ring, with a legend “paused” beside “Runs per day”, and the day's
   tooltip reads “6 runs, 1 paused”.
 - On the run page, **Run the agent** of a session that paused at its keys' limit, and
-  its **Agent session**, show **Paused**, with the ring of a paused run, as the run does.
+  its **Start session**, show **Paused**, with the ring of a paused run, as the run does.
 - Qory Apiary stores the transcript of a run's agent session, which the gateway sends as
   `dev.qory.session.transcript` events, up to 64 MiB and fewer than 100,000 chunks for
   each file. It scans the transcript for keys of a known form, as it scans the run's
@@ -2258,6 +2258,29 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- /feature -->
 
 ### Changed
+
+- A run's page shows the run as one list of steps, on the tab **Steps**, which was
+  **Timeline**: Queue run, Request machine, Start machine, Prepare machine, Start run,
+  Start session 1 and on, Stop the run and Stop machine. Each event is under the step it
+  happened in: under a step of Prepare machine, the connections made or refused while it
+  ran; under Start run, Run started and Policy applied; under each Start session, that
+  session's events; under Stop the run, Run ended. There is no second list of events
+  below the steps. Each event shows its time of day, such as
+  “22:14:29”, which links to the event, in place of its time since the run started and
+  its number; one legend, **Time** and **Took**, labels the list. A run with no list of
+  steps keeps the tab **Timeline**, and Network access keeps each connection's time
+  since the run started. The keys j, k, x, g e and the others move across every list of
+  steps in page order, and open a closed step when they move into it. A run Qory Apiary
+  refused has **Start run** failed, with Run refused under it, and the steps after it
+  Skipped; a run that ended with no Run ended, as a lost one, has **Stop the run**
+  Skipped. A queued run shows its list of steps with nothing under it. From a tablet's
+  width the times line up in their column, a connection's time included. A run that
+  builds its environment image shows **Build the environment image** in Prepare machine,
+  after Compose the harness and before Pull the images, with the build's log and the
+  events made while it ran; a failed build fails Prepare machine with its cause line, and
+  Start session 1 is Skipped. Texts that named an event by its number name it by its
+  time, such as “The run reloaded at 21:59:14.” and “Last event at 21:59:14.”; a test run
+  that stopped at the machine's start says “The test run stopped at Start machine.”
 
 <!-- feature: workflow_model -->
 - On Workspace settings › Workflows, a stage's card shows a lane for each track that the
@@ -2982,19 +3005,19 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   status 1 when a workspace's render raised or exited.
   Before, it printed the workspaces and the new versions only, and exited with status 0.
 <!-- /feature -->
-- The run page's **Timeline** shows an overview of the run: its stages, a row for each
+- The run page's **Steps** tab shows an overview of the run: its stages, a row for each
   agent, the agents' messages, the artifact versions the run pushed, failures, denials,
   and the tool calls that were the only call running when a network connection was made.
   Each row that has a duration shows it under **Took**, and each row with a line in the
   **Terminal** links to that line. The **Terminal** lists every tool call.
-- A run's Timeline folds each subagent into one row: its agent type, how long it ran or
+- A run's page folds each subagent into one row: its agent type, how long it ran or
   that it is running, its calls, and the first line of its last message. A finished
   subagent is closed and a running one is open. The row's chevron shows or hides the
   subagent's events, which stay in time order among the other agents' events. A link to
   one of those events, or the subagent's lane button, opens the subagent. The x and
   Shift+x keys move to the next and previous denied call, including one inside a closed
   subagent, and open that subagent.
-- A run's Timeline loads more rows only through **Load earlier** and **Load newer**, so j,
+- A run's page loads more rows only through **Load earlier** and **Load newer**, so j,
   k and x work on a run with more than 300 items. The buttons count only events, and show
   no count of 0. The window drops rows only past 600 rows on the page, so **Load newer**
   skips no row.
@@ -3018,7 +3041,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   first failure. A run on a harness repository runs at the commit Qory Apiary read when
   the run was queued. With the `workflow_model` feature, a run on a branch composes the
   commit its process version came from, with no read at claim.
-- **Request a machine** on a run's page shows “pool default” only for a run whose pool
+- **Request machine** on a run's page shows “pool default” only for a run whose pool
   sent no offers in its claim. A run on a machine type shows the type and its spec.
 - A run's page shows the run's work item first on the line under the title, such as
   “#1 Add currency to orders”, with a link to the work item's page, as the runs list
@@ -3612,7 +3635,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A run's notes on missing session events sit inside or after the run's steps, never
   above them. Each Claude Code session's **Run the agent** has the note about the wall
   or the hooks, and each session on another runtime the note about its runtime. A run
-  whose sessions ran no agent has the runtime note after the list, above the Timeline.
+  whose sessions ran no agent has the runtime note after the list.
   Before, such a run showed no runtime note, and a run of Claude Code and another
   runtime lost the note about the wall.
 - A prebuild's run page shows **Save the outputs** failed, with a cause line, when the
@@ -3624,7 +3647,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   step read “Outputs saved” for an image that was not saved, or had no row, and Build
   the image was green. A long image reference wraps inside the step's column instead of
   covering **Details**.
-- Where the run's Terminal is hidden from a reader, the run's Timeline, header and
+- Where the run's Terminal is hidden from a reader, the run's events, header and
   Details show no text of the session: no prompt, text, command, argument, tool input or
   output, subagent message, notification message, or error. Each row keeps its kind,
   tool, agent, status, times and counts. Before, the run page showed these texts beside
@@ -3720,9 +3743,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   number, and **Take in again** has the title “Brings back the work item from another
   workspace”. Before, both showed “#” with no number.
 <!-- /feature -->
-- The keyboard shortcuts popover on a run's Timeline tab shows each description beside
+- The keyboard shortcuts popover on a run's Steps tab shows each description beside
   its key, inside the popover. Before, each description was outside the popover's right
-  edge, one word per line, over the Timeline.
+  edge, one word per line, over the list.
 - The Policy page's Keys panel shows its keys and their descriptions as a plain list, as
   wide as the panel. Before, the list had a second box inside the panel, with the border,
   background, shadow and width of the Timeline's keyboard shortcuts popover.
@@ -3791,7 +3814,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   enrolment code's prefix. Before, a token that contained one of them could leave up to
   39 of its 43 characters in the log line.
 - The log filter replaces a run key, `qrk_`, and its signature, and a diagnostics key's
-  enrolment code, `qecd_`. The run page's header and the **Run** list in its Timeline
+  enrolment code, `qecd_`. The run page's header and its **Run** list
   show a pool's reason for releasing a machine through the same filter.
 - A prebuild's image is accepted only at the place Qory Apiary sent the prebuild, so one
   organisation's build cannot make another organisation's runs start in its image.

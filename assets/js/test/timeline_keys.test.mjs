@@ -89,6 +89,8 @@ const timeline = (isolate, lanes) => {
     firstElementChild: children[0],
     addEventListener() {},
     removeEventListener() {},
+    // No row of the Run list around it.
+    closest: () => null,
   }
 }
 
@@ -370,28 +372,77 @@ test("g e from the first session's list focuses the last item of the last list",
   assert.equal(globalThis.document.activeElement, at(second, 16))
 })
 
-test("g e with a Timeline after the list focuses the run's end in the last agent session's list", t => {
+test("g e from Start run's list focuses the run's end in a step's list above it, and opens the step", t => {
   const {querySelector, querySelectorAll} = globalThis.document
   const window = globalThis.window
   t.after(() => {
     Object.assign(globalThis.document, {querySelector, querySelectorAll})
     globalThis.window = window
   })
-  // Session 1 ran and holds the run's end, 17; session 2's wall failed after its start, so
-  // its item 15 is in the Timeline after the list, which comes last on the page.
-  const first = endList("timeline", [1, 7, 17])
-  const agent = {open: false, parentElement: null}
-  first.parentElement = {closest: selector => (selector === "details" ? agent : null)}
-  const after = endList("timeline-after-list", [15])
+  // The lists are in the order of the steps, not of time: a step of Prepare machine,
+  // closed, holds 5, after Start run's 1 and 2 in time and before them on the page.
+  const step = endList("timeline-step-1", [3, 5])
+  const closed = {open: false, parentElement: null}
+  step.parentElement = {closest: selector => (selector === "details" ? closed : null)}
+  step.closest = selector => (selector === "details" ? closed : null)
+  const start = endList("timeline-run-start", [1, 2])
   globalThis.document.querySelector = () => null
-  globalThis.document.querySelectorAll = selector => (selector === "ol.q-tl" ? [first, after] : [])
+  globalThis.document.querySelectorAll = selector => (selector === "ol.q-tl" ? [step, start] : [])
   globalThis.document.documentElement.scrollHeight = 1000
   globalThis.window = {scrollTo: () => {}}
 
-  const hook = mount(after)
-  at(after, 15).focus()
-  assert.ok(pressed(hook, at(after, 15), "g"))
-  assert.ok(pressed(hook, at(after, 15), "e"))
-  assert.equal(globalThis.document.activeElement, at(first, 17))
-  assert.equal(agent.open, true, "session 1's Run the agent opens")
+  const hook = mount(start)
+  at(start, 2).focus()
+  assert.ok(pressed(hook, at(start, 2), "g"))
+  assert.ok(pressed(hook, at(start, 2), "e"))
+  assert.equal(globalThis.document.activeElement, at(step, 5))
+  assert.equal(closed.open, true, "the step opens")
+})
+
+// j and k across lists (`step`): the keys move through every list on the page in the
+// page's order, and focus moving into a closed step opens it.
+test("j on a list's last item goes to the next list's first, opening its step; k comes back", t => {
+  const {querySelectorAll} = globalThis.document
+  t.after(() => Object.assign(globalThis.document, {querySelectorAll}))
+  const start = endList("timeline-run-start", [1, 2])
+  start.closest = () => null
+  // Session 1's list, inside its closed Run the agent: its items are off the page.
+  const session = endList("timeline", [4, 6])
+  const agent = {open: false, parentElement: null, addEventListener() {}, removeEventListener() {}}
+  session.parentElement = {closest: selector => (selector === "details" ? agent : null)}
+  session.closest = selector => (selector === "details" ? agent : null)
+  for (const li of session.children) li.offsetParent = null
+  globalThis.document.querySelectorAll = selector => (selector === "ol.q-tl" ? [start, session] : [])
+
+  const first = mount(start)
+  at(start, 2).focus()
+  assert.ok(pressed(first, at(start, 2), "j"))
+  assert.equal(globalThis.document.activeElement, at(session, 4))
+  assert.equal(agent.open, true, "Run the agent opens")
+  // Open, its items are on the page.
+  for (const li of session.children) li.offsetParent = {}
+
+  const second = mount(session)
+  assert.ok(pressed(second, at(session, 4), "k"))
+  assert.equal(globalThis.document.activeElement, at(start, 2))
+  assert.ok(pressed(first, at(start, 2), "k"))
+  assert.equal(globalThis.document.activeElement, at(start, 1))
+  // k on the page's first item stays there.
+  assert.ok(pressed(first, at(start, 1), "k"))
+  assert.equal(globalThis.document.activeElement, at(start, 1))
+})
+
+test("x goes to a denied call in another list, in time order", t => {
+  const {querySelectorAll} = globalThis.document
+  t.after(() => Object.assign(globalThis.document, {querySelectorAll}))
+  const step = deniedTimeline([[3, {}], [5, {denied: "1"}]])
+  step.id = "timeline-step-1"
+  const start = deniedTimeline([[1, {}], [2, {}]])
+  start.id = "timeline-run-start"
+  globalThis.document.querySelectorAll = selector => (selector === "ol.q-tl" ? [step, start] : [])
+
+  const hook = mount(start)
+  at(start, 1).focus()
+  assert.ok(pressed(hook, at(start, 1), "x"))
+  assert.equal(globalThis.document.activeElement, at(step, 5))
 })

@@ -5,6 +5,7 @@ defmodule ApiaryWeb.RunPageComponentsTest do
 
   alias Apiary.Runs.Record.Overview
   alias Apiary.Runs.Record.Timeline
+  alias ApiaryWeb.Format
   alias ApiaryWeb.RunLive.Concealed
   alias ApiaryWeb.RunPageComponents
   alias ApiaryWeb.TranscriptComponents
@@ -623,7 +624,7 @@ defmodule ApiaryWeb.RunPageComponentsTest do
     end
   end
 
-  describe "the Timeline as an overview of the run" do
+  describe "the events as an overview of the run" do
     defp at(seconds), do: DateTime.add(@t0, round(seconds * 1000), :millisecond)
 
     defp event(sequence, type, data),
@@ -745,7 +746,7 @@ defmodule ApiaryWeb.RunPageComponentsTest do
     defp shown_text(html),
       do: html |> texts(".q-b > :not(.q-tool-box), .q-tool-box > details") |> Enum.join(" ")
 
-    test "Main session: its calls, the first line of its last text, Took, and the prompt's number" do
+    test "Main session: its calls, the first line of its last text, Took, and the prompt's time" do
       html = row_html(row(overview_rows(), "main-session"))
 
       assert texts(html, ".q-k") == ["Main session"]
@@ -753,12 +754,19 @@ defmodule ApiaryWeb.RunPageComponentsTest do
       assert texts(html, ".q-s > bdi") == ["The checkout is done."]
       refute html =~ "Every step has a test."
       assert took(html) == ["16 m 37 s"]
-      assert texts(html, ".q-q") == ["#0001"]
+      refute html =~ "#0001"
+      # The prompt's time of day carries its link: in a summary, `c` copies it.
+      assert [time] = texts(html, ".q-t-at[data-permalink]")
+      assert String.trim(time) =~ ~r/^\d\d:\d\d:\d\d$/
+
+      assert attributes(html, ".q-t-at[data-permalink]", "data-href") ++
+               attributes(html, ".q-t-at[data-permalink]", "href") == ["/runs/r?seq=1"]
+
       assert query(html, ".q-n .hero-command-line-micro") |> Enum.count() == 1
       assert attributes(html, ".q-to-term", "href") == ["/runs/r/terminal?seq=8"]
     end
 
-    test "a Pushed row: the artifact's type and name, the type alone without a name; no number, no link" do
+    test "a Pushed row: the artifact's type and name, the type alone without a name; its time, no link" do
       rows = overview_rows()
 
       for {id, words} <- [
@@ -770,8 +778,9 @@ defmodule ApiaryWeb.RunPageComponentsTest do
         assert texts(html, ".q-k") == ["Pushed"]
         assert texts(html, ".q-s > bdi") == [words]
         assert query(html, ".q-n .hero-arrow-up-tray-micro") |> Enum.count() == 1
-        assert query(html, ".q-q") |> Enum.count() == 0
-        assert texts(html, ".q-tc2") == [""]
+        assert query(html, "[data-permalink]") |> Enum.count() == 0
+        assert [time] = texts(html, ".q-t > .q-t-at")
+        assert String.trim(time) =~ ~r/^\d\d:\d\d:\d\d$/
         assert query(html, ".q-to-term") |> Enum.count() == 0
         assert took(html) == [""]
       end
@@ -928,7 +937,24 @@ defmodule ApiaryWeb.RunPageComponentsTest do
       assert query(html, ".q-s > bdi") |> Enum.count() == 0
     end
 
-    test "the legend over the rows: Since run start, Took, Event" do
+    test "an event's time: its time of day, with the date and zone on hover, linking to the event" do
+      item = row(overview_rows(), "e-10")
+      html = row_html(item)
+
+      assert [link] = query(html, "a.q-t-at[data-permalink]") |> Enum.to_list()
+      assert LazyHTML.attribute(link, "href") == ["/runs/r?seq=10"]
+      assert link |> LazyHTML.text() |> String.trim() == Format.time(item.time, seconds: true)
+      assert link |> LazyHTML.text() |> String.trim() =~ ~r/^\d\d:\d\d:\d\d$/
+
+      assert attributes(html, "a.q-t-at > time", "datetime") == [DateTime.to_iso8601(item.time)]
+
+      assert attributes(html, "a.q-t-at > time", "title") ==
+               [Format.datetime(item.time, milliseconds: true, zone: true)]
+
+      refute html =~ "#0010"
+    end
+
+    test "the legend over the rows: Time and Took" do
       html =
         render_component(&RunPageComponents.timeline/1,
           id: "timeline",
@@ -939,7 +965,7 @@ defmodule ApiaryWeb.RunPageComponentsTest do
           legend: true
         )
 
-      assert texts(html, ".q-tlegend > span") == ["Since run start", "Took", "Event"]
+      assert texts(html, ".q-tlegend > span") == ["Time", "Took"]
     end
   end
 end

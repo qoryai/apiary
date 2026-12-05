@@ -247,11 +247,9 @@ defmodule Apiary.Runs.Fold do
   @streams ~w(terminal stdout stderr)
   # The states a run's starter may give as its outcome (`Apiary.Runs.Outcome`).
   @outcome_states ~w(succeeded failed cancelled)
-  # The states a step's exit can have, and the kinds of step: the contract's eight,
-  # `machine`, which `qory run` sends from its machine record, and `copy`, which it sends
-  # around the copy of the run's work back from the wall.
+  # The states a step's exit can have, and the kinds of step kept (`Apiary.Runs.Step`).
   @step_states ~w(succeeded failed cancelled)
-  @step_kinds ~w(fetch compose image build setup join wall push machine copy)
+  @step_kinds Apiary.Runs.Step.kinds()
 
   defstruct run: %{},
             latest: %{},

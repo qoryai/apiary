@@ -248,6 +248,13 @@ defmodule Apiary.Runs.Record do
     )
   end
 
+  @doc "The time of the run's event with this sequence; nil when the run has none."
+  def event_time(%Scope{}, %Run{}, sequence) when not is_integer(sequence), do: nil
+
+  def event_time(%Scope{} = scope, %Run{} = run, sequence) do
+    Repo.one(from e in events(scope, run), where: e.sequence == ^sequence, select: e.time)
+  end
+
   @doc "The runtime's session id, from the run's last `runtime.started`; nil without one."
   def session_id(%Scope{} = scope, %Run{} = run) do
     Repo.one(
@@ -420,8 +427,8 @@ defmodule Apiary.Runs.Record do
 
   @doc """
   The tasks of the last background-task list the runtime gave, fifty at most, each with
-  the sequence of the first list of the run that named it. One event is read for the
-  list, however many the run holds.
+  the sequence of the first list of the run that named it, `listed_at`, and that list's
+  time, `listed_time`. One event is read for the list, however many the run holds.
   """
   def background(%Scope{} = scope, %Run{} = run) do
     last =
@@ -431,7 +438,7 @@ defmodule Apiary.Runs.Record do
           where: fragment("jsonb_typeof(? -> 'background_tasks') = 'array'", e.data),
           order_by: [desc: e.sequence],
           limit: 1,
-          select: %{sequence: e.sequence, tasks: listed_tasks(e.data)}
+          select: %{sequence: e.sequence, time: e.time, tasks: listed_tasks(e.data)}
       )
 
     tasks =
@@ -440,12 +447,15 @@ defmodule Apiary.Runs.Record do
     listed = first_listed(scope, run, Enum.map(tasks, & &1["id"]))
 
     for task <- Enum.uniq_by(tasks, & &1["id"]) do
+      {listed_at, listed_time} = Map.get(listed, task["id"], {last.sequence, last.time})
+
       %{
         id: task["id"],
         type: task["type"],
         status: task["status"],
         what: task["what"],
-        listed_at: Map.get(listed, task["id"], last.sequence)
+        listed_at: listed_at,
+        listed_time: listed_time
       }
     end
   end
@@ -465,9 +475,11 @@ defmodule Apiary.Runs.Record do
         on: true,
         where: fragment("left(? ->> 'id', 64)", t.value) in ^ids,
         group_by: fragment("left(? ->> 'id', 64)", t.value),
-        select: {fragment("left(? ->> 'id', 64)", t.value), min(e.sequence)}
+        select:
+          {fragment("left(? ->> 'id', 64)", t.value), min(e.sequence),
+           type(fragment("(array_agg(? ORDER BY ?))[1]", e.time, e.sequence), :utc_datetime_usec)}
     )
-    |> Map.new()
+    |> Map.new(fn {id, sequence, time} -> {id, {sequence, time}} end)
   end
 
   @doc """
@@ -972,8 +984,9 @@ defmodule Apiary.Runs.Record do
 
   @doc """
   What the run's log holds after `after_sequence` (0 for all of it): `%{chunks, bytes,
-  through, streams}`; `through` is the last chunk's sequence (`after_sequence` when none
-  follows) and `streams` the stream names among them.
+  through, through_at, streams}`; `through` is the last chunk's sequence (`after_sequence`
+  when none follows), `through_at` the time of its event (nil when none follows), and
+  `streams` the stream names among them.
   """
   def log_summary(%Scope{} = scope, %Run{} = run, after_sequence \\ 0) do
     chunks = from l in log_chunks(scope, run), where: l.sequence > ^after_sequence
@@ -984,7 +997,18 @@ defmodule Apiary.Runs.Record do
           select: %{
             chunks: count(l.id),
             bytes: coalesce(sum(fragment("octet_length(?)", l.bytes)), 0),
-            through: coalesce(max(l.sequence), ^after_sequence)
+            through: coalesce(max(l.sequence), ^after_sequence),
+            through_at:
+              type(
+                fragment(
+                  "(SELECT e.time FROM events e WHERE e.organisation_id = ? AND e.workspace_id = ? AND e.run_id = ? AND e.sequence = max(?))",
+                  type(^organisation_id(scope), :binary_id),
+                  type(^workspace_id(scope), :binary_id),
+                  type(^run.id, :binary_id),
+                  l.sequence
+                ),
+                :utc_datetime_usec
+              )
           }
       )
 
@@ -1001,6 +1025,8 @@ defmodule Apiary.Runs.Record do
       chunks: summary.chunks + more.chunks,
       bytes: summary.bytes + more.bytes,
       through: max(summary.through, more.through),
+      through_at:
+        if(more.through > summary.through, do: more.through_at, else: summary.through_at),
       streams: Enum.sort(Enum.uniq(summary.streams ++ more.streams))
     }
   end

@@ -92,7 +92,7 @@ defmodule ApiaryWeb.RunLive.ShowPrunedTest do
       live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}/terminal")
 
     assert has_element?(lv, ".q-limits", "Log output pruned")
-    assert has_element?(lv, ".q-limits", "The timeline and the connections are whole.")
+    assert has_element?(lv, ".q-limits", "The events and the connections are whole.")
     refute has_element?(lv, "#terminal")
   end
 
@@ -122,7 +122,7 @@ defmodule ApiaryWeb.RunLive.ShowPrunedTest do
       [{16, "run.exited", %{"state" => "succeeded", "exit_code" => 0, "duration_ms" => 1}}]
   end
 
-  test "a run of two sessions whose events were pruned has no Timeline and no session rows",
+  test "a run of two sessions whose events were pruned has no events and no session rows",
        %{conn: conn, scope: scope} do
     run = pruned(scope, %{events_retention_days: 30}, two_sessions())
 
@@ -136,7 +136,7 @@ defmodule ApiaryWeb.RunLive.ShowPrunedTest do
     refute has_element?(lv, "#prepare-machine-session-2")
   end
 
-  test "a run of two sessions that lost only its log keeps a Timeline per session", %{
+  test "a run of two sessions that lost only its log keeps the events of each session", %{
     conn: conn,
     scope: scope
   } do
