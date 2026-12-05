@@ -159,8 +159,9 @@ defmodule Apiary.Lingo.Domain do
               {:ok, variables | nil} | {:error, atom}
 
   @doc """
-  Whether the environment of a collection of the domain is prebuilt: a prebuild is
-  queued only for a collection assigned to a workspace whose domain has prebuilds.
+  Whether the environment of a collection of the domain is built into an image: only in
+  a workspace whose domain has such images does a run build its target's environment
+  image, where no image serves the target yet.
   """
   @callback prebuilds?() :: boolean
 

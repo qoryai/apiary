@@ -14,10 +14,10 @@ defmodule ApiaryWeb.InstanceLive.Configuration do
   features (`Apiary.Features`, `QORY_FEATURES`; an opt-in feature only where it is on),
   with the `secrets` feature whether an integration may come from an address
   (`Apiary.Integrations.Source.url_sources?/0`, `INTEGRATION_URL_SOURCES`), how long the
-  audit trail keeps an entry and its address, the largest image a prebuild may keep, the
-  grace period before a deleted workspace or organisation is purged, the invitations an
-  organisation sends a day (`Apiary.InstanceConfig`), the support address
-  (`Apiary.SupportAddress`), read only here and changed on General unless
+  audit trail keeps an entry and its address, the largest environment image a run's
+  build may keep, the grace period before a deleted workspace or organisation is purged,
+  the invitations an organisation sends a day (`Apiary.InstanceConfig`), the support
+  address (`Apiary.SupportAddress`), read only here and changed on General unless
   `SUPPORT_ADDRESS` sets it, and whether and when the server prunes runs by their
   workspace's retention (`Apiary.Retention.Scheduler`, the application's configuration,
   which no setting of the environment changes).

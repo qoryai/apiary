@@ -5,7 +5,7 @@ defmodule Apiary.InstanceConfig do
   and the client it came from (`:audit_address_retention_days`), the grace period before a
   deleted workspace or organisation is purged (`:deletion_grace_days`), how many
   invitations an organisation makes in 24 hours (`:invitations_per_day`), and the largest
-  image a prebuild may keep, in GB (`:prebuilt_image_max_gb`).
+  environment image a run's build may keep, in GB (`:prebuilt_image_max_gb`).
 
   **The value** of each (`value/1`) is, in order:
 
@@ -19,8 +19,8 @@ defmodule Apiary.InstanceConfig do
   3. else the default, what the variable unset gives: 90 days, 90 days, 30 days and 20.
 
   The largest prebuilt image has no variable: its value is the saved one, else nil, no
-  limit. A claim of a prebuild reads it for the member `largest_prebuilt_image_bytes` of
-  the run's documents.
+  limit. A claim that gives a run a build reads it for the member
+  `largest_prebuilt_image_bytes` of the run's documents.
 
   Two rules hold wherever a value comes from. The trail keeps an entry no longer than the
   edition's ceiling (`c:Apiary.Edition.audit_retention_max_days/0`, 90 days in the core),
@@ -130,8 +130,8 @@ defmodule Apiary.InstanceConfig do
 
   @doc """
   fields/1 is the settings of `part`: `:retention`, the trail's two periods; `:prebuilds`,
-  the largest prebuilt image; `:deletion`, the grace period; `:invitations`, the
-  invitations a day.
+  the largest environment image a run's build may keep; `:deletion`, the grace period;
+  `:invitations`, the invitations a day.
   """
   @spec fields(part) :: [key]
   def fields(part), do: Map.fetch!(@parts, part)

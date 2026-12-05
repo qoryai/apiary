@@ -224,8 +224,8 @@ defmodule Apiary.Dispatches.RunSettings do
     ]
 
   # hold/1 is what the claim of the run of the queue `dispatch_run` holds before it
-  # locks anything: nil for a prebuild, which has no `run_settings`, else what `build/1`
-  # takes.
+  # locks anything: what `build/1` takes for a run of the step `workflow`, nil for a run
+  # of another step, which has no `run_settings`.
   @doc false
   @spec hold(DispatchRun.t()) :: map | :unstable | nil
   def hold(%DispatchRun{step: @step, workspace_id: workspace_id, work_item_id: id} = dispatch_run) do

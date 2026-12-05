@@ -59,14 +59,15 @@ defmodule Apiary.Dispatches.DispatchRun do
   # work item closed or undone before its handover (refusal.schema.json, 410 gone);
   # `run_ended`, the run ended by its exit after its handover, or by an outcome stored on
   # it before a run of the queue was refused one, and a stale dispatch with its run;
-  # `lost`, a handed-over run the liveness check ended, or, before a run built its
-  # environment itself, a waiting prebuild of a deleted node pool; `collection_ended`, the
-  # collection of a prebuild ended before its handover; `superseded`, a prebuild that
+  # `lost`, a handed-over run the liveness check ended, or, from before, a waiting
+  # prebuild of a deleted node pool; `collection_ended`, from before, a prebuild whose
+  # collection ended before its handover; `superseded`, from before, a prebuild that
   # another prebuild of its collection, pool and `environment_ref` replaced, or that was
   # still live when runs came to build their environment themselves
-  # (`20261205100000_build_the_environment_in_the_run_that_needs_it`); `variables_invalid`, `ticket_gone` and
-  # `inputs_invalid`, a claimed run whose claim could not form its run variables, its
-  # work item's ticket, or the step's input (`Apiary.Dispatches.Handover`), 410 gone;
+  # (`20261205100000_build_the_environment_in_the_run_that_needs_it`);
+  # `variables_invalid`, `ticket_gone` and `inputs_invalid`, a claimed run whose claim
+  # could not form its run variables, its work item's ticket, or the step's input
+  # (`Apiary.Dispatches.Handover`), 410 gone;
   # `prebuilt`, a prebuild handed over that a report of the image it built ended, which
   # no request makes any more; `provider_gone`,
   # `runtime_unserved`, `key_gone` and `model_gone`, a claimed explore run whose model

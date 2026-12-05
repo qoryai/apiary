@@ -130,8 +130,9 @@ defmodule Apiary.Policy.Serving do
   end
 
   # The digest of what the run is answered on a reload: the configuration in force,
-  # composed for the run with the image it was given, or as a prebuild's
-  # (`Apiary.Policy.ComposedConfiguration`), computed and never stored here.
+  # composed for the run with the image it was given and whether it builds its
+  # environment image (`Apiary.Policy.ComposedConfiguration`), computed and never stored
+  # here.
   defp digest(organisation_id, workspace_id, target_id, run) do
     case Policy.in_force(organisation_id, workspace_id, target_id) do
       {:ok, %RunConfiguration{} = configuration} ->

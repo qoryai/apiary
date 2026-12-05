@@ -206,11 +206,11 @@ defmodule Apiary.Dispatches do
   # its transaction, and tells the workspaces it changed. `Apiary.Dispatches.Sweep` runs
   # it every minute.
   #
-  # ## The end of a run handed over: `backstop_seconds/2`
+  # ## The end of a run handed over: `backstop_seconds/1`
   #
   # A run handed over ends with its registered run: by its exit, by its gateway's refusal,
   # or by the lost-run check, at its gateway's `attach_by` should it never attach, at its
-  # backstop should it have no exit by then (`backstop_seconds/2` after its attach, moved
+  # backstop should it have no exit by then (`backstop_seconds/1` after its attach, moved
   # at each next session of a shared run), or
   # once it went 600 seconds without a heartbeat after its attach and before an exit
   # (`Apiary.Dispatches.RunEnd`). Its dispatch ends with it and the slot
@@ -1696,13 +1696,13 @@ defmodule Apiary.Dispatches do
 
   ## The end of a run handed over
 
-  # backstop_seconds/2 is the seconds after its attach by which a run of `step` whose
-  # first session has the time limit `minutes` has its exit, or is lost
-  # (`Apiary.Dispatches.RunEnd.backstop_seconds/2`): 87,300 for a run with no time limit
+  # backstop_seconds/1 is the seconds after its attach by which a run whose first session
+  # has the time limit `minutes` has its exit, or is lost
+  # (`Apiary.Dispatches.RunEnd.backstop_seconds/1`): 87,300 for a run with no time limit
   # (nil).
   @doc false
-  @spec backstop_seconds(String.t() | nil, pos_integer | nil) :: pos_integer
-  def backstop_seconds(step, minutes), do: RunEnd.backstop_seconds(step, minutes)
+  @spec backstop_seconds(pos_integer | nil) :: pos_integer
+  def backstop_seconds(minutes), do: RunEnd.backstop_seconds(minutes)
 
   ## The sweep
 

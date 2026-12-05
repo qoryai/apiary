@@ -101,7 +101,7 @@ defmodule Apiary.DispatchedRunsFixtures do
         backstop_at:
           DateTime.add(
             attrs.attached_at,
-            Dispatches.backstop_seconds("workflow", first_limit(registered)),
+            Dispatches.backstop_seconds(first_limit(registered)),
             :second
           )
       )

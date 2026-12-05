@@ -31,19 +31,16 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
   # documents/1 is a run's documents (the run contract's `documents.schema.json`), in
   # this order: the run's `step`, the workspace's `domain`, the run's `access` and
   # `target` (none for a run without a target), its `target_version`, its `subject`, the
-  # run's work item (none for a prebuild), its `trigger` (`trigger/1`), its
+  # run's work item (none for a run with no work item), its `trigger` (`trigger/1`), its
   # `run_settings` (a `Jason.OrderedObject`; every run of the step workflow has them,
-  # `Apiary.Dispatches.RunSettings`, and a prebuild none),
-  # the members about its first session, `time_limit_minutes`, `shared_run` and
-  # `type_settings`, each where present (`:session`, `{name, value}` members, none for a
-  # prebuild), its `workflow`, `harness_hidden` and `harness` (`harness/1`), its
-  # `deliver` (`deliver/1`), a prebuild's destinations, `image_destination` and then
-  # `environment_destination` or `environment_image`, and `largest_prebuilt_image_bytes`
-  # where it has one (`:destinations`, `{name, value}` members, none for any other run),
-  # the `build` of a run that builds its target's environment image (`:build`, a
-  # `Jason.OrderedObject`, none for any other run) and with it `must_understand` listing
-  # `/build`, so a machine that cannot build refuses the run rather than start it without
-  # its image, and its `inputs`. The claim measures them (`Apiary.Dispatches.Handover`).
+  # `Apiary.Dispatches.RunSettings`), the members about its first session,
+  # `time_limit_minutes`, `shared_run` and `type_settings`, each where present
+  # (`:session`, `{name, value}` members), its `workflow`, `harness_hidden` and `harness`
+  # (`harness/1`), its `deliver` (`deliver/1`), the `build` of a run that builds its
+  # target's environment image (`:build`, a `Jason.OrderedObject`, none for any other
+  # run) and with it `must_understand` listing `/build`, so a machine that cannot build
+  # refuses the run rather than start it without its image, and its `inputs`. The claim
+  # measures them (`Apiary.Dispatches.Handover`).
   @doc false
   @spec documents(%{
           required(:step) => String.t(),
@@ -55,14 +52,12 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
           required(:inputs) => Jason.OrderedObject.t(),
           optional(:session) => [{String.t(), pos_integer | boolean | map}],
           optional(:deliver) => [Jason.OrderedObject.t()],
-          optional(:destinations) => [{String.t(), String.t() | pos_integer}],
           optional(:build) => Jason.OrderedObject.t() | nil,
           optional(atom) => term
         }) :: Jason.OrderedObject.t()
   def documents(%{step: step} = run) do
     subject = if run.work_item, do: [{"subject", subject(run.work_item)}], else: []
     run_settings = if run.run_settings, do: [{"run_settings", run.run_settings}], else: []
-    destinations = Map.get(run, :destinations, [])
 
     Jason.OrderedObject.new(
       [{"step", step}, {"domain", run.domain}] ++
@@ -73,7 +68,7 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
         run_settings ++
         Map.get(run, :session, []) ++
         harness(run.harness) ++
-        deliver(run) ++ destinations ++ build(Map.get(run, :build)) ++ [{"inputs", run.inputs}]
+        deliver(run) ++ build(Map.get(run, :build)) ++ [{"inputs", run.inputs}]
     )
   end
 
@@ -163,7 +158,7 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
   # access/1 is what a run with the harness members `harness` may do on its target: the
   # level its harness walk resolved, lowered by its stage entry: `read`, `write-no-push`
   # (a writable checkout that has no push credential) or `write`. A run with no harness
-  # members, a prebuild or an explore run with no workflow, reads. The work credential of
+  # members, as an explore run with no workflow, reads. The work credential of
   # a `write-no-push` run has read access (`Apiary.Runs.RunCredentials`).
   @doc false
   @spec access(harness | nil) :: String.t()

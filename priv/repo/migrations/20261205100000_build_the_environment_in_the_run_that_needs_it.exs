@@ -30,7 +30,8 @@ defmodule Apiary.Repo.Migrations.BuildTheEnvironmentInTheRunThatNeedsIt do
   # commits, so no prebuild changes between the end of the live ones and the new check.
   # The new check is added NOT VALID and validated in the same migration. Rolled back,
   # the old shape and index come back, and the rollback raises an error while a run that
-  # is not a prebuild names a build; the prebuilds it ended stay ended.
+  # is not a prebuild names a build; the prebuilds it ended stay ended. The rollback also
+  # drops `environments.stale_at`, so an image a Rebuild marked stale is served again.
   @old_prebuild_shape "step = 'prebuild' AND work_item_id IS NULL AND take_in IS NULL AND " <>
                         "attempt IS NULL AND of IS NULL AND source_collection_id IS NOT NULL AND " <>
                         "pool_id IS NOT NULL AND environment_ref IS NOT NULL AND " <>

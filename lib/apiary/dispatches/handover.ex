@@ -697,7 +697,8 @@ defmodule Apiary.Dispatches.Handover do
   end
 
   # What `hold` locks, on the dispatch's run of the queue read without a lock: only the
-  # columns a run of the queue never changes are read from it.
+  # columns that are fixed from the handover on, its work item and the build its claim
+  # set, are read from it.
   defp hold(nil, _dispatch), do: nil
 
   defp hold(hold, %Dispatch{dispatch_run_id: id}) do

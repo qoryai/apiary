@@ -1,6 +1,6 @@
 defmodule ApiaryWeb.SpendDialog do
   # The confirmation before an action that spends: one that starts a run, which uses a
-  # machine and model tokens, or a build machine. The action's click opens a dialog over
+  # machine and model tokens, or a Rebuild, after which the next run builds its image. The action's click opens a dialog over
   # the page, with the action's name as a question, one line on what starts, the
   # action's fields where it has them, and Cancel and the action's name. Only the
   # confirm button acts.

@@ -80,14 +80,15 @@ defmodule Apiary.Registry do
   end
 
   @doc false
-  # configured?/0 is whether the instance has a registry its prebuilds push to: the
-  # feature on, and `QORY_REGISTRY` set to an address an image name can start with. An
-  # image name starts with a host that has a dot or a port, or is `localhost`: Docker
-  # reads a first part without either as a path on Docker Hub. A read of the node's
-  # settings alone, with no query: every claim, hold and page read asks it. Without a
-  # registry, no prebuild is queued or claimed (`Apiary.Environments`,
-  # `Apiary.Dispatches`). The instance's registry name is made where a prebuild's
-  # destinations are (`Apiary.InstanceConfig.registry_instance/0`).
+  # configured?/0 is whether the instance has a registry that a run which builds its
+  # target's environment image pushes to: the feature on, and `QORY_REGISTRY` set to an
+  # address an image name can start with. An image name starts with a host that has a dot
+  # or a port, or is `localhost`: Docker reads a first part without either as a path on
+  # Docker Hub. A read of the node's settings alone, with no query: every claim, hold and
+  # page read asks it. Without a registry, a claim gives no run a build and holds no run
+  # for one (`Apiary.Environments.claim_image/2`). The instance's registry name is made
+  # where a claim forms the destinations of a run that builds
+  # (`Apiary.InstanceConfig.registry_instance/0`, `Apiary.Dispatches.Handover`).
   @spec configured?() :: boolean
   def configured? do
     Features.on?(:registry) and image_host?(Application.get_env(:apiary, :registry_setting))

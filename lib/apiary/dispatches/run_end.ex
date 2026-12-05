@@ -96,7 +96,7 @@ defmodule Apiary.Dispatches.RunEnd do
   # was folded, ends nothing, and the next check ends it with the work item held.
   #
   # **The backstop.** The attach sets `backstop_at` to the attach and
-  # `backstop_seconds/2`: the setup, the time limit and the margin of the run's first
+  # `backstop_seconds/1`: the setup, the time limit and the margin of the run's first
   # session (`session_seconds/1`), or 87,300 for a run with no time limit; a run that
   # builds its target's environment image has `build_seconds/0` more, for the build
   # before its first session. Each next-session answer of a shared run (`Apiary.Stages`) moves it to
@@ -229,14 +229,14 @@ defmodule Apiary.Dispatches.RunEnd do
   # The runs of the queue one check looks at at most; the rest wait for the next.
   @batch 100
 
-  # backstop_seconds/2 is the seconds after its attach by which a run of `step` whose
-  # first session has the time limit `minutes` has its exit, or is lost: the setup, the
-  # limit and the margin of one session (`session_seconds/1`). A run with no time limit
-  # (nil) has the fixed backstop.
+  # backstop_seconds/1 is the seconds after its attach by which a run whose first session
+  # has the time limit `minutes` has its exit, or is lost: the setup, the limit and the
+  # margin of one session (`session_seconds/1`). A run with no time limit (nil) has the
+  # fixed backstop.
   @doc false
-  @spec backstop_seconds(String.t() | nil, pos_integer | nil) :: pos_integer
-  def backstop_seconds(_step, minutes) when is_integer(minutes), do: session_seconds(minutes)
-  def backstop_seconds(_step, nil), do: @default_backstop
+  @spec backstop_seconds(pos_integer | nil) :: pos_integer
+  def backstop_seconds(minutes) when is_integer(minutes), do: session_seconds(minutes)
+  def backstop_seconds(nil), do: @default_backstop
 
   # build_seconds/0 is the seconds a run that builds its target's environment image has
   # beside its sessions for the build, from its attach (`@build_seconds`).
@@ -277,7 +277,7 @@ defmodule Apiary.Dispatches.RunEnd do
         )
 
   def lifetime_minutes(step, nil, builds?) when is_binary(step) and is_boolean(builds?),
-    do: @attach_minutes + div(backstop_seconds(step, nil) + build(builds?), 60)
+    do: @attach_minutes + div(backstop_seconds(nil) + build(builds?), 60)
 
   defp build(true), do: @build_seconds
   defp build(false), do: 0
@@ -363,7 +363,9 @@ defmodule Apiary.Dispatches.RunEnd do
 
   # hold/1 locks what an end of the run of the queue `dispatch_run_id` locks before the
   # run of the queue, inside the caller's transaction, from the run of the queue read
-  # without a lock, for its columns that never change. For a run that builds, what
+  # without a lock, for its columns that are fixed from its handover on: its work item
+  # and the build its claim set (`source_collection_id`, `pool_id`, `environment_ref`).
+  # The ends that call it end only a run handed over. For a run that builds, what
   # `Apiary.Environments.hold_build/3` holds: the collections of its target `FOR SHARE`,
   # its work item and the work items whose runs wait on its build `FOR UPDATE`, then its
   # environment record `FOR UPDATE`, returned as `{:build, record, collections,

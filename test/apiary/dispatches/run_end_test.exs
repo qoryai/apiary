@@ -97,17 +97,15 @@ defmodule Apiary.Dispatches.RunEndTest do
     :ok
   end
 
-  describe "backstop_seconds/2 and lifetime_minutes/2" do
+  describe "backstop_seconds/1 and lifetime_minutes/2" do
     # The seconds of sessions of `limits`: each session's setup, limit and margin.
     defp seconds(limits), do: limits |> Enum.map(&RunEnd.session_seconds/1) |> Enum.sum()
 
     test "a backstop is the first session's setup, limit and margin; fixed with no limit" do
       # 30 minutes of setup, the limit, and 90 minutes of margin.
-      assert Dispatches.backstop_seconds("workflow", 15) == (30 + 15 + 90) * 60
-      assert Dispatches.backstop_seconds("workflow", 30) == 150 * 60
-      assert Dispatches.backstop_seconds("workflow", nil) == 87_300
-      assert Dispatches.backstop_seconds("another_step", nil) == 87_300
-      assert Dispatches.backstop_seconds(nil, nil) == 87_300
+      assert Dispatches.backstop_seconds(15) == (30 + 15 + 90) * 60
+      assert Dispatches.backstop_seconds(30) == 150 * 60
+      assert Dispatches.backstop_seconds(nil) == 87_300
       assert RunEnd.session_seconds(90) == 210 * 60
     end
 
@@ -153,7 +151,7 @@ defmodule Apiary.Dispatches.RunEndTest do
             {nil, nil, true}
           ] do
         build = if builds?, do: RunEnd.build_seconds(), else: 0
-        total = Dispatches.backstop_seconds("workflow", first) + build
+        total = Dispatches.backstop_seconds(first) + build
         backstop_at = DateTime.add(attached_at, total, :second)
         lifetime = RunEnd.lifetime_minutes("workflow", limits && seconds(limits), builds?)
         assert RunEnd.capped(backstop_at, claimed_at, lifetime) == backstop_at, inspect(limits)
@@ -161,7 +159,7 @@ defmodule Apiary.Dispatches.RunEndTest do
 
       # One second later, the end of the lifetime cuts the backstop of a run of one session.
       late = DateTime.add(attached_at, 1, :second)
-      backstop_at = DateTime.add(late, Dispatches.backstop_seconds("workflow", 15), :second)
+      backstop_at = DateTime.add(late, Dispatches.backstop_seconds(15), :second)
       lifetime = RunEnd.lifetime_minutes("workflow", seconds([15]))
       assert RunEnd.capped(backstop_at, claimed_at, lifetime) != backstop_at
     end
@@ -751,7 +749,7 @@ defmodule Apiary.Dispatches.RunEndTest do
       assert RunEnd.build_seconds() == 4500
       assert {:ok, %{run: run}} = ctx.attach.()
 
-      seconds = Dispatches.backstop_seconds("workflow", first_limit(ctx.handed.run)) + 4500
+      seconds = Dispatches.backstop_seconds(first_limit(ctx.handed.run)) + 4500
       assert DateTime.diff(run.backstop_at, run.attached_at, :microsecond) == seconds * 1_000_000
 
       # The machine's lifetime from the claim counts the build too, so it cuts nothing.

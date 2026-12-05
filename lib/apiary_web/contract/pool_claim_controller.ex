@@ -37,9 +37,9 @@ defmodule ApiaryWeb.Contract.PoolClaimController do
   #      passes `Apiary.Contract.GatewayUrl.valid?/1`, else the claim is `503`
   #      `unavailable`; `max_lifetime_minutes`, the minutes the starter lets the machine
   #      live, is the lifetime the claim kept on its dispatch: the most the run's sessions
-  #      can take, from their time limits, up to the most the contract allows; 100 for a
-  #      prebuild, and 1480 for a run with no time limit
-  #      (`Apiary.Dispatches.RunEnd.lifetime_minutes/2`).
+  #      can take, from their time limits, up to the most the contract allows; 1480 for a
+  #      run with no time limit; and 75 minutes more for a run that builds its target's
+  #      environment image (`Apiary.Dispatches.RunEnd.lifetime_minutes/3`).
   #
   # **The hold.** While the pool can claim nothing, its workspace's queue empty or the
   # pool at its instance limit, the request is held, up to its `wait_seconds`: it listens

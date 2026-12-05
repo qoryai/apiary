@@ -664,8 +664,8 @@ defmodule ApiaryWeb.WorkspaceLive.Overview do
 
   # What the run would be answered now: the version in force, composed for a run that may
   # be given a composed document (one given an image, one whose start was kept, or a run
-  # of the queue, which may be a prebuild); the version's digest for any other, read
-  # without its document.
+  # of the queue, which may build its environment image); the version's digest for any
+  # other, read without its document.
   defp answered(scope, run, in_force) do
     if run.configured_image || run.started_image_from || run.dispatch_run_id,
       do: Policy.answered_digest(scope, run) || in_force.digest,

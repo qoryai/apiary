@@ -120,9 +120,8 @@ defmodule Apiary.Dispatches.Slots do
   #   5. the waiting runs: a claim takes one `FOR UPDATE SKIP LOCKED`, which waits on
   #      none;
   #   6. the dispatches;
-  #   7. the run counters (`run_counters`), each after its workspace's pools
-  #      `FOR KEY SHARE`, by id (`Apiary.Runs.Number.hold/2`), by workspace, taken last, as
-  #      a run's number (`Apiary.Runs.Number`).
+  #   7. the run counters (`run_counters`), by workspace, taken last, as a run's number
+  #      is (`Apiary.Runs.Number`).
   #
   # A claim (`Apiary.Dispatches`) keeps the order: the pool's row, as 2., then the
   # gateway's row `FOR SHARE`, then the free of its pool, as 4. to 6., then the waiting
