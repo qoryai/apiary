@@ -73,7 +73,8 @@ defmodule Apiary.RunListFixtures do
   @doc """
   Makes `run`, a run of the scope's workspace, a run of its queue, as a claim registers
   one, and returns the run of the queue. Options: `step:` ("workflow" unless set;
-  "prebuild" makes a prebuild of a fresh collection and pool, with no work item),
+  "prebuild" makes an ended run of the step `prebuild` from before, of a fresh collection
+  and pool, with no work item),
   `work_item:` (a fresh work item of the workspace unless given), `take_in:` (1),
   `attempt:` (1) of `of:` (3), `walk:` its harness walk, `%{state:, origin:, workflow:}`
   (none unless given; a document is put for the origins that need one), and `queued:`,
@@ -90,8 +91,10 @@ defmodule Apiary.RunListFixtures do
               Apiary.WorkItemsFixtures.ticket_connection_fixture(scope)
             )
 
-          %DispatchRun{organisation_id: run.organisation_id, workspace_id: run.workspace_id}
-          |> DispatchRun.prebuild_changeset(%{
+          Ecto.Changeset.change(%DispatchRun{
+            organisation_id: run.organisation_id,
+            workspace_id: run.workspace_id,
+            step: DispatchRun.prebuild(),
             source_collection_id: collection.id,
             pool_id: Apiary.NodesFixtures.pool_fixture(scope).id,
             environment_ref: "main",
@@ -116,6 +119,7 @@ defmodule Apiary.RunListFixtures do
       end
       |> Ecto.Changeset.change(Map.new(Keyword.get(opts, :queued, [])))
       |> Ecto.Changeset.change(state: :handed_over)
+      |> ended_prebuild()
       |> Repo.insert!()
 
     case opts[:walk] do
@@ -138,6 +142,13 @@ defmodule Apiary.RunListFixtures do
       Repo.update_all(from(r in Run, where: r.id == ^run.id), set: [dispatch_run_id: queued.id])
 
     queued
+  end
+
+  # A run of the step `prebuild` has ended: no other is stored any more.
+  defp ended_prebuild(%Ecto.Changeset{} = changeset) do
+    if Ecto.Changeset.get_field(changeset, :step) == DispatchRun.prebuild(),
+      do: Ecto.Changeset.change(changeset, state: :ended, end_cause: :superseded),
+      else: changeset
   end
 
   @doc """

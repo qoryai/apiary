@@ -5,9 +5,12 @@ defmodule Apiary.Repo.Migrations.BuildTheEnvironmentInTheRunThatNeedsIt do
   # separate run for the step `prebuild` (`Apiary.Dispatches.DispatchRun`):
   #
   # - Every run of the step `prebuild` that has not ended ends `superseded`, and so does
-  #   each of its dispatches not ended yet, a stale one `run_ended`; its run record still
-  #   pending and never attached fails, with the reason `superseded`. No claim takes a
-  #   prebuild any more, and the next run of each target builds its image.
+  #   each of its dispatches not ended yet, a stale one `run_ended`. Its run record ends
+  #   as any run of the queue ended `superseded` does: a queued one by the lost-run
+  #   check's sweep (`Apiary.Dispatches.Queued.sweep/1`), `cancelled`; one its claim
+  #   registered, lost at its `attach_by`; one that started, by its exit or its backstop.
+  #   No claim takes a prebuild any more, and the next run of each target builds its
+  #   image.
   # - `dispatch_runs_step_shape_check`: a run of the step `prebuild` has ended. A run that
   #   is not a prebuild may now name the collection whose environment it builds
   #   (`source_collection_id`), the node pool it builds it for (`pool_id`) and the
@@ -43,13 +46,6 @@ defmodule Apiary.Repo.Migrations.BuildTheEnvironmentInTheRunThatNeedsIt do
 
   def up do
     execute "ALTER TABLE dispatch_runs DROP CONSTRAINT dispatch_runs_step_shape_check"
-
-    execute """
-    UPDATE runs SET state = 'failed', reason = 'superseded', run_documents = NULL,
-      updated_at = now()
-    WHERE state = 'pending' AND attached_at IS NULL AND dispatch_run_id IN (
-      SELECT id FROM dispatch_runs WHERE step = 'prebuild' AND state <> 'ended')
-    """
 
     execute """
     UPDATE dispatches

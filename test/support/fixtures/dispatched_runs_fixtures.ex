@@ -291,78 +291,84 @@ defmodule Apiary.DispatchedRunsFixtures do
     do: Jason.decode!(documents)[member]
 
   @doc """
-  An image by its digest at the `image_destination` the claim sent the registered
-  prebuild `run`: `@sha256:` and `digest`, 64 lower-case hex digits.
+  An image by its digest at the `image_destination` of the `build` the claim sent the
+  registered run `run` that builds: `@sha256:` and `digest`, 64 lower-case hex digits.
   """
   def destination_image(%Run{} = run, digest) when byte_size(digest) == 64,
-    do: sent(run, "image_destination") <> "@sha256:" <> digest
+    do: sent(run, "build")["image_destination"] <> "@sha256:" <> digest
 
   @doc """
-  Queues a prebuild of `collection` for its `environment_ref` for every live node pool
-  of its workspace (`Apiary.Dispatches.queue_prebuild/3`), with its environment record:
-  the prebuilds queued.
+  A run that builds the environment image of a fresh collection of the scope's workspace,
+  with a target and the `environment_ref` `env-1` unless `collection_attrs` say
+  otherwise: a run of a fresh work item of the collection's target, queued, claimed under
+  `key`, which gives it the build (`Apiary.Dispatches.DispatchRun.builds?/1`) and
+  registers its run, and its machine started, which hands it over (`dispatched!/1`). The
+  workspace has no other waiting run the pool may take, and its domain has prebuilt
+  images on an instance with a registry. Returns `%{collection: collection, work_item:
+  work_item, dispatch: dispatch, dispatch_run: run_of_queue, run: registered_run,
+  run_code: code}`, each as stored then.
   """
-  def queue_builds!(%Apiary.Adapters.Collection{workspace_id: workspace_id} = collection) do
-    {:ok, queued} =
-      Repo.transact(fn ->
-        pools =
-          Repo.all(
-            from n in Apiary.Nodes.Node,
-              where: n.workspace_id == ^workspace_id and n.kind == :pool,
-              where: is_nil(n.deleted_at),
-              order_by: n.id
-          )
-
-        {:ok,
-         for pool <- pools do
-           {:ok, run} = Dispatches.queue_prebuild(collection, pool, collection.environment_ref)
-           run
-         end}
-      end)
-
-    queued
-  end
-
-  @doc """
-  A prebuild of a fresh collection of the scope's workspace, with a target and the
-  `environment_ref` `env-1` unless `collection_attrs` say otherwise, queued for every
-  pool of the workspace (`queue_builds!/1`), with its environment record, then claimed
-  under `key`, which registers its run, and its machine started, which hands it over
-  (`dispatched!/1`). The workspace has no other waiting run the pool may take. Returns `%{collection: collection, dispatch: dispatch, dispatch_run:
-  run_of_queue, run: registered_run}`, each as stored then.
-  """
-  def prebuild_handed_over!(%Scope{} = scope, %AccessKey{} = key, collection_attrs \\ %{}) do
+  def build_handed_over!(%Scope{} = scope, %AccessKey{} = key, collection_attrs \\ %{}) do
     collection = Apiary.NodesFixtures.collection_fixture(scope, collection_attrs)
-    _queued = queue_builds!(collection)
+    work_item = target_work_item!(scope, collection)
 
-    %{dispatch: dispatch, run: dispatch_run, registered: run} = dispatched!(key)
+    %{dispatch: dispatch, run: dispatch_run, registered: run, run_code: code} = dispatched!(key)
+    true = DispatchRun.builds?(dispatch_run)
 
-    %{collection: collection, dispatch: dispatch, dispatch_run: dispatch_run, run: run}
+    %{
+      collection: collection,
+      work_item: work_item,
+      dispatch: dispatch,
+      dispatch_run: dispatch_run,
+      run: run,
+      run_code: code
+    }
   end
 
   @doc """
-  A second prebuild of the collection of `older`, a prebuild `prebuild_handed_over!/3`
-  made and that has not ended: the collection's `environment_ref` set to `env-2` and
-  queued (`queue_builds!/1`), so it is queued after `older`'s, then claimed under `key` and its machine
-  started. Returns as `prebuild_handed_over!/3` does.
+  A second run that builds the image of the collection of `older`, a run
+  `build_handed_over!/3` made and that has not ended: the collection's `environment_ref`
+  set to `env-2`, then a run of a fresh work item of its target queued, claimed under
+  `key`, which gives it the build of `env-2`, and its machine started. Returns as
+  `build_handed_over!/3` does.
   """
-  def newer_prebuild_handed_over!(%AccessKey{} = key, %{collection: %{id: id}}) do
+  def newer_build_handed_over!(%Scope{} = scope, %AccessKey{} = key, %{collection: %{id: id}}) do
     {1, _rows} =
       Repo.update_all(from(c in Apiary.Adapters.Collection, where: c.id == ^id),
         set: [environment_ref: "env-2"]
       )
 
-    [queued] = queue_builds!(Repo.get!(Apiary.Adapters.Collection, id))
+    collection = Repo.get!(Apiary.Adapters.Collection, id)
+    work_item = target_work_item!(scope, collection)
 
     %{dispatch: dispatch, run: dispatch_run, registered: run} = dispatched!(key)
-    true = dispatch.dispatch_run_id == queued.id
+    true = dispatch_run.work_item_id == work_item.id
+    "env-2" = dispatch_run.environment_ref
 
     %{
-      collection: Repo.get!(Apiary.Adapters.Collection, id),
+      collection: collection,
+      work_item: work_item,
       dispatch: dispatch,
       dispatch_run: dispatch_run,
       run: run
     }
+  end
+
+  @doc """
+  A fresh work item of the scope's workspace with the target of `collection`, its run
+  queued (`Apiary.Dispatches.queue/2`): a claim of a pool with no image of the target
+  gives that run the build, or holds it on the run that builds. Returns the work item.
+  """
+  def target_work_item!(%Scope{} = scope, %Apiary.Adapters.Collection{} = collection) do
+    work_item =
+      Apiary.WorkItemsFixtures.work_item_fixture(scope,
+        external_ref: "acme/shop##{System.unique_integer([:positive])}",
+        target_system: collection.target_system,
+        target_path: collection.target_path
+      )
+
+    {:ok, _queued} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
+    work_item
   end
 
   @doc """

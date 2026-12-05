@@ -17,7 +17,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
   alias Apiary.Contract.Ed25519
   alias Apiary.Environments.Record
   alias Apiary.Registry.{Credential, Names, RunAccess}
-  alias Apiary.Runs.{Attach, RateLimit, Run, Target}
+  alias Apiary.Runs.{Attach, RateLimit, Registration, Run, Target}
   alias ApiaryWeb.Contract.SignedRequest
 
   @moduletag needs: :registry
@@ -548,7 +548,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
       host = RunAccess.instance_host()
 
       assert [
-               %{"name" => "anthropic" <> _},
+               %{"endpoint" => "https://api.anthropic.com"},
                %{"name" => "registry", "apply" => [%{"username" => public_id}]},
                %{
                  "name" => "registry_build",
@@ -604,7 +604,16 @@ defmodule ApiaryWeb.RegistryTokenTest do
     end
 
     test "a run that does not build has no build credential to verify", ctx do
-      %{run: reader} = reader(ctx)
+      # A run of another target of the workspace, claimed by the same pool, which waits on
+      # no build.
+      work_item =
+        Apiary.WorkItemsFixtures.work_item_fixture(ctx.scope,
+          external_ref: "acme/docs#1",
+          target_path: "acme/docs"
+        )
+
+      {:ok, queued} = Repo.transact(fn -> Apiary.Dispatches.queue(work_item, 1) end)
+      %{run: reader} = handed_over(ctx.scope, ctx.key, queued, %{})
       username = Credential.username(reader, :registry_build)
       assert Credential.verify(username, ctx.build_secret) == :error
       assert RunAccess.credentials(reader) == [:registry]
@@ -669,6 +678,31 @@ defmodule ApiaryWeb.RegistryTokenTest do
       end
     end
 
+    test "keeps registry_build, unchanged, in a reload after its build is recorded, and pushes no more",
+         ctx do
+      before = document(ctx)["credentials"]
+      assert Enum.any?(before, &(&1["name"] == "registry_build"))
+      _event = stored_event(ctx.run, "dev.qory.run.built")
+
+      # The gateway refuses a reload whose credentials differ from the run's start: the
+      # entry comes from the claim alone, and its push ends here.
+      {key, _seed} = ctx.secrets_key
+
+      assert {:ok, %{settings: settings}} =
+               Registration.fetch(key, ctx.run.node_run_id, instance_id())
+
+      assert Jason.decode!(settings)["credentials"] == before
+      assert RunAccess.credentials(Repo.reload!(ctx.run)) == [:registry, :registry_build]
+
+      e = environment(ctx)
+
+      assert {401, "UNAUTHORIZED", _message} =
+               error(build_token(ctx, scopes(["repository:#{e}:push"])))
+
+      assert {401, "UNAUTHORIZED", _message} =
+               error(build_token(ctx, scopes(["repository:#{ctx.target}:push"])))
+    end
+
     test "may push its environment image while it does not exist, then pull it alone", ctx do
       e = environment(ctx)
       query = scopes(["repository:#{ctx.target}:pull,push", "repository:#{e}:pull,push"])
@@ -725,9 +759,11 @@ defmodule ApiaryWeb.RegistryTokenTest do
           set: [target_system: "code.example.com", target_path: "acme/other"]
         )
 
+      # The entry stays, as the run's gateway refuses a reload whose credentials differ
+      # from the run's start; its rights end here.
       run = Repo.get!(Run, ctx.run.id)
       assert RunAccess.rights(run, :registry_build) == %{ctx.target => ["pull"]}
-      assert RunAccess.credentials(run) == [:registry]
+      assert RunAccess.credentials(run) == [:registry, :registry_build]
 
       query =
         scopes([
