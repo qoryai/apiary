@@ -12,9 +12,10 @@
 //   g e              the live end                  g t             the top
 //   c                copy the focused item's link
 //
-// The timeline can be inside a closed row, Run the agent of the Run list. The item
-// ?seq= points at and the live end open that row, and so do j, k and g e with focus on
-// the row's summary: j moves to the first item, k to the last.
+// The timeline can be inside a closed row of the Run list: a step, Run the agent, Start
+// run or Stop the run. The item ?seq= points at and the live end open that row, and so
+// do j, k and g e with focus on the row's summary: j moves to the first item, k to the
+// last.
 import {singleKeys} from "./shortcuts.js"
 
 // The chevron of a subagent's head (`ApiaryWeb.RunPageComponents`).
@@ -265,9 +266,9 @@ export const TimelineKeys = {
   },
 
   // The live end is the last item of the list that has the run's latest loaded item,
-  // whichever list the key was pressed in: the last agent session's once the run has
-  // ended. The Timeline after the list, of a session whose wall failed, comes last on
-  // the page but ends before the run's end in the last agent session's list.
+  // whichever list the key was pressed in: Stop the run's once the run has ended. The
+  // lists are in the order of the steps, which is not always the order of time: Start
+  // run's comes after Prepare machine's, whose items came after it.
   end() {
     const lists = Array.from(document.querySelectorAll("ol.q-tl"))
     const last =

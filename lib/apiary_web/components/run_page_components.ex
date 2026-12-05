@@ -39,10 +39,11 @@ defmodule ApiaryWeb.RunPageComponents do
       connection_row: 1,
       tool_mark: 1,
       duration: 1,
-      offset: 1,
+      event_time: 1,
       middle: 2,
       subject_name: 1,
       subject_tip: 1,
+      time_legend: 1,
       work_item_name: 1
     ]
 
@@ -401,14 +402,16 @@ defmodule ApiaryWeb.RunPageComponents do
   ## The timeline
 
   @doc """
-  The session timeline: one column in sequence order, a rail per agent in the gutter. The
-  `<ol>` is a LiveView stream; it has no `aria-live`, new items are counted by the pill.
+  A list of the run's events: one column in sequence order, a rail per agent in the
+  gutter. The `<ol>` is a LiveView stream; it has no `aria-live`, new items are counted by
+  the pill.
 
   `target` is the DOM id of the item `?seq=` points at and `isolate` the lane `?lane=`
   keeps; both are applied by the `TimelineKeys` hook, because a stream's items are not
   rendered again when a parameter changes.
 
-  A row ends with its time since the run started, how long it took, and its event number.
+  A row ends with its time of day, which links to the row (`?seq=`), and how long it
+  took. `legend` labels the two columns, Time and Took, where no list around it does.
   A row with `terminal_seq` links to that line of the Terminal
   (`Apiary.Runs.Record.Overview.terminal_seq/2`) while `terminal_path` is set.
   """
@@ -448,11 +451,7 @@ defmodule ApiaryWeb.RunPageComponents do
   def timeline(assigns) do
     ~H"""
     <div class="grid q-took">
-      <div :if={@legend} class="q-tlegend" aria-hidden="true">
-        <span class="q-tc1">{gettext("Since run start")}</span>
-        <span class="q-tct">{gettext("Took")}</span>
-        <span class="q-tc2">{gettext("Event")}</span>
-      </div>
+      <.time_legend :if={@legend} first={gettext("Time")} second={gettext("Took")} />
       <button
         :if={@earlier > 0}
         id={"#{@id}-earlier"}
@@ -1511,11 +1510,8 @@ defmodule ApiaryWeb.RunPageComponents do
         <span class="q-cx-at ml-auto">
           <.rich text={rich_gettext("%{from} to %{to}", from: {:part, :from}, to: {:part, :to})}>
             <:part name={:from}>
-              <.offset
-                at={@item.first_at}
-                from={@started_at}
-              />
-            </:part><:part name={:to}><.offset at={@item.last_at} from={@started_at} /></:part>
+              <.event_time at={@item.first_at} />
+            </:part><:part name={:to}><.event_time at={@item.last_at} /></:part>
           </.rich>
         </span>
       </summary>
@@ -1760,11 +1756,11 @@ defmodule ApiaryWeb.RunPageComponents do
   defp hosts_or_none(0), do: gettext("none")
   defp hosts_or_none(n), do: hosts_words(n)
 
-  # A row's end: its link to the Terminal, its time, how long it took and its number, the
-  # permalink. Inside a `<summary>` neither is a link, since a link there would be a
-  # control inside a control: the number is text with the path in `data-href`, which the
+  # A row's end: its link to the Terminal, its time of day, which is the permalink, and
+  # how long it took. Inside a `<summary>` neither is a link, since a link there would be
+  # a control inside a control: the time is text with the path in `data-href`, which the
   # timeline's `c` copies, and the Terminal link's place is kept empty for the link laid
-  # over it (`over`). A row with no event, a Pushed row, has an empty number cell.
+  # over it (`over`). A row with no event, a Pushed row, has its time with no permalink.
   #
   # With `over`, the end is that line laid over a summary: the cells before the Terminal
   # link, the link, then the cells after it; all but the link hidden, which put the link
@@ -1799,25 +1795,23 @@ defmodule ApiaryWeb.RunPageComponents do
       >
         {gettext("Terminal")} <span aria-hidden="true">›</span>
       </.link>
-      <.offset at={@item.time} from={@started_at} class="q-t-at q-tc1" />
-      <span class="q-tct">
-        <.duration :if={@took} ms={@took} precise={@item.kind == :tool} class="q-d" />
-      </span>
-      <span :if={!@numbered} class="q-tc2"></span>
-      <span :if={@numbered and @over} class="q-q q-tc2">#{pad(@item.sequence)}</span>
+      <.event_time :if={!@numbered or @over} at={@item.time} class="q-t-at q-tc1" />
       <span
         :if={@numbered and @in_summary}
-        class="q-q q-tc2"
+        class="q-t-at q-tc1"
         data-permalink
         data-href={@seq_path.(@item.sequence)}
-      >#{pad(@item.sequence)}</span>
+      ><.event_time at={@item.time} /></span>
       <.link
         :if={@numbered and !@in_summary and !@over}
         patch={@seq_path.(@item.sequence)}
-        class="q-q q-tc2"
+        class="q-t-at q-tc1"
         tabindex="-1"
         data-permalink
-      >#{pad(@item.sequence)}</.link>
+      ><.event_time at={@item.time} /></.link>
+      <span class="q-tct q-tc2">
+        <.duration :if={@took} ms={@took} precise={@item.kind == :tool} class="q-d" />
+      </span>
     </span>
     """
   end

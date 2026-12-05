@@ -4177,7 +4177,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
       assert lv |> element("#set-up-test-failed code") |> render() =~ ">npm ci</code>"
     end
 
-    test "a run whose machine stopped before it started the run: Start the machine, and its cause line",
+    test "a run whose machine stopped before it started the run: Start machine, and its cause line",
          %{conn: conn, scope: scope} do
       :ok = Apiary.Edition.put_test_stub(Apiary.EditionStubs.SetupReady)
       {:ok, item} = WorkItems.take_in_test(scope, @line)
@@ -4211,7 +4211,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
       {:ok, lv, _html} = live(conn, test_path(scope))
 
       assert words(lv, "#set-up-test-failed") ==
-               "The test run stopped at Start the machine. The machine stopped before it " <>
+               "The test run stopped at Start machine. The machine stopped before it " <>
                  "started the run. An admin of #{scope.workspace.name} reads why in the log " <>
                  "of build-pool on its host. Open the run's Timeline"
 

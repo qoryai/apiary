@@ -1181,7 +1181,23 @@ defmodule ApiaryWeb.RunComponentsTest do
         """)
 
       assert text(html) =~ "Denied. No rule matches. Enforce mode denies it."
-      assert text(html) =~ "+0:09.3"
+      # In the run's list of steps, its time of day; Network access keeps the offset.
+      assert text(html) =~ "Refused 14:02:20"
+      refute text(html) =~ "+0:09.3"
+
+      assigns = %{event: Map.merge(event, %{first_seen_at: event.at, last_seen_at: event.at})}
+
+      table =
+        rendered_to_string(~H"""
+        <RunComponents.connection_row
+          id="e-19"
+          connection={@event}
+          variant="table"
+          started_at={~U[2026-09-20 14:02:11Z]}
+        />
+        """)
+
+      assert text(table) =~ "+0:09.3"
       assert html =~ "q-cx-denied"
 
       allowed = %{event | decision: "allowed", rule: "registry.example", outcome: "connected"}

@@ -1,6 +1,6 @@
 defmodule ApiaryWeb.RunLive.ShowCleanUpTest do
   @moduledoc """
-  The Remove the machine row of a run's Run list on the run page
+  The Stop machine row of a run's Run list on the run page
   (`ApiaryWeb.PreparationComponents.clean_up/3`): each row the page shows from the
   starter's report, the wait of 15 minutes after the run ended and its end on an open
   page, the report that reaches an open page on the run's topic, the runs with no such
@@ -58,7 +58,7 @@ defmodule ApiaryWeb.RunLive.ShowCleanUpTest do
 
   # The row's name and words.
   defp row(lv) do
-    assert has_element?(lv, "#prepare-machine-remove .q-k", "Remove the machine")
+    assert has_element?(lv, "#prepare-machine-remove .q-k", "Stop machine")
 
     lv
     |> element("#prepare-machine-remove.q-prep-row, #prepare-machine-remove > summary")
@@ -175,7 +175,7 @@ defmodule ApiaryWeb.RunLive.ShowCleanUpTest do
     end
   end
 
-  test "a dispatch released before a machine existed has no report: Remove the machine is skipped",
+  test "a dispatch released before a machine existed has no report: Stop machine is skipped",
        ctx do
     pool = pool_fixture(ctx.scope, name: "build-pool")
     %{access_key: key} = enrolled_key_fixture(ctx.scope, pool)
@@ -193,7 +193,7 @@ defmodule ApiaryWeb.RunLive.ShowCleanUpTest do
 
     lv = open(ctx.conn, ctx.scope, Repo.get!(Run, registered.id))
     assert has_element?(lv, "#prepare-machine")
-    # After the failed Start the machine, the step that did not run is skipped.
+    # After the failed Start machine, the step that did not run is skipped.
     assert has_element?(lv, "#prepare-machine-remove.q-prep-skipped[data-state='skipped']")
     refute has_element?(lv, "#prepare-machine [data-clean-up]")
   end
@@ -250,7 +250,7 @@ defmodule ApiaryWeb.RunLive.ShowCleanUpTest do
       assert has_element?(lv, "#prepare-machine-prepare")
       assert stays_row(lv) == "Machine stays registered"
       refute has_element?(lv, "#prepare-machine-remove time")
-      refute has_element?(lv, "#prepare-machine-remove .q-prep-name", "Remove the machine")
+      refute has_element?(lv, "#prepare-machine-remove .q-prep-name", "Stop machine")
     end
 
     test "with no setup step, once it ended, the list shows the row alone", ctx do

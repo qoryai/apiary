@@ -3,7 +3,7 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
   # list puts it first, newest first, with the badge Queued, its work item, its workflow
   # and who started it, its queue time and no duration; the State filter has Queued; the
   # sidebar counts it alive; the list follows a queue, a claim and an end. The page has
-  # Queue the run running, the steps to come, why it waits, the Workflow row, n/a for the
+  # Queue run running, the steps to come, why it waits, the Workflow row, n/a for the
   # run id on the machine, no duration in its header, and becomes the page of a run a
   # pool registered at the claim, with no reload.
   use ApiaryWeb.ConnCase, async: true
@@ -212,7 +212,7 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
   end
 
   describe "the run page" do
-    test "has Queue the run running, the steps to come, why it waits and the Details of a queued run",
+    test "has Queue run running, the steps to come, why it waits and the Details of a queued run",
          %{conn: conn, scope: scope} do
       {_work_item, queued} = queue!(scope)
       walked!(queued)

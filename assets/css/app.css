@@ -6881,8 +6881,8 @@
   @keyframes q-item-in {
     from { opacity: 0; }
   }
-  /* The item the reader is on: its number in the accent, no box. */
-  .q-ti.is-target .q-q {
+  /* The item the reader is on: its time in the accent, no box. */
+  .q-ti.is-target :is(.q-t-at, .q-t-at > *) {
     color: var(--color-accent);
   }
   .q-ti:focus-visible > .q-b {
@@ -7035,10 +7035,6 @@
   /* The Terminal link in a row's end, in the row's type, not the times' monospace. */
   .q-t .q-to-term {
     font-family: var(--font-sans);
-  }
-  /* A row's Took cell: below the width of the time columns, an empty one takes no gap. */
-  .q-tct:not(:has(*)) {
-    display: none;
   }
   /* A call that was the only open call at a connection: the note under its tool and
      summary. */
@@ -8046,8 +8042,11 @@
       order: 3;
       flex-basis: 100%;
     }
-    .q-t .q-q {
-      display: none;
+    /* A connection in the run's list keeps its time, after its outcome. */
+    .q-tl .q-cx .q-cx-at {
+      display: inline;
+      grid-row: 1;
+      grid-column: 4;
     }
     .q-cx-sum {
       flex-wrap: wrap;
@@ -8113,7 +8112,8 @@
      stays left of the columns. Below it a row sets out its times as they come, and an
      empty cell takes no gap. */
   @media (max-width: 1279.98px) {
-    .q-prep-cell:not(:has(*)) {
+    .q-prep-cell:not(:has(*)),
+    .q-tct:not(:has(*)) {
       display: none;
     }
   }
@@ -8134,24 +8134,6 @@
     }
     .q-tc2 {
       width: var(--q-tc2);
-    }
-    /* The Timeline's Took column, between Since run start and Event; a connection's
-       columns leave its width free. */
-    .q-tct {
-      flex: none;
-      width: 4.25rem;
-      text-align: right;
-    }
-    .q-tct:not(:has(*)) {
-      display: inline-block;
-    }
-    .q-took .q-tl .q-cx {
-      grid-template-columns:
-        16px minmax(0, 1.1fr) minmax(0, 1.4fr) auto var(--q-tc1)
-        calc(var(--q-tc2) + 4.25rem + var(--q-tc-gap));
-    }
-    .q-took .q-tl .q-cx-sum .q-cx-at {
-      margin-right: calc(var(--q-tc2) + 4.25rem + 2 * var(--q-tc-gap));
     }
     .q-tlegend {
       display: flex;

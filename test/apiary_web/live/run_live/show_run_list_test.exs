@@ -1,7 +1,7 @@
 defmodule ApiaryWeb.RunLive.ShowRunListTest do
   @moduledoc """
   The Run list on a run's Timeline tab (`ApiaryWeb.PreparationComponents.run_list/1`):
-  the Timeline inside Run the agent of Agent session 1, both closed on a run that ended
+  the Timeline inside Run the agent of Start session 1, both closed on a run that ended
   and open on a running run or for a `?seq=` link; the move of the Timeline into Run the
   agent when the session starts on an open page; Finished, the result and the model in
   Run the agent from the session's events; and Save the outputs.
@@ -16,7 +16,7 @@ defmodule ApiaryWeb.RunLive.ShowRunListTest do
 
   @moduletag needs: :factory
 
-  # Run the agent's lines of Agent session 1: Started, Finished, Result and Model.
+  # Run the agent's lines of Start session 1: Started, Finished, Result and Model.
   @agent_facts "#prepare-machine-session-agent > .q-xb > .q-prep-facts"
 
   setup :register_and_log_in_user
@@ -60,7 +60,7 @@ defmodule ApiaryWeb.RunLive.ShowRunListTest do
     lv
   end
 
-  test "a run that ended has Agent session 1 and Run the agent closed, with the Timeline inside",
+  test "a run that ended has Start session 1 and Run the agent closed, with the Timeline inside",
        ctx do
     run = ctx.scope |> run_fixture() |> project!(prepared() ++ session() ++ ended())
     lv = open(ctx.conn, run_path(ctx.scope, run))
@@ -79,7 +79,7 @@ defmodule ApiaryWeb.RunLive.ShowRunListTest do
              1
   end
 
-  test "a link to an event inside it opens Agent session 1 and Run the agent on a run that ended",
+  test "a link to an event inside it opens Start session 1 and Run the agent on a run that ended",
        ctx do
     run = ctx.scope |> run_fixture() |> project!(prepared() ++ session() ++ ended())
     lv = open(ctx.conn, run_path(ctx.scope, run) <> "?seq=6")
@@ -90,7 +90,7 @@ defmodule ApiaryWeb.RunLive.ShowRunListTest do
            )
   end
 
-  test "a running run has Agent session 1 and Run the agent open, with no Finished", ctx do
+  test "a running run has Start session 1 and Run the agent open, with no Finished", ctx do
     run = ctx.scope |> run_fixture() |> project!(prepared() ++ session())
     lv = open(ctx.conn, run_path(ctx.scope, run))
 
@@ -113,7 +113,7 @@ defmodule ApiaryWeb.RunLive.ShowRunListTest do
     assert facts =~ "model-large-1"
   end
 
-  test "the session's start on an open page moves the Timeline, with the items it shows, into it",
+  test "the session's start on an open page keeps the events shown under their steps",
        ctx do
     # Before the session: the run's start, its step and the policies it applied.
     policies =
@@ -122,40 +122,38 @@ defmodule ApiaryWeb.RunLive.ShowRunListTest do
     run = ctx.scope |> run_fixture() |> project!(prepared() ++ policies)
 
     lv = open(ctx.conn, run_path(ctx.scope, run))
-    # The session's join ran: Agent session 1 has it, and no Run the agent yet.
+    # The session's join ran: Start session 1 has it, and no Run the agent yet.
     assert has_element?(lv, "#prepare-machine-session #prepare-machine-step-1")
     refute has_element?(lv, "#prepare-machine-session-agent")
+    refute has_element?(lv, "#timeline")
 
-    shown =
-      lv
-      |> render()
-      |> LazyHTML.from_document()
-      |> LazyHTML.query("#timeline li[id^='e-']")
-      |> LazyHTML.attribute("id")
+    # Each event shown and the list it is in.
+    places = fn ->
+      html = lv |> render() |> LazyHTML.from_document()
 
+      for list <- html |> LazyHTML.query("ol[id^='timeline']") |> LazyHTML.attribute("id"),
+          id <- html |> LazyHTML.query("ol##{list} > li[id^='e-']") |> LazyHTML.attribute("id"),
+          do: {id, list}
+    end
+
+    shown = places.()
     assert length(shown) == 4
+    assert {"e-1", "timeline-run-start"} in shown
+    assert {"e-4", "timeline-run-start"} in shown
     # The reader is at the end of the page, so new events join the window.
     render_hook(element(lv, "#live-end"), "live_end", %{"at_end" => true})
 
-    # A browser empties the Timeline's list where it was, so the flush must send the
-    # items already shown again. The test client keeps them, so the test reads what the
-    # page process sends.
-    :erlang.trace(lv.pid, true, [:send])
-
+    # The events shown stay in their lists: an event's place depends only on the events
+    # before it. The session's event goes into the session's list.
     project!(run, [
       {7, "session.started", session_started_data()},
       {8, "runtime.notification", %{"kind" => "k", "message" => "working"}}
     ])
 
     send(lv.pid, :flush)
-    render(lv)
-    :erlang.trace(lv.pid, false, [:send])
-
-    for id <- shown,
-        do: assert(has_element?(lv, "#prepare-machine-session-agent[open] #timeline ##{id}"))
-
-    sent = sent_ids(lv.pid)
-    for id <- shown, do: assert(~s("#{id}") in sent, id)
+    after_start = places.()
+    for place <- shown, do: assert(place in after_start, inspect(place))
+    assert has_element?(lv, "#prepare-machine-session-agent[open] #timeline #e-8")
   end
 
   test "for a reader not at the end, the move keeps the count of new events", ctx do
@@ -334,24 +332,12 @@ defmodule ApiaryWeb.RunLive.ShowRunListTest do
     refute has_element?(lv, "#push-#{withdrawal.public_id}", "Pushed")
   end
 
+  # The ids of the rows of every list of events, in the page's order.
   defp timeline_ids(lv) do
     lv
     |> render()
     |> LazyHTML.from_fragment()
-    |> LazyHTML.query("ol#timeline > li")
+    |> LazyHTML.query("ol[id^='timeline'] > li")
     |> LazyHTML.attribute("id")
-  end
-
-  # The ids of the items in what the page process sent, as strings in quotes.
-  defp sent_ids(pid) do
-    receive do
-      {:trace, ^pid, :send, message, _to} ->
-        ids =
-          Regex.scan(~r/"e-\d+"/, inspect(message, limit: :infinity, printable_limit: :infinity))
-
-        List.flatten(ids) ++ sent_ids(pid)
-    after
-      0 -> []
-    end
   end
 end

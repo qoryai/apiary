@@ -1,7 +1,7 @@
 defmodule Apiary.Runs.Preparation do
   @moduledoc """
-  How a run went from its queue to the removal of its machine, as the **Run** list in the
-  run's Timeline and the run's diagnostics show it: how its machine was prepared, from
+  How a run went from its queue to the removal of its machine, as the list of the run
+  page's Steps tab and the run's diagnostics show it: how its machine was prepared, from
   the machine request to the start of its session, how the session ended, what the run
   pushed, and the removal of the machine. Read from records Qory Apiary keeps for every
   run: the run's dispatch and its run of the queue, its steps (`Apiary.Runs.Step`) with
@@ -310,7 +310,7 @@ defmodule Apiary.Runs.Preparation do
   and who reads it:
 
     * `:machine_log`: for an instance admin, the cause of a build whose image never
-      arrived is in the machine log, under Start the machine.
+      arrived is in the machine log, under Start machine.
     * `{:pool_log, pool}`: for anyone else, on a pool of the run's workspace, it is in
       the log of the pool named `pool` on its host.
     * `{:support, run}`: on the instance's pool, and for a report whose form or run does
@@ -754,7 +754,8 @@ defmodule Apiary.Runs.Preparation do
   The session of the run page's Timeline that `item` belongs to, as `session_of/2` has
   it, and nil for an item of a session that never ran its agent (`unrun`): the rule is
   the same, among the agent sessions and those sessions, by the item's `session` and
-  `sequence`. Such an item is in the Timeline after the list.
+  `sequence`. Such an item is under the steps of the run page's list
+  (`ApiaryWeb.PreparationComponents.place/2`).
   """
   @spec session_of([session], [unrun], map) :: integer | nil
   def session_of(sessions, [], item), do: session_of(sessions, item)
@@ -1288,12 +1289,12 @@ defmodule Apiary.Runs.Preparation do
   defp words(text), do: text |> String.downcase() |> String.split() |> MapSet.new()
 
   @doc """
-  The step a preparation stopped at, as the run page shows it: Start the machine for a
+  The step a preparation stopped at, as the run page shows it: Start machine for a
   cause of the machine, else the failed step's row name (`row_name/1`); nil while it has
   not stopped.
   """
   @spec stopped_step(t) :: String.t() | nil
-  def stopped_step(%{stopped: %{step: nil}}), do: gettext("Start the machine")
+  def stopped_step(%{stopped: %{step: nil}}), do: gettext("Start machine")
 
   def stopped_step(%{stopped: %{step: number}, steps: steps}),
     do: steps |> Enum.find(&(&1.number == number)) |> row_name()

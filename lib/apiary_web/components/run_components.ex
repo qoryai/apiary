@@ -737,6 +737,23 @@ defmodule ApiaryWeb.RunComponents do
     """
   end
 
+  @doc """
+  An event's time inside a run, as the run page's **Run** list shows it: the time of day
+  to the second, "22:14:29", in the same face as `offset/1`, with the date and time to
+  the millisecond in its title.
+  """
+  attr :at, :any, required: true
+  attr :class, :any, default: nil
+
+  def event_time(assigns) do
+    ~H"""
+    <span
+      class={["font-mono text-[11.5px] text-faint tabular-nums whitespace-nowrap", @class]}
+      title={Format.datetime(@at, milliseconds: true, zone: true)}
+    >{Format.time(@at, seconds: true)}</span>
+    """
+  end
+
   @doc false
   def format_offset(%DateTime{} = at, %DateTime{} = from) do
     ms = DateTime.diff(at, from, :millisecond)
@@ -3019,7 +3036,12 @@ defmodule ApiaryWeb.RunComponents do
   attr :id, :string, required: true
   attr :connection, :map, required: true
   attr :variant, :string, default: "table", values: ~w(inline table workspace)
-  attr :started_at, :any, default: nil, doc: "offsets instead of relative time, inside a run"
+
+  attr :started_at, :any,
+    default: nil,
+    doc:
+      "inside a run, the run's start: an inline row then has its time of day (`event_time/1`), a table row its offset (`offset/1`)"
+
   attr :caption, :string, default: nil, doc: "inline: \"while 2 calls were open\""
   attr :open, :any, default: nil, doc: "workspace: nil when closed, else %{runs: [...], total: n}"
   attr :toggle, :string, default: "toggle_destination"
@@ -3065,12 +3087,7 @@ defmodule ApiaryWeb.RunComponents do
         class="text-faint"
       > · {@caption}</span></span>
       <.outcome value={@c.outcome} invocation={@c.invocation} status={@c.status} />
-      <.offset
-        :if={@started_at && @c.last_seen_at}
-        at={@c.last_seen_at}
-        from={@started_at}
-        class="q-cx-at"
-      />
+      <.event_time :if={@started_at && @c.last_seen_at} at={@c.last_seen_at} class="q-cx-at" />
       <span :if={!(@started_at && @c.last_seen_at)} class="q-cx-at"></span>
       <span class="q-slot">{render_slot(@trailing)}</span>
     </div>

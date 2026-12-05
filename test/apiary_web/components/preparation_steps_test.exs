@@ -1,7 +1,7 @@
 defmodule ApiaryWeb.PreparationStepsTest do
-  # Start the machine and Prepare the machine in the Run list
-  # (`ApiaryWeb.PreparationComponents`): Start the machine is one row, with Machine
-  # started and the lines of the step of the kind `machine`; Prepare the machine has the
+  # Start machine and Prepare machine in the Run list
+  # (`ApiaryWeb.PreparationComponents`): Start machine is one row, with Machine
+  # started and the lines of the step of the kind `machine`; Prepare machine has the
   # run's steps before the first agent session in order, each with its label or its name,
   # and Prepare the session the wall and the join; a step's log lines with their numbers
   # and times; the machine log for an instance admin alone, numbered with no time; which
@@ -136,23 +136,23 @@ defmodule ApiaryWeb.PreparationStepsTest do
 
   defp text(html), do: html |> LazyHTML.text() |> String.split() |> Enum.join(" ")
 
-  # The rows directly in Prepare the machine, and in the first Prepare the session.
+  # The rows directly in Prepare machine, and in the first Prepare the session.
   @grouped "#prepare-machine-prepare > .q-xb > ol > li > details > summary .q-prep-name"
   @session_steps "#prepare-machine-session-prepare > .q-xb > ol > li > details > summary .q-prep-name"
 
-  # Start the machine's lines.
+  # Start machine's lines.
   @start_lines "#prepare-machine-start #prepare-machine-start-machine-output-lines"
   # The rows directly in the section.
   @section "#prepare-machine > ol > li > details > summary .q-prep-name"
 
-  test "Start the machine is one row; Prepare the machine has the run's steps in order" do
+  test "Start machine is one row; Prepare machine has the run's steps in order" do
     html = section(preparation())
 
     assert names(html, @section) == [
-             "Request a machine",
-             "Start the machine",
-             "Prepare the machine",
-             "Agent session 1"
+             "Request machine",
+             "Start machine",
+             "Prepare machine",
+             "Start session 1"
            ]
 
     assert html |> LazyHTML.query("#prepare-machine-start details") |> Enum.count() == 0
@@ -202,7 +202,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
     assert names(html, "#prepare-machine-step-7 summary bdi") == ["Check the storefront"]
   end
 
-  test "Start the machine spans from `dispatched` to the redemption" do
+  test "Start machine spans from `dispatched` to the redemption" do
     html = section(preparation())
     start = LazyHTML.query(html, "#prepare-machine-start > summary")
 
@@ -212,7 +212,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
     assert text(LazyHTML.query(start, ".q-tc2")) == "41 s"
   end
 
-  test "Start the machine has Machine started at the redemption" do
+  test "Start machine has Machine started at the redemption" do
     html = section(preparation())
     start = LazyHTML.query(html, "#prepare-machine-start > .q-xb > dl")
 
@@ -220,7 +220,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
     assert text(LazyHTML.query(start, "dd")) == Format.time(@redeemed, seconds: true)
   end
 
-  test "Prepare the machine spans from its first step's start to the end of its last step" do
+  test "Prepare machine spans from its first step's start to the end of its last step" do
     html = section(preparation())
     group = LazyHTML.query(html, "#prepare-machine-prepare > summary")
 
@@ -236,10 +236,10 @@ defmodule ApiaryWeb.PreparationStepsTest do
              1
   end
 
-  test "a run no node pool claimed has Prepare the machine with its steps, no machine rows" do
+  test "a run no node pool claimed has Prepare machine with its steps, no machine rows" do
     html = section(preparation(%{machine: nil}))
 
-    assert names(html, @section) == ["Prepare the machine", "Agent session 1"]
+    assert names(html, @section) == ["Prepare machine", "Start session 1"]
 
     assert names(html, @grouped) == [
              "Clone the repository",
@@ -279,7 +279,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
   end
 
   describe "the machine log" do
-    test "is in Start the machine for an instance admin, its lines numbered with no time" do
+    test "is in Start machine for an instance admin, its lines numbered with no time" do
       log = "qory-machine-start: Docker started\r\n\nready\n"
       html = section(preparation(), machine_log: {:ok, log, false})
 
@@ -309,7 +309,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
       for {number, text} <- tl(Enum.zip(numbers, texts)), do: assert(text == "#{number} #{line}")
     end
 
-    test "is not there for anyone else: Start the machine has no log" do
+    test "is not there for anyone else: Start machine has no log" do
       html = section(preparation())
       assert html |> LazyHTML.query("#prepare-machine-machine-log") |> Enum.count() == 0
       assert html |> LazyHTML.query("#prepare-machine-start .q-well") |> Enum.count() == 0
@@ -346,7 +346,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
       preparation(%{steps: [step | Enum.map(steps(), &%{&1 | number: &1.number + 1})]})
     end
 
-    test "is no row: its lines are Start the machine's, after create machine and its seconds" do
+    test "is no row: its lines are Start machine's, after create machine and its seconds" do
       html = section(with_machine_step(machine_step(parts())))
 
       assert html |> LazyHTML.query("#prepare-machine-start details") |> Enum.count() == 0
@@ -374,7 +374,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
       assert lines |> LazyHTML.query(".q-log-t time") |> LazyHTML.attribute("datetime") ==
                Enum.map([@dispatched, at(14.8), at(29.6), at(31.0)], &DateTime.to_iso8601/1)
 
-      # Start the machine's mark and time stay from `dispatched` to the redemption.
+      # Start machine's mark and time stay from `dispatched` to the redemption.
       assert text(LazyHTML.query(html, "#prepare-machine-start > summary .q-tc2")) == "41 s"
     end
 
@@ -399,7 +399,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
       assert names(admin, "#prepare-machine-machine-log-lines .q-log-x") == ["Docker started"]
     end
 
-    test "a run with none has Start the machine as before: no lines but the machine log" do
+    test "a run with none has Start machine as before: no lines but the machine log" do
       html = section(preparation(), machine_log: {:ok, "Docker started\n", false})
       assert html |> LazyHTML.query("#prepare-machine-start-machine-output") |> Enum.count() == 0
       assert names(html, "#prepare-machine-start .q-log-x") == ["Docker started"]
@@ -419,7 +419,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
                ]
     end
 
-    test "a failed or running machine step opens Start the machine; a failure has its cause" do
+    test "a failed or running machine step opens Start machine; a failure has its cause" do
       failed = %{machine_step(parts()) | state: "failed", exit_code: 1}
 
       stopped = %{
@@ -513,7 +513,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
       assert open_ids(section(preparation())) == []
     end
 
-    test "a run still starting: Start the machine runs, open and ticking" do
+    test "a run still starting: Start machine runs, open and ticking" do
       preparation =
         preparation(%{
           machine: machine(%{state: "running", ended_at: nil, duration_ms: nil}),
@@ -550,7 +550,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
                1
     end
 
-    test "a live run between two steps: Prepare the machine is running and open, no clock" do
+    test "a live run between two steps: Prepare machine is running and open, no clock" do
       steps = Enum.take(steps(), 2)
       html = section(preparation(%{steps: steps, session_started_at: nil}), alive: true)
 
@@ -626,7 +626,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
       assert cause |> LazyHTML.query("code") |> Enum.count() == 0
     end
 
-    test "a machine that did not start: Start the machine is open with what happened" do
+    test "a machine that did not start: Start machine is open with what happened" do
       stopped = %{
         cause: :machine_not_made,
         step: nil,
@@ -673,7 +673,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
         |> LazyHTML.query("##{id} > .q-xb > ol > li > details")
         |> LazyHTML.attribute("id")
 
-    test "a later join is in Agent session 2; Prepare the machine ends before the first" do
+    test "a later join is in Start session 2; Prepare machine ends before the first" do
       html =
         section(
           preparation(%{steps: first_steps() ++ [later_join()], session_started_at: at(48)})
@@ -718,7 +718,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
       assert text(LazyHTML.query(group, ".q-tc2")) == "4 s"
     end
 
-    test "while a later join runs, Prepare the machine stays closed, with its end, no clock" do
+    test "while a later join runs, Prepare machine stays closed, with its end, no clock" do
       running = later_join(%{state: "running", exited_at: nil, duration_ms: nil})
 
       html =
@@ -749,7 +749,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
       preparation(%{session_end: Map.merge(session_end(), session_end)}) |> section()
     end
 
-    test "shows Paused on Run the agent and on its Agent session, with the paused ring" do
+    test "shows Paused on Run the agent and on its Start session, with the paused ring" do
       for exit <- [
             %{state: "paused", reason: "model_key_limit"},
             # The shape of a gateway of the earlier contract.

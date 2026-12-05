@@ -70,10 +70,12 @@ defmodule ApiaryWeb.RunLive.ShowTest do
   # `security`; the record itself is there in every configuration.
   defp security?, do: Apiary.Features.on?(:security)
 
+  # The ids of the rows of every list of events on the page, in the page's order: under
+  # Start run, each step, each session and Stop the run.
   defp item_ids(html) do
     html
     |> LazyHTML.from_document()
-    |> LazyHTML.query("ol#timeline > li")
+    |> LazyHTML.query("ol[id^='timeline'] > li")
     |> LazyHTML.attribute("id")
   end
 
@@ -348,7 +350,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       refute has_element?(lv, ".q-label")
 
       # three tabs with their counts; Details is beside them, never a tab
-      assert has_element?(lv, "#run-tab a#run-tab-timeline[aria-current='page']", "Timeline")
+      assert has_element?(lv, "#run-tab a#run-tab-timeline[aria-current='page']", "Steps")
 
       # The Timeline's count is the rows it lists, every subagent open; the policy applied is
       # a row only where the instance has security.
@@ -1914,7 +1916,9 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       refute has_element?(lv, "#e-5 .q-chev")
       assert has_element?(lv, "#e-5-tool.q-hd .q-k", "Bash")
       assert has_element?(lv, "#e-5-tool .q-t .q-t-at")
-      assert has_element?(lv, ~s(#e-5-tool .q-t a[data-permalink]), "#0005")
+      # Its time of day links to it; no event number.
+      assert has_element?(lv, ~s(#e-5-tool .q-t a.q-t-at[data-permalink][href$="?seq=5"]))
+      refute has_element?(lv, "#e-5-tool", "#0005")
 
       run = demo(scope, "session-with-subagents")
 
@@ -2429,8 +2433,9 @@ defmodule ApiaryWeb.RunLive.ShowTest do
 
       at = &DateTime.add(DateTime.utc_now(), &1, :second)
 
-      # The rows are the Pushed row, then e-1 to e-400: the window around e-151 has e-1 to
-      # e-300, with the Pushed row before it and 100 events after it.
+      # The rows are the Pushed row, then e-1 to e-400, all under Start run, as the run has
+      # no step and no session: the window around e-151 has e-1 to e-300, with the Pushed
+      # row before it and 100 events after it.
       run =
         project_more(
           run,
@@ -2460,13 +2465,13 @@ defmodule ApiaryWeb.RunLive.ShowTest do
 
       ids = item_ids(html)
       assert hd(ids) == "e-1" and List.last(ids) == "e-300"
-      assert has_element?(lv, "#timeline-earlier", "Load earlier")
-      refute has_element?(lv, "#timeline-earlier", "earlier event")
-      assert has_element?(lv, "#timeline-later", "100 later events")
+      assert has_element?(lv, "#timeline-run-start-earlier", "Load earlier")
+      refute has_element?(lv, "#timeline-run-start-earlier", "earlier event")
+      assert has_element?(lv, "#timeline-run-start-later", "100 later events")
 
       assert has_element?(
                lv,
-               "ol#timeline[aria-label='Session timeline, in sequence order; 100 later events not loaded']"
+               "ol#timeline-run-start[aria-label='Session timeline, in sequence order; 100 later events not loaded']"
              )
     end
 

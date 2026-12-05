@@ -1,8 +1,8 @@
 defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
   @moduledoc """
-  The Save the outputs row of an Agent session in a run's Run list
+  The Save the outputs row of a Start session in a run's Run list
   (`ApiaryWeb.PreparationComponents`): a push step's row, live on an open page, and a
-  failed push that reads as no failed preparation; each agent session's Agent session
+  failed push that reads as no failed preparation; each agent session's Start session
   with its Run the agent and its Timeline, and the copy of the work, which has no row.
   """
   use ApiaryWeb.ConnCase, async: true
@@ -91,7 +91,7 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
     assert row =~ "Running"
     assert row =~ "q-prep-pulse"
     assert row =~ "Push work to git.example.com/acme/web-shop"
-    # A step inside a step shows no time: the clock is its Agent session's.
+    # A step inside a step shows no time: the clock is its Start session's.
     refute has_element?(lv, "#prepare-machine-step-1-clock")
     assert has_element?(lv, "#prepare-machine-session-clock[data-tick='duration']")
 
@@ -108,7 +108,7 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
     refute has_element?(lv, "#prepare-machine-step-1[open]")
   end
 
-  test "a failed push has no cause line, and a run that goes on no Remove the machine", ctx do
+  test "a failed push has no cause line, and a run that goes on no Stop machine", ctx do
     run = session_over(ctx.scope, [push_started(6), push_exited(7, "failed", 1)])
     lv = open(ctx.conn, ctx.scope, run)
 
@@ -123,7 +123,7 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
     refute has_element?(lv, "#prepare-machine-remove")
   end
 
-  test "Save the outputs follows Run the agent in its Agent session, and has no place on another tab",
+  test "Save the outputs follows Run the agent in its Start session, and has no place on another tab",
        ctx do
     run = session_over(ctx.scope, [push_started(6), push_exited(7, "succeeded", 0)])
     lv = open(ctx.conn, ctx.scope, run)
@@ -488,7 +488,7 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
     assert has_element?(lv, "#prepare-machine-step-1:not([open])")
   end
 
-  test "a step of Prepare the machine keeps its id when it fails", ctx do
+  test "a step of Prepare machine keeps its id when it fails", ctx do
     run =
       ctx.scope
       |> run_fixture()
@@ -563,7 +563,7 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
     assert has_element?(lv, "#prepare-machine-step-1[data-state='succeeded']")
   end
 
-  test "a later session's join shows in Agent session 2 with no reload", ctx do
+  test "a later session's join shows in Start session 2 with no reload", ctx do
     run = session_over(ctx.scope)
     lv = open(ctx.conn, ctx.scope, run)
 
@@ -623,7 +623,7 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
       ]
     end
 
-    test "each agent session is an Agent session with its Run the agent and Timeline; the copy and the bare session have no row",
+    test "each agent session is a Start session with its Run the agent and Timeline; the copy and the bare session have no row",
          ctx do
       run =
         project!(
@@ -647,14 +647,19 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
         |> LazyHTML.query("#prepare-machine > ol > li > [id]")
         |> LazyHTML.attribute("id")
 
-      assert ids == ["prepare-machine-session", "prepare-machine-session-2"]
+      assert ids == [
+               "prepare-machine-run-start",
+               "prepare-machine-session",
+               "prepare-machine-session-2",
+               "prepare-machine-run-stop"
+             ]
 
       names =
         section
         |> LazyHTML.query("#prepare-machine > ol > li > details > summary .q-prep-name")
         |> Enum.map(&LazyHTML.text/1)
 
-      assert names == ["Agent session 1", "Agent session 2"]
+      assert names == ["Start run", "Start session 1", "Start session 2", "Stop the run"]
 
       assert has_element?(lv, "#prepare-machine-session #prepare-machine-session-agent #timeline")
 
@@ -731,16 +736,18 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
       assert has_element?(lv, "#prepare-machine-session-agent #timeline")
       assert has_element?(lv, "#prepare-machine-session-2-agent #timeline-2")
 
-      assert listed(lv, "timeline") == ~w(e-1 e-3 e-4 main-session e-5 e-6 e-7 e-8)
+      assert listed(lv, "timeline") == ~w(e-3 e-4 main-session e-5 e-6 e-7 e-8)
 
       assert listed(lv, "timeline-2") ==
-               ~w(e-13 e-14 main-session-2 e-15 e-16 e-17 e-18 e-20)
+               ~w(e-13 e-14 main-session-2 e-15 e-16 e-17 e-18)
+
+      assert listed(lv, "timeline-run-stop") == ~w(e-20)
 
       assert lv |> element("#main-session") |> render() =~ "The checkout has four steps."
       assert lv |> element("#main-session-2") |> render() =~ "The storefront has a test."
     end
 
-    test "?seq= of a later session's item opens its Agent session and Run the agent alone",
+    test "?seq= of a later session's item opens its Start session and Run the agent alone",
          ctx do
       run = project!(run_fixture(ctx.scope), two_timelines())
 
@@ -770,7 +777,7 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
 
       arrive!(lv, run, events |> Enum.drop(10) |> Enum.take(4))
 
-      assert listed(lv, "timeline") == ~w(e-1 e-3 e-4 main-session e-5 e-6 e-7 e-8)
+      assert listed(lv, "timeline") == ~w(e-3 e-4 main-session e-5 e-6 e-7 e-8)
       assert listed(lv, "timeline-2") == ~w(e-13 e-14 main-session-2)
     end
 
@@ -779,7 +786,7 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
       lv = open(ctx.conn, ctx.scope, run)
       at_end(lv)
       assert settled?(lv)
-      # Session 2's join ran: Agent session 2 has it, and no Run the agent yet.
+      # Session 2's join ran: Start session 2 has it, and no Run the agent yet.
       assert has_element?(lv, "#prepare-machine-session-2 #prepare-machine-step-1")
       refute has_element?(lv, "#prepare-machine-session-2-agent")
 
@@ -827,15 +834,16 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
         )
 
       lv = page(ctx, run)
-      assert listed(lv, "timeline-2") == ~w(e-13 e-14 main-session-2 e-16 e-17 e-19)
+      assert listed(lv, "timeline-2") == ~w(e-13 e-14 main-session-2 e-16 e-17)
 
       render_patch(
         lv,
         ~p"/#{ctx.scope.organisation}/#{ctx.scope.workspace}/runs/#{run.number}?cx=1"
       )
 
-      assert listed(lv, "timeline") == ~w(e-1 e-3 e-4 main-session e-5 e-6 e-7 e-8)
-      assert listed(lv, "timeline-2") == ~w(e-13 e-14 main-session-2 e-15 e-16 e-17 e-19)
+      assert listed(lv, "timeline") == ~w(e-3 e-4 main-session e-5 e-6 e-7 e-8)
+      assert listed(lv, "timeline-2") == ~w(e-13 e-14 main-session-2 e-15 e-16 e-17)
+      assert listed(lv, "timeline-run-stop") == ~w(e-19)
     end
 
     test "a subagent that opens in a later session puts its items under its start", ctx do
@@ -860,14 +868,14 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
         )
 
       lv = page(ctx, run)
-      assert listed(lv, "timeline-2") == ~w(e-13 e-14 main-session-2 e-15 e-16 e-19 e-21)
+      assert listed(lv, "timeline-2") == ~w(e-13 e-14 main-session-2 e-15 e-16 e-19)
 
       lv |> element("#e-16 .q-sub-caret") |> render_click()
 
-      assert listed(lv, "timeline") == ~w(e-1 e-3 e-4 main-session e-5 e-6 e-7 e-8)
+      assert listed(lv, "timeline") == ~w(e-3 e-4 main-session e-5 e-6 e-7 e-8)
 
       assert listed(lv, "timeline-2") ==
-               ~w(e-13 e-14 main-session-2 e-15 e-16 e-17 e-18 e-19 e-21)
+               ~w(e-13 e-14 main-session-2 e-15 e-16 e-17 e-18 e-19)
     end
 
     test "a live call of a later session that fails takes its place in that session", ctx do
@@ -887,7 +895,7 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
 
       arrive!(lv, run, [{17, "runtime.tool_failed", Map.put(call, "error", "exit status 2")}])
 
-      assert listed(lv, "timeline") == ~w(e-1 e-3 e-4 main-session e-5 e-6 e-7 e-8)
+      assert listed(lv, "timeline") == ~w(e-3 e-4 main-session e-5 e-6 e-7 e-8)
       assert listed(lv, "timeline-2") == ~w(e-13 e-14 main-session-2 e-15 e-16)
     end
 
@@ -897,8 +905,8 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
             do: {n, "runtime.notification", Map.merge(%{"kind" => "k", "message" => "m"}, extra)}
       end
 
-      # Session 1's rows are e-1, e-3 and e-4 to e-298; session 2's join runs from 299 to
-      # 300, so the Run list is drawn, and session 2 starts at 301.
+      # Session 1's rows are e-3 to e-298, after Run started, e-1, under Start run; session
+      # 2's join runs from 299 to 300, and session 2 starts at 301.
       run =
         project!(
           run_fixture(ctx.scope),
@@ -918,8 +926,9 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
 
       lv = page(ctx, run)
       at_end(lv)
-      assert length(listed(lv, "timeline")) == 297
+      assert length(listed(lv, "timeline")) == 296
       assert listed(lv, "timeline-2") == ["e-302"]
+      assert listed(lv, "timeline-run-start") == ["e-1"]
 
       # 400 rows arrive in session 2: the page keeps the last 600 rows of the run.
       arrive!(lv, run, notes.(303..702, %{"session" => 2}))
@@ -936,8 +945,9 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
 
       one = listed(lv, "timeline")
       two = listed(lv, "timeline-2")
-      assert length(one) == 297 and hd(one) == "e-1"
+      assert length(one) == 296 and hd(one) == "e-3"
       assert length(two) == 303 and List.last(two) == "e-604"
+      assert listed(lv, "timeline-run-start") == ["e-1"]
       refute has_element?(lv, "#timeline-earlier")
       assert has_element?(lv, "#timeline-2-later")
       refute has_element?(lv, "#timeline-later")
@@ -985,8 +995,10 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
       run = project!(run_fixture(ctx.scope), overlapping())
       lv = page(ctx, run)
 
-      assert listed(lv, "timeline") == ~w(e-1 e-3 e-4 main-session e-10 e-12 e-13)
-      assert listed(lv, "timeline-2") == ~w(e-8 e-9 main-session-2 e-14)
+      assert listed(lv, "timeline") == ~w(e-3 e-4 main-session e-10 e-12 e-13)
+      assert listed(lv, "timeline-2") == ~w(e-8 e-9 main-session-2)
+      assert listed(lv, "timeline-run-start") == ~w(e-1)
+      assert listed(lv, "timeline-run-stop") == ~w(e-14)
       assert lv |> element("#main-session") |> render() =~ "The checkout has four steps."
       refute lv |> element("#main-session-2") |> render() =~ "The checkout has four steps."
     end
