@@ -2289,7 +2289,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   container configuration”, “development container configuration not accepted”, “a build
   command failed” or “environment could not be prepared”. The runs that waited for the
   build end as before. A build recorded before these codes keeps its line. The run
-  contract is vendored at integrations `a3ece79`.
+  contract is vendored at integrations `a3ece79`, and so are the integration and
+  diagnostics contracts, whose files are the same.
 <!-- /feature -->
 - Texts name a run by its number, such as “Contact support with run #15.”, in place of
   its run id, and the number links to the run's page where the reader may read runs. A

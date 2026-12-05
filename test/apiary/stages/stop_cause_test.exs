@@ -127,6 +127,11 @@ defmodule Apiary.Stages.StopCauseTest do
       end
     end
 
+    test "gives Qory's line to a code that is no build's" do
+      assert StopCause.build_failure(%{exit_state: "failed", exit_reason: "made_up_code"}) ==
+               :qory
+    end
+
     test "gives Qory's line to a build with no failed exit, and to no run found" do
       assert StopCause.build_failure(%{exit_state: "lost", exit_reason: nil}) == :qory
       assert StopCause.build_failure(%{workspace_id: nil, target: "acme/shop"}) == :qory
