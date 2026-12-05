@@ -19,12 +19,11 @@ defmodule Apiary.Dispatches.Release do
   #      refusal of the key are one answer, `{:error, :forbidden}`, decided before any
   #      lock, after which nothing is written;
   #   3. the row the release holds before anything of the queue, from the dispatch's run
-  #      of the queue read without a lock, for its columns that never change: an explore
-  #      run's work item, `FOR UPDATE`, always; a prebuild's environment record of its
-  #      collection and pool, `FOR UPDATE` (`Apiary.Environments.lock_record/2`);
+  #      of the queue read without a lock, for its columns that never change: its work
+  #      item, `FOR UPDATE`, always;
   #   4. the slots due freed for the dispatch's run (`Apiary.Dispatches.Slots.free/2`), so
   #      a lease that lapsed and was not yet swept lapses now, and that is committed
-  #      whatever follows: its run waits again, or a prebuild ends `superseded`;
+  #      whatever follows: its run waits again;
   #   5. the run of the queue locked `FOR UPDATE` (`Apiary.Dispatches.RunEnd.lock/1`), then
   #      the dispatch, and the clock read once both are held;
   #   6. a dispatch that ended, or of a run that ended, is `{:error, :gone}`;
@@ -40,25 +39,17 @@ defmodule Apiary.Dispatches.Release do
   # `gone` (`Apiary.Dispatches.Slots`), and the run registered at its claim ends failed,
   # `machine_not_made`, and leaves the run of the queue
   # (`Apiary.Dispatches.Handover.fail_start/3`), so the code redeems no more. Then the run
-  # of the queue waits again, as when its lease lapses:
-  #
-  #   - an explore run waits in its workspace's queue again with the same `run_id` and the
-  #     same `queued_at`, so it takes back its place in the queue. The work item is left as
-  #     it is;
-  #   - a prebuild goes back to the queue as a lapsed one does, under its record's lock
-  #     (`Apiary.Dispatches.Slots.wait_again/2`): it waits again with its
-  #     `environment_ref`, or ends `superseded` while another prebuild of its collection,
-  #     pool and `environment_ref` waits. No failure is recorded.
-  #
-  # A prebuild given back records no failure: its environment record keeps its last
-  # build as it was.
+  # of the queue waits again, as when its lease lapses: in its workspace's queue, with the
+  # same `run_id` and the same `queued_at`, so it takes back its place in the queue. The
+  # work item is left as it is. A run that was given the build of its target's image
+  # records no failure: the next claim gives the build again.
   #
   # ## The answer
   #
   # `:ok` once the release is written, with one entry in the audit trail, in the
   # transaction: `dispatch.release`, by the pool's key, about the pool, its `details` the
-  # dispatch's public id, the step, `handed_over` (false), then what came of the run, one
-  # of `waits` (true: it waits again) or `superseded` (true: it ended so), and the
+  # dispatch's public id, the step, `handed_over` (false), then what came of the run,
+  # `waits` (true: it waits again), and the
   # `reason`. The reason is kept there and on the dispatch, and the page of the run that
   # failed shows it. A refusal writes no entry: it
   # commits what the lapse of step
@@ -67,24 +58,20 @@ defmodule Apiary.Dispatches.Release do
   # commits, the workspaces whose queue or slots changed are told; a failure never changes
   # the answer.
   #
-  # Locks, in the order `Apiary.Dispatches.Slots` gives: the work item or the record,
-  # the records a lapse needs, the run of the queue, the dispatch, then, for a prebuild,
-  # the one that waits of its collection and pool, under the record. A work item is never locked after the run of
-  # the queue.
+  # Locks, in the order `Apiary.Dispatches.Slots` gives: the work item, the run of the
+  # queue, the dispatch. A work item is never locked after the run of the queue.
 
   import Ecto.Query, only: [from: 2]
 
   require Logger
 
-  alias Apiary.{Audit, Environments, Repo, Runs}
+  alias Apiary.{Audit, Repo, Runs}
   alias Apiary.AccessKeys.AccessKey
   alias Apiary.Accounts.Scope
   alias Apiary.Dispatches.{Dispatch, DispatchRun, Handover, Queued, Slots}
   alias Apiary.Organisations.Organisation
   alias Apiary.Runs.{LeakedSecrets, Run}
   alias Apiary.WorkItems.WorkItem
-
-  @prebuild DispatchRun.prebuild()
 
   @type refusal ::
           :unauthorized | :forbidden | :gone | :machine_exists | :lease_expired | :unavailable
@@ -116,11 +103,7 @@ defmodule Apiary.Dispatches.Release do
     end
   end
 
-  # The row held before anything of the queue: an explore run's work item, a prebuild's
-  # environment record.
-  defp hold(%DispatchRun{step: @prebuild, pool_id: pool_id, source_collection_id: id}),
-    do: Environments.lock_record(pool_id, id)
-
+  # The row held before anything of the queue: the run's work item.
   defp hold(%DispatchRun{work_item_id: id}) when is_binary(id),
     do: Repo.one(from w in WorkItem, where: w.id == ^id, lock: "FOR UPDATE")
 
@@ -134,21 +117,6 @@ defmodule Apiary.Dispatches.Release do
   defp no_machine(_locked), do: :ok
 
   ## The run waits again
-
-  defp give_back(%{run: %DispatchRun{step: @prebuild}} = locked, release) do
-    {changed, failed} = end_dispatch(locked)
-    run = locked.run
-
-    came =
-      if run.id in Slots.wait_again([run], locked.now),
-        do: %{"superseded" => true},
-        else: %{"waits" => true}
-
-    _queued = Queued.requeue!([run.id], locked.now)
-
-    record(locked, release, came, locked.key.node)
-    {:done, {:ok, %{run: nil, failed: failed}}, changed}
-  end
 
   defp give_back(%{run: %DispatchRun{} = run} = locked, release) do
     {changed, failed} = end_dispatch(locked)

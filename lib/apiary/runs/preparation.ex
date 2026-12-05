@@ -913,7 +913,7 @@ defmodule Apiary.Runs.Preparation do
     end
   end
 
-  defp built_fix(_scope, run, _machine, :not_prebuild), do: {:support, run.public_id}
+  defp built_fix(_scope, run, _machine, :not_build), do: {:support, run.public_id}
   defp built_fix(_scope, run, _machine, {:form, _member}), do: {:support, run.public_id}
 
   defp built_fix(_scope, _run, _machine, _why), do: nil

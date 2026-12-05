@@ -4686,12 +4686,6 @@
     font-size: 0.8125rem;
     line-height: 1.25rem;
   }
-  .q-rl-wf-step {
-    display: block;
-    color: var(--q-muted);
-    font-size: 0.8125rem;
-    line-height: 1.25rem;
-  }
   .q-rl-stage {
     display: block;
     color: var(--q-muted);

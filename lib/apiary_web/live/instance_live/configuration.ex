@@ -197,7 +197,7 @@ defmodule ApiaryWeb.InstanceLive.Configuration do
                 form={@forms.prebuilds}
               >
                 {gettext(
-                  "How large an image a prebuild may keep. A prebuild whose image is larger fails."
+                  "How large an environment image a run may build. A build whose image is larger fails."
                 )}
               </.config_setting>
             </dl>

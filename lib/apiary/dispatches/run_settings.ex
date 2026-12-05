@@ -13,7 +13,8 @@ defmodule Apiary.Dispatches.RunSettings do
   # `hold/1`, and `build/1` with what `hold/1` returned.
   #
   # Every run of the step `workflow`, the runs of the stage runner among them, has
-  # `run_settings`, whatever the features; a prebuild has none. The choice in effect is the
+  # `run_settings`, whatever the features; a run of the step `prebuild` from before has
+  # none. The choice in effect is the
   # first in the order of `Apiary.ModelChoices.Resolution`: a locked choice of the
   # workspace, then the workflow's at the target (level 2), the target's (3), the
   # workflow's at the workspace (4), the workspace's (5) and the organisation's default

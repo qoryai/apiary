@@ -16,12 +16,12 @@ defmodule Apiary.Dispatches.Queued do
   # `requeue!/2` writes a new record for each run of the queue that waits again and has
   # none, after a failed start ended its record
   # (`Apiary.Dispatches.Handover.fail_start/3`): the retry takes the next number, and its
-  # `inserted_at` is when it went back to waiting. A claim locks the counters of those
-  # runs earlier, in one pass with the counters of its builds (`requeued_workspaces/1`).
+  # `inserted_at` is when it went back to waiting. It takes their counters by workspace,
+  # last, as `Apiary.Runs.Number` requires.
   #
   # `ended/2` ends the record of each run of the queue that ended before its handover:
-  # `cancelled` when its work item was closed or undone, or a prebuild was superseded or
-  # its pool deleted (`closed`, `undone`, `superseded`, `lost`); `failed` for any other
+  # `cancelled` when its work item was closed or undone (`closed`, `undone`), and so was a
+  # run of the step `prebuild` from before (`superseded`, `lost`); `failed` for any other
   # cause. The reason is the run of the queue's end cause, and the record keeps its
   # number. Only a record that never attached and whose run code was never redeemed
   # ends here: a run that started ends by its exit. A record a claim registered ends as a
@@ -34,10 +34,7 @@ defmodule Apiary.Dispatches.Queued do
   # (`Apiary.Processes.delete_leftovers_after_runs/1`).
   #
   # The number is taken last in `insert!/1`, as `Apiary.Runs.Number` requires: the
-  # counter of the workspace stays locked until the transaction ends. A queue of a
-  # prebuild locks the counter before it inserts the run
-  # (`Apiary.Dispatches.queue_prebuild/3`), and `insert!/1` then takes the number under
-  # that lock.
+  # counter of the workspace stays locked until the transaction ends.
 
   import Ecto.Query, only: [from: 2]
 
@@ -95,23 +92,6 @@ defmodule Apiary.Dispatches.Queued do
         order_by: [asc: d.workspace_id, asc: d.queued_at, asc: d.id]
     )
     |> Enum.map(&insert!(&1, now))
-  end
-
-  # requeued_workspaces/1 is the workspaces whose counters `requeue!/2` takes for the
-  # runs of the queue `dispatch_run_ids`, inside the caller's transaction, which has them
-  # locked: `{workspace_id, organisation_id}`, by workspace. A claim locks these counters
-  # with those of its builds, before `requeue!/2` (`Apiary.Dispatches.Slots.free/3`).
-  @doc false
-  @spec requeued_workspaces([Ecto.UUID.t()]) :: [{Ecto.UUID.t(), Ecto.UUID.t()}]
-  def requeued_workspaces([]), do: []
-
-  def requeued_workspaces(dispatch_run_ids) when is_list(dispatch_run_ids) do
-    Repo.all(
-      from d in requeued(dispatch_run_ids),
-        distinct: true,
-        order_by: d.workspace_id,
-        select: {d.workspace_id, d.organisation_id}
-    )
   end
 
   # The runs of the queue of `dispatch_run_ids` that wait and have no record.

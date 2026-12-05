@@ -795,10 +795,10 @@ defmodule ApiaryWeb.PreparationComponents do
         "The image was not saved: this run has no registry address to check the image against."
       )
 
-  defp built_what(:not_prebuild),
+  defp built_what(:not_build),
     do:
       gettext(
-        "The image was not saved: this run is not recorded as a prebuild handed over to a machine."
+        "The image was not saved: this run is not recorded as a run that builds its environment image."
       )
 
   # The rule of the image report's member that the report broke
@@ -1316,13 +1316,7 @@ defmodule ApiaryWeb.PreparationComponents do
         identity: key_link(path, key)
       )
 
-  defp waiting_words({:image, target, :queued}),
-    do:
-      gettext("Waiting for the environment image: a build of %{target} is queued.",
-        target: target
-      )
-
-  defp waiting_words({:image, target, :running}),
+  defp waiting_words({:image, target, {:running, _run}}),
     do:
       gettext("Waiting for the environment image: a build of %{target} is running.",
         target: target

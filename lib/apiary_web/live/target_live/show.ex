@@ -230,30 +230,22 @@ defmodule ApiaryWeb.TargetLive.Show do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
-  # Rebuild: a build queued for each pool whose build of the target does not wait
-  # unclaimed, with a toast that says whether one was queued or every pool's waits
-  # already. A refusal, or a target that names no environment any more, reads the card
+  # Rebuild: the image each pool keeps for the target marked stale, so the next run of
+  # the target on each pool builds it again, with a toast that says so. A refusal, or a target that names no environment any more, reads the card
   # again and says nothing.
   defp rebuild(socket) do
     %{current_scope: scope, target: target, shared: shared} = socket.assigns
 
     case Environments.rebuild(scope, target) do
-      {:ok, 0} ->
+      {:ok, _marked} ->
         {:noreply,
          socket
          |> load_environment()
          |> put_flash(
            :info,
-           gettext("A build of %{target} is already waiting.", target: name(target, shared))
-         )}
-
-      {:ok, _queued} ->
-        {:noreply,
-         socket
-         |> load_environment()
-         |> put_flash(
-           :info,
-           gettext("A build of %{target} is queued.", target: name(target, shared))
+           gettext("The next run of %{target} builds its environment image again.",
+             target: name(target, shared)
+           )
          )}
 
       {:error, _refused} ->
@@ -754,9 +746,6 @@ defmodule ApiaryWeb.TargetLive.Show do
                 <span :if={pool.running} id={"target-environment-pool-#{pool.id}-running"}>
                   {gettext("A build is running.")}
                 </span>
-                <span :if={pool.waiting} id={"target-environment-pool-#{pool.id}-waiting"}>
-                  {gettext("A build is waiting.")}
-                </span>
               </p>
               <p
                 :if={pool.serves == :image && pool.commit}
@@ -1060,9 +1049,7 @@ defmodule ApiaryWeb.TargetLive.Show do
     do:
       gettext("The last build failed: it ran past %{duration}.",
         duration:
-          ApiaryWeb.OverviewComponents.duration_words(
-            Apiary.Dispatches.backstop_seconds(Apiary.Dispatches.DispatchRun.prebuild(), nil)
-          )
+          ApiaryWeb.OverviewComponents.duration_words(Apiary.Dispatches.RunEnd.build_seconds())
       )
 
   defp own_mode_words("observe"), do: gettext("overrides the mode: observe")

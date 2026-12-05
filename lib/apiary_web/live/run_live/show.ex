@@ -1555,7 +1555,7 @@ defmodule ApiaryWeb.RunLive.Show do
 
   attr :default_policy, :boolean,
     default: false,
-    doc: "whether the reported digest is of the default policy a prebuild was given"
+    doc: "whether the reported digest is of the default policy a run that builds was given"
 
   attr :in_force, :any, default: nil, doc: "the version in force, only while the run is behind"
   attr :last_seq, :integer, default: nil
@@ -1661,7 +1661,7 @@ defmodule ApiaryWeb.RunLive.Show do
         ),
       default_policy:
         gettext(
-          "This prebuild ran under Qory Apiary's default policy, because this workspace had no policy version when the run started."
+          "This run built the environment image under Qory Apiary's default policy, because this workspace had no policy version when the run started."
         )
     }
   end

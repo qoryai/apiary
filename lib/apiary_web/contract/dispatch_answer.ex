@@ -40,7 +40,10 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
   # `deliver` (`deliver/1`), a prebuild's destinations, `image_destination` and then
   # `environment_destination` or `environment_image`, and `largest_prebuilt_image_bytes`
   # where it has one (`:destinations`, `{name, value}` members, none for any other run),
-  # and its `inputs`. The claim measures them (`Apiary.Dispatches.Handover`).
+  # the `build` of a run that builds its target's environment image (`:build`, a
+  # `Jason.OrderedObject`, none for any other run) and with it `must_understand` listing
+  # `/build`, so a machine that cannot build refuses the run rather than start it without
+  # its image, and its `inputs`. The claim measures them (`Apiary.Dispatches.Handover`).
   @doc false
   @spec documents(%{
           required(:step) => String.t(),
@@ -53,6 +56,7 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
           optional(:session) => [{String.t(), pos_integer | boolean | map}],
           optional(:deliver) => [Jason.OrderedObject.t()],
           optional(:destinations) => [{String.t(), String.t() | pos_integer}],
+          optional(:build) => Jason.OrderedObject.t() | nil,
           optional(atom) => term
         }) :: Jason.OrderedObject.t()
   def documents(%{step: step} = run) do
@@ -68,9 +72,13 @@ defmodule ApiaryWeb.Contract.DispatchAnswer do
         trigger(run) ++
         run_settings ++
         Map.get(run, :session, []) ++
-        harness(run.harness) ++ deliver(run) ++ destinations ++ [{"inputs", run.inputs}]
+        harness(run.harness) ++
+        deliver(run) ++ destinations ++ build(Map.get(run, :build)) ++ [{"inputs", run.inputs}]
     )
   end
+
+  defp build(nil), do: []
+  defp build(build), do: [{"build", build}, {"must_understand", ["/build"]}]
 
   defp target_version(%{target_version: version}) when is_binary(version),
     do: [{"target_version", version}]

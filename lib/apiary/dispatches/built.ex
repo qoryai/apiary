@@ -1,7 +1,8 @@
 defmodule Apiary.Dispatches.Built do
   @moduledoc false
 
-  # The image a prebuild built, as its run reports it in the run's record: the event
+  # The image a run that builds its target's environment image built, as the run reports
+  # it in its record: the event
   # `dev.qory.run.built` (Forager's `events/run.built.schema.json`), with `image`, pinned
   # by its digest, its `size`, the `commit` it was built from and the `environment_ref`
   # the build read. `record/1` stores it, once a projection folded the event
@@ -10,12 +11,12 @@ defmodule Apiary.Dispatches.Built do
   #
   # ## Which run's image is stored
   #
-  # Only a run registered for a run of the queue for the step `prebuild`
-  # (`Apiary.Dispatches.DispatchRun`) that was handed over: `handed_over` or `ended`,
-  # whatever its end cause. So an event that comes after the run's exit ended its run of
-  # the queue, or after the lost-run check ended it, is stored as one that comes before.
-  # The event of any other run, a run a node registered itself or a run of the queue for
-  # another step, is stored with the run's other events and records nothing.
+  # Only a run registered for a run of the queue that builds
+  # (`Apiary.Dispatches.DispatchRun.builds?/1`) and was handed over: `handed_over` or
+  # `ended`, whatever its end cause. So an event that comes after the run's exit ended its
+  # run of the queue, or after the lost-run check ended it, is stored as one that comes
+  # before. The event of any other run, a run a node registered itself or a run of the
+  # queue that builds nothing, is stored with the run's other events and records nothing.
   #
   # Of the run's events of that type, the one with the lowest sequence counts: the
   # contract has one at most. Its data is read as untrusted, as every event's is
@@ -28,12 +29,13 @@ defmodule Apiary.Dispatches.Built do
   #
   # ## Where the image is
   #
-  # The claim sent the prebuild its destinations in the registry, in the run's documents,
-  # which the registered run keeps as they were sent (`runs.run_documents`,
-  # `Apiary.Dispatches.Handover`). The image's place, its name before `@sha256:`, must be
-  # exactly the documents' `image_destination`. An `environment_image` the event has must
-  # be at exactly the documents' `environment_destination`, or be exactly the documents'
-  # `environment_image`, the one the build started from. An image elsewhere, another
+  # The claim sent the run its destinations in the registry, in the `build` member of the
+  # run's documents, which the registered run keeps as they were sent
+  # (`runs.run_documents`, `Apiary.Dispatches.Handover`). The image's place, its name
+  # before `@sha256:`, must be exactly the build's `image_destination`. An
+  # `environment_image` the event has must be at exactly the build's
+  # `environment_destination`, or be exactly the build's `environment_image`, the one the
+  # build started from. An image elsewhere, another
   # organisation's, another instance's, another registry's or a path that only starts
   # with the destination, records nothing, and is logged as a warning with the run's
   # public id and the member, never the image. So is a report of a run whose documents
@@ -44,31 +46,33 @@ defmodule Apiary.Dispatches.Built do
   #
   # ## What is stored
   #
-  # The build is recorded on the environment record of the prebuild's pool and collection
+  # The build is recorded on the environment record of the run's pool and collection
   # as the provisioner's report of the image stored it before that report left the
   # provisioner contract (`Apiary.Environments.record_build/4`): the image, its size, its
   # commit, the `environment_ref` reported, as it is, `built_at`, the target it was built
   # for, the registered run's target, read from its registration labels by its
-  # workspace's domain (`Apiary.Lingo.Domain.target/2`), the `environment_ref` the
-  # prebuild was queued for (`built_ref`), and when it was queued for it. The last failure
+  # workspace's domain (`Apiary.Lingo.Domain.target/2`), the `environment_ref` its claim
+  # gave the run to build (`built_ref`), and when (`built_queued_at`). The last failure
   # and `lost_ref` are cleared, and nothing is queued. Once the transaction commits, the
   # workspace's queue is told (`Apiary.Dispatches.broadcast/1`): a claim that listens
-  # there takes a run that waited for that image (`Apiary.Environments.held/1`).
+  # there takes a run that waited for that image (`Apiary.Environments.held/1`). The run
+  # that built it is not given the image here: its gateway switches it to the image it
+  # built, and its run configuration names none.
   #
-  # A build whose prebuild took its `environment_ref` before the prebuild that made the
-  # record's image took its (`Apiary.Environments.newer_build?/2`) leaves the record as it
-  # is, and so does the build already on the record: the same image, made by the same
-  # prebuild (`Apiary.Environments.built_by?/2`). So a second call writes nothing again.
+  # A build whose run took its `environment_ref` before the run that made the record's
+  # image took its (`Apiary.Environments.newer_build?/2`) leaves the record as it is, and
+  # so does the build already on the record: the same image, made by the same run
+  # (`Apiary.Environments.built_by?/2`). So a second call writes nothing again.
   # A projection calls it only in the pass that folds the report that counts, and a
   # rebuild of the run's projection never does (`Apiary.Runs.Projector`): an image
   # cleared because the registry lost it (`Apiary.Environments.forget_image/3`) is not
   # stored again.
   #
-  # **Locks.** The environment record of the prebuild's pool and collection, `FOR UPDATE`
+  # **Locks.** The environment record of the run's pool and collection, `FOR UPDATE`
   # (`Apiary.Environments.lock_record/2`), from the run of the queue read without a lock,
-  # for its columns that never change, as the end of a prebuild holds it last
-  # (`Apiary.Dispatches.RunEnd`): so the store and the end of the same prebuild take
-  # turns at the record. Nothing of the queue is locked.
+  # for its build's columns, which no write changes while it is handed over or ended, as
+  # the end of a building run holds it last (`Apiary.Dispatches.RunEnd`): so the store and
+  # the end of the same run take turns at the record. Nothing of the queue is locked.
 
   import Ecto.Query, only: [from: 2]
 
@@ -83,6 +87,7 @@ defmodule Apiary.Dispatches.Built do
 
   @built "dev.qory.run.built"
   @prebuild DispatchRun.prebuild()
+  @build "build"
   @max_size 9_007_199_254_740_991
   @max_ref 200
   # The provisioner contract's `$defs/image`, whose name is at most 255 characters: with
@@ -96,7 +101,7 @@ defmodule Apiary.Dispatches.Built do
   @spec type() :: String.t()
   def type, do: @built
 
-  # record/1 stores the image the prebuild `run` reported (the moduledoc): `:recorded`
+  # record/1 stores the image the building `run` reported (the moduledoc): `:recorded`
   # when the record was written, `:kept` when the record already had that build or a
   # newer one, `:refused` for a report that fails its check (`check/2`), and `:none`
   # when the run has no such event.
@@ -144,7 +149,7 @@ defmodule Apiary.Dispatches.Built do
   @typedoc """
   Why a report fails its check, with the values a reader needs to see why:
 
-    * `:not_prebuild`: the run is not a prebuild handed over, with a pool and a
+    * `:not_build`: the run is not a run that builds, handed over, with a pool and a
       collection.
     * `{:form, member}`: the event's `member` breaks its rules, the first of `image`,
       `size`, `commit`, `environment_ref` and `environment_image` that does.
@@ -155,13 +160,13 @@ defmodule Apiary.Dispatches.Built do
     * `{:environment_image, reported, {:image, image}}`: the environment image is
       `reported`, not the run's `environment_image`, `image`, the one the build started
       from.
-    * `:no_destination`: the run's documents have no destination.
+    * `:no_destination`: the run's documents have no `build` with a destination.
 
   A reported value passed the event's rules, so it is an image or a place of the form of
   the provisioner contract's `$defs/image`.
   """
   @type refusal ::
-          :not_prebuild
+          :not_build
           | {:form, String.t()}
           | {:image_place, String.t(), String.t()}
           | {:environment_image, String.t(), {:destination | :image, String.t()}}
@@ -182,12 +187,12 @@ defmodule Apiary.Dispatches.Built do
 
   # The run's run of the queue and the build, or why the report is refused.
   defp checked(%Run{dispatch_run_id: id} = run, data) do
-    with %DispatchRun{} = dispatch_run <- is_binary(id) && prebuild(id),
+    with %DispatchRun{} = dispatch_run <- is_binary(id) && building(id),
          {:ok, build} <- build(data),
          :ok <- placed(run, build) do
       {:ok, dispatch_run, build}
     else
-      falsy when falsy in [nil, false] -> {:refused, :not_prebuild}
+      falsy when falsy in [nil, false] -> {:refused, :not_build}
       {:error, member} -> {:refused, {:form, member}}
       {:refused, _why} = refused -> refused
     end
@@ -207,12 +212,12 @@ defmodule Apiary.Dispatches.Built do
     end
   end
 
-  # The run of the queue `id` when it is a prebuild that was handed over, read without a
-  # lock; nil otherwise.
-  defp prebuild(id) do
+  # The run of the queue `id` when it builds and was handed over, read without a lock; nil
+  # otherwise.
+  defp building(id) do
     Repo.one(
       from d in DispatchRun,
-        where: d.id == ^id and d.step == ^@prebuild,
+        where: d.id == ^id and d.step != ^@prebuild and not is_nil(d.environment_ref),
         where: fragment("? IN ('handed_over', 'ended')", d.state),
         where: not is_nil(d.pool_id) and not is_nil(d.source_collection_id)
     )
@@ -283,11 +288,12 @@ defmodule Apiary.Dispatches.Built do
     end
   end
 
-  # The destinations in the documents the claim sent the run: `{:ok, image_destination,
-  # environment}`, with `{:destination, place}` or `{:image, image}`, or :error.
+  # The destinations in the `build` of the documents the claim sent the run: `{:ok,
+  # image_destination, environment}`, with `{:destination, place}` or `{:image, image}`,
+  # or :error.
   defp destinations(%Run{run_documents: documents}) when is_binary(documents) do
     case Jason.decode(documents) do
-      {:ok, %{"image_destination" => image_destination} = decoded}
+      {:ok, %{@build => %{"image_destination" => image_destination} = decoded}}
       when is_binary(image_destination) ->
         case decoded do
           %{"environment_destination" => place} when is_binary(place) ->
@@ -332,13 +338,11 @@ defmodule Apiary.Dispatches.Built do
     do:
       warn(public_id, "image", "cannot be checked: the run's documents have no image_destination")
 
-  defp warn(_public_id, :not_prebuild), do: :ok
+  defp warn(_public_id, :not_build), do: :ok
   defp warn(_public_id, {:form, _member}), do: :ok
 
   defp warn(public_id, member, why) do
-    Logger.warning(
-      "a prebuild's report was not recorded: its #{member} #{why} (run #{public_id})"
-    )
+    Logger.warning("a build's report was not recorded: its #{member} #{why} (run #{public_id})")
   end
 
   # The build recorded on `held`, the record locked first, unless the record has a newer

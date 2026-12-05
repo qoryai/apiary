@@ -2320,14 +2320,9 @@ defmodule ApiaryWeb.RunComponents do
         </.link>
       </td>
       <td class={["q-rl-wf", is_nil(@workflow) && "q-rl-wf-none"]} role="cell">
-        <%= case @workflow do %>
-          <% :prebuild -> %>
-            <span class="q-rl-wf-step">{gettext("Prebuild")}</span>
-          <% nil -> %>
-            <span class="q-rl-wf-step">{gettext("n/a")}</span>
-          <% name -> %>
-            <span class="q-rl-wf-name"><.external_text text={shown_sent(name)} /></span>
-        <% end %>
+        <span :if={@workflow} class="q-rl-wf-name">
+          <.external_text text={shown_sent(@workflow)} />
+        </span>
         <span :if={@stage} class="q-rl-stage">{stage_words(@stage)}</span>
       </td>
       <td class="q-rl-wi" role="cell">

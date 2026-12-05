@@ -15,7 +15,7 @@ defmodule Apiary.Dispatches.Pause do
   # (`other_organisation: true`); when every key of that provider was in cooldown as the
   # run ended, the earliest end of those cooldowns (`dispatch_runs.paused_until`), else
   # nil; and the run number and workspace of the run that continues it, nil for a paused
-  # run that no run continues, such as a prebuild or a run whose work item left Explore.
+  # run that no run continues, such as a run whose work item left Explore.
   # Any other run is not in the map.
   # `new_key` is true while a key of that provider needs a new value
   # (`Apiary.ModelKeys.new_key_counts/1`), so the line says that its keys are in cooldown or

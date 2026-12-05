@@ -4,31 +4,79 @@ defmodule Apiary.Repo.Migrations.BuildTheEnvironmentInTheRunThatNeedsIt do
   # A run of the queue that builds its target's environment image itself, in place of a
   # separate run for the step `prebuild` (`Apiary.Dispatches.DispatchRun`):
   #
-  # - `dispatch_runs_step_shape_check`: a run that is not a prebuild may now name the
-  #   collection whose environment it builds (`source_collection_id`), the node pool it
-  #   builds it for (`pool_id`) and the collection's `environment_ref` it builds
-  #   (`environment_ref`, 1 to 200 characters), all three or none. A prebuild keeps the
-  #   shape it had. `dispatch_runs_environment_ref_at_check` already ties
+  # - Every run of the step `prebuild` that has not ended ends `superseded`, and so does
+  #   each of its dispatches not ended yet, a stale one `run_ended`; its run record still
+  #   pending and never attached fails, with the reason `superseded`. No claim takes a
+  #   prebuild any more, and the next run of each target builds its image.
+  # - `dispatch_runs_step_shape_check`: a run of the step `prebuild` has ended. A run that
+  #   is not a prebuild may now name the collection whose environment it builds
+  #   (`source_collection_id`), the node pool it builds it for (`pool_id`) and the
+  #   collection's `environment_ref` it builds (`environment_ref`, 1 to 200 characters),
+  #   all three or none. `dispatch_runs_environment_ref_at_check` already ties
   #   `environment_ref_at` to `environment_ref`.
+  # - `dispatch_runs_waiting_prebuild_ref_index`, one waiting prebuild per collection, pool
+  #   and `environment_ref`, goes; `dispatch_runs_live_build_index` holds one run claimed
+  #   or handed over that builds a collection's `environment_ref` for a pool.
+  # - `environments.stale_at`: when a member's Rebuild asked for a new build of the
+  #   record's image (`Apiary.Environments.rebuild/2`), or none.
   # - `runs.registry_build_credential_sha256`: the SHA-256 of the second registry
-  #   credential of such a run, the one that may push (`Apiary.Registry.Credential`), 32
-  #   bytes or none, as `registry_credential_sha256` is.
+  #   credential of a run that builds, the one that may push
+  #   (`Apiary.Registry.Credential`), 32 bytes or none, as `registry_credential_sha256` is.
   #
-  # The new shape check is looser than the old one, so every row passes it: it is added
-  # NOT VALID and validated in the same migration. Rolled back, the old shape comes back,
-  # and the roll back raises an error while a run that is not a prebuild names a build.
-  @prebuild_shape "step = 'prebuild' AND work_item_id IS NULL AND take_in IS NULL AND " <>
-                    "attempt IS NULL AND of IS NULL AND source_collection_id IS NOT NULL AND " <>
-                    "pool_id IS NOT NULL AND environment_ref IS NOT NULL AND " <>
-                    "char_length(environment_ref) BETWEEN 1 AND 200"
+  # The old shape check is dropped first, which holds `dispatch_runs` until the migration
+  # commits, so no prebuild changes between the end of the live ones and the new check.
+  # The new check is added NOT VALID and validated in the same migration. Rolled back,
+  # the old shape and index come back, and the rollback raises an error while a run that
+  # is not a prebuild names a build; the prebuilds it ended stay ended.
+  @old_prebuild_shape "step = 'prebuild' AND work_item_id IS NULL AND take_in IS NULL AND " <>
+                        "attempt IS NULL AND of IS NULL AND source_collection_id IS NOT NULL AND " <>
+                        "pool_id IS NOT NULL AND environment_ref IS NOT NULL AND " <>
+                        "char_length(environment_ref) BETWEEN 1 AND 200"
+  @prebuild_shape "#{@old_prebuild_shape} AND state = 'ended'"
   @run_of_work_item "step <> 'prebuild' AND work_item_id IS NOT NULL AND take_in IS NOT NULL AND " <>
                       "attempt IS NOT NULL AND of IS NOT NULL"
   @no_build "source_collection_id IS NULL AND pool_id IS NULL AND environment_ref IS NULL"
   @build "source_collection_id IS NOT NULL AND pool_id IS NOT NULL AND " <>
            "char_length(environment_ref) BETWEEN 1 AND 200"
 
+  @live_build "step <> 'prebuild' AND state IN ('claimed', 'handed_over')"
+
   def up do
     execute "ALTER TABLE dispatch_runs DROP CONSTRAINT dispatch_runs_step_shape_check"
+
+    execute """
+    UPDATE runs SET state = 'failed', reason = 'superseded', run_documents = NULL,
+      updated_at = now()
+    WHERE state = 'pending' AND attached_at IS NULL AND dispatch_run_id IN (
+      SELECT id FROM dispatch_runs WHERE step = 'prebuild' AND state <> 'ended')
+    """
+
+    execute """
+    UPDATE dispatches
+    SET ended_at = now(),
+      end_cause = CASE WHEN stale_at IS NULL THEN 'superseded' ELSE 'run_ended' END,
+      updated_at = now()
+    WHERE ended_at IS NULL AND dispatch_run_id IN (
+      SELECT id FROM dispatch_runs WHERE step = 'prebuild' AND state <> 'ended')
+    """
+
+    execute """
+    UPDATE dispatch_runs SET state = 'ended', end_cause = 'superseded', updated_at = now()
+    WHERE step = 'prebuild' AND state <> 'ended'
+    """
+
+    drop index(:dispatch_runs, [:source_collection_id, :pool_id, :environment_ref],
+           name: :dispatch_runs_waiting_prebuild_ref_index
+         )
+
+    create unique_index(:dispatch_runs, [:source_collection_id, :pool_id, :environment_ref],
+             where: @live_build,
+             name: :dispatch_runs_live_build_index
+           )
+
+    alter table(:environments) do
+      add :stale_at, :utc_datetime_usec
+    end
 
     execute """
     ALTER TABLE dispatch_runs ADD CONSTRAINT dispatch_runs_step_shape_check CHECK (
@@ -66,6 +114,19 @@ defmodule Apiary.Repo.Migrations.BuildTheEnvironmentInTheRunThatNeedsIt do
 
     drop constraint(:runs, :runs_registry_build_credential_sha256_check)
 
+    alter table(:environments) do
+      remove :stale_at
+    end
+
+    drop index(:dispatch_runs, [:source_collection_id, :pool_id, :environment_ref],
+           name: :dispatch_runs_live_build_index
+         )
+
+    create unique_index(:dispatch_runs, [:source_collection_id, :pool_id, :environment_ref],
+             where: "step = 'prebuild' AND state = 'waiting'",
+             name: :dispatch_runs_waiting_prebuild_ref_index
+           )
+
     alter table(:runs) do
       remove :registry_build_credential_sha256
     end
@@ -74,7 +135,7 @@ defmodule Apiary.Repo.Migrations.BuildTheEnvironmentInTheRunThatNeedsIt do
 
     execute """
     ALTER TABLE dispatch_runs ADD CONSTRAINT dispatch_runs_step_shape_check CHECK (
-      (#{@prebuild_shape}) OR (#{@run_of_work_item} AND #{@no_build})
+      (#{@old_prebuild_shape}) OR (#{@run_of_work_item} AND #{@no_build})
     )
     """
   end

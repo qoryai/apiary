@@ -539,20 +539,29 @@ defmodule Apiary.Runs.Attach do
   end
 
   # A run a workspace's queue handed over is lost should it have no exit by its backstop,
-  # nor, for a run that is not a prebuild, an outcome stored on it before a run of the
-  # queue was refused one (`Apiary.Dispatches.RunEnd`): from its attach, the setup, the
-  # time limit and the margin of its first session, the limit its documents have
-  # (`time_limit_minutes`), or its step's fixed backstop for a prebuild and a run with no
-  # limit (`Apiary.Dispatches.backstop_seconds/2`); at the latest when the lifetime its
+  # nor an outcome stored on it before a run of the queue was refused one
+  # (`Apiary.Dispatches.RunEnd`): from its attach, the setup, the time limit and the
+  # margin of its first session, the limit its documents have (`time_limit_minutes`), or
+  # the fixed backstop for a run with no limit (`Apiary.Dispatches.backstop_seconds/2`),
+  # with the time of the build for a run that builds; at the latest when the lifetime its
   # claim gave its machine ends (`Apiary.Dispatches.RunEnd.capped/3`). Any other run has
   # no such deadline.
   defp backstop_at(nil, _run, _now), do: nil
 
   defp backstop_at(%{step: step} = dispatched, run, now) do
     now
-    |> DateTime.add(Dispatches.backstop_seconds(step, first_limit(run)), :second)
+    |> DateTime.add(
+      Dispatches.backstop_seconds(step, first_limit(run)) + build_seconds(dispatched),
+      :second
+    )
     |> RunEnd.capped(dispatched.claimed_at, dispatched.lifetime)
   end
+
+  # The seconds of the build of a run that builds its target's environment image
+  # (`Apiary.Dispatches.RunEnd.build_seconds/0`), before its first session; none for any
+  # other run.
+  defp build_seconds(dispatched),
+    do: if(builds?(dispatched), do: RunEnd.build_seconds(), else: 0)
 
   # The time limit of the run's first session, its documents' `time_limit_minutes`; nil
   # for none.
