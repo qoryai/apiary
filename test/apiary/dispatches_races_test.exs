@@ -715,7 +715,11 @@ defmodule Apiary.DispatchesRacesTest do
     # A claim of `key`, each answer one of: a run taken, nothing, or `:unavailable`; what
     # it raised otherwise. A claim answers `:unavailable` for any error of the database,
     # a deadlock included, and logs that it could not be made: that log line is the
-    # answer then, `{:failed, line}`.
+    # answer then, `{:failed, line}`. One such refusal is `:unavailable`: a change of
+    # the target's collections that commits after the claim gave a run the build and
+    # before it registered it leaves the run no destination in the registry, as the
+    # rights read the collections again, so the claim is rolled back and its caller
+    # claims again.
     defp claim_answer(key) do
       rescued(fn ->
         {answer, log} =
@@ -724,9 +728,19 @@ defmodule Apiary.DispatchesRacesTest do
           end)
 
         case {answer, Regex.run(~r/a claim could not be made[^\n]*/, log)} do
-          {_answer, [line]} -> {:failed, line}
-          {{:ok, _claimed}, nil} -> answer
-          {{:error, :unavailable}, nil} -> answer
+          {{:error, :unavailable}, [line]} ->
+            if line =~ "has no destination in the registry",
+              do: {:error, :unavailable},
+              else: {:failed, line}
+
+          {_answer, [line]} ->
+            {:failed, line}
+
+          {{:ok, _claimed}, nil} ->
+            answer
+
+          {{:error, :unavailable}, nil} ->
+            answer
         end
       end)
     end

@@ -4,6 +4,8 @@ defmodule Apiary.Runs.IngestConcurrencyTest do
   # test commits goes with its organisation and its user when it ends.
   use ExUnit.Case, async: false
 
+  @before_compile Apiary.TestSetup
+
   import Apiary.AccessKeysFixtures
   import Apiary.ContractFixtures
   import Apiary.OrganisationsFixtures
@@ -25,9 +27,13 @@ defmodule Apiary.Runs.IngestConcurrencyTest do
   end
 
   # A scope whose organisation and user are deleted when the test ends, with what
-  # outlives the organisation: the adapters its fixtures made and the public halves of
-  # its keys.
+  # outlives the organisation: the adapters its fixtures made, the public halves of its
+  # keys, the audit entries of the instance's organisation written since, and the
+  # instance's row a claim of a build makes for the registry's name of the instance
+  # (`Apiary.InstanceConfig.registry_instance/0`), where the test began without one.
   defp committed_scope do
+    %{rows: [[started]]} = Repo.query!("SELECT clock_timestamp()")
+    settings? = Repo.exists?(from s in "instance_settings", select: 1)
     %{scope: scope, user: user} = sign_up_fixture()
 
     on_exit(fn ->
@@ -66,6 +72,14 @@ defmodule Apiary.Runs.IngestConcurrencyTest do
       Repo.delete_all(from n in Node, where: n.id in ^nodes)
       Repo.delete_all(from p in PublicKey, where: p.public_key in ^public_keys)
       Repo.delete_all(from u in Apiary.Accounts.User, where: u.id == ^user.id)
+
+      Repo.delete_all(
+        from e in Apiary.Audit.Entry,
+          where: e.organisation_id == ^Apiary.Edition.instance_organisation_id(),
+          where: e.inserted_at >= ^started
+      )
+
+      unless settings?, do: Repo.query!("DELETE FROM instance_settings")
       Sandbox.mode(Repo, :manual)
     end)
 
