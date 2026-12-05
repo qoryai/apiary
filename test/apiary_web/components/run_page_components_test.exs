@@ -946,7 +946,9 @@ defmodule ApiaryWeb.RunPageComponentsTest do
       assert link |> LazyHTML.text() |> String.trim() == Format.time(item.time, seconds: true)
       assert link |> LazyHTML.text() |> String.trim() =~ ~r/^\d\d:\d\d:\d\d$/
 
-      assert attributes(html, "a.q-t-at > span", "title") ==
+      assert attributes(html, "a.q-t-at > time", "datetime") == [DateTime.to_iso8601(item.time)]
+
+      assert attributes(html, "a.q-t-at > time", "title") ==
                [Format.datetime(item.time, milliseconds: true, zone: true)]
 
       refute html =~ "#0010"

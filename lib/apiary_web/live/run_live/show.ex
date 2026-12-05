@@ -461,14 +461,6 @@ defmodule ApiaryWeb.RunLive.Show do
                 cancelling={cancelling?(@run)}
                 wall={is_binary(@run.wall)}
               />
-              <%!-- A queued run's empty Timeline under its steps: it has not pinged, so the
-                    sentence that Forager pinged is left out. --%>
-              <.limits
-                :if={Run.queued?(@run)}
-                reason={:not_started}
-                variant="empty"
-                sentence={false}
-              />
             <% @run.state == "pending" and @index.items == [] -> %>
               <.limits
                 reason={:not_started}
@@ -639,6 +631,8 @@ defmodule ApiaryWeb.RunLive.Show do
   ## The tabs
 
   defp timeline_tab(assigns) do
+    assigns = assign(assigns, :lists, list_context(assigns))
+
     ~H"""
     <div
       id="run-timeline"
@@ -729,6 +723,7 @@ defmodule ApiaryWeb.RunLive.Show do
         session_open={@focused && focused_session(@preparation, focused_row(@index, @focused))}
         run_started_at={run_started_at(@run, @overview)}
         run_exited_at={run_exited_at(@run, @overview)}
+        run_refused={Run.refused?(@run)}
       >
         <:session :let={session}>
           <.limits
@@ -791,17 +786,29 @@ defmodule ApiaryWeb.RunLive.Show do
   # item, `timeline`, with the legend over it.
   defp timeline_list(assigns) do
     place = assigns[:place]
-    owns = if place, do: &(row_place(assigns.preparation, &1) == place), else: fn _row -> true end
+    lists = assigns[:lists]
 
     assigns =
-      assign(assigns,
-        place: place,
-        list_id: timeline_id(assigns.preparation, place),
-        keep: if(place, do: owns),
-        owns_first: owns.(window_row(assigns, assigns.win_first)),
-        owns_last: owns.(window_row(assigns, assigns.win_last)),
-        owns_target: assigns.focused != nil and owns.(focused_row(assigns.index, assigns.focused))
-      )
+      if place && lists do
+        placer = lists.placer
+
+        assign(assigns,
+          list_id: timeline_id(assigns.preparation, place),
+          keep: &(placer.(&1) == place),
+          owns_first: lists.first == place,
+          owns_last: lists.last == place,
+          owns_target: lists.target == place
+        )
+      else
+        assign(assigns,
+          place: nil,
+          list_id: "timeline",
+          keep: nil,
+          owns_first: true,
+          owns_last: true,
+          owns_target: assigns.focused != nil
+        )
+      end
 
     ~H"""
     <.timeline
@@ -4033,6 +4040,22 @@ defmodule ApiaryWeb.RunLive.Show do
   defp row_place(nil, _row), do: nil
   defp row_place(preparation, row), do: PreparationComponents.place(preparation, row)
 
+  # What every list of a page with the **Run** list reads, once for them all: where a row
+  # goes (`ApiaryWeb.PreparationComponents.placer/1`), and the places of the window's
+  # first and last rows and of the row `?seq=` points at. Nil on a page with no list.
+  defp list_context(assigns) do
+    if listed?(assigns) do
+      placer = PreparationComponents.placer(assigns.preparation)
+
+      %{
+        placer: placer,
+        first: placer.(window_row(assigns, assigns.win_first)),
+        last: placer.(window_row(assigns, assigns.win_last)),
+        target: assigns.focused && placer.(focused_row(assigns.index, assigns.focused))
+      }
+    end
+  end
+
   # The agent session the item `?seq=` points at is in, which opens on a run that ended:
   # the sequence of its start; nil for an item outside the agent sessions.
   defp focused_session(preparation, row) do
@@ -4072,9 +4095,11 @@ defmodule ApiaryWeb.RunLive.Show do
   # among all.
   defp list_places(items, assigns) do
     if listed?(assigns) do
+      placer = PreparationComponents.placer(assigns.preparation)
+
       {placed, _counts} =
         Enum.map_reduce(items, %{}, fn item, counts ->
-          place = row_place(assigns.preparation, item)
+          place = placer.(item)
           at = Map.get(counts, place, 0)
           {{item, at}, Map.put(counts, place, at + 1)}
         end)
@@ -4086,9 +4111,8 @@ defmodule ApiaryWeb.RunLive.Show do
   end
 
   # The id of the list of `place` (`timeline_list/1`): `timeline` for the first agent
-  # session's, and for the one list of a page with no **Run** list; `timeline-` and the
+  # session's, as for the one list of a page with no **Run** list; `timeline-` and the
   # session's place for a later session's.
-  defp timeline_id(_preparation, nil), do: "timeline"
   defp timeline_id(_preparation, :run_start), do: "timeline-run-start"
   defp timeline_id(_preparation, :run_stop), do: "timeline-run-stop"
   defp timeline_id(_preparation, {:step, number}), do: "timeline-step-#{number}"
@@ -4115,7 +4139,8 @@ defmodule ApiaryWeb.RunLive.Show do
   # lists are new elements and have none of the items sent before: the window is sent again
   # as it is, with the count of new items kept. So is it once a session's wall fails after
   # its start: the items of that session sent before move to the steps
-  # (`ApiaryWeb.PreparationComponents.place/2`). `was` is the `layout/1` before. Any other
+  # (`ApiaryWeb.PreparationComponents.place/2`); and once a push fails, as its Save the
+  # outputs is drawn again with its lists empty. `was` is the `layout/1` before. Any other
   # change of the list needs no such resend: a row's place depends only on what happened
   # before it, so a new list, as a step's or a later session's, receives only the items
   # the flush inserts once the preparation has it (`flush/1`).
@@ -4133,11 +4158,18 @@ defmodule ApiaryWeb.RunLive.Show do
 
   defp resend_window(socket, _was), do: socket
 
-  # Whether the page has the **Run** list (`listed?/1`), and the starts of the sessions
-  # that never ran their agent, whose items are under the steps.
+  # Whether the page has the **Run** list (`listed?/1`); the starts of the sessions that
+  # never ran their agent, whose items are under the steps; and the pushes that failed,
+  # whose Save the outputs is then a new row, with new lists inside it.
   defp layout(assigns) do
-    unrun = (assigns[:preparation] && Map.get(assigns.preparation, :unrun)) || []
-    {listed?(assigns), Enum.map(unrun, & &1.sequence)}
+    preparation = assigns[:preparation] || %{}
+    unrun = Map.get(preparation, :unrun) || []
+
+    failed =
+      for %{state: "failed", number: number} <- Map.get(preparation, :after_session) || [],
+          do: number
+
+    {listed?(assigns), Enum.map(unrun, & &1.sequence), failed}
   end
 
   # Stop machine as it is now (`ApiaryWeb.PreparationComponents.clean_up/3`), and,

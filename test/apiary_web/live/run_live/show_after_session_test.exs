@@ -497,6 +497,44 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
     assert has_element?(lv, "#prepare-machine-step-1:not([open])")
   end
 
+  test "a push that fails on an open page sends the events under it again, into its new row",
+       ctx do
+    # No agent session started: the event at 3 is under the push, in Save the outputs.
+    run =
+      project!(run_fixture(ctx.scope), [
+        {1, "run.started", started_data()},
+        push_started(2),
+        {3, "runtime.notification", %{"kind" => "k", "message" => "pushing"}}
+      ])
+
+    lv = open(ctx.conn, ctx.scope, run)
+    at_end(lv)
+    assert has_element?(lv, "#prepare-machine-session-outputs #timeline-step-1 #e-3")
+
+    # The failed push's Save the outputs is a new row: a browser has its lists empty, so
+    # the page sends the window again. The test client keeps the rows, so the test reads
+    # what the page process sends.
+    :erlang.trace(lv.pid, true, [:send])
+    arrive!(lv, run, [push_exited(4, "failed", 1)])
+    :erlang.trace(lv.pid, false, [:send])
+
+    assert has_element?(lv, "#prepare-machine-session-outputs-failed #timeline-step-1 #e-3")
+    assert ~s("e-3") in sent_ids(lv.pid)
+  end
+
+  # The ids of the items in what the page process sent, as strings in quotes.
+  defp sent_ids(pid) do
+    receive do
+      {:trace, ^pid, :send, message, _to} ->
+        ids =
+          Regex.scan(~r/"e-\d+"/, inspect(message, limit: :infinity, printable_limit: :infinity))
+
+        List.flatten(ids) ++ sent_ids(pid)
+    after
+      0 -> []
+    end
+  end
+
   test "a step of Prepare machine keeps its id when it fails", ctx do
     run =
       ctx.scope

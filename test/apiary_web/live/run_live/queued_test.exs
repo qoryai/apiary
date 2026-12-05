@@ -223,7 +223,7 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
       assert text(view, "#prepare-machine-h") =~ "Run · Queued"
       assert has_element?(view, "#prepare-machine-queue[data-state=running]")
 
-      for key <- ~w(request start prepare session remove),
+      for key <- ~w(request start prepare run-start session run-stop remove),
           do: assert(has_element?(view, "#prepare-machine-#{key}[data-state=not_run]"))
 
       assert text(view, "#prepare-machine-why") == "Waiting for build-pool to run it."
@@ -234,8 +234,8 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
       # A queued run has no image yet: no Image row.
       refute has_element?(view, "#run-image-row")
       assert text(view, "#run-node-run-id") == "n/a"
-      assert render(view) =~ "Waiting for the run to start"
-      assert render(view) =~ "Listening for the run"
+      # The list of steps is the run's one list: no empty list under it.
+      refute render(view) =~ "Waiting for the run to start"
       refute render(view) =~ "Forager has pinged"
     end
 

@@ -148,8 +148,8 @@ defmodule ApiaryWeb.PreparationComponents do
   Where the list shows `row`, a row of the run's events, light (`seq`, `at`) or built
   (`sequence`, `time`); every row has one place:
 
-    * Run started, and the first Policy applied, under Start run; Run ended under Stop
-      the run.
+    * Run started, Run refused and the first Policy applied under Start run; Run ended
+      under Stop the run.
     * A row from the first agent session's start on, under its session's Run the agent,
       as `Apiary.Runs.Preparation.session_of/3` places it.
     * Any other row under the last step with a row (`steps/1`) that started before it,
@@ -157,57 +157,83 @@ defmodule ApiaryWeb.PreparationComponents do
       started before it.
 
   A row's place depends only on what happened before it, so a row that arrives later
-  never moves one that is on the page.
+  never moves one that is on the page. For many rows, `placer/1` reads the preparation
+  once.
   """
   @spec place(Preparation.t(), map) :: place
-  def place(preparation, row) do
+  def place(preparation, row), do: placer(preparation).(row)
+
+  @doc """
+  `place/2` as a function of the row, with what it reads of `preparation` read once.
+  """
+  @spec placer(Preparation.t()) :: (map -> place)
+  def placer(preparation) do
+    steps = steps(preparation)
+    sessions = Map.get(preparation, :sessions, [])
+    unrun = Map.get(preparation, :unrun, [])
+    &place_in(steps, sessions, unrun, &1)
+  end
+
+  defp place_in(steps, sessions, unrun, row) do
     seq = row[:sequence] || row[:seq]
     time = row[:time] || row[:at]
     kind = row[:kind]
 
     cond do
-      kind == :run_started or (kind == :policy_applied and is_nil(row[:previous_seq])) ->
+      kind in [:run_started, :run_refused] or
+          (kind == :policy_applied and is_nil(row[:previous_seq])) ->
         :run_start
 
       kind == :run_exited ->
         :run_stop
 
-      session = session_place(preparation, row, seq, time) ->
+      session = session_place(sessions, unrun, row, seq, time) ->
         {:session, session}
 
       true ->
-        step_place(steps(preparation), seq, time)
+        step_place(steps, seq, time)
     end
   end
 
   @doc """
-  The run's steps whose rows show their events (`place/2`), each `%{number, sequence,
-  at}`: every step but a helper step, the push steps included. `sequence` and `at` are
-  the step's start, else its exit.
+  The run's steps that have a row in the list, so their events under them (`place/2`),
+  each `%{number, sequence, at}`: the steps the list draws, as `run_list/1` does. The
+  first step of the kind `machine` of a run a pool claimed is Start machine; a later
+  one, a helper step and a prebuild's push have no row. `sequence` and `at` are the
+  step's start, else its exit.
   """
   @spec steps(Preparation.t()) :: [map]
   def steps(preparation) do
-    (preparation.steps ++ Map.get(preparation, :after_session, []))
-    |> Enum.reject(&helper?/1)
+    plan = plan(preparation)
+
+    places =
+      for place <- plan.sessions,
+          step <- [place.join, place.wall | place.extra] ++ shown_pushes(place, preparation),
+          step != nil,
+          do: step
+
+    [machine_step(preparation) | plan.machine ++ places]
+    |> Enum.reject(&is_nil/1)
     |> Enum.map(&%{number: &1.number, sequence: sequence(&1), at: &1.started_at || &1.exited_at})
   end
 
+  # A session's pushes are rows of its Save the outputs; a prebuild's Save the outputs is
+  # its image, with no push.
+  defp shown_pushes(_place, %{prebuild: prebuild}) when prebuild not in [nil, false], do: []
+  defp shown_pushes(place, _preparation), do: place.pushes
+
   # The agent session of a row from the first agent session's start on; nil for a row
   # before it, and for a row of a session that never ran its agent.
-  defp session_place(preparation, row, seq, time) do
-    case Map.get(preparation, :sessions, []) do
-      [] ->
-        nil
+  defp session_place([], _unrun, _row, _seq, _time), do: nil
 
-      [first | _rest] = sessions ->
-        if after_start?(first, seq, time),
-          do:
-            Preparation.session_of(sessions, Map.get(preparation, :unrun, []), %{
-              sequence: seq,
-              session: row[:session],
-              time: time
-            })
-    end
+  defp session_place([first | _rest] = sessions, unrun, row, seq, time) do
+    if after_start?(first, seq, time),
+      do:
+        Preparation.session_of(sessions, unrun, %{
+          sequence: seq,
+          session: row[:session],
+          time: time
+        })
   end
 
   defp after_start?(first, seq, _time) when is_integer(seq), do: seq >= first.sequence
@@ -319,7 +345,9 @@ defmodule ApiaryWeb.PreparationComponents do
   (`ApiaryWeb.RunCancelComponents.cancelling?/1`) has "Cancelling" in the heading. `wall` is whether the run
   has a wall: only then does a Start the wall that did not run have a row.
   `run_started_at` is the time of Start run, nil while the run has not started;
-  `run_exited_at` the time of Stop the run, nil while it has not ended.
+  `run_exited_at` the time of Stop the run, nil while it has not ended. `run_refused`
+  is whether Qory Apiary refused the run (`Apiary.Runs.Run.refused?/1`): Start run
+  failed, and the steps after it did not run.
 
   The `session` slot is a session's events, inside its Run the agent, called with that
   `sequence`. The `events` slot is the events of any other place (`place/2`), called
@@ -343,6 +371,7 @@ defmodule ApiaryWeb.PreparationComponents do
 
   attr :run_started_at, :any, default: nil
   attr :run_exited_at, :any, default: nil
+  attr :run_refused, :boolean, default: false
 
   slot :session
   slot :events
@@ -370,7 +399,8 @@ defmodule ApiaryWeb.PreparationComponents do
             else:
               nodes(preparation, removed, alive, assigns.session_open, assigns.wall, %{
                 started_at: assigns.run_started_at,
-                exited_at: assigns.run_exited_at
+                exited_at: assigns.run_exited_at,
+                refused: assigns.run_refused
               })
           ),
         heading: heading(machine, assigns.run_state, alive, assigns.cancelling),
@@ -755,7 +785,7 @@ defmodule ApiaryWeb.PreparationComponents do
        request_node(machine),
        start_node(preparation),
        prepare_machine_node(plan.machine, alive, machine_going_on),
-       run_start_node(run.started_at, alive)
+       run_start_node(run.started_at, alive, run.refused)
      ] ++
        middle ++ [run_stop_node(run.exited_at, alive), remove_node(removed, machine, alive)])
     |> after_failure()
@@ -764,13 +794,21 @@ defmodule ApiaryWeb.PreparationComponents do
 
   # Start run and Stop the run: one moment each, the run's start and its end, so neither
   # has a duration. Each is open when it appears and holds the run's events of that
-  # moment (the `events` slot). Each is a missing step until its moment.
-  defp run_start_node(nil, alive), do: missing("run-start", gettext("Start run"), alive)
+  # moment (the `events` slot). Start run is a missing step until the run starts, and
+  # failed when Qory Apiary refused the run. Stop the run has no row while the run is
+  # alive and has not ended; a run that ended with no Run ended, as one marked lost or
+  # ended by the starter's report, has it Skipped.
+  defp run_start_node(nil, alive, false), do: missing("run-start", gettext("Start run"), alive)
 
-  defp run_start_node(at, _alive),
-    do: run_node("run-start", :run_start, gettext("Start run"), at)
+  defp run_start_node(at, _alive, refused) do
+    node = run_node("run-start", :run_start, gettext("Start run"), at)
+    if refused, do: %{node | state: "failed"}, else: node
+  end
 
-  defp run_stop_node(nil, alive), do: missing("run-stop", gettext("Stop the run"), alive)
+  defp run_stop_node(nil, true), do: nil
+
+  defp run_stop_node(nil, false),
+    do: entry(key: "run-stop", kind: :run_stop, name: gettext("Stop the run"), state: "skipped")
 
   defp run_stop_node(at, _alive),
     do: run_node("run-stop", :run_stop, gettext("Stop the run"), at)
@@ -1184,13 +1222,15 @@ defmodule ApiaryWeb.PreparationComponents do
         nil, failed ->
           {nil, failed}
 
+        # Start run and Stop the run are moments of the run, not steps that ran after the
+        # failed one: they keep the failure for the steps after them. A refused run's
+        # Start run failed; Stop the run of a run that ended with no Run ended is Skipped
+        # after no failure too.
+        %{kind: kind} = node, failed when kind in [:run_start, :run_stop] ->
+          {node, failed or node.state == "failed"}
+
         %{state: "skipped"} = node, failed ->
           {if(failed, do: node), failed}
-
-        # Start run and Stop the run are moments of the run, not steps that ran after the
-        # failed one: they keep the failure for the steps after them.
-        %{kind: kind} = node, failed when kind in [:run_start, :run_stop] ->
-          {node, failed}
 
         %{children: []} = node, _failed ->
           {node, node.state == "failed"}

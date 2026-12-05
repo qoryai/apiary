@@ -105,7 +105,11 @@ defmodule ApiaryWeb.RunListTest do
   defp sessions(%{session_started_at: at, session_end: finished}),
     do: [%{session: 1, sequence: 70, started_at: at, end: finished}]
 
+  # The list of `preparation`. A run that ended started at 55 s and ended at 399 s, unless
+  # `run_started_at` or `run_exited_at` is given; a live run has neither.
   defp list(preparation, opts \\ []) do
+    ended = not Keyword.get(opts, :alive, false)
+
     assigns = %{
       preparation: preparation,
       alive: Keyword.get(opts, :alive, false),
@@ -114,8 +118,9 @@ defmodule ApiaryWeb.RunListTest do
       run_state: Keyword.get(opts, :run_state),
       machine_log: Keyword.get(opts, :machine_log, :hidden),
       wall: Keyword.get(opts, :wall, true),
-      run_started_at: Keyword.get(opts, :run_started_at),
-      run_exited_at: Keyword.get(opts, :run_exited_at)
+      run_started_at: Keyword.get(opts, :run_started_at, if(ended, do: at(55))),
+      run_exited_at: Keyword.get(opts, :run_exited_at, if(ended, do: at(399))),
+      run_refused: Keyword.get(opts, :run_refused, false)
     }
 
     ~H"""
@@ -129,6 +134,7 @@ defmodule ApiaryWeb.RunListTest do
       wall={@wall}
       run_started_at={@run_started_at}
       run_exited_at={@run_exited_at}
+      run_refused={@run_refused}
     >
       <:session :let={session}>
         <ol id={"timeline-in-session-#{session}"}></ol>
@@ -205,7 +211,9 @@ defmodule ApiaryWeb.RunListTest do
              "prepare-machine-request",
              "prepare-machine-start",
              "prepare-machine-prepare",
+             "prepare-machine-run-start",
              "prepare-machine-session",
+             "prepare-machine-run-stop",
              "prepare-machine-remove"
            ]
 
@@ -227,7 +235,9 @@ defmodule ApiaryWeb.RunListTest do
                "Request machine",
                "Start machine",
                "Prepare machine",
+               "Start run",
                "Start session 1",
+               "Stop the run",
                "Stop machine"
              ]
 
@@ -621,8 +631,10 @@ defmodule ApiaryWeb.RunListTest do
                "prepare-machine-request",
                "prepare-machine-start",
                "prepare-machine-prepare",
+               "prepare-machine-run-start",
                "prepare-machine-session",
                "prepare-machine-session-2",
+               "prepare-machine-run-stop",
                "prepare-machine-remove"
              ]
 
@@ -764,8 +776,10 @@ defmodule ApiaryWeb.RunListTest do
                "Request machine",
                "Start machine",
                "Prepare machine",
+               "Start run",
                "Start session 1",
-               "Start session 2"
+               "Start session 2",
+               "Stop the run"
              ]
 
       for key <- ["session", "session-2"] do
@@ -986,7 +1000,7 @@ defmodule ApiaryWeb.RunListTest do
     end
 
     test "after a failed Start machine, the steps after it are Skipped" do
-      html = list(failed_start())
+      html = list(failed_start(), run_started_at: nil, run_exited_at: nil)
 
       assert count(html, "#prepare-machine-start[data-state=failed]") == 1
 
@@ -1143,7 +1157,9 @@ defmodule ApiaryWeb.RunListTest do
                "prepare-machine-request",
                "prepare-machine-start",
                "prepare-machine-prepare",
+               "prepare-machine-run-start",
                "prepare-machine-session",
+               "prepare-machine-run-stop",
                "prepare-machine-remove"
              ]
 
@@ -1186,6 +1202,8 @@ defmodule ApiaryWeb.RunListTest do
                "prepare-machine-queue",
                "prepare-machine-request",
                "prepare-machine-start",
+               "prepare-machine-run-start",
+               "prepare-machine-run-stop",
                "prepare-machine-remove"
              ]
     end
@@ -1219,7 +1237,9 @@ defmodule ApiaryWeb.RunListTest do
              "prepare-machine-request",
              "prepare-machine-start",
              "prepare-machine-prepare",
-             "prepare-machine-session"
+             "prepare-machine-run-start",
+             "prepare-machine-session",
+             "prepare-machine-run-stop"
            ]
 
     assert facts(html, "prepare-machine-session-agent") == [
@@ -1568,7 +1588,13 @@ defmodule ApiaryWeb.RunListTest do
     end
 
     test "after a machine that did not start, both are Skipped; on a live run neither has a row" do
-      assert skipped(list(failed_start(), clean_up: {:report, :gone, at(700)})) == [
+      assert skipped(
+               list(failed_start(),
+                 clean_up: {:report, :gone, at(700)},
+                 run_started_at: nil,
+                 run_exited_at: nil
+               )
+             ) == [
                "prepare-machine-prepare",
                "prepare-machine-run-start",
                "prepare-machine-session",
@@ -1613,6 +1639,124 @@ defmodule ApiaryWeb.RunListTest do
       assert html
              |> LazyHTML.query("#prepare-machine-start ol.events-in")
              |> LazyHTML.attribute("data-place") == ["{:step, 1}"]
+    end
+  end
+
+  describe "a refused, lost or cancelled run" do
+    defp unprepared,
+      do:
+        preparation(%{
+          steps: [],
+          after_session: [],
+          outputs: [],
+          session_started_at: nil,
+          session_end: nil,
+          sessions: []
+        })
+
+    test "a refused run: Start run failed, with Run refused under it; the rows after it Skipped" do
+      html =
+        list(unprepared(),
+          clean_up: {:report, :gone, at(430)},
+          run_started_at: at(55),
+          run_exited_at: nil,
+          run_refused: true
+        )
+
+      assert count(html, "details#prepare-machine-run-start[data-state=failed][open]") == 1
+      assert count(html, "#prepare-machine-run-start ol.events-in[data-place=':run_start']") == 1
+
+      # Prepare machine ran no step and comes before Start run: it has no row.
+      assert skipped(html) == ["prepare-machine-session", "prepare-machine-run-stop"]
+      refute "prepare-machine-prepare" in rows(html)
+
+      assert PreparationComponents.place(unprepared(), %{kind: :run_refused, seq: 2}) ==
+               :run_start
+    end
+
+    test "a run that ended with no Run ended, as a lost one: Stop the run is Skipped" do
+      lost = session_end(%{state: "cancelled", exit_code: nil, outcome: nil, result_at: nil})
+      html = list(preparation(%{session_end: lost}), run_exited_at: nil)
+
+      assert skipped(html) == ["prepare-machine-run-stop"]
+      assert text(LazyHTML.query(html, "#prepare-machine-run-stop")) == "Stop the run Skipped"
+      assert count(html, "#prepare-machine-run-start[data-state=succeeded]") == 1
+    end
+
+    test "a cancelled run with Run ended: Stop the run is its end, with no Skipped row" do
+      cancelled = session_end(%{state: "cancelled", exit_code: -1, outcome: nil})
+
+      html =
+        list(
+          preparation(%{session_end: cancelled, after_session: [], outputs: []}),
+          ran(run_state: "cancelled")
+        )
+
+      assert started(html, "prepare-machine-run-stop") == iso(399)
+      assert count(html, "#prepare-machine-run-stop[data-state=succeeded]") == 1
+      refute "prepare-machine-run-stop" in skipped(html)
+    end
+
+    test "on a live run with no end, Stop the run has no row" do
+      html = list(preparation(%{session_end: nil}), alive: true, run_started_at: at(55))
+      assert count(html, "#prepare-machine-run-stop") == 0
+    end
+  end
+
+  describe "steps/1: the steps whose rows hold their events" do
+    # The `{:step, n}` places the list calls the events slot with.
+    defp slot_steps(html) do
+      for "{:step, " <> rest <-
+            html |> LazyHTML.query("ol.events-in") |> LazyHTML.attribute("data-place"),
+          do: rest |> String.trim_trailing("}") |> String.to_integer()
+    end
+
+    defp numbers(preparation),
+      do: preparation |> PreparationComponents.steps() |> Enum.map(& &1.number) |> Enum.sort()
+
+    defp assert_drawn(preparation) do
+      html = list(preparation, ran())
+      assert Enum.sort(slot_steps(html)) == numbers(preparation)
+    end
+
+    test "a run on a pool, with a push" do
+      assert_drawn(preparation())
+    end
+
+    test "two machine steps: the first is Start machine's, the second has no row" do
+      steps = [
+        step(1, "machine", "machine", 20, 30),
+        step(2, "machine", "machine", 50, 2),
+        step(3, "fetch", "Fetch", 56, 4),
+        step(4, "join", "Join session 1", 60, 10)
+      ]
+
+      preparation = preparation(%{steps: steps, after_session: [], outputs: []})
+      assert_drawn(preparation)
+      assert numbers(preparation) == [1, 3, 4]
+      # An event while the second ran goes under the first.
+      assert PreparationComponents.place(preparation, %{kind: :connection, seq: 51}) == {:step, 1}
+    end
+
+    test "a prebuild: its push has no row" do
+      preparation =
+        preparation(%{
+          prebuild: true,
+          built: nil,
+          steps: [step(1, "fetch", "Fetch", 56, 4), step(2, "join", "Join session 1", 60, 10)],
+          after_session: [step(3, "push", "Push image", 383, 2)]
+        })
+
+      assert_drawn(preparation)
+      assert numbers(preparation) == [1, 2]
+    end
+
+    test "a wall that failed before its agent ran" do
+      assert_drawn(failed_wall())
+    end
+
+    test "helper steps have no row" do
+      assert_drawn(with_helpers())
     end
   end
 

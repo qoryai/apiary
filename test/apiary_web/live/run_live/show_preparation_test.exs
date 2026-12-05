@@ -656,6 +656,45 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       refute has_element?(lv, "#timeline-run-start[data-target]")
     end
 
+    test "a refused run: Start run failed, with Run refused under it, and nothing after it ran",
+         ctx do
+      %{run: run} = claimed_run(ctx.scope)
+      run = project!(run, [{1, "run.refused", %{"code" => "image_unknown"}}])
+      assert Apiary.Runs.Run.refused?(run)
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert has_element?(
+               lv,
+               "#prepare-machine-run-start[data-state=failed] #timeline-run-start #e-1"
+             )
+
+      assert has_element?(lv, "#prepare-machine-session[data-state=skipped]")
+      assert has_element?(lv, "#prepare-machine-run-stop[data-state=skipped]")
+      assert_every_row_listed(lv)
+    end
+
+    test "a connection that arrives while a step runs goes into that step's list", ctx do
+      %{run: run} = claimed_run(ctx.scope)
+
+      run =
+        project!(run, [
+          {1, "run.started", started_data()},
+          {2, "run.step_started", %{"step" => 1, "name" => "pull images", "kind" => "image"}}
+        ])
+
+      lv = open(ctx.conn, ctx.scope, run)
+      render_hook(element(lv, "#live-end"), "live_end", %{"at_end" => true})
+
+      project!(run, [
+        {3, "run.egress",
+         egress_data(%{"decision" => "denied", "outcome" => "refused", "rule" => ""})}
+      ])
+
+      send(lv.pid, :flush)
+      assert has_element?(lv, "#prepare-machine-step-1[data-state=running] #timeline-step-1 #e-3")
+      assert_every_row_listed(lv)
+    end
+
     test "each event is under its step: one list of steps, no list after it", ctx do
       %{run: run} = claimed_run(ctx.scope)
 
@@ -1227,6 +1266,8 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert has_element?(lv, "#prepare-machine-step-1[data-state='running']")
       refute lv |> element("#prepare-machine-step-1 summary") |> render() =~ "q-prep-pulse"
       refute has_element?(lv, "#prepare-machine time[data-tick]")
+      # The run ended with no Run ended: Stop the run did not happen.
+      assert has_element?(lv, "#prepare-machine-run-stop[data-state=skipped]", "Stop the run")
     end
 
     test "nothing ticks once the run has ended, a step left open included", ctx do

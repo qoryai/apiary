@@ -738,19 +738,20 @@ defmodule ApiaryWeb.RunComponents do
   end
 
   @doc """
-  An event's time inside a run, as the run page's **Run** list shows it: the time of day
-  to the second, "22:14:29", in the same face as `offset/1`, with the date and time to
-  the millisecond in its title.
+  An event's time inside a run, as the run page's **Run** list shows it: a `<time>`, as a
+  step's clock is, of the time of day to the second, "22:14:29", in the same face as
+  `offset/1`, with the date and time to the millisecond in its title.
   """
   attr :at, :any, required: true
   attr :class, :any, default: nil
 
   def event_time(assigns) do
     ~H"""
-    <span
+    <time
+      datetime={match?(%DateTime{}, @at) && DateTime.to_iso8601(@at)}
       class={["font-mono text-[11.5px] text-faint tabular-nums whitespace-nowrap", @class]}
       title={Format.datetime(@at, milliseconds: true, zone: true)}
-    >{Format.time(@at, seconds: true)}</span>
+    >{Format.time(@at, seconds: true)}</time>
     """
   end
 
