@@ -813,12 +813,12 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   end
 
   # `line` as rich text: in each "run #15" it names, "#15" links to the run's page where
-  # `runs` has the path of run 15. A stored stop cause names a run so
-  # (`Apiary.Stages.StopCause`).
+  # `runs` has the path of run 15 (`ApiaryWeb.RunPaths.run_ref/0`). A stored stop cause
+  # names a run so (`Apiary.Stages.StopCause`).
   defp run_links(line, runs) when map_size(runs) == 0, do: line
 
   defp run_links(line, runs) do
-    ~r/(?<=\brun )#\d+/
+    ApiaryWeb.RunPaths.run_ref()
     |> Regex.split(line, include_captures: true, trim: true)
     |> Enum.map(fn piece ->
       with "#" <> digits <- piece,

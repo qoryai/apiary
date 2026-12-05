@@ -40,4 +40,11 @@ defmodule ApiaryWeb.RunPaths do
   end
 
   def run_path(_ctx, _run), do: nil
+
+  # run_ref/0 matches a run's number after "run ", the "#15" of "run #15"
+  # (`Apiary.Runs.Run.number_ref/1`), at most 18 digits, so the number fits the `bigint`
+  # of a run's number; a longer number stays text.
+  @doc false
+  @spec run_ref() :: Regex.t()
+  def run_ref, do: ~r/(?<=\brun )#\d{1,18}(?!\d)/
 end

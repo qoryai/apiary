@@ -7088,6 +7088,22 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#work-item-needs-points a")
     end
 
+    # A run's number is a `bigint`: a longer number in a stored line is no run's.
+    @tag needs: [:factory, :workflow_model, :observability]
+    test "leaves a number plain that is longer than a run's number can be", %{
+      conn: conn,
+      scope: scope
+    } do
+      huge = "99999999999999999999"
+      text = "The run stopped: the gateway refused the run (run ##{huge})."
+      work_item = stopped_escalated!(scope, %{"text" => text})
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
+
+      assert line(view, "#work-item-needs-point-1") == text <> " Run another round."
+      refute has_element?(view, "#work-item-needs-points a")
+    end
+
     # The work item's page needs the record's feature, so the escalation is read without
     # the page: with the feature off, nobody reads runs (`run.read`).
     test "has no run's page for a reader who may not read runs", %{scope: scope} do

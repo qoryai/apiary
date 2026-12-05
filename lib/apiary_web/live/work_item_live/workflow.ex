@@ -669,7 +669,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       for %{} = point <- points,
           line <- [point.text, point[:fix]],
           is_binary(line),
-          [digits] <- Regex.scan(~r/(?<=\brun #)\d+/, line),
+          ["#" <> digits] <- Regex.scan(RunPaths.run_ref(), line),
           {number, ""} = Integer.parse(digits),
           uniq: true,
           do: number
