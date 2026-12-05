@@ -12,14 +12,16 @@ defmodule ApiaryWeb.LingoCatalogueTest do
   # escalation (the build report, the commit and the ticket), the branch of a run that
   # writes, the wall of a run that writes (the checkout), what a person reads at a gate
   # whose stage started no run (the build report), what Shape's tab says of a Shape that
-  # did not run (the criterion), the commit that a full test suite ran on, and the two
-  # lines of a device sign-in that say when its code stops working (the code).
+  # did not run (the criterion), the commit that a full test suite ran on, the two lines
+  # of a device sign-in that say when its code stops working (the code), and where a
+  # missing development container configuration goes (the default branch).
   @software_sentences [
     "%{contact_support} to correct the version of %{source}: a version name has 1 to 255 letters, digits, dots, underscores, slashes and hyphens, and no spaces.",
     "%{contact_support}. A run that writes needs a wall, and this machine has none.",
     "%{contact_support}. Reading the harness from %{url} failed: the source has no version %{ref}.",
     "%{number} revision",
     "%{person}, updated from harness version %{commit}, %{date}",
+    "%{target} has no development container configuration. Add one on its default version, for example .devcontainer/devcontainer.json.",
     "%{source} has no version named %{ref}. %{contact_support} to correct the version of this harness source.",
     "%{source} has no version named %{ref}. Correct the version.",
     "%{source} has no version yet. Add a version with a qory.yaml or harness.yaml at its root that lists the stack under exports.",
@@ -52,6 +54,7 @@ defmodule ApiaryWeb.LingoCatalogueTest do
     "Set a version that exists. %{url} has no tag or version %{ref}.",
     "Set a version that exists. %{url} has no version %{ref}.",
     "Set a wall in the machine's forager.yaml, then start the run again. A run that writes needs a wall, and this machine has none.",
+    "The run did not start, because %{target} has no development container configuration. Add one on its default version, for example .devcontainer/devcontainer.json.",
     "The Qory harness is the harness at %{url}.",
     "The sign-in expired before it was approved.",
     "The full test suite failed on that version, in %{minutes} minute.",

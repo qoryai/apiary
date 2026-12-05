@@ -82,7 +82,7 @@ defmodule Apiary.Environments do
   # with `now` and no reason: `lost` when the run's gateway never attached it by its run
   # key's `attach_by`, or its exit was `lost`; `timed_out` when it had no exit by its
   # backstop; `failed` when its exit is `failed` with a reason of the build
-  # (`prebuild_failed`, `prebuilt_image_too_large`, `environment_image_missing`). The last
+  # (`Apiary.Dispatches.RunEnd.build_failures/0`). The last
   # good build is left as it was. A run whose ref is older than the image's, or that made
   # the image, records nothing (`newer_build?/2`, `built_by?/2`).
   #

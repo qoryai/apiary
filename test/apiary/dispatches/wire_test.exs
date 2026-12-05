@@ -120,7 +120,7 @@ defmodule Apiary.Dispatches.WireTest do
   # The vendored contracts are at three integrations commits. The explore contract is at
   # 4ad23d9c, which gives a run of the step workflow a subject, in place of the work
   # item, and a trigger. The provisioner contract is at f00e38ad. The run, diagnostics and
-  # integration contracts are at 203f06be, and so is the run contract's
+  # integration contracts are at a3ece79f, and so is the run contract's
   # documents.schema.json in lib/apiary/stacks/, which the harness save reads.
   # shortcut: the explore copy stays at 4ad23d9c, because the explore inputs at f00e38ad
   # require `destinations`, which the claim does not write; copy the explore contract at
@@ -157,13 +157,18 @@ defmodule Apiary.Dispatches.WireTest do
   #   largest_prebuilt_image_bytes when the image has a size limit; it needs target. The
   #   control plane lists /build in must_understand whenever it sends build, which the
   #   schema does not check. The outcome's build end codes speak of the build in the run.
+  # At a3ece79f:
+  # - The outcome has four end codes of a failed build that name the side of its cause:
+  #   build_config_missing, build_config_refused and build_commands_failed on the
+  #   repository's side, build_platform_failed on Qory's. prebuild_failed is the code of
+  #   builds recorded before them.
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", "f00e38ad03578241f5b177c817866761c00d9930"},
-          {"run/v1", "203f06bede412067bf72add9a2e829279d460dc0"},
+          {"run/v1", "a3ece79fd30df9c43b077feccbb908cd8ba1bf69"},
           {"explore/v1", "4ad23d9c3dac160af283e95c184a1b11db293074"},
-          {"diagnostics/v1", "203f06bede412067bf72add9a2e829279d460dc0"},
-          {"integration/v1", "203f06bede412067bf72add9a2e829279d460dc0"}
+          {"diagnostics/v1", "a3ece79fd30df9c43b077feccbb908cd8ba1bf69"},
+          {"integration/v1", "a3ece79fd30df9c43b077feccbb908cd8ba1bf69"}
         ] do
       assert File.read!(Path.join([@vendored, dir, ".contract-ref"])) == ref <> "\n", dir
     end
@@ -196,12 +201,12 @@ defmodule Apiary.Dispatches.WireTest do
       "next-session-request" => 6,
       "next-session-answer" => 9,
       "next-session-refusal" => 9,
-      "outcome" => 25,
+      "outcome" => 29,
       "findings" => 5,
       "findings-post" => 12,
       "findings-post-answer" => 2,
       "findings-refusal" => 5,
-      "invalid" => 236,
+      "invalid" => 244,
       "closed" => 45,
       "check" => 11
     }
@@ -229,11 +234,11 @@ defmodule Apiary.Dispatches.WireTest do
     end
   end
 
-  test "the run contract that saves a harness document is the copy at 203f06be" do
+  test "the run contract that saves a harness document is the copy at a3ece79f" do
     lib = Path.expand("../../../lib/apiary/stacks", __DIR__)
 
     assert File.read!(Path.join(lib, ".contract-ref")) ==
-             "203f06bede412067bf72add9a2e829279d460dc0\n"
+             "a3ece79fd30df9c43b077feccbb908cd8ba1bf69\n"
 
     assert :crypto.hash(:sha256, File.read!(Path.join(lib, "documents.schema.json")))
            |> Base.encode16(case: :lower) ==

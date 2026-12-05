@@ -2474,8 +2474,8 @@ Forager claimed for the run, when it claimed one, under "Machine id".
      made while it ran. A run with no such step has no such row. A failed build fails
      Prepare machine with the step's cause line, such as "Build the environment image
      failed with exit code 1.", and Start session 1 is Skipped. A run that ended failed
-     with a code of its build, `prebuild_failed`, `prebuilt_image_too_large` or
-     `environment_image_missing`, while nothing ran after the build, no step failed and
+     with a code of its build, such as `build_commands_failed` or
+     `prebuilt_image_too_large`, while nothing ran after the build, no step failed and
      no agent session started, has the same, its build row failed with no exit code:
      "Build the environment image failed."; the header gives the code's words. The
      diagnostics document keeps the build's step as stored.
@@ -2778,37 +2778,82 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   start the run again. A run that writes to the checkout needs a wall, and this machine
   has none." ("A run that writes needs a wall, and this machine has none." outside a
   software workspace), and on the Qory Pool "Contact support." replaces the fix. A run
-  that builds its environment image and fails gives one of three codes: `prebuild_failed`
-  reads "environment image build failed", `prebuilt_image_too_large` "environment image
-  too large" and `environment_image_missing` "image to build from not found".
-  The cause line of the failed step keeps "A workspace admin reads the cause in the
-  step's output." for the first; for the second it reads "The environment image of
-  northwind/storefront is larger than Qory accepts. Make it smaller, for example with a
-  smaller base image in .devcontainer/devcontainer.json, or ask support to accept a
-  larger image.", and for the third "The image this build starts from is no longer in
-  the registry. Contact support with run #128.", as the step's output does not say why. The work item of that
-  run, and of each run that waited for its build, shows after "The run stopped:" a line by
-  how the build ended, with no fix, so the card asks for another round, which builds again
-  (`Apiary.Stages.StopCause`): for `prebuilt_image_too_large` "it did not start, because
-  the environment image of northwind/storefront is larger than Qory accepts. Make it
-  smaller, for example with a smaller base image in .devcontainer/devcontainer.json, or
-  ask support to accept a larger image."; for `prebuild_failed` "it did not start,
-  because the environment for northwind/storefront could not be built. Its development
-  container configuration, for example .devcontainer/devcontainer.json, may need a
-  change; run #128's log shows why.", with "#128" linked to the run's page where the
-  reader may read runs; for any other end, a loss or a missing image to build from, and
-  for a run that waited when no run that built is found, "it did not start, because
-  Qory could not prepare the environment for target northwind/storefront. Nothing in
-  northwind/storefront needs to change." ("repository" in a software workspace). The run
-  that built gets these lines only when it ended `failed` with one of the three codes. A
-  run that built and was lost keeps its line: "The run stopped reporting and was marked
+  that builds its environment image and fails gives one of seven codes. Three say the
+  cause is in the repository's development container configuration:
+  `build_config_missing` reads "no development container configuration",
+  `build_config_refused` "development container configuration not accepted" and
+  `build_commands_failed` "a build command failed". `build_platform_failed` says the cause
+  is on Qory's side and reads "environment could not be prepared".
+  `prebuilt_image_too_large` reads "environment image too large" and
+  `environment_image_missing` "image to build from not found". `prebuild_failed` is the
+  code of builds recorded before the four codes that say the side, and reads
+  "environment image build failed".
+  The fix of the failed step's cause line (`Apiary.Runs.Preparation`), which the
+  diagnostics document and the set-up's test run show after "Build the environment image
+  failed with exit code 1.", reads, by the code:
+  - `build_config_missing`: "northwind/storefront has no development container
+    configuration. Add one on its default branch, for example
+    .devcontainer/devcontainer.json.";
+  - `build_config_refused`: "The development container configuration of
+    northwind/storefront asks for something Qory does not build, for example
+    dockerComposeFile. Change it; run #128's log shows
+    what was refused.";
+  - `build_commands_failed`: "A build command in the development container configuration
+    of northwind/storefront failed. Fix it; run #128's log shows which command and why.";
+  - `build_platform_failed`: "Qory could not prepare the environment for target
+    northwind/storefront. Nothing in northwind/storefront needs to change." ("repository"
+    in a software workspace);
+  - `prebuilt_image_too_large`: "The environment image of northwind/storefront is larger
+    than Qory accepts. Make it smaller, for example with a smaller base image in
+    .devcontainer/devcontainer.json, or ask support to accept a larger image.";
+  - `environment_image_missing`: "The image this build starts from is no longer in the
+    registry. Contact support with run #128.";
+  - `prebuild_failed` keeps "A workspace admin reads the cause in the step's output.".
+
+  "#128" is the run itself, so it has no link there. Once retention deleted the run's log
+  lines, `build_config_refused`, `build_commands_failed` and `prebuild_failed` show the
+  retention line as the fix instead: "The step's output was deleted under the
+  workspace's log retention, so the cause is no longer shown." The run page shows only
+  "Build the environment image failed with exit code 1." in the step, and the code's
+  words in the header. The work item of that run, and of each run that waited for its
+  build, shows after "The run stopped:" a line by how the build ended, with no fix, so
+  the card asks for another round, which builds again (`Apiary.Stages.StopCause`):
+  - `build_config_missing`: "it did not start, because northwind/storefront has no
+    development container configuration. Add one on its default branch, for example
+    .devcontainer/devcontainer.json.";
+  - `build_config_refused`: "it did not start, because the development container
+    configuration of northwind/storefront asks for something Qory does not build, for
+    example dockerComposeFile. Change it; run #128's log
+    shows what was refused.";
+  - `build_commands_failed`: "it did not start, because a build command in the
+    development container configuration of northwind/storefront failed. Fix it; run
+    #128's log shows which command and why.";
+  - `prebuilt_image_too_large`: "it did not start, because the environment image of
+    northwind/storefront is larger than Qory accepts. Make it smaller, for example with a
+    smaller base image in .devcontainer/devcontainer.json, or ask support to accept a
+    larger image.";
+  - `prebuild_failed`: "it did not start, because the environment for
+    northwind/storefront could not be built. Its development container configuration, for
+    example .devcontainer/devcontainer.json, may need a change; run #128's log shows
+    why.";
+  - `build_platform_failed`, `environment_image_missing`, any other end (a loss or a time
+    out), and a run that waited when no run that built is found: "it did not start,
+    because Qory could not prepare the environment for target northwind/storefront.
+    Nothing in northwind/storefront needs to change." ("repository" in a software
+    workspace).
+
+  "#128" is the run that built, linked to its page where the reader may read runs. None
+  of the four codes that say the side reads the `prebuild_failed` line. The run that
+  built gets these lines only when it ended `failed` with one of the seven codes. A run
+  that built and was lost keeps its line: "The run stopped reporting and was marked
   lost." when it was marked lost, and "it ended without a result." when it ended with its
   session lost. Explore's tab shows "The run did not start." for a run that waited, and
   "The run ended without a result." for the run that built, over the same cause without
-  its opening: "The environment for northwind/storefront could not be built. …", "The
-  environment image of northwind/storefront is larger than Qory accepts. …" or "Qory
-  could not prepare the environment for target northwind/storefront. …", then "Run
-  Explore again.".
+  its opening, for example "northwind/storefront has no development container configuration. …", "The
+  development container configuration of northwind/storefront asks for something Qory
+  does not build, …", "A build command in the development container configuration of
+  northwind/storefront failed. …" or "Qory could not prepare the environment for target
+  northwind/storefront. …", then "Run Explore again.".
   A run that ended with `timeout` reads "time limit
   reached" on its run page; the work item shows "Attempt 3 reached its time limit, so
   Build has no result." ("Attempt" stays capitalised after "The run stopped:"; "Build" is

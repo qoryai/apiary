@@ -95,6 +95,60 @@ defmodule Apiary.Stages.StopCauseTest do
     assert StopCause.build_run(held, work_item) == nil
   end
 
+  describe "build_failure/1" do
+    # The line of each code of a build (`Apiary.Dispatches.RunEnd.build_failures/0`). A code
+    # added there without its line here fails the first test.
+    @lines %{
+      "build_config_missing" => :config_missing,
+      "build_config_refused" => :config_refused,
+      "build_commands_failed" => :commands_failed,
+      "build_platform_failed" => :qory,
+      "prebuilt_image_too_large" => :too_large,
+      "environment_image_missing" => :qory,
+      "prebuild_failed" => :failed
+    }
+
+    test "maps each code of a build to its line" do
+      assert Enum.sort(Map.keys(@lines)) == Enum.sort(Apiary.Dispatches.RunEnd.build_failures())
+
+      for {code, line} <- @lines do
+        assert StopCause.build_failure(%{exit_state: "failed", exit_reason: code}) == line, code
+      end
+    end
+
+    test "gives no code that says the side the line of builds recorded before those codes" do
+      assert StopCause.build_failure(%{exit_state: "failed", exit_reason: "prebuild_failed"}) ==
+               :failed
+
+      for code <- ~w(build_config_missing build_config_refused build_commands_failed
+                     build_platform_failed) do
+        refute StopCause.build_failure(%{exit_state: "failed", exit_reason: code}) == :failed,
+               code
+      end
+    end
+
+    test "gives Qory's line to a code that is no build's" do
+      assert StopCause.build_failure(%{exit_state: "failed", exit_reason: "made_up_code"}) ==
+               :qory
+    end
+
+    test "gives Qory's line to a build with no failed exit, and to no run found" do
+      assert StopCause.build_failure(%{exit_state: "lost", exit_reason: nil}) == :qory
+      assert StopCause.build_failure(%{workspace_id: nil, target: "acme/shop"}) == :qory
+      assert StopCause.build_failure(nil) == :qory
+    end
+
+    test "failed_build?/2 is true for a failed exit with each code of a build" do
+      run = %DispatchRun{environment_ref: "env-1", build_over_at: nil}
+
+      for code <- Map.keys(@lines) do
+        assert StopCause.failed_build?(%{exit_state: "failed", exit_reason: code}, run), code
+      end
+
+      refute StopCause.failed_build?(%{exit_state: "failed", exit_reason: "session_lost"}, run)
+    end
+  end
+
   test "a run variable names the variable and its rule", %{work_item: work_item, org: org} do
     work_item = %{work_item | target_system: "Not_A_Host"}
 

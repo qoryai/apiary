@@ -49,8 +49,7 @@ defmodule Apiary.Dispatches.RunEnd do
   # or it went silent, `timed_out` when nothing ended it by its backstop. Its run of the
   # queue and its dispatch end `lost` either way. Such a run its exit ends, `run_ended`,
   # records its last build's failure there too when the exit is `lost`, or `failed` with
-  # one of the reasons of a build (`@build_failures`: `prebuild_failed`,
-  # `prebuilt_image_too_large` or `environment_image_missing`), as that state; any other
+  # one of the reasons of a build (`@build_failures`), as that state; any other
   # exit records no failure, and the next claim gives the build to a waiting run. Nor does
   # any end of a run whose build was over before it (`build_over_at`). The
   # record keeps its last good build. The runs held on the build then go on as
@@ -198,8 +197,13 @@ defmodule Apiary.Dispatches.RunEnd do
           {:build, Record.t() | nil, [Apiary.Adapters.Collection.t()], [Ecto.UUID.t()]}
 
   # The reasons of a `failed` exit that end a run's build of its environment image as
-  # failed (the run contract's outcome).
-  @build_failures ~w(prebuild_failed prebuilt_image_too_large environment_image_missing)
+  # failed (the run contract's outcome): the repository's `build_config_missing`,
+  # `build_config_refused`, `build_commands_failed` and `prebuilt_image_too_large`, Qory's
+  # `build_platform_failed` and `environment_image_missing`, and `prebuild_failed`, the
+  # code of builds recorded before those that name the side.
+  @build_failures ~w(build_config_missing build_config_refused build_commands_failed
+                     build_platform_failed prebuilt_image_too_large environment_image_missing
+                     prebuild_failed)
   # The reason of a run's exit whose image the registry does not have.
   @image_missing "image_missing"
 

@@ -1493,6 +1493,51 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert has_element?(lv, "#prepare-machine-step-3-output", "#5 exporting to image")
     end
 
+    for {reason, words} <- [
+          {"build_config_missing", "no development container configuration"},
+          {"build_config_refused", "development container configuration not accepted"},
+          {"build_commands_failed", "a build command failed"},
+          {"build_platform_failed", "environment could not be prepared"}
+        ] do
+      test "#{reason} fails Prepare machine at the build, and the header reads #{words}",
+           ctx do
+        %{run: run} = claimed_run(ctx.scope)
+
+        exited =
+          {10, "run.exited",
+           %{"state" => "failed", "reason" => unquote(reason), "exit_code" => 1}}
+
+        run = project!(run, building({"failed", 1}, [exited]))
+        lv = open(ctx.conn, ctx.scope, run)
+
+        assert has_element?(lv, "#prepare-machine-prepare[data-state=failed]")
+        assert has_element?(lv, "#prepare-machine-step-3[open][data-state=failed]")
+
+        assert lv |> element("#prepare-machine-step-3 #prepare-machine-cause") |> render() =~
+                 ">Build the environment image failed with exit code 1.</p>"
+
+        assert lv |> element("#run-reason") |> render() =~ ">#{unquote(words)}</span>"
+        assert has_element?(lv, "#prepare-machine-session[data-state=skipped]")
+      end
+    end
+
+    test "a build that a code says the side of, with the build row succeeded, fails at the build",
+         ctx do
+      %{run: run} = claimed_run(ctx.scope)
+
+      exited =
+        {10, "run.exited",
+         %{"state" => "failed", "reason" => "build_platform_failed", "exit_code" => 1}}
+
+      run = project!(run, building({"succeeded", 0}, [exited]))
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert has_element?(lv, "#prepare-machine-step-3[data-state=failed]")
+
+      assert lv |> element("#prepare-machine-step-3 #prepare-machine-cause") |> render() =~
+               ">Build the environment image failed.</p>"
+    end
+
     test "a build whose image was too large to keep fails at the build, with no exit code",
          ctx do
       %{run: run} = claimed_run(ctx.scope)
