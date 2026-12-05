@@ -647,6 +647,14 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
     defdelegate check(scope, action, subject), to: Apiary.EditionStubs.NoTakeIn
   end
 
+  defmodule ReadyNoRunRead do
+    # The machines ready, as `Apiary.EditionStubs.SetupReady` has them, and nobody reads
+    # runs (`run.read`).
+    defdelegate machines_ready(workspace), to: Apiary.EditionStubs.SetupReady
+    def check(_scope, :"run.read", _subject), do: {:error, :forbidden}
+    def check(scope, action, subject), do: Apiary.Edition.module().check(scope, action, subject)
+  end
+
   defp words(lv, selector) do
     lv
     |> element(selector)
@@ -3757,6 +3765,44 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
                  String.replace(line, "RUN_NUMBER", to_string(run.number)),
                node.name
       end
+    end
+
+    # A lost run of the Qory Pool, the line to contact support with its number.
+    defp lost_on_qory_pool!(scope) do
+      {:ok, item} = WorkItems.take_in_test(scope, @line)
+
+      test_run!(item, [state: :ended, end_cause: :lost, end_detail: nil], %{
+        state: "lost",
+        silenced_at: DateTime.utc_now(),
+        node_id: instance_pool_fixture().id
+      })
+    end
+
+    @tag needs: :observability
+    test "a lost run's number links to its page in the line to contact support", %{
+      conn: conn,
+      scope: scope
+    } do
+      :ok = Apiary.Edition.put_test_stub(Apiary.EditionStubs.SetupReady)
+      run = lost_on_qory_pool!(scope)
+      {:ok, lv, _html} = live(conn, test_path(scope))
+      path = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}"
+
+      assert has_element?(lv, ~s|#set-up-test-failed a[href="#{path}"]|, "##{run.number}")
+    end
+
+    test "a lost run's number is plain text for one who may not read runs", %{
+      conn: conn,
+      scope: scope
+    } do
+      :ok = Apiary.Edition.put_test_stub(ReadyNoRunRead)
+      run = lost_on_qory_pool!(scope)
+      {:ok, lv, _html} = live(conn, test_path(scope))
+
+      assert words(lv, "#set-up-test-failed") ==
+               "Contact support with run ##{run.number}. The machine stopped sending for 10 minutes."
+
+      refute has_element?(lv, ~s|#set-up-test-failed a[href*="/runs/"]|)
     end
 
     test "one who may not take an item in reads who runs the test, and has no field", %{
