@@ -13,17 +13,17 @@ defmodule ApiaryWeb.ProviderLive.Index do
   # the key (`Apiary.Connections.remove_key/3`); a refusal shows above the table.
   #
   # New model provider key (`:new`), a separate page, adds one key
-  # (`Apiary.Connections.add_key/2`): Provider; Name (optional), the key's label; an Address
-  # for a provider whose description has an address setting, such as LiteLLM; Key;
-  # Workspaces, where the edition shows the
-  # setting (`c:Apiary.Edition.scope_setting?/1`), also with one workspace: "Every
-  # workspace in <organisation>" or "Only these workspaces", a checkbox per workspace, the
-  # scope's workspace ticked first; then Resets, Pause for and Use up to
-  # (`ApiaryWeb.ModelKeyComponents.settings_fields/1`). Without Workspaces, the key serves
-  # the scope's workspace. `add_key/2` sets the provider that has the key, and its value
-  # id; the list shows "Team subscription is added.", with the key's name. With no workspace in the scope the page shows no
-  # form, and a line reads that a workspace comes first. Beside the form, About model
-  # provider keys has what a key is for and where to get the chosen provider's key.
+  # (`Apiary.Connections.add_key/2`): Provider; Name (optional), the key's label; an
+  # Address for a provider whose description has an address setting, such as LiteLLM; Key;
+  # Workspaces, where the edition shows the setting (`c:Apiary.Edition.scope_setting?/1`),
+  # also with one workspace: "Every workspace in <organisation>" or "Only these
+  # workspaces", a checkbox per workspace, the scope's workspace ticked first; then
+  # Resets, Pause for and Use up to (`ApiaryWeb.ModelKeyComponents.settings_fields/1`).
+  # Without Workspaces, the key serves the scope's workspace. `add_key/2` sets the
+  # provider that has the key, and its value id; the list shows "Team subscription is
+  # added.", with the key's name. With no workspace in the scope the page shows no form,
+  # and a line reads that a workspace comes first. Beside the form, About model provider
+  # keys has what a key is for and where to get the chosen provider's key.
   #
   # The paths of the provider's page and of its Add key, which are gone, open the list
   # (`:moved`).
@@ -701,8 +701,10 @@ defmodule ApiaryWeb.ProviderLive.Index do
             <div :if={key.identity} id={"key-#{key.id}-identity"} class="text-[13px]/5 text-muted">
               {key.identity}
             </div>
-            <div class="q-to-sm text-[13px]/5 text-muted">
-              {key.title} · {ModelKeyComponents.workspaces_words(key.workspaces)}
+            <%!-- The identity line under a name already starts with the provider. --%>
+            <div id={"key-#{key.id}-narrow-line"} class="q-to-sm text-[13px]/5 text-muted">
+              <span :if={!key.identity}>{key.title} ·</span>
+              {ModelKeyComponents.workspaces_words(key.workspaces)}
             </div>
             <div :if={@writes} class="q-to-sm mt-1 text-[13px]/5">
               <.key_actions id={"key-#{key.id}-narrow"} key={key} scope={@current_scope} />

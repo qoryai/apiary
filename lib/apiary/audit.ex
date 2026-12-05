@@ -51,9 +51,9 @@ defmodule Apiary.Audit do
   `details.from_label`. The line is the provider's name, and after a middle dot the email
   of the ChatGPT account of a sign-in, or the last 4 characters of a pasted key or of the
   account id, never the key or a token. The email is the vendor account's, not an account
-  of Qory Apiary; the entry keeps it as long as it keeps the rest. The edition may add to `details` as each entry is written
-  (`c:Apiary.Edition.audit_details/3`), such as how the actor reached the organisation,
-  which the entry keeps after that way is gone.
+  of Qory Apiary; the entry keeps it as long as it keeps the rest. The edition may add to
+  `details` as each entry is written (`c:Apiary.Edition.audit_details/3`), such as how the
+  actor reached the organisation, which the entry keeps after that way is gone.
 
   ## What is audited
 

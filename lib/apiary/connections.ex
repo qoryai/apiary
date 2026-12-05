@@ -1411,9 +1411,13 @@ defmodule Apiary.Connections do
   # (`add_key/2`), which refreshes the waiting runs once its transaction commits. `names`
   # is `:given` for keys' value ids from the caller, where a `key-<n>` is refused, or
   # `:numbered` for the one `add_key/2` sets (`next_key_name/2`). `keys_opts` goes to
-  # `Apiary.Secrets.create_provider_keys/4`: `copy:` for a key that moves (`move_key/4`).
+  # `Apiary.Secrets.create_provider_keys/4`: `copy:` for a key that moves (`move_key/4`),
+  # less `label:`, the checked name of a provider's one new key (`add_key/2`), written
+  # before the entry. The entry of a provider of one key names that key, as the entries of
+  # a key added later do (`Apiary.ModelKeys.Identity.details_for_value_id/2`).
   defp insert_provider(scope, attrs, place, names, keys_opts \\ []) do
     attrs = scope |> placed(stringify(attrs), place)
+    {label, keys_opts} = Keyword.pop(keys_opts, :label)
 
     write(scope, fn scope, organisation ->
       with :ok <- providers_shown(scope),
@@ -1444,17 +1448,21 @@ defmodule Apiary.Connections do
              default_key(changeset, provider, secret, attrs["default_key"] || first_key(keys)),
            {:ok, inserted} <- insert_sealed(changeset),
            :ok <- insert_workspaces(inserted, workspace_ids),
+           :ok <- put_label(inserted, first_key(keys), label),
            {:ok, _entry} <-
              Audit.record(Repo, scope, :"provider.write", inserted, %{
                after: provider_audited(inserted),
-               details: %{
-                 change: "provider_created",
-                 connection_id: inserted.public_id,
-                 kind: inserted.kind,
-                 name: inserted.name,
-                 provider: inserted.provider_kind,
-                 secret_id: secret.public_id
-               }
+               details:
+                 inserted
+                 |> created_key(keys)
+                 |> Map.merge(%{
+                   change: "provider_created",
+                   connection_id: inserted.public_id,
+                   kind: inserted.kind,
+                   name: inserted.name,
+                   provider: inserted.provider_kind,
+                   secret_id: secret.public_id
+                 })
              }) do
         {:ok, inserted}
       end
@@ -1552,6 +1560,12 @@ defmodule Apiary.Connections do
   end
 
   defp in_order(_keys), do: []
+
+  # The name of the one key of a new provider, for its entry; nothing for more keys.
+  defp created_key(provider, [_one] = keys),
+    do: Identity.details_for_value_id(provider, first_key(keys))
+
+  defp created_key(_provider, _keys), do: %{}
 
   defp first_key(keys) do
     case List.first(keys) do
@@ -1923,9 +1937,9 @@ defmodule Apiary.Connections do
   `{:ok, provider}`, or `{:error, refusal}` as `Apiary.Secrets.add_value/4` returns, a
   value changeset whose error is on `value_id` for a given `value_id` of the form
   `key-<n>` (as `create_provider/3` refuses it), a value changeset whose error is on
-  `label` for a name that is too long or has a control character, a value changeset whose error "is invalid"
-  is on `value` for a text where a sign-in is expected, or a changeset of the settings.
-  No refusal leaves a key added.
+  `label` for a name that is too long or has a control character, a value changeset whose
+  error "is invalid" is on `value` for a text where a sign-in is expected, or a changeset
+  of the settings. No refusal leaves a key added.
   """
   @spec add_provider_key(Scope.t(), Connection.t(), map, map | nil) ::
           {:ok, Connection.t()} | {:error, refusal}
@@ -2166,8 +2180,7 @@ defmodule Apiary.Connections do
     }
 
     with {:ok, label} <- new_label(attrs),
-         {:ok, added} <- insert_for_reach(scope, created, reach, []),
-         :ok <- put_label(added, value_id, label),
+         {:ok, added} <- insert_for_reach(scope, created, reach, label: label),
          {:ok, _setting} <- put_key_setting(added, value_id, attrs["key_settings"]),
          do: {:ok, added}
   end

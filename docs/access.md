@@ -566,13 +566,12 @@ need the features `factory` and `secrets`. Every member reads Organisation setti
 Model provider keys, one row per key with its name, provider, workspaces and state
 (`connection.read`). A key's name is the name a person gave it, else its identity line,
 which for a pasted API key has its last 4 characters (none when those are a control
-character, a format character or a line or paragraph separator) and for a sign-in has
-the email of the ChatGPT account. The list shows the identity line under a key's name,
-and a run's page and the Activity page show a key by its name, so members see those,
-never the key or a token. Adding a key,
-changing its name, its value, its Resets, its Pause for and its Use up to, and removing it, are
-`provider.write`, owners' and admins', checked at the organisation: **New model provider
-key** and **Remove** on the list, and **Edit key**
+character, a format character or a line or paragraph separator) and for a sign-in has the
+email of the ChatGPT account. The list shows the identity line under a key's name, and a
+run's page and the Activity page show a key by its name, so members see those, never the
+key or a token. Adding a key, changing its name, its value, its Resets, its Pause for and
+its Use up to, and removing it, are `provider.write`, owners' and admins', checked at the
+organisation: **New model provider key** and **Remove** on the list, and **Edit key**
 (`ApiaryWeb.ProviderLive.Key`); and **Change value** and **Delete value** of the
 provider's key on Workspace settings › Secrets and variables, where the key's secret has
 no **Add value** and no **Rename value**. A person who adds a key for chosen workspaces

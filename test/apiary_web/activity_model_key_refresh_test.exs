@@ -3,7 +3,7 @@ defmodule ApiaryWeb.ActivityModelKeyRefreshTest do
   # `Apiary.ModelKeys.Login`): the sentences, made from the entry's details alone, and the
   # filter, which does not offer the action. An entry names the key by the identity line it
   # stored (`Apiary.ModelKeys.Identity`); an entry written before that has the key's value
-  # id and the provider's name, and keeps its words.
+  # id, which no page shows, and the provider's name, which names the key.
   use Apiary.DataCase, async: true
 
   import Apiary.OrganisationsFixtures
@@ -28,10 +28,10 @@ defmodule ApiaryWeb.ActivityModelKeyRefreshTest do
 
   test "the sentence of a refresh that worked" do
     assert sentence(Map.put(@details, "outcome", "refreshed")) ==
-             "Qory Apiary refreshed the sign-in of the key main of OpenAI subscription"
+             "Qory Apiary refreshed the sign-in of OpenAI subscription"
   end
 
-  @key_of "the key main of OpenAI subscription"
+  @key_of "OpenAI subscription"
   @identity "OpenAI subscription · dana@example.com"
   @with_identity Map.put(@details, "identity", @identity)
 
@@ -132,15 +132,17 @@ defmodule ApiaryWeb.ActivityModelKeyRefreshTest do
   end
 
   describe "an entry written before the identity line" do
-    test "keeps its words, with the key's value id and the provider's name" do
+    test "names the key by the provider's name, never by its value id" do
       assert sentence(Map.put(@details, "outcome", "refreshed")) ==
-               "Qory Apiary refreshed the sign-in of the key main of OpenAI subscription"
+               "Qory Apiary refreshed the sign-in of OpenAI subscription"
 
       details = Map.merge(@details, %{"outcome" => "sign_in_needed", "cause" => "no_account"})
 
       assert sentence(details) ==
-               "Sign in again on #{@key_of}: Qory Apiary could not refresh its sign-in, " <>
-                 "because OpenAI returned no account id (no_account)"
+               "Sign in to ChatGPT again for #{@key_of}: Qory Apiary could not refresh the " <>
+                 "sign-in, because OpenAI returned no account id (no_account)"
+
+      refute sentence(details) =~ "main"
     end
   end
 
@@ -152,11 +154,10 @@ defmodule ApiaryWeb.ActivityModelKeyRefreshTest do
           {"refresh_token_invalidated", "OpenAI ended this sign-in"},
           {"invalid_grant", "OpenAI no longer accepts this sign-in"},
           {"refresh_unauthorized", "OpenAI returned HTTP 401 to the refresh"},
-          {"token_not_stored", "Qory Apiary could not save the new sign-in"},
-          {"no_account", "OpenAI returned no account id"}
+          {"token_not_stored", "Qory Apiary could not save the new sign-in"}
         ] do
       assert sentence(Map.merge(@details, %{"outcome" => "sign_in_needed", "cause" => cause})) ==
-               "Sign in again on the key main of OpenAI subscription: Qory Apiary could not " <>
+               "Sign in again on OpenAI subscription: Qory Apiary could not " <>
                  "refresh its sign-in, because #{words} (#{cause})"
     end
   end

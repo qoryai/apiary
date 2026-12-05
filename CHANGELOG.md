@@ -155,57 +155,59 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   subscription through a sign-in that Qory Apiary makes with OpenAI's device code.” in
   place of “… through the sign-in that `codex login` creates.” The rest of the text is as
   before.
-- Qory Apiary refreshes the sign-in of an **OpenAI subscription** key, one refresh at a time
-  for each key, in the way `codex` does: when the access token's `exp` is near, or, for a
-  token whose `exp` cannot be read, 8 days after the last refresh. A run's request refreshes
-  within 330 seconds of `exp`, and one that the schedule starts within 300 seconds, as
-  `codex` does. The run's lead is 30 seconds longer because the gateway renews a run's token
-  5 minutes before it expires, and a request a few seconds earlier would get the same token
-  and make the gateway call again 30 seconds later. A separate job, every 6 hours, refreshes
-  each sign-in that has not been refreshed for 7 days; a pass reads at most 20 pages of 50
-  sign-ins and starts after the last sign-in that the previous pass read; at the end of the
-  list it goes on from the oldest sign-in. The position is per node, kept in memory, and
-  lost when the node restarts: the next pass then starts at the oldest sign-in. A sign-in is
-  not refreshed again within 60 seconds of a refresh. The refresh is one HTTPS call to the
-  token address of the provider's catalogue entry, `https://auth.openai.com/oauth/token`,
-  with the refresh token, the client id of the entry and the reason (`proactive_expiry` or
-  `scheduled`); the server needs outbound HTTPS to `auth.openai.com`. A refresh keeps the
-  key's states and the copies that runs hold. The call and the write of its result run in a
-  task that is linked to no caller, so the new refresh token is stored even when the caller
-  stops waiting; a caller that stops waiting gets the old access token while it is valid. A
-  key renamed while a call is in flight keeps the result under its new name. A new
-  sign-in, or a key deleted, while a call is in flight keeps what the key has, and the result
-  is dropped. A new refresh token that the key cannot store, such as one past the size of a
-  value, is written once more at once; if that fails too, the key shows **Needs a new
-  sign-in** with the cause `token_not_stored` and the line “Qory Apiary could not save the
-  new sign-in on <time>.”, because the stored refresh token is replaced. A refresh whose new
-  access token has no account id keeps the stored sign-in, drops the new tokens and shows
-  **Needs a new sign-in** with the cause `no_account` and the line “OpenAI returned no
-  account id on <time>.”; a run that needs the key waits with the sign-in line until a new
-  sign-in is made with the device sign-in. The check of the `model_key_logins` table lists
-  the seventh cause. A node that is stopping starts no refresh and takes no lease, and a caller gets the stored token while it
-  is valid, else no token. A refresh that is already running when the node stops has 40
-  seconds from the SIGTERM with the grace that a deploy has (the endpoint stops for 20
-  seconds, Oban for 15, then the process is killed); the 75 seconds that the write is
-  allowed apply only with a longer grace. The call ends within 20 seconds. A call that is
-  ended before OpenAI returns a response counts as no failure, writes no Activity line and
-  leaves the key as it was. After a stop between OpenAI's response and the write, the next
-  refresh uses the stored, replaced refresh token; OpenAI accepted it in a check on
-  2026-11-18, and if it no longer does, the key shows **Needs a new sign-in** with the cause
-  `refresh_token_reused`. The deploy recipe is not changed. When OpenAI rejects the refresh
-  token for good (an expired, used or revoked token, `invalid_grant`, or a 401), the key
-  shows **Needs a new sign-in**, with the time of the rejection, and no further call is made
-  until a new sign-in is made. When a call fails for a reason that may pass (a 5xx or 429
-  answer, a timeout, a network error or an answer that is no refresh), the next call is made
-  30 seconds later at the earliest, then twice as long for each failure in a row, up to 10
-  minutes, and the key keeps its access token while that token is valid. The organisation's
-  Activity has one line when a key's refresh starts to fail and one when it works again:
-  “Qory Apiary refreshed the sign-in of the key … of …”. The failure line has the cause in
-  words and the code in brackets: “Sign in again on the key … of …” for a refusal that
-  stays, and, for a failure that may pass, the time of the next call. The failed calls
-  between the two leave no line. An organisation without the `secrets` feature, or marked
-  for deletion, makes no call. No Activity line contains a token or a part of OpenAI's
-  answer.
+- Qory Apiary refreshes the sign-in of an **OpenAI subscription** key, one refresh at a
+  time for each key, in the way `codex` does: when the access token's `exp` is near, or,
+  for a token whose `exp` cannot be read, 8 days after the last refresh. A run's request
+  refreshes within 330 seconds of `exp`, and one that the schedule starts within 300
+  seconds, as `codex` does. The run's lead is 30 seconds longer because the gateway renews
+  a run's token 5 minutes before it expires, and a request a few seconds earlier would get
+  the same token and make the gateway call again 30 seconds later. A separate job, every 6
+  hours, refreshes each sign-in that has not been refreshed for 7 days; a pass reads at
+  most 20 pages of 50 sign-ins and starts after the last sign-in that the previous pass
+  read; at the end of the list it goes on from the oldest sign-in. The position is per
+  node, kept in memory, and lost when the node restarts: the next pass then starts at the
+  oldest sign-in. A sign-in is not refreshed again within 60 seconds of a refresh. The
+  refresh is one HTTPS call to the token address of the provider's catalogue entry,
+  `https://auth.openai.com/oauth/token`, with the refresh token, the client id of the
+  entry and the reason (`proactive_expiry` or `scheduled`); the server needs outbound
+  HTTPS to `auth.openai.com`. A refresh keeps the key's states and the copies that runs
+  hold. The call and the write of its result run in a task that is linked to no caller, so
+  the new refresh token is stored even when the caller stops waiting; a caller that stops
+  waiting gets the old access token while it is valid. A key renamed while a call is in
+  flight keeps the result under its new name. A new sign-in, or a key deleted, while a
+  call is in flight keeps what the key has, and the result is dropped. A new refresh token
+  that the key cannot store, such as one past the size of a value, is written once more at
+  once; if that fails too, the key shows **Needs a new sign-in** with the cause
+  `token_not_stored` and the line “Qory Apiary could not save the new sign-in on <time>.”,
+  because the stored refresh token is replaced. A refresh whose new access token has no
+  account id keeps the stored sign-in, drops the new tokens and shows **Needs a new
+  sign-in** with the cause `no_account` and the line “OpenAI returned no account id on
+  <time>.”; a run that needs the key waits with the sign-in line until a new sign-in is
+  made with the device sign-in. The check of the `model_key_logins` table lists the
+  seventh cause. A node that is stopping starts no refresh and takes no lease, and a
+  caller gets the stored token while it is valid, else no token. A refresh that is already
+  running when the node stops has 40 seconds from the SIGTERM with the grace that a deploy
+  has (the endpoint stops for 20 seconds, Oban for 15, then the process is killed); the 75
+  seconds that the write is allowed apply only with a longer grace. The call ends within
+  20 seconds. A call that is ended before OpenAI returns a response counts as no failure,
+  writes no Activity line and leaves the key as it was. After a stop between OpenAI's
+  response and the write, the next refresh uses the stored, replaced refresh token; OpenAI
+  accepted it in a check on 2026-11-18, and if it no longer does, the key shows **Needs a
+  new sign-in** with the cause `refresh_token_reused`. The deploy recipe is not changed.
+  When OpenAI rejects the refresh token for good (an expired, used or revoked token,
+  `invalid_grant`, or a 401), the key shows **Needs a new sign-in**, with the time of the
+  rejection, and no further call is made until a new sign-in is made. When a call fails
+  for a reason that may pass (a 5xx or 429 answer, a timeout, a network error or an answer
+  that is no refresh), the next call is made 30 seconds later at the earliest, then twice
+  as long for each failure in a row, up to 10 minutes, and the key keeps its access token
+  while that token is valid. The organisation's Activity has one line when a key's refresh
+  starts to fail and one when it works again: “Qory Apiary refreshed the sign-in of Night
+  runs”, the key's name, else its identity line (the provider's name for a line written
+  before identity lines). The failure line has the cause in words and the code in
+  brackets: “Sign in again on Night runs” for a refusal that stays, and, for a failure
+  that may pass, the time of the next call. The failed calls between the two leave no
+  line. An organisation without the `secrets` feature, or marked for deletion, makes no
+  call. No Activity line contains a token or a part of OpenAI's answer.
 - A run that uses an **OpenAI subscription** key gets the key's access token, not the
   stored sign-in, and its refresh token never leaves the vault. A run's secrets request is
   answered the access token with the time it expires, and the gateway asks again 5 minutes
@@ -997,8 +999,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   read access, as for `read`. A workflow entry of a stage in `process.yaml` may set
   `access: read` or `access: write-no-push` to lower the level the stack declares; the run
   has the lower of the two. A run of a stage whose version has no entry for its workflow
-  has `read`. The run contract and the integration contract are vendored at integrations
-  `f00e38a`.
+  has `read`. The run contract is vendored at integrations `f00e38a`, and the
+  integration contract at `8f7e990`, whose contract files are the same.
 - Workspace settings › Workflows: under the Machine type line, the row of a workflow the
   harness lists has one line with the access level of its runs, with no **Change**:
   “Access: Read only (set by the harness)”, or Write, no push or Write and push for the
@@ -3434,26 +3436,25 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - `observability` is always on: `QORY_FEATURES` no longer turns it off.
 - A feature that a later release adds starts at its default, even on an instance whose
   features were saved.
-- The Anthropic, Claude subscription and OpenRouter data descriptions are vendored at
-  integrations `8f7e990`: their models offer Claude Fable 5.2 in place of Claude Fable 5.1.
 - The integration contract and the data descriptions are vendored at integrations
-  `f00e38a`. Its schemas leave an undefined member open. A
-  description with a `publisher`, or a data description with a `program`, is read. The
-  `document` of the description keeps the member. The adapter declaration, the bodies of
-  calls to an adapter and source items still refuse an undefined member. So do the grant
-  end, the sources disconnect and the feed writer, and their tests keep that. The
-  `openai-subscription` description has the text of `f00e38a`. A description may have
-  `links`, 1 to 16 entries of a `system` and a `template` (a link with placeholders for a
-  path). The schema refuses a template that is not `https`, has a port, a query, a
-  fragment, an unknown placeholder or more than 2048 characters. The `document` of a
-  description keeps `links`. No page reads it yet. The contract states that the control
-  plane writes no `watch` entry; the kind stays defined. The reply to a change request
-  is checked against its `applied` list, and a source description against its
-  `applied_titles`: a reply or a description whose list breaks the contract is refused,
-  where before the member was not read. The run contract, with its findings records and
-  the check fixtures of `DocumentsCheck`, and the integration definitions that it refers
-  to are at `f00e38a`, and so are the run documents schema that the harness save reads,
-  the diagnostics contract and the provisioner contract. The explore contract is at
+  `8f7e990`. The Anthropic, Claude subscription and OpenRouter descriptions, and the Model
+  lists, offer Claude Fable 5.2 in place of Claude Fable 5.1. The contract's schemas leave
+  an undefined member open. A description with a `publisher`, or a data description with a
+  `program`, is read. The `document` of the description keeps the member. The adapter
+  declaration, the bodies of calls to an adapter and source items still refuse an
+  undefined member. So do the grant end, the sources disconnect and the feed writer, and
+  their tests keep that. The `openai-subscription` description has the text of `f00e38a`.
+  A description may have `links`, 1 to 16 entries of a `system` and a `template` (a link
+  with placeholders for a path). The schema refuses a template that is not `https`, has a
+  port, a query, a fragment, an unknown placeholder or more than 2048 characters. The
+  `document` of a description keeps `links`. No page reads it yet. The contract states
+  that the control plane writes no `watch` entry; the kind stays defined. The reply to a
+  change request is checked against its `applied` list, and a source description against
+  its `applied_titles`: a reply or a description whose list breaks the contract is
+  refused, where before the member was not read. The run contract, with its findings
+  records and the check fixtures of `DocumentsCheck`, and the integration definitions that
+  it refers to are at `f00e38a`, and so are the run documents schema that the harness save
+  reads, the diagnostics contract and the provisioner contract. The explore contract is at
   `4ad23d9`.
 - The reply to a change request (`changes-submitted.schema.json`) and the reports of a
   change request (`changes-failed.schema.json`) are vendored with their fixtures.

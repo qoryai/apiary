@@ -336,8 +336,8 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   # provider's, by the instance. The key is named by its label, else by its identity line,
   # as the entry's details have them (`Apiary.ModelKeys.Identity.display_name/2`, stored
   # when the entry was written): the first clause puts the label in the line's place. An
-  # entry written before the identity line existed has the key's value id and the
-  # provider's name, and keeps the words it was written with, the clauses after these.
+  # entry written before the identity line existed has the key's value id, which no page
+  # shows, and the provider's name: the second clause puts the provider's name there.
   # A call that did not end in a new
   # sign-in says its cause in words and, in brackets, the fixed word the details have
   # (`model_key_cause/1`); it is never a part of the provider's answer. The line of a refusal
@@ -353,6 +353,16 @@ defmodule ApiaryWeb.Activity.Describer.Core do
     details =
       details |> Map.delete("label") |> Map.put("identity", Identity.display_name(label, line))
 
+    sentence(:"model_key.refresh", %{entry | details: details}, names)
+  end
+
+  def sentence(
+        :"model_key.refresh",
+        %{details: %{"provider" => provider} = details} = entry,
+        names
+      )
+      when is_binary(provider) and not is_map_key(details, "identity") do
+    details = Map.put(details, "identity", provider)
     sentence(:"model_key.refresh", %{entry | details: details}, names)
   end
 
@@ -448,93 +458,6 @@ defmodule ApiaryWeb.Activity.Describer.Core do
         )
 
       _other ->
-        nil
-    end
-  end
-
-  def sentence(
-        :"model_key.refresh",
-        %{details: %{"outcome" => "refreshed", "value_id" => key, "provider" => provider}},
-        _names
-      )
-      when is_binary(key) and is_binary(provider) do
-    gettext("Qory Apiary refreshed the sign-in of the key %{key} of %{provider}",
-      key: key,
-      provider: provider
-    )
-  end
-
-  def sentence(
-        :"model_key.refresh",
-        %{
-          details: %{
-            "outcome" => "sign_in_needed",
-            "value_id" => key,
-            "provider" => provider,
-            "cause" => cause
-          }
-        },
-        _names
-      )
-      when is_binary(key) and is_binary(provider) and cause in @sign_in_causes do
-    gettext(
-      "Sign in again on the key %{key} of %{provider}: Qory Apiary could not refresh its sign-in, because %{reason} (%{code})",
-      key: key,
-      provider: provider,
-      reason: model_key_cause(cause),
-      code: cause
-    )
-  end
-
-  def sentence(
-        :"model_key.refresh",
-        %{
-          details: %{
-            "outcome" => "failed",
-            "value_id" => key,
-            "provider" => provider,
-            "cause" => "bad_endpoint"
-          }
-        },
-        _names
-      )
-      when is_binary(key) and is_binary(provider) do
-    gettext(
-      "Qory Apiary could not refresh the sign-in of the key %{key} of %{provider}: the refresh address in the description of %{provider} is not on the allowed list (bad_endpoint). Ask the author of that description to correct it",
-      key: key,
-      provider: provider
-    )
-  end
-
-  def sentence(
-        :"model_key.refresh",
-        %{
-          details:
-            %{
-              "outcome" => "failed",
-              "value_id" => key,
-              "provider" => provider,
-              "cause" => cause
-            } = details
-        },
-        _names
-      )
-      when is_binary(key) and is_binary(provider) and is_binary(cause) do
-    case {model_key_cause(cause), details["retry_at"]} do
-      {nil, _retry_at} ->
-        nil
-
-      {reason, retry_at} when is_binary(retry_at) ->
-        gettext(
-          "Qory Apiary could not refresh the sign-in of the key %{key} of %{provider}: %{reason} (%{code}). It tries again at %{time}",
-          key: key,
-          provider: provider,
-          reason: reason,
-          code: cause,
-          time: expiry(retry_at)
-        )
-
-      {_reason, _no_retry_at} ->
         nil
     end
   end
@@ -1579,33 +1502,27 @@ defmodule ApiaryWeb.Activity.Describer.Core do
              is_binary(workflow),
       do: gettext("%{kind} runs", kind: workflow)
 
-  # A model provider's change: the host, the key's value ID or the model ID before and
-  # after, or the key's name (its label, else its identity line) or the model's ID. An
-  # entry written before the key's name was stored has the key's value ID.
-  def change(action, before, after_, %{"change" => "provider_keys_changed"} = d)
-      when action in @connection_writes,
-      do:
-        from_to(before["value_id"], after_["value_id"]) || key_name(d) ||
-          value_id(d["value_id"])
-
-  # A key moved to the provider of other workspaces: the key's name, else its value ID.
-  def change(action, _before, _after, %{"change" => "provider_key_moved"} = d)
-      when action in @connection_writes,
-      do: key_name(d) || value_id(d["value_id"])
+  # A model provider's change: the host or the default model before and after, the key's
+  # name (its label, else its identity line) or the model's ID. A key's value ID shows
+  # nowhere: an entry written before the key's name was stored shows no key.
+  def change(action, _before, _after, %{"change" => change} = d)
+      when action in @connection_writes and
+             change in ["provider_created", "provider_keys_changed", "provider_key_moved"],
+      do: key_name(d)
 
   def change(action, before, after_, %{"change" => "provider_address_changed"})
       when action in @connection_writes,
       do: from_to(before["host"], after_["host"])
 
   # The default key before and after, each by its name; an entry written before the names
-  # were stored has the keys' value IDs.
-  def change(action, before, after_, %{"change" => "provider_default_key_changed"} = d)
+  # were stored shows no key.
+  def change(action, _before, _after, %{"change" => "provider_default_key_changed"} = d)
       when action in @connection_writes,
       do:
         from_to(
           Identity.display_name(d["from_label"], d["from_identity"]),
           Identity.display_name(d["label"], d["identity"])
-        ) || from_to(before["default_value_id"], after_["default_value_id"])
+        )
 
   def change(action, before, after_, %{"change" => "provider_default_model_changed"})
       when action in @connection_writes,
@@ -1634,16 +1551,9 @@ defmodule ApiaryWeb.Activity.Describer.Core do
 
   defp minutes(_other), do: nil
 
-  # A key by its label, else its identity line, as an entry's details have them.
-  defp key_name(details) do
-    case Identity.display_name(details["label"], details["identity"]) do
-      name when is_binary(name) -> [{:m, name}]
-      nil -> nil
-    end
-  end
-
-  defp value_id(id) when is_binary(id), do: [{:m, id}]
-  defp value_id(_id), do: nil
+  # A key by its label, else its identity line, as an entry's details have them, in plain
+  # text: a name a person typed is not code.
+  defp key_name(details), do: Identity.display_name(details["label"], details["identity"])
 
   # The version of the run configuration the change left in force.
   defp version(%{"version" => version}) when is_integer(version),

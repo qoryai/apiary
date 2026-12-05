@@ -890,6 +890,30 @@ defmodule ApiaryWeb.ProviderLiveTest do
       assert text(list, "##{key_dom(provider, "key-1")}-identity") == line(provider)
     end
 
+    test "the Activity line of a key that adds its provider names the key", ctx do
+      %{conn: conn, scope: scope} = ctx
+
+      {:ok, provider, "key-1"} =
+        Connections.add_key(scope, %{
+          "provider" => "anthropic",
+          "label" => "Night runs",
+          "value" => @key,
+          "applies_to" => "all"
+        })
+
+      [entry] =
+        Repo.all(
+          from e in Apiary.Audit.Entry,
+            where: e.subject_id == ^provider.id and e.details["change"] == "provider_created"
+        )
+
+      assert %{"label" => "Night runs", "identity" => identity} = entry.details
+      assert identity == line(provider)
+
+      {:ok, activity, _html} = live(conn, "/#{scope.organisation.slug}/audit-log")
+      assert text(activity, "#entry-#{entry.id}-change") == "Night runs"
+    end
+
     test "New model provider key refuses a name over 60 characters, with the error under Name",
          ctx do
       %{conn: conn, scope: scope} = ctx
@@ -981,6 +1005,38 @@ defmodule ApiaryWeb.ProviderLiveTest do
 
       assert html =~ "#{line(provider)} is saved."
       assert values(provider)["spare"].label == nil
+    end
+
+    test "a name with markup shows as text on the list, its label, the flash and the Activity page",
+         ctx do
+      %{conn: conn, scope: scope} = ctx
+      provider = keys!(scope, "anthropic", ~w(main spare))
+      name = "<b>x</b>"
+      row = key_dom(provider, "main")
+
+      {:ok, lv, _html} = live(conn, edit_path(scope, provider, "main"))
+
+      {:ok, list, html} =
+        lv
+        |> form("#key-form", key: %{name: name})
+        |> render_submit()
+        |> follow_redirect(conn, list_path(scope))
+
+      assert html =~ "&lt;b&gt;x&lt;/b&gt; is saved."
+      assert text(list, "##{row}-name") == name
+      refute has_element?(list, "##{row}-name b")
+      assert has_element?(list, ~s{a##{row}-edit[aria-label="Edit #{name}"]})
+
+      [entry] =
+        Repo.all(
+          from e in Apiary.Audit.Entry,
+            where: e.subject_id == ^provider.id and e.details["label"] == ^name
+        )
+
+      {:ok, activity, _html} = live(conn, "/#{scope.organisation.slug}/audit-log")
+      assert text(activity, "#entry-#{entry.id}-change") == name
+      refute has_element?(activity, "#entry-#{entry.id}-change b")
+      refute has_element?(activity, "#entry-#{entry.id}-change .font-mono")
     end
 
     test "Edit key shows a refused name under Name and saves nothing", ctx do

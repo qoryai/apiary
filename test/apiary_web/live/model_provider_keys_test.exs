@@ -121,7 +121,8 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
 
       assert text(lv, "#key-#{nw.first}-name") == @line
       refute has_element?(lv, "#key-#{nw.first}-identity")
-      refute render(lv) =~ "key-1"
+      # No value ID shows: the rows' ids, which have a row id after "key-", are not text.
+      refute text(lv, "#providers") =~ ~r/\bkey-\d+\b/
       assert text(lv, "#key-#{nw.first}-provider") == "Claude subscription token"
       assert text(lv, "#key-#{nw.first}-workspaces") == "Every workspace"
       assert text(lv, "#key-#{nw.first}-state") == "Available"
@@ -164,6 +165,21 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
       for column <- ~w(provider workspaces state) do
         assert has_element?(lv, "#{row} td.q-from-sm ##{"key-#{nw.second}"}-#{column}")
       end
+    end
+
+    test "where the table is narrow, a key with a name has its provider once, in its identity line",
+         ctx do
+      %{conn: conn, scope: scope} = ctx
+      nw = northwind(scope)
+      Repo.update_all(from(v in Value, where: v.id == ^nw.first), set: [label: "Night runs"])
+
+      {:ok, lv, _html} = live(conn, list_path(scope))
+
+      assert text(lv, "#key-#{nw.first}-identity") == @line
+      assert text(lv, "#key-#{nw.first}-narrow-line") == "Every workspace"
+
+      assert text(lv, "#key-#{nw.second}-narrow-line") ==
+               "Claude subscription token · #{scope.workspace.name}"
     end
 
     test "shows up to three workspaces, then the first two and how many more", ctx do
@@ -684,6 +700,34 @@ defmodule ApiaryWeb.ModelProviderKeysTest do
 
       moved = Repo.get_by!(Value, secret_id: nw.checkout.secret_id, value_id: "key-3")
       assert Apiary.ModelKeys.setting(moved.id).pause_seconds == 7200
+      assert text(list, "#key-#{moved.id}-workspaces") == scope.workspace.name
+    end
+
+    test "one Save that changes the name and the workspaces moves the key with its new name",
+         ctx do
+      %{conn: conn, scope: scope} = ctx
+      nw = northwind(scope)
+      {_every, third} = add!(scope, every())
+
+      {:ok, lv, _html} = live(conn, edit_path(scope, nw.every, third))
+
+      # Only these workspaces shows the list of checkboxes.
+      lv
+      |> element("#key-form")
+      |> render_change(%{"key" => %{"reach" => "selected", "workspace_ids" => [""]}})
+
+      {:ok, list, _html} =
+        lv
+        |> form("#key-form",
+          key: %{name: "Night runs", reach: "selected", workspace_ids: [scope.workspace.id]}
+        )
+        |> render_submit()
+        |> follow_redirect(conn, list_path(scope))
+
+      assert render(list) =~ "Night runs is saved."
+      moved = Repo.get_by!(Value, secret_id: nw.checkout.secret_id, value_id: "key-3")
+      assert moved.label == "Night runs"
+      assert text(list, "#key-#{moved.id}-name") == "Night runs"
       assert text(list, "#key-#{moved.id}-workspaces") == scope.workspace.name
     end
 
