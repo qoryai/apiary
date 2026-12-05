@@ -138,12 +138,14 @@
 # that the run's proxy sets only during the build join, which may share the paths of each
 # of its hosts with one credential that is not build_only; and a walled session's
 # refusal of a run API request that no session sent, a refused `dev.qory.run.egress`
-# with `channel` `run_api`, the rule `wall:run-api` and the status 403.
+# with `channel` `run_api`, the rule `wall:run-api` and the status 403; and
+# `images.start` of a link run request, the image a run starts in when its policy
+# selects none, in place of the machine's default.
 #
 # The lines after the commit are the files copied byte for byte from that commit, each a
 # path from this directory: a schema under priv/contract/, a fixture of fixtures/<path>
 # under test/fixtures/forager-contract/<path>.
-2b8b0f3f2151f398532b21571ee815aca4bb0ed7
+5e60819268ade66ef4ff12845a4b14fbb14f371e
 priv/contract/api-format.schema.json
 priv/contract/events/runtime.text.schema.json
 priv/contract/events/runtime.result.schema.json
