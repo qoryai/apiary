@@ -1033,7 +1033,7 @@ defmodule Apiary.Dispatches.RunEndTest do
       end
     end
 
-    test "two pools whose builds fail one after the other: the held runs wait on the second build, and its failure ends them",
+    test "two pools whose builds fail one after the other: the first failure ends the held runs, once",
          ctx do
       # The second pool's claim gives a run of the target the build for that pool, before
       # the held run is queued.
@@ -1044,14 +1044,13 @@ defmodule Apiary.Dispatches.RunEndTest do
       assert DispatchRun.builds?(other_build)
       held = [held!(ctx)]
 
-      # The first pool's build fails: the held runs wait on the second pool's build.
       assert {:ok, %{run: _run}} = ctx.attach.()
       exited!(ctx, %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1})
-      assert %Record{failure_cause: :failed} = record!(ctx.record)
-      assert_held_waiting(held)
+      assert_held_ended(held)
+      ended = Enum.map(held, &queue_run!/1)
 
       # The second pool's build attaches through the gateway its claim resolved to, and
-      # fails: the held runs end.
+      # fails: the held runs keep the end they have.
       {gateway_key, _seed} =
         Enum.find_value([ctx.place, second], fn place ->
           if place.gateway.id == registered.gateway_id, do: place.gateway_key
@@ -1078,7 +1077,7 @@ defmodule Apiary.Dispatches.RunEndTest do
                  pool_id: second.pool.id
                )
 
-      assert_held_ended(held)
+      assert Enum.map(held, &queue_run!/1) == ended
     end
 
     test "a failed or lost build of a ref its collection no longer has ends nothing and queues nothing",

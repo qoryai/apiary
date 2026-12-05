@@ -93,11 +93,9 @@ defmodule Apiary.Environments do
   # claim of the pool gives one of them the build again. A failure (`failed`, or
   # `timed_out`), a second loss, or a loss on a deleted pool clears `lost_ref`; then,
   # unless a live pool keeps an image of the target from its collection's
-  # `environment_ref`, or another run builds that `environment_ref` for a live pool, its
-  # build not over (`live_builds/2`), the waiting runs of those work items, held for the
-  # target, end `build_failed` with the outcome `error` (`Apiary.Dispatches.end_held/4`):
-  # a failure on one pool ends no run that another pool's build may still serve. A run
-  # that comes to wait later gives the next claim of each pool a build again.
+  # `environment_ref`, the waiting runs of those work items, held for the target, end
+  # `build_failed` with the outcome `error` (`Apiary.Dispatches.end_held/4`). A run that
+  # comes to wait later gives the next claim of each pool a build again.
   #
   # ## A run's image: `image_for/2`
   #
@@ -324,8 +322,9 @@ defmodule Apiary.Environments do
   # `environment_ref` that is still its collection's sets `lost_ref` and ends no run, so
   # the next claim of the pool gives a held run the build again; a failure (`:failed` or `:timed_out`), a second loss, or a loss on a
   # deleted pool ends the waiting runs held for the target `build_failed`, unless a live
-  # pool has an image for the target from its collection's `environment_ref`, or another
-  # run builds it for a live pool. What changed, for `Apiary.Dispatches.broadcast/1`.
+  # pool has an image for the target from its collection's `environment_ref`. What
+  # changed, for
+  # `Apiary.Dispatches.broadcast/1`.
   @doc false
   @spec build_failed(
           Record.t(),
@@ -363,7 +362,7 @@ defmodule Apiary.Environments do
               set: [lost_ref: nil, updated_at: now]
             )
 
-          end_held(collection, dispatch_run, work_item_ids, now)
+          end_held(collection, work_item_ids, now)
         end
 
       _no_longer_its_ref ->
@@ -373,10 +372,8 @@ defmodule Apiary.Environments do
 
   # The waiting runs held for the target of `collection` end `build_failed`, unless a
   # live pool of its workspace has an image for the target from its collection's
-  # `environment_ref`, which a claim of that pool gives them, or a run other than
-  # `dispatch_run`, the one whose build failed, builds that `environment_ref` for a live
-  # pool, its build not over (`live_builds/0`), and they wait on it.
-  defp end_held(%Collection{} = collection, %DispatchRun{id: failed_id}, work_item_ids, now) do
+  # `environment_ref`, which a claim of that pool gives them.
+  defp end_held(%Collection{} = collection, work_item_ids, now) do
     target = %{system: collection.target_system, path: collection.target_path}
 
     served? =
@@ -387,17 +384,7 @@ defmodule Apiary.Environments do
           where: r.built_ref == c.environment_ref
       )
 
-    building? =
-      Repo.exists?(
-        from [b, c] in live_builds(),
-          join: n in Node,
-          on: n.id == b.pool_id and n.kind == :pool and is_nil(n.deleted_at),
-          where: b.id != ^failed_id,
-          where: c.workspace_id == ^collection.workspace_id and is_nil(c.ended_at),
-          where: c.target_system == ^target.system and c.target_path == ^target.path
-      )
-
-    if served? or building?,
+    if served?,
       do: [],
       else: Dispatches.end_held(work_item_ids, collection.workspace_id, target, now)
   end
@@ -1179,17 +1166,10 @@ defmodule Apiary.Environments do
   # `collection_ids` that is still that collection's: the runs a run held on a building
   # run waits for, as `dispatch_runs_live_build_index` counts them.
   defp live_builds(pool_id, collection_ids) do
-    from [b, _c] in live_builds(),
-      where: b.pool_id == ^pool_id and b.source_collection_id in ^collection_ids
-  end
-
-  # The runs claimed or handed over whose build is not over that build the
-  # `environment_ref` of their collection that is still its, each joined to its
-  # collection, of any pool.
-  defp live_builds do
     from b in DispatchRun,
       join: c in Collection,
       on: c.id == b.source_collection_id and c.environment_ref == b.environment_ref,
+      where: b.pool_id == ^pool_id and b.source_collection_id in ^collection_ids,
       where: b.step != ^DispatchRun.prebuild() and b.state in [:claimed, :handed_over],
       where: is_nil(b.build_over_at)
   end

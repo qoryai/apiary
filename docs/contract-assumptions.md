@@ -711,9 +711,8 @@ of the pool gives one of the held runs the build again. A failure (`failed` or
 `timed_out`), a second loss of the ref, or a loss on a deleted pool clears `lost_ref`, and
 the waiting runs held for the target end `build_failed`, with the outcome `error`
 (`Apiary.Dispatches.end_held/4`), unless a live pool keeps an image of the target from its
-collection's `environment_ref`, or another run builds that `environment_ref` for a live
-pool, its build not over: a failure on one pool ends no run that another build may still
-serve. A run that comes to wait later gives the next claim of each pool a build again. After an end that records no failure, the runs that were held wait
+collection's `environment_ref`. A run that comes to wait later gives the next claim of each
+pool a build again. After an end that records no failure, the runs that were held wait
 on no run: the next claim gives them the image where one was recorded, else gives one of
 them the build. The check and the projection's end of a run that builds
 hold the connections and then the collections of its target that name an
