@@ -3350,7 +3350,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
                "Run Explore again."},
             {"build_config_refused",
              "The development container configuration of acme/shop asks for something Qory does not build, " <>
-               "for example dockerComposeFile. Change it to name an image or a Dockerfile; " <>
+               "for example dockerComposeFile. Change it; " <>
                "run #15's log shows what was refused. Run Explore again."},
             {"build_commands_failed",
              "A build command in the development container configuration of acme/shop failed. " <>

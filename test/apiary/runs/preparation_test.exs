@@ -1631,8 +1631,8 @@ defmodule Apiary.Runs.PreparationTest do
                "branch, for example .devcontainer/devcontainer.json."},
             {"build_config_refused",
              "The development container configuration of acme/shop asks for something Qory " <>
-               "does not build, for example dockerComposeFile. Change it to name an image or " <>
-               "a Dockerfile; run #{n}'s log shows what was refused."},
+               "does not build, for example dockerComposeFile. Change it; " <>
+               "run #{n}'s log shows what was refused."},
             {"build_commands_failed",
              "A build command in the development container configuration of acme/shop " <>
                "failed. Fix it; run #{n}'s log shows which command and why."},

@@ -2279,7 +2279,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   “acme/shop has no development container configuration. Add one on its default branch,
   for example .devcontainer/devcontainer.json.”; “The development container
   configuration of acme/shop asks for something Qory does not build, for example
-  dockerComposeFile. Change it to name an image or a Dockerfile; run #15's log shows what
+  dockerComposeFile. Change it; run #15's log shows what
   was refused.”; “A build command in the development container configuration of
   acme/shop failed. Fix it; run #15's log shows which command and why.” For Qory's side
   it reads “Qory could not prepare the environment for repository acme/shop. Nothing in

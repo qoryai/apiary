@@ -1276,7 +1276,7 @@ defmodule Apiary.Runs.Preparation do
        when is_binary(target),
        do:
          gettext(
-           "The development container configuration of %{target} asks for something Qory does not build, for example dockerComposeFile. Change it to name an image or a Dockerfile; run %{run}'s log shows what was refused.",
+           "The development container configuration of %{target} asks for something Qory does not build, for example dockerComposeFile. Change it; run %{run}'s log shows what was refused.",
            target: target,
            run: Run.number_ref(run)
          )

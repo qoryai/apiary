@@ -22451,7 +22451,7 @@ msgstr ""
 #: lib/apiary/runs/preparation.ex
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "The development container configuration of %{target} asks for something Qory does not build, for example dockerComposeFile. Change it to name an image or a Dockerfile; run %{run}'s log shows what was refused."
+msgid "The development container configuration of %{target} asks for something Qory does not build, for example dockerComposeFile. Change it; run %{run}'s log shows what was refused."
 msgstr ""
 
 #: lib/apiary_web/live/policy_live/common.ex
@@ -23339,7 +23339,7 @@ msgstr "The run did not start, because target %{target} is among the repositorie
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "The run did not start, because the development container configuration of %{target} asks for something Qory does not build, for example dockerComposeFile. Change it to name an image or a Dockerfile; run %{run}'s log shows what was refused."
+msgid "The run did not start, because the development container configuration of %{target} asks for something Qory does not build, for example dockerComposeFile. Change it; run %{run}'s log shows what was refused."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex

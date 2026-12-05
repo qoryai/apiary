@@ -374,7 +374,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
     defp side_line("build_config_refused", path, number),
       do:
         "the development container configuration of #{path} asks for something Qory does not build, " <>
-          "for example dockerComposeFile. Change it to name an image or a Dockerfile; " <>
+          "for example dockerComposeFile. Change it; " <>
           "run ##{number}'s log shows what was refused."
 
     defp side_line("build_commands_failed", path, number),

@@ -2796,7 +2796,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
     .devcontainer/devcontainer.json.";
   - `build_config_refused`: "The development container configuration of
     northwind/storefront asks for something Qory does not build, for example
-    dockerComposeFile. Change it to name an image or a Dockerfile; run #128's log shows
+    dockerComposeFile. Change it; run #128's log shows
     what was refused.";
   - `build_commands_failed`: "A build command in the development container configuration
     of northwind/storefront failed. Fix it; run #128's log shows which command and why.";
@@ -2823,7 +2823,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
     .devcontainer/devcontainer.json.";
   - `build_config_refused`: "it did not start, because the development container
     configuration of northwind/storefront asks for something Qory does not build, for
-    example dockerComposeFile. Change it to name an image or a Dockerfile; run #128's log
+    example dockerComposeFile. Change it; run #128's log
     shows what was refused.";
   - `build_commands_failed`: "it did not start, because a build command in the
     development container configuration of northwind/storefront failed. Fix it; run

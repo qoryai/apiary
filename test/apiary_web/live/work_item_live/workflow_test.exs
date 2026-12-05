@@ -7083,7 +7083,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       do: [
         "The run stopped: it did not start, because the development container configuration of " <>
           "acme/shop asks for something Qory does not build, for example dockerComposeFile. " <>
-          "Change it to name an image or a Dockerfile; run ##{number}'s log shows what was refused.",
+          "Change it; run ##{number}'s log shows what was refused.",
         "The run stopped: it did not start, because a build command in the development container " <>
           "configuration of acme/shop failed. Fix it; run ##{number}'s log shows which command and why."
       ]

@@ -8072,7 +8072,7 @@ defmodule ApiaryWeb.WorkItemComponents do
 
       :config_refused ->
         rich_gettext(
-          "The development container configuration of %{target} asks for something Qory does not build, for example dockerComposeFile. Change it to name an image or a Dockerfile; run %{run}'s log shows what was refused.",
+          "The development container configuration of %{target} asks for something Qory does not build, for example dockerComposeFile. Change it; run %{run}'s log shows what was refused.",
           target: build.target,
           run: build_run_ref(build)
         )
