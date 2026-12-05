@@ -6,7 +6,7 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
   # delete it again before they end; the adapters, which outlive an organisation, by what
   # they made.
   #
-  # The rules under test: an end of a run that is not a prebuild holds its work item
+  # The rules under test: an end of a run that builds nothing holds its work item
   # `FOR KEY SHARE` first, as a release holds it `FOR UPDATE` first; then every end locks
   # the run of the queue, then the registered run, then writes the dispatches. So the ends
   # these tests start together take turns: the backstop with an exit's projection; the
@@ -16,12 +16,12 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
   # them deadlocks: the tests of a release and an exit's end also assert that no
   # statement on any connection fails with `deadlock_detected` (40P01). A release after
   # the handover is refused `machine_exists`, or `gone` once the run ended, and ends
-  # nothing. For a prebuild handed over, the lost-run check holds its target's collections
-  # `FOR SHARE`, then the work items whose runs wait for its build `FOR KEY SHARE`, then
-  # its environment record, before the run of the queue, as a release holds the record:
-  # so the check takes turns with a release at the record, and with a claim, which never
-  # takes a run held for the build; the record keeps the end that decided, and none of
-  # them deadlocks. What a run gave is stored by its end or by a settle
+  # nothing. For a run handed over that builds its target's environment image, the
+  # lost-run check holds its target's collections `FOR SHARE`, then its work item and the
+  # work items whose runs wait for its build `FOR UPDATE`, then its environment record,
+  # before the run of the queue, as a release holds the work item: so the check takes
+  # turns with a release at the work item, and with a claim, which never takes a run held
+  # for the build; the record keeps the end that decided, and none of them deadlocks. What a run gave is stored by its end or by a settle
   # (`Apiary.Dispatches.Settle`), which locks the run of the queue alone: it takes turns
   # with a projection and the lost-run check there, and what is stored is the same
   # whichever comes first.
@@ -241,7 +241,7 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
     end
   end
 
-  describe "a prebuild lost after its handover" do
+  describe "a run that builds, lost after its handover" do
     @describetag needs: [:factory, :registry]
 
     # A pool with a gateway, whose keys' public halves, and the adapters and entries its
@@ -284,47 +284,42 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
       %{place: place, collections_made: made}
     end
 
-    # A collection, the pool's environment record of it, `env-1` queued and a good build
-    # kept, and a prebuild of it claimed, said started and handed over, its gateway not
-    # yet attached: committed.
-    defp prebuild_handed_over!(ctx) do
-      collection = collection_fixture(ctx.scope)
-      Agent.update(ctx.collections_made, &[collection.adapter_id | &1])
+    # A run of a fresh work item whose target a fresh collection names with `env-1`, given
+    # the build by its claim, said started and handed over, its gateway not yet attached;
+    # then the record its claim made keeps a good build of `env-1` from before, for no
+    # target: committed.
+    defp builder_handed_over!(ctx) do
+      build = build_handed_over!(ctx.scope, ctx.place.key)
+      Agent.update(ctx.collections_made, &[build.collection.adapter_id | &1])
+      Agent.update(ctx.made, &%{&1 | adapters: [build.work_item.adapter_id | &1.adapters]})
+      record = from(r in Record, where: r.source_collection_id == ^build.collection.id)
 
-      record =
-        Repo.insert!(%Record{
-          organisation_id: ctx.scope.organisation.id,
-          workspace_id: ctx.scope.workspace.id,
-          pool_id: ctx.place.pool.id,
-          source_collection_id: collection.id,
-          image: @image,
-          size: 734_003_200,
-          commit: "9c1e4a7b",
-          built_at: DateTime.utc_now(),
-          reported_ref: "env-1",
-          built_ref: "env-1"
-        })
-
-      {:ok, queued} =
-        Repo.transact(fn -> Dispatches.queue_prebuild(collection, ctx.place.pool, "env-1") end)
-
-      %{dispatch: dispatch, registered: run} = dispatched!(ctx.place.key)
-      assert dispatch.dispatch_run_id == queued.id
+      {1, _rows} =
+        Repo.update_all(record,
+          set: [
+            image: @image,
+            size: 734_003_200,
+            commit: "9c1e4a7b",
+            built_at: DateTime.utc_now(),
+            reported_ref: "env-1",
+            built_ref: "env-1"
+          ]
+        )
 
       %{
-        collection: collection,
-        record: record,
-        dispatch_run: queued,
-        dispatch: dispatch,
-        run: run
+        collection: build.collection,
+        record: Repo.one!(record),
+        dispatch_run: build.dispatch_run,
+        dispatch: build.dispatch,
+        run: build.run
       }
     end
 
-    # The lost-run check past the prebuild's attach_by.
-    defp lose_prebuild(handed),
+    # The lost-run check past the building run's attach_by.
+    defp lose_build(handed),
       do: fn -> RunEnd.lose(DateTime.add(handed.run.attach_by, 1, :second)) end
 
-    defp release_prebuild(ctx, handed) do
+    defp release_build(ctx, handed) do
       fn ->
         Dispatches.release(ctx.place.key, handed.dispatch.public_id, %{
           reason: @reason
@@ -332,27 +327,21 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
       end
     end
 
-    # A waiting run of a fresh work item in Explore whose target is the prebuild's
+    # A waiting run of a fresh work item in Explore whose target is the building run's
     # collection's: held for the pool's build of it.
     defp held!(ctx, handed) do
-      work_item =
-        Apiary.WorkItemsFixtures.work_item_fixture(ctx.scope, %{
-          target_system: handed.collection.target_system,
-          target_path: handed.collection.target_path
-        })
-
+      work_item = target_work_item!(ctx.scope, handed.collection)
       Agent.update(ctx.made, &%{&1 | adapters: [work_item.adapter_id | &1.adapters]})
-      {:ok, run} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
-      run
+      Repo.one!(from r in DispatchRun, where: r.work_item_id == ^work_item.id)
     end
 
-    # The prebuilds of the collection that wait end, so the next round's claim takes the
-    # prebuild that round queues.
-    defp end_waiting!(handed) do
+    # The runs of the workspace's queue that wait end, so the next round's claim takes the
+    # run that round queues.
+    defp end_waiting!(ctx) do
       {_count, _rows} =
         Repo.update_all(
           from(r in DispatchRun,
-            where: r.source_collection_id == ^handed.collection.id,
+            where: r.workspace_id == ^ctx.scope.workspace.id,
             where: fragment("? = 'waiting'", r.state)
           ),
           set: [state: :ended, end_cause: :collection_ended]
@@ -369,13 +358,15 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
       record
     end
 
-    # The runs of the queue of the prebuild's collection for its pool, oldest first: the
-    # end of a first loss of the collection's ref queues one more.
+    # The runs of the queue that build the collection for the pool, and those of the step
+    # `prebuild`, oldest first: the building run alone, as no end queues a build.
     defp runs_of(handed) do
       Repo.all(
         from r in DispatchRun,
-          where: r.source_collection_id == ^handed.collection.id,
-          where: r.pool_id == ^handed.dispatch_run.pool_id,
+          where:
+            (r.source_collection_id == ^handed.collection.id and
+               r.pool_id == ^handed.dispatch_run.pool_id) or
+              (r.step == "prebuild" and r.workspace_id == ^handed.dispatch_run.workspace_id),
           order_by: [r.inserted_at, r.id]
       )
     end
@@ -383,10 +374,10 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
     test "and a release at once: the check decides, the release ends nothing, none deadlocks",
          ctx do
       for _round <- 1..4 do
-        handed = prebuild_handed_over!(ctx)
+        handed = builder_handed_over!(ctx)
 
         [lost, released] =
-          together([lose_prebuild(handed), release_prebuild(ctx, handed)])
+          together([lose_build(handed), release_build(ctx, handed)])
 
         assert lost != []
         assert released in [{:error, :machine_exists}, {:error, :gone}]
@@ -395,11 +386,7 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
         assert %Record{failure_cause: :lost, failure_reason: nil, lost_ref: "env-1"} =
                  record_kept!(handed)
 
-        assert [
-                 %DispatchRun{state: :ended},
-                 %DispatchRun{state: :waiting, environment_ref: "env-1"}
-               ] =
-                 runs_of(handed)
+        assert [%DispatchRun{state: :ended}] = runs_of(handed)
 
         assert Slots.held(ctx.place.pool.id) == 1
 
@@ -409,34 +396,36 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
           })
 
         assert Slots.held(ctx.place.pool.id) == 0
-        end_waiting!(handed)
+        end_waiting!(ctx)
       end
     end
 
-    test "the check first: the release waits on the record, then is gone", ctx do
-      handed = prebuild_handed_over!(ctx)
+    test "the check first: the release waits on the work item, then is gone", ctx do
+      handed = builder_handed_over!(ctx)
 
-      {first, first_pid} = hold(lose_prebuild(handed))
+      {first, first_pid} = hold(lose_build(handed))
       assert first.result != []
 
-      second = start(release_prebuild(ctx, handed))
+      second = start(release_build(ctx, handed))
       await_blocked(second.backend, first_pid)
+      assert statement(second.backend) =~ ~s(FROM "work_items")
       commit(first)
 
       assert Task.await(second.task) == {:error, :gone}
       assert end_cause(handed) == :lost
       assert %Record{failure_cause: :lost, failure_reason: nil} = record_kept!(handed)
-      assert [%DispatchRun{state: :ended}, %DispatchRun{state: :waiting}] = runs_of(handed)
+      assert [%DispatchRun{state: :ended}] = runs_of(handed)
     end
 
-    test "the release first: the check waits on the record, then loses the run", ctx do
-      handed = prebuild_handed_over!(ctx)
+    test "the release first: the check waits on the work item, then loses the run", ctx do
+      handed = builder_handed_over!(ctx)
 
-      {first, first_pid} = hold(release_prebuild(ctx, handed))
+      {first, first_pid} = hold(release_build(ctx, handed))
       assert first.result == {:error, :machine_exists}
 
-      second = start(lose_prebuild(handed))
+      second = start(lose_build(handed))
       await_blocked(second.backend, first_pid)
+      assert statement(second.backend) =~ ~s(FROM "work_items")
       commit(first)
 
       assert Task.await(second.task) != []
@@ -445,12 +434,12 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
     end
 
     test "the check holds the record before the run of the queue", ctx do
-      handed = prebuild_handed_over!(ctx)
+      handed = builder_handed_over!(ctx)
 
       {first, first_pid} =
         hold(fn -> Environments.lock_record(ctx.place.pool.id, handed.collection.id) end)
 
-      second = start(lose_prebuild(handed))
+      second = start(lose_build(handed))
       await_blocked(second.backend, first_pid)
 
       # Waiting on the record, the check holds nothing of the run of the queue yet.
@@ -473,7 +462,7 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
     test "a second loss and a claim at once: the held runs end build_failed once, and the claim takes none",
          ctx do
       for _round <- 1..4 do
-        handed = prebuild_handed_over!(ctx)
+        handed = builder_handed_over!(ctx)
 
         {1, _rows} =
           Repo.update_all(from(r in Record, where: r.id == ^handed.record.id),
@@ -483,7 +472,7 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
         held = for _ <- 1..2, do: held!(ctx, handed)
 
         sides = [
-          fn -> {:lost, lose_prebuild(handed).()} end,
+          fn -> {:lost, lose_build(handed).()} end,
           fn ->
             {:claim, Apiary.DispatchedRunsFixtures.walked_claim(ctx.place.key, Dispatches.now())}
           end
@@ -505,12 +494,13 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
         end
 
         refute_received {:deadlock, _query}
+        end_waiting!(ctx)
       end
     end
 
     test "the check of a second loss holds the work items of the held runs before the record",
          ctx do
-      handed = prebuild_handed_over!(ctx)
+      handed = builder_handed_over!(ctx)
 
       {1, _rows} =
         Repo.update_all(from(r in Record, where: r.id == ^handed.record.id),
@@ -525,7 +515,7 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
           Repo.one!(from w in WorkItem, where: w.id == ^run.work_item_id, lock: "FOR UPDATE")
         end)
 
-      second = start(lose_prebuild(handed))
+      second = start(lose_build(handed))
       await_blocked(second.backend, first_pid)
 
       assert %Record{} =
@@ -606,14 +596,13 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
 
     # The end holds the connections and the collections of the records of the image
     # `FOR SHARE`, then the work item `FOR UPDATE`, then the records `FOR UPDATE`, before
-    # the run of the queue; it clears the image, queues a prebuild of each collection,
-    # unless one of its ref waits, and queues the next run of the take in with one more
-    # attempt. A listing's part, which holds its connection `FOR UPDATE` and its
-    # collections `FOR NO KEY UPDATE`, a Rebuild, which holds the same rows as the end in
-    # the same order, a release and a close, which hold the work item `FOR UPDATE`, and a
-    # second end of the run take turns with it: none deadlocks, the run of the queue ends
-    # once, `run_ended`, the image is cleared, one prebuild waits for the pool, and one run
-    # of the work item waits, unless the work item was closed.
+    # the run of the queue; it clears the image and queues the next run of the take in
+    # with one more attempt, which the next claim gives the build. A listing's part, which
+    # holds its connection `FOR UPDATE` and its collections `FOR NO KEY UPDATE`, a Rebuild,
+    # which holds the same rows as the end in the same order, a release and a close, which
+    # hold the work item `FOR UPDATE`, and a second end of the run take turns with it: none
+    # deadlocks, the run of the queue ends once, `run_ended`, the image is cleared, no run
+    # builds it yet, and one run of the work item waits, unless the work item was closed.
     setup :attach_deadlocks
 
     setup ctx do
@@ -732,27 +721,29 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
       listing_part(key_scope, connection, [collection], ref)
     end
 
-    # The `environment_ref` of each prebuild of the collection that waits for the pool.
-    defp waiting_prebuilds(ctx, handed) do
+    # The runs of the queue that build the collection for the pool, waiting or claimed,
+    # and those of the step `prebuild` of the workspace: none until a claim gives a run the
+    # build.
+    defp builds(ctx, handed) do
       Repo.all(
         from r in DispatchRun,
-          where: r.source_collection_id == ^handed.collection.id,
-          where: r.pool_id == ^ctx.pool.id and r.state == :waiting,
-          select: r.environment_ref
+          where:
+            (r.source_collection_id == ^handed.collection.id and r.pool_id == ^ctx.pool.id and
+               r.state in [:waiting, :claimed]) or
+              (r.step == "prebuild" and r.workspace_id == ^ctx.scope.workspace.id)
       )
     end
 
-    # The run of the queue ended once, `run_ended`, the image cleared, one prebuild
-    # waiting for one of `refs`, the next run of the work item waiting, attempt 2 of 4,
-    # unless `requeued` is false, and no deadlock on any connection. The collection then
-    # has no `environment_ref`, and what waits of it and of the work item ends, so the
-    # next round's claim takes its explore run and its Rebuild queues nothing for this
+    # The run of the queue ended once, `run_ended`, the image cleared, no run that builds
+    # it, the next run of the work item waiting, attempt 2 of 4, with no build yet, unless
+    # `requeued` is false, and no deadlock on any connection. The collection then has no
+    # `environment_ref`, and what waits of it and of the work item ends, so the next
+    # round's claim takes its explore run and its Rebuild marks nothing for this
     # collection.
-    defp missing_ended!(ctx, handed, refs, requeued \\ true) do
+    defp missing_ended!(ctx, handed, requeued \\ true) do
       assert {:run_ended, %Run{}} = ended!(ctx, handed)
       assert %Record{image: nil, built_queued_at: nil} = Repo.get!(Record, handed.record.id)
-      assert [ref] = waiting_prebuilds(ctx, handed)
-      assert ref in List.wrap(refs)
+      assert builds(ctx, handed) == []
       refute_received {:deadlock, _query}
 
       waiting =
@@ -763,7 +754,11 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
         )
 
       if requeued,
-        do: assert([%DispatchRun{attempt: 2, of: 4, image_requeue: true}] = waiting),
+        do:
+          assert(
+            [%DispatchRun{attempt: 2, of: 4, image_requeue: true, environment_ref: nil}] =
+              waiting
+          ),
         else: assert(waiting == [])
 
       {1, _rows} =
@@ -810,10 +805,10 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
       commit(first)
 
       assert {:ok, %Run{}} = Task.await(second.task)
-      missing_ended!(ctx, handed, "env-2")
+      missing_ended!(ctx, handed)
     end
 
-    test "a claim that takes the run counter, then makes the record of the build it queues: the end takes the counter before it writes the record, none deadlocks",
+    test "and a claim at once that gives a held run the build: none deadlocks, one run builds",
          ctx do
       for round <- 1..6 do
         handed = missing_handed_over!(ctx)
@@ -821,31 +816,24 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
         collection = from(c in Collection, where: c.id == ^handed.collection.id)
 
         # The collection's ref moves on to `env-2`, so the record's build, of `env-1`, no
-        # longer serves it: a run of its target waits, held for the pool's build, and a
-        # claim queues that build and inserts its record, which is there.
+        # longer serves it: a run of its target waits, and a claim gives it the build of
+        # `env-2` and inserts the record where there is none: it is there, and the end
+        # holds it `FOR UPDATE` and clears its image (`Apiary.Environments.forget_image/3`).
+        # The claim takes no run number: the run took one when it was queued
+        # (`Apiary.Dispatches.Queued`).
         {1, _rows} = Repo.update_all(collection, set: [environment_ref: "env-2"])
         held = held!(ctx, handed)
+        :ok = walks_resolved!()
 
-        # A registration's run number, held open: it holds the workspace's run counter.
-        {numbered, numbered_backend} =
-          hold(fn -> Apiary.Runs.Number.next(ctx.scope.workspace) end)
+        [claimed, projected] =
+          together([
+            fn -> Dispatches.claim(ctx.key, Dispatches.now()) end,
+            fn -> Projector.project(handed.run) end
+          ])
 
-        # The claim waits at the counter, before it makes the record; the end, which
-        # holds the record, waits there too, before it writes the record
-        # (`Apiary.Environments.forget_image/3`). Once the counter is let go, either
-        # takes it first. An end that wrote the record before it took the counter would
-        # keep the claim's insert of the record waiting on it, while it waited on the
-        # claim for the counter (`deadlock_detected`).
-        claim = start(fn -> Dispatches.claim(ctx.key, Dispatches.now()) end)
-        await_blocked(claim.backend, numbered_backend)
-        ended = start(fn -> Projector.project(handed.run) end)
-        await_blocked(ended.backend, numbered_backend)
-        commit(numbered)
-
-        claimed = Task.await(claim.task, 10_000)
-        projected = Task.await(ended.task, 10_000)
         refute_received {:deadlock, _query}
-        assert {:ok, _claimed} = claimed, "round #{round}"
+        assert {:ok, %{run: %DispatchRun{id: claimed_id}}} = claimed, "round #{round}"
+        assert claimed_id == held.id, "round #{round}"
         assert {:ok, %Run{}} = projected, "round #{round}"
 
         # The run of the queue ended once, `run_ended`, and the record's image is cleared.
@@ -854,7 +842,8 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
 
         assert %Record{image: nil} = Repo.get!(Record, handed.record.id)
 
-        # The builds of the collection for the pool are of `env-2`, and one waits at most.
+        # The runs that build the collection for the pool are of `env-2`: the one the
+        # claim took, and none waits.
         builds =
           Repo.all(
             from r in DispatchRun,
@@ -863,9 +852,7 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
               select: {r.state, r.environment_ref}
           )
 
-        assert [_ | _] = builds
-        assert Enum.all?(builds, &(elem(&1, 1) == "env-2"))
-        assert Enum.count(builds, &(elem(&1, 0) == :waiting)) <= 1
+        assert [{:claimed, "env-2"}] = builds
 
         # What waits or is claimed of the collection and of the held run ends, and the
         # collection has no `environment_ref`, so the next round starts clean.
@@ -884,7 +871,7 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
       end
     end
 
-    test "and a part at once: none deadlocks, one prebuild waits", ctx do
+    test "and a part at once: none deadlocks, the next run waits", ctx do
       for _round <- 1..4 do
         handed = missing_handed_over!(ctx)
         missing_exit!(handed)
@@ -893,11 +880,11 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
           together([fn -> Projector.project(handed.run) end, part(handed, "env-2")])
 
         assert {:ok, %Run{}} = projected
-        missing_ended!(ctx, handed, ~w(env-1 env-2))
+        missing_ended!(ctx, handed)
       end
     end
 
-    test "and a Rebuild at once: none deadlocks, one prebuild waits", ctx do
+    test "and a Rebuild at once: none deadlocks, the next run waits", ctx do
       for _round <- 1..4 do
         handed = missing_handed_over!(ctx)
         missing_exit!(handed)
@@ -910,7 +897,7 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
 
         assert {:ok, %Run{}} = projected
         assert rebuilt in [{:ok, 0}, {:ok, 1}]
-        missing_ended!(ctx, handed, "env-1")
+        missing_ended!(ctx, handed)
       end
     end
 
@@ -933,7 +920,7 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
                  &(&1 in [{:error, :machine_exists}, {:error, :gone}])
                )
 
-        missing_ended!(ctx, handed, "env-1")
+        missing_ended!(ctx, handed)
       end
     end
 
@@ -951,7 +938,7 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
 
         assert {:ok, %Run{}} = projected
         assert {:ok, %WorkItem{state: :closed}} = closed
-        missing_ended!(ctx, handed, "env-1", false)
+        missing_ended!(ctx, handed, false)
       end
     end
 
@@ -969,7 +956,7 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
 
         answers = together(Enum.take(sides, sides(length(sides))))
         assert {:projection, {:ok, %Run{}}} = List.keyfind(answers, :projection, 0)
-        missing_ended!(ctx, handed, "env-1")
+        missing_ended!(ctx, handed)
       end
     end
 
@@ -980,7 +967,7 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
         now = Dispatches.now()
 
         together([fn -> RunEnd.lose(now) end, fn -> RunEnd.lose(now) end])
-        missing_ended!(ctx, handed, "env-1")
+        missing_ended!(ctx, handed)
       end
     end
   end

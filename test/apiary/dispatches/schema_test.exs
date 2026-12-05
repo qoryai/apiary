@@ -88,6 +88,12 @@ defmodule Apiary.Dispatches.SchemaTest do
   @drop_columns_version 20_261_118_162_200
   @drop_columns Apiary.Repo.Migrations.DropARunSOneProviderColumns
 
+  # The later migration that lets a run of a work item build its environment image, whose
+  # down brings back the index of waiting prebuilds that `@hold`'s down drops: down first,
+  # and left down, as `@hold` is.
+  @build_version 20_261_205_100_000
+  @build Apiary.Repo.Migrations.BuildTheEnvironmentInTheRunThatNeedsIt
+
   # The later migration that keeps the sessions of a shared run, whose table links to the
   # runs of the queue: down first, up last.
   @sessions_version 20_261_118_130_000
@@ -135,7 +141,8 @@ defmodule Apiary.Dispatches.SchemaTest do
           {@switch_valid_version, @switch_valid, "validate_a_switch_as_a_resolution"},
           {@sessions_version, @sessions, "keep_the_sessions_of_a_shared_run"},
           {@records_version, @records, "keep_a_record_of_each_session_of_a_run"},
-          {@drop_columns_version, @drop_columns, "drop_a_run_s_one_provider_columns"}
+          {@drop_columns_version, @drop_columns, "drop_a_run_s_one_provider_columns"},
+          {@build_version, @build, "build_the_environment_in_the_run_that_needs_it"}
         ],
         not Code.ensure_loaded?(migration) do
       Application.app_dir(:apiary, "priv/repo/migrations")
@@ -177,6 +184,28 @@ defmodule Apiary.Dispatches.SchemaTest do
   defp queued!(scope, attrs \\ %{}) do
     {:ok, run} = queue(scope, attrs)
     run
+  end
+
+  # A run of the step `prebuild` from before, of a fresh collection and pool of the scope's
+  # workspace: ended, as every one is now (`Apiary.RunListFixtures.queue_run!/3`).
+  defp prebuild!(%Scope{workspace: workspace} = scope) do
+    %{pool: pool} = pool!(scope)
+    now = now()
+
+    %DispatchRun{
+      organisation_id: workspace.organisation_id,
+      workspace_id: workspace.id,
+      step: DispatchRun.prebuild(),
+      run_id: Ecto.UUID.generate(),
+      source_collection_id: collection_fixture(scope).id,
+      pool_id: pool.id,
+      environment_ref: "env-1",
+      environment_ref_at: now,
+      queued_at: now,
+      state: :ended,
+      end_cause: :superseded
+    }
+    |> Repo.insert!()
   end
 
   # A pool of the scope's workspace and a key of it.
@@ -473,18 +502,7 @@ defmodule Apiary.Dispatches.SchemaTest do
 
     @tag needs: :factory
     test "a prebuild has no outcome, whatever its end", %{scope: scope} do
-      %{pool: pool} = pool!(scope)
-      collection = collection_fixture(scope)
-
-      {:ok, run} =
-        %DispatchRun{organisation_id: scope.organisation.id, workspace_id: scope.workspace.id}
-        |> DispatchRun.prebuild_changeset(%{
-          source_collection_id: collection.id,
-          pool_id: pool.id,
-          environment_ref: "env-1",
-          queued_at: now()
-        })
-        |> Repo.insert()
+      run = prebuild!(scope)
 
       for cause <- ~w(run_ended variables_invalid inputs_invalid) do
         assert %{num_rows: 1} =
@@ -529,64 +547,28 @@ defmodule Apiary.Dispatches.SchemaTest do
     end
 
     @tag needs: :factory
-    test "a prebuild: no work item nor take in, a collection and a pool of its workspace",
-         %{scope: scope} do
-      %{pool: pool} = pool!(scope)
-      collection = collection_fixture(scope)
-
-      prebuild = fn attrs ->
-        %DispatchRun{organisation_id: scope.organisation.id, workspace_id: scope.workspace.id}
-        |> DispatchRun.prebuild_changeset(
-          Enum.into(attrs, %{
-            source_collection_id: collection.id,
-            pool_id: pool.id,
-            environment_ref: "env-1",
-            queued_at: now()
-          })
-        )
-        |> Repo.insert()
-      end
-
-      assert {:ok, run} = prebuild.(%{})
+    test "a prebuild: ended, no work item nor take in, a collection and a pool", %{
+      scope: scope
+    } do
+      run = prebuild!(scope)
       assert %DispatchRun{step: "prebuild", work_item_id: nil, take_in: nil} = run
-
-      for {attrs, field} <- [
-            {%{environment_ref: ""}, :environment_ref},
-            {%{environment_ref: String.duplicate("é", 201)}, :environment_ref},
-            {%{source_collection_id: nil}, :source_collection_id},
-            {%{pool_id: nil}, :pool_id}
-          ] do
-        assert {:error, changeset} = prebuild.(attrs)
-        assert Keyword.has_key?(changeset.errors, field), inspect({attrs, changeset.errors})
-      end
-
-      # A pool of another workspace, and a collection of another organisation.
-      elsewhere = workspace_fixture(scope.organisation)
-      %{pool: theirs} = pool!(%{scope | workspace: elsewhere})
-      assert {:error, changeset} = prebuild.(%{pool_id: theirs.id})
-      assert {"does not exist", _} = changeset.errors[:pool_id]
-
-      %{scope: other} = sign_up_fixture()
-
-      assert {:error, changeset} =
-               prebuild.(%{source_collection_id: collection_fixture(other).id})
-
-      assert {"does not exist", _} = changeset.errors[:source_collection_id]
-
-      # The database holds the shape of each step.
       explore = queued!(scope)
       work_item_id = Ecto.UUID.dump!(explore.work_item_id)
 
+      # The database holds the shape of each step: a prebuild is no longer queued,
+      # claimed or handed over.
       for {id, assignments, params} <- [
+            {run.id, "state = 'waiting', end_cause = NULL", []},
+            {run.id, "state = 'claimed', end_cause = NULL", []},
+            {run.id, "state = 'handed_over', end_cause = NULL", []},
             {run.id, "work_item_id = $2, take_in = 1, attempt = 1, of = 3", [work_item_id]},
             {run.id, "take_in = 1", []},
             {run.id, "environment_ref = NULL, environment_ref_at = NULL", []},
             {run.id, "environment_ref = ''", []},
+            {run.id, "environment_ref = $2", [String.duplicate("é", 201)]},
             {run.id, "source_collection_id = NULL", []},
             {run.id, "pool_id = NULL", []},
             {run.id, "step = 'explore'", []},
-            {explore.id, "pool_id = $2", [Ecto.UUID.dump!(pool.id)]},
-            {explore.id, "environment_ref = 'env-1', environment_ref_at = now()", []},
             {explore.id, "step = 'prebuild'", []}
           ] do
         refused("dispatch_runs_step_shape_check", fn ->
@@ -594,17 +576,96 @@ defmodule Apiary.Dispatches.SchemaTest do
         end)
       end
 
-      # A prebuild has when it took its environment_ref, and a run without one has none.
-      assert run.environment_ref_at == run.queued_at
+      # A prebuild has when it took its environment_ref.
+      refused("dispatch_runs_environment_ref_at_check", fn ->
+        update!("dispatch_runs", run.id, "environment_ref_at = NULL", [])
+      end)
+    end
 
-      for {id, assignments} <- [
-            {run.id, "environment_ref_at = NULL"},
-            {explore.id, "environment_ref_at = now()"}
+    @tag needs: :factory
+    test "a run of a work item has the collection, the pool and the ref it builds, all three or none",
+         %{scope: scope} do
+      %{pool: pool} = pool!(scope)
+      collection = Ecto.UUID.dump!(collection_fixture(scope).id)
+      pool_id = Ecto.UUID.dump!(pool.id)
+      run = queued!(scope)
+      assert %DispatchRun{source_collection_id: nil, pool_id: nil, environment_ref: nil} = run
+
+      all =
+        "source_collection_id = $2, pool_id = $3, environment_ref = 'env-1', " <>
+          "environment_ref_at = now()"
+
+      assert %{num_rows: 1} = update!("dispatch_runs", run.id, all, [collection, pool_id])
+
+      assert %DispatchRun{environment_ref: "env-1", environment_ref_at: %DateTime{}} =
+               built = Repo.get!(DispatchRun, run.id)
+
+      assert DispatchRun.builds?(built)
+
+      none =
+        "source_collection_id = NULL, pool_id = NULL, environment_ref = NULL, " <>
+          "environment_ref_at = NULL"
+
+      assert %{num_rows: 1} = update!("dispatch_runs", run.id, none)
+      refute DispatchRun.builds?(Repo.get!(DispatchRun, run.id))
+
+      # Some but not all, or a ref out of its bounds.
+      for {assignments, params} <- [
+            {"source_collection_id = $2", [collection]},
+            {"pool_id = $2", [pool_id]},
+            {"environment_ref = 'env-1', environment_ref_at = now()", []},
+            {"source_collection_id = $2, environment_ref = 'env-1', environment_ref_at = now()",
+             [collection]},
+            {"pool_id = $2, environment_ref = 'env-1', environment_ref_at = now()", [pool_id]},
+            {"source_collection_id = $2, pool_id = $3, environment_ref = '', " <>
+               "environment_ref_at = now()", [collection, pool_id]},
+            {"source_collection_id = $2, pool_id = $3, environment_ref = $4, " <>
+               "environment_ref_at = now()", [collection, pool_id, String.duplicate("é", 201)]}
           ] do
-        refused("dispatch_runs_environment_ref_at_check", fn ->
-          update!("dispatch_runs", id, assignments, [])
+        refused("dispatch_runs_step_shape_check", fn ->
+          update!("dispatch_runs", run.id, assignments, params)
         end)
       end
+
+      # A run has when it took its environment_ref, and a run without one has none.
+      for assignments <- [
+            "environment_ref_at = now()",
+            "source_collection_id = $2, pool_id = $3, environment_ref = 'env-1'"
+          ] do
+        refused("dispatch_runs_environment_ref_at_check", fn ->
+          params = if assignments =~ "$2", do: [collection, pool_id], else: []
+          update!("dispatch_runs", run.id, assignments, params)
+        end)
+      end
+
+      # A pool of another workspace, and a collection of another organisation.
+      elsewhere = workspace_fixture(scope.organisation)
+      %{pool: theirs} = pool!(%{scope | workspace: elsewhere})
+
+      assert_raise Postgrex.Error, ~r/node is of its workspace/, fn ->
+        update!("dispatch_runs", run.id, all, [collection, Ecto.UUID.dump!(theirs.id)])
+      end
+
+      %{scope: other} = sign_up_fixture()
+      theirs = Ecto.UUID.dump!(collection_fixture(other).id)
+
+      refused("dispatch_runs_source_collection_id_fkey", fn ->
+        update!("dispatch_runs", run.id, all, [theirs, pool_id])
+      end)
+    end
+
+    @tag needs: :factory
+    test "a run of a work item with the collection and the pool it builds for, and no ref, is refused",
+         %{scope: scope} do
+      %{pool: pool} = pool!(scope)
+      run = queued!(scope)
+
+      refused("dispatch_runs_step_shape_check", fn ->
+        update!("dispatch_runs", run.id, "source_collection_id = $2, pool_id = $3", [
+          Ecto.UUID.dump!(collection_fixture(scope).id),
+          Ecto.UUID.dump!(pool.id)
+        ])
+      end)
     end
 
     test "stays in its workspace when its work item moves to another", %{scope: scope} do
@@ -1117,6 +1178,7 @@ defmodule Apiary.Dispatches.SchemaTest do
   @options [log: false, migration_lock: false]
 
   defp down! do
+    assert :ok = Ecto.Migrator.down(Repo, @build_version, @build, @options)
     assert :ok = Apiary.OneProviderColumns.back!()
     assert :ok = Ecto.Migrator.down(Repo, @records_version, @records, @options)
     assert :ok = Ecto.Migrator.down(Repo, @sessions_version, @sessions, @options)
@@ -1183,6 +1245,10 @@ defmodule Apiary.Dispatches.SchemaTest do
     Repo.query!(
       "ALTER TABLE dispatch_runs ADD COLUMN machine_type_was_default boolean NOT NULL DEFAULT false"
     )
+
+    # `Run` reads `registry_build_credential_sha256`, of the migration left down, on every
+    # read.
+    Repo.query!("ALTER TABLE runs ADD COLUMN registry_build_credential_sha256 bytea")
   end
 
   defp exists?(sql) do

@@ -1,17 +1,15 @@
 defmodule Apiary.Dispatches.ReleaseRacesTest do
   # The release of a claimed run of the queue (`Apiary.Dispatches.Release`) racing
   # another release, `dispatched`, the redemption of the run code, the run's exit,
-  # the lapse of the lease and the sweep, a close of its work item and a build queued for
-  # its collection's ref, each on a separate
+  # the lapse of the lease and the sweep, and a close of its work item, each on a separate
   # connection, outside the SQL sandbox, so each commits and each waits on the other's
   # locks as it would in production. Not async: what these tests commit is visible to
   # every other test while they run, and they delete it again before they end; the
   # adapters and the keys' public halves, which outlive an organisation, by what they
   # made.
   #
-  # The rules under test: a release holds its run's work item or environment record
-  # first, as the end by the run's exit holds the same row first (a work item
-  # `FOR KEY SHARE`, `Apiary.Dispatches.RunEnd`), then frees what lapsed of its run, then
+  # The rules under test: a release holds its run's work item first, as the end by the
+  # run's exit holds the same row first (`FOR KEY SHARE`, `Apiary.Dispatches.RunEnd`), then frees what lapsed of its run, then
   # locks the run of the queue, then its dispatch, as every end, `dispatched`, the
   # redemption and the sweep lock them; so a release and any of them take turns, whoever
   # comes second finds what the first wrote, one release acts, a release after the
@@ -23,16 +21,14 @@ defmodule Apiary.Dispatches.ReleaseRacesTest do
 
   import Ecto.Query
   import Apiary.DispatchedRunsFixtures
-  import Apiary.NodesFixtures
   import Apiary.Races
   import Apiary.WorkItemsFixtures
 
-  alias Apiary.{Dispatches, Edition, Environments, Repo, WorkItems}
+  alias Apiary.{Dispatches, Edition, Repo, WorkItems}
   alias Apiary.AccessKeys.{AccessKey, EnrolmentCode, PublicKey}
-  alias Apiary.Adapters.{Collection, Connection}
+  alias Apiary.Adapters.Connection
   alias Apiary.Audit.Entry
   alias Apiary.Dispatches.{Dispatch, DispatchRun, Slots}
-  alias Apiary.Environments.Record
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.Organisation
   alias Apiary.Runs.{Run, RunCode}
@@ -101,30 +97,6 @@ defmodule Apiary.Dispatches.ReleaseRacesTest do
     %{work_item: work_item, dispatch_run: queued, dispatch: dispatch, run: run, code: code}
   end
 
-  # A prebuild of a fresh collection, with the pool's environment record of it, claimed,
-  # before `dispatched`: committed.
-  defp prebuild_started!(ctx) do
-    collection = collection_fixture(ctx.scope)
-    made!(ctx, collection.adapter_id)
-
-    record =
-      Repo.insert!(%Record{
-        organisation_id: ctx.scope.organisation.id,
-        workspace_id: ctx.scope.workspace.id,
-        pool_id: ctx.pool.id,
-        source_collection_id: collection.id
-      })
-
-    {:ok, queued} =
-      Repo.transact(fn -> Dispatches.queue_prebuild(collection, ctx.pool, "env-1") end)
-
-    {:ok, %{dispatch: dispatch}} =
-      Apiary.DispatchedRunsFixtures.walked_claim(ctx.key, Dispatches.now())
-
-    assert dispatch.dispatch_run_id == queued.id
-    %{collection: collection, record: record, dispatch_run: queued, dispatch: dispatch}
-  end
-
   defp release(ctx, %{dispatch: dispatch}) do
     fn ->
       Dispatches.release(ctx.key, dispatch.public_id, %{reason: "The job could not start."})
@@ -152,17 +124,6 @@ defmodule Apiary.Dispatches.ReleaseRacesTest do
       Repo.transact(fn ->
         work_item = Repo.one!(from w in WorkItem, where: w.id == ^id, lock: "FOR UPDATE")
         WorkItems.close_locked([work_item], {:person, ctx.scope.user.id}, Dispatches.now())
-      end)
-    end
-  end
-
-  # A prebuild of the prebuild's collection and pool queued for its ref under the record's
-  # lock, as a Rebuild queues one.
-  defp queue_build(ctx, %{collection: %Collection{id: id}}) do
-    fn ->
-      Repo.transact(fn ->
-        _record = Environments.lock_record(ctx.pool.id, id)
-        Dispatches.queue_prebuild(Repo.get!(Collection, id), ctx.pool, "env-1")
       end)
     end
   end
@@ -435,80 +396,6 @@ defmodule Apiary.Dispatches.ReleaseRacesTest do
       assert Task.await(second.task) == {:error, :machine_exists}
       assert [%{state: :handed_over}] = runs_of(claimed)
       assert entries(claimed) == []
-    end
-  end
-
-  describe "a release of a prebuild and a build queued for its ref" do
-    @describetag needs: [:factory, :registry]
-
-    test "the build first: the release waits on the record, then is superseded by the run that waits",
-         ctx do
-      claimed = prebuild_started!(ctx)
-
-      {first, first_pid} = hold(queue_build(ctx, claimed))
-      assert {:ok, %DispatchRun{} = queued} = first.result
-
-      second = start(release(ctx, claimed))
-      await_blocked(second.backend, first_pid)
-      commit(first)
-
-      assert Task.await(second.task) == :ok
-      assert %DispatchRun{state: :ended, end_cause: :superseded} = queue_run!(claimed)
-
-      assert %DispatchRun{state: :waiting, environment_ref: "env-1"} =
-               Repo.get!(DispatchRun, queued.id)
-
-      released!(ctx, claimed)
-    end
-
-    test "the release first: the build waits on the record, then finds the run waiting again",
-         ctx do
-      claimed = prebuild_started!(ctx)
-
-      {first, first_pid} = hold(release(ctx, claimed))
-      assert first.result == :ok
-
-      second = start(queue_build(ctx, claimed))
-      await_blocked(second.backend, first_pid)
-      commit(first)
-
-      assert {:ok, %DispatchRun{id: id}} = Task.await(second.task)
-      assert id == claimed.dispatch_run.id
-
-      assert %DispatchRun{state: :waiting, environment_ref: "env-1"} = queue_run!(claimed)
-      released!(ctx, claimed)
-    end
-
-    test "at once, with the sweep, none deadlocks", ctx do
-      for _round <- 1..3 do
-        claimed = prebuild_started!(ctx)
-
-        [released, _queued, _swept] =
-          together([
-            release(ctx, claimed),
-            queue_build(ctx, claimed),
-            sweep(DateTime.utc_now())
-          ])
-
-        assert released == :ok
-        released!(ctx, claimed)
-
-        assert [%DispatchRun{environment_ref: "env-1"}] =
-                 Repo.all(
-                   from r in DispatchRun,
-                     where: r.source_collection_id == ^claimed.collection.id,
-                     where: fragment("? = 'waiting'", r.state)
-                 )
-
-        {_count, _rows} =
-          Repo.update_all(
-            from(r in DispatchRun,
-              where: r.source_collection_id == ^claimed.collection.id,
-              where: fragment("? = 'waiting'", r.state)
-            ),
-            set: [state: :ended, end_cause: :collection_ended]
-          )
-      end
     end
   end
 
