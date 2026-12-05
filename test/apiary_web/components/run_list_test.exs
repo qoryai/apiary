@@ -1286,9 +1286,9 @@ defmodule ApiaryWeb.RunListTest do
             {:harness, "Waiting until Qory Apiary reads the harness."},
             {:no_pool, "Waiting: no pool can take the run"},
             {{:no_fit, "large", "build-pool"}, "Waiting: no pool can start machine type large"},
-            {{:image, "acme/shop", :queued},
-             "Waiting for the environment image: a build of acme/shop is queued."},
-            {{:image, "acme/shop", :running},
+            {{:image, "acme/shop", {:running, %{number: 12, public_id: "rn_0123456789abcdef"}}},
+             "Waiting for the environment image: a build of acme/shop is running."},
+            {{:image, "acme/shop", {:running, %{number: nil, public_id: nil}}},
              "Waiting for the environment image: a build of acme/shop is running."},
             {{:image, "acme/shop", nil}, "Waiting for the environment image of acme/shop."},
             {{:busy, "build-pool", 3, 3},
@@ -1393,9 +1393,9 @@ defmodule ApiaryWeb.RunListTest do
                {"The image was not saved: this run has no registry address to check the " <>
                   "image against.", []}
 
-      assert line(:not_prebuild, {:support, "rn_0123456789abcdef"}) ==
-               {"The image was not saved: this run is not recorded as a prebuild handed over " <>
-                  "to a machine. Contact support with run rn_0123456789abcdef.", []}
+      assert line(:not_build, {:support, "rn_0123456789abcdef"}) ==
+               {"The image was not saved: this run is not recorded as a run that builds its " <>
+                  "environment image. Contact support with run rn_0123456789abcdef.", []}
     end
 
     test "a member that breaks its form, with its rule" do

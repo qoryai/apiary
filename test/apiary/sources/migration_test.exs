@@ -34,13 +34,19 @@ defmodule Apiary.Sources.MigrationTest do
   @records {20_261_118_161_000, Apiary.Repo.Migrations.KeepARecordOfEachSessionOfARun,
             "keep_a_record_of_each_session_of_a_run"}
 
+  # The later migration that builds the environment image in the run that needs it. It
+  # replaces the index of the waiting prebuilds that `@prebuilds` drops on its way down:
+  # down first, up last.
+  @build {20_261_205_100_000, Apiary.Repo.Migrations.BuildTheEnvironmentInTheRunThatNeedsIt,
+          "build_the_environment_in_the_run_that_needs_it"}
+
   @tables ~w(source_items source_item_comments source_item_listings)
   @functions ~w(source_item_public_id source_parts_valid source_texts_valid)
   @columns ~w(adapter_id item_id target_system target_path take_in declined_at declined_by_id)
 
   setup_all do
     for {version, migration, name} <-
-          [@items, @again, @listed, @left_out, @prebuilds, @hold, @declined, @records],
+          [@items, @again, @listed, @left_out, @prebuilds, @hold, @declined, @records, @build],
         not Code.ensure_loaded?(migration) do
       Application.app_dir(:apiary, "priv/repo/migrations")
       |> Path.join("#{version}_#{name}.exs")
@@ -91,6 +97,7 @@ defmodule Apiary.Sources.MigrationTest do
   defp check(name), do: key(name)
 
   test "down removes the tickets and the work item's new columns and keys; up brings them back" do
+    down!(@build)
     down!(@records)
     down!(@declined)
 
@@ -143,6 +150,7 @@ defmodule Apiary.Sources.MigrationTest do
     # The tables work as before.
     up!(@declined)
     up!(@records)
+    up!(@build)
     %{scope: scope} = sign_up_fixture()
     assert %{take_in: 1, item_id: item_id} = work_item_fixture(scope)
     assert item_id
@@ -152,6 +160,7 @@ defmodule Apiary.Sources.MigrationTest do
     %{scope: scope} = sign_up_fixture()
     work_item_fixture(scope)
 
+    down!(@build)
     down!(@records)
     down!(@declined)
     down!(@hold)
@@ -171,5 +180,6 @@ defmodule Apiary.Sources.MigrationTest do
     assert columns() == Enum.sort(@columns)
     up!(@declined)
     up!(@records)
+    up!(@build)
   end
 end

@@ -5,12 +5,15 @@ defmodule ApiaryWeb.TargetLive.EnvironmentWithoutRegistryTest do
   # Rebuild. Not async: the features are the whole node's.
   use ApiaryWeb.ConnCase, async: false
 
+  import Ecto.Query, only: [from: 2]
   import Phoenix.LiveViewTest
+  import Apiary.DispatchedRunsFixtures, only: [give_build!: 3, target_work_item!: 2]
   import Apiary.NodesFixtures
   import Apiary.OrganisationsFixtures
   import Apiary.RunListFixtures
 
-  alias Apiary.{Dispatches, Repo, Targets}
+  alias Apiary.{Repo, Targets}
+  alias Apiary.Dispatches.DispatchRun
 
   @moduletag needs: :factory
 
@@ -63,9 +66,17 @@ defmodule ApiaryWeb.TargetLive.EnvironmentWithoutRegistryTest do
         environment_ref: "env-1"
       )
 
-    # A build queued while the registry was there waits, and the card says nothing of it.
-    {:ok, {:ok, _run}} =
-      Repo.transact(fn -> {:ok, Dispatches.queue_prebuild(collection, pool, "env-1")} end)
+    # A run given the build while the registry was there runs, and the card says nothing
+    # of it.
+    %{id: work_item_id} = target_work_item!(scope, collection)
+
+    {1, [id]} =
+      Repo.update_all(
+        from(r in DispatchRun, where: r.work_item_id == ^work_item_id, select: r.id),
+        set: [state: :handed_over]
+      )
+
+    :ok = give_build!(id, collection, pool)
 
     view = open(conn, path)
 
@@ -78,10 +89,10 @@ defmodule ApiaryWeb.TargetLive.EnvironmentWithoutRegistryTest do
 
     refute has_element?(view, "#target-environment-pools")
     refute has_element?(view, "#target-environment-pool-#{pool.id}-held")
-    refute has_element?(view, "#target-environment-pool-#{pool.id}-waiting")
+    refute has_element?(view, "#target-environment-pool-#{pool.id}-running")
     refute has_element?(view, "#target-environment-rebuild")
     refute render(view) =~ "Runs wait until this repository's environment image is built."
-    refute render(view) =~ "A build is waiting."
+    refute render(view) =~ "A build is running."
   end
 
   test "an instance admin reads how to get a registry" do

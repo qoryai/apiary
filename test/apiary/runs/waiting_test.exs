@@ -127,26 +127,32 @@ defmodule Apiary.Runs.WaitingTest do
 
   # An environment image is built and stored through the registry.
   @tag needs: [:factory, :registry]
-  test "held for its target's environment image: queued, running, or none live",
+  test "held on the run that builds its target's environment image, with that run; with none live, not held",
        %{scope: scope} do
     {pool, key} = ready_pool!(scope)
     collection = collection_fixture(scope)
+    target = %{target_system: collection.target_system, target_path: collection.target_path}
 
-    run =
-      queue!(scope, %{
-        target_system: collection.target_system,
-        target_path: collection.target_path
-      })
+    # No run builds the image yet: the first run is not held, and the claim gives it the
+    # build.
+    first = queue!(scope, target)
+    assert reason(first) == {:pool, pool.name}
 
-    assert reason(run) == {:image, collection.target_path, nil}
+    assert {:ok, %{run: %DispatchRun{id: id}, registered: registered}} =
+             walked_claim(key, Dispatches.now())
 
-    {:ok, _prebuild} =
-      Repo.transact(fn -> Dispatches.queue_prebuild(collection, pool, "env-1") end)
+    assert id == first.id
+    assert DispatchRun.builds?(Repo.get!(DispatchRun, id))
 
-    assert reason(run) == {:image, collection.target_path, :queued}
+    # The next run of the target waits on it.
+    second = queue!(scope, target)
+    number = registered.number
+    public_id = registered.public_id
 
-    assert {:ok, %{run: %{step: "prebuild"}}} = walked_claim(key, Dispatches.now())
-    assert reason(run) == {:image, collection.target_path, :running}
+    assert {:image, path, {:running, %{number: ^number, public_id: ^public_id}}} =
+             reason(second)
+
+    assert path == collection.target_path
   end
 
   test "with every pool at its limit, the pool, its machines in use and its limit",

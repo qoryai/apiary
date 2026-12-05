@@ -705,7 +705,7 @@ defmodule ApiaryWeb.RunLive.IndexTest do
 
     defp walk(state, origin, workflow), do: %{state: state, origin: origin, workflow: workflow}
 
-    test "the workflow the claim handed over in the mono font; Prebuild; n/a for none", %{
+    test "the workflow the claim handed over in the mono font; an empty cell for none", %{
       conn: conn,
       scope: scope
     } do
@@ -723,14 +723,17 @@ defmodule ApiaryWeb.RunLive.IndexTest do
       assert has_element?(view, "#runs th.q-rl-wf", "Workflow")
       assert text(view, "#{row(explore)} .q-rl-wf-name") == "explore-a-ticket"
       refute has_element?(view, "#{row(explore)} td.q-rl-wf-none")
-      assert text(view, "#{row(prebuild)} .q-rl-wf-step") == "Prebuild"
-      refute has_element?(view, "#{row(prebuild)} td.q-rl-wf-none")
 
-      # n/a is the class the phone hides, so a card shows nothing after the id.
-      for run <- [pending, none, direct] do
-        assert text(view, "#{row(run)} td.q-rl-wf-none .q-rl-wf-step") == "n/a"
+      # The cell of a run with no workflow, a run of the step prebuild from before among
+      # them, is empty, with the class the phone hides, so a card shows nothing after the
+      # id.
+      for run <- [prebuild, pending, none, direct] do
+        assert text(view, "#{row(run)} td.q-rl-wf-none") == ""
         refute has_element?(view, "#{row(run)} .q-rl-wf-name")
+        refute has_element?(view, "#{row(run)} .q-rl-wf-step")
       end
+
+      refute render(view) =~ "Prebuild"
     end
 
     @tag needs: [:factory, :workflow_model]

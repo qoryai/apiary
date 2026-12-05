@@ -44,7 +44,7 @@ defmodule Apiary.Environments.BuildFailureMigrationTest do
   defp up!({version, migration, _name}),
     do: assert(:ok = Ecto.Migrator.up(Repo, version, migration, @options))
 
-  # A record of a prebuild that failed for `cause`, for a collection made for it alone.
+  # A record of a build that failed for `cause`, for a collection made for it alone.
   defp failed!(ctx, cause) do
     Repo.insert!(%Record{
       organisation_id: ctx.scope.organisation.id,

@@ -94,10 +94,12 @@ defmodule Apiary.RunListFixtures do
           Ecto.Changeset.change(%DispatchRun{
             organisation_id: run.organisation_id,
             workspace_id: run.workspace_id,
+            run_id: Ecto.UUID.generate(),
             step: DispatchRun.prebuild(),
             source_collection_id: collection.id,
             pool_id: Apiary.NodesFixtures.pool_fixture(scope).id,
             environment_ref: "main",
+            environment_ref_at: DateTime.utc_now(),
             queued_at: DateTime.utc_now()
           })
 

@@ -419,7 +419,7 @@ defmodule ApiaryWeb.InstanceLive.ConfigurationTest do
       assert text(view, "#config-prebuilt-image-hint") == "Empty: no limit."
 
       assert text(view, "#config-prebuilt-image") =~
-               "How large an image a prebuild may keep. A prebuild whose image is larger fails."
+               "How large an environment image a run may build. A build whose image is larger fails."
 
       refute has_element?(view, "#config-prebuilt-image-source")
 

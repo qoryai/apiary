@@ -5,6 +5,8 @@ defmodule Apiary.Dispatches.ResultOutcomeMigrationTest do
   # then holds the checks; down takes the columns, the checks and the index away. It
   # changes `dispatch_runs` under every other test, so this is not async. The rows are
   # read and written in raw SQL, as the schema names the columns the migration takes away.
+  # The prebuild is stored ended, as a later migration lets no other run of the step
+  # `prebuild` be stored.
   use Apiary.DataCase, async: false
 
   # Running a migration up again while later ones are applied makes Ecto warn that an
@@ -17,6 +19,7 @@ defmodule Apiary.Dispatches.ResultOutcomeMigrationTest do
   import Apiary.WorkItemsFixtures
 
   alias Apiary.Dispatches
+  alias Apiary.Dispatches.DispatchRun
 
   @moduletag needs: :factory
 
@@ -87,13 +90,30 @@ defmodule Apiary.Dispatches.ResultOutcomeMigrationTest do
     outcome
   end
 
+  # An ended run of the step `prebuild` of `collection` for `pool`.
+  defp ended_prebuild!(collection, pool) do
+    now = DateTime.utc_now()
+
+    Repo.insert!(%DispatchRun{
+      run_id: Ecto.UUID.generate(),
+      organisation_id: collection.organisation_id,
+      workspace_id: collection.workspace_id,
+      step: DispatchRun.prebuild(),
+      source_collection_id: collection.id,
+      pool_id: pool.id,
+      environment_ref: collection.environment_ref,
+      environment_ref_at: now,
+      queued_at: now,
+      state: :ended,
+      end_cause: :superseded
+    })
+  end
+
   test "up sets error on the runs their handover could not form, and holds the checks; down takes it all away" do
     %{scope: scope} = sign_up_fixture()
-    _pool = pool_fixture(scope)
+    pool = pool_fixture(scope)
     collection = collection_fixture(scope)
-
-    {:ok, [prebuild]} =
-      {:ok, Apiary.DispatchedRunsFixtures.queue_builds!(collection)}
+    prebuild = ended_prebuild!(collection, pool)
 
     queued = fn ->
       {:ok, run} = Repo.transact(fn -> Dispatches.queue(work_item_fixture(scope), 1) end)
