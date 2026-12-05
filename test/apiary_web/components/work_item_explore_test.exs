@@ -3433,8 +3433,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       html = tab(work_item(%{number: 97, status: :no_result, run: r}))
 
-      # A run with a run id has its place in the heading.
-      assert text(html, "#work-item-explore-none-h") == "The run did not start (Run 12)."
+      # The run that built did start; a run with a run id has its place in the heading.
+      assert text(html, "#work-item-explore-none-h") == "The run ended without a result (Run 12)."
 
       assert Enum.at(texts(html, "#work-item-explore-none p"), 1) ==
                "The environment for acme/shop could not be built. " <>

@@ -2803,7 +2803,8 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   that built gets these lines only when it ended `failed` with one of the three codes. A
   run that built and was lost keeps its line: "The run stopped reporting and was marked
   lost." when it was marked lost, and "it ended without a result." when it ended with its
-  session lost. Explore's tab shows "The run did not start." over the same cause without
+  session lost. Explore's tab shows "The run did not start." for a run that waited, and
+  "The run ended without a result." for the run that built, over the same cause without
   its opening: "The environment for northwind/storefront could not be built. …", "The
   environment image of northwind/storefront is larger than Qory accepts. …" or "Qory
   could not prepare the environment for target northwind/storefront. …", then "Run

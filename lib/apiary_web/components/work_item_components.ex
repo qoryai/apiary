@@ -7531,11 +7531,17 @@ defmodule ApiaryWeb.WorkItemComponents do
   # A run held on the build of its target's environment, which failed, and the run that
   # built, whose build failed: why, by how the build ended, as the work item's stop cause
   # has it (`Apiary.Stages.StopCause.build_failure/1`), with the number of the run that
-  # built linked to its page where the reader may read runs.
-  defp no_result_words(%{build: %{} = build}, _earlier),
-    do:
-      {"hero-exclamation-triangle-micro", gettext("The run did not start."),
-       [build_failed_words(build), " ", gettext("Run Explore again.")]}
+  # built linked to its page where the reader may read runs. A held run did not start;
+  # the run that built did, and ended without a result.
+  defp no_result_words(%{build: %{} = build} = run, _earlier) do
+    heading =
+      if run[:end_cause] == :build_failed,
+        do: gettext("The run did not start."),
+        else: gettext("The run ended without a result.")
+
+    {"hero-exclamation-triangle-micro", heading,
+     [build_failed_words(build), " ", gettext("Run Explore again.")]}
+  end
 
   defp no_result_words(%{end_cause: cause}, _earlier) when cause in @unstarted,
     do:
