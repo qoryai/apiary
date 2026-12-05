@@ -35,9 +35,9 @@ defmodule Apiary.Runs.Preparation do
       cut (`t:output/0`). The output is nil for a reader who may not read the run's log
       (`run.read_log`), and empty once retention deleted the run's log lines. A run that
       builds its environment image has its `build_join` step among them. When the run
-      ended failed with a code of the build, `prebuild_failed`, `prebuilt_image_too_large`
-      or `environment_image_missing`, while nothing ran after the build, no step with a
-      row failed and no agent session started, that step is failed with no exit code.
+      ended failed with a code of the build, such as `build_commands_failed`, while
+      nothing ran after the build, no step with a row failed and no agent session
+      started, that step is failed with no exit code.
     * `after_session`: the run's `push` and `copy` steps by number, in the same shape.
       Both run after the last agent session, so they are no part of the preparation:
       `machine` and `stopped` are read from `steps` alone, and a failed push or copy is no
@@ -863,20 +863,16 @@ defmodule Apiary.Runs.Preparation do
 
   defp prebuild?(_scope, _run), do: false
 
-  # The codes with which a run ends whose build of its environment image failed: the
-  # build, the pull of its base image, or the push or check of the image it built; the
-  # image it built was too large to keep; or the image is not in the registry.
-  @build_codes ~w(prebuild_failed prebuilt_image_too_large environment_image_missing)
-
-  # A run that ended failed with a code of its build (`@build_codes`) while nothing ran
-  # after its build failed at the build of its environment image: when its `build_join`
-  # step is the last step with a row, no step with a row failed and no agent session
-  # started, that step is failed, with no exit code, so the cause line is the step's.
-  defp build_failed(steps, starts, %Run{state: "failed", reason: reason})
-       when reason in @build_codes do
+  # A run that ended failed with a code of its build
+  # (`Apiary.Dispatches.RunEnd.build_failures/0`) while nothing ran after its build failed
+  # at the build of its environment image: when its `build_join` step is the last step
+  # with a row, no step with a row failed and no agent session started, that step is
+  # failed, with no exit code, so the cause line is the step's.
+  defp build_failed(steps, starts, %Run{state: "failed", reason: reason}) do
     rows = Enum.reject(steps, & &1.helper)
 
-    with %{kind: "build_join", number: number} <- List.last(rows),
+    with true <- reason in Apiary.Dispatches.RunEnd.build_failures(),
+         %{kind: "build_join", number: number} <- List.last(rows),
          false <- Enum.any?(rows, &(&1.state == "failed")),
          false <- Enum.any?(starts, &(not &1.bare)) do
       Enum.map(steps, fn
@@ -1260,8 +1256,45 @@ defmodule Apiary.Runs.Preparation do
     end
   end
 
-  # A build whose image is too large, or whose image to build from is missing: the
-  # step's output shows a build that worked, or none, so it does not say why.
+  # A build that failed with a code that says on whose side the cause is: the code's
+  # line, the same as on the work item (`Apiary.Stages.StopCause.build_failure/1`), with
+  # this run's number. An image too large, or a missing image to build from: the step's
+  # output shows a build that worked, or none, so it does not say why. `prebuild_failed`
+  # keeps the step's fix.
+  defp build_fix(%Run{reason: "build_config_missing", target_path: target})
+       when is_binary(target),
+       do:
+         gettext(
+           "%{target} has no development container configuration. Add one on its default branch, for example .devcontainer/devcontainer.json.",
+           target: target
+         )
+
+  defp build_fix(%Run{reason: "build_config_refused", target_path: target} = run)
+       when is_binary(target),
+       do:
+         gettext(
+           "The development container configuration of %{target} asks for something Qory does not build, for example dockerComposeFile. Change it to name an image or a Dockerfile; run %{run}'s log shows what was refused.",
+           target: target,
+           run: Run.number_ref(run)
+         )
+
+  defp build_fix(%Run{reason: "build_commands_failed", target_path: target} = run)
+       when is_binary(target),
+       do:
+         gettext(
+           "A build command in the development container configuration of %{target} failed. Fix it; run %{run}'s log shows which command and why.",
+           target: target,
+           run: Run.number_ref(run)
+         )
+
+  defp build_fix(%Run{reason: "build_platform_failed", target_path: target})
+       when is_binary(target),
+       do:
+         gettext(
+           "Qory could not prepare the environment for target %{target}. Nothing in %{target} needs to change.",
+           target: target
+         )
+
   defp build_fix(%Run{reason: "prebuilt_image_too_large", target_path: target})
        when is_binary(target),
        do:

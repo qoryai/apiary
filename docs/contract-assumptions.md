@@ -699,8 +699,10 @@ collection and of the pool that claimed it (`Apiary.Environments.record_end_fail
 with no reason: `lost` when the lost-run check ends it at its `attach_by`, after its
 silence, or when its machine stopped before it redeemed the run's code, and `timed_out`
 at its backstop; for an exit, `lost` when the exit is `lost`, and `failed` when it is
-`failed` with the reason `prebuild_failed`, `prebuilt_image_too_large` or
-`environment_image_missing`. Any other exit, a refusal, a run whose image was recorded
+`failed` with a reason of a build: `build_config_missing`, `build_config_refused`,
+`build_commands_failed`, `build_platform_failed`, `prebuilt_image_too_large`,
+`environment_image_missing` or `prebuild_failed`, the code of builds recorded before the
+four that say on whose side the cause is. Any other exit, a refusal, a run whose image was recorded
 and a run whose build was over before its end record no failure. The record keeps its last good build. A run whose `environment_ref` is
 older than the record's image's (`Apiary.Environments.newer_build?/2`) records no
 failure, and so does a run whose reported image is the record's

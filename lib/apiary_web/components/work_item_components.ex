@@ -8064,6 +8064,26 @@ defmodule ApiaryWeb.WorkItemComponents do
   # that built, `build`, under the heading "The run did not start.".
   defp build_failed_words(build) do
     case Apiary.Stages.StopCause.build_failure(build) do
+      :config_missing ->
+        gettext(
+          "%{target} has no development container configuration. Add one on its default branch, for example .devcontainer/devcontainer.json.",
+          target: build.target
+        )
+
+      :config_refused ->
+        rich_gettext(
+          "The development container configuration of %{target} asks for something Qory does not build, for example dockerComposeFile. Change it to name an image or a Dockerfile; run %{run}'s log shows what was refused.",
+          target: build.target,
+          run: build_run_ref(build)
+        )
+
+      :commands_failed ->
+        rich_gettext(
+          "A build command in the development container configuration of %{target} failed. Fix it; run %{run}'s log shows which command and why.",
+          target: build.target,
+          run: build_run_ref(build)
+        )
+
       :too_large ->
         gettext(
           "The environment image of %{target} is larger than Qory accepts. Make it smaller, for example with a smaller base image in .devcontainer/devcontainer.json, or ask support to accept a larger image.",
@@ -8071,12 +8091,10 @@ defmodule ApiaryWeb.WorkItemComponents do
         )
 
       :failed ->
-        number = Apiary.Runs.Run.number_ref(build)
-
         rich_gettext(
           "The environment for %{target} could not be built. Its development container configuration, for example .devcontainer/devcontainer.json, may need a change; run %{run}'s log shows why.",
           target: build.target,
-          run: if(build[:path], do: {:link, build.path, number}, else: number)
+          run: build_run_ref(build)
         )
 
       :qory ->
@@ -8085,6 +8103,13 @@ defmodule ApiaryWeb.WorkItemComponents do
           target: build.target
         )
     end
+  end
+
+  # The number of the run that built, `build`, linked to its page where the reader may
+  # read runs (`build.path`).
+  defp build_run_ref(build) do
+    number = Apiary.Runs.Run.number_ref(build)
+    if build[:path], do: {:link, build.path, number}, else: number
   end
 
   # A run in a DOM id: its number, or for a run that ended before its handover, which has

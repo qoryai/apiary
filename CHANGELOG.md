@@ -2274,6 +2274,22 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   result.”; a run that built and was lost keeps its line. Explore's tab shows the cause
   under “The run did not start.”, then “Run Explore again.” Run another round builds
   again. The run page's header reads “environment image too large”.
+- A failed build of a run's environment says on whose side the cause is, with one line
+  for each of four end codes. Explore's tab and the run page's cause line read, for the
+  repository's side: “acme/shop has no development container
+  configuration. Add one on its default branch, for example
+  .devcontainer/devcontainer.json.”; “The development container configuration of
+  acme/shop asks for something Qory does not build, for example dockerComposeFile. Change
+  it to name an image or a Dockerfile; run #15's log shows what was refused.”; “A build
+  command in the development container configuration of acme/shop failed. Fix it; run
+  #15's log shows which command and why.” For Qory's side they read “Qory could not
+  prepare the environment for repository acme/shop. Nothing in acme/shop needs to
+  change.” The work item reads the same line after “The run stopped: it did not start,
+  because”. The run page's header reads “no development container configuration”,
+  “development container configuration not accepted”, “a build command failed” or
+  “environment could not be prepared”. The runs that waited for the build end as before.
+  A build recorded before these codes keeps its line. The run contract is vendored at
+  integrations `a3ece79`.
 <!-- /feature -->
 - Texts name a run by its number, such as “Contact support with run #15.”, in place of
   its run id, and the number links to the run's page where the reader may read runs. A

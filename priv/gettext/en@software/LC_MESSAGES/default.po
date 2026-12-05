@@ -3688,6 +3688,12 @@ msgstr ""
 msgid "%{target} follows the workspace: %{mode}."
 msgstr ""
 
+#: lib/apiary/runs/preparation.ex
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{target} has no development container configuration. Add one on its default branch, for example .devcontainer/devcontainer.json."
+msgstr ""
+
 #: lib/apiary_web/live/target_live/further_repositories.ex
 #, elixir-autogen, elixir-format
 msgid "%{target} now also reads %{count} target."
@@ -4298,6 +4304,12 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgctxt "plain"
 msgid "A %{suffix} deny still blocks a runtime's host that the text lists as allowed."
+msgstr ""
+
+#: lib/apiary/runs/preparation.ex
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "A build command in the development container configuration of %{target} failed. Fix it; run %{run}'s log shows which command and why."
 msgstr ""
 
 #: lib/apiary_web/live/target_live/show.ex
@@ -18052,6 +18064,7 @@ msgstr ""
 msgid "Qory Pool: machines Qory Apiary provides for the runs of every workspace that has no pool."
 msgstr ""
 
+#: lib/apiary/runs/preparation.ex
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Qory could not prepare the environment for target %{target}. Nothing in %{target} needs to change."
@@ -22435,6 +22448,12 @@ msgstr ""
 msgid "The deletion of %{name} is cancelled: it is back, with its access keys."
 msgstr ""
 
+#: lib/apiary/runs/preparation.ex
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "The development container configuration of %{target} asks for something Qory does not build, for example dockerComposeFile. Change it to name an image or a Dockerfile; run %{run}'s log shows what was refused."
+msgstr ""
+
 #: lib/apiary_web/live/policy_live/common.ex
 #, elixir-autogen, elixir-format
 msgid "The document did not list it, so its bytes did not change."
@@ -23300,13 +23319,28 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
+msgid "The run did not start, because %{target} has no development container configuration. Add one on its default branch, for example .devcontainer/devcontainer.json."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
 msgid "The run did not start, because Qory could not prepare the environment for target %{target}. Nothing in %{target} needs to change."
 msgstr "The run did not start, because Qory could not prepare the environment for repository %{target}. Nothing in %{target} needs to change."
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
+msgid "The run did not start, because a build command in the development container configuration of %{target} failed. Fix it; run %{run}'s log shows which command and why."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
 msgid "The run did not start, because target %{target} is among the targets its runs also read."
 msgstr "The run did not start, because target %{target} is among the repositories its runs also read."
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The run did not start, because the development container configuration of %{target} asks for something Qory does not build, for example dockerComposeFile. Change it to name an image or a Dockerfile; run %{run}'s log shows what was refused."
+msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
@@ -27154,6 +27188,11 @@ msgstr ""
 msgid "Zoom out"
 msgstr ""
 
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "a build command failed"
+msgstr ""
+
 #: lib/apiary_web/components/harness_update_components.ex
 #, elixir-autogen, elixir-format
 msgid "a changed stack"
@@ -27514,6 +27553,11 @@ msgstr[1] ""
 msgid "details"
 msgstr ""
 
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "development container configuration not accepted"
+msgstr ""
+
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "did not pass"
@@ -27598,6 +27642,11 @@ msgstr ""
 #: lib/apiary_web/live/target_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "enforces"
+msgstr ""
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "environment could not be prepared"
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
@@ -28133,6 +28182,11 @@ msgstr ""
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
 msgid "no day"
+msgstr ""
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "no development container configuration"
 msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex

@@ -316,16 +316,36 @@ defmodule Apiary.Stages.StopCause do
   def failed_build?(_registered, _run), do: false
 
   @doc false
-  # build_failure/1 is whose fix a failed build of a target's environment is, by the exit
-  # of the run that built it, `build` (`build_run/2`), nil where none is found:
-  # `:too_large`, an image too large, the repository's to make smaller; `:failed`, a
-  # failed build, the repository's or Qory's, which that run's log shows; `:qory`, any
-  # other end, a loss or a missing image to build from, and no run found.
-  @spec build_failure(map | nil) :: :too_large | :failed | :qory
+  # build_failure/1 is the line of a failed build of a target's environment, by the exit
+  # of the run that built it, `build` (`build_run/2`), nil where none is found. Each code
+  # of a build (`Apiary.Dispatches.RunEnd.build_failures/0`) has a clause:
+  # - the repository's: `:config_missing`, no development container configuration;
+  #   `:config_refused`, a configuration the build does not take; `:commands_failed`, a
+  #   build command of the configuration failed; `:too_large`, an image too large;
+  # - Qory's, `:qory`: a failed step of Qory's, or a missing image to build from;
+  # - `:failed`, the line of `prebuild_failed`, a build recorded before the codes above.
+  # `Apiary.Stages.StopCauseTest` fails for a code of a build without its clause here.
+  @spec build_failure(map | nil) ::
+          :config_missing | :config_refused | :commands_failed | :too_large | :qory | :failed
+  def build_failure(%{exit_state: "failed", exit_reason: "build_config_missing"}),
+    do: :config_missing
+
+  def build_failure(%{exit_state: "failed", exit_reason: "build_config_refused"}),
+    do: :config_refused
+
+  def build_failure(%{exit_state: "failed", exit_reason: "build_commands_failed"}),
+    do: :commands_failed
+
   def build_failure(%{exit_state: "failed", exit_reason: "prebuilt_image_too_large"}),
     do: :too_large
 
+  def build_failure(%{exit_state: "failed", exit_reason: "build_platform_failed"}), do: :qory
+  def build_failure(%{exit_state: "failed", exit_reason: "environment_image_missing"}), do: :qory
   def build_failure(%{exit_state: "failed", exit_reason: "prebuild_failed"}), do: :failed
+
+  # Qory's line, too, for a build with no failed exit, a loss or a time out, and for no
+  # run found. A failed exit with a code that is no build's does not end a build
+  # (`Apiary.Dispatches.RunEnd`).
   def build_failure(_build), do: :qory
 
   # The end codes qory closes a run with for a cause it knows. Each cause follows "The run
@@ -633,6 +653,26 @@ defmodule Apiary.Stages.StopCause do
   defp build_failed(build, n) do
     in_domain_words(n, fn ->
       case build_failure(build) do
+        :config_missing ->
+          gettext(
+            "The run did not start, because %{target} has no development container configuration. Add one on its default branch, for example .devcontainer/devcontainer.json.",
+            target: n.target
+          )
+
+        :config_refused ->
+          gettext(
+            "The run did not start, because the development container configuration of %{target} asks for something Qory does not build, for example dockerComposeFile. Change it to name an image or a Dockerfile; run %{run}'s log shows what was refused.",
+            target: n.target,
+            run: Run.number_ref(build)
+          )
+
+        :commands_failed ->
+          gettext(
+            "The run did not start, because a build command in the development container configuration of %{target} failed. Fix it; run %{run}'s log shows which command and why.",
+            target: n.target,
+            run: Run.number_ref(build)
+          )
+
         :too_large ->
           gettext(
             "The run did not start, because the environment image of %{target} is larger than Qory accepts. Make it smaller, for example with a smaller base image in .devcontainer/devcontainer.json, or ask support to accept a larger image.",

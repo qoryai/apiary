@@ -422,7 +422,17 @@ defmodule ApiaryWeb.RunComponents do
   # (`Apiary.Runs.WriteNeeds`). The work item has the fix.
   defp words_of("write_needs_wall", _run), do: gettext("write run with no wall")
 
-  # A run that builds its environment image fails with one of these three.
+  # A run that builds its environment image fails with one of these
+  # (`Apiary.Dispatches.RunEnd.build_failures/0`); `prebuild_failed` is the code of builds
+  # recorded before the four codes that say on whose side the cause is.
+  defp words_of("build_config_missing", _run),
+    do: gettext("no development container configuration")
+
+  defp words_of("build_config_refused", _run),
+    do: gettext("development container configuration not accepted")
+
+  defp words_of("build_commands_failed", _run), do: gettext("a build command failed")
+  defp words_of("build_platform_failed", _run), do: gettext("environment could not be prepared")
   defp words_of("prebuild_failed", _run), do: gettext("environment image build failed")
 
   defp words_of("prebuilt_image_too_large", _run), do: gettext("environment image too large")
