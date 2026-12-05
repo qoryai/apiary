@@ -440,7 +440,8 @@ defmodule Apiary.Dispatches.Handover do
       :no_destination ->
         Logger.error(
           "a claim could not be made: the run that builds its environment image has no " <>
-            "destination in the registry, as the instance's registry name could not be made"
+            "destination in the registry: the instance's registry name could not be made, " <>
+            "or the target's collections changed during the claim; the pool claims again"
         )
 
         {:error, :unavailable}
