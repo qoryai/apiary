@@ -105,6 +105,41 @@ defmodule Apiary.Dispatches.BuildInRunMigrationTest do
     assert :ok = Ecto.Migrator.up(Repo, version, migration, @options)
   end
 
+  test "goes down only once no run that is not a prebuild names a build", ctx do
+    work_item = Apiary.WorkItemsFixtures.work_item_fixture(ctx.scope)
+    {:ok, run} = Repo.transact(fn -> Apiary.Dispatches.queue(work_item, 1) end)
+
+    Repo.query!(
+      "UPDATE dispatch_runs SET source_collection_id = $2, pool_id = $3, " <>
+        "environment_ref = 'env-1', environment_ref_at = now() WHERE id = $1",
+      [
+        Ecto.UUID.dump!(run.id),
+        Ecto.UUID.dump!(collection_fixture(ctx.scope).id),
+        Ecto.UUID.dump!(ctx.pool.id)
+      ]
+    )
+
+    {version, migration, _name} = @migration
+
+    # Refused, inside the migration's transaction, which rolls back to its savepoint.
+    error =
+      assert_raise Postgrex.Error, fn ->
+        Ecto.Migrator.down(Repo, version, migration, @options)
+      end
+
+    assert %{code: :check_violation, message: message} = error.postgres
+    assert message =~ "Clear the build of every run that is not a prebuild"
+
+    Repo.query!(
+      "UPDATE dispatch_runs SET source_collection_id = NULL, pool_id = NULL, " <>
+        "environment_ref = NULL, environment_ref_at = NULL WHERE id = $1",
+      [Ecto.UUID.dump!(run.id)]
+    )
+
+    down!()
+    up!()
+  end
+
   test "the live prebuilds end superseded with their dispatches, and a waiting one's record is then cancelled",
        ctx do
     waiting = prebuild!(ctx)

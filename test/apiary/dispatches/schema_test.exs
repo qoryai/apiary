@@ -655,6 +655,39 @@ defmodule Apiary.Dispatches.SchemaTest do
     end
 
     @tag needs: :factory
+    test "one run claimed or handed over builds a collection's ref for a pool", %{scope: scope} do
+      %{pool: pool} = pool!(scope)
+      collection = Ecto.UUID.dump!(collection_fixture(scope).id)
+      pool_id = Ecto.UUID.dump!(pool.id)
+
+      build =
+        "source_collection_id = $2, pool_id = $3, environment_ref = 'env-1', " <>
+          "environment_ref_at = now()"
+
+      [first, second, third] = for _n <- 1..3, do: queued!(scope)
+
+      for run <- [first, second, third],
+          do: update!("dispatch_runs", run.id, build, [collection, pool_id])
+
+      assert %{num_rows: 1} = update!("dispatch_runs", first.id, "state = 'claimed'")
+
+      for state <- ~w(claimed handed_over) do
+        refused("dispatch_runs_live_build_index", fn ->
+          update!("dispatch_runs", second.id, "state = '#{state}'")
+        end)
+      end
+
+      # Another ref, or the first run ended, lets another build.
+      assert %{num_rows: 1} =
+               update!("dispatch_runs", third.id, "environment_ref = 'env-2', state = 'claimed'")
+
+      assert %{num_rows: 1} =
+               update!("dispatch_runs", first.id, "state = 'ended', end_cause = 'superseded'")
+
+      assert %{num_rows: 1} = update!("dispatch_runs", second.id, "state = 'handed_over'")
+    end
+
+    @tag needs: :factory
     test "a run of a work item with the collection and the pool it builds for, and no ref, is refused",
          %{scope: scope} do
       %{pool: pool} = pool!(scope)
