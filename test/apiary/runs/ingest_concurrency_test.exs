@@ -33,18 +33,32 @@ defmodule Apiary.Runs.IngestConcurrencyTest do
     on_exit(fn ->
       Sandbox.mode(Repo, :auto)
 
+      organisation_id = scope.organisation.id
+
       public_keys =
         Repo.all(
-          from k in AccessKey,
-            where: k.organisation_id == ^scope.organisation.id,
-            select: k.public_key
+          from k in AccessKey, where: k.organisation_id == ^organisation_id, select: k.public_key
+        )
+
+      # The instance's adapters the fixtures made for the organisation's connections.
+      adapters =
+        Repo.all(
+          from c in Apiary.Adapters.Connection,
+            where: c.organisation_id == ^organisation_id,
+            select: c.adapter_id
         )
 
       Repo.delete_all(
-        from o in Apiary.Organisations.Organisation, where: o.id == ^scope.organisation.id
+        from o in Apiary.Organisations.Organisation, where: o.id == ^organisation_id
       )
 
-      nodes = Repo.all(from n in Node, where: n.created_by_id == ^user.id, select: n.id)
+      nodes =
+        Repo.all(
+          from n in Node,
+            where: n.created_by_id == ^user.id or n.id in ^adapters,
+            select: n.id
+        )
+
       key_ids = Repo.all(from k in AccessKey, where: k.node_id in ^nodes, select: k.key_id)
       Repo.delete_all(from p in PublicKey, where: p.key_id in ^key_ids)
       Repo.delete_all(from k in AccessKey, where: k.node_id in ^nodes)
