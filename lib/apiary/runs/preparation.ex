@@ -1,7 +1,7 @@
 defmodule Apiary.Runs.Preparation do
   @moduledoc """
-  How a run went from its queue to the removal of its machine, as the **Run** list in the
-  run's Timeline and the run's diagnostics show it: how its machine was prepared, from
+  How a run went from its queue to the removal of its machine, as the list of the run
+  page's Steps tab and the run's diagnostics show it: how its machine was prepared, from
   the machine request to the start of its session, how the session ended, what the run
   pushed, and the removal of the machine. Read from records Qory Apiary keeps for every
   run: the run's dispatch and its run of the queue, its steps (`Apiary.Runs.Step`) with
@@ -33,7 +33,11 @@ defmodule Apiary.Runs.Preparation do
       its last log lines as plain text (`Apiary.Runs.Record.plain_line/1`), at most 64 KiB
       and 2,500 lines, each with its number in the step and its time, and whether that is
       cut (`t:output/0`). The output is nil for a reader who may not read the run's log
-      (`run.read_log`), and empty once retention deleted the run's log lines.
+      (`run.read_log`), and empty once retention deleted the run's log lines. A run that
+      builds its environment image has its `build_join` step among them. When the run
+      ended failed with a code of the build, `prebuild_failed`, `prebuilt_image_too_large`
+      or `environment_image_missing`, while nothing ran after the build, no step with a
+      row failed and no agent session started, that step is failed with no exit code.
     * `after_session`: the run's `push` and `copy` steps by number, in the same shape.
       Both run after the last agent session, so they are no part of the preparation:
       `machine` and `stopped` are read from `steps` alone, and a failed push or copy is no
@@ -315,7 +319,7 @@ defmodule Apiary.Runs.Preparation do
   who reads it:
 
     * `:machine_log`: for an instance admin, the cause of a build whose image never
-      arrived is in the machine log, under Start the machine.
+      arrived is in the machine log, under Start machine.
     * `{:pool_log, pool}`: for anyone else, on a pool of the run's workspace, it is in
       the log of the pool named `pool` on its host.
     * `{:support, run}`: on the instance's pool, and for a report whose form or run does
@@ -345,6 +349,9 @@ defmodule Apiary.Runs.Preparation do
       by default, through the secret filter (`Apiary.SecretLogFilter.filter_text/1`), as
       the run page's header has it; `:as_stored` for the diagnostics document, which
       keeps every text as stored.
+    * `steps`, `:as_stored` for the steps as stored, as the diagnostics document keeps
+      them: no `build_join` step is marked failed for a run that ended with a code of
+      its build (the moduledoc).
   """
   @spec read(Scope.t(), Run.t(), keyword) :: t
   def read(%Scope{} = scope, %Run{} = run, opts \\ []) do
@@ -358,6 +365,7 @@ defmodule Apiary.Runs.Preparation do
     every = helpers(every, starts)
     every = if prebuild, do: Enum.map(every, &prebuild_step/1), else: every
     {after_session, steps} = Enum.split_with(every, &(&1.kind in @after_kinds))
+    steps = if opts[:steps] == :as_stored, do: steps, else: build_failed(steps, starts, run)
     starts = unrun(starts, steps)
     ends = Record.session_end_events(scope, run)
     sessions = sessions(starts, ends)
@@ -761,7 +769,8 @@ defmodule Apiary.Runs.Preparation do
   The session of the run page's Timeline that `item` belongs to, as `session_of/2` has
   it, and nil for an item of a session that never ran its agent (`unrun`): the rule is
   the same, among the agent sessions and those sessions, by the item's `session` and
-  `sequence`. Such an item is in the Timeline after the list.
+  `sequence`. Such an item is under the steps of the run page's list
+  (`ApiaryWeb.PreparationComponents.place/2`).
   """
   @spec session_of([session], [unrun], map) :: integer | nil
   def session_of(sessions, [], item), do: session_of(sessions, item)
@@ -853,6 +862,33 @@ defmodule Apiary.Runs.Preparation do
   end
 
   defp prebuild?(_scope, _run), do: false
+
+  # The codes with which a run ends whose build of its environment image failed: the
+  # build, the pull of its base image, or the push or check of the image it built; the
+  # image it built was too large to keep; or the image is not in the registry.
+  @build_codes ~w(prebuild_failed prebuilt_image_too_large environment_image_missing)
+
+  # A run that ended failed with a code of its build (`@build_codes`) while nothing ran
+  # after its build failed at the build of its environment image: when its `build_join`
+  # step is the last step with a row, no step with a row failed and no agent session
+  # started, that step is failed, with no exit code, so the cause line is the step's.
+  defp build_failed(steps, starts, %Run{state: "failed", reason: reason})
+       when reason in @build_codes do
+    rows = Enum.reject(steps, & &1.helper)
+
+    with %{kind: "build_join", number: number} <- List.last(rows),
+         false <- Enum.any?(rows, &(&1.state == "failed")),
+         false <- Enum.any?(starts, &(not &1.bare)) do
+      Enum.map(steps, fn
+        %{number: ^number} = step -> %{step | state: "failed", exit_code: nil}
+        step -> step
+      end)
+    else
+      _other -> steps
+    end
+  end
+
+  defp build_failed(steps, _starts, _run), do: steps
 
   # A step of a prebuild from before, marked so its join reads Start the build
   # (`step_label/1`).
@@ -1265,9 +1301,9 @@ defmodule Apiary.Runs.Preparation do
   `fetch`, Compose the harness for `compose`, Pull the images for `image`, Build the
   image for `build`, Set up the dev container for `setup`, Start the agent for `join`,
   or Start the build for the join of a prebuild from before, whose step has
-  `prebuild: true`, Start
-  the wall for `wall` and Start the machine for `machine`; nil for any other kind, whose
-  row has the step's name (`step_name/1`).
+  `prebuild: true`, Start the wall for `wall`, Start machine for `machine` and Build the
+  environment image for `build_join`, the build of a run's environment image; nil for any
+  other kind, whose row has the step's name (`step_name/1`).
   """
   @spec step_label(map) :: String.t() | nil
   # A fetch clones a repository in a workspace of any domain, so the label is the same in
@@ -1280,7 +1316,8 @@ defmodule Apiary.Runs.Preparation do
   def step_label(%{kind: "join", prebuild: true}), do: gettext("Start the build")
   def step_label(%{kind: "join"}), do: gettext("Start the agent")
   def step_label(%{kind: "wall"}), do: gettext("Start the wall")
-  def step_label(%{kind: "machine"}), do: gettext("Start the machine")
+  def step_label(%{kind: "machine"}), do: gettext("Start machine")
+  def step_label(%{kind: "build_join"}), do: gettext("Build the environment image")
   def step_label(_step), do: nil
 
   @doc "The name of a step's row: its label (`step_label/1`), else its name (`step_name/1`)."
@@ -1293,12 +1330,13 @@ defmodule Apiary.Runs.Preparation do
   word is the step's kind, as in "postCreateCommand: npm ci" for
   "setup postCreateCommand: npm ci", else the whole name. Nil for a step with no label,
   with no name, with a name of one word (qory's "prepare"), or whose words are all words
-  of its label, as "compose harness" for Compose the harness, and for a `join`, whose
-  name has the session's number alone. An `image` step whose name is one word, its image
-  reference, has that name, unless the word is the kind.
+  of its label, as "compose harness" for Compose the harness, for a `join`, whose name
+  has the session's number alone, and for a `build_join`, whose label says it all. An
+  `image` step whose name is one word, its image reference, has that name, unless the
+  word is the kind.
   """
   @spec step_detail(map) :: String.t() | nil
-  def step_detail(%{kind: "join"}), do: nil
+  def step_detail(%{kind: kind}) when kind in ["join", "build_join"], do: nil
 
   def step_detail(%{kind: kind, sent_name: sent_name} = step) when is_binary(sent_name) do
     label = step_label(step)
@@ -1320,12 +1358,12 @@ defmodule Apiary.Runs.Preparation do
   defp words(text), do: text |> String.downcase() |> String.split() |> MapSet.new()
 
   @doc """
-  The step a preparation stopped at, as the run page shows it: Start the machine for a
+  The step a preparation stopped at, as the run page shows it: Start machine for a
   cause of the machine, else the failed step's row name (`row_name/1`); nil while it has
   not stopped.
   """
   @spec stopped_step(t) :: String.t() | nil
-  def stopped_step(%{stopped: %{step: nil}}), do: gettext("Start the machine")
+  def stopped_step(%{stopped: %{step: nil}}), do: gettext("Start machine")
 
   def stopped_step(%{stopped: %{step: number}, steps: steps}),
     do: steps |> Enum.find(&(&1.number == number)) |> row_name()

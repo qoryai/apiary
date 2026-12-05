@@ -1,5 +1,5 @@
 defmodule ApiaryWeb.PreparationCleanUpTest do
-  # The Remove the machine row of the Run list (`ApiaryWeb.PreparationComponents`): what
+  # The Stop machine row of the Run list (`ApiaryWeb.PreparationComponents`): what
   # it shows for each report of the pool's starter, and with no report before and after
   # the 15 minutes from the run's end, and when it is not shown; when it stops waiting;
   # its start, its duration, its cause and the machine's time alive; Machine stays
@@ -147,7 +147,7 @@ defmodule ApiaryWeb.PreparationCleanUpTest do
       row = row({:report, :gone, @report_at})
 
       # The mark states the result to a screen reader: the machine is removed.
-      assert head(row) =~ ~r/^Succeeded Remove the machine\b/
+      assert head(row) =~ ~r/^Succeeded Stop machine\b/
       refute head(row) =~ "Waiting"
 
       assert row |> LazyHTML.query(".q-tc1 time") |> LazyHTML.attribute("datetime") ==
@@ -189,7 +189,7 @@ defmodule ApiaryWeb.PreparationCleanUpTest do
         row = row(clean_up)
 
         assert head(row) ==
-                 "Remove the machine " <> words <> " " <> text(LazyHTML.query(row, ".q-tc1"))
+                 "Stop machine " <> words <> " " <> text(LazyHTML.query(row, ".q-tc1"))
 
         assert text(LazyHTML.query(row, ".q-tc2")) == "", words
 
@@ -213,7 +213,7 @@ defmodule ApiaryWeb.PreparationCleanUpTest do
             {:delete_failed, "Failed ", "Removal failed: the machine still exists"}
           ] do
         row = row({:report, state, @report_at})
-        assert head(row) =~ ~r/^#{mark}Remove the machine #{words}/
+        assert head(row) =~ ~r/^#{mark}Stop machine #{words}/
         assert text(LazyHTML.query(row, ".q-tc2")) == "", words
       end
     end

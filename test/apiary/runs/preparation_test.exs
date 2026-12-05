@@ -31,7 +31,8 @@ defmodule Apiary.Runs.PreparationTest do
   end
 
   # The Run list of `preparation` (`ApiaryWeb.PreparationComponents.run_list/1`) on a run
-  # that ended in `state`, as a document; `clean_up` is what Remove the machine shows.
+  # that started and ended in `state`, as a document; `clean_up` is what Stop machine
+  # shows.
   defp run_list(preparation, state, clean_up \\ nil) do
     assigns = %{preparation: preparation, state: state, clean_up: clean_up}
 
@@ -41,6 +42,8 @@ defmodule Apiary.Runs.PreparationTest do
       alive={false}
       run_state={@state}
       clean_up={@clean_up}
+      run_started_at={~U[2026-11-06 00:31:00Z]}
+      run_exited_at={~U[2026-11-06 00:40:00Z]}
     />
     """
     |> rendered_to_string()
@@ -530,6 +533,37 @@ defmodule Apiary.Runs.PreparationTest do
       assert %{stopped: nil} = Preparation.read(ctx.scope, run)
     end
 
+    test "a failed helper step after a build is no failed step: the build code marks the build",
+         ctx do
+      events = [
+        {1, "run.started", started_data()},
+        step_started(2, 1, "build environment image", "build_join"),
+        step_exited(3, 1),
+        step_started(4, 2, "join session 1", "join"),
+        step_exited(5, 2),
+        {6, "session.started", bare(1)},
+        step_started(7, 3, "start the wall", "wall"),
+        step_exited(8, 3, "failed", 125),
+        {9, "run.exited",
+         %{"state" => "failed", "reason" => "prebuilt_image_too_large", "exit_code" => 1}}
+      ]
+
+      run = ctx.scope |> run_fixture() |> project!(events)
+      preparation = Preparation.read(ctx.scope, run)
+
+      assert [
+               %{number: 1, kind: "build_join", state: "failed", exit_code: nil, helper: false},
+               %{number: 2, helper: true},
+               %{number: 3, state: "failed", helper: true}
+             ] = preparation.steps
+
+      assert %{cause: :step_failed, step: 1} = preparation.stopped
+
+      # Read as stored, the build keeps its exit.
+      assert [%{number: 1, state: "succeeded", exit_code: 0} | _rest] =
+               Preparation.read(ctx.scope, run, steps: :as_stored).steps
+    end
+
     test "a bare session's join and wall are helper steps with no copy around them", ctx do
       events =
         two_sessions_and_copy()
@@ -606,7 +640,7 @@ defmodule Apiary.Runs.PreparationTest do
       assert preparation.session_started_at == started_at
       assert %{cause: :step_failed, step: 4} = preparation.stopped
 
-      # Session 1 ran its agent; the wall of session 2 failed in Agent session 2, whose Run
+      # Session 1 ran its agent; the wall of session 2 failed in Start session 2, whose Run
       # the agent and Save the outputs are Skipped.
       html = run_list(preparation, "failed")
       assert row_state(html, "prepare-machine-session-agent") == ["succeeded"]
@@ -641,7 +675,7 @@ defmodule Apiary.Runs.PreparationTest do
       preparation = Preparation.read(ctx.scope, run)
       refute preparation.prebuild
 
-      # The build is a step of Prepare the machine, and Agent session 1 is Skipped.
+      # The build is a step of Prepare machine, and Start session 1 is Skipped.
       html = run_list(preparation, "failed")
 
       assert children(html, "prepare-machine-prepare") == [
@@ -794,7 +828,7 @@ defmodule Apiary.Runs.PreparationTest do
 
     @digest String.duplicate("4c1e", 16)
 
-    # Remove the machine as the pool's starter reports a machine that is gone.
+    # Stop machine as the pool's starter reports a machine that is gone.
     @gone {:report, :gone, ~U[2026-11-08 06:05:00.000000Z]}
 
     setup ctx do
@@ -937,10 +971,12 @@ defmodule Apiary.Runs.PreparationTest do
 
         html = run_list(preparation, "completed", @gone)
 
-        assert Enum.take(rows(html), -4) == [
+        assert Enum.take(rows(html), -6) == [
                  "prepare-machine-prepare",
+                 "prepare-machine-run-start",
                  "prepare-machine-build",
                  "prepare-machine-outputs",
+                 "prepare-machine-run-stop",
                  "prepare-machine-remove"
                ]
 
@@ -969,7 +1005,7 @@ defmodule Apiary.Runs.PreparationTest do
                |> String.trim() == ""
 
         text = LazyHTML.text(html)
-        refute text =~ "Agent session"
+        refute text =~ "Start session"
         refute text =~ "Prepare the session"
         refute text =~ "Run the agent"
       end
@@ -1201,7 +1237,7 @@ defmodule Apiary.Runs.PreparationTest do
       preparation = Preparation.read(ctx.scope, run)
       assert cause.(preparation) == what <> " Contact support with run #{run.public_id}."
 
-      # An instance admin: the machine log, under Start the machine. The reader's
+      # An instance admin: the machine log, under Start machine. The reader's
       # organisation made the instance's in place of the suite's.
       Apiary.EditionKit.module().hide_instance_organisation(
         Apiary.Edition.instance_organisation_id()
@@ -1214,7 +1250,7 @@ defmodule Apiary.Runs.PreparationTest do
       assert %{fix: :machine_log} = preparation.built
 
       assert cause.(preparation) ==
-               what <> " Read the machine log under Start the machine for the cause."
+               what <> " Read the machine log under Start machine for the cause."
     end
 
     test "a prebuild lost or cancelled after its build fails Save the outputs, with that line",
@@ -1264,7 +1300,7 @@ defmodule Apiary.Runs.PreparationTest do
     end
   end
 
-  describe "the session of an item of the Timeline" do
+  describe "the session of an event of the Steps tab" do
     @sessions [
       %{session: 1, sequence: 6, started_at: ~U[2026-11-08 10:00:00Z], end: nil},
       %{session: 2, sequence: 14, started_at: ~U[2026-11-08 10:05:00Z], end: nil}
@@ -1522,11 +1558,11 @@ defmodule Apiary.Runs.PreparationTest do
 
       assert %{stopped: stopped} = preparation = Preparation.read(ctx.scope, run)
       assert %{cause: :step_failed, step: 1, fixer: :support} = stopped
-      # The Test run and the run page show the step as its row: Start the machine.
-      assert Preparation.stopped_step(preparation) == "Start the machine"
+      # The Test run and the cause line name the step by its label: Start machine.
+      assert Preparation.stopped_step(preparation) == "Start machine"
 
       assert stopped.text ==
-               "Start the machine failed with exit code 1. " <>
+               "Start machine failed with exit code 1. " <>
                  "Contact support with run #{run.public_id}."
     end
 
@@ -1689,7 +1725,7 @@ defmodule Apiary.Runs.PreparationTest do
       assert Preparation.row_name(%{kind: "build", name: "Build image"}) == "Build the image"
 
       assert Preparation.row_name(%{kind: "machine", name: "start machine"}) ==
-               "Start the machine"
+               "Start machine"
 
       assert Preparation.row_name(%{kind: nil, name: nil, number: 3}) == "Step 3"
     end

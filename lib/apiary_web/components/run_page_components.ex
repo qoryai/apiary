@@ -39,10 +39,11 @@ defmodule ApiaryWeb.RunPageComponents do
       connection_row: 1,
       tool_mark: 1,
       duration: 1,
-      offset: 1,
+      event_time: 1,
       middle: 2,
       subject_name: 1,
       subject_tip: 1,
+      time_legend: 1,
       work_item_name: 1
     ]
 
@@ -148,10 +149,10 @@ defmodule ApiaryWeb.RunPageComponents do
           tabindex="0"
           data-tip={@tip}
         >
-          {gettext("%{task} %{id} · listed at #%{sequence}",
+          {gettext("%{task} %{id} · listed at %{time}",
             task: sent(task.type) || gettext("task"),
             id: sent(task.id),
-            sequence: pad(task.listed_at)
+            time: Format.time(task.listed_time, seconds: true)
           )}
         </span>
       <% end %>
@@ -277,7 +278,7 @@ defmodule ApiaryWeb.RunPageComponents do
   defp limit_sentence(%{reason: :pruned} = assigns) do
     ~H"""
     {gettext(
-      "This run's events were pruned on %{date}, under the workspace's retention. The run keeps its header, its counts and its connections; the timeline and the log output are gone.",
+      "This run's events were pruned on %{date}, under the workspace's retention. The run keeps its header, its counts and its connections; the events and the log output are gone.",
       date: Format.date(@at)
     )}
     """
@@ -286,7 +287,7 @@ defmodule ApiaryWeb.RunPageComponents do
   defp limit_sentence(%{reason: :log_pruned} = assigns) do
     ~H"""
     {gettext(
-      "This run's log output was pruned on %{date}, under the workspace's retention. The timeline and the connections are whole.",
+      "This run's log output was pruned on %{date}, under the workspace's retention. The events and the connections are whole.",
       date: Format.date(@at)
     )}
     """
@@ -337,12 +338,12 @@ defmodule ApiaryWeb.RunPageComponents do
       if @terminal,
         do:
           rich_gettext(
-            "This run's session events could not be recorded: the %{wall} it ran behind runs inside a virtual machine. The run has a terminal and connections, and no session timeline.",
+            "This run's session events could not be recorded: the %{wall} it ran behind runs inside a virtual machine. The run has a terminal and connections, and no session events.",
             wall: {:part, :wall}
           ),
         else:
           rich_gettext(
-            "This run's session events could not be recorded: the %{wall} it ran behind runs inside a virtual machine. The run has connections and no session timeline.",
+            "This run's session events could not be recorded: the %{wall} it ran behind runs inside a virtual machine. The run has connections and no session events.",
             wall: {:part, :wall}
           )
     }>
@@ -389,7 +390,7 @@ defmodule ApiaryWeb.RunPageComponents do
   defp limit_title(:no_egress, _live), do: gettext("No connections recorded")
   defp limit_title(:no_log, true), do: gettext("No output yet")
   defp limit_title(:no_log, false), do: gettext("This run wrote no output")
-  defp limit_title(_reason, _live), do: gettext("No session timeline")
+  defp limit_title(_reason, _live), do: gettext("No session events")
 
   defp limit_icon(:pruned), do: "hero-archive-box-x-mark"
   defp limit_icon(:log_pruned), do: "hero-archive-box-x-mark"
@@ -401,14 +402,16 @@ defmodule ApiaryWeb.RunPageComponents do
   ## The timeline
 
   @doc """
-  The session timeline: one column in sequence order, a rail per agent in the gutter. The
-  `<ol>` is a LiveView stream; it has no `aria-live`, new items are counted by the pill.
+  A list of the run's events: one column in sequence order, a rail per agent in the
+  gutter. The `<ol>` is a LiveView stream; it has no `aria-live`, new items are counted by
+  the pill.
 
   `target` is the DOM id of the item `?seq=` points at and `isolate` the lane `?lane=`
   keeps; both are applied by the `TimelineKeys` hook, because a stream's items are not
   rendered again when a parameter changes.
 
-  A row ends with its time since the run started, how long it took, and its event number.
+  A row ends with its time of day, which links to the row (`?seq=`), and how long it
+  took. `legend` labels the two columns, Time and Took, where no list around it does.
   A row with `terminal_seq` links to that line of the Terminal
   (`Apiary.Runs.Record.Overview.terminal_seq/2`) while `terminal_path` is set.
   """
@@ -448,11 +451,7 @@ defmodule ApiaryWeb.RunPageComponents do
   def timeline(assigns) do
     ~H"""
     <div class="grid q-took">
-      <div :if={@legend} class="q-tlegend" aria-hidden="true">
-        <span class="q-tc1">{gettext("Since run start")}</span>
-        <span class="q-tct">{gettext("Took")}</span>
-        <span class="q-tc2">{gettext("Event")}</span>
-      </div>
+      <.time_legend :if={@legend} first={gettext("Time")} second={gettext("Took")} />
       <button
         :if={@earlier > 0}
         id={"#{@id}-earlier"}
@@ -658,28 +657,28 @@ defmodule ApiaryWeb.RunPageComponents do
   # "Oldest first" is only true of a list that starts at the start. `earlier` and `later` are
   # the events outside the window, false while no item is there, and 0 while only Main
   # session or Pushed rows are there: the label then has no count for that side.
-  defp timeline_label(false, false), do: gettext("Session timeline, oldest first")
+  defp timeline_label(false, false), do: gettext("Events, oldest first")
 
   defp timeline_label(earlier, later) when earlier in [false, 0] and later in [false, 0],
-    do: gettext("Session timeline, in sequence order")
+    do: gettext("Events, in time order")
 
   defp timeline_label(0, later), do: timeline_label(false, later)
   defp timeline_label(earlier, 0), do: timeline_label(earlier, false)
 
   defp timeline_label(earlier, false) do
-    gettext("Session timeline, in sequence order; %{earlier} not loaded",
+    gettext("Events, in time order; %{earlier} not loaded",
       earlier: earlier_events(earlier)
     )
   end
 
   defp timeline_label(false, later) do
-    gettext("Session timeline, in sequence order; %{later} not loaded",
+    gettext("Events, in time order; %{later} not loaded",
       later: later_events(later)
     )
   end
 
   defp timeline_label(earlier, later) do
-    gettext("Session timeline, in sequence order; %{earlier} not loaded; %{later} not loaded",
+    gettext("Events, in time order; %{earlier} not loaded; %{later} not loaded",
       earlier: earlier_events(earlier),
       later: later_events(later)
     )
@@ -955,16 +954,16 @@ defmodule ApiaryWeb.RunPageComponents do
     </.head>
     <p id={"#{@id}-reload"} class="q-reload-say">
       {reload_sentence(@item)}
-      <span :if={@item.previous_seq}>
+      <span :if={@item.previous_seq && @item[:previous_at]}>
         <.rich
           text={
-            rich_pgettext("plain", "Compared with the policy applied at %{sequence}: %{difference}",
-              sequence: {:part, :sequence},
+            rich_pgettext("plain", "Compared with the policy applied at %{time}: %{difference}",
+              time: {:part, :time},
               difference: delta_words(@item.delta)
             )
           }
           phx-no-format
-        ><:part name={:sequence}><.link patch={@seq_path.(@item.previous_seq)} class="q-link font-mono text-xs">#{pad(@item.previous_seq)}</.link></:part></.rich>
+        ><:part name={:time}><.link patch={@seq_path.(@item.previous_seq)} class="q-link font-mono text-xs">{Format.time(@item.previous_at, seconds: true)}</.link></:part></.rich>
       </span>
       <span :if={@item[:previous_version]}>
         {gettext("Connections before this item were decided by %{version}.",
@@ -1511,11 +1510,8 @@ defmodule ApiaryWeb.RunPageComponents do
         <span class="q-cx-at ml-auto">
           <.rich text={rich_gettext("%{from} to %{to}", from: {:part, :from}, to: {:part, :to})}>
             <:part name={:from}>
-              <.offset
-                at={@item.first_at}
-                from={@started_at}
-              />
-            </:part><:part name={:to}><.offset at={@item.last_at} from={@started_at} /></:part>
+              <.event_time at={@item.first_at} />
+            </:part><:part name={:to}><.event_time at={@item.last_at} /></:part>
           </.rich>
         </span>
       </summary>
@@ -1760,11 +1756,11 @@ defmodule ApiaryWeb.RunPageComponents do
   defp hosts_or_none(0), do: gettext("none")
   defp hosts_or_none(n), do: hosts_words(n)
 
-  # A row's end: its link to the Terminal, its time, how long it took and its number, the
-  # permalink. Inside a `<summary>` neither is a link, since a link there would be a
-  # control inside a control: the number is text with the path in `data-href`, which the
+  # A row's end: its link to the Terminal, its time of day, which is the permalink, and
+  # how long it took. Inside a `<summary>` neither is a link, since a link there would be
+  # a control inside a control: the time is text with the path in `data-href`, which the
   # timeline's `c` copies, and the Terminal link's place is kept empty for the link laid
-  # over it (`over`). A row with no event, a Pushed row, has an empty number cell.
+  # over it (`over`). A row with no event, a Pushed row, has its time with no permalink.
   #
   # With `over`, the end is that line laid over a summary: the cells before the Terminal
   # link, the link, then the cells after it; all but the link hidden, which put the link
@@ -1799,25 +1795,23 @@ defmodule ApiaryWeb.RunPageComponents do
       >
         {gettext("Terminal")} <span aria-hidden="true">›</span>
       </.link>
-      <.offset at={@item.time} from={@started_at} class="q-t-at q-tc1" />
-      <span class="q-tct">
-        <.duration :if={@took} ms={@took} precise={@item.kind == :tool} class="q-d" />
-      </span>
-      <span :if={!@numbered} class="q-tc2"></span>
-      <span :if={@numbered and @over} class="q-q q-tc2">#{pad(@item.sequence)}</span>
+      <.event_time :if={!@numbered or @over} at={@item.time} class="q-t-at q-tc1" />
       <span
         :if={@numbered and @in_summary}
-        class="q-q q-tc2"
+        class="q-t-at q-tc1"
         data-permalink
         data-href={@seq_path.(@item.sequence)}
-      >#{pad(@item.sequence)}</span>
+      ><.event_time at={@item.time} /></span>
       <.link
         :if={@numbered and !@in_summary and !@over}
         patch={@seq_path.(@item.sequence)}
-        class="q-q q-tc2"
+        class="q-t-at q-tc1"
         tabindex="-1"
         data-permalink
-      >#{pad(@item.sequence)}</.link>
+      ><.event_time at={@item.time} /></.link>
+      <span class="q-tct q-tc2">
+        <.duration :if={@took} ms={@took} precise={@item.kind == :tool} class="q-d" />
+      </span>
     </span>
     """
   end
@@ -1974,8 +1968,8 @@ defmodule ApiaryWeb.RunPageComponents do
   """
   attr :live, :boolean, required: true
   attr :events, :integer, required: true
-  attr :last_sequence, :integer, default: nil
-  attr :last_event_at, :any, default: nil
+  attr :last_at, :any, default: nil, doc: "the time of the last event projected"
+  attr :last_event_at, :any, default: nil, doc: "when the last batch of events arrived"
 
   def live_end(%{live: true} = assigns) do
     ~H"""
@@ -1983,17 +1977,12 @@ defmodule ApiaryWeb.RunPageComponents do
       <span class="listening-dot mx-1" aria-hidden="true" />
       <span>
         {gettext("Listening for the next batch.")}
-        <span :if={@last_sequence && !@last_event_at}>
-          {gettext("Last event #%{sequence}.", sequence: pad(@last_sequence))}
+        <span :if={@last_at && !@last_event_at}>
+          {gettext("Last event at %{time}.", time: Format.time(@last_at, seconds: true))}
         </span>
-        <span :if={@last_sequence && @last_event_at}>
+        <span :if={@last_at && @last_event_at}>
           <.rich
-            text={
-              rich_gettext("Last event #%{sequence}, %{time} ago.",
-                sequence: pad(@last_sequence),
-                time: {:part, :time}
-              )
-            }
+            text={rich_gettext("Last event %{time} ago.", time: {:part, :time})}
             phx-no-format
           ><:part name={:time}><time data-tick="seconds" data-time-zone={Format.time_zone()} data-since={DateTime.to_iso8601(@last_event_at)} aria-live="off">{ApiaryWeb.RunComponents.format_seconds(max(DateTime.diff(DateTime.utc_now(), @last_event_at), 0))}</time></:part></.rich>
         </span>
@@ -2088,6 +2077,7 @@ defmodule ApiaryWeb.RunPageComponents do
   attr :bytes, :integer, required: true
   attr :chunks, :integer, required: true
   attr :through, :integer, required: true
+  attr :through_at, :any, default: nil, doc: "the time of the last chunk's event"
   attr :cols, :integer, default: nil
   attr :rows, :integer, default: nil
   attr :raw, :boolean, default: true, doc: "whether the log is there to show in Raw"
@@ -2339,8 +2329,8 @@ defmodule ApiaryWeb.RunPageComponents do
         <span :if={@raw} class="q-term-opt">
           {ngettext("%{number} chunk", "%{number} chunks", @chunks, number: Format.number(@chunks))}
         </span>
-        <span :if={@raw} class="q-term-opt">
-          {gettext("through #%{sequence}", sequence: pad(@through))}
+        <span :if={@raw && @through_at} class="q-term-opt">
+          {gettext("through %{time}", time: Format.time(@through_at, seconds: true))}
         </span>
         <span
           :if={@sized}
@@ -2356,11 +2346,11 @@ defmodule ApiaryWeb.RunPageComponents do
       {if @sized,
         do:
           gettext(
-            "The bytes as the runtime wrote them, terminal escapes included, drawn at the columns they were recorded at. Nothing here is interpreted; the timeline is where the session is read."
+            "The bytes as the runtime wrote them, terminal escapes included, drawn at the columns they were recorded at. Nothing here is interpreted; the Steps tab is where the session is read."
           ),
         else:
           gettext(
-            "The bytes as the runtime wrote them, terminal escapes included, fitted to this box. Nothing here is interpreted; the timeline is where the session is read."
+            "The bytes as the runtime wrote them, terminal escapes included, fitted to this box. Nothing here is interpreted; the Steps tab is where the session is read."
           )}
     </p>
     """

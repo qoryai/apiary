@@ -1,43 +1,47 @@
 defmodule ApiaryWeb.PreparationComponents do
   @moduledoc """
-  The **Run** list of a run's Timeline (`docs/ui.md`, The run page): the run's steps from
-  its queue to the removal of its machine, from `Apiary.Runs.Preparation`. Each step is
-  named as an action, in the order the steps run, with its state, its start time and its
-  duration:
+  The run page's Steps tab (`docs/ui.md`, The run page): one list of the run's steps from
+  its queue to the removal of its machine, from `Apiary.Runs.Preparation`, with the run's
+  events under the step they happened in (`place/2`). Each step is named as an action,
+  with its state, its time and how long it took:
 
-    * Queue the run, from the queue to the claim, for a run a node pool claimed, with
-      Queued;
-    * Request a machine, from the claim to the starter's `dispatched`, with Machine
+    * Queue run, from the queue to the claim, for a run a node pool claimed, with Queued;
+    * Request machine, from the claim to the starter's `dispatched`, with Machine
       requested, the pool and the machine type;
-    * Start the machine, from `dispatched` to the redemption of the run's code, with
-      Machine started once the machine started, and the lines of the step of the kind
-      `machine`, after a first line that Qory Apiary writes when the step started no later
-      than the redemption, `create machine` and the seconds from `dispatched` to that
-      step's start, at the time of `dispatched`. It is failed once that step failed. It
-      has Started as and the machine log for an instance admin;
-    * Prepare the machine, the steps that ran before the first agent session
-      (`step_label/1`);
-    * Agent session 1, 2 and on, one per agent session (`Apiary.Runs.Preparation`): Prepare
-      the session, with Start the agent, Start the wall and any other step of the session,
-      in the order they ran; Run the agent, from the session's start to its exit, with
-      Started, Finished, the result and the model, then the session's Timeline (the
+    * Start machine, from `dispatched` to the redemption of the run's code, with Machine
+      started once the machine started, and the lines of the step of the kind `machine`,
+      after a first line that Qory Apiary writes when the step started no later than the
+      redemption, `create machine` and the seconds from `dispatched` to that step's start,
+      at the time of `dispatched`. It is failed once that step failed. It has Started as
+      and the machine log for an instance admin;
+    * Prepare machine, the steps that ran before the first agent session
+      (`step_label/1`), each with its output and the events made while it ran, as the
+      connections refused while Pull the images ran;
+    * Start run, the run's start, with Run started and the first Policy applied;
+    * Start session 1, 2 and on, one per agent session (`Apiary.Runs.Preparation`):
+      Prepare the session, with Start the agent, Start the wall and any other step of the
+      session, in the order they ran; Run the agent, from the session's start to its exit,
+      with Started, Finished, the result and the model, then the session's events (the
       `session` slot); and Save the outputs, the artifact versions the session saved and
       its push steps. A prebuild from before, a run of the queue for the step `prebuild`,
       has in their place Build the image, its session, with the session's join and wall,
-      Started, Finished and the session's Timeline, and Save the outputs, its
+      Started, Finished and the session's events, and Save the outputs, its
       `dev.qory.run.built` with the image, as steps of the run (`prebuild_nodes/3`). Save
       the outputs is failed, with its cause line (`built_cause/1`), when the image was not
       saved: its report failed the check that stores it, or the run failed, was lost or
       was cancelled after the build and sent none;
-    * Remove the machine, last (`clean_up/3`), with Machine removed, the cause and the
-      machine's time alive; for a run on a permanent machine, Machine stays registered in
-      its place.
+    * Stop the run, the run's end, with Run ended;
+    * Stop machine, last (`clean_up/3`), with Machine removed, the cause and the machine's
+      time alive; for a run on a permanent machine, Machine stays registered in its place.
 
-  The steps inside a step show no time. A step that did not run has no row, but after a
-  failed step: once the run has ended, each step after it that did not run has a grey
-  row, Skipped. Remove the machine is not skipped when the machine was removed. A helper
-  step (`Apiary.Runs.Preparation`) has no row: a `copy` step, and the join and the wall
-  of a bare session. The list is not drawn when it has no row.
+  Start run and Stop the run are single moments: they have a time and no duration, and
+  they are green once the run started or ended, whatever its end. The steps inside a
+  step show no time. A step that did not run has no row, but after a failed step: once
+  the run has ended, each step after it that did not run has a grey row, Skipped; Start
+  run and Stop the run, which are no steps that ran after it, keep the failure for the
+  steps after them. Stop machine is not skipped when the machine was removed. A helper
+  step (`Apiary.Runs.Preparation`) has no row: a `copy` step, and the join and the wall of
+  a bare session. The list is not drawn when it has no row.
 
   The heading is "Run on" and the pool, with the run's state in the word of its badge:
   Pending, Running, Completed, Failed, Cancelled or Lost. A run no pool claimed has "Run",
@@ -45,24 +49,25 @@ defmodule ApiaryWeb.PreparationComponents do
 
   A step's output is its lines, each with its number and its time, at most 2,500 lines.
 
-  A failed or running row is open when it appears, and so is Start the machine while its
-  `machine` step runs or once that step failed. Prepare the machine is running, and open,
-  on a live run until a step of an agent session begins or the preparation stops, so it
-  shows no end between two steps, where no clock counts; Prepare the session is running
-  until its session starts. An Agent session and its Run the agent are open while the run
-  is alive. The others are closed. After that, a person's open or close stays. A failed
-  step has the cause line under its output, which states what happened, with no advice.
-  While the run is alive, a running row has a clock that ticks in the browser, and the
-  heading has the run's time so far, from the first row's start; once the run has ended,
-  the heading has the time from the first row's start to the end of the last row.
+  A failed or running row is open when it appears, and so is Start machine while its
+  `machine` step runs or once that step failed. Prepare machine is running, and open, on a
+  live run until a step of an agent session begins or the preparation stops, so it shows
+  no end between two steps, where no clock counts; Prepare the session is running until
+  its session starts. A Start session and its Run the agent are open while the run is
+  alive. Start run and Stop the run are open. The others are closed. After that, a
+  person's open or close stays. A failed step has the cause line under its output and its
+  events, which states what happened, with no advice. While the run is alive, a running
+  row has a clock that ticks in the browser, and the heading has the run's time so far,
+  from the first row's start; once the run has ended, the heading has the time from the
+  first row's start to the end of the last row.
 
-  Remove the machine shows what the pool's starter reported about the removal of the
-  machine (`clean_up/3`): the removal's time from the run's end to a `gone` report, with
-  the cause and the machine's time alive; else the state of the last report; else, once
-  the run has ended and a machine existed for its dispatch, that a report is awaited for
-  15 minutes after the run ended, then that none came. The 15 minutes are counted at
-  render, against the time the caller passes (`now`); the caller renders again when they
-  pass (`clean_up_due/3`).
+  Stop machine shows what the pool's starter reported about the removal of the machine
+  (`clean_up/3`): the removal's time from the run's end to a `gone` report, with the cause
+  and the machine's time alive; else the state of the last report; else, once the run has
+  ended and a machine existed for its dispatch, that a report is awaited for 15 minutes
+  after the run ended, then that none came. The 15 minutes are counted at render, against
+  the time the caller passes (`now`); the caller renders again when they pass
+  (`clean_up_due/3`).
 
   A push step's row, and its Save the outputs, open when the push fails on an open page.
   A failed push is no failed preparation (`Apiary.Runs.Preparation`).
@@ -70,8 +75,8 @@ defmodule ApiaryWeb.PreparationComponents do
   A step's name and output came from the run and are untrusted: they are interpolated,
   so they are escaped, and shown as a page shows a text an external system sent
   (`Apiary.ExternalText`). So are an artifact's type, the pool's name and the model. The
-  machine log is shown to an instance admin alone, under Start the machine; the caller
-  reads it for an instance admin and hands it over.
+  machine log is shown to an instance admin alone, under Start machine; the caller reads
+  it for an instance admin and hands it over.
   """
   use Phoenix.Component
   use Gettext, backend: ApiaryWeb.Gettext
@@ -90,7 +95,7 @@ defmodule ApiaryWeb.PreparationComponents do
   # The most of a machine log the list shows, in bytes.
   @machine_log_bytes 65_536
 
-  # How long after the run ended Remove the machine waits for a report, in seconds.
+  # How long after the run ended Stop machine waits for a report, in seconds.
   @clean_up_wait_seconds 15 * 60
 
   @typedoc """
@@ -125,13 +130,140 @@ defmodule ApiaryWeb.PreparationComponents do
   def shown?(preparation, clean_up), do: shown?(preparation) or clean_up != nil
 
   @doc """
-  Whether the run's Timeline is drawn inside the Run the agent rows, or the Build the
-  image of a prebuild from before: the list is shown (`shown?/2`) and an agent session
-  started. Else the Timeline follows the list.
+  Whether the list is shown (`shown?/2`) and an agent session started, so that the
+  session's events are inside its Run the agent, or the Build the image of a prebuild from
+  before.
   """
   @spec session_group?(Preparation.t() | nil, clean_up | nil) :: boolean
   def session_group?(preparation, clean_up),
     do: shown?(preparation, clean_up) and preparation.session_started_at != nil
+
+  @typedoc """
+  Where the list shows an event of the run: under Start run, under Stop the run, under
+  the row of the run's step of that number, or under Run the agent of the agent session
+  whose start has that sequence.
+  """
+  @type place :: :run_start | :run_stop | {:step, pos_integer} | {:session, integer}
+
+  @doc """
+  Where the list shows `row`, a row of the run's events, light (`seq`, `at`) or built
+  (`sequence`, `time`); every row has one place:
+
+    * Run started, Run refused and the first Policy applied under Start run; Run ended
+      under Stop the run.
+    * A row from the first agent session's start on, under its session's Run the agent,
+      as `Apiary.Runs.Preparation.session_of/3` places it.
+    * Any other row under the last step with a row (`steps/1`) that started before it,
+      as a connection refused while Pull the images ran; under Start run when no step
+      started before it.
+
+  A row's place depends only on what happened before it, so a row that arrives later
+  never moves one that is on the page. For many rows, `placer/1` reads the preparation
+  once.
+  """
+  @spec place(Preparation.t(), map) :: place
+  def place(preparation, row), do: placer(preparation).(row)
+
+  @doc """
+  `place/2` as a function of the row, with what it reads of `preparation` read once.
+  """
+  @spec placer(Preparation.t()) :: (map -> place)
+  def placer(preparation) do
+    steps = steps(preparation)
+    sessions = Map.get(preparation, :sessions, [])
+    unrun = Map.get(preparation, :unrun, [])
+    &place_in(steps, sessions, unrun, &1)
+  end
+
+  defp place_in(steps, sessions, unrun, row) do
+    seq = row[:sequence] || row[:seq]
+    time = row[:time] || row[:at]
+    kind = row[:kind]
+
+    cond do
+      kind in [:run_started, :run_refused] or
+          (kind == :policy_applied and is_nil(row[:previous_seq])) ->
+        :run_start
+
+      kind == :run_exited ->
+        :run_stop
+
+      session = session_place(sessions, unrun, row, seq, time) ->
+        {:session, session}
+
+      true ->
+        step_place(steps, seq, time)
+    end
+  end
+
+  @doc """
+  The run's steps that have a row in the list, so their events under them (`place/2`),
+  each `%{number, sequence, at}`: the steps the list draws, as `run_list/1` does. The
+  first step of the kind `machine` of a run a pool claimed is Start machine; a later
+  one, a helper step and a prebuild's push have no row. `sequence` and `at` are the
+  step's start, else its exit.
+  """
+  @spec steps(Preparation.t()) :: [map]
+  def steps(preparation) do
+    plan = plan(preparation)
+
+    places =
+      for place <- plan.sessions,
+          step <- [place.join, place.wall | place.extra] ++ shown_pushes(place, preparation),
+          step != nil,
+          do: step
+
+    [machine_step(preparation) | plan.machine ++ places]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.map(&%{number: &1.number, sequence: sequence(&1), at: &1.started_at || &1.exited_at})
+  end
+
+  # A session's pushes are rows of its Save the outputs; a prebuild's Save the outputs is
+  # its image, with no push.
+  defp shown_pushes(_place, %{prebuild: prebuild}) when prebuild not in [nil, false], do: []
+  defp shown_pushes(place, _preparation), do: place.pushes
+
+  # The agent session of a row from the first agent session's start on; nil for a row
+  # before it, and for a row of a session that never ran its agent.
+  defp session_place([], _unrun, _row, _seq, _time), do: nil
+
+  defp session_place([first | _rest] = sessions, unrun, row, seq, time) do
+    if after_start?(first, seq, time),
+      do:
+        Preparation.session_of(sessions, unrun, %{
+          sequence: seq,
+          session: row[:session],
+          time: time
+        })
+  end
+
+  defp after_start?(first, seq, _time) when is_integer(seq), do: seq >= first.sequence
+
+  defp after_start?(first, _seq, %DateTime{} = time),
+    do: DateTime.compare(time, first.started_at) != :lt
+
+  defp after_start?(_first, _seq, _time), do: false
+
+  # The last step that started before a row: by sequence, else, for a row with none, by
+  # time; Start run when there is none.
+  defp step_place(steps, seq, time) do
+    before =
+      cond do
+        is_integer(seq) ->
+          Enum.filter(steps, &(is_integer(&1.sequence) and &1.sequence < seq))
+
+        match?(%DateTime{}, time) ->
+          Enum.filter(steps, &(&1.at != nil and DateTime.compare(&1.at, time) != :gt))
+
+        true ->
+          []
+      end
+
+    case Enum.max_by(before, &{&1.sequence || 0, &1.number}, fn -> nil end) do
+      nil -> :run_start
+      step -> {:step, step.number}
+    end
+  end
 
   @doc """
   Whether the page stops reading a preparation at each flush: it was read once the run had
@@ -184,7 +316,7 @@ defmodule ApiaryWeb.PreparationComponents do
   def clean_up(_preparation, _run, _now), do: nil
 
   @doc """
-  When Remove the machine of `preparation` changes from waiting for a report to no
+  When Stop machine of `preparation` changes from waiting for a report to no
   report, as `clean_up/3` shows it at `now`: the time, or nil when the row is not waiting.
   """
   @spec clean_up_due(Preparation.t() | nil, Apiary.Runs.Run.t(), DateTime.t()) ::
@@ -206,14 +338,22 @@ defmodule ApiaryWeb.PreparationComponents do
   once a log that arrived can have been deleted (`days` is the machine logs' retention),
   `:unreadable` for one whose file cannot be read, and `:hidden` for anyone else.
   `alive` is whether the run is alive: nothing ticks once it has ended. `clean_up` is
-  what Remove the machine shows (`clean_up/3`), nil for no report. `session_open` is the
-  `sequence` of the start of the agent session whose Agent session and Run the agent
+  what Stop machine shows (`clean_up/3`), nil for no report. `session_open` is the
+  `sequence` of the start of the agent session whose Start session and Run the agent
   open when they appear on a run that ended, as for a link to an event inside it; nil
   for none. `run_state` is the run's state, for the heading, and a session that paused
   on a run that is `completed` reads as one that succeeded; a run that is `cancelling`
   (`ApiaryWeb.RunCancelComponents.cancelling?/1`) has "Cancelling" in the heading. `wall` is whether the run
-  has a wall: only then does a Start the wall that did not run have a row. The `session`
-  slot is a session's Timeline, inside its Run the agent, called with that `sequence`.
+  has a wall: only then does a Start the wall that did not run have a row.
+  `run_started_at` is the time of Start run, nil while the run has not started;
+  `run_exited_at` the time of Stop the run, nil while it has not ended. `run_refused`
+  is whether Qory Apiary refused the run (`Apiary.Runs.Run.refused?/1`): Start run
+  failed, and the steps after it did not run.
+
+  The `session` slot is a session's events, inside its Run the agent, called with that
+  `sequence`. The `events` slot is the events of any other place (`place/2`), called
+  with the place: `:run_start` under Start run, `:run_stop` under Stop the run, and
+  `{:step, number}` under the row of the run's step of that number.
   """
   attr :id, :string, default: "prepare-machine"
   attr :preparation, :map, required: true
@@ -230,7 +370,12 @@ defmodule ApiaryWeb.PreparationComponents do
     doc:
       "the submissions of the versions the run stored (`Apiary.Submissions.for_run/3`), for the Submission block under the version list of Save the outputs; nil for none"
 
+  attr :run_started_at, :any, default: nil
+  attr :run_exited_at, :any, default: nil
+  attr :run_refused, :boolean, default: false
+
   slot :session
+  slot :events
 
   def run_list(assigns) do
     preparation = finished(assigns.preparation, assigns.run_state)
@@ -252,7 +397,12 @@ defmodule ApiaryWeb.PreparationComponents do
         nodes:
           if(queued,
             do: queued_nodes(queued),
-            else: nodes(preparation, removed, alive, assigns.session_open, assigns.wall)
+            else:
+              nodes(preparation, removed, alive, assigns.session_open, assigns.wall, %{
+                started_at: assigns.run_started_at,
+                exited_at: assigns.run_exited_at,
+                refused: assigns.run_refused
+              })
           ),
         heading: heading(machine, assigns.run_state, alive, assigns.cancelling),
         total:
@@ -283,11 +433,14 @@ defmodule ApiaryWeb.PreparationComponents do
           class="q-prep-total"
         />
       </div>
-      <.time_legend first={gettext("Started")} second={gettext("Took")} />
+      <.time_legend first={gettext("Time")} second={gettext("Took")} />
       <ol class="q-prep-steps">
         <li :for={node <- @nodes}>
           <.flow id={"#{@id}-#{node.key}"} node={node} alive={@alive}>
             <.events :if={node.kind != :build} lines={node.events} />
+            <%!-- Run started and Policy applied under Start run, Run ended under Stop the
+            run (`place/2`). --%>
+            {if node.kind in [:run_start, :run_stop], do: render_slot(@events, node.kind)}
             <%!-- Why a queued run waits where a person fixes it, and who: in the fold,
                   under its events. --%>
             <div :if={node[:why] && node[:fix]}>
@@ -312,6 +465,7 @@ defmodule ApiaryWeb.PreparationComponents do
                 <dd><.external_text text={@preparation.machine.started_as} /></dd>
               </dl>
               <.machine_log id={"#{@id}-machine-log"} log={@machine_log} />
+              {if @machine_step, do: render_slot(@events, {:step, @machine_step.number})}
               <.cause
                 :if={@preparation.stopped && @preparation.stopped.step == nil}
                 id={"#{@id}-cause"}
@@ -334,12 +488,13 @@ defmodule ApiaryWeb.PreparationComponents do
                   preparation={@preparation}
                   alive={@alive}
                   session={@session}
+                  events={@events}
                   submissions={@submissions}
                 />
               </li>
             </ol>
             <%!-- The Build the image of a prebuild from before: after its steps, its
-            session's events, the session's cause line and its Timeline, as Run the agent
+            session's events, the session's cause line and its events, as Run the agent
             has them. --%>
             <%= if node.kind == :build do %>
               <.events lines={node.events} />
@@ -354,7 +509,7 @@ defmodule ApiaryWeb.PreparationComponents do
               text={node.cause}
             />
           </.flow>
-          <%!-- Why a queued run waits, under Queue the run, open or closed, where nobody
+          <%!-- Why a queued run waits, under Queue run, open or closed, where nobody
                 fixes it. --%>
           <p :if={node[:why] && !node[:fix]} id={"#{@id}-why"} class="q-prep-why">
             <.rich text={node.why} />
@@ -370,11 +525,12 @@ defmodule ApiaryWeb.PreparationComponents do
   attr :preparation, :map, required: true
   attr :alive, :boolean, required: true
   attr :session, :list, default: [], doc: "the `session` slot of `run_list/1`"
+  attr :events, :list, default: [], doc: "the `events` slot of `run_list/1`"
   attr :submissions, :map, default: nil, doc: "as `run_list/1`'s"
 
-  # A step inside a step, with no start or duration shown: a step of the run, with its output
-  # and cause line; a step made of steps, as Prepare the session; Run the agent, with its
-  # session's Timeline; or a step that did not run.
+  # A step inside a step, with no start or duration shown: a step of the run, with its
+  # output, its events and its cause line; a step made of steps, as Prepare the session;
+  # Run the agent, with its session's events; or a step that did not run.
   defp inner_step(%{node: %{step: %{} = step}} = assigns) do
     assigns = assign(assigns, :step, step)
 
@@ -388,6 +544,7 @@ defmodule ApiaryWeb.PreparationComponents do
       label={step_label(@step)}
       times={false}
     >
+      {render_slot(@events, {:step, @step.number})}
       <.cause
         :if={@preparation.stopped && @preparation.stopped.step == @step.number}
         id={"#{@id}-cause"}
@@ -417,6 +574,7 @@ defmodule ApiaryWeb.PreparationComponents do
             node={child}
             preparation={@preparation}
             alive={@alive}
+            events={@events}
             submissions={@submissions}
           />
         </li>
@@ -434,7 +592,7 @@ defmodule ApiaryWeb.PreparationComponents do
   slot :inner_block
 
   # One step's row. A step that did not run is a grey row with "Skipped" and no content.
-  # Remove the machine with no event to show is a row with no content too: its words
+  # Stop machine with no event to show is a row with no content too: its words
   # contain the report's state, so its mark has no text for a screen reader. Any other
   # step opens to its events and its steps.
   defp flow(%{node: %{state: "skipped"}} = assigns) do
@@ -537,7 +695,7 @@ defmodule ApiaryWeb.PreparationComponents do
 
   attr :kind, :atom, required: true
 
-  # Remove the machine's mark, from the pool starter's last report (`clean_up/3`).
+  # Stop machine's mark, from the pool starter's last report (`clean_up/3`).
   defp clean_up_mark(assigns) do
     ~H"""
     <%= case @kind do %>
@@ -607,10 +765,11 @@ defmodule ApiaryWeb.PreparationComponents do
 
   ## The steps
 
-  # The list's steps in the order they run: Queue the run, Request a machine, Start the
-  # machine, Prepare the machine, one Agent session per agent session, and Remove the
-  # machine. A step that did not run has a row only after a failed step (`after_failure/1`).
-  defp nodes(preparation, removed, alive, session_open, wall) do
+  # The list's steps: Queue run, Request machine, Start machine, Prepare machine, Start
+  # run, one Start session per agent session, Stop the run and Stop machine. A step that
+  # did not run has a row only after a failed step (`after_failure/1`). `run` has the
+  # times of Start run and Stop the run.
+  defp nodes(preparation, removed, alive, session_open, wall, run) do
     machine = preparation.machine
     plan = plan(preparation)
     going_on = alive and is_nil(preparation.stopped)
@@ -620,24 +779,60 @@ defmodule ApiaryWeb.PreparationComponents do
         do: prebuild_nodes(preparation, plan, {alive, going_on, session_open}),
         else: Enum.map(plan.sessions, &session_node(&1, alive, going_on, session_open, wall))
 
-    # Prepare the machine runs, on a live run, until a step of an agent session begins.
-    # A prebuild from before has ended, so its list is never live.
+    # Prepare machine runs, on a live run, until a step of an agent session begins. A
+    # prebuild from before has ended, so its list is never live.
     machine_going_on = going_on and Enum.all?(plan.sessions, &unbegun?/1)
 
     ([
        queue_node(machine),
        request_node(machine),
        start_node(preparation),
-       prepare_machine_node(plan.machine, alive, machine_going_on)
-     ] ++ middle ++ [remove_node(removed, machine, alive)])
+       prepare_machine_node(plan.machine, alive, machine_going_on),
+       run_start_node(run.started_at, alive, run.refused)
+     ] ++
+       middle ++ [run_stop_node(run.exited_at, alive), remove_node(removed, machine, alive)])
     |> after_failure()
     |> elem(0)
   end
 
+  # Start run and Stop the run: one moment each, the run's start and its end, so neither
+  # has a duration. Each is open when it appears and holds the run's events of that
+  # moment (the `events` slot). Start run is a missing step until the run starts, and
+  # failed when Qory Apiary refused the run. Stop the run has no row while the run is
+  # alive and has not ended; a run that ended with no Run ended, as one marked lost or
+  # ended by the starter's report, has it Skipped.
+  defp run_start_node(nil, alive, false), do: missing("run-start", gettext("Start run"), alive)
+
+  defp run_start_node(at, _alive, refused) do
+    node = run_node("run-start", :run_start, gettext("Start run"), at)
+    if refused, do: %{node | state: "failed"}, else: node
+  end
+
+  defp run_stop_node(nil, true), do: nil
+
+  defp run_stop_node(nil, false),
+    do: entry(key: "run-stop", kind: :run_stop, name: gettext("Stop the run"), state: "skipped")
+
+  defp run_stop_node(at, _alive),
+    do: run_node("run-stop", :run_stop, gettext("Stop the run"), at)
+
+  defp run_node(key, kind, name, at),
+    do:
+      entry(
+        key: key,
+        kind: kind,
+        name: name,
+        state: "succeeded",
+        at: at,
+        ended_at: at,
+        duration_ms: nil,
+        open: true
+      )
+
   # A prebuild from before (the preparation's `prebuild`): `qory` built its image in one
   # session, so the session is the step Build the image, and its `dev.qory.run.built`
-  # the step Save the outputs, with no Agent session. One Build the image per place, as a
-  # run has one session.
+  # the step Save the outputs, with no Start session. One Build the image per place, as
+  # a run has one session.
   defp prebuild_nodes(preparation, plan, {alive, going_on, session_open}) do
     places = plan.sessions
 
@@ -649,7 +844,7 @@ defmodule ApiaryWeb.PreparationComponents do
   end
 
   # Build the image: the session's join, its wall and any other step of the session, then
-  # Started and Finished as Run the agent has them, and the session's Timeline. Failed
+  # Started and Finished as Run the agent has them, and the session's events. Failed
   # when one of its steps failed or the session failed, with the session's cause line
   # (`Apiary.Runs.Preparation.build_what/1`) when none of its steps failed, as a failed
   # step has a cause line.
@@ -824,7 +1019,7 @@ defmodule ApiaryWeb.PreparationComponents do
   defp built_fix(:machine_log),
     do:
       rich_gettext("Read the machine log under %{step} for the cause.",
-        step: {:b, gettext("Start the machine")}
+        step: {:b, gettext("Start machine")}
       )
 
   defp built_fix({:pool_log, pool}),
@@ -847,7 +1042,7 @@ defmodule ApiaryWeb.PreparationComponents do
   defp unbegun?(place),
     do: is_nil(place.session) and is_nil(place.join) and is_nil(place.wall) and place.extra == []
 
-  # Where each step of the run goes: `machine`, the steps of Prepare the machine, and
+  # Where each step of the run goes: `machine`, the steps of Prepare machine, and
   # `sessions`, one place per agent session in the order they started, each with its
   # join, its wall, the other steps between it and the session before, its pushes and the
   # versions it saved. A join, and any step but a wall that runs after the first
@@ -859,9 +1054,8 @@ defmodule ApiaryWeb.PreparationComponents do
   # goes to a session that has not started, after the others. A step with only its exit
   # goes to the last session that started before its exit. The `image` step of a
   # prebuild from before, which Forager wrote in the session's join after the session's
-  # start, goes to
-  # Prepare the machine. Helper steps, and the step of the kind `machine` of a run a pool
-  # claimed, which is Start the machine, have no place.
+  # start, goes to Prepare machine. Helper steps, and the step of the kind `machine` of a run a pool
+  # claimed, which is Start machine, have no place.
   defp plan(preparation) do
     steps =
       preparation.steps
@@ -1034,6 +1228,13 @@ defmodule ApiaryWeb.PreparationComponents do
         nil, failed ->
           {nil, failed}
 
+        # Start run and Stop the run are moments of the run, not steps that ran after the
+        # failed one: they keep the failure for the steps after them. A refused run's
+        # Start run failed; Stop the run of a run that ended with no Run ended is Skipped
+        # after no failure too.
+        %{kind: kind} = node, failed when kind in [:run_start, :run_stop] ->
+          {node, failed or node.state == "failed"}
+
         %{state: "skipped"} = node, failed ->
           {if(failed, do: node), failed}
 
@@ -1052,7 +1253,7 @@ defmodule ApiaryWeb.PreparationComponents do
   # `ended_at` its end. `ticking` is whether its clock counts while it runs. `open` is
   # whether it is open when it appears, nil for open while it runs or once it failed.
   # `step` is the run's step it shows, `session` the agent session of Run the agent, and
-  # `clean_up` the starter's report that Remove the machine shows.
+  # `clean_up` the starter's report that Stop machine shows.
   defp entry(fields) do
     fields = Map.new(fields)
     state = fields.state
@@ -1143,7 +1344,7 @@ defmodule ApiaryWeb.PreparationComponents do
     entry(
       key: "queue",
       kind: :queue,
-      name: gettext("Queue the run"),
+      name: gettext("Queue run"),
       state: "succeeded",
       at: at,
       ended_at: machine.requested_at,
@@ -1153,7 +1354,7 @@ defmodule ApiaryWeb.PreparationComponents do
 
   defp queue_node(_machine), do: nil
 
-  # A queued run's list: Queue the run, running since the run of the queue began
+  # A queued run's list: Queue run, running since the run of the queue began
   # to wait, then each step after it, not run yet.
   defp queued_nodes(%{queued_at: at} = queued) do
     reason =
@@ -1168,7 +1369,7 @@ defmodule ApiaryWeb.PreparationComponents do
       entry(
         key: "queue",
         kind: :queue,
-        name: gettext("Queue the run"),
+        name: gettext("Queue run"),
         state: "running",
         at: at,
         events:
@@ -1183,11 +1384,13 @@ defmodule ApiaryWeb.PreparationComponents do
 
     later =
       for {key, name} <- [
-            {"request", gettext("Request a machine")},
-            {"start", gettext("Start the machine")},
-            {"prepare", gettext("Prepare the machine")},
-            {"session", gettext("Agent session %{n}", n: 1)},
-            {"remove", gettext("Remove the machine")}
+            {"request", gettext("Request machine")},
+            {"start", gettext("Start machine")},
+            {"prepare", gettext("Prepare machine")},
+            {"run-start", gettext("Start run")},
+            {"session", gettext("Start session %{n}", n: 1)},
+            {"run-stop", gettext("Stop the run")},
+            {"remove", gettext("Stop machine")}
           ],
           do: entry(key: key, kind: :not_run, name: name, state: "not_run")
 
@@ -1407,7 +1610,7 @@ defmodule ApiaryWeb.PreparationComponents do
     entry(
       key: "request",
       kind: :request,
-      name: gettext("Request a machine"),
+      name: gettext("Request machine"),
       state: "succeeded",
       at: machine.requested_at,
       ended_at: machine.started.started_at,
@@ -1420,7 +1623,7 @@ defmodule ApiaryWeb.PreparationComponents do
     )
   end
 
-  # Start the machine: from `dispatched` to the redemption of the run's code, with
+  # Start machine: from `dispatched` to the redemption of the run's code, with
   # Machine started once the machine started, the `machine` step's lines, Started as and
   # the machine log. Its clock counts from the request until `dispatched` arrives.
   defp start_node(%{machine: nil}), do: nil
@@ -1432,7 +1635,7 @@ defmodule ApiaryWeb.PreparationComponents do
     entry(
       key: "start",
       kind: :start,
-      name: gettext("Start the machine"),
+      name: gettext("Start machine"),
       state: state,
       at: started.started_at,
       since: started.started_at || machine.requested_at,
@@ -1448,17 +1651,17 @@ defmodule ApiaryWeb.PreparationComponents do
   end
 
   defp prepare_machine_node([], alive, _going_on),
-    do: missing("prepare", gettext("Prepare the machine"), alive)
+    do: missing("prepare", gettext("Prepare machine"), alive)
 
   defp prepare_machine_node(steps, _alive, going_on) do
     group(
-      [key: "prepare", kind: :prepare, name: gettext("Prepare the machine")],
+      [key: "prepare", kind: :prepare, name: gettext("Prepare machine")],
       Enum.map(steps, &step_node/1),
       going_on
     )
   end
 
-  # An Agent session: Prepare the session, its steps in the order they ran; Run the
+  # A Start session: Prepare the session, its steps in the order they ran; Run the
   # agent; and Save the outputs. The first session's key is `session`, the nth's
   # `session-n`. It and its Run the agent are open while the run is alive, and on a run
   # that ended when a link points inside it (`session_open`).
@@ -1488,7 +1691,7 @@ defmodule ApiaryWeb.PreparationComponents do
       )
 
     group(
-      [key: key, kind: :session, name: gettext("Agent session %{n}", n: place.index), open: open],
+      [key: key, kind: :session, name: gettext("Start session %{n}", n: place.index), open: open],
       [
         prepare,
         agent_node(key, place, alive, open),
@@ -1499,7 +1702,7 @@ defmodule ApiaryWeb.PreparationComponents do
   end
 
   # Run the agent: the session from its start to its exit, Started, Finished, Result and
-  # Model, and the session's Timeline. For a run with no session's start at all, from the
+  # Model, and the session's events. For a run with no session's start at all, from the
   # session's end alone. A missing step while the session has neither.
   defp agent_node(key, %{session: nil, end: nil}, alive, _open),
     do: missing("#{key}-agent", gettext("Run the agent"), alive)
@@ -1581,14 +1784,14 @@ defmodule ApiaryWeb.PreparationComponents do
     )
   end
 
-  # Remove the machine, from what the pool's starter reported (`clean_up/3`): Machine
+  # Stop machine, from what the pool's starter reported (`clean_up/3`): Machine
   # removed, the cause and the time alive, once the machine is gone; else the words of
   # the report or of the wait. A permanent machine's row is Machine stays registered. A
   # missing step for a machine with no report.
   defp remove_node(nil, nil, _alive), do: nil
 
   defp remove_node(nil, _machine, alive),
-    do: missing("remove", gettext("Remove the machine"), alive)
+    do: missing("remove", gettext("Stop machine"), alive)
 
   defp remove_node(removed, _machine, _alive) do
     state =
@@ -1660,7 +1863,7 @@ defmodule ApiaryWeb.PreparationComponents do
   defp machine_step(%{machine: nil}), do: nil
   defp machine_step(%{steps: steps}), do: Enum.find(steps, &(&1.kind == "machine"))
 
-  # Start the machine's state: the machine's, from `dispatched` to the redemption, or
+  # Start machine's state: the machine's, from `dispatched` to the redemption, or
   # failed once its `machine` step failed.
   defp start_state(%{machine: nil}), do: nil
 
@@ -1671,7 +1874,7 @@ defmodule ApiaryWeb.PreparationComponents do
     end
   end
 
-  # Start the machine is open when it appears while it or its `machine` step runs, or
+  # Start machine is open when it appears while it or its `machine` step runs, or
   # once either failed.
   defp start_open?(preparation) do
     step = machine_step(preparation)
@@ -1719,7 +1922,7 @@ defmodule ApiaryWeb.PreparationComponents do
     end
   end
 
-  # Start the machine's lines for a run with a step of the kind `machine`, nil without one or
+  # Start machine's lines for a run with a step of the kind `machine`, nil without one or
   # for a reader who may not read the run's log: `create machine` first, when the step
   # started no later than the redemption, then the step's lines, numbered after it.
   # `empty` is whether the step has no line, which decides "No output." and the pruned
@@ -1907,7 +2110,7 @@ defmodule ApiaryWeb.PreparationComponents do
     end
   end
 
-  # Remove the machine, from the `clean_up/3` value: from the run's end to the starter's
+  # Stop machine, from the `clean_up/3` value: from the run's end to the starter's
   # `gone` report, with the cause and the machine's time alive, from `dispatched` to that
   # report. Any other report, and the wait for one, show their words and no duration. A
   # permanent machine's row is Machine stays registered, with no time.
@@ -1939,7 +2142,7 @@ defmodule ApiaryWeb.PreparationComponents do
 
     %{
       kind: kind,
-      name: gettext("Remove the machine"),
+      name: gettext("Stop machine"),
       text: if(kind != :gone, do: clean_up_text(kind)),
       at: from,
       gone_at: gone_at,
@@ -2185,7 +2388,7 @@ defmodule ApiaryWeb.PreparationComponents do
       </p>
       <p :if={@empty and @pruned_at} class="text-sm text-faint">
         {gettext(
-          "This run's log output was pruned on %{date}, under the workspace's retention. The timeline and the connections are whole.",
+          "This run's log output was pruned on %{date}, under the workspace's retention. The events and the connections are whole.",
           date: Format.date(@pruned_at)
         )}
       </p>
@@ -2195,7 +2398,7 @@ defmodule ApiaryWeb.PreparationComponents do
 
   # The note over a cut output (`t:Apiary.Runs.Preparation.output/0`). A cut of lines
   # leaves exactly `Apiary.Runs.Preparation.output_lines/0` lines of the step, so the
-  # sentence has no singular. Under Start the machine, `create machine` is no line of the
+  # sentence has no singular. Under Start machine, `create machine` is no line of the
   # step.
   defp cut_note(%{lines_cut: true}),
     do:

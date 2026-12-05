@@ -2,7 +2,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
   @moduledoc """
   The Run list of a run's Timeline (`ApiaryWeb.PreparationComponents`): its heading, its
   rows in the order the steps ran, on every pool, the steps before the first session in
-  Prepare the machine and a session's join and wall in its Prepare the session, a step's
+  Prepare machine and a session's join and wall in its Prepare the session, a step's
   log lines with their numbers and times, a failed or running row open, a failed row with
   its cause line of what happened, and Started as and the machine log under Start the
   machine for an instance admin alone. Not async: the instance admin's tests hide the
@@ -32,18 +32,20 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
 
   # The rows of `pool_run/2`, on every pool.
   @pool_rows [
-    "Queue the run",
-    "Request a machine",
-    "Start the machine",
-    "Prepare the machine",
+    "Queue run",
+    "Request machine",
+    "Start machine",
+    "Prepare machine",
     "Clone the repository",
     "Pull the images",
-    "Agent session 1",
+    "Start run",
+    "Start session 1",
     "Prepare the session",
     "Start the agent",
     "Start the wall",
     "Run the agent",
-    "Remove the machine"
+    "Stop the run",
+    "Stop machine"
   ]
 
   setup %{tmp_dir: tmp_dir} do
@@ -84,6 +86,15 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
          "duration_ms" => 6000
        }}
     ] ++ if(failed?, do: [], else: [{5, "session.started", session_started_data()}])
+  end
+
+  # Every row of the run is in one of the page's lists, under its step: the rows of the
+  # lists add up to the tab's count.
+  defp assert_every_row_listed(lv) do
+    page = lv |> render() |> LazyHTML.from_document()
+    listed = page |> LazyHTML.query("ol[id^='timeline'] > li") |> Enum.count()
+    count = page |> LazyHTML.query("#run-tab-timeline .q-tabs-n") |> LazyHTML.text()
+    assert String.trim(count) == Integer.to_string(listed)
   end
 
   defp open(conn, scope, run) do
@@ -242,6 +253,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
 
     assert has_element?(lv, "#prepare-machine-session-agent #timeline")
     assert has_element?(lv, "#prepare-machine-remove[data-clean-up]")
+    assert_every_row_listed(lv)
   end
 
   # Written with no broadcast, as when the broadcast after the commit failed.
@@ -261,12 +273,13 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       lv = open(ctx.conn, ctx.scope, run)
 
       assert row_names(lv) == [
-               "Queue the run",
-               "Request a machine",
-               "Start the machine",
-               "Prepare the machine",
+               "Queue run",
+               "Request machine",
+               "Start machine",
+               "Prepare machine",
                "Clone the repository",
-               "Agent session 1",
+               "Start run",
+               "Start session 1",
                "Run the agent"
              ]
 
@@ -275,16 +288,17 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       refute has_element?(lv, "#prepare-machine-start-machine")
       assert has_element?(lv, "#prepare-machine-prepare #prepare-machine-step-1")
 
-      # The run goes on: Agent session 1 and its Run the agent are open, with the Timeline
+      # The run goes on: Start session 1 and its Run the agent are open, with the Timeline
       # inside them.
       assert has_element?(
                lv,
                "#prepare-machine-session[open] #prepare-machine-session-agent[open] #timeline"
              )
 
+      # Start run is open, with the run's first events.
       refute has_element?(
                lv,
-               "#prepare-machine details[open]:not(#prepare-machine-session):not(#prepare-machine-session-agent)"
+               "#prepare-machine details[open]:not(#prepare-machine-session):not(#prepare-machine-session-agent):not(#prepare-machine-run-start)"
              )
 
       refute has_element?(lv, "#prepare-machine-machine-log")
@@ -336,7 +350,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert heading.(open(ctx.conn, ctx.scope, run)) == "Run on build-pool · Completed"
     end
 
-    test "a run of a machine type: Request a machine has its spec, Details its name and key, the peak the type's memory",
+    test "a run of a machine type: Request machine has its spec, Details its name and key, the peak the type's memory",
          ctx do
       %{run: run, dispatch: dispatch} = claimed_run(ctx.scope)
       Apiary.MachineTypesFixtures.machine_type_fixture(key: "large", name: "Large builds")
@@ -407,7 +421,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       refute render(lv) =~ "Started as"
     end
 
-    test "Prepare the machine groups the steps before the session, in order, with their labels; the join is the session's",
+    test "Prepare machine groups the steps before the session, in order, with their labels; the join is the session's",
          ctx do
       zone = reader_at_noon(ctx.scope.user)
       %{run: run} = claimed_run(ctx.scope)
@@ -509,8 +523,8 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert has_element?(lv, "#prepare-machine-step-2-output-lines .q-log-n", "2")
       assert has_element?(lv, "#prepare-machine-step-2-output-lines .q-log-x", "added 1184")
 
-      # The step ends and the session's join starts: it is a row of Agent session 1, open
-      # while it runs, and Prepare the machine has ended.
+      # The step ends and the session's join starts: it is a row of Start session 1, open
+      # while it runs, and Prepare machine has ended.
       events_fixture(run, [
         {7, "run.step_exited",
          %{"step" => 2, "state" => "succeeded", "exit_code" => 0, "duration_ms" => 48_000}},
@@ -566,7 +580,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
              )
     end
 
-    test "a machine step: its lines under Start the machine, after create machine", ctx do
+    test "a machine step: its lines under Start machine, after create machine", ctx do
       %{run: run, dispatch: dispatch} = claimed_run(ctx.scope)
       started = DateTime.add(dispatch.dispatched_at, 14_800, :millisecond)
 
@@ -609,23 +623,135 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       refute has_element?(lv, "#prepare-machine-machine-log")
     end
 
-    test "the time columns: a legend over each list, every row with both cells", ctx do
+    test "the time columns: one legend, Time and Took, every row with both cells", ctx do
       %{run: run} = claimed_run(ctx.scope)
       run = project!(run, steps(false))
       lv = open(ctx.conn, ctx.scope, run)
 
       assert has_element?(lv, "#run-timeline.q-run-tl")
-      assert has_element?(lv, "#prepare-machine > .q-tlegend .q-tc1", "Started")
+      assert has_element?(lv, "#prepare-machine > .q-tlegend .q-tc1", "Time")
       assert has_element?(lv, "#prepare-machine > .q-tlegend .q-tc2", "Took")
-      assert has_element?(lv, "#run-timeline .q-tlegend .q-tc1", "Since run start")
-      assert has_element?(lv, "#run-timeline .q-tlegend .q-tc2", "Event")
 
-      # Agent session 1 runs, with no duration: its second cell stays, so its time keeps its
+      assert lv
+             |> element("#run-timeline")
+             |> render()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.query(".q-tlegend")
+             |> Enum.count() == 1
+
+      refute render(lv) =~ "Since run start"
+
+      # Start session 1 runs, with no duration: its second cell stays, so its time keeps its
       # column.
       assert has_element?(lv, "#prepare-machine-session .q-t > .q-tc1 time")
       assert has_element?(lv, "#prepare-machine-session .q-t > .q-tc2")
-      assert has_element?(lv, "#timeline .q-t > .q-t-at.q-tc1")
-      assert has_element?(lv, "#timeline .q-t > .q-q.q-tc2")
+      assert has_element?(lv, "#timeline-run-start .q-t > .q-t-at.q-tc1")
+      assert has_element?(lv, "#timeline-run-start .q-t > .q-tc2")
+      refute has_element?(lv, "#prepare-machine .q-q")
+    end
+
+    test "a connection is under the step it was made in; ?seq= of it is its list's target",
+         ctx do
+      %{run: run} = claimed_run(ctx.scope)
+      refused = %{"decision" => "denied", "outcome" => "refused", "rule" => ""}
+
+      run =
+        project!(run, [
+          {1, "run.started", started_data()},
+          {2, "run.step_started",
+           %{"step" => 1, "name" => "fetch git.example.com/acme/shop", "kind" => "fetch"}},
+          {3, "run.egress", egress_data(refused)},
+          {4, "run.egress", egress_data()},
+          {5, "run.step_exited",
+           %{"step" => 1, "state" => "succeeded", "exit_code" => 0, "duration_ms" => 3000}},
+          {6, "session.started", session_started_data()},
+          {7, "runtime.started", %{"session" => 1, "session_id" => "session-0001"}}
+        ])
+
+      path = ~p"/#{ctx.scope.organisation}/#{ctx.scope.workspace}/runs/#{run.number}"
+
+      # A refused connection is a row; an allowed one only with Connections inline.
+      {:ok, lv, _html} = live(ctx.conn, path)
+
+      assert has_element?(
+               lv,
+               "#prepare-machine-prepare #prepare-machine-step-1 #timeline-step-1 #e-3"
+             )
+
+      refute has_element?(lv, "#e-4")
+      assert has_element?(lv, "#prepare-machine-session-agent #timeline #e-7")
+      assert_every_row_listed(lv)
+
+      {:ok, lv, _html} = live(ctx.conn, path <> "?cx=1")
+      assert has_element?(lv, "#timeline-step-1 #e-4")
+      assert_every_row_listed(lv)
+
+      # The step is closed: the browser opens it and Prepare machine for the target.
+      {:ok, lv, _html} = live(ctx.conn, path <> "?seq=3")
+      assert has_element?(lv, "#timeline-step-1[data-target='e-3']")
+      refute has_element?(lv, "#timeline[data-target]")
+      refute has_element?(lv, "#timeline-run-start[data-target]")
+    end
+
+    test "a refused run: Start run failed, with Run refused under it, and nothing after it ran",
+         ctx do
+      %{run: run} = claimed_run(ctx.scope)
+      run = project!(run, [{1, "run.refused", %{"code" => "image_unknown"}}])
+      assert Apiary.Runs.Run.refused?(run)
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert has_element?(
+               lv,
+               "#prepare-machine-run-start[data-state=failed] #timeline-run-start #e-1"
+             )
+
+      assert has_element?(lv, "#prepare-machine-session[data-state=skipped]")
+      assert has_element?(lv, "#prepare-machine-run-stop[data-state=skipped]")
+      assert_every_row_listed(lv)
+    end
+
+    test "a connection that arrives while a step runs goes into that step's list", ctx do
+      %{run: run} = claimed_run(ctx.scope)
+
+      run =
+        project!(run, [
+          {1, "run.started", started_data()},
+          {2, "run.step_started", %{"step" => 1, "name" => "pull images", "kind" => "image"}}
+        ])
+
+      lv = open(ctx.conn, ctx.scope, run)
+      render_hook(element(lv, "#live-end"), "live_end", %{"at_end" => true})
+
+      project!(run, [
+        {3, "run.egress",
+         egress_data(%{"decision" => "denied", "outcome" => "refused", "rule" => ""})}
+      ])
+
+      send(lv.pid, :flush)
+      assert has_element?(lv, "#prepare-machine-step-1[data-state=running] #timeline-step-1 #e-3")
+      assert_every_row_listed(lv)
+    end
+
+    test "each event is under its step: one list of steps, no list after it", ctx do
+      %{run: run} = claimed_run(ctx.scope)
+
+      run =
+        project!(
+          run,
+          steps(true) ++
+            [{5, "run.exited", %{"state" => "failed", "exit_code" => 1, "duration_ms" => 7000}}]
+        )
+
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert has_element?(lv, "#run-tab-timeline", "Steps")
+      assert has_element?(lv, "#prepare-machine-run-start #timeline-run-start #e-1")
+      assert has_element?(lv, "#prepare-machine-run-stop #timeline-run-stop #e-5")
+      refute has_element?(lv, "#timeline")
+      refute has_element?(lv, "#run-timeline > ol")
+      refute has_element?(lv, "#timeline-after-list")
+
+      assert has_element?(lv, "#prepare-machine-session[data-state=skipped]")
     end
 
     test "a failed step is open, with its output and its cause line of what happened", ctx do
@@ -667,13 +793,13 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
 
       assert output =~
                "This run&#39;s log output was pruned on #{date}, under the workspace&#39;s " <>
-                 "retention. The timeline and the connections are whole."
+                 "retention. The events and the connections are whole."
 
       assert lv |> element("#prepare-machine-cause") |> render() =~
                ">Clone the repository failed with exit code 128 (git.example.com/acme/shop).</p>"
     end
 
-    test "a released run: Start the machine is open with what happened, the header the cause",
+    test "a released run: Start machine is open with what happened, the header the cause",
          ctx do
       pool = pool_fixture(ctx.scope, name: "build-pool")
       %{access_key: key} = enrolled_key_fixture(ctx.scope, pool)
@@ -802,9 +928,10 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       ])
     end
 
-    # The failed wall's row in Agent session 1, its cause line and How it ended: what
+    # The failed wall's row in Start session 1, its cause line and How it ended: what
     # happened alone, with no advice; Run the agent and Save the outputs Skipped, as the
-    # agent never ran, with the Timeline after the list; and no note above the Timeline.
+    # agent never ran, with its events under the steps and no list after it; and no note
+    # after the list.
     defp assert_wall_failed(lv) do
       what = "Start the wall failed with exit code 125."
 
@@ -817,8 +944,10 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert has_element?(lv, "#prepare-machine-session-agent[data-state=skipped]")
       assert has_element?(lv, "#prepare-machine-session-outputs[data-state=skipped]")
       refute has_element?(lv, "#prepare-machine-session-agent dl")
-      refute has_element?(lv, "#prepare-machine #timeline")
-      assert has_element?(lv, "#timeline")
+      refute has_element?(lv, "#timeline")
+      assert has_element?(lv, "#prepare-machine-run-start #timeline-run-start #e-1")
+      assert has_element?(lv, "#prepare-machine-run-stop #timeline-run-stop #e-7")
+      assert_every_row_listed(lv)
 
       assert lv |> element("#run-why .q-run-why-whole") |> render() =~ ">#{what}</span>"
       refute has_element?(lv, "#run-why-jump")
@@ -879,7 +1008,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert has_element?(lv, "#prepare-machine-session-2-agent[data-state=skipped]")
     end
 
-    test "the items of a session whose wall failed are in the Timeline after the list, not in session 1's",
+    test "the items of a session whose wall failed are under its steps, not in session 1's",
          ctx do
       %{run: run} = claimed_run(ctx.scope)
 
@@ -915,14 +1044,16 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert has_element?(lv, "#prepare-machine-session-agent #timeline #e-7")
       refute has_element?(lv, "#timeline #e-15")
 
-      # Session 2's item is in the Timeline after the list.
-      refute has_element?(lv, "#prepare-machine #timeline-after-list")
-      assert has_element?(lv, "#timeline-after-list #e-15")
-      refute has_element?(lv, "#timeline-after-list #e-7")
+      # Session 2's item is under the step it happened in, its failed wall.
+      refute has_element?(lv, "#timeline-after-list")
+      refute has_element?(lv, "#timeline-2")
+      assert has_element?(lv, "#prepare-machine-step-4 #timeline-step-4 #e-15")
+      assert has_element?(lv, "#prepare-machine-run-stop #timeline-run-stop #e-17")
+      assert_every_row_listed(lv)
       assert has_element?(lv, "#prepare-machine-session-2-agent[data-state=skipped]")
     end
 
-    test "a live session's items move from its Timeline to the one after the list when its wall fails",
+    test "a live session's items move from its list to its step when its wall fails",
          ctx do
       %{run: run} = claimed_run(ctx.scope)
 
@@ -961,7 +1092,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert has_element?(lv, "#prepare-machine-session-2-agent #timeline-2 #e-14")
       refute has_element?(lv, "#timeline-after-list")
 
-      # The wall fails: session 2 never ran its agent, and its item moves after the list.
+      # The wall fails: session 2 never ran its agent, and its item moves under the wall.
       events_fixture(run, [
         {15, "run.step_exited",
          %{"step" => 4, "state" => "failed", "exit_code" => 125, "duration_ms" => 100}}
@@ -971,11 +1102,8 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       send(lv.pid, :flush)
       refute has_element?(lv, "#timeline-2")
       refute has_element?(lv, "#timeline #e-14")
-
-      after_list =
-        lv |> element("#timeline-after-list") |> render() |> LazyHTML.from_fragment()
-
-      assert after_list |> LazyHTML.query("#e-14") |> Enum.count() == 1
+      refute has_element?(lv, "#timeline-after-list")
+      assert has_element?(lv, "#prepare-machine-step-4 #timeline-step-4 #e-14")
       assert has_element?(lv, "#prepare-machine-session-agent #timeline #e-7")
     end
 
@@ -994,7 +1122,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       refute has_element?(lv, "#prepare-machine-session")
     end
 
-    test "a pending run with a Timeline item: the not started note after the list, above the Timeline",
+    test "a pending run with an event: the event under Start run, the not started note after the list",
          ctx do
       %{run: run} = claimed_run(ctx.scope)
 
@@ -1012,14 +1140,15 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       html = render(lv)
 
       assert has_element?(lv, "#prepare-machine")
-      assert has_element?(lv, "#timeline")
+      assert has_element?(lv, "#prepare-machine-run-start #timeline-run-start #e-2")
+      refute has_element?(lv, "#timeline")
       assert html =~ note
       refute has_element?(lv, "#prepare-machine .q-limits")
 
       {list_at, _} = :binary.match(html, ~s(id="prepare-machine"))
+      {event_at, _} = :binary.match(html, ~s(id="e-2"))
       {note_at, _} = :binary.match(html, note)
-      {timeline_at, _} = :binary.match(html, ~s(id="timeline"))
-      assert list_at < note_at and note_at < timeline_at
+      assert list_at < event_at and event_at < note_at
     end
 
     test "a machine before `dispatched` ticks from the claim, and its start shows at once",
@@ -1038,7 +1167,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert row =~ "q-prep-pulse"
       refute has_element?(lv, "#prepare-machine-start > summary .q-tc1 time")
 
-      # A run still starting: Start the machine runs, open.
+      # A run still starting: Start machine runs, open.
       assert has_element?(lv, "#prepare-machine-start[open][data-state='running']")
 
       assert has_element?(
@@ -1046,7 +1175,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
                ~s(#prepare-machine-start-clock[phx-hook="Ticker"][data-tick="duration"][data-since="#{claimed_at}"])
              )
 
-      # The heading counts from the start of Queue the run.
+      # The heading counts from the start of Queue run.
       assert has_element?(
                lv,
                ~s(#prepare-machine-queue > summary .q-tc1 time[datetime="#{queued_at}"])
@@ -1055,7 +1184,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert has_element?(lv, ~s(#prepare-machine-total[data-since="#{queued_at}"]))
       assert lv |> element(".q-prep-hd") |> render() =~ "so far"
 
-      # Before `dispatched`, Request a machine has no time under Took.
+      # Before `dispatched`, Request machine has no time under Took.
       refute has_element?(lv, "#prepare-machine-request .q-tc2 .q-d")
 
       # `dispatched` is broadcast on the run's topic: the page's next flush shows it, with
@@ -1077,7 +1206,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert lv |> element("#prepare-machine-request .q-tc2 .q-d") |> render() =~
                ApiaryWeb.RunComponents.format_duration_ms(took)
 
-      # So is the redemption of the run's code: Start the machine ends, with its time, and
+      # So is the redemption of the run's code: Start machine ends, with its time, and
       # no clock.
       redeem!(claimed)
       send(lv.pid, :flush)
@@ -1091,7 +1220,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       refute has_element?(lv, "#prepare-machine-start-clock")
     end
 
-    test "the quiet tick reads the machine's start on the Timeline tab alone", ctx do
+    test "the quiet tick reads the machine's start on the Steps tab alone", ctx do
       %{dispatch: dispatch, registered: run} = claimed(ctx.scope)
       path = ~p"/#{ctx.scope.organisation}/#{ctx.scope.workspace}/runs/#{run.number}"
       {:ok, lv, _html} = live(ctx.conn, path <> "/terminal")
@@ -1120,7 +1249,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       refute html =~ "first event has not arrived"
     end
 
-    test "a running step pulses, Prepare the machine ticks from its start, and the heading counts so far",
+    test "a running step pulses, Prepare machine ticks from its start, and the heading counts so far",
          ctx do
       %{run: run} = claimed_run(ctx.scope)
       started = DateTime.utc_now()
@@ -1138,7 +1267,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
 
       assert row =~ "Running"
       assert row =~ "q-prep-pulse"
-      # A step inside a step shows no time: the clock is Prepare the machine's.
+      # A step inside a step shows no time: the clock is Prepare machine's.
       refute has_element?(lv, "#prepare-machine-step-1-clock")
 
       assert has_element?(lv, "#prepare-machine-prepare-clock[data-tick='duration']")
@@ -1174,6 +1303,8 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert has_element?(lv, "#prepare-machine-step-1[data-state='running']")
       refute lv |> element("#prepare-machine-step-1 summary") |> render() =~ "q-prep-pulse"
       refute has_element?(lv, "#prepare-machine time[data-tick]")
+      # The run ended with no Run ended: Stop the run did not happen.
+      assert has_element?(lv, "#prepare-machine-run-stop[data-state=skipped]", "Stop the run")
     end
 
     test "nothing ticks once the run has ended, a step left open included", ctx do
@@ -1226,7 +1357,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert has_element?(lv, "#prepare-machine-total[data-tick='duration']")
       assert lv |> element(".q-prep-hd") |> render() =~ "so far"
 
-      # Once the session's join starts, its Agent session ticks.
+      # Once the session's join starts, its Start session ticks.
       events_fixture(run, [
         {4, "run.step_started", %{"step" => 2, "name" => "join session 1", "kind" => "join"},
          time: DateTime.add(exited, 1, :second)}
@@ -1247,6 +1378,221 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
 
       lv = open(ctx.conn, ctx.scope, run)
       refute has_element?(lv, "#prepare-machine")
+    end
+  end
+
+  describe "the build of the environment image" do
+    setup :register_and_log_in_user
+
+    # A run that builds its environment image: the fetch, the compose, the build join with
+    # its log and a connection the policy refused while it ran, the pull of the built image, then session 1.
+    # `build` is the build join's state and exit code; `ended`, the run's exit.
+    defp building(build, ended \\ []) do
+      {state, code} = build
+
+      [
+        {1, "run.started", started_data()},
+        {2, "run.step_started",
+         %{"step" => 1, "name" => "fetch git.example.com/acme/shop", "kind" => "fetch"}},
+        {3, "run.step_exited",
+         %{"step" => 1, "state" => "succeeded", "exit_code" => 0, "duration_ms" => 2000}},
+        {4, "run.step_started", %{"step" => 2, "name" => "compose harness", "kind" => "compose"}},
+        {5, "run.step_exited",
+         %{"step" => 2, "state" => "succeeded", "exit_code" => 0, "duration_ms" => 1000}},
+        {6, "run.step_started",
+         %{"step" => 3, "name" => "build environment image", "kind" => "build_join"}},
+        {7, "run.log", step_log_data(3, "#5 exporting to image\n")},
+        {8, "run.egress",
+         egress_data(%{
+           "host" => "registry.example.com",
+           "decision" => "denied",
+           "outcome" => "refused",
+           "rule" => ""
+         })},
+        {9, "run.step_exited",
+         %{"step" => 3, "state" => state, "exit_code" => code, "duration_ms" => 90_000}}
+      ] ++
+        if(state == "succeeded" and ended == [],
+          do: [
+            {10, "run.step_started",
+             %{
+               "step" => 4,
+               "name" => "image registry.example.com/env@sha256:1",
+               "kind" => "image"
+             }},
+            {11, "run.step_exited",
+             %{"step" => 4, "state" => "succeeded", "exit_code" => 0, "duration_ms" => 3000}},
+            {12, "session.started", session_started_data()}
+          ],
+          else: ended
+        )
+    end
+
+    defp child_ids(lv, id) do
+      lv
+      |> render()
+      |> LazyHTML.from_document()
+      |> LazyHTML.query("##{id} > .q-xb > ol > li > [id]")
+      |> LazyHTML.attribute("id")
+    end
+
+    test "a run that built it: Build the environment image in Prepare machine, after Compose the harness, with its log and events",
+         ctx do
+      %{run: run} = claimed_run(ctx.scope)
+      run = project!(run, building({"succeeded", 0}))
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert child_ids(lv, "prepare-machine-prepare") ==
+               ~w(prepare-machine-step-1 prepare-machine-step-2 prepare-machine-step-3 prepare-machine-step-4)
+
+      assert has_element?(
+               lv,
+               "#prepare-machine-step-3[data-state=succeeded] summary",
+               "Build the environment image"
+             )
+
+      refute has_element?(lv, "#prepare-machine-step-3 summary", "build environment image")
+      assert has_element?(lv, "#prepare-machine-step-3-output", "#5 exporting to image")
+      # The connection refused while the build ran is in the build's list.
+      assert has_element?(lv, "#prepare-machine-step-3 #timeline-step-3 #e-8")
+      # The build is no session: the agent's session is session 1.
+      assert has_element?(lv, "#prepare-machine-session summary", "Start session 1")
+      refute render(lv) =~ "Start session 2"
+      refute has_element?(lv, "#prepare-machine-prepare[data-state=failed]")
+      assert_every_row_listed(lv)
+
+      # A link to the connection is the target of the build's list, which the browser opens.
+      {:ok, lv, _html} =
+        live(
+          ctx.conn,
+          ~p"/#{ctx.scope.organisation}/#{ctx.scope.workspace}/runs/#{run.number}?seq=8"
+        )
+
+      assert has_element?(lv, "#timeline-step-3[data-target='e-8']")
+      refute has_element?(lv, "#timeline[data-target]")
+    end
+
+    test "a failed build fails Prepare machine with the build's cause line, and Start session 1 is Skipped",
+         ctx do
+      %{run: run} = claimed_run(ctx.scope)
+
+      exited =
+        {10, "run.exited",
+         %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1}}
+
+      run = project!(run, building({"failed", 1}, [exited]))
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert has_element?(lv, "#prepare-machine-prepare[data-state=failed]")
+      assert has_element?(lv, "#prepare-machine-step-3[open][data-state=failed]")
+
+      assert lv |> element("#prepare-machine-step-3 #prepare-machine-cause") |> render() =~
+               ">Build the environment image failed with exit code 1.</p>"
+
+      assert has_element?(lv, "#prepare-machine-session[data-state=skipped]")
+      assert has_element?(lv, "#prepare-machine-step-3-output", "#5 exporting to image")
+    end
+
+    test "a build whose image was too large to keep fails at the build, with no exit code",
+         ctx do
+      %{run: run} = claimed_run(ctx.scope)
+
+      exited =
+        {10, "run.exited",
+         %{"state" => "failed", "reason" => "prebuilt_image_too_large", "exit_code" => 1}}
+
+      run = project!(run, building({"succeeded", 0}, [exited]))
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert has_element?(lv, "#prepare-machine-prepare[data-state=failed]")
+      assert has_element?(lv, "#prepare-machine-step-3[data-state=failed]")
+
+      assert lv |> element("#prepare-machine-step-3 #prepare-machine-cause") |> render() =~
+               ">Build the environment image failed.</p>"
+
+      assert has_element?(lv, "#prepare-machine-session[data-state=skipped]")
+    end
+
+    test "a missing image whose pull failed fails at the pull, and the build row stays succeeded",
+         ctx do
+      %{run: run} = claimed_run(ctx.scope)
+
+      ended = [
+        {10, "run.step_started",
+         %{"step" => 4, "name" => "image registry.example.com/env@sha256:1", "kind" => "image"}},
+        {11, "run.step_exited",
+         %{"step" => 4, "state" => "failed", "exit_code" => 1, "duration_ms" => 3000}},
+        {12, "run.exited",
+         %{"state" => "failed", "reason" => "environment_image_missing", "exit_code" => 1}}
+      ]
+
+      run = project!(run, building({"succeeded", 0}, ended))
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert has_element?(lv, "#prepare-machine-prepare[data-state=failed]")
+      assert has_element?(lv, "#prepare-machine-step-3[data-state=succeeded]")
+      assert has_element?(lv, "#prepare-machine-step-4[data-state=failed]")
+
+      assert lv |> element("#prepare-machine-step-4 #prepare-machine-cause") |> render() =~
+               ">Pull the images failed with exit code 1 (registry.example.com/env@sha256:1).</p>"
+
+      assert has_element?(lv, "#prepare-machine-session[data-state=skipped]")
+    end
+
+    test "a build code after session 1 started leaves the build row succeeded", ctx do
+      %{run: run} = claimed_run(ctx.scope)
+
+      ended = [
+        {10, "run.step_started",
+         %{"step" => 4, "name" => "image registry.example.com/env@sha256:1", "kind" => "image"}},
+        {11, "run.step_exited",
+         %{"step" => 4, "state" => "succeeded", "exit_code" => 0, "duration_ms" => 3000}},
+        {12, "session.started", session_started_data()},
+        {13, "run.exited",
+         %{"state" => "failed", "reason" => "prebuilt_image_too_large", "exit_code" => 1}}
+      ]
+
+      run = project!(run, building({"succeeded", 0}, ended))
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert has_element?(lv, "#prepare-machine-step-3[data-state=succeeded]")
+      refute has_element?(lv, "[id^='prepare-machine-step-'][data-state=failed]")
+      refute has_element?(lv, "#prepare-machine-prepare[data-state=failed]")
+      refute has_element?(lv, "#prepare-machine-step-3 #prepare-machine-cause")
+    end
+
+    test "a run with no build join that ended with a build code has no build row marked",
+         ctx do
+      %{run: run} = claimed_run(ctx.scope)
+
+      run =
+        project!(
+          run,
+          [
+            {1, "run.started", started_data()},
+            {2, "run.step_started",
+             %{"step" => 1, "name" => "fetch git.example.com/acme/shop", "kind" => "fetch"}},
+            {3, "run.step_exited",
+             %{"step" => 1, "state" => "succeeded", "exit_code" => 0, "duration_ms" => 2000}},
+            {4, "run.exited",
+             %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1}}
+          ]
+        )
+
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert has_element?(lv, "#prepare-machine-step-1[data-state=succeeded]")
+      refute has_element?(lv, "[id^='prepare-machine-step-'][data-state=failed]")
+      refute render(lv) =~ "Build the environment image"
+    end
+
+    test "a run with no build join has no build row", ctx do
+      %{run: run} = claimed_run(ctx.scope)
+      run = project!(run, steps(false))
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert child_ids(lv, "prepare-machine-prepare") == ["prepare-machine-step-1"]
+      refute render(lv) =~ "Build the environment image"
     end
   end
 
@@ -1282,7 +1628,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       refute has_element?(lv, ".q-limits")
     end
 
-    test "a released run: no note, its row Start the machine states the cause", ctx do
+    test "a released run: no note, its row Start machine states the cause", ctx do
       pool = pool_fixture(ctx.scope, name: "build-pool")
       %{access_key: key} = enrolled_key_fixture(ctx.scope, pool)
       _gateway = gateway_for!(ctx.scope, pool)
@@ -1331,7 +1677,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert limits_text(lv) ==
                "This run's session events could not be recorded: the wall it ran behind runs " <>
                  "inside a virtual machine. The run has a terminal and connections, and no " <>
-                 "session timeline."
+                 "session events."
     end
   end
 
@@ -1355,7 +1701,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       do:
         lv |> render() |> LazyHTML.from_fragment() |> LazyHTML.query(".q-limits") |> Enum.count()
 
-    # Agent session `n`, from the sequence `seq`, on `runtime`: its join, its start, its
+    # Start session `n`, from the sequence `seq`, on `runtime`: its join, its start, its
     # wall, a prompt for Claude Code, whose hooks send it unless `hooks` is false, and its
     # exit. Ten sequences.
     defp agent_session(seq, n, runtime, hooks) do
@@ -1410,7 +1756,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
 
     @wall_note "This run's session events could not be recorded: the wall it ran behind " <>
                  "runs inside a virtual machine. The run has a terminal and connections, and " <>
-                 "no session timeline."
+                 "no session events."
 
     # Whether the text `first` comes before the text `second` in the page's HTML.
     defp before?(lv, first, second) do
@@ -1485,7 +1831,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       scope |> run_fixture() |> project!(events)
     end
 
-    test "a Codex session sends session events: its Timeline shows them and no note says it sends none",
+    test "a Codex session sends session events: its events show them and no note says it sends none",
          ctx do
       lv = open(ctx.conn, ctx.scope, codex_run(ctx.scope, []))
 
@@ -1557,7 +1903,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert note_count(lv) == 2
     end
 
-    test "a run whose session ran no agent: the runtime note after the list, above the Timeline",
+    test "a run whose session ran no agent: the runtime note after the list, its events in it",
          ctx do
       run =
         ctx.scope
@@ -1582,10 +1928,13 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert note_count(lv) == 1
       refute has_element?(lv, "#prepare-machine .q-limits")
       assert before?(lv, ~s(id="prepare-machine"), "q-limits")
-      assert before?(lv, "q-limits", ~s(id="timeline"))
+      # Its events are under the steps: no list follows the note.
+      refute has_element?(lv, "#timeline")
+      assert has_element?(lv, "#prepare-machine-run-stop #timeline-run-stop #e-6")
+      assert_every_row_listed(lv)
     end
 
-    test "with no Run list, sessions on claude and aider: both notes above the Timeline", ctx do
+    test "with no Run list, sessions on claude and aider: both notes above the events", ctx do
       run =
         ctx.scope
         |> run_fixture()
@@ -1602,13 +1951,16 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       lv = open(ctx.conn, ctx.scope, run)
 
       refute has_element?(lv, "#prepare-machine")
+      # With no list of steps, the tab keeps its name.
+      assert has_element?(lv, "#run-tab-timeline", "Timeline")
+      refute has_element?(lv, "#run-tab-timeline", "Steps")
       assert note_count(lv) == 2
       assert render(lv) =~ "No session events arrived."
       assert has_element?(lv, ".q-limits code.q-rule", "aider")
       assert before?(lv, "q-limits", ~s(id="timeline"))
     end
 
-    test "with no Run list, an aider session, then a Claude Code one: both notes above the Timeline",
+    test "with no Run list, an aider session, then a Claude Code one: both notes above the events",
          ctx do
       run =
         ctx.scope
@@ -1635,7 +1987,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert Enum.all?(:binary.matches(html, "q-limits"), fn {at, _} -> at < timeline_at end)
     end
 
-    test "a session on another runtime: the note is in its Run the agent, above its Timeline, and none is above the steps",
+    test "a session on another runtime: the note is in its Run the agent, above its events, and none is above the steps",
          ctx do
       lv = open(ctx.conn, ctx.scope, sessions_run(ctx.scope, ["qory"]))
 
@@ -1774,6 +2126,8 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert has_element?(lv, "#prepare-machine-build #timeline")
       refute has_element?(lv, "#run-timeline > .q-limits")
       assert note_count(lv) == 1
+      assert has_element?(lv, "#prepare-machine-run-stop #timeline-run-stop #e-8")
+      assert_every_row_listed(lv)
     end
   end
 
@@ -1809,7 +2163,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
 
     setup :register_and_log_in_user
 
-    test "a run on the Qory Pool shows every row of the pool, and Start the machine has Started as and the machine log",
+    test "a run on the Qory Pool shows every row of the pool, and Start machine has Started as and the machine log",
          ctx do
       %{run: run, dispatch: dispatch} =
         pool_run(ctx, instance_pool_fixture(%{name: "qory-pool"}))
@@ -1825,7 +2179,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert has_element?(lv, "#prepare-machine-start #prepare-machine-machine-log")
     end
 
-    test "Start the machine shows the machine log", ctx do
+    test "Start machine shows the machine log", ctx do
       %{run: run, dispatch: dispatch, key: key} = claimed_run(ctx.scope)
       run = project!(run, steps(false))
 
@@ -1854,7 +2208,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       refute has_element?(lv, "#prepare-machine-machine-log-lines .q-log-t")
     end
 
-    test "Start the machine shows the vendor's machine type above the machine log", ctx do
+    test "Start machine shows the vendor's machine type above the machine log", ctx do
       %{run: run, dispatch: dispatch} = claimed_run(ctx.scope)
       vendor_type!(dispatch, "example-type")
       run = project!(run, steps(false))
@@ -1872,7 +2226,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert at < log_at
     end
 
-    test "with no machine type reported, Start the machine has no Started as line", ctx do
+    test "with no machine type reported, Start machine has no Started as line", ctx do
       %{run: run} = claimed_run(ctx.scope)
       run = project!(run, steps(false))
       lv = open(ctx.conn, ctx.scope, run)
@@ -1979,6 +2333,20 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
     defp set!(run, fields) do
       {1, _rows} =
         Apiary.Repo.update_all(from(r in Apiary.Runs.Run, where: r.id == ^run.id), set: fields)
+    end
+
+    test "a prebuild that ended with a build code has no build row marked", ctx do
+      run =
+        prebuild!(ctx, nil, %{
+          "state" => "failed",
+          "reason" => "prebuild_failed",
+          "exit_code" => 1
+        })
+
+      lv = open(ctx.conn, ctx.scope, run)
+
+      refute has_element?(lv, "[id^='prepare-machine-step-'][data-state=failed]")
+      refute render(lv) =~ "Build the environment image"
     end
 
     test "a build that sent no image: Save the outputs failed, and How it ended", ctx do

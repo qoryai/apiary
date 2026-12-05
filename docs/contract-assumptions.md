@@ -880,7 +880,7 @@ and a later report changes nothing and is still `204`. The trail keeps three ent
 `dispatch.machine_end` for a dispatch at most, about the pool: its first report, its first
 `delete_failed` and its `gone`. After each accepted report that the dispatch does not keep
 as `gone`, Qory Apiary broadcasts a message on the topic of the run registered at the claim,
-and the run's page shows the state in the Remove the machine row
+and the run's page shows the state in the Stop machine row
 ([ui.md](ui.md), The run page). The access action reaches every node pool's key, enrolled
 before or after, through the role `pool_key`.
 
@@ -908,7 +908,8 @@ fields, so a rebuild keeps them. The run's projection starts at sequence 1: the 
 for the record's sequence 1, `dev.qory.run.registered`, which is never posted
 (`Apiary.Runs.Run.projected_from/1`), so its events count from sequence 2; a run its
 batches created starts at 0. Until an event is projected, whichever start the run has,
-the run page's Details say it is projected through `#0000`. After the
+the run page's Details give the count of its events alone, with no time it is projected
+through. After the
 commit, and never failing the
 request, the key records the time and the versions, and the run is broadcast as changed.
 The run's batches are stored on the same row, and its `run.started` moves it to
@@ -1627,11 +1628,15 @@ What the projection reads:
 - `step` is an integer from 1 to 2147483647; a step event whose `step` is anything else
   is stored and folded into nothing, and a log chunk with such a `step` has none.
 - `name` is cut to 1024 bytes on a character boundary. `kind` is `fetch`, `compose`,
-  `image`, `build`, `setup`, `join`, `wall`, `push` or `machine`, and any other value is
-  absent. `machine` is outside the contract's list: it is the start of the run's machine,
-  which `qory run` sends after it redeems the run's code, one log line per part of the
-  start. Its test fixture (`Apiary.RunEventsFixtures.machine_step_events/4`) is local until
-  Forager's contract has one.
+  `image`, `build`, `setup`, `join`, `wall`, `push`, `machine`, `copy` or `build_join`,
+  and any other value is absent (`Apiary.Runs.Step.kinds/0`). `machine` is outside the
+  contract's list: it is the start of the run's machine, which `qory run` sends after it
+  redeems the run's code, one log line per part of the start. Its test fixture
+  (`Apiary.RunEventsFixtures.machine_step_events/4`) is local until Forager's contract
+  has one. `copy` is the copy of the run's work back from the wall after its last agent
+  session. `build_join` is the build of the run's environment image, which Forager writes
+  before the run's first agent session, at most one in a run; it is no session, so it
+  writes no `session.started` and the agent's session is session 1.
 - The exit's `state` is `succeeded`, `failed` or `cancelled`; any other value, or none, is
   `failed`, as for a run's exit. `exit_code` outside -2147483647 to 2147483647 and a
   negative `duration_ms` are absent.

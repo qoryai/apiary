@@ -12,9 +12,12 @@
 //   g e              the live end                  g t             the top
 //   c                copy the focused item's link
 //
-// The timeline can be inside a closed row, Run the agent of the Run list. The item
-// ?seq= points at and the live end open that row, and so do j, k and g e with focus on
-// the row's summary: j moves to the first item, k to the last.
+// The run page has a list of events under each step, Start run, each session and Stop the
+// run. The keys move across all of them in the page's order, as one list: j on a list's
+// last item goes to the next list's first. A list can be inside a closed row of the Run
+// list; focus moving into it opens the row, as do the item ?seq= points at and the live
+// end, and j, k and g e with focus on the row's summary: j moves to the row's first item,
+// k to its last.
 import {singleKeys} from "./shortcuts.js"
 
 // The chevron of a subagent's head (`ApiaryWeb.RunPageComponents`).
@@ -28,6 +31,14 @@ export const openAround = el => {
   for (let d = el && el.parentElement && el.parentElement.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) {
     if (!d.open) d.open = true
   }
+}
+
+// Whether a closed `details` hides `el`: its items are then off the page until it opens.
+const closedAround = el => {
+  for (let d = el && el.parentElement && el.parentElement.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) {
+    if (!d.open) return true
+  }
+  return false
 }
 
 // The highest sequence among a list's items, -Infinity for a list with none.
@@ -92,6 +103,20 @@ export const TimelineKeys = {
     return Array.from(list.children).filter(li => !li.inert && li.offsetParent !== null)
   },
 
+  // The page's lists of events in the page's order; this list alone where it has no other.
+  lists() {
+    const all = document.querySelectorAll ? Array.from(document.querySelectorAll("ol.q-tl")) : []
+    return all.includes(this.el) ? all : [this.el]
+  },
+
+  // The items the keys move through, across every list in the page's order: those on the
+  // page, and those of a list a closed row hides, which open as focus moves to them.
+  pageItems() {
+    return this.lists().flatMap(list =>
+      closedAround(list) ? Array.from(list.children).filter(li => !li.inert) : this.items(list),
+    )
+  },
+
   apply() {
     const {target, isolate} = this.el.dataset
     for (const li of this.el.children) {
@@ -117,19 +142,20 @@ export const TimelineKeys = {
 
   current() {
     const active = document.activeElement && document.activeElement.closest("li.q-ti")
-    if (active && active.parentElement === this.el) return active
+    if (active && this.lists().includes(active.parentElement)) return active
     // Nothing focused yet: the first item on screen.
     return this.items().find(li => li.getBoundingClientRect().bottom > 64) || null
   },
 
   focus(li) {
     if (!li) return
+    openAround(li)
     li.focus({preventScroll: true})
     li.scrollIntoView({block: "nearest", behavior: reducedMotion() ? "auto" : "smooth"})
   },
 
   step(by, test = () => true) {
-    const items = this.items()
+    const items = this.pageItems()
     const at = items.indexOf(this.current())
     const focused = document.activeElement && document.activeElement.closest("li.q-ti")
     let i = focused ? at + by : Math.max(at, 0)
@@ -220,7 +246,7 @@ export const TimelineKeys = {
     const take = (seq, li) => {
       if (ahead(seq) && (!next || (seq - next.seq) * by < 0)) next = {seq, li}
     }
-    for (const li of this.items()) {
+    for (const li of this.pageItems()) {
       if (li.dataset.denied === "1" || li.querySelector(".q-cx-denied")) take(Number(li.dataset.seq), li)
       for (const seq of (li.dataset.hiddenDenied || "").split(" ").filter(Boolean).map(Number)) {
         if (seq <= until) take(seq, null)
@@ -238,7 +264,7 @@ export const TimelineKeys = {
   // step after the item before it, or 0 when no item comes before it.
   placeOf(li) {
     if (li.dataset.seq) return Number(li.dataset.seq)
-    const items = Array.from(this.el.children)
+    const items = Array.from((li.parentElement || this.el).children)
     for (let i = items.indexOf(li) - 1; i >= 0; i--) {
       if (items[i].dataset.seq) return Number(items[i].dataset.seq) + 0.5
     }
@@ -253,21 +279,24 @@ export const TimelineKeys = {
 
   reveal(li) {
     if (!li) return
+    openAround(li)
     const details = li.querySelector("details")
     if (details) details.open = true
     this.focus(li)
   },
 
   openAll() {
-    const tools = Array.from(this.el.querySelectorAll("details.q-tool:not(.q-cx-group)"))
+    const tools = this.lists().flatMap(list =>
+      Array.from(list.querySelectorAll("details.q-tool:not(.q-cx-group)")),
+    )
     const open = tools.some(d => !d.open)
     tools.forEach(d => (d.open = open))
   },
 
   // The live end is the last item of the list that has the run's latest loaded item,
-  // whichever list the key was pressed in: the last agent session's once the run has
-  // ended. The Timeline after the list, of a session whose wall failed, comes last on
-  // the page but ends before the run's end in the last agent session's list.
+  // whichever list the key was pressed in: Stop the run's once the run has ended. The
+  // lists are in the order of the steps, which is not always the order of time: Start
+  // run's comes after Prepare machine's, whose items came after it.
   end() {
     const lists = Array.from(document.querySelectorAll("ol.q-tl"))
     const last =
@@ -282,8 +311,11 @@ export const TimelineKeys = {
 
   top() {
     window.scrollTo({top: 0, behavior: reducedMotion() ? "auto" : "smooth"})
-    const items = this.items()
-    if (items.length) items[0].focus({preventScroll: true})
+    const items = this.pageItems()
+    if (items.length) {
+      openAround(items[0])
+      items[0].focus({preventScroll: true})
+    }
   },
 
   async copy() {
