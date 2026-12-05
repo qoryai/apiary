@@ -34,7 +34,8 @@
 #
 # priv/contract/integration/ has no `.contract-ref`: this file covers it. The run,
 # diagnostics and provisioner contracts and the run contract's documents.schema.json in
-# lib/apiary/stacks/ are copied from this commit too. Only the explore contract is copied
+# lib/apiary/stacks/ are copied from f00e38ad, whose files are the same as at this
+# commit; this commit changes only the data descriptions. The explore contract is copied
 # from another integrations commit. See `.contract-ref` in
 # test/fixtures/contract/<contract>/v1/ and lib/apiary/stacks/.
 #
@@ -44,4 +45,4 @@
 # description's value from the body of the start-up. The schema checks the shape of each
 # `links` entry. Qory Apiary does not check that each system is listed once or that the
 # host of a template is its system, which integrations' `contracts.CheckLinks` checks.
-f00e38ad03578241f5b177c817866761c00d9930
+8f7e990355d3099ba87a55297f46b99e3bdc3105

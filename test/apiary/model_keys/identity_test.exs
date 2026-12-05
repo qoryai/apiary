@@ -337,21 +337,23 @@ defmodule Apiary.ModelKeys.IdentityTest do
     end
   end
 
-  describe "Identity.for_value_id/2 and for_key/2" do
+  describe "Identity.details_for_value_id/2 and details_for_key/2" do
     test "read the line of an API key, with the provider's name", %{scope: scope} do
       provider = anthropic!(scope)
-      assert Identity.for_value_id(provider, "key-1") == "#{provider.name} · …9c2e"
+
+      assert Identity.details_for_value_id(provider, "key-1").identity ==
+               "#{provider.name} · …9c2e"
 
       id = key_value!(provider, "key-1").id
-      assert Identity.for_key(provider, id) == "#{provider.name} · …9c2e"
+      assert Identity.details_for_key(provider, id).identity == "#{provider.name} · …9c2e"
     end
 
     test "read the provider's name alone for an API key with no hint and for a key not there",
          %{scope: scope} do
       provider = anthropic!(scope, "sk-short-1")
-      assert Identity.for_value_id(provider, "key-1") == provider.name
-      assert Identity.for_value_id(provider, "key-9") == provider.name
-      assert Identity.for_key(provider, Ecto.UUID.generate()) == provider.name
+      assert Identity.details_for_value_id(provider, "key-1").identity == provider.name
+      assert Identity.details_for_value_id(provider, "key-9").identity == provider.name
+      assert Identity.details_for_key(provider, Ecto.UUID.generate()).identity == provider.name
     end
 
     test "read the email of a sign-in, and the account for one saved with no email", %{
@@ -363,12 +365,13 @@ defmodule Apiary.ModelKeys.IdentityTest do
           keys: [%{value: device_login()}]
         })
 
-      assert Identity.for_value_id(provider, "key-1") == "#{provider.name} · dana@example.com"
+      assert Identity.details_for_value_id(provider, "key-1").identity ==
+               "#{provider.name} · dana@example.com"
 
       value = key_value!(provider, "key-1")
       Repo.update_all(from(l in Login, where: l.secret_value_id == ^value.id), set: [email: nil])
 
-      assert Identity.for_value_id(provider, "key-1") ==
+      assert Identity.details_for_value_id(provider, "key-1").identity ==
                "#{provider.name} · account …re-a"
     end
 
@@ -376,7 +379,36 @@ defmodule Apiary.ModelKeys.IdentityTest do
       one = anthropic!(scope)
       other = anthropic!(scope, @long <> "x")
       id = key_value!(other, "key-1").id
-      assert Identity.for_key(one, id) == one.name
+      assert Identity.details_for_key(one, id).identity == one.name
+    end
+  end
+
+  describe "a key's name" do
+    test "is its label, else its identity line, in every lookup", %{scope: scope} do
+      provider = anthropic!(scope)
+      value = key_value!(provider, "key-1")
+      line = "#{provider.name} · …9c2e"
+
+      assert Identity.display_name(value, line) == line
+      assert Identity.name_for_value_id(provider, "key-1") == line
+      assert Identity.name_for_key(provider, value.id) == line
+      assert Identity.ref(provider, "key-1") == {value.id, line}
+      assert Identity.details_for_value_id(provider, "key-1") == %{identity: line}
+
+      Repo.update_all(from(v in Value, where: v.id == ^value.id), set: [label: "Night runs"])
+
+      assert Identity.display_name(%{value | label: "Night runs"}, line) == "Night runs"
+      assert Identity.display_name("Night runs", line) == "Night runs"
+      assert Identity.display_name(nil, line) == line
+      assert Identity.name_for_value_id(provider, "key-1") == "Night runs"
+      assert Identity.name_for_key(provider, value.id) == "Night runs"
+      assert Identity.ref(provider, "key-1") == {value.id, "Night runs"}
+
+      assert Identity.details_for_key(provider, value.id) ==
+               %{identity: line, label: "Night runs"}
+
+      assert Identity.name_for_value_id(provider, "key-9") == provider.name
+      assert Identity.ref(provider, "key-9") == nil
     end
   end
 

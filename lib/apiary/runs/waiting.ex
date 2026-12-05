@@ -29,9 +29,10 @@ defmodule Apiary.Runs.Waiting do
   #       * `{:sign_in, provider, key}`, a sign-in needs a new one, and
   #         `{:new_key, provider, key}`, a provider rejected a key's value: nobody but a
   #         person's new value ends either. `provider` is the provider's public id, `key`
-  #         `%{id: row id, identity: identity line}` of the key, for the link to the key's
-  #         page and its name (`Apiary.ModelKeys.Identity`; the id is nil for a key deleted
-  #         since the reason was found, and the line is the provider's name); a provider of
+  #         `%{id: row id, identity: name}` of the key, for the link to the key's page and
+  #         its name, its label or else its identity line (`Apiary.ModelKeys.Identity`; the
+  #         id is nil for a key deleted since the reason was found, and the name is the
+  #         provider's name); a provider of
   #         another organisation has none of these two;
   #   * `{:image, target, build}`, it is held for the build of its target's environment
   #     image on every serving pool (`Apiary.Environments.held/1`): `build` is `:queued`
@@ -140,9 +141,10 @@ defmodule Apiary.Runs.Waiting do
 
   defp words({:cooldown_or_new_key, nil, until}, _queued), do: {:cooldown_or_new_key, nil, until}
 
-  # A reason about a key has the key's row id, for the link to its page, and its identity
-  # line (`Apiary.ModelKeys.Identity`). For a key deleted since the reason was found, the run
-  # keeps the reason: the row id is nil, and the line is the provider's name.
+  # A reason about a key has the key's row id, for the link to its page, and its name, its
+  # label or else its identity line (`Apiary.ModelKeys.Identity.ref/2`). For a key deleted
+  # since the reason was found, the run keeps the reason: the row id is nil, and the name
+  # is the provider's name.
   defp words({kind, %Connection{} = provider, value_id}, queued) do
     if provider.organisation_id == queued.organisation_id do
       {row_id, identity} = Identity.ref(provider, value_id) || {nil, provider.name}

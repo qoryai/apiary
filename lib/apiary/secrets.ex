@@ -1285,7 +1285,7 @@ defmodule Apiary.Secrets do
   key to the provider of other workspaces with it. The copy is decrypted under the data
   key of `from`'s keys and encrypted again under the data key of `to`'s keys, bound to
   their secret and the value id, in this function and nowhere else; it keeps the key's
-  hint, the time its value was set (`value_set_at`) and the time it was added
+  hint, its label, the time its value was set (`value_set_at`) and the time it was added
   (`inserted_at`), which orders the keys of a list and of a run. The key's row in
   `from`'s keys stays: the caller removes it.
 
@@ -1387,6 +1387,7 @@ defmodule Apiary.Secrets do
           nonce: nonce,
           ciphertext: ciphertext,
           hint: source.hint,
+          label: source.label,
           value_set_at: source.value_set_at,
           inserted_at: source.inserted_at,
           organisation_id: secret.organisation_id,

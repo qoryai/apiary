@@ -73,7 +73,8 @@ defmodule ApiaryWeb.WorkspaceSetupLive do
   #     key group of the model providers of the organisation that reach the workspace
   #     (apply to every workspace or list it), with a key, as its first provider by the
   #     group's label (`ApiaryWeb.ModelTiers.key_groups/1`), to reuse, and Add a key,
-  #     whose Kind of provider, Key and, for a provider that needs one, Address add a key
+  #     whose Kind of provider, Name (optional), the key's label, Key and, for a provider
+  #     that needs one, Address add a key
   #     for the workspace (`Apiary.Connections.add_key/2`): into a provider of its key
   #     group that reaches that workspace alone, else a new provider whose key is a
   #     secret of the workspace. Where the edition shows it
@@ -1055,6 +1056,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive do
         do:
           Map.take(params, [
             "provider",
+            "name",
             "everywhere" | ProviderPage.address_names(params["provider"])
           ]),
         else: %{}
@@ -1290,6 +1292,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive do
         |> Connections.reach_at_add(flow.workspace, params["everywhere"] == "true")
         |> Map.merge(%{
           "provider" => provider.name,
+          "label" => params["name"],
           "value" => key,
           "settings" =>
             Map.new(ProviderPage.address_names(provider.name), &{&1, params[&1] || ""})
@@ -2364,6 +2367,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive do
             label={gettext("Kind of provider")}
             options={ProviderPage.provider_options()}
           />
+          <ProviderPage.name_field field={@form[:name]} id="set-up-model-name" />
           <ModelKeyComponents.sign_in_with_chatgpt
             :if={ProviderPage.login?(@chosen)}
             id="set-up-model-sign-in"

@@ -167,7 +167,7 @@ defmodule Apiary.Dispatches.RunSettingsTest do
     do: %{provider: provider.public_id, runtime: runtime, tiers: tiers}
 
   defp models(efforts) do
-    for id <- ~w(claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5 claude-fable-5-1),
+    for id <- ~w(claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5 claude-fable-5-2),
         do: %{"id" => id, "effort" => efforts}
   end
 
