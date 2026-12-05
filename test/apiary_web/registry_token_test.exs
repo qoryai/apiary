@@ -634,6 +634,12 @@ defmodule ApiaryWeb.RegistryTokenTest do
       claims = claims(Jason.decode!(conn.resp_body)["token"])
       assert (claims["exp"] - DateTime.to_unix(DateTime.utc_now())) in 890..900
 
+      # A push alone with the pull credential grants nothing.
+      for name <- [ctx.target, e] do
+        assert {401, "UNAUTHORIZED", _message} =
+                 error(token_for(ctx, scopes(["repository:#{name}:push"])))
+      end
+
       conn = build_token(ctx, query)
 
       assert access(conn) == [

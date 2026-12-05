@@ -45,12 +45,11 @@ defmodule Apiary.Dispatches.RunEndTest do
     assert Map.take(record!(record), kept) == Map.take(record, kept)
   end
 
-  # No run of the queue builds the collection but the one handed over, and no run of the
-  # step `prebuild` is queued.
+  # No run of the queue builds the collection but the one handed over.
   defp assert_nothing_queued(%{collection: collection, handed: handed}) do
     assert Repo.all(
              from r in DispatchRun,
-               where: r.source_collection_id == ^collection.id or r.step == "prebuild",
+               where: r.source_collection_id == ^collection.id,
                select: r.id
            ) == [handed.dispatch_run.id]
   end
@@ -759,7 +758,11 @@ defmodule Apiary.Dispatches.RunEndTest do
       %Dispatch{claimed_at: claimed_at, machine_lifetime_minutes: lifetime} =
         ctx.handed.dispatch
 
-      assert RunEnd.capped(run.backstop_at, claimed_at, lifetime) == run.backstop_at
+      limit = first_limit(ctx.handed.run)
+      assert lifetime == RunEnd.lifetime_minutes("workflow", limit && seconds([limit]), true)
+
+      refute DateTime.compare(DateTime.add(claimed_at, lifetime * 60, :second), run.backstop_at) ==
+               :lt
     end
 
     test "lost at its run key's attach_by records the build failed, lost, and queues nothing",

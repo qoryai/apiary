@@ -1157,7 +1157,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
                  name: "work-1",
                  access: :read,
                  resources: [%{"path" => "acme/shop", "collection_id" => collection_id}],
-                 apply: apply
+                 apply: [%{"paths" => ["/acme/shop.git/*", "/acme/shop/*"]}, _api] = apply
                }
              ] = entries()
 

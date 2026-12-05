@@ -114,14 +114,12 @@ defmodule Apiary.Dispatches.ImageMissingTest do
         from d in DispatchRun, where: d.work_item_id == ^work_item_id and d.attempt == ^attempt
       )
 
-  # The runs of the queue given the build of the collection for the pool, and of the step
-  # `prebuild`: none of either until a claim gives one the build.
+  # The runs of the queue given the build of the collection for the pool: none until a
+  # claim gives one the build.
   defp builds(ctx) do
     Repo.all(
       from d in DispatchRun,
-        where:
-          (d.source_collection_id == ^ctx.collection.id and d.pool_id == ^ctx.pool.id) or
-            d.step == ^DispatchRun.prebuild(),
+        where: d.source_collection_id == ^ctx.collection.id and d.pool_id == ^ctx.pool.id,
         select: {d.state, d.environment_ref}
     )
   end

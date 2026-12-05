@@ -358,15 +358,14 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
       record
     end
 
-    # The runs of the queue that build the collection for the pool, and those of the step
-    # `prebuild`, oldest first: the building run alone, as no end queues a build.
+    # The runs of the queue that build the collection for the pool, oldest first: the
+    # building run alone, as no end queues a build.
     defp runs_of(handed) do
       Repo.all(
         from r in DispatchRun,
           where:
-            (r.source_collection_id == ^handed.collection.id and
-               r.pool_id == ^handed.dispatch_run.pool_id) or
-              (r.step == "prebuild" and r.workspace_id == ^handed.dispatch_run.workspace_id),
+            r.source_collection_id == ^handed.collection.id and
+              r.pool_id == ^handed.dispatch_run.pool_id,
           order_by: [r.inserted_at, r.id]
       )
     end
@@ -721,16 +720,14 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
       listing_part(key_scope, connection, [collection], ref)
     end
 
-    # The runs of the queue that build the collection for the pool, waiting or claimed,
-    # and those of the step `prebuild` of the workspace: none until a claim gives a run the
-    # build.
+    # The runs of the queue that build the collection for the pool, waiting or claimed:
+    # none until a claim gives a run the build.
     defp builds(ctx, handed) do
       Repo.all(
         from r in DispatchRun,
           where:
-            (r.source_collection_id == ^handed.collection.id and r.pool_id == ^ctx.pool.id and
-               r.state in [:waiting, :claimed]) or
-              (r.step == "prebuild" and r.workspace_id == ^ctx.scope.workspace.id)
+            r.source_collection_id == ^handed.collection.id and r.pool_id == ^ctx.pool.id and
+              r.state in [:waiting, :claimed]
       )
     end
 

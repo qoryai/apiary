@@ -80,9 +80,6 @@ defmodule ApiaryWeb.TargetLive.EnvironmentWithoutFactoryTest do
     assert Environments.section(scope, shop) == nil
     assert %Record{stale_at: nil} = Repo.reload!(record)
 
-    assert Repo.aggregate(
-             from(r in DispatchRun, where: r.step == ^DispatchRun.prebuild()),
-             :count
-           ) == 0
+    refute Repo.exists?(from r in DispatchRun, where: r.workspace_id == ^scope.workspace.id)
   end
 end
