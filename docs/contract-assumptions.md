@@ -481,7 +481,8 @@ code's 15 minutes, so a run whose code is never redeemed is lost at the code's e
 claim is `409` `no_gateway` when the pool's choice of gateway resolves to none, and
 claims nothing. A claim Qory Apiary cannot make, a run key that cannot be made for the
 gateway's address among the causes, is `503` `unavailable`, after which nothing was
-written. When what the run is made from can no longer be formed, Qory Apiary ends the
+written. Both callers of the claim, qory and hive, send it again after a signed `503`
+`unavailable`. When what the run is made from can no longer be formed, Qory Apiary ends the
 run of the queue and its dispatch in the claim's transaction and claims the next run
 that waits: run variables that break their rules for the target, or more variables of
 its workspace and target than a run takes, 126 names or 64 KiB (`variables_invalid`), a
@@ -720,6 +721,19 @@ hold the connections and then the collections of its target that name an
 and the work items in Explore whose runs wait on its build, `FOR UPDATE`, by id, in one
 statement; then that record `FOR UPDATE`, before the run of the queue
 (`Apiary.Environments.hold_build/3`). So the end and a Rebuild take turns at the record.
+
+A claim takes its workspace's run counter in its free, for a lapsed run that waits again
+(`Apiary.Dispatches.Queued.requeue!/2`), before it makes the record of a build, while two
+ends take a record before that counter: the end of a run whose exit says its image was
+missing, for the next run of its take in, and the end of a run whose build is over, with
+the workflow model, for the next run of its stage. Until a run's build is over no claim of
+its pool makes its record; after, a claim may give another run the build there. So a
+claim and one of these ends can wait on each other, and Postgres refuses one of them
+(`deadlock_detected`). The refused side writes nothing and is tried again: a refused claim
+is `503` `unavailable`, and its caller claims again; a refused end is logged, and the
+lost-run check ends the run at its next tick, about 15 seconds later, by the exit that is
+stored (`Apiary.Dispatches.RunEnd.lose/3`). The lost-run check runs on every instance; a
+configuration that turns it off leaves such a run handed over.
 
 When a run of the queue that was handed over ends, its dispatch ends with it,
 with the same end cause, a stale dispatch of it with `run_ended`, and the slot the

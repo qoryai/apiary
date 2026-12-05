@@ -139,6 +139,12 @@ defmodule Apiary.Dispatches.RunEnd do
   # free that sets a lapsed run of that work item back to waiting, then takes it, can so
   # wait at the work item while the end waits for that run: Postgres aborts one side
   # (40P01), an aborted claim returns `{:error, :unavailable}`, and its caller retries.
+  # A claim also takes its workspace's run counter in its free before the record of a
+  # build, so it can wait at the record while an end that holds it waits at the counter:
+  # the end of a run whose build is over, with the workflow model, for the next run of
+  # its stage, and the end of a run whose image was missing, for the next run of its take
+  # in. Postgres refuses one side; a refused end writes nothing, and the lost-run check
+  # ends the run at its next tick (the lock order in `Apiary.Dispatches.Slots`).
   # For any other run, its work item
   # `FOR KEY SHARE`, which a release and a close hold `FOR UPDATE` before the run of the
   # queue: so the end and either of them take turns at the work item. A run whose folded

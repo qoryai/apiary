@@ -129,12 +129,14 @@ defmodule Apiary.Dispatches.Slots do
   #   5. the waiting runs: a claim takes one `FOR UPDATE SKIP LOCKED`, which waits on
   #      none;
   #   6. the dispatches;
-  #   7. the run counters (`run_counters`), by workspace, taken last, as a run's number
-  #      is (`Apiary.Runs.Number`).
+  #   7. the run counters (`run_counters`), by workspace, as a run's number takes them
+  #      (`Apiary.Runs.Number`): last in every path but the claim, whose free takes them
+  #      before the waiting run and the record (below).
   #
   # A claim (`Apiary.Dispatches`) keeps the order: the pool's row, as 2., then the
-  # gateway's row `FOR SHARE`, then the free of its pool, as 4. to 6., then the waiting
-  # run it takes, as 5., the record of its build where it gives one, as 3., and its
+  # gateway's row `FOR SHARE`, then the free of its pool, as 4. and 6., which ends with
+  # the counters of the runs it sets waiting again, as 7., then the waiting run it takes,
+  # as 5., the record of its build where it gives one, as 3., and its
   # dispatch, inserted; then, for an explore run, the rows of the model providers its
   # choices name and of their keys' secrets, each `FOR SHARE`
   # (`Apiary.Dispatches.RunSettings`), which no path that locks anything above locks
@@ -162,7 +164,8 @@ defmodule Apiary.Dispatches.Slots do
   # `FOR UPDATE`, by id, then its environment record `FOR UPDATE`, as 3. has it, then its
   # run of the queue, its registered run and its dispatches; then, for a failure, the
   # waiting runs of those work items it ends `build_failed`; then the free of its run,
-  # which finds none lapsed.
+  # which finds none lapsed; then, with the workflow model, the next run of its stage,
+  # whose number takes the counter, as 7.
   # The end of any other run handed over, by the check or by an exit's projection, holds
   # its work item `FOR KEY SHARE` (`FOR UPDATE` with the workflow model on) in place of
   # the rows before the record, then the same.
@@ -170,7 +173,28 @@ defmodule Apiary.Dispatches.Slots do
   # connections and then the collections of the records of that image `FOR SHARE`, by id,
   # as 1. has a Rebuild hold them, then its work item `FOR UPDATE`, then those records
   # `FOR UPDATE`, as 3. has them, then the same, and the next run of its take in,
-  # inserted under its work item's lock, as `Apiary.Dispatches.queue_next/3` inserts one.
+  # inserted under its work item's lock, as `Apiary.Dispatches.queue_next/3` inserts one,
+  # whose number takes the counter, as 7.
+  #
+  # **Two cycles, and their retries.** The claim takes a counter before a record, and two
+  # ends take a record before a counter, so a claim and one of these ends can wait on
+  # each other in one workspace, and Postgres refuses one of the two (40P01):
+  #
+  #   - the end of a run whose exit says its image was missing holds the records of that
+  #     image, then takes the counter for the next run of its take in;
+  #   - the end of a run whose build is over (`build_over_at`) holds its environment
+  #     record, then, with the workflow model, takes the counter for the next run of its
+  #     stage. Until its build is over, no claim of its pool makes that record, as the run
+  #     is a live build of it; after, a claim may give another run the build there.
+  #
+  # The refused side writes nothing, as its whole transaction rolls back, and is tried
+  # again. A refused claim is `{:error, :unavailable}`, which the claim's answer gives as
+  # `503` `unavailable`, and its caller claims again. A refused end is logged, by the
+  # exit's projection, which ends a run in a transaction of its own, or by the lost-run
+  # check, and the lost-run check ends the run at its next tick, by the exit that is
+  # stored, with the same locks (`Apiary.Dispatches.RunEnd.lose/3`,
+  # `Apiary.Runs.Liveness`). The lost-run check runs on every instance; a configuration
+  # that turns it off, as the tests do, leaves such a run handed over.
   #
   # `free/2` writes the dispatches with each write asking its conditions again, so a
   # dispatch handed over, ended or freed meanwhile is left as it is.

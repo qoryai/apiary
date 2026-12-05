@@ -24,12 +24,17 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
   # for the build; the record keeps the end that decided, and none of them deadlocks. What a run gave is stored by its end or by a settle
   # (`Apiary.Dispatches.Settle`), which locks the run of the queue alone: it takes turns
   # with a projection and the lost-run check there, and what is stored is the same
-  # whichever comes first.
+  # whichever comes first. Two pairs can deadlock, as the lock order allows
+  # (`Apiary.Dispatches.Slots`): a claim that holds the run counter and the end of a run
+  # whose image was missing, or of a run whose build is over, that holds a record. Their
+  # tests hold one side open and let the other wait longer, so Postgres refuses that one:
+  # it writes nothing, and the next claim or lost-run check makes it.
   use ExUnit.Case, async: false
 
   @before_compile Apiary.TestSetup
 
   import Ecto.Query
+  import ExUnit.CaptureLog, only: [capture_log: 1]
   import Apiary.AccessKeysFixtures
   import Apiary.DispatchedRunsFixtures
   import Apiary.NodesFixtures
@@ -529,6 +534,114 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
       assert Task.await(second.task) != []
       assert %DispatchRun{end_cause: :build_failed} = Repo.get!(DispatchRun, run.id)
     end
+
+    # Once a run's build is over, a claim of its pool may give another run the build and
+    # take the record the run's end holds; with the workflow model, that end takes the
+    # counter after the record, for the next run of the stage. The claim, held, stands in
+    # once it took the counter in its free; the end waits longer, so Postgres refuses it.
+    @tag needs: [:factory, :registry, :workflow_model]
+    test "an end whose build is over holds its record and waits on the counter a claim holds: the end is refused and writes nothing, and the next lost-run check ends it once",
+         ctx do
+      attach_deadlocks(ctx)
+
+      {:ok, _version} =
+        Apiary.Processes.save(ctx.scope, ctx.scope.workspace, %{
+          "schema" => "qory.process/v1",
+          "machine" => "default",
+          "stages" => [
+            %{
+              "id" => "st_r79kph11eg",
+              "name" => "Explore",
+              "inputs" => [],
+              "sequence" => [
+                %{"workflow" => "explore-a-ticket"},
+                %{"workflow" => "triage-review"}
+              ],
+              "outputs" => [],
+              "gate" => %{"kind" => "person", "approvers" => "members"}
+            }
+          ]
+        })
+
+      handed = builder_handed_over!(ctx)
+      now = DateTime.utc_now()
+
+      {1, _rows} =
+        Repo.update_all(from(r in DispatchRun, where: r.id == ^handed.dispatch_run.id),
+          set: [build_over_at: now]
+        )
+
+      # The run pushed its proposal before its exit.
+      push_result!(handed.dispatch_run, handed.run, understood_result())
+
+      {1, _rows} =
+        Repo.update_all(from(r in Run, where: r.id == ^handed.run.id),
+          set: [state: "completed", exit_state: "completed", exited_at: now]
+        )
+
+      number = counter(ctx)
+
+      # A claim, held once its free took the counter.
+      {claim, claim_backend} = hold(fn -> lock_counter!(ctx) end)
+
+      # The lost-run check ends the run by its exit: it holds the record, ends the run,
+      # then waits at the counter for the stage's next run.
+      ending = start(fn -> RunEnd.lose(DateTime.utc_now()) end)
+      await_waited(ending.backend, claim_backend)
+      assert statement(ending.backend) =~ ~s("run_counters")
+
+      log =
+        capture_log(fn ->
+          # The claim now gives a run the build, at the record the end holds.
+          :ok =
+            continue(claim, fn ->
+              Environments.make_record(handed.collection, handed.dispatch_run.pool_id)
+            end)
+
+          assert Task.await(ending.task, 10_000) == []
+        end)
+
+      assert log =~ "run end failed dispatch_run=#{handed.dispatch_run.id} error=Postgrex.Error"
+      assert_received {:deadlock, _query}
+      commit(claim)
+
+      # The end wrote nothing: the run of the queue is handed over with its slot, no
+      # number was taken, and the stage queued no run.
+      assert %DispatchRun{state: :handed_over, end_cause: nil} =
+               Repo.get!(DispatchRun, handed.dispatch_run.id)
+
+      assert %Dispatch{ended_at: nil, slot_freed_at: nil} =
+               Repo.get!(Dispatch, handed.dispatch.id)
+
+      assert counter(ctx) == number
+      assert [_one] = runs_of_work_item(handed)
+
+      # The next lost-run check ends it; a second changes nothing. The record keeps its
+      # build and records no failure, and the stage queued its next run once.
+      Liveness.check(DateTime.utc_now())
+      Liveness.check(DateTime.utc_now())
+
+      assert %DispatchRun{state: :ended, end_cause: :run_ended, result_outcome: :proposal} =
+               Repo.get!(DispatchRun, handed.dispatch_run.id)
+
+      assert %Record{failure_cause: nil} = record_kept!(handed)
+      assert counter(ctx) == number + 1
+
+      assert [
+               %DispatchRun{state: :ended},
+               %DispatchRun{state: :waiting, workflow: "triage-review"}
+             ] =
+               runs_of_work_item(handed)
+    end
+  end
+
+  # The runs of the queue of the work item of `handed`, in the order they were queued.
+  defp runs_of_work_item(handed) do
+    Repo.all(
+      from r in DispatchRun,
+        where: r.work_item_id == ^handed.dispatch_run.work_item_id,
+        order_by: [r.inserted_at, r.id]
+    )
   end
 
   describe "what a run gave, settled as it ends" do
@@ -967,6 +1080,168 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
         missing_ended!(ctx, handed)
       end
     end
+
+    # A claim takes the run counter in its free, when a lapsed run waits again, and then
+    # the record of the build it gives; the end of a run whose image was missing takes
+    # the records, then the counter for the next run of its take in. The two can wait on
+    # each other: Postgres refuses one of them (`deadlock_detected`), which writes
+    # nothing, and the next try makes it. Here the other side stands in for each, held
+    # open, and the side under test waits longer, so its check finds the cycle first.
+    test "a claim that holds the counter waits on a record an end holds: the claim is refused and writes nothing, and the next claim gives the build",
+         ctx do
+      handed = missing_handed_over!(ctx)
+
+      {1, _rows} =
+        Repo.update_all(from(c in Collection, where: c.id == ^handed.collection.id),
+          set: [environment_ref: "env-2"]
+        )
+
+      held = held!(ctx, handed)
+      :ok = walks_resolved!()
+
+      # A claim gives the held run the build of `env-2`; its lease has lapsed by `later`.
+      assert {:ok, %{run: %DispatchRun{id: id}, dispatch: lapsed}} =
+               Dispatches.claim(ctx.key, Dispatches.now())
+
+      assert id == held.id
+      later = DateTime.add(lapsed.lease_until, 1, :second)
+
+      number = counter(ctx)
+
+      runs =
+        Repo.aggregate(from(r in Run, where: r.workspace_id == ^ctx.scope.workspace.id), :count)
+
+      record = Repo.get!(Record, handed.record.id)
+
+      # The end of the run whose image was missing, held once it holds the record.
+      {ending, ending_backend} =
+        hold(fn ->
+          Repo.one!(from r in Record, where: r.id == ^handed.record.id, lock: "FOR UPDATE")
+        end)
+
+      # The claim lapses the dispatch, takes the counter for the run that waits again, takes
+      # that run and gives it the build: it waits at the record.
+      claim = start(fn -> Dispatches.claim(ctx.key, later) end)
+      await_waited(claim.backend, ending_backend)
+      assert statement(claim.backend) =~ ~s(INSERT INTO "environments")
+
+      log =
+        capture_log(fn ->
+          # The end now asks for the counter, which the claim holds.
+          _number = continue(ending, fn -> lock_counter!(ctx) end)
+          assert Task.await(claim.task, 10_000) == {:error, :unavailable}
+        end)
+
+      assert log =~ "a claim could not be made: Postgrex.Error"
+      assert_received {:deadlock, _query}
+
+      # The claim wrote nothing: the dispatch has not lapsed, the run is still claimed, no
+      # number was taken and no record changed.
+      assert %Dispatch{stale_at: nil, slot_freed_at: nil} = Repo.get!(Dispatch, lapsed.id)
+      assert %DispatchRun{state: :claimed} = Repo.get!(DispatchRun, held.id)
+      commit(ending)
+      assert counter(ctx) == number
+
+      assert Repo.aggregate(
+               from(r in Run, where: r.workspace_id == ^ctx.scope.workspace.id),
+               :count
+             ) ==
+               runs
+
+      assert Repo.get!(Record, handed.record.id) == record
+
+      # The next claim, as the starter sends it again after the 503, lapses the dispatch,
+      # numbers the run that waits again, and gives it the build again.
+      assert {:ok, %{run: %DispatchRun{} = again, registered: %Run{number: renumbered}}} =
+               Dispatches.claim(ctx.key, later)
+
+      assert again.id == held.id
+      assert DispatchRun.builds?(again)
+      assert %DispatchRun{environment_ref: "env-2"} = again
+      assert renumbered == number + 1
+      assert counter(ctx) == number + 1
+      assert %Dispatch{stale_at: %DateTime{}} = Repo.get!(Dispatch, lapsed.id)
+    end
+
+    test "an end that holds a record waits on the counter a claim holds: the end is refused and writes nothing, and the next lost-run check ends the run once",
+         ctx do
+      handed = missing_handed_over!(ctx)
+
+      {1, _rows} =
+        Repo.update_all(from(c in Collection, where: c.id == ^handed.collection.id),
+          set: [environment_ref: "env-2"]
+        )
+
+      missing_exit!(handed)
+      number = counter(ctx)
+
+      # A claim, held once its free took the counter.
+      {claim, claim_backend} = hold(fn -> lock_counter!(ctx) end)
+
+      # The exit's projection ends the run: it holds the record, ends the run and clears
+      # the image, then waits at the counter for the next run of the take in.
+      ending = start(fn -> Projector.project(handed.run) end)
+      await_waited(ending.backend, claim_backend)
+      assert statement(ending.backend) =~ ~s("run_counters")
+
+      log =
+        capture_log(fn ->
+          # The claim now gives a run the build, at the record the end holds.
+          collection = Repo.get!(Collection, handed.collection.id)
+          :ok = continue(claim, fn -> Environments.make_record(collection, ctx.pool.id) end)
+          assert {:ok, %Run{}} = Task.await(ending.task, 10_000)
+        end)
+
+      assert log =~ "Postgrex.Error"
+      assert_received {:deadlock, _query}
+      commit(claim)
+
+      # The projection stored the exit, and the end wrote nothing: the run of the queue is
+      # handed over, its slot held, the image kept and no run of the work item waits.
+      assert %Run{exit_reason: "image_missing"} = Repo.get!(Run, handed.run.id)
+
+      assert %DispatchRun{state: :handed_over, end_cause: nil} =
+               Repo.get!(DispatchRun, handed.dispatch_run.id)
+
+      assert %Dispatch{ended_at: nil, slot_freed_at: nil} =
+               Repo.get!(Dispatch, handed.dispatch.id)
+
+      assert %Record{image: @image} = Repo.get!(Record, handed.record.id)
+      assert counter(ctx) == number
+
+      refute Repo.exists?(
+               from r in DispatchRun,
+                 where: r.work_item_id == ^handed.dispatch_run.work_item_id,
+                 where: fragment("? = 'waiting'", r.state)
+             )
+
+      # The next lost-run check ends it, as the projection would have; a second check
+      # changes nothing.
+      Liveness.check(DateTime.utc_now())
+      Liveness.check(DateTime.utc_now())
+      assert counter(ctx) == number + 1
+      missing_ended!(ctx, handed)
+    end
+  end
+
+  # The last number of the runs of the scope's workspace.
+  defp counter(ctx) do
+    Repo.one!(
+      from c in "run_counters",
+        where: c.workspace_id == ^Ecto.UUID.dump!(ctx.scope.workspace.id),
+        select: c.last_number
+    )
+  end
+
+  # The scope's workspace's run counter locked `FOR UPDATE`, as a run's number takes it,
+  # with no number taken.
+  defp lock_counter!(ctx) do
+    Repo.one!(
+      from c in "run_counters",
+        where: c.workspace_id == ^Ecto.UUID.dump!(ctx.scope.workspace.id),
+        lock: "FOR UPDATE",
+        select: c.last_number
+    )
   end
 
   test "the checks and two releases at once: one decides, the slot is freed once",
