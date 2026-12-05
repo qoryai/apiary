@@ -141,6 +141,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   alias ApiaryWeb.{
     ArtifactComponents,
     HarnessComponents,
+    RunPaths,
     SettingsComponents,
     SourceComponents,
     SpendDialog
@@ -2781,11 +2782,15 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            {[_row | _more] = rows, reads} <-
              Submissions.list_cached(row, type, assigns.artifacts, nil, reads) do
         scope = scope(socket)
-        ctx = %{scope: scope, readable: View.readable(scope, Enum.map(rows, & &1.workspace_id))}
+
+        ctx = %{
+          scope: scope,
+          readable: RunPaths.readable(scope, Enum.map(rows, & &1.workspace_id))
+        }
 
         rows =
           Enum.map(rows, fn row ->
-            path = View.run_path(ctx, %{number: row.run, workspace_id: row.workspace_id})
+            path = RunPaths.run_path(ctx, %{number: row.run, workspace_id: row.workspace_id})
             Map.put(row, :path, path)
           end)
 

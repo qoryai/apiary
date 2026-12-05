@@ -2291,6 +2291,10 @@ defmodule ApiaryWeb.OverviewComponents do
 
   attr :machine, :string, default: nil, doc: "the name of the machine a lost run ran on"
 
+  attr :run_link, :string,
+    default: nil,
+    doc: "the run page's path, where the reader may read runs, for the run's number to link"
+
   def test_failed(%{cause: cause, preparation: %{stopped: %{} = stopped}} = assigns)
       when cause in [:ended, :silent] do
     assigns =
@@ -2439,13 +2443,15 @@ defmodule ApiaryWeb.OverviewComponents do
            machine: machine
          )
 
-  defp failed_line(:silent, %{run: run}),
-    do:
-      rich_gettext(
-        "%{contact_support} with run %{run}. The machine stopped sending for 10 minutes.",
-        contact_support: ApiaryWeb.Support.rich(),
-        run: run.public_id
-      )
+  defp failed_line(:silent, %{run: run} = assigns) do
+    number = Apiary.Runs.Run.number_ref(run)
+
+    rich_gettext(
+      "%{contact_support} with run %{run}. The machine stopped sending for 10 minutes.",
+      contact_support: ApiaryWeb.Support.rich(),
+      run: if(assigns[:run_link], do: {:link, assigns.run_link, number}, else: number)
+    )
+  end
 
   # How a test run's run ended, as the run page's header shows its state and reason
   # (`ApiaryWeb.RunComponents.exit_note/1`), after the session started where it did. A

@@ -1405,16 +1405,16 @@ defmodule ApiaryWeb.RunListTest do
         |> queued()
         |> put_in([:queued, :machine_type], large)
         |> put_in([:queued, :instance_admin], false)
-        |> put_in([:queued, :run], "rn_0123456789abcdef")
+        |> put_in([:queued, :run], "#128")
         |> list(alive: true, run_state: "queued")
         |> LazyHTML.query("#prepare-machine-why-fix")
         |> text()
       end
 
       assert fix.("build-pool") ==
-               "Contact support with run rn_0123456789abcdef, or ask the admin of build-pool to add an offer that fits."
+               "Contact support with run #128, or ask the admin of build-pool to add an offer that fits."
 
-      assert fix.(:instance) == "Contact support with run rn_0123456789abcdef."
+      assert fix.(:instance) == "Contact support with run #128."
     end
   end
 
@@ -1449,10 +1449,10 @@ defmodule ApiaryWeb.RunListTest do
                {"The image was not saved: this run has no registry address to check the " <>
                   "image against.", []}
 
-      assert line(:not_build, {:support, "rn_0123456789abcdef"}) ==
+      assert line(:not_build, {:support, "#128"}) ==
                {"The environment image was not saved, because this run was not asked to " <>
                   "build it. Later runs are not affected. Contact support with run " <>
-                  "rn_0123456789abcdef.", []}
+                  "#128.", []}
     end
 
     test "a member that breaks its form, with its rule" do
@@ -1469,11 +1469,11 @@ defmodule ApiaryWeb.RunListTest do
       ]
 
       for {member, rule} <- rules do
-        {text, codes} = line({:form, member}, {:support, "rn_0123456789abcdef"})
+        {text, codes} = line({:form, member}, {:support, "#128"})
 
         assert text ==
                  "The image was not saved: #{member} in the image report #{rule}. " <>
-                   "Contact support with run rn_0123456789abcdef."
+                   "Contact support with run #128."
 
         assert hd(codes) == member
       end
@@ -1485,7 +1485,7 @@ defmodule ApiaryWeb.RunListTest do
       for {fix, step} <- [
             {:machine_log, "Read the machine log under Start machine for the cause."},
             {{:pool_log, "build-pool"}, "Read the cause in the log of build-pool on its host."},
-            {{:support, "rn_0123456789abcdef"}, "Contact support with run rn_0123456789abcdef."}
+            {{:support, "#128"}, "Contact support with run #128."}
           ] do
         assert line(:not_sent, fix) == {what <> " " <> step, []}
       end

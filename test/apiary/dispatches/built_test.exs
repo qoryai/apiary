@@ -284,8 +284,8 @@ defmodule Apiary.Dispatches.BuiltTest do
     explore = Repo.get!(Run, explore.id)
     preparation = Apiary.Runs.Preparation.read(ctx.scope, explore)
 
-    assert %{refused: :not_build, fix: {:support, public_id}} = preparation.built
-    assert public_id == explore.public_id
+    assert %{refused: :not_build, fix: {:support, number}} = preparation.built
+    assert number == Run.number_ref(explore)
 
     assert ApiaryWeb.PreparationComponents.built_line(preparation) ==
              "The environment image was not saved, because this run was not asked to build " <>

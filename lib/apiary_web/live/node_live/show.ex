@@ -1340,13 +1340,13 @@ defmodule ApiaryWeb.NodeLive.Show do
     """
   end
 
-  attr :words, :string, required: true
+  attr :words, :any, required: true, doc: "rich text (`ApiaryWeb.RichText`)"
 
   # Why a gateway was not deleted, under its line, in an error notice.
   defp delete_refused(assigns) do
     ~H"""
     <div id="delete-node-refused">
-      <.notice kind={:error}>{@words}</.notice>
+      <.notice kind={:error}><.rich text={@words} /></.notice>
     </div>
     """
   end
