@@ -123,25 +123,6 @@ defmodule Apiary.Dispatches.QueuedTest do
       assert_queued(requeued, 2)
     end
 
-    test "queue_prebuild/3 writes a new prebuild's record; one already waiting takes no number",
-         ctx do
-      collection = collection_fixture(ctx.scope)
-
-      prebuild = fn ref ->
-        Repo.transact(fn -> Dispatches.queue_prebuild(collection, ctx.pool, ref) end)
-      end
-
-      {:ok, first} = prebuild.("env-1")
-      assert_queued(first, 1)
-
-      {:ok, again} = prebuild.("env-1")
-      assert again.id == first.id
-      assert length(records(ctx.scope)) == 1
-
-      {:ok, other} = prebuild.("env-2")
-      assert_queued(other, 2)
-    end
-
     test "a queue that rolls back returns its number to the counter", ctx do
       work_item = work_item_fixture(ctx.scope)
 
@@ -264,29 +245,6 @@ defmodule Apiary.Dispatches.QueuedTest do
       for {queued, cause} <- ended,
           do: assert(%Run{state: "cancelled", reason: ^cause} = record(queued))
     end
-
-    # A prebuild builds an environment image, which the registry stores.
-    @tag needs: [:factory, :registry]
-    test "a claimed prebuild superseded on its lapse: its started run failed, no new record",
-         ctx do
-      collection = collection_fixture(ctx.scope)
-
-      prebuild = fn ->
-        Repo.transact(fn -> Dispatches.queue_prebuild(collection, ctx.pool, "env-1") end)
-      end
-
-      {:ok, first} = prebuild.()
-      {:ok, %{dispatch: dispatch}} = walked_claim(ctx.key, Dispatches.now())
-      {:ok, second} = prebuild.()
-      assert second.id != first.id
-
-      Dispatches.sweep(dispatch.lease_until)
-
-      assert %DispatchRun{state: :ended, end_cause: :superseded} = run!(first)
-      assert %Run{state: "failed", reason: "lease_lapsed", number: 1} = record_by_number(ctx, 1)
-      assert record(first) == nil
-      assert_queued(second, 2)
-    end
   end
 
   describe "a run of the queue a node of the previous release ended" do
@@ -343,9 +301,6 @@ defmodule Apiary.Dispatches.QueuedTest do
       assert record(queued) == ended
     end
   end
-
-  defp record_by_number(ctx, number),
-    do: Repo.get_by!(Run, workspace_id: ctx.scope.workspace.id, number: number)
 
   # A second run of the take in, waiting, beside the claimed first.
   defp queue_next_waiting!(ctx, work_item) do

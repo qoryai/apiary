@@ -241,9 +241,9 @@ defmodule Apiary.Dispatches.MachineLogsTest do
     end
 
     @tag needs: [:factory, :registry]
-    test "of a prebuild records its build lost, as the code's expiry would", ctx do
+    test "of a run that builds records its build lost, as the code's expiry would", ctx do
       %{dispatch: dispatch, run: run, collection: collection} =
-        prebuild_handed_over!(ctx.scope, ctx.key)
+        build_handed_over!(ctx.scope, ctx.key)
 
       assert upload(ctx, dispatch) == :ok
 
