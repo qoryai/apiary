@@ -2781,12 +2781,29 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   software workspace), and on the Qory Pool "Contact support." replaces the fix. A run
   that builds its environment image and fails gives one of three codes: `prebuild_failed`
   reads "environment image build failed", `prebuilt_image_too_large` "environment image
-  over the size limit" and `environment_image_missing` "image to build from not found".
+  too large" and `environment_image_missing` "image to build from not found".
   The cause line of the failed step keeps "A workspace admin reads the cause in the
-  step's output." for the first; for the second it reads "The image is larger than the
-  size limit. Make the image smaller, or contact support to raise the limit.", and for
-  the third "The image this build starts from is no longer in the registry. Contact
-  support with run #128.", as the step's output does not say why. A run that ended with `timeout` reads "time limit
+  step's output." for the first; for the second it reads "The environment image of
+  northwind/storefront is larger than Qory accepts. Make it smaller, for example with a
+  smaller base image in .devcontainer/devcontainer.json, or ask support to accept a
+  larger image.", and for the third "The image this build starts from is no longer in
+  the registry. Contact support with run #128.", as the step's output does not say why. The work item of that
+  run, and of each run that waited for its build, shows after "The run stopped:" a line by
+  the build's end, with no fix, so the card asks for another round, which builds again
+  (`Apiary.Stages.StopCause`): for `prebuilt_image_too_large` "it did not start, because
+  the environment image of northwind/storefront is larger than Qory accepts. Make it
+  smaller, for example with a smaller base image in .devcontainer/devcontainer.json, or
+  ask support to accept a larger image."; for `prebuild_failed` "it did not start,
+  because the environment for northwind/storefront could not be built. Its development
+  container configuration, for example .devcontainer/devcontainer.json, may need a
+  change; run #128's log shows why.", with "#128" linked to the run's page where the
+  reader may read runs; for any other end, a loss or a missing image to build from, "it
+  did not start, because Qory could not prepare the environment for target
+  northwind/storefront. Nothing in northwind/storefront needs to change." ("repository"
+  in a software workspace). Explore's tab shows the same line, opening "The run did not
+  start, because", then "Run Explore again.". With no run that built found, the work
+  item reads "Read why on the page of target northwind/storefront, under Targets."
+  A run that ended with `timeout` reads "time limit
   reached" on its run page; the work item shows "Attempt 3 reached its time limit, so
   Build has no result." ("Attempt" stays capitalised after "The run stopped:"; "Build" is
   the stage's name, and "the stage" stands for a run with no stage), with no fix: another

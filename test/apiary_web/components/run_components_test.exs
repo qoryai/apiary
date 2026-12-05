@@ -213,7 +213,7 @@ defmodule ApiaryWeb.RunComponentsTest do
 
       for {reason, words} <- [
             {"prebuild_failed", "environment image build failed"},
-            {"prebuilt_image_too_large", "environment image over the size limit"},
+            {"prebuilt_image_too_large", "environment image too large"},
             {"environment_image_missing", "image to build from not found"}
           ] do
         ended = %Apiary.Runs.Run{state: "failed", reason: reason, exited_at: DateTime.utc_now()}

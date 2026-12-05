@@ -7529,6 +7529,14 @@ defmodule ApiaryWeb.WorkItemComponents do
          "Move one of the workflows to a separate stage in Workspace settings › Workflows, then run the round again."
        )}
 
+  # A run held on the build of its target's environment, which failed: the line of the
+  # run that built, as the work item's stop cause has it (`Apiary.Stages.StopCause`), with
+  # that run's number linked to its page where the reader may read runs.
+  defp no_result_words(%{end_cause: :build_failed, build: %{} = build}, _earlier),
+    do:
+      {"hero-exclamation-triangle-micro", gettext("The run did not start."),
+       [build_failed_words(build), " ", gettext("Run Explore again.")]}
+
   defp no_result_words(%{end_cause: cause}, _earlier) when cause in @unstarted,
     do:
       {"hero-exclamation-triangle-micro", gettext("The run did not start."),
@@ -8050,6 +8058,34 @@ defmodule ApiaryWeb.WorkItemComponents do
     do:
       gettext(
         "Check why the build failed on the target's page, then run Explore again. The run did not start because Qory Apiary could not build its environment image."
+      )
+
+  # Why a run held on the build of its target's environment did not start, by the exit of
+  # the run that built, `build`: the msgids of `Apiary.Stages.StopCause`.
+  defp build_failed_words(
+         %{exit_state: "failed", exit_reason: "prebuilt_image_too_large"} = build
+       ),
+       do:
+         gettext(
+           "The run did not start, because the environment image of %{target} is larger than Qory accepts. Make it smaller, for example with a smaller base image in .devcontainer/devcontainer.json, or ask support to accept a larger image.",
+           target: build.target
+         )
+
+  defp build_failed_words(%{exit_state: "failed", exit_reason: "prebuild_failed"} = build) do
+    number = "#" <> Integer.to_string(build.number)
+
+    rich_gettext(
+      "The run did not start, because the environment for %{target} could not be built. Its development container configuration, for example .devcontainer/devcontainer.json, may need a change; run %{run}'s log shows why.",
+      target: build.target,
+      run: if(build[:path], do: {:link, build.path, number}, else: number)
+    )
+  end
+
+  defp build_failed_words(build),
+    do:
+      gettext(
+        "The run did not start, because Qory could not prepare the environment for target %{target}. Nothing in %{target} needs to change.",
+        target: build.target
       )
 
   # A run in a DOM id: its number, or for a run that ended before its handover, which has

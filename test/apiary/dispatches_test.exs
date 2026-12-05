@@ -1307,14 +1307,12 @@ defmodule Apiary.DispatchesTest do
       assert %Apiary.Stages.Escalation{cause: :run_stopped, points: points} =
                Repo.get_by!(Apiary.Stages.Escalation, work_item_id: held.work_item_id)
 
-      # The fix names the page of the run that built, which has the build's log.
+      # A loss on a deleted pool is Qory's: no fix, so the card asks for another round.
       assert points == [
                %{
                  "text" =>
-                   "The run stopped: it did not start, because the build of the environment for target #{target} failed.",
-                 "action" => "run_again",
-                 "fix" =>
-                   "Read the build's log on the page of run #{build.run.public_id}, under Runs. Then choose Rebuild on the page of target #{target}, under Targets."
+                   "The run stopped: it did not start, because Qory could not prepare the environment for repository #{target}. Nothing in #{target} needs to change.",
+                 "action" => "run_again"
                }
              ]
     end

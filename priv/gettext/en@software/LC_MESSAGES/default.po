@@ -19286,6 +19286,11 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
+msgid "Run Explore again."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
 msgid "Run Explore again. If the run ends the same way, %{contact_support}. The harness walk stopped on an error in Qory Apiary."
 msgstr ""
 
@@ -22461,6 +22466,11 @@ msgstr ""
 msgid "The enclosure the agent runs in. Its only route out leads to the gateway."
 msgstr ""
 
+#: lib/apiary/runs/preparation.ex
+#, elixir-autogen, elixir-format
+msgid "The environment image of %{target} is larger than Qory accepts. Make it smaller, for example with a smaller base image in .devcontainer/devcontainer.json, or ask support to accept a larger image."
+msgstr ""
+
 #: lib/apiary_web/components/preparation_components.ex
 #, elixir-autogen, elixir-format
 msgid "The environment image was not saved, because this run was not asked to build it. Later runs are not affected."
@@ -22658,11 +22668,6 @@ msgstr ""
 #: lib/apiary_web/live/policy_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "The hosts this workspace's runs may reach, and those they may not."
-msgstr ""
-
-#: lib/apiary/runs/preparation.ex
-#, elixir-autogen, elixir-format
-msgid "The image is larger than the size limit. Make the image smaller, or contact support to raise the limit."
 msgstr ""
 
 #: lib/apiary_web/components/host_components.ex
@@ -23288,9 +23293,27 @@ msgid "The rules stay as they are, locked ones too."
 msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "The run did not start, because Qory could not prepare the environment for target %{target}. Nothing in %{target} needs to change."
+msgstr "The run did not start, because Qory could not prepare the environment for repository %{target}. Nothing in %{target} needs to change."
+
+#: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
 msgid "The run did not start, because target %{target} is among the targets its runs also read."
 msgstr "The run did not start, because target %{target} is among the repositories its runs also read."
+
+#: lib/apiary/stages/stop_cause.ex
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "The run did not start, because the environment for %{target} could not be built. Its development container configuration, for example .devcontainer/devcontainer.json, may need a change; run %{run}'s log shows why."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "The run did not start, because the environment image of %{target} is larger than Qory accepts. Make it smaller, for example with a smaller base image in .devcontainer/devcontainer.json, or ask support to accept a larger image."
+msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
@@ -27581,7 +27604,7 @@ msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
-msgid "environment image over the size limit"
+msgid "environment image too large"
 msgstr ""
 
 #: lib/apiary/runs/record/timeline.ex

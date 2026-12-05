@@ -5662,9 +5662,14 @@ defmodule Apiary.Stages do
   defp stopped_run_points(run, work_item), do: stopped_points(run, work_item, %{})
 
   # For a run that stopped because its environment's build failed, the public id of the
-  # run whose page has the build's log (`StopCause.build_run/1`); nil otherwise.
-  defp build_run(%DispatchRun{end_cause: :build_failed}, %Escalation{work_item_id: id}),
-    do: StopCause.build_run(Repo.get!(WorkItem, id))
+  # run whose end ended it, whose page has the build's log (`StopCause.build_run/2`); nil
+  # otherwise.
+  defp build_run(%DispatchRun{end_cause: :build_failed} = run, %Escalation{work_item_id: id}) do
+    case StopCause.build_run(run, Repo.get!(WorkItem, id)) do
+      %{public_id: public_id} -> public_id
+      nil -> nil
+    end
+  end
 
   defp build_run(_run, _escalation), do: nil
 

@@ -3337,6 +3337,85 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       end
     end
 
+    test "a run held on a build that failed: the line of the run that built, then Run Explore again" do
+      built = %{
+        number: 15,
+        workspace_id: nil,
+        target: "acme/shop",
+        path: "/8wonders/main/runs/15"
+      }
+
+      for {exit_reason, body} <- [
+            {"prebuild_failed",
+             "The run did not start, because the environment for acme/shop could not be built. " <>
+               "Its development container configuration, for example .devcontainer/devcontainer.json, " <>
+               "may need a change; run #15's log shows why. Run Explore again."},
+            {"prebuilt_image_too_large",
+             "The run did not start, because the environment image of acme/shop is larger than Qory accepts. " <>
+               "Make it smaller, for example with a smaller base image in .devcontainer/devcontainer.json, " <>
+               "or ask support to accept a larger image. Run Explore again."},
+            # A software workspace's word for the target.
+            {"environment_image_missing",
+             "The run did not start, because Qory could not prepare the environment for repository acme/shop. " <>
+               "Nothing in acme/shop needs to change. Run Explore again."},
+            {nil,
+             "The run did not start, because Qory could not prepare the environment for repository acme/shop. " <>
+               "Nothing in acme/shop needs to change. Run Explore again."}
+          ] do
+        r =
+          run(%{
+            id: nil,
+            path: nil,
+            state: :failed,
+            outcome: :error,
+            end_cause: :build_failed,
+            build: Map.merge(built, %{exit_state: "failed", exit_reason: exit_reason}),
+            proposal: nil,
+            started_at: nil,
+            ended_at: ago(3600),
+            duration: nil
+          })
+
+        html = tab(work_item(%{number: 97, status: :no_result, run: r}))
+        assert text(html, "#work-item-explore-none-h") == "The run did not start."
+        assert texts(html, "#work-item-explore-none p") == ["The run did not start.", body]
+
+        if exit_reason == "prebuild_failed" do
+          assert attr(html, "#work-item-explore-none a", "href") == ["/8wonders/main/runs/15"]
+          assert texts(html, "#work-item-explore-none a") == ["#15"]
+        else
+          assert count(html, "#work-item-explore-none a") == 0
+        end
+      end
+    end
+
+    test "a held run's build line names the run that built in plain text where the reader may not read it" do
+      r =
+        run(%{
+          id: nil,
+          path: nil,
+          state: :failed,
+          outcome: :error,
+          end_cause: :build_failed,
+          build: %{
+            number: 15,
+            workspace_id: nil,
+            target: "acme/shop",
+            path: nil,
+            exit_state: "failed",
+            exit_reason: "prebuild_failed"
+          },
+          proposal: nil,
+          started_at: nil,
+          ended_at: ago(3600),
+          duration: nil
+        })
+
+      html = tab(work_item(%{number: 97, status: :no_result, run: r}))
+      assert Enum.at(texts(html, "#work-item-explore-none p"), 1) =~ "run #15's log shows why."
+      assert count(html, "#work-item-explore-none a") == 0
+    end
+
     test "a run that stopped at a call to an adapter says which, what for and what to do, beside its end words" do
       for {failure, line} <- [
             {%{cause: :timeout, call: "run-credential", code: nil},

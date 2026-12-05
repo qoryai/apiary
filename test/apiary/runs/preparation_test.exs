@@ -1591,11 +1591,16 @@ defmodule Apiary.Runs.PreparationTest do
                Preparation.read(ctx.scope, %{run | reason: "prebuild_failed"})
 
       assert %{stopped: %{fix: too_large}} =
-               Preparation.read(ctx.scope, %{run | reason: "prebuilt_image_too_large"})
+               Preparation.read(ctx.scope, %{
+                 run
+                 | reason: "prebuilt_image_too_large",
+                   target_path: "acme/shop"
+               })
 
       assert too_large ==
-               "The image is larger than the size limit. Make the image smaller, or contact " <>
-                 "support to raise the limit."
+               "The environment image of acme/shop is larger than Qory accepts. Make it " <>
+                 "smaller, for example with a smaller base image in " <>
+                 ".devcontainer/devcontainer.json, or ask support to accept a larger image."
 
       assert %{stopped: %{what: what, fix: missing, text: text}} =
                Preparation.read(ctx.scope, %{run | reason: "environment_image_missing"})

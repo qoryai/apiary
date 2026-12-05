@@ -1262,11 +1262,13 @@ defmodule Apiary.Runs.Preparation do
 
   # A build whose image is too large, or whose image to build from is missing: the
   # step's output shows a build that worked, or none, so it does not say why.
-  defp build_fix(%Run{reason: "prebuilt_image_too_large"}),
-    do:
-      gettext(
-        "The image is larger than the size limit. Make the image smaller, or contact support to raise the limit."
-      )
+  defp build_fix(%Run{reason: "prebuilt_image_too_large", target_path: target})
+       when is_binary(target),
+       do:
+         gettext(
+           "The environment image of %{target} is larger than Qory accepts. Make it smaller, for example with a smaller base image in .devcontainer/devcontainer.json, or ask support to accept a larger image.",
+           target: target
+         )
 
   defp build_fix(%Run{reason: "environment_image_missing", number: number})
        when is_integer(number),
