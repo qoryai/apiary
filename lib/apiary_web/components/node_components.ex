@@ -28,8 +28,7 @@ defmodule ApiaryWeb.NodeComponents do
   alias Apiary.Accounts.Scope
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.Organisation
-  alias ApiaryWeb.People
-  alias ApiaryWeb.WorkItemLive.View
+  alias ApiaryWeb.{People, RunPaths}
 
   attr :id, :string, required: true
   attr :node, Node, required: true
@@ -600,7 +599,7 @@ defmodule ApiaryWeb.NodeComponents do
 
     ctx = %{
       scope: scope,
-      readable: View.readable(scope, Enum.map(blocking, & &1.workspace_id))
+      readable: RunPaths.readable(scope, Enum.map(blocking, & &1.workspace_id))
     }
 
     nodes = listed(scope, reached, Map.get(blockers, :nodes, []), & &1.name, :nodes)
@@ -633,11 +632,11 @@ defmodule ApiaryWeb.NodeComponents do
   # A run that holds the gateway, by its number and its workspace: "run #15 in Shop", the
   # number a link to the run's page where the reader may read runs there.
   defp run_words(ctx, run) do
-    number = "#" <> Integer.to_string(run.number)
+    number = Apiary.Runs.Run.number_ref(run)
 
     rich_gettext("run %{number} in %{workspace}",
       number:
-        case View.run_path(ctx, run) do
+        case RunPaths.run_path(ctx, run) do
           nil -> number
           path -> {:link, path, number}
         end,
