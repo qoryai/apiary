@@ -3778,7 +3778,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
       })
     end
 
-    @tag needs: :observability
+    @tag needs: [:factory, :observability]
     test "a lost run's number links to its page in the line to contact support", %{
       conn: conn,
       scope: scope

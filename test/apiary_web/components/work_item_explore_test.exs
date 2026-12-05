@@ -3414,6 +3414,36 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert count(html, "#work-item-explore-none a") == 0
     end
 
+    test "the run that built, whose build failed: the same line, its number linked" do
+      r =
+        run(%{
+          state: :failed,
+          outcome: :error,
+          end_cause: :run_ended,
+          build: %{
+            number: 15,
+            workspace_id: nil,
+            target: "acme/shop",
+            path: "/8wonders/main/runs/15",
+            exit_state: "failed",
+            exit_reason: "prebuild_failed"
+          },
+          proposal: nil
+        })
+
+      html = tab(work_item(%{number: 97, status: :no_result, run: r}))
+
+      assert text(html, "#work-item-explore-none-h") == "The run did not start."
+
+      assert Enum.at(texts(html, "#work-item-explore-none p"), 1) ==
+               "The environment for acme/shop could not be built. " <>
+                 "Its development container configuration, for example .devcontainer/devcontainer.json, " <>
+                 "may need a change; run #15's log shows why. Run Explore again."
+
+      assert "/8wonders/main/runs/15" in attr(html, "#work-item-explore-none p a", "href")
+      refute html =~ "ended with an error"
+    end
+
     # A held run whose run that built is not found: one lost before a claim registered it.
     test "a held run with no run that built found reads Qory's line" do
       r =
