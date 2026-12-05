@@ -2554,6 +2554,16 @@ Forager claimed for the run, when it claimed one, under "Machine id".
        arrived: "The image was not saved: the build finished, but the run was lost
        before an image arrived.", or "cancelled" in place of "lost".
 
+     Any other run that sent a `dev.qory.run.built`, a run that builds its target's
+     environment image or one that was not asked to, has its report checked the same
+     way. Its page has no Save the outputs step for it: where the image was not saved,
+     "How it ended" in the header reads what happened, the first sentence of the line
+     above, such as "The image was not saved: the run reported it at
+     `registry.example.com/northwind/other`, but this run saves images only under
+     `registry.example.com/northwind/storefront`." A run that builds and whose report
+     was refused goes on to its agent session; the target's other waiting runs wait for
+     it until it ends, and then the next run builds the image again.
+
      An Agent session and its Run the agent are open when they appear on a live run, where
      the duration counts up, and closed on a run that ended. They open for a `?seq=` link
      to an event of the session, for j or k with focus on the row (j moves to the first

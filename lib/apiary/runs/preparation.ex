@@ -58,7 +58,8 @@ defmodule Apiary.Runs.Preparation do
       a run no queue started. A prebuild builds its image in one session that `qory`
       starts with no agent, which Forager may mark bare: the session of a prebuild is
       read as an agent session, bare or not, so its join and wall are no helper steps.
-    * `built`: for a prebuild, how it saved its image (`t:built/0`): its first
+    * `built`: for a prebuild, a run that builds its environment image, and any other
+      run that sent a report, how it saved its image (`t:built/0`): its first
       `dev.qory.run.built` by sequence, `at` its time, `image` the image it reports, nil
       when that is no text, and `refused` why the report fails the check that stores it,
       as Apiary.Dispatches.Built returns it, nil when it passes; else, once the prebuild
@@ -66,8 +67,10 @@ defmodule Apiary.Runs.Preparation do
       and `refused` `:not_sent`, as `qory` sends no report when its check of the build's
       result fails; or once it was lost or cancelled after that build, `at` when it was
       found lost or its exit, and `refused` `:lost` or `:cancelled`. `fix` is what the
-      reader of `scope` does about an image not saved (`t:built_fix/0`). Nil otherwise,
-      and for any other run.
+      reader of `scope` does about an image not saved (`t:built_fix/0`). Nil otherwise.
+      Only a prebuild has the `:not_sent`, `:lost` and `:cancelled` cases: a run that
+      builds does so before its agent session, and fails with its own code when the
+      build does.
 
   Every read is scoped as `Apiary.Runs.Record` scopes it: the scope's organisation and
   workspace, and the run's row id.
@@ -384,7 +387,7 @@ defmodule Apiary.Runs.Preparation do
           Keyword.get(opts, :release_reason, :filtered)
         ),
       prebuild: prebuild,
-      built: if(prebuild, do: built(scope, run, session_end, machine)),
+      built: built(scope, run, prebuild, session_end, machine),
       queued: if(is_nil(machine), do: queued(scope, run))
     }
   end
@@ -866,10 +869,12 @@ defmodule Apiary.Runs.Preparation do
 
   defp unsent(%Run{}), do: nil
 
-  # How a prebuild saved its image (`t:built/0`): its first `dev.qory.run.built` by
-  # sequence, with the result of its check; else, for a prebuild that failed after its
-  # build session exited with success, no report; else nil.
-  defp built(scope, run, session_end, machine) do
+  # How a run saved its image (`t:built/0`): its first `dev.qory.run.built` by sequence,
+  # with the result of its check, for a prebuild, a run that builds its environment image
+  # and any other run that sent one; else, for a prebuild that failed after its build
+  # session exited with success, no report; else nil. A run that builds does so before
+  # its agent session, so its session's end says nothing of its report.
+  defp built(scope, run, prebuild, session_end, machine) do
     built =
       case Record.built(scope, run) do
         %{time: at, image: image, data: data} ->
@@ -882,7 +887,7 @@ defmodule Apiary.Runs.Preparation do
           %{at: at, image: text(image), refused: refused}
 
         nil ->
-          if session_end[:state] == "succeeded", do: unsent(run)
+          if prebuild and session_end[:state] == "succeeded", do: unsent(run)
       end
 
     built && Map.put(built, :fix, built_fix(scope, run, machine, built.refused))

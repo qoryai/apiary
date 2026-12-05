@@ -3508,8 +3508,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   why in place of pointing at the step's output, which does not show it: “The image is
   larger than the size limit. Make the image smaller, or contact support to raise the
   limit.” and “The image this build starts from is no longer in the registry. Contact
-  support with run #128.”. A report of an image from a run that was not asked to build
-  it reads “The environment image was not saved, because this run was not asked to
+  support with run #128.”. The report of an image is checked on the page of any run
+  that sent one, not only of a prebuild, and where the image was not saved, How it
+  ended in the header says what happened. A report from a run that was not asked to
+  build reads “The environment image was not saved, because this run was not asked to
   build it. Later runs are not affected.”
 <!-- /feature -->
 

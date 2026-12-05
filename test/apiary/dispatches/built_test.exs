@@ -256,6 +256,44 @@ defmodule Apiary.Dispatches.BuiltTest do
     assert record!(ctx) == ctx.record
   end
 
+  test "a refused report shows on the page of the run that sent it, whether it builds or not",
+       ctx do
+    destination = build_sent(ctx.run, "image_destination")
+    report!(ctx, built(ctx, %{"image" => destination <> "-x@sha256:" <> @digest}))
+    run = Repo.get!(Run, ctx.run.id)
+
+    # The page of a run that builds is no prebuild's: no Save the outputs step, but its
+    # header has the check's line.
+    preparation = Apiary.Runs.Preparation.read(ctx.scope, run)
+    refute preparation.prebuild
+
+    assert %{refused: {:image_place, reported, ^destination}, fix: nil} = preparation.built
+    assert reported == destination <> "-x"
+
+    assert ApiaryWeb.PreparationComponents.built_line(preparation) ==
+             "The image was not saved: the run reported it at #{destination}-x, but this run " <>
+               "saves images only under #{destination}."
+
+    # A run that was not asked to build reports an image all the same.
+    %{access_key: key} = enrolled_key_fixture(ctx.scope, ctx.place.pool)
+    %{run: explore} = handed_over_fixture(ctx.scope, key)
+    event_fixture(explore, 5, "run.built", built(ctx))
+    assert {:ok, %Run{}} = Projector.project(explore)
+    explore = Repo.get!(Run, explore.id)
+    preparation = Apiary.Runs.Preparation.read(ctx.scope, explore)
+
+    assert %{refused: :not_build, fix: {:support, public_id}} = preparation.built
+    assert public_id == explore.public_id
+
+    assert ApiaryWeb.PreparationComponents.built_line(preparation) ==
+             "The environment image was not saved, because this run was not asked to build " <>
+               "it. Later runs are not affected."
+
+    # A run with no report has none.
+    %{run: quiet} = handed_over_fixture(ctx.scope, key)
+    assert Apiary.Runs.Preparation.read(ctx.scope, quiet).built == nil
+  end
+
   describe "an image away from the run's destinations" do
     # The run's `image_destination` with its part `index` replaced: 0 the registry's
     # address, 1 the instance, 2 the organisation.
