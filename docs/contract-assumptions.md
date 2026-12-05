@@ -1514,11 +1514,15 @@ What the projection reads:
 - `step` is an integer from 1 to 2147483647; a step event whose `step` is anything else
   is stored and folded into nothing, and a log chunk with such a `step` has none.
 - `name` is cut to 1024 bytes on a character boundary. `kind` is `fetch`, `compose`,
-  `image`, `build`, `setup`, `join`, `wall`, `push` or `machine`, and any other value is
-  absent. `machine` is outside the contract's list: it is the start of the run's machine,
-  which `qory run` sends after it redeems the run's code, one log line per part of the
-  start. Its test fixture (`Apiary.RunEventsFixtures.machine_step_events/4`) is local until
-  Forager's contract has one.
+  `image`, `build`, `setup`, `join`, `wall`, `push`, `machine`, `copy` or `build_join`,
+  and any other value is absent (`Apiary.Runs.Step.kinds/0`). `machine` is outside the
+  contract's list: it is the start of the run's machine, which `qory run` sends after it
+  redeems the run's code, one log line per part of the start. Its test fixture
+  (`Apiary.RunEventsFixtures.machine_step_events/4`) is local until Forager's contract
+  has one. `copy` is the copy of the run's work back from the wall after its last agent
+  session. `build_join` is the build of the run's environment image, which Forager writes
+  before the run's first agent session, at most one in a run; it is no session, so it
+  writes no `session.started` and the agent's session is session 1.
 - The exit's `state` is `succeeded`, `failed` or `cancelled`; any other value, or none, is
   `failed`, as for a run's exit. `exit_code` outside -2147483647 to 2147483647 and a
   negative `duration_ms` are absent.

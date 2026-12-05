@@ -1476,6 +1476,32 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert has_element?(lv, "#prepare-machine-session[data-state=skipped]")
     end
 
+    test "a missing image whose pull failed fails at the pull, and the build row stays succeeded",
+         ctx do
+      %{run: run} = claimed_run(ctx.scope)
+
+      ended = [
+        {10, "run.step_started",
+         %{"step" => 4, "name" => "image registry.example.com/env@sha256:1", "kind" => "image"}},
+        {11, "run.step_exited",
+         %{"step" => 4, "state" => "failed", "exit_code" => 1, "duration_ms" => 3000}},
+        {12, "run.exited",
+         %{"state" => "failed", "reason" => "environment_image_missing", "exit_code" => 1}}
+      ]
+
+      run = project!(run, building({"succeeded", 0}, ended))
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert has_element?(lv, "#prepare-machine-prepare[data-state=failed]")
+      assert has_element?(lv, "#prepare-machine-step-3[data-state=succeeded]")
+      assert has_element?(lv, "#prepare-machine-step-4[data-state=failed]")
+
+      assert lv |> element("#prepare-machine-step-4 #prepare-machine-cause") |> render() =~
+               ">Pull the images failed with exit code 1 (registry.example.com/env@sha256:1).</p>"
+
+      assert has_element?(lv, "#prepare-machine-session[data-state=skipped]")
+    end
+
     test "a run with no build join has no build row", ctx do
       %{run: run} = claimed_run(ctx.scope)
       run = project!(run, steps(false))
