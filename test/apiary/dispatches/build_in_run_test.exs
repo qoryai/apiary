@@ -19,7 +19,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Environments.Record
   alias Apiary.Registry.RunAccess
-  alias Apiary.Runs.{Attach, Batch, Ingest, Run, Waiting}
+  alias Apiary.Runs.{Attach, Batch, Ingest, Liveness, Run, Waiting}
   alias Apiary.WorkItems.WorkItem
 
   # A build pushes to the registry, and a run is given only an image there.
@@ -362,6 +362,26 @@ defmodule Apiary.Dispatches.BuildInRunTest do
 
       assert stopped(held) == {line, nil}
       assert stopped(build.dispatch_run) == {line, nil}
+    end
+
+    test "a build past its time is Qory's", ctx do
+      build = build_handed_over!(ctx.scope, ctx.place.key)
+      held = queued(target_work_item!(ctx.scope, build.collection))
+      run = attach!(ctx, build)
+
+      # Heard 100 s before its backstop, and nothing after it: the run ran out of time.
+      {1, _rows} =
+        Repo.update_all(from(r in Run, where: r.id == ^run.id),
+          set: [last_heartbeat_at: DateTime.add(run.backstop_at, -100, :second)]
+        )
+
+      Liveness.check(DateTime.add(run.backstop_at, 1, :microsecond))
+      assert %Record{failure_cause: :timed_out} = record!(ctx, build)
+      path = build.collection.target_path
+
+      assert stopped(held) ==
+               {"The run did not start, because Qory could not prepare the environment for repository #{path}. " <>
+                  "Nothing in #{path} needs to change.", nil}
     end
 
     test "a second loss is Qory's, and the lost run keeps its line", ctx do
