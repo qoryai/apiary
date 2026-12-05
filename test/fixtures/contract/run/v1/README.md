@@ -26,6 +26,12 @@ that belong to the type of the workspace. This contract lists none of its member
 process of the workspace type registers the schema of `type_settings`, and the schema of
 the software factory requires `full_suite` in it.
 
+## Build in a run
+
+A run whose documents have `build` builds the environment image of its target in the run
+and reports the result with Forager's `dev.qory.run.built`. Forager's contract defines
+that event, not this one.
+
 ## Session numbers
 
 A workflow session after session 1 starts only after a next-session answer with `next`
@@ -47,7 +53,7 @@ A reader ignores a member that the schema of a document does not define, at any 
 The rule covers the run documents, the next-session answer, the next-session request and
 the three findings documents `findings`, `findings-post` and `findings-post-answer`. The
 findings refusal has no `must_understand`.
-It applies at the top level, and in `subject`, `run_settings`, each entry of `deliver`,
+It applies at the top level, and in `subject`, `build`, `run_settings`, each entry of `deliver`,
 `harness`, `model_choice` and each other object inside them.
 
 - `must_understand` lists the members that the reader must understand. Each is a JSON

@@ -127,7 +127,7 @@
           }
         },
         "step": {
-          "description": "The step the run is for, such as explore or prebuild: a lower-case letter, then lower-case letters and underscores, 1 to 40 characters in all; absent when the run has no step.",
+          "description": "The step the run is for, such as explore or workflow: a lower-case letter, then lower-case letters and underscores, 1 to 40 characters in all; absent when the run has no step.",
           "type": "string",
           "pattern": "^[a-z][a-z_]{0,39}$"
         },
