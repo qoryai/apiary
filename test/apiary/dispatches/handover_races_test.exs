@@ -13,7 +13,8 @@ defmodule Apiary.Dispatches.HandoverRacesTest do
   # them; so a handover and any of them take turns, whoever comes second finds what the
   # first wrote, the dispatch is handed over once, the run the claim registered stays
   # while the run is handed over and goes with any other end, the slot is held by a run
-  # handed over and freed once by any other end, and none deadlocks.
+  # handed over and freed once by any other end, a run given the build of its target's
+  # environment image waits again with it when its lease lapses, and none deadlocks.
   use ExUnit.Case, async: false
 
   @before_compile Apiary.TestSetup
@@ -96,17 +97,18 @@ defmodule Apiary.Dispatches.HandoverRacesTest do
     Map.merge(claimed, %{work_item: work_item, dispatch_run: queued})
   end
 
-  # A prebuild of a fresh collection, claimed, which registers its run: committed.
-  defp prebuild_started!(ctx) do
+  # A run of a fresh work item of the target of a fresh collection, claimed, which gives it
+  # the build of the collection's `environment_ref` and registers its run: committed.
+  defp build_started!(ctx) do
     collection = collection_fixture(ctx.scope)
     made!(ctx, collection.adapter_id)
-
-    {:ok, queued} =
-      Repo.transact(fn -> Dispatches.queue_prebuild(collection, ctx.pool, "env-1") end)
-
+    work_item = target_work_item!(ctx.scope, collection)
+    made!(ctx, work_item.adapter_id)
+    queued = Repo.get_by!(DispatchRun, work_item_id: work_item.id)
     claimed = claim!(ctx)
     assert claimed.dispatch.dispatch_run_id == queued.id
-    Map.merge(claimed, %{collection: collection, dispatch_run: queued})
+    assert DispatchRun.builds?(Repo.get!(DispatchRun, queued.id))
+    Map.merge(claimed, %{collection: collection, work_item: work_item, dispatch_run: queued})
   end
 
   defp claim!(ctx) do
@@ -163,22 +165,24 @@ defmodule Apiary.Dispatches.HandoverRacesTest do
   defp gone!(ctx, %{dispatch: dispatch}),
     do: :ok = Dispatches.report_machine_end(ctx.key, dispatch.public_id, %{state: :gone})
 
-  # The run of the queue and its stale dispatch ended with `cause`, never handed over, the
-  # run the claim registered deleted, and the slot the lapse freed held again by a late
-  # dispatched until its machine is gone: committed.
-  defp ended_held!(ctx, claimed, cause, dispatch_cause) do
-    assert %DispatchRun{state: :ended, end_cause: ^cause} =
-             Repo.get!(DispatchRun, claimed.dispatch_run.id)
+  # The run that builds, its lease lapsed, waiting again with its build columns, never
+  # handed over, the run the claim registered out of it, its record with no failure, and
+  # the slot the lapse freed held again by the late dispatched until its machine is gone:
+  # committed.
+  defp lapsed_build!(ctx, claimed) do
+    assert %DispatchRun{state: :waiting, environment_ref: "env-1"} =
+             waiting = Repo.get!(DispatchRun, claimed.dispatch_run.id)
 
-    assert %Dispatch{
-             end_cause: ^dispatch_cause,
-             handed_over_at: nil,
-             stale_at: %DateTime{},
-             ended_at: %DateTime{},
-             slot_freed_at: nil
-           } = Repo.get!(Dispatch, claimed.dispatch.id)
+    assert DispatchRun.builds?(waiting)
+
+    assert %Dispatch{stale_at: %DateTime{}, handed_over_at: nil, slot_freed_at: nil} =
+             Repo.get!(Dispatch, claimed.dispatch.id)
 
     assert runs(claimed) == []
+
+    assert %Apiary.Environments.Record{failure_cause: nil} =
+             Apiary.Environments.fetch(ctx.pool.id, claimed.collection.id)
+
     assert Slots.held(ctx.pool.id) == 1
     gone!(ctx, claimed)
     assert Slots.held(ctx.pool.id) == 0
@@ -350,15 +354,9 @@ defmodule Apiary.Dispatches.HandoverRacesTest do
     end
 
     @tag needs: [:factory, :registry]
-    test "a lapsed prebuild superseded by the sweep: dispatched waits, then is gone", ctx do
-      claimed = prebuild_started!(ctx)
-
-      # Another prebuild of the collection, pool and ref waits while the first is claimed.
-      {:ok, _waiting} =
-        Repo.transact(fn ->
-          Dispatches.queue_prebuild(claimed.collection, ctx.pool, "env-1")
-        end)
-
+    test "a lapsed run that builds, the sweep first: dispatched waits, then is lease_expired, the run waiting again with its build",
+         ctx do
+      claimed = build_started!(ctx)
       lapse!(claimed)
 
       {first, first_pid} = hold(sweep(DateTime.utc_now()))
@@ -368,36 +366,24 @@ defmodule Apiary.Dispatches.HandoverRacesTest do
       await_blocked(second.backend, first_pid)
       commit(first)
 
-      assert Task.await(second.task) == {:error, :gone}
-      ended_held!(ctx, claimed, :superseded, :run_ended)
+      assert Task.await(second.task) == {:error, :lease_expired}
+      lapsed_build!(ctx, claimed)
     end
 
     @tag needs: [:factory, :registry]
-    test "a lapsed prebuild: dispatched and the sweep at once, none deadlocks", ctx do
+    test "a lapsed run that builds: dispatched and the sweep at once, none deadlocks", ctx do
       for _round <- 1..3 do
-        claimed = prebuild_started!(ctx)
-
-        {:ok, _waiting} =
-          Repo.transact(fn ->
-            Dispatches.queue_prebuild(claimed.collection, ctx.pool, "env-1")
-          end)
-
+        claimed = build_started!(ctx)
         lapse!(claimed)
 
         [sent, _swept] = together([dispatched(ctx, claimed), sweep(DateTime.utc_now())])
 
-        assert sent == {:error, :gone}
-        ended_held!(ctx, claimed, :superseded, :run_ended)
+        assert sent == {:error, :lease_expired}
+        lapsed_build!(ctx, claimed)
 
-        # The prebuild that waits ends, so the next round's claim takes the next round's.
-        {_count, _rows} =
-          Repo.update_all(
-            from(r in DispatchRun,
-              where: r.source_collection_id == ^claimed.collection.id,
-              where: fragment("? = 'waiting'", r.state)
-            ),
-            set: [state: :ended, end_cause: :collection_ended]
-          )
+        # The run that waits again is closed, so the next round's claim takes the next
+        # round's.
+        assert {:ok, _changed} = close(ctx, claimed).()
       end
     end
   end

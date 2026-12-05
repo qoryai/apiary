@@ -12,7 +12,7 @@ defmodule ApiaryWeb.Contract.ReleaseControllerTest do
 
   import Ecto.Query, only: [from: 2]
   import Apiary.ContractFixtures, only: [signed_post: 5, signed_answer?: 1, unsigned_answer?: 1]
-  import Apiary.DispatchedRunsFixtures, only: [handover_place_fixture: 1]
+  import Apiary.DispatchedRunsFixtures, only: [handover_place_fixture: 1, target_work_item!: 2]
   import Apiary.NodesFixtures
   import Apiary.OrganisationsFixtures
   import Apiary.WorkItemsFixtures
@@ -20,7 +20,6 @@ defmodule ApiaryWeb.Contract.ReleaseControllerTest do
   alias Apiary.{Dispatches, Repo}
   alias Apiary.Audit.Entry
   alias Apiary.Dispatches.{Dispatch, DispatchRun}
-  alias Apiary.Environments.Record
   alias ApiaryWeb.Contract.SignedRequest
 
   @moduletag needs: :factory
@@ -120,20 +119,11 @@ defmodule ApiaryWeb.Contract.ReleaseControllerTest do
     run
   end
 
-  defp prebuild!(ctx) do
-    collection = collection_fixture(ctx.scope)
-
-    Repo.insert!(%Record{
-      organisation_id: ctx.scope.organisation.id,
-      workspace_id: ctx.scope.workspace.id,
-      pool_id: ctx.pool.id,
-      source_collection_id: collection.id
-    })
-
-    {:ok, run} =
-      Repo.transact(fn -> Dispatches.queue_prebuild(collection, ctx.pool, "env-1") end)
-
-    run
+  # The waiting run of a fresh work item of a fresh collection's target: the pool has no
+  # image of the target, so the claim that takes it gives it the build.
+  defp target_run!(ctx) do
+    work_item = target_work_item!(ctx.scope, collection_fixture(ctx.scope))
+    Repo.get_by!(DispatchRun, work_item_id: work_item.id)
   end
 
   defp validator(path) do
@@ -183,12 +173,18 @@ defmodule ApiaryWeb.Contract.ReleaseControllerTest do
     end
 
     @tag needs: [:factory, :registry]
-    test "of a prebuild before dispatched is 204: the run waits again", ctx do
-      queued = prebuild!(ctx)
+    test "of a run given the build before dispatched is 204: the run waits again, and the next claim gives it the build",
+         ctx do
+      queued = target_run!(ctx)
       dispatch = claimed!(ctx)
+      assert DispatchRun.builds?(Repo.get!(DispatchRun, queued.id))
 
       assert given_back?(release(ctx, dispatch))
       assert Repo.get!(DispatchRun, queued.id).state == :waiting
+
+      _dispatch = claimed!(ctx)
+      assert %DispatchRun{state: :claimed} = claimed = Repo.get!(DispatchRun, queued.id)
+      assert DispatchRun.builds?(claimed)
     end
 
     test "after dispatched is 409 machine_exists, past its lease too, and writes nothing",
@@ -227,16 +223,16 @@ defmodule ApiaryWeb.Contract.ReleaseControllerTest do
                "forbidden"
              )
 
-      prebuild!(ctx)
-      prebuild = claimed!(ctx)
+      target_run!(ctx)
+      building = claimed!(ctx)
 
       # Lapsed before dispatched.
       lapse!(dispatch)
       assert refused?(release(ctx, dispatch), 409, "lease_expired")
 
       # Ended.
-      assert given_back?(release(ctx, prebuild))
-      assert refused?(release(ctx, prebuild), 410, "gone")
+      assert given_back?(release(ctx, building))
+      assert refused?(release(ctx, building), 410, "gone")
     end
 
     test "under a bad signature is 401, unsigned", ctx do

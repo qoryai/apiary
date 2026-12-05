@@ -107,13 +107,13 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
     test "under a policy that sets an image is the policy without it, beside the run's image" do
       without = ComposedConfiguration.without_image(@naming)
 
-      # Before the attach and after it, for a prebuild and any other run: no run starts in
-      # the image a policy sets.
-      for prebuild? <- [false, true], fixed? <- [false, true] do
-        assert ComposedConfiguration.shape(@naming, nil, prebuild?, fixed?) ==
+      # Before the attach and after it, for a run that builds its environment image and
+      # any other run: no run starts in the image a policy sets.
+      for builds? <- [false, true], fixed? <- [false, true] do
+        assert ComposedConfiguration.shape(@naming, nil, builds?, fixed?) ==
                  {:composed, without, nil}
 
-        assert ComposedConfiguration.shape(@naming, @image, prebuild?, fixed?) ==
+        assert ComposedConfiguration.shape(@naming, @image, builds?, fixed?) ==
                  {:composed, ComposedConfiguration.compose(without, @image), @image}
       end
 

@@ -296,7 +296,7 @@ defmodule ApiaryWeb.RunLive.PolicyTest do
       refute has_element?(view, "#run-facts a.q-ver")
     end
 
-    test "a prebuild given the default policy of a workspace that serves none shows its digest, never the document of no policy's",
+    test "a run that built the environment image under the default policy of a workspace that serves none shows its digest, never the document of no policy's",
          %{conn: conn, scope: scope} do
       no_policy_version!(scope.workspace)
       {:ok, document} = Policy.default_document(scope.workspace.id)
@@ -325,13 +325,13 @@ defmodule ApiaryWeb.RunLive.PolicyTest do
                String.slice(hex, 0, 12) <> " Not a version made in this workspace"
 
       assert unrendered_title(view) ==
-               "This prebuild ran under Qory Apiary's default policy, because this workspace had no policy version when the run started."
+               "This run built the environment image under Qory Apiary's default policy, because this workspace had no policy version when the run started."
 
       refute render(view) =~ String.slice(no_policy_hex, 0, 12)
       refute text(view, "#run-facts") =~ "no policy"
     end
 
-    test "a prebuild given the default policy keeps its tooltip after the workspace makes version 1",
+    test "a run that built the environment image under the default policy keeps its tooltip after the workspace makes version 1",
          %{conn: conn, scope: scope} do
       no_policy_version!(scope.workspace)
       {:ok, document} = Policy.default_document(scope.workspace.id)
@@ -359,7 +359,7 @@ defmodule ApiaryWeb.RunLive.PolicyTest do
                String.slice(hex, 0, 12) <> " Not a version made in this workspace"
 
       assert unrendered_title(view) ==
-               "This prebuild ran under Qory Apiary's default policy, because this workspace had no policy version when the run started."
+               "This run built the environment image under Qory Apiary's default policy, because this workspace had no policy version when the run started."
     end
 
     test "an alive run that reported another digest is behind, until it reports the one in force",

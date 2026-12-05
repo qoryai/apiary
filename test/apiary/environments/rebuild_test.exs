@@ -1,15 +1,20 @@
 defmodule Apiary.Environments.RebuildTest do
-  # A member's Rebuild of a target's environment (`Apiary.Environments.rebuild/2`): a
-  # prebuild queued for each node pool of the target's workspace, changed or not, held for
-  # the pool, with its record made; nothing for a pool whose prebuild of the collection's
-  # ref waits unclaimed; one audit entry about the target with how many it queued,
-  # none when it queued none; every member may, and a target that names no environment
-  # there, a workspace without a pool, and a target of another workspace are not found.
+  # A member's Rebuild of a target's environment (`Apiary.Environments.rebuild/2`): it
+  # marks stale each record of the target's named collections that keeps an image and is
+  # not stale yet, for each live node pool of the target's workspace, and answers how many
+  # it marked; it queues no run. A stale image is given to no run, so the next claim of
+  # the pool gives a run of the target the build again. One audit entry about the target
+  # with how many it marked, none when it marked none; every member may, and a target
+  # that names no environment there, a workspace without a pool, and a target of another
+  # workspace are not found.
   use Apiary.DataCase, async: true
 
   import Ecto.Query
   import Apiary.AccessKeysFixtures
-  import Apiary.DispatchedRunsFixtures, only: [workspace_gateway!: 1]
+
+  import Apiary.DispatchedRunsFixtures,
+    only: [registry_image: 2, target_work_item!: 2, walked_claim: 2, workspace_gateway!: 1]
+
   import Apiary.NodesFixtures
   import Apiary.OrganisationsFixtures
 
@@ -24,7 +29,7 @@ defmodule Apiary.Environments.RebuildTest do
   @path "acme/shop"
 
   # Two node pools, then a target of the workspace and a collection assigned there with it
-  # and the `environment_ref` `env-1`, made after the pools, so nothing is queued yet.
+  # and the `environment_ref` `env-1`, made after the pools.
   setup do
     %{scope: scope} = sign_up_fixture()
     _gateway = workspace_gateway!(scope)
@@ -59,26 +64,55 @@ defmodule Apiary.Environments.RebuildTest do
     )
   end
 
-  # The prebuilds of `collection` that wait, `{pool_id, environment_ref}` by pool.
-  defp waiting(collection) do
-    Repo.all(
-      from r in DispatchRun,
-        where: r.step == ^DispatchRun.prebuild() and r.source_collection_id == ^collection.id,
-        where: r.state == :waiting,
-        order_by: r.pool_id,
-        select: {r.pool_id, r.environment_ref}
+  # The record of `collection` for `pool`, in the pool's workspace, with an image built
+  # for the target from the collection's `environment_ref`, under the registry's place of
+  # the organisation; `attrs` change it.
+  defp recorded!(scope, pool, collection, attrs \\ []) do
+    now = DateTime.utc_now()
+
+    Repo.insert!(
+      struct!(
+        %Record{
+          organisation_id: scope.organisation.id,
+          workspace_id: scope.workspace.id,
+          pool_id: pool.id,
+          source_collection_id: collection.id,
+          image: registry_image(scope.organisation.id, String.duplicate("3b9d", 16)),
+          size: 734_003_200,
+          commit: String.duplicate("4e1c9b0a", 5),
+          built_at: now,
+          reported_ref: collection.environment_ref,
+          built_ref: collection.environment_ref,
+          built_target_system: @system,
+          built_target_path: @path,
+          built_queued_at: now
+        },
+        attrs
+      )
     )
   end
 
-  defp waiting_ids(collection) do
+  # The record of `collection` for `pool` that keeps no build, as a claim makes it.
+  defp bare!(scope, pool, collection) do
+    Repo.insert!(%Record{
+      organisation_id: scope.organisation.id,
+      workspace_id: scope.workspace.id,
+      pool_id: pool.id,
+      source_collection_id: collection.id
+    })
+  end
+
+  # The pools whose record of `collection` is stale, by id.
+  defp stale(collection) do
     Repo.all(
-      from r in DispatchRun,
-        where: r.step == ^DispatchRun.prebuild() and r.source_collection_id == ^collection.id,
-        where: r.state == :waiting,
-        order_by: r.id,
-        select: r.id
+      from r in Record,
+        where: r.source_collection_id == ^collection.id and not is_nil(r.stale_at),
+        order_by: r.pool_id,
+        select: r.pool_id
     )
   end
+
+  defp runs, do: Repo.aggregate(DispatchRun, :count)
 
   defp entries(target) do
     Repo.all(
@@ -91,20 +125,47 @@ defmodule Apiary.Environments.RebuildTest do
   defp sorted(pools), do: pools |> Enum.map(& &1.id) |> Enum.sort()
 
   @tag needs: [:factory, :registry]
-  test "queues a prebuild for each node pool, held for it, and makes each record",
+  test "marks stale the record with an image of each node pool, answers how many, and queues no run",
        %{scope: scope, mac: mac, linux: linux, shop: shop, target: target} do
+    for pool <- [mac, linux], do: recorded!(scope, pool, shop)
+    before = runs()
+
     assert Environments.rebuild(scope, target) == {:ok, 2}
 
-    assert waiting(shop) == Enum.map(sorted([mac, linux]), &{&1, "env-1"})
+    assert stale(shop) == sorted([mac, linux])
 
+    # The image stays on the record: it is stale, not cleared.
     for pool <- [mac, linux] do
-      assert %Record{image: nil, built_ref: nil} = Environments.fetch(pool.id, shop.id)
+      assert %Record{image: image, stale_at: %DateTime{}} = Environments.fetch(pool.id, shop.id)
+      assert is_binary(image)
     end
+
+    assert runs() == before
   end
 
   @tag needs: [:factory, :registry]
-  test "leaves one audit entry about the target, with how many it queued, and none when it queued none",
-       %{scope: scope, target: target} do
+  test "leaves out a record with no image, a record already stale, and a deleted pool's record",
+       %{scope: scope, mac: mac, linux: linux, shop: shop, target: target} do
+    gone = pool_fixture(scope, name: "gone-pool")
+    _mac = recorded!(scope, mac, shop)
+    _none = bare!(scope, linux, shop)
+    _gone = recorded!(scope, gone, shop)
+    {:ok, _deleted} = Apiary.Nodes.delete_node(scope, gone)
+
+    assert Environments.rebuild(scope, target) == {:ok, 1}
+    assert stale(shop) == [mac.id]
+
+    # A second Rebuild marks nothing, and the record keeps the time it was marked.
+    %Record{stale_at: marked_at} = Environments.fetch(mac.id, shop.id)
+    assert Environments.rebuild(scope, target) == {:ok, 0}
+    assert %Record{stale_at: ^marked_at} = Environments.fetch(mac.id, shop.id)
+    assert stale(shop) == [mac.id]
+  end
+
+  @tag needs: [:factory, :registry]
+  test "leaves one audit entry about the target, with how many it marked, and none when it marked none",
+       %{scope: scope, mac: mac, linux: linux, shop: shop, target: target} do
+    for pool <- [mac, linux], do: recorded!(scope, pool, shop)
     {:ok, 2} = Environments.rebuild(scope, target)
 
     assert [entry] = entries(target)
@@ -117,43 +178,48 @@ defmodule Apiary.Environments.RebuildTest do
   end
 
   @tag needs: [:factory, :registry]
-  test "changed or not: a record queued for the same ref and target, its prebuild claimed, is queued again",
-       %{scope: scope, mac: mac, linux: linux, shop: shop, target: target} do
-    _queued = Apiary.DispatchedRunsFixtures.queue_builds!(shop)
+  test "with no image recorded it marks none, answers 0, and writes no audit entry and no run",
+       %{scope: scope, shop: shop, target: target} do
+    before = runs()
 
-    %{access_key: key} = enrolled_key_fixture(scope, mac)
-    {:ok, %{run: claimed}} = Apiary.DispatchedRunsFixtures.walked_claim(key, Dispatches.now())
-    assert claimed.pool_id == mac.id
-    [linux_waiting] = waiting_ids(shop)
-
-    assert Environments.rebuild(scope, target) == {:ok, 1}
-
-    assert waiting(shop) == Enum.map(sorted([mac, linux]), &{&1, "env-1"})
-    assert linux_waiting in waiting_ids(shop)
-    assert %DispatchRun{state: :claimed} = Repo.get!(DispatchRun, claimed.id)
-  end
-
-  @tag needs: [:factory, :registry]
-  test "does nothing for a pool whose prebuild waits unclaimed; every pool's waiting, it queues none",
-       %{scope: scope, mac: mac, linux: linux, shop: shop, target: target} do
-    {:ok, {:ok, _run}} =
-      Repo.transact(fn -> {:ok, Dispatches.queue_prebuild(shop, mac, "env-1")} end)
-
-    [mac_waiting] = waiting_ids(shop)
-    record_before = Environments.fetch(mac.id, shop.id)
-
-    assert Environments.rebuild(scope, target) == {:ok, 1}
-    assert waiting(shop) == Enum.map(sorted([mac, linux]), &{&1, "env-1"})
-    assert mac_waiting in waiting_ids(shop)
-    assert Environments.fetch(mac.id, shop.id) == record_before
-
-    ids = waiting_ids(shop)
     assert Environments.rebuild(scope, target) == {:ok, 0}
-    assert waiting_ids(shop) == ids
+    assert stale(shop) == []
+    assert entries(target) == []
+    assert runs() == before
   end
 
   @tag needs: [:factory, :registry]
-  test "queues for each collection of the target that names an environment, and leaves out the others",
+  test "a stale image is given to no run, and a claim of the pool gives the target's next run the build",
+       %{scope: scope, mac: mac, shop: shop, target: target} do
+    %Record{image: image} = recorded!(scope, mac, shop)
+    assert Environments.image_for(mac, %{system: @system, path: @path}) == image
+
+    assert Environments.rebuild(scope, target) == {:ok, 1}
+    assert Environments.image_for(mac, %{system: @system, path: @path}) == nil
+
+    work_item = target_work_item!(scope, shop)
+    %{access_key: key} = enrolled_key_fixture(scope, mac)
+
+    assert {:ok, %{run: %DispatchRun{work_item_id: work_item_id} = claimed}} =
+             walked_claim(key, Dispatches.now())
+
+    assert work_item_id == work_item.id
+    assert DispatchRun.builds?(claimed)
+
+    assert %DispatchRun{
+             source_collection_id: source_id,
+             pool_id: pool_id,
+             environment_ref: "env-1"
+           } = claimed
+
+    assert {source_id, pool_id} == {shop.id, mac.id}
+
+    # The claim leaves the stale record as it is: the build's report replaces it.
+    assert %Record{image: ^image, stale_at: %DateTime{}} = Environments.fetch(mac.id, shop.id)
+  end
+
+  @tag needs: [:factory, :registry]
+  test "marks the records of each collection of the target that names an environment, and leaves out the others",
        %{scope: scope, mac: mac, linux: linux, shop: shop, target: target} do
     second = shop_collection(scope, external_ref: "SHOP2", environment_ref: "env-9")
     none = shop_collection(scope, external_ref: "SHOP3", environment_ref: nil)
@@ -165,37 +231,44 @@ defmodule Apiary.Environments.RebuildTest do
       |> Ecto.Changeset.change(ended_at: DateTime.utc_now(), ended_reason: :disconnected)
       |> Repo.update!()
 
-    assert Environments.rebuild(scope, target) == {:ok, 4}
-    assert waiting(shop) == Enum.map(sorted([mac, linux]), &{&1, "env-1"})
-    assert waiting(second) == Enum.map(sorted([mac, linux]), &{&1, "env-9"})
+    for collection <- [shop, second, none, elsewhere, ended],
+        pool <- [mac, linux],
+        do: recorded!(scope, pool, collection, reported_ref: "env-1", built_ref: "env-1")
 
-    for left_out <- [none, elsewhere, ended], do: assert(waiting(left_out) == [])
+    assert Environments.rebuild(scope, target) == {:ok, 4}
+    assert stale(shop) == sorted([mac, linux])
+    assert stale(second) == sorted([mac, linux])
+
+    for left_out <- [none, elsewhere, ended], do: assert(stale(left_out) == [])
   end
 
   @tag needs: [:factory, :registry]
-  test "every member may", %{scope: scope, target: target} do
+  test "every member may", %{scope: scope, mac: mac, linux: linux, shop: shop, target: target} do
+    for pool <- [mac, linux], do: recorded!(scope, pool, shop)
     %{scope: member} = member_fixture(scope, :member)
     assert Environments.rebuild(member, target) == {:ok, 2}
   end
 
-  test "a person no longer a member is refused, and nothing is queued",
-       %{scope: scope, shop: shop, target: target} do
+  test "a person no longer a member is refused, and nothing is marked",
+       %{scope: scope, mac: mac, shop: shop, target: target} do
+    recorded!(scope, mac, shop)
     %{scope: member, membership: membership} = member_fixture(scope, :member)
     {:ok, _removed} = Apiary.Organisations.remove_member(scope, membership.id)
 
     assert {:error, _refused} = Environments.rebuild(member, target)
-    assert waiting(shop) == []
+    assert stale(shop) == []
     assert entries(target) == []
   end
 
   test "not found: a target whose collections name no environment, or none assigned to its workspace",
-       %{scope: scope, shop: shop, target: target} do
+       %{scope: scope, mac: mac, shop: shop, target: target} do
+    recorded!(scope, mac, shop)
     shop |> Ecto.Changeset.change(environment_ref: nil) |> Repo.update!()
     assert Environments.rebuild(scope, target) == {:error, :not_found}
 
     shop |> Ecto.Changeset.change(environment_ref: "env-1", workspace_id: nil) |> Repo.update!()
     assert Environments.rebuild(scope, target) == {:error, :not_found}
-    assert waiting(shop) == []
+    assert stale(shop) == []
     assert entries(target) == []
   end
 
@@ -204,17 +277,19 @@ defmodule Apiary.Environments.RebuildTest do
     assert Environments.rebuild(scope, target(scope)) == {:error, :not_found}
   end
 
-  test "not found: a workspace whose domain has no prebuilds, and the target's page shows none",
-       %{scope: scope, shop: shop, target: target} do
+  test "not found: a workspace whose domain has no prebuilt images, and the target's page shows none",
+       %{scope: scope, mac: mac, shop: shop, target: target} do
+    recorded!(scope, mac, shop)
     scope = with_domain(scope, "example")
     assert Environments.rebuild(scope, target) == {:error, :not_found}
-    assert waiting(shop) == []
+    assert stale(shop) == []
     assert entries(target) == []
     assert Environments.section(scope, target) == nil
   end
 
   test "not found: a target of another workspace, or of another organisation",
-       %{scope: scope, shop: shop, target: target} do
+       %{scope: scope, mac: mac, shop: shop, target: target} do
+    recorded!(scope, mac, shop)
     second = workspace_fixture(scope.organisation)
     owner_there = %{scope | workspace: second}
     assert Environments.rebuild(owner_there, target) == {:error, :not_found}
@@ -222,7 +297,7 @@ defmodule Apiary.Environments.RebuildTest do
     %{scope: other} = sign_up_fixture()
     assert Environments.rebuild(other, target) == {:error, :not_found}
 
-    assert waiting(shop) == []
+    assert stale(shop) == []
     assert entries(target) == []
   end
 

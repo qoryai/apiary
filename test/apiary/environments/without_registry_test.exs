@@ -1,8 +1,8 @@
 defmodule Apiary.Environments.WithoutRegistryTest do
-  # On an instance without a registry (`Apiary.Registry.configured?/0`), no prebuild is
-  # queued or claimed, no run is held for one, and an explore run starts in its pool's
-  # default image, whatever image a record has. Not async: the features are the whole
-  # node's.
+  # On an instance without a registry (`Apiary.Registry.configured?/0`), no claim gives a
+  # run the build of its target's environment image, no run is held on a run that builds,
+  # and an explore run starts in its pool's default image, whatever image a record has.
+  # Not async: the features are the whole node's.
   use Apiary.DataCase, async: false
 
   import Ecto.Query, only: [from: 2]
@@ -32,13 +32,17 @@ defmodule Apiary.Environments.WithoutRegistryTest do
     %{scope: scope, place: place, collection: collection}
   end
 
-  defp prebuilds(ctx) do
+  # The runs of the queue given the build of the collection's environment.
+  defp builds(ctx) do
     Repo.all(
       from d in DispatchRun,
         where: d.source_collection_id == ^ctx.collection.id,
         select: {d.state, d.environment_ref}
     )
   end
+
+  defp records(ctx),
+    do: Repo.all(from r in Record, where: r.source_collection_id == ^ctx.collection.id)
 
   defp explore!(ctx) do
     work_item =
@@ -48,7 +52,7 @@ defmodule Apiary.Environments.WithoutRegistryTest do
     {work_item, run}
   end
 
-  test "holds no run and queues no build: the claim takes the run, in the pool's default image",
+  test "holds no run and gives no build: the claim takes the run, in the pool's default image",
        ctx do
     refute Apiary.Registry.configured?()
     {work_item, run} = explore!(ctx)
@@ -60,30 +64,36 @@ defmodule Apiary.Environments.WithoutRegistryTest do
              Apiary.DispatchedRunsFixtures.walked_claim(ctx.place.key, Dispatches.now())
 
     assert taken.id == run.id
+    refute DispatchRun.builds?(Repo.get!(DispatchRun, taken.id))
     assert registered.configured_image == nil
-    assert prebuilds(ctx) == []
+    assert builds(ctx) == []
+    assert records(ctx) == []
   end
 
-  test "a prebuild queued while the registry was there is not claimed", ctx do
-    {:ok, prebuild} =
-      Repo.transact(fn -> Dispatches.queue_prebuild(ctx.collection, ctx.place.pool, "env-1") end)
+  test "a run given the build while the registry was there holds no run of the target", ctx do
+    {_work_item, first} = explore!(ctx)
 
-    assert Apiary.DispatchedRunsFixtures.walked_claim(ctx.place.key, Dispatches.now()) ==
-             {:ok, :none}
+    assert {:ok, %{run: %DispatchRun{id: id}}} =
+             Apiary.DispatchedRunsFixtures.walked_claim(ctx.place.key, Dispatches.now())
 
-    assert %DispatchRun{state: :waiting} = Repo.get!(DispatchRun, prebuild.id)
+    assert id == first.id
+    :ok = give_build!(id, ctx.collection, ctx.place.pool)
+    assert builds(ctx) == [{:claimed, "env-1"}]
 
-    # A run of the target behind it is taken, and the prebuild still waits.
+    # A run of the target behind it is taken, in the pool's default image.
     {_work_item, run} = explore!(ctx)
 
-    assert {:ok, %{run: taken}} =
+    assert {:ok, %{run: taken, registered: registered}} =
              Apiary.DispatchedRunsFixtures.walked_claim(ctx.place.key, Dispatches.now())
 
     assert taken.id == run.id
-    assert prebuilds(ctx) == [{:waiting, "env-1"}]
+    refute DispatchRun.builds?(Repo.get!(DispatchRun, taken.id))
+    assert registered.configured_image == nil
+    assert builds(ctx) == [{:claimed, "env-1"}]
   end
 
-  test "an image a record has is given to no run", ctx do
+  # The pool's record of the collection, with an image built for the target from `env-1`.
+  defp recorded!(ctx) do
     now = DateTime.utc_now()
 
     Repo.insert!(%Record{
@@ -101,13 +111,18 @@ defmodule Apiary.Environments.WithoutRegistryTest do
       built_target_path: @target.path,
       built_queued_at: now
     })
+  end
 
+  test "an image a record has is given to no run", ctx do
+    recorded!(ctx)
     {work_item, _run} = explore!(ctx)
     assert Environments.image_for(ctx.place.pool, @target) == nil
     assert Environments.claim_image(ctx.place.pool, work_item) == {:ok, nil}
   end
 
-  test "a Rebuild queues no build", ctx do
+  test "a Rebuild is not found and marks nothing", ctx do
+    %Record{id: id} = recorded!(ctx)
+
     target =
       Apiary.NodesFixtures.address_target!(
         ctx.scope.organisation.id,
@@ -117,6 +132,7 @@ defmodule Apiary.Environments.WithoutRegistryTest do
       )
 
     assert Environments.rebuild(ctx.scope, target) == {:error, :not_found}
-    assert prebuilds(ctx) == []
+    assert builds(ctx) == []
+    assert [%Record{id: ^id, stale_at: nil}] = records(ctx)
   end
 end
