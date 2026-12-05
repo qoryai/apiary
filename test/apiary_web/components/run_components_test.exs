@@ -211,15 +211,21 @@ defmodule ApiaryWeb.RunComponentsTest do
     test "reason_words says why a run that builds its environment image failed, in the catalogue" do
       pot = File.read!(Path.expand("../../../priv/gettext/default.pot", __DIR__))
 
-      for {reason, words} <- [
-            {"build_config_missing", "no development container configuration"},
-            {"build_config_refused", "development container configuration not accepted"},
-            {"build_commands_failed", "a build command failed"},
-            {"build_platform_failed", "environment could not be prepared"},
-            {"prebuild_failed", "environment image build failed"},
-            {"prebuilt_image_too_large", "environment image too large"},
-            {"environment_image_missing", "image to build from not found"}
-          ] do
+      headers = [
+        {"build_config_missing", "no development container configuration"},
+        {"build_config_refused", "development container configuration not accepted"},
+        {"build_commands_failed", "a build command failed"},
+        {"build_platform_failed", "environment could not be prepared"},
+        {"prebuild_failed", "environment image build failed"},
+        {"prebuilt_image_too_large", "environment image too large"},
+        {"environment_image_missing", "image to build from not found"}
+      ]
+
+      # Every code of a build has its words here, so a new code fails until it has them.
+      assert Enum.sort(Enum.map(headers, &elem(&1, 0))) ==
+               Enum.sort(Apiary.Dispatches.RunEnd.build_failures())
+
+      for {reason, words} <- headers do
         ended = %Apiary.Runs.Run{state: "failed", reason: reason, exited_at: DateTime.utc_now()}
 
         assert RunComponents.reason_words(%{reason: reason, state: "failed"}) == words

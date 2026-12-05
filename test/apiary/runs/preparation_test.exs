@@ -1649,6 +1649,23 @@ defmodule Apiary.Runs.PreparationTest do
       end
     end
 
+    test "every code of a build but prebuild_failed has a fix other than the step's", ctx do
+      %{run: run} = handed_over_fixture(ctx.scope, ctx.key)
+
+      run =
+        project!(run, [
+          step_started(1, 1, "build environment image", "build_join"),
+          step_exited(2, 1, "failed", 1)
+        ])
+
+      run = %{run | target_path: "acme/shop"}
+
+      for reason <- Apiary.Dispatches.RunEnd.build_failures() -- ["prebuild_failed"] do
+        assert %{stopped: %{fix: fix}} = Preparation.read(ctx.scope, %{run | reason: reason})
+        refute fix =~ "reads the cause", reason
+      end
+    end
+
     test "a step with only its exit: no name and no start, named by its number", ctx do
       run = ctx.scope |> run_fixture() |> project!([step_exited(1, 1, "failed", 2)])
 
