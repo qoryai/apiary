@@ -1266,7 +1266,7 @@ defmodule Apiary.Runs.Preparation do
        when is_binary(target),
        do:
          gettext(
-           "%{target} has no development container configuration. Add one on its default branch, for example .devcontainer/devcontainer.json.",
+           "%{target} has no development container configuration. Add one on its default version, for example .devcontainer/devcontainer.json.",
            target: target
          )
 

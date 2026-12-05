@@ -8066,7 +8066,7 @@ defmodule ApiaryWeb.WorkItemComponents do
     case Apiary.Stages.StopCause.build_failure(build) do
       :config_missing ->
         gettext(
-          "%{target} has no development container configuration. Add one on its default branch, for example .devcontainer/devcontainer.json.",
+          "%{target} has no development container configuration. Add one on its default version, for example .devcontainer/devcontainer.json.",
           target: build.target
         )
 

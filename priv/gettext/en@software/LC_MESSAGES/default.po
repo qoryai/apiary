@@ -3691,8 +3691,8 @@ msgstr ""
 #: lib/apiary/runs/preparation.ex
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{target} has no development container configuration. Add one on its default branch, for example .devcontainer/devcontainer.json."
-msgstr ""
+msgid "%{target} has no development container configuration. Add one on its default version, for example .devcontainer/devcontainer.json."
+msgstr "%{target} has no development container configuration. Add one on its default branch, for example .devcontainer/devcontainer.json."
 
 #: lib/apiary_web/live/target_live/further_repositories.ex
 #, elixir-autogen, elixir-format
@@ -23319,8 +23319,8 @@ msgstr ""
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
-msgid "The run did not start, because %{target} has no development container configuration. Add one on its default branch, for example .devcontainer/devcontainer.json."
-msgstr ""
+msgid "The run did not start, because %{target} has no development container configuration. Add one on its default version, for example .devcontainer/devcontainer.json."
+msgstr "The run did not start, because %{target} has no development container configuration. Add one on its default branch, for example .devcontainer/devcontainer.json."
 
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format

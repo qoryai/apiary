@@ -658,7 +658,7 @@ defmodule Apiary.Stages.StopCause do
       case build_failure(build) do
         :config_missing ->
           gettext(
-            "The run did not start, because %{target} has no development container configuration. Add one on its default branch, for example .devcontainer/devcontainer.json.",
+            "The run did not start, because %{target} has no development container configuration. Add one on its default version, for example .devcontainer/devcontainer.json.",
             target: n.target
           )
 
