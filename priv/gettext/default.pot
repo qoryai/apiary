@@ -5658,11 +5658,6 @@ msgstr ""
 msgid "Agent"
 msgstr ""
 
-#: lib/apiary_web/components/preparation_components.ex
-#, elixir-autogen, elixir-format
-msgid "Agent session %{n}"
-msgstr ""
-
 #: lib/apiary/runs/filters.ex
 #: lib/apiary_web/components/preparation_components.ex
 #: lib/apiary_web/components/run_components.ex
@@ -10326,11 +10321,6 @@ msgstr ""
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Escalation resolved"
-msgstr ""
-
-#: lib/apiary_web/components/run_page_components.ex
-#, elixir-autogen, elixir-format
-msgid "Event"
 msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
@@ -17527,7 +17517,7 @@ msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
 #, elixir-autogen, elixir-format
-msgid "Prepare the machine"
+msgid "Prepare machine"
 msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
@@ -18109,7 +18099,7 @@ msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
 #, elixir-autogen, elixir-format
-msgid "Queue the run"
+msgid "Queue run"
 msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
@@ -18684,11 +18674,6 @@ msgstr ""
 msgid "Remove the label filter"
 msgstr ""
 
-#: lib/apiary_web/components/preparation_components.ex
-#, elixir-autogen, elixir-format
-msgid "Remove the machine"
-msgstr ""
-
 #: lib/apiary/policy.ex
 #, elixir-autogen, elixir-format
 msgid "Remove the paths from the rule. %{runtime} needs every path on this host, so no rule can limit it."
@@ -18990,11 +18975,6 @@ msgstr ""
 msgid "Repository"
 msgstr ""
 
-#: lib/apiary_web/components/preparation_components.ex
-#, elixir-autogen, elixir-format
-msgid "Request a machine"
-msgstr ""
-
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #: lib/apiary_web/live/work_item_live/show.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
@@ -19005,6 +18985,11 @@ msgstr ""
 #: lib/apiary_web/live/work_item_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Request changes?"
+msgstr ""
+
+#: lib/apiary_web/components/preparation_components.ex
+#, elixir-autogen, elixir-format
+msgid "Request machine"
 msgstr ""
 
 #: lib/apiary_web/components/model_key_components.ex
@@ -21014,11 +20999,6 @@ msgstr ""
 msgid "Simple, scripted steps: the cheapest model."
 msgstr ""
 
-#: lib/apiary_web/components/run_page_components.ex
-#, elixir-autogen, elixir-format
-msgid "Since run start"
-msgstr ""
-
 #: lib/apiary_web/live/user_live/settings.ex
 #, elixir-autogen, elixir-format
 msgid "Single keys such as / to search, [ to fold the sidebar and the run timeline's letters. Off, only shortcuts with ⌘ or Ctrl work, such as ⌘K and Ctrl+K to search. Kept on this browser."
@@ -21201,9 +21181,25 @@ msgstr ""
 msgid "Start an organisation. You set up its first workspace next."
 msgstr ""
 
+#: lib/apiary/runs/preparation.ex
+#: lib/apiary_web/components/preparation_components.ex
+#, elixir-autogen, elixir-format
+msgid "Start machine"
+msgstr ""
+
+#: lib/apiary_web/components/preparation_components.ex
+#, elixir-autogen, elixir-format
+msgid "Start run"
+msgstr ""
+
 #: lib/apiary_web/components/artifact_components.ex
 #, elixir-autogen, elixir-format
 msgid "Start screen"
+msgstr ""
+
+#: lib/apiary_web/components/preparation_components.ex
+#, elixir-autogen, elixir-format
+msgid "Start session %{n}"
 msgstr ""
 
 #: lib/apiary/runs/preparation.ex
@@ -21218,7 +21214,6 @@ msgid "Start the build"
 msgstr ""
 
 #: lib/apiary/runs/preparation.ex
-#: lib/apiary_web/components/preparation_components.ex
 #, elixir-autogen, elixir-format
 msgid "Start the machine"
 msgstr ""
@@ -21342,6 +21337,21 @@ msgstr ""
 #: lib/apiary_web/components/set_up_components.ex
 #, elixir-autogen, elixir-format
 msgid "Step %{step} of %{total}: %{name}"
+msgstr ""
+
+#: lib/apiary_web/live/run_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "Steps"
+msgstr ""
+
+#: lib/apiary_web/components/preparation_components.ex
+#, elixir-autogen, elixir-format
+msgid "Stop machine"
+msgstr ""
+
+#: lib/apiary_web/components/preparation_components.ex
+#, elixir-autogen, elixir-format
+msgid "Stop the run"
 msgstr ""
 
 #: lib/apiary_web/live/node_live/access_key.ex
@@ -24392,6 +24402,8 @@ msgid "Thread"
 msgstr ""
 
 #: lib/apiary_web/components/model_key_components.ex
+#: lib/apiary_web/components/preparation_components.ex
+#: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
 msgid "Time"
 msgstr ""
