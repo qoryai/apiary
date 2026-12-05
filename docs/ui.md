@@ -2429,10 +2429,23 @@ Forager claimed for the run, when it claimed one, under "Machine id".
      between two steps it has the word Running and no clock. A step of kind `fetch` is
      Clone the repository, `compose` Compose the harness, `image` Pull the images, `build`
      Build the image, `setup` Set up the dev container, `join` Start the agent, `wall`
-     Start the wall and `machine` Start machine (a run no pool claimed has this step
-     here); a step of any other kind has qory's
+     Start the wall, `machine` Start machine (a run no pool claimed has this step here)
+     and `build_join` Build the environment image; a step of any other kind has qory's
      name, its first letter in upper case, or "Step" and its number when only its exit is
      recorded.
+
+     **Build the environment image** is the build of the run's environment image, which
+     Forager writes as one step of kind `build_join` before the run's first agent
+     session, at most one in a run; it is no session, so the agent's session is Start
+     session 1. It comes in the order the steps ran, after Compose the harness and before
+     Pull the images, and opens to the build's log, as any step's output, then the events
+     made while it ran. A run with no such step has no such row. A failed build fails
+     Prepare machine with the step's cause line, such as "Build the environment image
+     failed with exit code 1.", and Start session 1 is Skipped. A run that ended failed
+     with a code of its build, `prebuild_failed`, `prebuilt_image_too_large` or
+     `environment_image_missing`, while no step failed, has the same, its build row
+     failed with no exit code: "Build the environment image failed."; the header gives
+     the code's words.
   5. **Start run**: the run's start, one moment, so it has a time and no duration. It is
      green once the run started, as on a run whose preparation failed after the start,
      and opens to Run started and Policy applied. It is open when it appears. A run

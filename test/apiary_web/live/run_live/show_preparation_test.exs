@@ -1344,6 +1344,148 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
     end
   end
 
+  describe "the build of the environment image" do
+    setup :register_and_log_in_user
+
+    # A run that builds its environment image: the fetch, the compose, the build join with
+    # its log and a connection the policy refused while it ran, the pull of the built image, then session 1.
+    # `build` is the build join's state and exit code; `ended`, the run's exit.
+    defp building(build, ended \\ []) do
+      {state, code} = build
+
+      [
+        {1, "run.started", started_data()},
+        {2, "run.step_started",
+         %{"step" => 1, "name" => "fetch git.example.com/acme/shop", "kind" => "fetch"}},
+        {3, "run.step_exited",
+         %{"step" => 1, "state" => "succeeded", "exit_code" => 0, "duration_ms" => 2000}},
+        {4, "run.step_started", %{"step" => 2, "name" => "compose harness", "kind" => "compose"}},
+        {5, "run.step_exited",
+         %{"step" => 2, "state" => "succeeded", "exit_code" => 0, "duration_ms" => 1000}},
+        {6, "run.step_started",
+         %{"step" => 3, "name" => "build environment image", "kind" => "build_join"}},
+        {7, "run.log", step_log_data(3, "#5 exporting to image\n")},
+        {8, "run.egress",
+         egress_data(%{
+           "host" => "registry.example.com",
+           "decision" => "denied",
+           "outcome" => "refused",
+           "rule" => ""
+         })},
+        {9, "run.step_exited",
+         %{"step" => 3, "state" => state, "exit_code" => code, "duration_ms" => 90_000}}
+      ] ++
+        if(state == "succeeded" and ended == [],
+          do: [
+            {10, "run.step_started",
+             %{
+               "step" => 4,
+               "name" => "image registry.example.com/env@sha256:1",
+               "kind" => "image"
+             }},
+            {11, "run.step_exited",
+             %{"step" => 4, "state" => "succeeded", "exit_code" => 0, "duration_ms" => 3000}},
+            {12, "session.started", session_started_data()}
+          ],
+          else: ended
+        )
+    end
+
+    defp child_ids(lv, id) do
+      lv
+      |> render()
+      |> LazyHTML.from_document()
+      |> LazyHTML.query("##{id} > .q-xb > ol > li > [id]")
+      |> LazyHTML.attribute("id")
+    end
+
+    test "a run that built it: Build the environment image in Prepare machine, after Compose the harness, with its log and events",
+         ctx do
+      %{run: run} = claimed_run(ctx.scope)
+      run = project!(run, building({"succeeded", 0}))
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert child_ids(lv, "prepare-machine-prepare") ==
+               ~w(prepare-machine-step-1 prepare-machine-step-2 prepare-machine-step-3 prepare-machine-step-4)
+
+      assert has_element?(
+               lv,
+               "#prepare-machine-step-3[data-state=succeeded] summary",
+               "Build the environment image"
+             )
+
+      refute has_element?(lv, "#prepare-machine-step-3 summary", "build environment image")
+      assert has_element?(lv, "#prepare-machine-step-3-output", "#5 exporting to image")
+      # The connection refused while the build ran is in the build's list.
+      assert has_element?(lv, "#prepare-machine-step-3 #timeline-step-3 #e-8")
+      # The build is no session: the agent's session is session 1.
+      assert has_element?(lv, "#prepare-machine-session summary", "Start session 1")
+      refute render(lv) =~ "Start session 2"
+      refute has_element?(lv, "#prepare-machine-prepare[data-state=failed]")
+      assert_every_row_listed(lv)
+
+      # A link to the connection is the target of the build's list, which the browser opens.
+      {:ok, lv, _html} =
+        live(
+          ctx.conn,
+          ~p"/#{ctx.scope.organisation}/#{ctx.scope.workspace}/runs/#{run.number}?seq=8"
+        )
+
+      assert has_element?(lv, "#timeline-step-3[data-target='e-8']")
+      refute has_element?(lv, "#timeline[data-target]")
+    end
+
+    test "a failed build fails Prepare machine with the build's cause line, and Start session 1 is Skipped",
+         ctx do
+      %{run: run} = claimed_run(ctx.scope)
+
+      exited =
+        {10, "run.exited",
+         %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1}}
+
+      run = project!(run, building({"failed", 1}, [exited]))
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert has_element?(lv, "#prepare-machine-prepare[data-state=failed]")
+      assert has_element?(lv, "#prepare-machine-step-3[open][data-state=failed]")
+
+      assert lv |> element("#prepare-machine-step-3 #prepare-machine-cause") |> render() =~
+               ">Build the environment image failed with exit code 1.</p>"
+
+      assert has_element?(lv, "#prepare-machine-session[data-state=skipped]")
+      assert has_element?(lv, "#prepare-machine-step-3-output", "#5 exporting to image")
+    end
+
+    test "a build whose image was too large to keep fails at the build, with no exit code",
+         ctx do
+      %{run: run} = claimed_run(ctx.scope)
+
+      exited =
+        {10, "run.exited",
+         %{"state" => "failed", "reason" => "prebuilt_image_too_large", "exit_code" => 1}}
+
+      run = project!(run, building({"succeeded", 0}, [exited]))
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert has_element?(lv, "#prepare-machine-prepare[data-state=failed]")
+      assert has_element?(lv, "#prepare-machine-step-3[data-state=failed]")
+
+      assert lv |> element("#prepare-machine-step-3 #prepare-machine-cause") |> render() =~
+               ">Build the environment image failed.</p>"
+
+      assert has_element?(lv, "#prepare-machine-session[data-state=skipped]")
+    end
+
+    test "a run with no build join has no build row", ctx do
+      %{run: run} = claimed_run(ctx.scope)
+      run = project!(run, steps(false))
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert child_ids(lv, "prepare-machine-prepare") == ["prepare-machine-step-1"]
+      refute render(lv) =~ "Build the environment image"
+    end
+  end
+
   describe "the note above the timeline" do
     setup :register_and_log_in_user
 

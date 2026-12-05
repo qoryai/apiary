@@ -6906,6 +6906,11 @@ msgid "Brings back work item #%{number}"
 msgstr ""
 
 #: lib/apiary/runs/preparation.ex
+#, elixir-autogen, elixir-format
+msgid "Build the environment image"
+msgstr ""
+
+#: lib/apiary/runs/preparation.ex
 #: lib/apiary_web/components/preparation_components.ex
 #, elixir-autogen, elixir-format
 msgid "Build the image"

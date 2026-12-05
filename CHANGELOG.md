@@ -2274,10 +2274,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   refused has **Start run** failed, with Run refused under it, and the steps after it
   Skipped; a run that ended with no Run ended, as a lost one, has **Stop the run**
   Skipped. A queued run shows its list of steps with nothing under it. From a tablet's
-  width the times line up in their column, a connection's time included. Texts that
-  named an event by its number name it by its time, such as “The run reloaded at
-  21:59:14.” and “Last event at 21:59:14.”; a test run that stopped at the machine's
-  start says “The test run stopped at Start machine.”
+  width the times line up in their column, a connection's time included. A run that
+  builds its environment image shows **Build the environment image** in Prepare machine,
+  after Compose the harness and before Pull the images, with the build's log and the
+  events made while it ran; a failed build fails Prepare machine with its cause line, and
+  Start session 1 is Skipped. Texts that named an event by its number name it by its
+  time, such as “The run reloaded at 21:59:14.” and “Last event at 21:59:14.”; a test run
+  that stopped at the machine's start says “The test run stopped at Start machine.”
 
 <!-- feature: workflow_model -->
 - On Workspace settings › Workflows, a stage's card shows a lane for each track that the
