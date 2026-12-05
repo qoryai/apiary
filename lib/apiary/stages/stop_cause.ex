@@ -343,8 +343,8 @@ defmodule Apiary.Stages.StopCause do
   def build_failure(%{exit_state: "failed", exit_reason: "environment_image_missing"}), do: :qory
   def build_failure(%{exit_state: "failed", exit_reason: "prebuild_failed"}), do: :failed
 
-  # A failed exit with a code that is no build's: Qory's line, as a cause that cannot be
-  # placed is Qory's. `Apiary.Dispatches.RunEnd` ends no build with such a code.
+  # A failed exit with a code that is no build's, such as an exit that arrived after the
+  # build was lost: Qory's line, as a cause that cannot be placed is Qory's.
   def build_failure(%{exit_state: "failed", exit_reason: _code}), do: :qory
 
   # Qory's line, too, for a build with no failed exit, a loss or a time out, and for no
