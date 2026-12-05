@@ -533,6 +533,37 @@ defmodule Apiary.Runs.PreparationTest do
       assert %{stopped: nil} = Preparation.read(ctx.scope, run)
     end
 
+    test "a failed helper step after a build is no failed step: the build code marks the build",
+         ctx do
+      events = [
+        {1, "run.started", started_data()},
+        step_started(2, 1, "build environment image", "build_join"),
+        step_exited(3, 1),
+        step_started(4, 2, "join session 1", "join"),
+        step_exited(5, 2),
+        {6, "session.started", bare(1)},
+        step_started(7, 3, "start the wall", "wall"),
+        step_exited(8, 3, "failed", 125),
+        {9, "run.exited",
+         %{"state" => "failed", "reason" => "prebuilt_image_too_large", "exit_code" => 1}}
+      ]
+
+      run = ctx.scope |> run_fixture() |> project!(events)
+      preparation = Preparation.read(ctx.scope, run)
+
+      assert [
+               %{number: 1, kind: "build_join", state: "failed", exit_code: nil, helper: false},
+               %{number: 2, helper: true},
+               %{number: 3, state: "failed", helper: true}
+             ] = preparation.steps
+
+      assert %{cause: :step_failed, step: 1} = preparation.stopped
+
+      # Read as stored, the build keeps its exit.
+      assert [%{number: 1, state: "succeeded", exit_code: 0} | _rest] =
+               Preparation.read(ctx.scope, run, steps: :as_stored).steps
+    end
+
     test "a bare session's join and wall are helper steps with no copy around them", ctx do
       events =
         two_sessions_and_copy()

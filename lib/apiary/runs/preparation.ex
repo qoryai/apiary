@@ -36,8 +36,8 @@ defmodule Apiary.Runs.Preparation do
       (`run.read_log`), and empty once retention deleted the run's log lines. A run that
       builds its environment image has its `build_join` step among them. When the run
       ended failed with a code of the build, `prebuild_failed`, `prebuilt_image_too_large`
-      or `environment_image_missing`, and no step failed, that step is failed with no exit
-      code.
+      or `environment_image_missing`, while nothing ran after the build, no step with a
+      row failed and no agent session started, that step is failed with no exit code.
     * `after_session`: the run's `push` and `copy` steps by number, in the same shape.
       Both run after the last agent session, so they are no part of the preparation:
       `machine` and `stopped` are read from `steps` alone, and a failed push or copy is no
@@ -344,6 +344,9 @@ defmodule Apiary.Runs.Preparation do
       by default, through the secret filter (`Apiary.SecretLogFilter.filter_text/1`), as
       the run page's header has it; `:as_stored` for the diagnostics document, which
       keeps every text as stored.
+    * `steps`, `:as_stored` for the steps as stored, as the diagnostics document keeps
+      them: no `build_join` step is marked failed for a run that ended with a code of
+      its build (the moduledoc).
   """
   @spec read(Scope.t(), Run.t(), keyword) :: t
   def read(%Scope{} = scope, %Run{} = run, opts \\ []) do
@@ -357,7 +360,7 @@ defmodule Apiary.Runs.Preparation do
     every = helpers(every, starts)
     every = if prebuild, do: Enum.map(every, &prebuild_step/1), else: every
     {after_session, steps} = Enum.split_with(every, &(&1.kind in @after_kinds))
-    steps = build_failed(steps, run)
+    steps = if opts[:steps] == :as_stored, do: steps, else: build_failed(steps, starts, run)
     starts = unrun(starts, steps)
     ends = Record.session_end_events(scope, run)
     sessions = sessions(starts, ends)
@@ -858,21 +861,27 @@ defmodule Apiary.Runs.Preparation do
   # image it built was too large to keep; or the image is not in the registry.
   @build_codes ~w(prebuild_failed prebuilt_image_too_large environment_image_missing)
 
-  # A run that ended failed with a code of its build (`@build_codes`) failed at the build of
-  # its environment image: when no step failed, its `build_join` step is failed, with no
-  # exit code, so the cause line is the step's.
-  defp build_failed(steps, %Run{state: "failed", reason: reason}) when reason in @build_codes do
-    if Enum.any?(steps, &(&1.state == "failed")) do
-      steps
-    else
+  # A run that ended failed with a code of its build (`@build_codes`) while nothing ran
+  # after its build failed at the build of its environment image: when its `build_join`
+  # step is the last step with a row, no step with a row failed and no agent session
+  # started, that step is failed, with no exit code, so the cause line is the step's.
+  defp build_failed(steps, starts, %Run{state: "failed", reason: reason})
+       when reason in @build_codes do
+    rows = Enum.reject(steps, & &1.helper)
+
+    with %{kind: "build_join", number: number} <- List.last(rows),
+         false <- Enum.any?(rows, &(&1.state == "failed")),
+         false <- Enum.any?(starts, &(not &1.bare)) do
       Enum.map(steps, fn
-        %{kind: "build_join"} = step -> %{step | state: "failed", exit_code: nil}
+        %{number: ^number} = step -> %{step | state: "failed", exit_code: nil}
         step -> step
       end)
+    else
+      _other -> steps
     end
   end
 
-  defp build_failed(steps, _run), do: steps
+  defp build_failed(steps, _starts, _run), do: steps
 
   # A step of a prebuild, marked so its join reads Start the build (`step_label/1`).
   defp prebuild_step(%{kind: "join"} = step), do: Map.put(step, :prebuild, true)

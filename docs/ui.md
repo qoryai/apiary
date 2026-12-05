@@ -2443,9 +2443,10 @@ Forager claimed for the run, when it claimed one, under "Machine id".
      Prepare machine with the step's cause line, such as "Build the environment image
      failed with exit code 1.", and Start session 1 is Skipped. A run that ended failed
      with a code of its build, `prebuild_failed`, `prebuilt_image_too_large` or
-     `environment_image_missing`, while no step failed, has the same, its build row
-     failed with no exit code: "Build the environment image failed."; the header gives
-     the code's words.
+     `environment_image_missing`, while nothing ran after the build, no step failed and
+     no agent session started, has the same, its build row failed with no exit code:
+     "Build the environment image failed."; the header gives the code's words. The
+     diagnostics document keeps the build's step as stored.
   5. **Start run**: the run's start, one moment, so it has a time and no duration. It is
      green once the run started, as on a run whose preparation failed after the start,
      and opens to Run started and Policy applied. It is open when it appears. A run

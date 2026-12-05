@@ -1502,6 +1502,53 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert has_element?(lv, "#prepare-machine-session[data-state=skipped]")
     end
 
+    test "a build code after session 1 started leaves the build row succeeded", ctx do
+      %{run: run} = claimed_run(ctx.scope)
+
+      ended = [
+        {10, "run.step_started",
+         %{"step" => 4, "name" => "image registry.example.com/env@sha256:1", "kind" => "image"}},
+        {11, "run.step_exited",
+         %{"step" => 4, "state" => "succeeded", "exit_code" => 0, "duration_ms" => 3000}},
+        {12, "session.started", session_started_data()},
+        {13, "run.exited",
+         %{"state" => "failed", "reason" => "prebuilt_image_too_large", "exit_code" => 1}}
+      ]
+
+      run = project!(run, building({"succeeded", 0}, ended))
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert has_element?(lv, "#prepare-machine-step-3[data-state=succeeded]")
+      refute has_element?(lv, "[id^='prepare-machine-step-'][data-state=failed]")
+      refute has_element?(lv, "#prepare-machine-prepare[data-state=failed]")
+      refute has_element?(lv, "#prepare-machine-step-3 #prepare-machine-cause")
+    end
+
+    test "a run with no build join that ended with a build code has no build row marked",
+         ctx do
+      %{run: run} = claimed_run(ctx.scope)
+
+      run =
+        project!(
+          run,
+          [
+            {1, "run.started", started_data()},
+            {2, "run.step_started",
+             %{"step" => 1, "name" => "fetch git.example.com/acme/shop", "kind" => "fetch"}},
+            {3, "run.step_exited",
+             %{"step" => 1, "state" => "succeeded", "exit_code" => 0, "duration_ms" => 2000}},
+            {4, "run.exited",
+             %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1}}
+          ]
+        )
+
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert has_element?(lv, "#prepare-machine-step-1[data-state=succeeded]")
+      refute has_element?(lv, "[id^='prepare-machine-step-'][data-state=failed]")
+      refute render(lv) =~ "Build the environment image"
+    end
+
     test "a run with no build join has no build row", ctx do
       %{run: run} = claimed_run(ctx.scope)
       run = project!(run, steps(false))
@@ -2247,6 +2294,20 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
     defp set!(run, fields) do
       {1, _rows} =
         Apiary.Repo.update_all(from(r in Apiary.Runs.Run, where: r.id == ^run.id), set: fields)
+    end
+
+    test "a prebuild that ended with a build code has no build row marked", ctx do
+      run =
+        prebuild!(ctx, nil, %{
+          "state" => "failed",
+          "reason" => "prebuild_failed",
+          "exit_code" => 1
+        })
+
+      lv = open(ctx.conn, ctx.scope, run)
+
+      refute has_element?(lv, "[id^='prepare-machine-step-'][data-state=failed]")
+      refute render(lv) =~ "Build the environment image"
     end
 
     test "a build that sent no image: Save the outputs failed, and How it ended", ctx do
