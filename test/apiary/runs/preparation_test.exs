@@ -1546,6 +1546,31 @@ defmodule Apiary.Runs.PreparationTest do
                  "cause in the step's output."
     end
 
+    test "a failed build whose output does not say why: the cause instead of the output", ctx do
+      %{run: run} = handed_over_fixture(ctx.scope, ctx.key)
+      run = project!(run, [step_started(1, 1, "build", "build"), step_exited(2, 1, "failed", 1)])
+      admin = "An admin of #{ctx.scope.workspace.name} reads the cause in the step's output."
+
+      assert %{stopped: %{fix: ^admin}} =
+               Preparation.read(ctx.scope, %{run | reason: "prebuild_failed"})
+
+      assert %{stopped: %{fix: too_large}} =
+               Preparation.read(ctx.scope, %{run | reason: "prebuilt_image_too_large"})
+
+      assert too_large ==
+               "The image is larger than the size limit. Make the image smaller, or contact " <>
+                 "support to raise the limit."
+
+      assert %{stopped: %{what: what, fix: missing, text: text}} =
+               Preparation.read(ctx.scope, %{run | reason: "environment_image_missing"})
+
+      assert missing ==
+               "The image this build starts from is no longer in the registry. Contact " <>
+                 "support with run ##{run.number}."
+
+      assert text == what <> " " <> missing
+    end
+
     test "a step with only its exit: no name and no start, named by its number", ctx do
       run = ctx.scope |> run_fixture() |> project!([step_exited(1, 1, "failed", 2)])
 

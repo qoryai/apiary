@@ -1411,8 +1411,9 @@ defmodule ApiaryWeb.RunListTest do
                   "image against.", []}
 
       assert line(:not_build, {:support, "rn_0123456789abcdef"}) ==
-               {"The image was not saved: this run is not recorded as a run that builds its " <>
-                  "environment image. Contact support with run rn_0123456789abcdef.", []}
+               {"The environment image was not saved, because this run was not asked to " <>
+                  "build it. Later runs are not affected. Contact support with run " <>
+                  "rn_0123456789abcdef.", []}
     end
 
     test "a member that breaks its form, with its rule" do

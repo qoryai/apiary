@@ -1457,7 +1457,7 @@ defmodule ApiaryWeb.Activity.Describer.Core do
     for {field, label} <- [
           {"audit_retention_days", gettext("Audit log entries")},
           {"audit_address_retention_days", gettext("IP addresses in the audit log")},
-          {"prebuilt_image_max_gb", gettext("Largest prebuilt image")},
+          {"prebuilt_image_max_gb", gettext("Largest environment image")},
           {"deletion_grace_days", gettext("Grace period")},
           {"invitations_per_day", gettext("Invitations a day")}
         ],

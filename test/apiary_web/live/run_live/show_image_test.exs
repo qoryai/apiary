@@ -1,7 +1,7 @@
 defmodule ApiaryWeb.RunLive.ShowImageTest do
   @moduledoc """
   The Image row of a run page's rail (`ApiaryWeb.RunLive.Show`), after the Wall, for a
-  run of the workspace's queue: the image Qory gave the run, raw, with "Prebuilt for this
+  run of the workspace's queue: the image Qory gave the run, raw, with "Built for this
   repository" under it where the image is at the place a build for the run's target
   pushes its image, and with no line under it elsewhere; for a run of the queue given none, the image it reported, with
   "The pool's default image." under it; for a run that started in its policy's image, and
@@ -91,7 +91,7 @@ defmodule ApiaryWeb.RunLive.ShowImageTest do
 
     assert has_element?(lv, ~s(#run-image.font-mono[title="#{prebuilt}"]), prebuilt)
     refute has_element?(lv, "#run-image bdi")
-    assert has_element?(lv, "#run-image-source", "Prebuilt for this repository")
+    assert has_element?(lv, "#run-image-source", "Built for this repository")
   end
 
   test "an image Qory gave the run elsewhere than its target's place: the image, no line",
@@ -138,7 +138,7 @@ defmodule ApiaryWeb.RunLive.ShowImageTest do
 
     assert has_element?(lv, "#run-image", prebuilt)
     refute has_element?(lv, "#run-image", @reported)
-    assert has_element?(lv, "#run-image-source", "Prebuilt for this repository")
+    assert has_element?(lv, "#run-image-source", "Built for this repository")
   end
 
   test "a run of the queue given no image: the image it reported, the pool's default image",
@@ -174,11 +174,11 @@ defmodule ApiaryWeb.RunLive.ShowImageTest do
     {run, _prebuilt} = prebuilt(scope, key)
     html = conn |> open(scope, run) |> element("#run-image-source") |> render()
 
-    assert html =~ "Prebuilt for this repository"
+    assert html =~ "Built for this repository"
     refute html =~ "target"
 
     assert Gettext.with_locale(ApiaryWeb.Gettext, "en@software", fn ->
-             Gettext.gettext(ApiaryWeb.Gettext, "Prebuilt for this target")
-           end) == "Prebuilt for this repository"
+             Gettext.gettext(ApiaryWeb.Gettext, "Built for this target")
+           end) == "Built for this repository"
   end
 end

@@ -1128,6 +1128,7 @@ defmodule Apiary.Runs.Preparation do
         else: workspace_fixer(scope)
 
     {what, fix} = step_line(step, who, run.log_pruned_at)
+    fix = build_fix(run) || fix
 
     %{
       cause: :step_failed,
@@ -1210,6 +1211,24 @@ defmodule Apiary.Runs.Preparation do
       detail -> gettext("%{step} failed (%{detail}).", step: row_name(step), detail: detail)
     end
   end
+
+  # A build whose image is too large, or whose image to build from is missing: the
+  # step's output shows a build that worked, or none, so it does not say why.
+  defp build_fix(%Run{reason: "prebuilt_image_too_large"}),
+    do:
+      gettext(
+        "The image is larger than the size limit. Make the image smaller, or contact support to raise the limit."
+      )
+
+  defp build_fix(%Run{reason: "environment_image_missing", number: number})
+       when is_integer(number),
+       do:
+         gettext(
+           "The image this build starts from is no longer in the registry. Contact support with run %{run}.",
+           run: "#" <> Integer.to_string(number)
+         )
+
+  defp build_fix(_run), do: nil
 
   # Once retention deleted the run's log lines, the step's output is gone.
   defp reads_cause({:support, line}, nil), do: line

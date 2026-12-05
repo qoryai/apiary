@@ -4320,7 +4320,7 @@ msgstr ""
 #: lib/apiary_web/live/instance_live/configuration.ex
 #, elixir-autogen, elixir-format
 msgctxt "plain"
-msgid "A change applies to prebuilds that start after it."
+msgid "A change applies to builds that start after it."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/configuration.ex
@@ -6909,6 +6909,11 @@ msgstr ""
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Builds asked for"
+msgstr ""
+
+#: lib/apiary_web/live/run_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "Built for this target"
 msgstr ""
 
 #: lib/apiary_web/live/node_live/access_key.ex
@@ -10313,6 +10318,11 @@ msgstr ""
 msgid "Environment"
 msgstr ""
 
+#: lib/apiary_web/live/instance_live/configuration.ex
+#, elixir-autogen, elixir-format
+msgid "Environment images"
+msgstr ""
+
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Escalation resolved"
@@ -13137,12 +13147,12 @@ msgstr ""
 #: lib/apiary_web/activity/describer/core.ex
 #: lib/apiary_web/live/instance_live/configuration.ex
 #, elixir-autogen, elixir-format
-msgid "Largest prebuilt image"
+msgid "Largest environment image"
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/configuration.ex
 #, elixir-autogen, elixir-format
-msgid "Largest prebuilt image saved."
+msgid "Largest environment image saved."
 msgstr ""
 
 #: lib/apiary/runs/filters.ex
@@ -17483,16 +17493,6 @@ msgstr ""
 #: lib/apiary_web/components/layouts.ex
 #, elixir-autogen, elixir-format
 msgid "Powered by Qory Apiary"
-msgstr ""
-
-#: lib/apiary_web/live/instance_live/configuration.ex
-#, elixir-autogen, elixir-format
-msgid "Prebuilds"
-msgstr ""
-
-#: lib/apiary_web/live/run_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "Prebuilt for this target"
 msgstr ""
 
 #: lib/apiary_web/live/user_live/confirmation.ex
@@ -22451,6 +22451,11 @@ msgstr ""
 msgid "The enclosure the agent runs in. Its only route out leads to the gateway."
 msgstr ""
 
+#: lib/apiary_web/components/preparation_components.ex
+#, elixir-autogen, elixir-format
+msgid "The environment image was not saved, because this run was not asked to build it. Later runs are not affected."
+msgstr ""
+
 #: lib/apiary_web/live/policy_live/target.ex
 #, elixir-autogen, elixir-format
 msgid "The first rule added here, or a mode override, gives it a separate policy, numbered from version 1."
@@ -22645,9 +22650,19 @@ msgstr ""
 msgid "The hosts this workspace's runs may reach, and those they may not."
 msgstr ""
 
+#: lib/apiary/runs/preparation.ex
+#, elixir-autogen, elixir-format
+msgid "The image is larger than the size limit. Make the image smaller, or contact support to raise the limit."
+msgstr ""
+
 #: lib/apiary_web/components/host_components.ex
 #, elixir-autogen, elixir-format
 msgid "The image registry"
+msgstr ""
+
+#: lib/apiary/runs/preparation.ex
+#, elixir-autogen, elixir-format
+msgid "The image this build starts from is no longer in the registry. Contact support with run %{run}."
 msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
@@ -22688,11 +22703,6 @@ msgstr ""
 #: lib/apiary_web/components/preparation_components.ex
 #, elixir-autogen, elixir-format
 msgid "The image was not saved: this run has no registry address to check the image against."
-msgstr ""
-
-#: lib/apiary_web/components/preparation_components.ex
-#, elixir-autogen, elixir-format
-msgid "The image was not saved: this run is not recorded as a run that builds its environment image."
 msgstr ""
 
 #: lib/apiary_web/controllers/adapter_redirect_controller.ex
@@ -27552,6 +27562,16 @@ msgstr ""
 msgid "enforces"
 msgstr ""
 
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "environment image build failed"
+msgstr ""
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "environment image over the size limit"
+msgstr ""
+
 #: lib/apiary/runs/record/timeline.ex
 #, elixir-autogen, elixir-format
 msgid "error"
@@ -27694,6 +27714,11 @@ msgstr ""
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "image has nested Docker"
+msgstr ""
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "image to build from not found"
 msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex

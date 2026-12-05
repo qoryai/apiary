@@ -1233,7 +1233,7 @@ defmodule ApiaryWeb.RunLive.Show do
                   {@run.configured_image}
                 </span>
                 <span :if={source == :configured} id="run-image-source" class="q-rail-sub">
-                  {gettext("Prebuilt for this target")}
+                  {gettext("Built for this target")}
                 </span>
               <% source -> %>
                 <span

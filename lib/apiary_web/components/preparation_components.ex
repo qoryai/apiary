@@ -798,7 +798,7 @@ defmodule ApiaryWeb.PreparationComponents do
   defp built_what(:not_build),
     do:
       gettext(
-        "The image was not saved: this run is not recorded as a run that builds its environment image."
+        "The environment image was not saved, because this run was not asked to build it. Later runs are not affected."
       )
 
   # The rule of the image report's member that the report broke

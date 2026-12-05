@@ -378,13 +378,15 @@ replaces the navigation it is in.
   core's Mail (`/instance/mail`, `ApiaryWeb.InstanceLive.Mail`), the mail server, after a
   recent sign-in, and Configuration (`/instance/configuration`,
   `ApiaryWeb.InstanceLive.Configuration`, its `<h1>` Configuration): the instance's
-  settings. Retention, Prebuilds, Deletion and Invitations are each a form with its Save: a
+  settings. Retention, Environment images, Deletion and Invitations are each a form with its Save: a
   field for each setting the environment does not set, with its unit, days or GB, where it
   has one, and the hint "Empty: …", saved after a recent sign-in with a toast; a setting
-  the environment sets shows read only, with the variable that sets it. Prebuilds shows
-  only with the feature `registry`, and has Largest prebuilt image, in GB, which no
-  variable sets: empty, there is no limit. Its hint reads "How large an environment image
-  a run may build. A build whose image is larger fails." Then the edition's parts
+  the environment sets shows read only, with the variable that sets it. Environment
+  images shows only with the feature `registry`, and has Largest environment image, in
+  GB, which no variable sets: empty, there is no limit. Its hint reads "How large an
+  environment image a run may build. A build whose image is larger fails." Its note reads
+  "A change applies to builds that start after it.", and a save "Largest environment
+  image saved." Then the edition's parts
   (`c:ApiaryWeb.Edition.configuration_parts/1`). Features and Run pruning are read only.
   Anyone else is answered not found. The sidebar stays the one
   the person came from, and the sections are the second column (`#instance-tabs`,
@@ -2233,7 +2235,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   type, then Image. Machine type is the type the claim answer had, by the name of the
   type that has its key, then the key in mono, the key alone where no type has it,
   absent for an answer without one; for a queued run, the type it is queued on. Image is
-  shown for a run behind a wall: the image Qory Apiary gave the run, with "Prebuilt for
+  shown for a run behind a wall: the image Qory Apiary gave the run, with "Built for
   this target" under it where the image is at the place a build for the run's target
   pushes its image, and with no line under it elsewhere, as a machine type's image was;
   else the image the run reported, with "The pool's default image." under it when the
@@ -2538,9 +2540,9 @@ Forager claimed for the run, when it claimed one, under "Machine id".
        the claim sent one, with "Rebuild **northwind/storefront** to build the image
        again." for a reader who may rebuild the target's environment, else "Ask an admin
        of Main to rebuild **northwind/storefront**." The run is not recorded as a run
-       that builds, handed over to a machine: "The image was not saved: this run is not
-       recorded as a run that builds its environment image.", with "Contact support with
-       run rn_…".
+       that builds, handed over to a machine: "The environment image was not saved,
+       because this run was not asked to build it. Later runs are not affected.", with
+       "Contact support with run rn_…".
      - The run failed after its build session exited 0 and sent no report, as `qory` does
        when its check of the build's result fails: "The image was not saved: the build
        finished, but no image arrived." The cause is in the output of `qory`, so the line
@@ -2700,7 +2702,15 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   "The run ended without a result.", "Set a wall in the machine's forager.yaml, then
   start the run again. A run that writes to the checkout needs a wall, and this machine
   has none." ("A run that writes needs a wall, and this machine has none." outside a
-  software workspace), and on the Qory Pool "Contact support." replaces the fix. A run that ended with `timeout` reads "time limit
+  software workspace), and on the Qory Pool "Contact support." replaces the fix. A run
+  that builds its environment image and fails gives one of three codes: `prebuild_failed`
+  reads "environment image build failed", `prebuilt_image_too_large` "environment image
+  over the size limit" and `environment_image_missing` "image to build from not found".
+  The cause line of the failed step keeps "A workspace admin reads the cause in the
+  step's output." for the first; for the second it reads "The image is larger than the
+  size limit. Make the image smaller, or contact support to raise the limit.", and for
+  the third "The image this build starts from is no longer in the registry. Contact
+  support with run #128.", as the step's output does not say why. A run that ended with `timeout` reads "time limit
   reached" on its run page; the work item shows "Attempt 3 reached its time limit, so
   Build has no result." ("Attempt" stays capitalised after "The run stopped:"; "Build" is
   the stage's name, and "the stage" stands for a run with no stage), with no fix: another

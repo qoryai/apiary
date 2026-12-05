@@ -75,9 +75,9 @@ defmodule ApiaryWeb.InstanceLive.ConfigurationActivityTest do
     assert text(view, "#entry-#{invitations.id}-change") == "Invitations a day: 20 → 1,500"
 
     assert text(view, "#entry-#{set.id}-change") ==
-             "Largest prebuilt image: No limit → 1,200 GB"
+             "Largest environment image: No limit → 1,200 GB"
 
     assert text(view, "#entry-#{cleared.id}-change") ==
-             "Largest prebuilt image: 1,200 GB → No limit"
+             "Largest environment image: 1,200 GB → No limit"
   end
 end

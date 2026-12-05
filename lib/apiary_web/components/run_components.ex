@@ -422,6 +422,14 @@ defmodule ApiaryWeb.RunComponents do
   # (`Apiary.Runs.WriteNeeds`). The work item has the fix.
   defp words_of("write_needs_wall", _run), do: gettext("write run with no wall")
 
+  # A run that builds its environment image fails with one of these three.
+  defp words_of("prebuild_failed", _run), do: gettext("environment image build failed")
+
+  defp words_of("prebuilt_image_too_large", _run),
+    do: gettext("environment image over the size limit")
+
+  defp words_of("environment_image_missing", _run), do: gettext("image to build from not found")
+
   defp words_of("run_closed", _run), do: nil
   defp words_of(code, _run), do: String.replace(code, "_", " ")
 

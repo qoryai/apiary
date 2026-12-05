@@ -22,8 +22,8 @@ defmodule ApiaryWeb.InstanceLive.Configuration do
   workspace's retention (`Apiary.Retention.Scheduler`, the application's configuration,
   which no setting of the environment changes).
 
-  The audit trail's two periods, the largest prebuilt image (with the `registry` feature
-  only, as prebuilds run only with it), the grace period and the invitations a day are
+  The audit trail's two periods, the largest environment image (with the `registry`
+  feature only, as builds run only with it), the grace period and the invitations a day are
   forms an instance admin saves after a recent sign-in (`Apiary.InstanceConfig.save/3`),
   each part with its Save, unless the environment sets the value, which wins and shows
   read only; the edition's parts (`c:ApiaryWeb.Edition.configuration_parts/1`) follow.
@@ -185,14 +185,14 @@ defmodule ApiaryWeb.InstanceLive.Configuration do
         <SettingsComponents.part
           :if={@registry}
           id="config-prebuilds"
-          title={gettext("Prebuilds")}
+          title={gettext("Environment images")}
         >
           <.part_form part={:prebuilds} form={@forms.prebuilds}>
             <dl class="grid gap-4">
               <.config_setting
                 id="config-prebuilt-image"
                 key={:prebuilt_image_max_gb}
-                label={gettext("Largest prebuilt image")}
+                label={gettext("Largest environment image")}
                 config={@config}
                 form={@forms.prebuilds}
               >
@@ -202,7 +202,7 @@ defmodule ApiaryWeb.InstanceLive.Configuration do
               </.config_setting>
             </dl>
             <:note>
-              {pgettext("plain", "A change applies to prebuilds that start after it.")}
+              {pgettext("plain", "A change applies to builds that start after it.")}
             </:note>
           </.part_form>
         </SettingsComponents.part>
@@ -431,7 +431,7 @@ defmodule ApiaryWeb.InstanceLive.Configuration do
          features: features(),
          # The Integrations part asks `on?(:secrets)`, of the instance.
          secrets: Features.on?(:secrets),
-         # Prebuilds run only with the `registry` feature (`Apiary.Registry.configured?/0`).
+         # Builds run only with the `registry` feature (`Apiary.Registry.configured?/0`).
          registry: Features.on?(:registry),
          url_sources: Source.url_sources?(),
          pruning: Scheduler.enabled?() && pruning_hour(),
@@ -446,7 +446,7 @@ defmodule ApiaryWeb.InstanceLive.Configuration do
     end
   end
 
-  # Without the `registry` feature the page has no Prebuilds part: nothing to save.
+  # Without the `registry` feature the page has no Environment images part: nothing to save.
   @impl true
   def handle_event("save", %{"part" => "prebuilds"}, %{assigns: %{registry: false}} = socket),
     do: {:noreply, socket}
@@ -496,7 +496,7 @@ defmodule ApiaryWeb.InstanceLive.Configuration do
   end
 
   defp saved(:retention), do: gettext("Retention saved.")
-  defp saved(:prebuilds), do: gettext("Largest prebuilt image saved.")
+  defp saved(:prebuilds), do: gettext("Largest environment image saved.")
   defp saved(:deletion), do: gettext("Grace period saved.")
   defp saved(:invitations), do: gettext("Invitations a day saved.")
 

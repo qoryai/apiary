@@ -3486,7 +3486,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   of northwind/storefront builds its environment image again.” in place of “A build of
   northwind/storefront is queued.” or “… is already waiting.”. A Rebuild's audit entry
   keeps how many images it marked, and a Rebuild that marked none writes no entry.
-- The hint of **Largest prebuilt image** on **Instance settings › Configuration** reads
+- On **Instance settings › Configuration**, the part **Prebuilds** is called
+  **Environment images**, its setting **Largest environment image** in place of
+  **Largest prebuilt image**, in Activity too, and its note reads “A change applies to
+  builds that start after it.”. A save reads “Largest environment image saved.”. The
+  setting's hint reads
   “How large an environment image a run may build. A build whose image is larger fails.”
   A run's line while it waits for its target's image reads “Waiting for the environment
   image: run #128 is building it.”, the number a link to that run's page, or “Waiting for
@@ -3496,6 +3500,17 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   note reads “This run
   built the environment image under Qory Apiary's default policy, because this workspace
   had no policy version when the run started.”
+- A run page's Image row reads “Built for this target” in place of “Prebuilt for this
+  target”. A run that builds its environment image and fails reads, as how it ended,
+  “environment image build failed”, “environment image over the size limit” or “image
+  to build from not found” in place of “prebuild failed”, “prebuilt image too large” or
+  “environment image missing”. For the last two, the cause line of the failed step says
+  why in place of pointing at the step's output, which does not show it: “The image is
+  larger than the size limit. Make the image smaller, or contact support to raise the
+  limit.” and “The image this build starts from is no longer in the registry. Contact
+  support with run #128.”. A report of an image from a run that was not asked to build
+  it reads “The environment image was not saved, because this run was not asked to
+  build it. Later runs are not affected.”
 <!-- /feature -->
 
 ### Removed
