@@ -2260,6 +2260,22 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+- A run stopped by a failed build of its environment says what that means for the
+  member, by how the build ended, and no longer asks for Rebuild. The work item reads
+  “The run stopped: it did not start, because Qory could not prepare the environment for
+  target acme/shop. Nothing in acme/shop needs to change.”; for an image that is too
+  large, “… the environment image of acme/shop is larger than Qory accepts. Make it
+  smaller, for example with a smaller base image in .devcontainer/devcontainer.json, or
+  ask support to accept a larger image.”; for a build that failed, “… the environment for
+  acme/shop could not be built. Its development container configuration, for example
+  .devcontainer/devcontainer.json, may need a change; run #15's log shows why.” The run
+  that built gets the same line, in place of “it ended without a result.”, and Explore's
+  tab shows it with “Run Explore again.” Run another round builds again. The run page's
+  header reads “environment image too large”. Texts name a run by its number, such as
+  “Contact support with run #15.”, in place of its run id, and the number links to the
+  run's page where the reader may read runs. A gateway whose deletion runs block names
+  them as “run #15 in Shop”, and Activity names a created pool or gateway by its name.
+  The run page keeps **Run id** and **Copy run id**.
 - A run's page shows the run as one list of steps, on the tab **Steps**, which was
   **Timeline**: Queue run, Request machine, Start machine, Prepare machine, Start run,
   Start session 1 and on, Stop the run and Stop machine. Each event is under the step it
