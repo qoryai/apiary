@@ -2056,9 +2056,8 @@ defmodule ApiaryWeb.RunComponents do
   from 1300 px; without it there is none, as for a workspace that has no node.
 
   With `facts` (`Apiary.Runs.list_facts/2` of the runs), the table is the runs list's: the
-  state with its word, the run's id, the workflow it ran (in the mono font, "Prebuild"
-  for an environment build, else "n/a") with the stage that placed it muted under it
-  where the stage adds to it, the work item ("#3 Say hello", a link where `work_items`
+  state with its word, the run's id, the workflow it ran (in the mono font, an empty cell
+  for none) with the stage that placed it muted under it where the stage adds to it, the work item ("#3 Say hello", a link where `work_items`
   allows one, else the run's title, else "No work item") with what the run is about under
   it, the target where `target` asks for it, how it started (`people`, the names by
   account id, as `ApiaryWeb.People.accounts/1` gives them), the runtime, the Machine or
