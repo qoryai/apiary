@@ -183,7 +183,7 @@ defmodule ApiaryWeb.RunLive.ShowFixerTest do
                "no pool offers a machine that fits Fixer large"
 
       assert text(view, "#prepare-machine-why-fix") ==
-               "Contact support with run #{run.public_id}, or ask the admin of build-pool to add an offer that fits."
+               "Contact support with run ##{run.number}, or ask the admin of build-pool to add an offer that fits."
 
       refute has_element?(view, "#prepare-machine-why-fix a")
       refute page_text(view) =~ ~r/instance/i
@@ -209,7 +209,7 @@ defmodule ApiaryWeb.RunLive.ShowFixerTest do
                "no pool offers a machine that fits Fixer large"
 
       assert text(view, "#prepare-machine-why-fix") ==
-               "Contact support with run #{run.public_id}."
+               "Contact support with run ##{run.number}."
 
       refute page_text(view) =~ ~r/instance|Qory Pool/i
     end

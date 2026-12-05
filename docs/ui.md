@@ -2361,9 +2361,9 @@ Forager claimed for the run, when it claimed one, under "Machine id".
      an instance admin, "An instance admin makes the type fit an offer in Instance
      settings › Machine types, or the admin of build-pool adds an offer that fits." with
      the first such pool, "Qory Pool" for the instance's pool. Anyone else reads, in
-     plain text, "Contact support with run rn_…, or ask the admin of build-pool to add
+     plain text, "Contact support with run #128, or ask the admin of build-pool to add
      an offer that fits." where the first such pool is a pool of the workspace, and
-     "Contact support with run rn_…." where it is the
+     "Contact support with run #128." where it is the
      instance's pool, whose admins are the instance admins. The header has the cause
      too, after "Why it waits". "Waiting: no pool can start machine type large", under
      the fold, where the run has no spec.
@@ -2590,13 +2590,13 @@ Forager claimed for the run, when it claimed one, under "Machine id".
        environment image differs from the one the run was sent, as an address or as the
        image the build started from. A member breaks its form, such as `commit` that "is
        not 40 or 64 lower-case hexadecimal characters", with "Contact support with run
-       rn_…". The run's documents have no registry address, as for a run claimed before
+       #128". The run's documents have no registry address, as for a run claimed before
        the claim sent one, with "Rebuild **northwind/storefront** to build the image
        again." for a reader who may rebuild the target's environment, else "Ask an admin
        of Main to rebuild **northwind/storefront**." The run is not recorded as a run
        that builds, handed over to a machine: "The environment image was not saved,
        because this run was not asked to build it. Later runs are not affected.", with
-       "Contact support with run rn_…".
+       "Contact support with run #128".
      - The run failed after its build session exited 0 and sent no report, as `qory` does
        when its check of the build's result fails: "The image was not saved: the build
        finished, but no image arrived." The cause is in the output of `qory`, so the line

@@ -19,7 +19,7 @@ defmodule ApiaryWeb.Support do
         <.rich text={
           rich_gettext("%{contact_support} with run %{run}.",
             contact_support: ApiaryWeb.Support.rich(),
-            run: {:m, run.public_id}
+            run: "#" <> Integer.to_string(run.number)
           )
         } />
 

@@ -577,15 +577,13 @@ defmodule Apiary.Stages.StopCause do
   defp unknown(first, kind, code, n),
     do: {"#{first} Qory Apiary has no description for its #{kind} (#{code}).", support(n)}
 
-  # Contact support, with the reference the person can give: the registered run's public
-  # id, or, for a run that ended before a claim registered it, the work item's number.
-  # Support finds the details in the instance's log by either.
+  # Contact support, with the reference the person can give: the registered run's number,
+  # or, for a run that ended before a claim registered it, the work item's number. The
+  # run's page has its Run id, which support finds the details by.
   defp support(%{run: %DispatchRun{id: id}} = n) when is_binary(id) do
-    case Repo.one(
-           from r in Run.registered(), where: r.dispatch_run_id == ^id, select: r.public_id
-         ) do
+    case Repo.one(from r in Run.registered(), where: r.dispatch_run_id == ^id, select: r.number) do
       nil -> support(Map.delete(n, :run))
-      public_id -> "Contact support with run #{public_id}."
+      number -> "Contact support with run ##{number}."
     end
   end
 

@@ -3745,7 +3745,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
             {pool,
              "Check on the Machines page that i-7 is running. It stopped sending for 10 minutes."},
             {qory_pool,
-             "Contact support with run RUN_ID. The machine stopped sending for 10 minutes."}
+             "Contact support with run #RUN_NUMBER. The machine stopped sending for 10 minutes."}
           ] do
         Repo.delete_all(from r in Run, where: r.workspace_id == ^scope.workspace.id)
         run = test_run!(item, changes, Map.put(lost, :node_id, node.id))
@@ -3754,7 +3754,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
         assert has_element?(lv, "#set-up-test-failed[data-cause=silent]")
 
         assert words(lv, "#set-up-test-failed") ==
-                 String.replace(line, "RUN_ID", run.public_id),
+                 String.replace(line, "RUN_NUMBER", to_string(run.number)),
                node.name
       end
     end
@@ -3905,7 +3905,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
              "Add a model key on the Model step. The gateway had no model key for the run."},
             {[state: :ended, end_cause: :lost, end_detail: nil],
              %{state: "lost", silenced_at: DateTime.utc_now()}, "silent",
-             "Contact support with run RUN_ID. The machine stopped sending for 10 minutes."},
+             "Contact support with run #RUN_NUMBER. The machine stopped sending for 10 minutes."},
             {[state: :ended, end_cause: :run_ended],
              %{state: "failed", exit_code: 1, exited_at: DateTime.utc_now()}, "ended",
              "The test run failed: exit 1. See the run"},
@@ -3936,7 +3936,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
         assert has_element?(lv, "#set-up-test-failed[data-cause=#{cause}]")
 
         assert words(lv, "#set-up-test-failed") ==
-                 String.replace(line, "RUN_ID", run.public_id)
+                 String.replace(line, "RUN_NUMBER", to_string(run.number))
 
         refute has_element?(lv, "#set-up-test-preparation")
         assert has_element?(lv, "#set-up-test-run", "Run the test")

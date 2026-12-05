@@ -1515,7 +1515,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       {:ok, view, html} = live(conn, page(scope, work_item.number, "/explore"))
 
       assert line(view, "#work-item-needs-point-1") =~
-               "The run stopped: the gateway did not start the run. Qory Apiary has no description for its refusal (image_user_root). Contact support with run rn_"
+               ~r/\AThe run stopped: the gateway did not start the run. Qory Apiary has no description for its refusal \(image_user_root\). Contact support with run #\d+\.\z/
 
       refute html =~ "model key"
 
