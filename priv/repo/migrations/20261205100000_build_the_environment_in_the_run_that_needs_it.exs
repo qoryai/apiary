@@ -40,7 +40,7 @@ defmodule Apiary.Repo.Migrations.BuildTheEnvironmentInTheRunThatNeedsIt do
                       "attempt IS NOT NULL AND of IS NOT NULL"
   @no_build "source_collection_id IS NULL AND pool_id IS NULL AND environment_ref IS NULL"
   @build "source_collection_id IS NOT NULL AND pool_id IS NOT NULL AND " <>
-           "char_length(environment_ref) BETWEEN 1 AND 200"
+           "environment_ref IS NOT NULL AND char_length(environment_ref) BETWEEN 1 AND 200"
 
   @live_build "step <> 'prebuild' AND state IN ('claimed', 'handed_over')"
 
