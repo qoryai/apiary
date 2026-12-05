@@ -391,8 +391,9 @@ defmodule Apiary.Runs.Preparation do
 
   # A queued run (`Apiary.Runs.Run.queued?/1`): when it began to wait, its record's
   # `inserted_at` (`Apiary.Dispatches.Queued`), the machine type it was queued on, and why
-  # it waits (`Apiary.Runs.Waiting`); the run's public id, and whether the reader is an
-  # instance admin, for who fixes why it waits. Nil for any other run.
+  # it waits (`Apiary.Runs.Waiting`); the scope's organisation and workspace, for the
+  # links of that line; the run's public id, and whether the reader is an instance
+  # admin, for who fixes why it waits. Nil for any other run.
   defp queued(scope, %Run{dispatch_run_id: id, workspace_id: workspace_id} = run)
        when is_binary(id) do
     with true <- Run.queued?(run),
@@ -410,6 +411,7 @@ defmodule Apiary.Runs.Preparation do
           ),
         reason: Waiting.reason(queued),
         organisation: scope.organisation,
+        workspace: scope.workspace,
         run: run.public_id,
         instance_admin: Access.instance_admin?(scope)
       }

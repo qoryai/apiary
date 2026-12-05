@@ -2372,10 +2372,10 @@ Forager claimed for the run, when it claimed one, under "Machine id".
      key (a new value, or a new sign-in), as before. Nothing runs when the cooldown ends:
      the first claim
      after that time takes the run.
-  5. "Waiting for the environment image: a build of northwind/storefront is running."
-     while it is held on a run that builds its target's environment image and is claimed
-     or handed over, or "Waiting for the environment image of northwind/storefront." with
-     no such run.
+  5. "Waiting for the environment image: run #128 is building it." while it is held on
+     a run that builds its target's environment image and is claimed or handed over,
+     "#128" that run's number, a link to its page; or "Waiting for the environment image
+     of northwind/storefront." with no such run, or before that run's claim registered it.
   6. "Waiting for a machine: build-pool runs 3 of its 3 machines." while every pool runs
      as many machines as its limit allows; "Waiting for a machine: Qory Pool runs all of
      its machines." on the Qory Pool, whose count covers other organisations' runs.

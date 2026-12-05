@@ -3488,9 +3488,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   keeps how many images it marked, and a Rebuild that marked none writes no entry.
 - The hint of **Largest prebuilt image** on **Instance settings › Configuration** reads
   “How large an environment image a run may build. A build whose image is larger fails.”
-  A run's line while it waits for its target's image reads only “Waiting for the
-  environment image: a build of northwind/storefront is running.” or “Waiting for the
-  environment image of northwind/storefront.”. The Activity entries of images recorded
+  A run's line while it waits for its target's image reads “Waiting for the environment
+  image: run #128 is building it.”, the number a link to that run's page, or “Waiting for
+  the environment image of northwind/storefront.”, in place of “Waiting for the
+  environment image: a build of northwind/storefront is running.”. The Activity entries of images recorded
   before this change read “Recorded the image the run built”, and a run page's policy
   note reads “This run
   built the environment image under Qory Apiary's default policy, because this workspace

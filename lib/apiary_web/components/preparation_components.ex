@@ -1150,7 +1150,12 @@ defmodule ApiaryWeb.PreparationComponents do
   # A queued run's list: Queue the run, running since the run of the queue began
   # to wait, then each step after it, not run yet.
   defp queued_nodes(%{queued_at: at} = queued) do
-    reason = queued |> Map.get(:reason) |> with_key_page(Map.get(queued, :organisation))
+    reason =
+      queued
+      |> Map.get(:reason)
+      |> with_key_page(Map.get(queued, :organisation))
+      |> with_run_page(Map.get(queued, :organisation), Map.get(queued, :workspace))
+
     type = Map.get(queued, :machine_type)
 
     queue =
@@ -1247,6 +1252,20 @@ defmodule ApiaryWeb.PreparationComponents do
 
   defp with_key_page(reason, _organisation), do: reason
 
+  # The run that builds the environment image a run waits for, by its number, with the
+  # path of its page where the organisation and the workspace are known, else nil. A
+  # run that builds before its claim registered it has no number yet.
+  defp with_run_page({:image, target, {:running, %{number: n}}}, organisation, workspace)
+       when is_integer(n) do
+    path =
+      if is_map(organisation) and is_map(workspace),
+        do: ~p"/#{organisation}/#{workspace}/runs/#{n}"
+
+    {:image, target, {:running, n, path}}
+  end
+
+  defp with_run_page(reason, _organisation, _workspace), do: reason
+
   defp pool_words(:instance), do: gettext("Qory Pool")
   defp pool_words(pool), do: ExternalText.line(pool)
 
@@ -1316,11 +1335,15 @@ defmodule ApiaryWeb.PreparationComponents do
         identity: key_link(path, key)
       )
 
-  defp waiting_words({:image, target, {:running, _run}}),
+  # The run's number, "#128", is a link to its page where there is a path.
+  defp waiting_words({:image, _target, {:running, number, path}}),
     do:
-      gettext("Waiting for the environment image: a build of %{target} is running.",
-        target: target
+      rich_gettext("Waiting for the environment image: run %{run} is building it.",
+        run: run_link(path, number)
       )
+
+  defp waiting_words({:image, target, {:running, _run}}),
+    do: gettext("Waiting for the environment image of %{target}.", target: target)
 
   defp waiting_words({:image, target, nil}),
     do: gettext("Waiting for the environment image of %{target}.", target: target)
@@ -1352,6 +1375,9 @@ defmodule ApiaryWeb.PreparationComponents do
     do: gettext("Waiting for %{node} to run it.", node: ExternalText.line(name))
 
   defp waiting_words(_reason), do: nil
+
+  defp run_link(nil, number), do: "#" <> Integer.to_string(number)
+  defp run_link(path, number), do: {:link, path, "#" <> Integer.to_string(number)}
 
   defp key_link(nil, identity), do: ExternalText.line(identity)
   defp key_link(path, identity), do: {:link, path, ExternalText.line(identity)}

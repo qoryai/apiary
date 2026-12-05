@@ -215,6 +215,25 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
   end
 
   describe "the run page" do
+    # A build pushes to the registry.
+    @tag needs: [:factory, :registry]
+    test "of a run held on the run that builds its target's environment image links that run",
+         %{conn: conn, scope: scope, key: key} do
+      build = Apiary.DispatchedRunsFixtures.build_handed_over!(scope, key)
+      work_item = Apiary.DispatchedRunsFixtures.target_work_item!(scope, build.collection)
+      :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+      held = Repo.one!(from r in DispatchRun, where: r.work_item_id == ^work_item.id)
+
+      view = open(conn, workspace_path(scope, "/runs/#{record(held).number}"))
+      number = "#" <> Integer.to_string(build.run.number)
+
+      assert text(view, "#prepare-machine-why") ==
+               "Waiting for the environment image: run #{number} is building it."
+
+      path = workspace_path(scope, "/runs/#{build.run.number}")
+      assert has_element?(view, ~s{#prepare-machine-why a[href="#{path}"]}, number)
+    end
+
     test "has Queue the run running, the steps to come, why it waits and the Details of a queued run",
          %{conn: conn, scope: scope} do
       {_work_item, queued} = queue!(scope)

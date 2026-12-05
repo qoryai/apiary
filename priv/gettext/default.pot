@@ -25471,7 +25471,7 @@ msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
 #, elixir-autogen, elixir-format
-msgid "Waiting for the environment image: a build of %{target} is running."
+msgid "Waiting for the environment image: run %{run} is building it."
 msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex
