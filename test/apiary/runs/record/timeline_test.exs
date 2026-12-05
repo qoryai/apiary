@@ -685,7 +685,7 @@ defmodule Apiary.Runs.Record.TimelineTest do
   end
 
   describe "runtime texts, results and denials" do
-    test "a text is an item, thinking with text is one the Timeline leaves out, empty is none" do
+    test "a text is an item, thinking with text is one the list of events leaves out, empty is none" do
       index =
         index([
           text(1, "Hello, Dana"),

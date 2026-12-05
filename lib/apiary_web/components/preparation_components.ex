@@ -2362,7 +2362,7 @@ defmodule ApiaryWeb.PreparationComponents do
       </p>
       <p :if={@empty and @pruned_at} class="text-sm text-faint">
         {gettext(
-          "This run's log output was pruned on %{date}, under the workspace's retention. The timeline and the connections are whole.",
+          "This run's log output was pruned on %{date}, under the workspace's retention. The events and the connections are whole.",
           date: Format.date(@pruned_at)
         )}
       </p>

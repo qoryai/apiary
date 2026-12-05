@@ -162,7 +162,7 @@ defmodule Apiary.Runs.Record.Timeline do
       reported its text, whose Transcript then takes the text of each turn's end;
     * `:background`: `%{tasks: [...], count: n}`, the tasks of the last list the runtime
       gave, each with the sequence it was first listed at;
-    * `:through`: the highest sequence folded;
+    * `:through`: the highest sequence folded, and `:through_at` that event's time;
     * `:alive`: the `alive:` it was folded with.
   """
   def index(events, opts \\ []), do: extend(new(), events, opts)
@@ -185,7 +185,11 @@ defmodule Apiary.Runs.Record.Timeline do
   def extend(%{state: state}, events, opts \\ []) do
     state =
       Enum.reduce(events, state, fn event, state ->
-        state = %{state | through: max(state.through, event.sequence)}
+        state =
+          if event.sequence > state.through,
+            do: %{state | through: event.sequence, through_at: event[:time]},
+            else: state
+
         state = state |> background(event) |> run_started(event) |> session_runtime(event)
 
         case kind(event.type) do
@@ -214,7 +218,8 @@ defmodule Apiary.Runs.Record.Timeline do
 
   @doc """
   Sets the outstanding background tasks from what was read beside the light events: the
-  tasks of the last list the runtime gave, `%{id, type, status, what, listed_at}`.
+  tasks of the last list the runtime gave, `%{id, type, status, what, listed_at,
+  listed_time}`: the sequence of the first list that named a task, and that list's time.
   """
   def put_background(%{state: state} = index, tasks) when is_list(tasks) do
     state = %{state | tasks: Enum.take(tasks, @max_listed)}
@@ -255,7 +260,8 @@ defmodule Apiary.Runs.Record.Timeline do
       # session number => the runtime its start named, and the runtime of the last start
       session_runtimes: %{},
       last_runtime: nil,
-      through: 0
+      through: 0,
+      through_at: nil
     }
   end
 
@@ -283,6 +289,7 @@ defmodule Apiary.Runs.Record.Timeline do
       texts: state.texts,
       background: outstanding(state),
       through: state.through,
+      through_at: state.through_at,
       alive: alive?
     }
   end
@@ -787,18 +794,21 @@ defmodule Apiary.Runs.Record.Timeline do
 
   # The contract's rule: a task is running from the first list that names it until the
   # first later list that leaves it out. So what is outstanding is the last list given,
-  # and each of its tasks keeps the sequence it was first listed at.
+  # and each of its tasks keeps the sequence it was first listed at, and its time.
   defp background(state, %{background_tasks: tasks} = event) when is_list(tasks) do
-    known = Map.new(state.tasks, &{&1.id, &1.listed_at})
+    known = Map.new(state.tasks, &{&1.id, {&1.listed_at, &1[:listed_time]}})
 
     listed =
       for task <- Enum.take(tasks, @max_listed), is_map(task), id = task_id(task) do
+        {listed_at, listed_time} = Map.get(known, id, {event.sequence, event[:time]})
+
         %{
           id: id,
           type: string(task, "type"),
           status: string(task, "status"),
           what: task_what(task),
-          listed_at: Map.get(known, id, event.sequence)
+          listed_at: listed_at,
+          listed_time: listed_time
         }
       end
 
@@ -941,6 +951,7 @@ defmodule Apiary.Runs.Record.Timeline do
         ),
       again: is_integer(item[:previous_seq]),
       previous_seq: item[:previous_seq],
+      previous_at: is_map(previous) && previous[:time],
       previous_digest: is_map(previous) && previous[:run_configuration],
       was_mode: if(is_map(previous) and previous.mode != event.mode, do: previous.mode),
       delta: if(is_map(previous), do: delta(previous, event))

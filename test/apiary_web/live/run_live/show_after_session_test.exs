@@ -670,7 +670,7 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
       ]
     end
 
-    test "each agent session is a Start session with its Run the agent and Timeline; the copy and the bare session have no row",
+    test "each agent session is a Start session with its Run the agent and events; the copy and the bare session have no row",
          ctx do
       run =
         project!(
@@ -776,7 +776,7 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
       |> LazyHTML.attribute("id")
     end
 
-    test "each Run the agent has the Timeline of its session, with its Main session",
+    test "each Run the agent has the events of its session, with its Main session",
          ctx do
       run = project!(run_fixture(ctx.scope), two_timelines())
       lv = open(ctx.conn, ctx.scope, run)
@@ -817,7 +817,7 @@ defmodule ApiaryWeb.RunLive.ShowAfterSessionTest do
       refute has_element?(lv, "#timeline[data-target]")
     end
 
-    test "a live item of a later session arrives in its Timeline", ctx do
+    test "a live item of a later session arrives in its events", ctx do
       events = two_timelines()
       run = project!(run_fixture(ctx.scope), Enum.take(events, 10))
       lv = open(ctx.conn, ctx.scope, run)

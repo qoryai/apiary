@@ -407,7 +407,7 @@ defmodule ApiaryWeb.RunListTest do
              ]
     end
 
-    test "Run the agent has Started, Finished, Result and Model, then the Timeline" do
+    test "Run the agent has Started, Finished, Result and Model, then its events" do
       html = list(preparation())
 
       assert facts(html, "prepare-machine-session-agent") == [
@@ -723,7 +723,7 @@ defmodule ApiaryWeb.RunListTest do
       assert children(html, "prepare-machine-session-3-prepare") == ["prepare-machine-step-5"]
     end
 
-    test "each Run the agent opens to its session's Timeline, and opens for a link into it" do
+    test "each Run the agent opens to its session's events, and opens for a link into it" do
       html = list(two_sessions())
 
       assert count(html, "#prepare-machine-session-agent > .q-xb > #timeline-in-session-70") ==

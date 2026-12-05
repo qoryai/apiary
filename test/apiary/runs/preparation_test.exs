@@ -1228,7 +1228,7 @@ defmodule Apiary.Runs.PreparationTest do
     end
   end
 
-  describe "the session of an item of the Timeline" do
+  describe "the session of an event of the Steps tab" do
     @sessions [
       %{session: 1, sequence: 6, started_at: ~U[2026-11-08 10:00:00Z], end: nil},
       %{session: 2, sequence: 14, started_at: ~U[2026-11-08 10:05:00Z], end: nil}
@@ -1486,11 +1486,11 @@ defmodule Apiary.Runs.PreparationTest do
 
       assert %{stopped: stopped} = preparation = Preparation.read(ctx.scope, run)
       assert %{cause: :step_failed, step: 1, fixer: :support} = stopped
-      # The Test run and the cause line name the step by its label: Start the machine.
-      assert Preparation.stopped_step(preparation) == "Start the machine"
+      # The Test run and the cause line name the step by its label: Start machine.
+      assert Preparation.stopped_step(preparation) == "Start machine"
 
       assert stopped.text ==
-               "Start the machine failed with exit code 1. " <>
+               "Start machine failed with exit code 1. " <>
                  "Contact support with run #{run.public_id}."
     end
 
@@ -1628,7 +1628,7 @@ defmodule Apiary.Runs.PreparationTest do
       assert Preparation.row_name(%{kind: "build", name: "Build image"}) == "Build the image"
 
       assert Preparation.row_name(%{kind: "machine", name: "start machine"}) ==
-               "Start the machine"
+               "Start machine"
 
       assert Preparation.row_name(%{kind: nil, name: nil, number: 3}) == "Step 3"
     end

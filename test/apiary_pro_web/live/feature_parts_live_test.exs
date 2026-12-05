@@ -176,7 +176,7 @@ defmodule ApiaryProWeb.FeaturePartsLiveTest do
   describe "an open Terminal tab" do
     setup do: chain()
 
-    test "leaves for the Timeline once the instance hides the Terminal from the organisation",
+    test "leaves for the Steps tab once the instance hides the Terminal from the organisation",
          ctx do
       conn = log_in_user(build_conn(), ctx.operated.owner.user)
       {:ok, lv, _html} = live(conn, run_path(ctx, "/terminal"))

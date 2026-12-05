@@ -4106,7 +4106,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
       end
     end
 
-    test "a run that stopped at a step of its preparation: the step, its cause line, and the link to the run's Timeline",
+    test "a run that stopped at a step of its preparation: the step, its cause line, and the link to the run's steps",
          %{conn: conn, scope: scope} do
       :ok = Apiary.Edition.put_test_stub(Apiary.EditionStubs.SetupReady)
       {:ok, item} = WorkItems.take_in_test(scope, @line)
@@ -4136,9 +4136,9 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
                "The test run stopped at Clone the repository. Clone the repository failed with " <>
                  "exit code 128 (git.example.com/acme/shop). An admin of " <>
                  "#{scope.workspace.name} reads the cause in the step's output. Open the " <>
-                 "run's Timeline"
+                 "run's steps"
 
-      assert words(lv, "#set-up-test-preparation") == "Open the run's Timeline"
+      assert words(lv, "#set-up-test-preparation") == "Open the run's steps"
 
       assert href(lv, "#set-up-test-preparation") ==
                ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}" <>
@@ -4172,7 +4172,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
                "The test run stopped at Set up the dev container. Set up the dev container failed " <>
                  "with exit code 1 (postCreateCommand: npm ci). An admin of " <>
                  "#{scope.workspace.name} reads the cause in the step's output. Open the " <>
-                 "run's Timeline"
+                 "run's steps"
 
       assert lv |> element("#set-up-test-failed code") |> render() =~ ">npm ci</code>"
     end
@@ -4213,7 +4213,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
       assert words(lv, "#set-up-test-failed") ==
                "The test run stopped at Start machine. The machine stopped before it " <>
                  "started the run. An admin of #{scope.workspace.name} reads why in the log " <>
-                 "of build-pool on its host. Open the run's Timeline"
+                 "of build-pool on its host. Open the run's steps"
 
       assert href(lv, "#set-up-test-preparation") ==
                ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}" <>

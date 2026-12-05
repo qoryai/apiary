@@ -756,7 +756,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
 
       assert output =~
                "This run&#39;s log output was pruned on #{date}, under the workspace&#39;s " <>
-                 "retention. The timeline and the connections are whole."
+                 "retention. The events and the connections are whole."
 
       assert lv |> element("#prepare-machine-cause") |> render() =~
                ">Clone the repository failed with exit code 128 (git.example.com/acme/shop).</p>"
@@ -1183,7 +1183,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       refute has_element?(lv, "#prepare-machine-start-clock")
     end
 
-    test "the quiet tick reads the machine's start on the Timeline tab alone", ctx do
+    test "the quiet tick reads the machine's start on the Steps tab alone", ctx do
       %{dispatch: dispatch, registered: run} = claimed(ctx.scope)
       path = ~p"/#{ctx.scope.organisation}/#{ctx.scope.workspace}/runs/#{run.number}"
       {:ok, lv, _html} = live(ctx.conn, path <> "/terminal")
@@ -1425,7 +1425,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert limits_text(lv) ==
                "This run's session events could not be recorded: the wall it ran behind runs " <>
                  "inside a virtual machine. The run has a terminal and connections, and no " <>
-                 "session timeline."
+                 "session events."
     end
   end
 
@@ -1504,7 +1504,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
 
     @wall_note "This run's session events could not be recorded: the wall it ran behind " <>
                  "runs inside a virtual machine. The run has a terminal and connections, and " <>
-                 "no session timeline."
+                 "no session events."
 
     # Whether the text `first` comes before the text `second` in the page's HTML.
     defp before?(lv, first, second) do
@@ -1579,7 +1579,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       scope |> run_fixture() |> project!(events)
     end
 
-    test "a Codex session sends session events: its Timeline shows them and no note says it sends none",
+    test "a Codex session sends session events: its events show them and no note says it sends none",
          ctx do
       lv = open(ctx.conn, ctx.scope, codex_run(ctx.scope, []))
 
@@ -1682,7 +1682,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert_every_row_listed(lv)
     end
 
-    test "with no Run list, sessions on claude and aider: both notes above the Timeline", ctx do
+    test "with no Run list, sessions on claude and aider: both notes above the events", ctx do
       run =
         ctx.scope
         |> run_fixture()
@@ -1708,7 +1708,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert before?(lv, "q-limits", ~s(id="timeline"))
     end
 
-    test "with no Run list, an aider session, then a Claude Code one: both notes above the Timeline",
+    test "with no Run list, an aider session, then a Claude Code one: both notes above the events",
          ctx do
       run =
         ctx.scope
@@ -1735,7 +1735,7 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert Enum.all?(:binary.matches(html, "q-limits"), fn {at, _} -> at < timeline_at end)
     end
 
-    test "a session on another runtime: the note is in its Run the agent, above its Timeline, and none is above the steps",
+    test "a session on another runtime: the note is in its Run the agent, above its events, and none is above the steps",
          ctx do
       lv = open(ctx.conn, ctx.scope, sessions_run(ctx.scope, ["qory"]))
 

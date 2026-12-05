@@ -1235,7 +1235,7 @@ defmodule Apiary.Runs.Preparation do
   `fetch`, Compose the harness for `compose`, Pull the images for `image`, Build the
   image for `build`, Set up the dev container for `setup`, Start the agent for `join`,
   or Start the build for the join of a prebuild, whose step has `prebuild: true`, Start
-  the wall for `wall` and Start the machine for `machine`; nil for any other kind, whose
+  the wall for `wall` and Start machine for `machine`; nil for any other kind, whose
   row has the step's name (`step_name/1`).
   """
   @spec step_label(map) :: String.t() | nil
@@ -1249,7 +1249,7 @@ defmodule Apiary.Runs.Preparation do
   def step_label(%{kind: "join", prebuild: true}), do: gettext("Start the build")
   def step_label(%{kind: "join"}), do: gettext("Start the agent")
   def step_label(%{kind: "wall"}), do: gettext("Start the wall")
-  def step_label(%{kind: "machine"}), do: gettext("Start the machine")
+  def step_label(%{kind: "machine"}), do: gettext("Start machine")
   def step_label(_step), do: nil
 
   @doc "The name of a step's row: its label (`step_label/1`), else its name (`step_name/1`)."

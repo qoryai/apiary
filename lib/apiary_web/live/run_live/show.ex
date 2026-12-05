@@ -406,6 +406,7 @@ defmodule ApiaryWeb.RunLive.Show do
           security={@security}
           instance={@instance}
           machine_type={machine_type(@preparation)}
+          last_at={projected_time(@projected_at)}
         />
 
         <%!-- A thing's tabs (`page_tabs/1`), each `run-tab-<key>`. --%>
@@ -499,6 +500,7 @@ defmodule ApiaryWeb.RunLive.Show do
                 version={@reported_version}
                 in_force={@in_force}
                 security={@security}
+                last_at={projected_time(@projected_at)}
               />
             <% true -> %>
           <% end %>
@@ -755,7 +757,7 @@ defmodule ApiaryWeb.RunLive.Show do
       <.live_end
         live={alive?(@run)}
         events={@run.event_count}
-        last_sequence={projected_through(@run)}
+        last_at={projected_time(@projected_at)}
         last_event_at={@run.last_event_at}
       />
 
@@ -845,12 +847,12 @@ defmodule ApiaryWeb.RunLive.Show do
         type="button"
         tabindex="0"
         class="btn btn-ghost btn-xs btn-square"
-        aria-label={gettext("Keyboard shortcuts of the timeline")}
+        aria-label={gettext("Keyboard shortcuts of the events list")}
       >
         <.icon name="hero-question-mark-circle" class="size-4" />
       </button>
       <div tabindex="0" class="dropdown-content q-keys" role="note">
-        <p class="font-medium">{gettext("With focus in the timeline")}</p>
+        <p class="font-medium">{gettext("With focus in a list of events")}</p>
         <dl>
           <dt><kbd>j</kbd> <kbd>k</kbd></dt>
           <dd>{gettext("next and previous item")}</dd>
@@ -923,6 +925,7 @@ defmodule ApiaryWeb.RunLive.Show do
         bytes={@log.bytes}
         chunks={@log.chunks}
         through={@log.through}
+        through_at={@log.through_at}
         cols={@run.terminal_cols}
         rows={@run.terminal_rows}
       >
@@ -962,6 +965,7 @@ defmodule ApiaryWeb.RunLive.Show do
   attr :version, :any, default: nil
   attr :in_force, :any, default: nil
   attr :security, :boolean, required: true
+  attr :last_at, :any, default: nil, doc: "the time of the last event projected"
 
   defp connections_tab(assigns) do
     ~H"""
@@ -1022,7 +1026,7 @@ defmodule ApiaryWeb.RunLive.Show do
               id="connections-drift"
               reported={@version}
               in_force={@in_force}
-              last_seq={@run.projected_sequence}
+              last_at={@last_at}
             />
           </span>
         </span>
@@ -1108,6 +1112,7 @@ defmodule ApiaryWeb.RunLive.Show do
   attr :in_force, :any, default: nil
   attr :digests, :map, required: true
   attr :security, :boolean, required: true
+  attr :last_at, :any, default: nil, doc: "the time of the last event projected"
   attr :instance, :any, default: nil, doc: "the run's instance's row, for its name"
 
   attr :machine_type, :map,
@@ -1267,7 +1272,7 @@ defmodule ApiaryWeb.RunLive.Show do
               reported={@digests.reported || @digests.applied}
               default_policy={@default_policy}
               in_force={@in_force}
-              last_seq={@run.projected_sequence}
+              last_at={@last_at}
             />
           </dd>
         </dl>
@@ -1347,12 +1352,16 @@ defmodule ApiaryWeb.RunLive.Show do
           <dd :if={on_machine?(@run)} id="run-node-run-id" class="font-mono">{@run.node_run_id}</dd>
           <dt>{gettext("Events")}</dt>
           <dd>
-            <.rich text={
-              rich_gettext("%{number}, projected through %{sequence}",
-                number: Format.number(@run.event_count),
-                sequence: {:m, "#" <> pad(projected_through(@run) || 0), "font-mono"}
-              )
-            } />
+            <.rich
+              :if={@last_at}
+              text={
+                rich_gettext("%{number}, projected through %{time}",
+                  number: Format.number(@run.event_count),
+                  time: {:m, Format.time(@last_at, seconds: true), "font-mono"}
+                )
+              }
+            />
+            <span :if={!@last_at}>{Format.number(@run.event_count)}</span>
           </dd>
           <dt>{gettext("Last event")}</dt>
           <dd><.clock at={@run.last_event_at} id="last-event" /></dd>
@@ -1441,7 +1450,7 @@ defmodule ApiaryWeb.RunLive.Show do
           </dt>
           <.named_hosts id="policy-tools" named={@policy.tools} count={@policy.tools_count} />
           <dt>{pgettext("plain", "Applied at")}</dt>
-          <dd class="font-mono">#{pad(@policy.sequence)}</dd>
+          <dd class="font-mono">{Format.time(@policy.time, seconds: true)}</dd>
         </dl>
       </section>
     </aside>
@@ -1555,7 +1564,7 @@ defmodule ApiaryWeb.RunLive.Show do
     doc: "whether the reported digest is of the default policy a prebuild was given"
 
   attr :in_force, :any, default: nil, doc: "the version in force, only while the run is behind"
-  attr :last_seq, :integer, default: nil
+  attr :last_at, :any, default: nil
 
   defp policy_value(%{policy: %{source: "none"}} = assigns) do
     ~H"""
@@ -1606,7 +1615,7 @@ defmodule ApiaryWeb.RunLive.Show do
         </small>
       <% true -> %>
     <% end %>
-    <.drift :if={@in_force} reported={@version} in_force={@in_force} last_seq={@last_seq} />
+    <.drift :if={@in_force} reported={@version} in_force={@in_force} last_at={@last_at} />
     """
   end
 
@@ -1687,6 +1696,7 @@ defmodule ApiaryWeb.RunLive.Show do
        write_run: false,
        canceller: nil,
        canceller_of: nil,
+       projected_at: nil,
        loaded_id: nil,
        loaded: false,
        page_title: gettext("Run"),
@@ -1722,7 +1732,7 @@ defmodule ApiaryWeb.RunLive.Show do
        details_open: false,
        counts: %{all: 0, allowed: 0, denied: 0, attempts: 0},
        connections: %{rows: [], page: 1, pages: 1, total: 0},
-       log: %{chunks: 0, bytes: 0, through: 0, streams: []},
+       log: %{chunks: 0, bytes: 0, through: 0, through_at: nil, streams: []},
        focused: nil,
        lane: nil,
        cx: true,
@@ -1885,6 +1895,7 @@ defmodule ApiaryWeb.RunLive.Show do
           |> assign_preparation()
           |> refresh_outputs()
           |> assign_ending()
+          |> assign_projected_at()
         else
           socket
         end
@@ -1909,6 +1920,36 @@ defmodule ApiaryWeb.RunLive.Show do
     |> assign_cancellable()
     |> assign_canceller(run)
   end
+
+  # The time of the last projected event (`projected_through/1`), which the live end,
+  # Details and the drift mark say, set once the page has read the record and after each
+  # flush. It is the time of the index's or the log's last event when that is the one, and
+  # is read once for each other sequence. Nil while none is projected.
+  defp assign_projected_at(
+         %{assigns: %{run: %Run{id: id, projected_sequence: sequence}}} =
+           socket
+       ) do
+    case socket.assigns.projected_at do
+      {^id, ^sequence, _at} -> socket
+      _other -> assign(socket, projected_at: {id, sequence, projected_at(socket.assigns)})
+    end
+  end
+
+  defp assign_projected_at(socket), do: socket
+
+  defp projected_at(%{run: run, index: index, log: log, current_scope: scope}) do
+    sequence = projected_through(run)
+
+    cond do
+      is_nil(sequence) -> nil
+      index.through == sequence and index[:through_at] -> index.through_at
+      log.through == sequence and log[:through_at] -> log.through_at
+      true -> Record.event_time(scope, run, sequence)
+    end
+  end
+
+  defp projected_time({_id, _sequence, at}), do: at
+  defp projected_time(nil), do: nil
 
   # Whether a member can cancel the run now (`Apiary.Runs.Cancel.cancellable?/1`), read
   # with the run and again on the quiet timer: a lost run is lost for good once its
@@ -3581,11 +3622,11 @@ defmodule ApiaryWeb.RunLive.Show do
     end
   end
 
-  # `applied` is the policy part of what the run applied (`Apiary.Policy.digests/2`).
-  defp reloaded_at(%{assigns: %{digests: digests, policy: %{sequence: sequence}}})
-       when is_integer(sequence) do
+  # The time of the policy the run applied, once it is the one in force. `applied` is the
+  # policy part of what the run applied (`Apiary.Policy.digests/2`).
+  defp reloaded_at(%{assigns: %{digests: digests, policy: %{time: %DateTime{} = time}}}) do
     if is_binary(digests.in_force) and digests.applied == digests.in_force,
-      do: sequence
+      do: time
   end
 
   defp reloaded_at(_socket), do: nil
@@ -3969,6 +4010,7 @@ defmodule ApiaryWeb.RunLive.Show do
         |> flush_tab(tab, %{index: old, overview: old_rows}, types, range)
     end
     |> refresh_outputs()
+    |> assign_projected_at()
   end
 
   defp flush(socket), do: assign(socket, range: nil)

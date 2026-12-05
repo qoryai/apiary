@@ -4464,7 +4464,8 @@ defmodule ApiaryWeb.RunComponents do
 
   @doc """
   The line a row gains once a rule answers it. The row above it is the record and stays as
-  it was. `line` is `%{action, level, version, by, at, state, reloaded_at}`, with
+  it was. `line` is `%{action, level, version, by, at, state, reloaded_at}`, `reloaded_at`
+  the time of the policy the run applied once it is the one in force, with
   `changed?` true when the rule was changed rather than added, and `by` the address of
   who made it, `:you` for the reader, or nil; `state` is
   `:pending` (the run is alive and has not reported the digest in force), `:in_force` (it
@@ -4546,11 +4547,8 @@ defmodule ApiaryWeb.RunComponents do
 
   defp after_sentence(%{state: :pending}), do: gettext("The run has not reloaded yet.")
 
-  defp after_sentence(%{state: :in_force, reloaded_at: seq}) when is_integer(seq),
-    do:
-      gettext("The run reloaded at #%{seq}.",
-        seq: seq |> Integer.to_string() |> String.pad_leading(4, "0")
-      )
+  defp after_sentence(%{state: :in_force, reloaded_at: %DateTime{} = at}),
+    do: gettext("The run reloaded at %{time}.", time: Format.time(at, seconds: true))
 
   defp after_sentence(%{state: :in_force}), do: gettext("The run has reported it.")
 
@@ -4983,7 +4981,7 @@ defmodule ApiaryWeb.RunComponents do
     doc: "%{n, …} of the version the run last reported, when known"
 
   attr :in_force, :map, required: true, doc: "%{n, rendered_at, …} of the version in force"
-  attr :last_seq, :integer, default: nil
+  attr :last_at, :any, default: nil, doc: "the time of the run's last event, when known"
   attr :class, :any, default: nil
 
   def drift(assigns) do
@@ -4992,7 +4990,7 @@ defmodule ApiaryWeb.RunComponents do
       id={@id}
       class={["q-drift tooltip tooltip-left q-tip-wide", @class]}
       tabindex="0"
-      data-tip={drift_tip(@reported, @in_force, @last_seq)}
+      data-tip={drift_tip(@reported, @in_force, @last_at)}
     >
       <.icon name="hero-exclamation-triangle-micro" class="size-[11px]" />{gettext("Behind v%{n}",
         n: @in_force.n
@@ -5004,13 +5002,13 @@ defmodule ApiaryWeb.RunComponents do
     """
   end
 
-  defp drift_tip(reported, in_force, last_seq) do
+  defp drift_tip(reported, in_force, last_at) do
     [
-      if(is_integer(last_seq) and last_seq > 0,
+      if(match?(%DateTime{}, last_at),
         do:
-          gettext("The run last reported %{version} at #%{seq}.",
+          gettext("The run last reported %{version} at %{time}.",
             version: version_words(reported),
-            seq: last_seq |> Integer.to_string() |> String.pad_leading(4, "0")
+            time: Format.time(last_at, seconds: true)
           ),
         else: gettext("The run last reported %{version}.", version: version_words(reported))
       ),

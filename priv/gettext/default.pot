@@ -3014,7 +3014,7 @@ msgstr[1] ""
 
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
-msgid "%{number}, projected through %{sequence}"
+msgid "%{number}, projected through %{time}"
 msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
@@ -3727,7 +3727,7 @@ msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{task} %{id} · listed at #%{sequence}"
+msgid "%{task} %{id} · listed at %{time}"
 msgstr ""
 
 #. A time and the abbreviation of its time zone: 14:03 UTC.
@@ -8440,7 +8440,7 @@ msgstr ""
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
 msgctxt "plain"
-msgid "Compared with the policy applied at %{sequence}: %{difference}"
+msgid "Compared with the policy applied at %{time}: %{difference}"
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
@@ -10337,6 +10337,31 @@ msgstr ""
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
 msgid "Events pruned"
+msgstr ""
+
+#: lib/apiary_web/components/run_page_components.ex
+#, elixir-autogen, elixir-format
+msgid "Events, in time order"
+msgstr ""
+
+#: lib/apiary_web/components/run_page_components.ex
+#, elixir-autogen, elixir-format
+msgid "Events, in time order; %{earlier} not loaded"
+msgstr ""
+
+#: lib/apiary_web/components/run_page_components.ex
+#, elixir-autogen, elixir-format
+msgid "Events, in time order; %{earlier} not loaded; %{later} not loaded"
+msgstr ""
+
+#: lib/apiary_web/components/run_page_components.ex
+#, elixir-autogen, elixir-format
+msgid "Events, in time order; %{later} not loaded"
+msgstr ""
+
+#: lib/apiary_web/components/run_page_components.ex
+#, elixir-autogen, elixir-format
+msgid "Events, oldest first"
 msgstr ""
 
 #: lib/apiary_web/components/adapter_components.ex
@@ -13069,7 +13094,7 @@ msgstr ""
 
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
-msgid "Keyboard shortcuts of the timeline"
+msgid "Keyboard shortcuts of the events list"
 msgstr ""
 
 #: lib/apiary_web/live/adapter_live/access_key.ex
@@ -13189,12 +13214,12 @@ msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
-msgid "Last event #%{sequence}, %{time} ago."
+msgid "Last event %{time} ago."
 msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
-msgid "Last event #%{sequence}."
+msgid "Last event at %{time}."
 msgstr ""
 
 #: lib/apiary_web/live/node_live/access_key.ex
@@ -15326,17 +15351,17 @@ msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
+msgid "No session events"
+msgstr ""
+
+#: lib/apiary_web/components/run_page_components.ex
+#, elixir-autogen, elixir-format
 msgid "No session events arrived. They come from the runtime's hooks over a local socket; when the socket is not working the run still has its connections."
 msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
 msgid "No session events arrived. They come from the runtime's hooks over a local socket; when the socket is not working the run still has its terminal and connections."
-msgstr ""
-
-#: lib/apiary_web/components/run_page_components.ex
-#, elixir-autogen, elixir-format
-msgid "No session timeline"
 msgstr ""
 
 #: lib/apiary_web/live/target_live/index.ex
@@ -16690,7 +16715,7 @@ msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
-msgid "Open the run's Timeline"
+msgid "Open the run's steps"
 msgstr ""
 
 #: lib/apiary_web/live/policy_live/show.ex
@@ -20335,31 +20360,6 @@ msgstr ""
 msgid "Session started"
 msgstr ""
 
-#: lib/apiary_web/components/run_page_components.ex
-#, elixir-autogen, elixir-format
-msgid "Session timeline, in sequence order"
-msgstr ""
-
-#: lib/apiary_web/components/run_page_components.ex
-#, elixir-autogen, elixir-format
-msgid "Session timeline, in sequence order; %{earlier} not loaded"
-msgstr ""
-
-#: lib/apiary_web/components/run_page_components.ex
-#, elixir-autogen, elixir-format
-msgid "Session timeline, in sequence order; %{earlier} not loaded; %{later} not loaded"
-msgstr ""
-
-#: lib/apiary_web/components/run_page_components.ex
-#, elixir-autogen, elixir-format
-msgid "Session timeline, in sequence order; %{later} not loaded"
-msgstr ""
-
-#: lib/apiary_web/components/run_page_components.ex
-#, elixir-autogen, elixir-format
-msgid "Session timeline, oldest first"
-msgstr ""
-
 #: lib/apiary_web/live/target_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Set %{variable} on the server to build this target's environment image. Until then, runs start in the pool's default image."
@@ -21001,7 +21001,7 @@ msgstr ""
 
 #: lib/apiary_web/live/user_live/settings.ex
 #, elixir-autogen, elixir-format
-msgid "Single keys such as / to search, [ to fold the sidebar and the run timeline's letters. Off, only shortcuts with ⌘ or Ctrl work, such as ⌘K and Ctrl+K to search. Kept on this browser."
+msgid "Single keys such as / to search, [ to fold the sidebar and the run page's letters. Off, only shortcuts with ⌘ or Ctrl work, such as ⌘K and Ctrl+K to search. Kept on this browser."
 msgstr ""
 
 #: lib/apiary_web/live/policy_live/views.ex
@@ -21211,11 +21211,6 @@ msgstr ""
 #: lib/apiary/runs/preparation.ex
 #, elixir-autogen, elixir-format
 msgid "Start the build"
-msgstr ""
-
-#: lib/apiary/runs/preparation.ex
-#, elixir-autogen, elixir-format
-msgid "Start the machine"
 msgstr ""
 
 #: lib/apiary_web/components/harness_components.ex
@@ -22329,12 +22324,12 @@ msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
-msgid "The bytes as the runtime wrote them, terminal escapes included, drawn at the columns they were recorded at. Nothing here is interpreted; the timeline is where the session is read."
+msgid "The bytes as the runtime wrote them, terminal escapes included, drawn at the columns they were recorded at. Nothing here is interpreted; the Steps tab is where the session is read."
 msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
-msgid "The bytes as the runtime wrote them, terminal escapes included, fitted to this box. Nothing here is interpreted; the timeline is where the session is read."
+msgid "The bytes as the runtime wrote them, terminal escapes included, fitted to this box. Nothing here is interpreted; the Steps tab is where the session is read."
 msgstr ""
 
 #: lib/apiary_web/live/stages_live/canvas.ex
@@ -23354,7 +23349,7 @@ msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
-msgid "The run last reported %{version} at #%{seq}."
+msgid "The run last reported %{version} at %{time}."
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
@@ -23381,7 +23376,7 @@ msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
-msgid "The run reloaded at #%{seq}."
+msgid "The run reloaded at %{time}."
 msgstr ""
 
 #: lib/apiary_web/live/run_live/show.ex
@@ -24239,23 +24234,23 @@ msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
-msgid "This run's events were pruned on %{date}, under the workspace's retention. The run keeps its header, its counts and its connections; the timeline and the log output are gone."
+msgid "This run's events were pruned on %{date}, under the workspace's retention. The run keeps its header, its counts and its connections; the events and the log output are gone."
 msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
-msgid "This run's log output was pruned on %{date}, under the workspace's retention. The timeline and the connections are whole."
+msgid "This run's log output was pruned on %{date}, under the workspace's retention. The events and the connections are whole."
 msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
-msgid "This run's session events could not be recorded: the %{wall} it ran behind runs inside a virtual machine. The run has a terminal and connections, and no session timeline."
+msgid "This run's session events could not be recorded: the %{wall} it ran behind runs inside a virtual machine. The run has a terminal and connections, and no session events."
 msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
-msgid "This run's session events could not be recorded: the %{wall} it ran behind runs inside a virtual machine. The run has connections and no session timeline."
+msgid "This run's session events could not be recorded: the %{wall} it ran behind runs inside a virtual machine. The run has connections and no session events."
 msgstr ""
 
 #: lib/apiary/runs/leaked_secrets.ex
@@ -25944,7 +25939,7 @@ msgstr ""
 
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
-msgid "With focus in the timeline"
+msgid "With focus in a list of events"
 msgstr ""
 
 #: lib/apiary_web/live/policy_live/show.ex
@@ -28940,7 +28935,7 @@ msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
-msgid "through #%{sequence}"
+msgid "through %{time}"
 msgstr ""
 
 #: lib/apiary_web/components/source_components.ex

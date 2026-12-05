@@ -278,7 +278,7 @@ defmodule ApiaryWeb.RunLive.ShowCleanUpTest do
       assert stays_row(lv) == "Machine stays registered"
     end
 
-    test "with a session, the Timeline is inside Run the agent, above the row", ctx do
+    test "with a session, the events are inside Run the agent, above the row", ctx do
       ended =
         ctx.scope
         |> node_fixture()

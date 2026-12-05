@@ -427,7 +427,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
         step: 1,
         fixer: :workspace_admin,
         text: "",
-        what: "Start the machine failed with exit code 1.",
+        what: "Start machine failed with exit code 1.",
         fix: "An admin of Storefront reads the cause in the step's output."
       }
 
@@ -440,7 +440,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
                1
 
       assert text(LazyHTML.query(html, "#prepare-machine-start #prepare-machine-cause")) ==
-               "Start the machine failed with exit code 1."
+               "Start machine failed with exit code 1."
 
       running = %{machine_step(parts()) | state: "running", exited_at: nil, duration_ms: nil}
 

@@ -60,7 +60,7 @@ defmodule ApiaryWeb.RunLive.ShowRunListTest do
     lv
   end
 
-  test "a run that ended has Start session 1 and Run the agent closed, with the Timeline inside",
+  test "a run that ended has Start session 1 and Run the agent closed, with the events inside",
        ctx do
     run = ctx.scope |> run_fixture() |> project!(prepared() ++ session() ++ ended())
     lv = open(ctx.conn, run_path(ctx.scope, run))
@@ -231,7 +231,7 @@ defmodule ApiaryWeb.RunLive.ShowRunListTest do
            )
   end
 
-  test "a version the run pushed is a Pushed row among the Timeline's rows by time, and shows live",
+  test "a version the run pushed is a Pushed row among the events by time, and shows live",
        ctx do
     pool = Apiary.NodesFixtures.pool_fixture(ctx.scope, name: "build-pool")
     %{access_key: key} = Apiary.AccessKeysFixtures.enrolled_key_fixture(ctx.scope, pool)

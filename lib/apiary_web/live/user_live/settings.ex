@@ -201,7 +201,7 @@ defmodule ApiaryWeb.UserLive.Settings do
             phx-mounted={JS.ignore_attributes(["aria-checked"])}
           >
             {gettext(
-              "Single keys such as / to search, [ to fold the sidebar and the run timeline's letters. Off, only shortcuts with ⌘ or Ctrl work, such as ⌘K and Ctrl+K to search. Kept on this browser."
+              "Single keys such as / to search, [ to fold the sidebar and the run page's letters. Off, only shortcuts with ⌘ or Ctrl work, such as ⌘K and Ctrl+K to search. Kept on this browser."
             )}
           </.switch>
         </SettingsComponents.part>

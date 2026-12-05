@@ -262,6 +262,8 @@ defmodule ApiaryWeb.RunLive.ShowTest do
 
       assert has_element?(lv, "#run-facts dt", "Policy") == security?()
       assert has_element?(lv, "#rail-policy", "Policy in force") == security?()
+      # The policy applied at sequence 4 is named by its time.
+      assert has_element?(lv, "[aria-labelledby=rail-policy] dd", clock(at(4))) == security?()
     end
   end
 
@@ -510,7 +512,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
              ]
     end
 
-    test "an old Details link lands on the Timeline with Details open", %{
+    test "an old Details link lands on the Steps tab with Details open", %{
       conn: conn,
       scope: scope
     } do
@@ -732,7 +734,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       assert runtime |> LazyHTML.query("span.font-mono") |> Enum.empty?()
     end
 
-    test "the run's crumb is the page on the Timeline and a link to it on the other tabs", %{
+    test "the run's crumb is the page on the Steps tab and a link to it on the other tabs", %{
       conn: conn,
       scope: scope
     } do
@@ -795,8 +797,8 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       run = projected(scope, [], registered(%{forager_version: "0.10.0"}))
       assert run.projected_sequence == 1
       {:ok, _lv, html} = page.(run)
-      assert html =~ ~r/projected through <span[^>]*>#0000</
-      refute html =~ "Last event #"
+      refute html =~ "projected through"
+      refute html =~ "Last event at"
 
       # Two events stored and not read yet: two, by either kind of run.
       started = %{"opened_by" => "session", "forager_version" => "0.10.0"}
@@ -818,7 +820,8 @@ defmodule ApiaryWeb.RunLive.ShowTest do
         assert run.projected_sequence == first + 1
         {:ok, _lv, html} = page.(run)
         refute html =~ "have arrived and are being read."
-        assert html =~ ~r/projected through <span[^>]*>#000#{first + 1}</
+        assert html =~ ~r/projected through <span[^>]*>#{clock(at(first + 1))}</
+        assert html =~ "Last event at #{clock(at(first + 1))}."
       end
     end
 
@@ -963,7 +966,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       assert has_element?(lv, "#e-98 .q-tct", "3 m 49 s")
       assert html =~ "exit 0"
       assert html =~ "End of the record. 102 events."
-      assert has_element?(lv, "ol#timeline[aria-label='Session timeline, oldest first']")
+      assert has_element?(lv, "ol#timeline[aria-label='Events, oldest first']")
       refute html =~ "aria-live=\"polite\" id=\"timeline\""
     end
 
@@ -1170,7 +1173,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
     end
   end
 
-  describe "the Timeline as an overview" do
+  describe "the events as an overview" do
     setup %{scope: scope} do
       %{run: demo(scope, "session-with-subagents")}
     end
@@ -1282,7 +1285,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       assert has_element?(lv, ~s([data-transcript][data-target="e-12"]))
     end
 
-    test "?seq= of an allowed connection while Connections inline is off stays on the Timeline",
+    test "?seq= of an allowed connection while Connections inline is off stays on the Steps tab",
          %{conn: conn, scope: scope} do
       main = %{"session_id" => "s"}
 
@@ -1651,7 +1654,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       assert has_element?(lv, "#terminal[phx-hook='Terminal']")
     end
 
-    test "an open Terminal tab leaves for the Timeline once the part is hidden from the reader",
+    test "an open Terminal tab leaves for the Steps tab once the part is hidden from the reader",
          %{conn: conn, scope: scope} do
       run = projected(scope, record())
       path = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}"
@@ -1751,8 +1754,8 @@ defmodule ApiaryWeb.RunLive.ShowTest do
 
       sentences = [
         {walled,
-         "This run's session events could not be recorded: the wall it ran behind runs inside a virtual machine. The run has connections and no session timeline.",
-         "This run's session events could not be recorded: the wall it ran behind runs inside a virtual machine. The run has a terminal and connections, and no session timeline."},
+         "This run's session events could not be recorded: the wall it ran behind runs inside a virtual machine. The run has connections and no session events.",
+         "This run's session events could not be recorded: the wall it ran behind runs inside a virtual machine. The run has a terminal and connections, and no session events."},
         {no_hooks,
          "No session events arrived. They come from the runtime's hooks over a local socket; when the socket is not working the run still has its connections.",
          "No session events arrived. They come from the runtime's hooks over a local socket; when the socket is not working the run still has its terminal and connections."}
@@ -1832,7 +1835,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
     end
 
-    test "the Timeline, the header and Details show no text of the session; each row keeps its label",
+    test "the events, the header and Details show no text of the session; each row keeps its label",
          %{conn: conn, scope: scope} do
       run = projected(scope, session_texts())
 
@@ -1864,7 +1867,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       refute has_element?(lv, "#e-11 .q-well")
 
       # The background task keeps its type and id, the notification its kind.
-      assert has_element?(lv, "#background-tasks", "shell b3f1 · listed at #0009")
+      assert has_element?(lv, "#background-tasks", "shell b3f1 · listed at #{clock(at(9))}")
       assert has_element?(lv, "#e-10 .q-k", "Notification")
       assert has_element?(lv, "#e-10", "idle_prompt")
 
@@ -1879,7 +1882,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       assert has_element?(lv, "#run-args", "n/a")
     end
 
-    test "a Timeline open when the Terminal is hidden builds its rows again, without the texts",
+    test "a Steps tab open when the Terminal is hidden builds its rows again, without the texts",
          %{conn: conn, scope: scope} do
       :ok = Apiary.EditionStubs.HidesNamed.put([])
       run = projected(scope, session_texts())
@@ -2270,7 +2273,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       assert html =~ "1 task"
       assert html =~ "still running in the background"
       assert html =~ "pytest tests/checkout -q"
-      assert html =~ "shell b3f1 · listed at #0004"
+      assert html =~ "shell b3f1 · listed at #{clock(now)}"
 
       project_more(run, [
         {5, "run.exited", %{"state" => "succeeded", "exit_code" => 0, "duration_ms" => 30_000},
@@ -2414,7 +2417,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
 
         assert has_element?(
                  lv,
-                 "ol#timeline[aria-label='Session timeline, in sequence order; 548 earlier events not loaded; 52 later events not loaded']"
+                 "ol#timeline[aria-label='Events, in time order; 548 earlier events not loaded; 52 later events not loaded']"
                )
       end
     end
@@ -2471,7 +2474,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
 
       assert has_element?(
                lv,
-               "ol#timeline-run-start[aria-label='Session timeline, in sequence order; 100 later events not loaded']"
+               "ol#timeline-run-start[aria-label='Events, in time order; 100 later events not loaded']"
              )
     end
 
@@ -2506,7 +2509,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
 
       assert has_element?(
                lv,
-               "ol#timeline[aria-label='Session timeline, in sequence order; 99 earlier events not loaded']"
+               "ol#timeline[aria-label='Events, in time order; 99 earlier events not loaded']"
              )
     end
 
@@ -2539,7 +2542,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       assert has_element?(lv, "#timeline-later", "Load newer")
       refute has_element?(lv, "#timeline-later", "later event")
 
-      assert has_element?(lv, "ol#timeline[aria-label='Session timeline, in sequence order']")
+      assert has_element?(lv, "ol#timeline[aria-label='Events, in time order']")
     end
 
     # Loading by scrolling (`phx-viewport-top` and `-bottom`) puts LiveView's InfiniteScroll
@@ -2729,7 +2732,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       refute has_element?(lv, "#e-3 .q-tr-ln", "line 4")
     end
 
-    test "a Timeline text links to its line in the Transcript", %{conn: conn, scope: scope} do
+    test "an event's text links to its line in the Transcript", %{conn: conn, scope: scope} do
       run = projected(scope, runtime_record())
 
       {:ok, lv, _html} =
@@ -3199,7 +3202,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
     end
   end
 
-  describe "the Timeline's subagents" do
+  describe "the subagents in the list of events" do
     # Two subagents at once: Explore (a1) finishes at 9, general-purpose (a2) runs. Each
     # has a text the Timeline lists; the Task calls that start them are the Terminal's only.
     defp two_subagents(scope) do
@@ -3464,7 +3467,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       refute has_element?(lv, "#new-events.q-newpill-show")
     end
 
-    test "a subagent opens and closes inside a window in the middle of the Timeline",
+    test "a subagent opens and closes inside a window in the middle of the events",
          %{conn: conn, scope: scope} do
       a1 = agent("a1", "Explore")
       main = %{"session_id" => "s"}
@@ -3724,7 +3727,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       ids = timeline_ids(lv)
       assert length(ids) == 104 and Enum.take(ids, 4) == ~w(e-1 e-3 e-4 e-906)
       refute has_element?(lv, "#timeline-later")
-      assert has_element?(lv, "ol#timeline[aria-label='Session timeline, oldest first']")
+      assert has_element?(lv, "ol#timeline[aria-label='Events, oldest first']")
 
       # Opened: 1,005 rows; the window keeps its start and what the page keeps.
       lv |> element("#e-4 .q-sub-caret") |> render_click()
@@ -3771,7 +3774,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
 
       assert html =~ "Ended"
       assert html =~ "chunks"
-      assert html =~ "through #0101"
+      assert html =~ "through #{clock(event_time(run, 101))}"
       assert html =~ "The bytes as the runtime wrote them"
       assert has_element?(lv, "#terminal[data-sized='false'] [data-wrap]")
       refute has_element?(lv, "#terminal[data-cols]")
@@ -3888,7 +3891,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       html = flush(lv)
 
       assert_push_event(lv, "log_advanced", %{through: 4})
-      assert html =~ "through #0004"
+      assert html =~ "through #{clock(now)}"
       assert html =~ "2 chunks"
     end
 
@@ -4594,7 +4597,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
 
       assert has_element?(
                lv,
-               "ol#timeline[aria-label='Session timeline, in sequence order; 100 later events not loaded']"
+               "ol#timeline[aria-label='Events, in time order; 100 later events not loaded']"
              )
 
       {:ok, lv, _html} =
@@ -4602,12 +4605,12 @@ defmodule ApiaryWeb.RunLive.ShowTest do
 
       assert has_element?(
                lv,
-               "ol#timeline[aria-label^='Session timeline, in sequence order; 100 earlier events not loaded']"
+               "ol#timeline[aria-label^='Events, in time order; 100 earlier events not loaded']"
              )
 
       lv |> element("#timeline-earlier") |> render_click()
       assert has_element?(lv, "#run-announcer", "100 earlier events loaded.")
-      assert has_element?(lv, "ol#timeline[aria-label='Session timeline, oldest first']")
+      assert has_element?(lv, "ol#timeline[aria-label='Events, oldest first']")
     end
 
     test "the terminal offers the log as text and a polite place for a summary; xterm's reader mode is never on",
@@ -5305,6 +5308,18 @@ defmodule ApiaryWeb.RunLive.ShowTest do
     |> LazyHTML.query("#run-facts > dt")
     |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
   end
+
+  # A time as the run page writes an event's time, to the second.
+  defp clock(at), do: ApiaryWeb.Format.time(at, seconds: true)
+
+  # The time of the run's event with this sequence.
+  defp event_time(run, sequence),
+    do:
+      Repo.one(
+        from e in Apiary.Runs.Event,
+          where: e.run_id == ^run.id and e.sequence == ^sequence,
+          select: e.time
+      )
 
   # The value of the rail's Run section after the term `term`: the `dd` that follows its `dt`.
   defp rail_value(lv, term) do

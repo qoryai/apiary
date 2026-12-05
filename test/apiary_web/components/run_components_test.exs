@@ -719,6 +719,27 @@ defmodule ApiaryWeb.RunComponentsTest do
     end
   end
 
+  describe "the drift mark's tip" do
+    test "names the time of the run's last event, and no time while there is none" do
+      in_force = %{n: 2, rendered_at: ~U[2026-03-04 21:00:00Z]}
+
+      tip = fn assigns ->
+        LazyHTML.from_fragment(render_component(&RunComponents.drift/1, assigns))
+      end
+
+      [with_time] =
+        LazyHTML.attribute(
+          tip.(reported: %{n: 1}, in_force: in_force, last_at: ~U[2026-03-04 21:59:14Z]),
+          "data-tip"
+        )
+
+      assert with_time =~ "The run last reported v1 at 21:59:14. V2 has been in force since"
+
+      [without] = LazyHTML.attribute(tip.(reported: %{n: 1}, in_force: in_force), "data-tip")
+      assert without =~ "The run last reported v1. "
+    end
+  end
+
   describe "duration, times and offsets" do
     test "formats" do
       assert RunComponents.format_duration_ms(41) == "41 ms"

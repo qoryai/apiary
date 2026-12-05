@@ -624,7 +624,7 @@ defmodule ApiaryWeb.RunPageComponentsTest do
     end
   end
 
-  describe "the Timeline as an overview of the run" do
+  describe "the events as an overview of the run" do
     defp at(seconds), do: DateTime.add(@t0, round(seconds * 1000), :millisecond)
 
     defp event(sequence, type, data),

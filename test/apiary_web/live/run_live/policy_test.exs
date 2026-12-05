@@ -254,6 +254,7 @@ defmodule ApiaryWeb.RunLive.PolicyTest do
 
       # A target no other system has is named by its path alone.
       assert text(view, "#run-drift") == "Behind v1 · acme/shop"
+
       notice = text(view, "#run-behind")
       assert notice =~ "It last reported v#{baseline.version} of the workspace's policy"
       assert notice =~ " acme/shop's v1"
@@ -473,7 +474,11 @@ defmodule ApiaryWeb.RunLive.PolicyTest do
       assert text(view, "#e-30-reload") =~
                "The gateway fetched a new run configuration after Qory Apiary's answer named a new digest."
 
-      assert text(view, "#e-30-reload") =~ "#0003 : 1 host added, none removed."
+      # The policy compared with is named by its time, a link to it.
+      assert text(view, "#e-30-reload") =~
+               ~r/applied at \d\d:\d\d:\d\d : 1 host added, none removed\./
+
+      assert has_element?(view, ~s(#e-30-reload a[href*="seq=3"]))
 
       assert text(view, "#e-30-reload") =~
                "Connections before this item were decided by v#{v1.version} of the workspace's policy."
@@ -945,7 +950,7 @@ defmodule ApiaryWeb.RunLive.PolicyTest do
       assert line =~ "In force in this run"
 
       assert line =~ "Allowed for this repository in v#{new.version} · of acme/shop"
-      assert line =~ "The run reloaded at #0030."
+      assert line =~ "The run reloaded at #{ApiaryWeb.Format.time(time, seconds: true)}."
       assert text(view, "#cx-#{id}-after a#cx-#{id}-after-rule") == "Show the rule"
 
       # a row that was never denied is not one a rule answered: it can be denied
@@ -983,7 +988,7 @@ defmodule ApiaryWeb.RunLive.PolicyTest do
 
       line = text(view, "#cx-#{id}-after")
       assert line =~ "In force in this run"
-      assert line =~ "The run reloaded at #0030."
+      assert line =~ ~r/The run reloaded at \d\d:\d\d:\d\d\./
     end
 
     test "a run that takes no policy from here is not promised a reload", %{
