@@ -1,0 +1,5 @@
+{
+  "state": "failed",
+  "reason": "build_config_missing",
+  "exit_code": 1
+}

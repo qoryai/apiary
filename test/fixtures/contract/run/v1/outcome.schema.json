@@ -70,7 +70,7 @@
         },
         {
           "const": "prebuilt_image_too_large",
-          "description": "The image that the build in the run made from the target is larger than largest_prebuilt_image_bytes of the build in the run documents, measured before qory adds its layer, so qory removes the image."
+          "description": "Repository side: the image that the build in the run made from the target is larger than largest_prebuilt_image_bytes of the build in the run documents, measured before qory adds its layer, so qory removes the image."
         },
         {
           "const": "push_not_recorded",
@@ -78,7 +78,7 @@
         },
         {
           "const": "environment_image_missing",
-          "description": "The environment image of the build in the run, build.environment_image of the run documents, is not in the registry."
+          "description": "Qory side: the environment image of the build in the run, build.environment_image of the run documents, is not in the registry."
         },
         {
           "const": "push_head_changed",
@@ -126,7 +126,23 @@
         },
         {
           "const": "prebuild_failed",
-          "description": "The build in the run failed: its build, the pull of its base image, or the push or verification of the image it built."
+          "description": "The build in the run failed. This is the code of builds recorded before build_config_missing, build_config_refused, build_commands_failed and build_platform_failed. A qory that has these codes never sends it."
+        },
+        {
+          "const": "build_config_missing",
+          "description": "Repository side: the target has no environment configuration at the head of the default branch, such as no .devcontainer/devcontainer.json."
+        },
+        {
+          "const": "build_config_refused",
+          "description": "Repository side: the configuration asks for something the build does not take, such as dockerComposeFile, neither image nor build, or features that need host access."
+        },
+        {
+          "const": "build_commands_failed",
+          "description": "Repository side: the build that the configuration describes failed: the RUN steps of the Dockerfile or the features, the lifecycle commands, or a base image named in the configuration that is not found or is refused. A missing build.environment_image has the code environment_image_missing."
+        },
+        {
+          "const": "build_platform_failed",
+          "description": "Qory side: a step that Qory runs failed: the push or the verification of the built image, the docker build of qory's tools step, the gateway refusing or not answering the build join or the image switch, a pool build image without the build tool or with the wrong version, a wrong pool.registry, a refused build.environment_image, or the run's authorities. An unreachable registry, a rate limit or a network failure during the pull of a base image has this code, and so has any cause that qory cannot place."
         },
         {
           "const": "next_session_failed",
