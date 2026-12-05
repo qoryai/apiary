@@ -175,19 +175,22 @@ defmodule Apiary.Dispatches.Built do
   # check/2 is the check of `data`, the data of the report of `run`, that `record/1`
   # makes before it stores the image (the moduledoc), the one check both use: `:ok`, or
   # `{:refused, why}`. It reads the run's run of the queue, without a lock, the data and
-  # the run's documents, and logs nothing.
+  # the run's documents, and logs nothing. A run's page also checks the report of a run
+  # of the step `prebuild` from before with it, whose documents have the destinations at
+  # their top level: `record/1` stores nothing of such a run.
   @doc false
   @spec check(Run.t(), map) :: :ok | {:refused, refusal}
   def check(%Run{} = run, data) do
-    case checked(run, data) do
+    case checked(run, data, &shown/1) do
       {:ok, _dispatch_run, _build} -> :ok
       {:refused, _why} = refused -> refused
     end
   end
 
-  # The run's run of the queue and the build, or why the report is refused.
-  defp checked(%Run{dispatch_run_id: id} = run, data) do
-    with %DispatchRun{} = dispatch_run <- is_binary(id) && building(id),
+  # The run's run of the queue, read by `read`, and the build, or why the report is
+  # refused.
+  defp checked(%Run{dispatch_run_id: id} = run, data, read \\ &building/1) do
+    with %DispatchRun{} = dispatch_run <- is_binary(id) && read.(id),
          {:ok, build} <- build(data),
          :ok <- placed(run, build) do
       {:ok, dispatch_run, build}
@@ -218,6 +221,16 @@ defmodule Apiary.Dispatches.Built do
     Repo.one(
       from d in DispatchRun,
         where: d.id == ^id and d.step != ^@prebuild and not is_nil(d.environment_ref),
+        where: fragment("? IN ('handed_over', 'ended')", d.state),
+        where: not is_nil(d.pool_id) and not is_nil(d.source_collection_id)
+    )
+  end
+
+  # `building/1`, or a run of the step `prebuild` from before, for a run's page.
+  defp shown(id) do
+    Repo.one(
+      from d in DispatchRun,
+        where: d.id == ^id and (d.step == ^@prebuild or not is_nil(d.environment_ref)),
         where: fragment("? IN ('handed_over', 'ended')", d.state),
         where: not is_nil(d.pool_id) and not is_nil(d.source_collection_id)
     )
@@ -291,27 +304,31 @@ defmodule Apiary.Dispatches.Built do
   # The destinations in the `build` of the documents the claim sent the run: `{:ok,
   # image_destination, environment}`, with `{:destination, place}` or `{:image, image}`,
   # or :error.
+  # A run of the step `prebuild` from before had them at the top level of its documents.
   defp destinations(%Run{run_documents: documents}) when is_binary(documents) do
     case Jason.decode(documents) do
-      {:ok, %{@build => %{"image_destination" => image_destination} = decoded}}
-      when is_binary(image_destination) ->
-        case decoded do
-          %{"environment_destination" => place} when is_binary(place) ->
-            {:ok, image_destination, {:destination, place}}
-
-          %{"environment_image" => image} when is_binary(image) ->
-            {:ok, image_destination, {:image, image}}
-
-          _neither ->
-            :error
-        end
-
-      _no_destination ->
-        :error
+      {:ok, decoded} when is_map(decoded) -> sent(Map.get(decoded, @build, decoded))
+      _no_documents -> :error
     end
   end
 
   defp destinations(%Run{}), do: :error
+
+  defp sent(%{"image_destination" => image_destination} = decoded)
+       when is_binary(image_destination) do
+    case decoded do
+      %{"environment_destination" => place} when is_binary(place) ->
+        {:ok, image_destination, {:destination, place}}
+
+      %{"environment_image" => image} when is_binary(image) ->
+        {:ok, image_destination, {:image, image}}
+
+      _neither ->
+        :error
+    end
+  end
+
+  defp sent(_no_destination), do: :error
 
   # What the run reported of its environment image, as the documents set it: its place
   # for a destination, the image itself for the image the build started from.

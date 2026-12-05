@@ -481,12 +481,14 @@ gateway's secrets request:
 
 - `Apiary.Runs.SecretsRequest` calls `Apiary.Access.check/3` with `secret.seal` and the run,
   for a request for one or more of the run's model keys. A key that fails gets `404`. A
-  request for the registry alone takes no action.
+  request for the registry's credentials alone, `registry` and, for a run that builds its
+  environment image, `registry_build`, takes no action.
 - `Apiary.Runs.WorkCredential` calls it with `run_credential.issue` and the run, before the
   call to the adapter and again as it records the credential. A key that fails the first
   check gets `404`, with no call to the adapter and no Activity entry.
 
-While `factory` is off and `registry` is on, a request for the registry alone gets `200`.
+While `factory` is off and `registry` is on, a request for the registry's credentials
+alone gets `200`.
 A request for the work entry or the push entry gets that `404`, even for a run made while
 `factory` was on.
 A request for a model key gets `409` `credentials_differ`, because no model key exists
@@ -871,7 +873,8 @@ for each other and never on each other at once:
    A write of a time limit (`Apiary.TimeLimits`) takes the security policy's order, then
    the limit's row `FOR UPDATE`.
    The claim of a run of the step `workflow` (`Apiary.Dispatches.RunSettings`) holds the
-   pool's row, the gateway's row, the environment records, the run of the queue and its dispatch
+   pool's row, the gateway's row, the run of the queue, the environment record it makes
+   for a run it gives the build of its target's image, and the run's dispatch
    (`Apiary.Dispatches.Slots`), then reads the choices and their fallbacks without a lock,
    then takes the rows of the providers they name, as a provider or a fallback,
    `FOR SHARE`, by id, then the rows of those providers' keys' secrets `FOR SHARE`, by id.

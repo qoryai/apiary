@@ -366,10 +366,13 @@ round of that loop, its body and the longest count of the entries after it, coun
 way. A restart counts as a round of the loop it restarts, also after a later loop ran again on
 a new version of its input, so a loop runs at most its round limit of rounds and this count
 covers every run. The count whose sessions take the longest is the run's. A run of one
-Explore session of 15 minutes has 25 + 30 + 15 + 90 = 160 minutes. A prebuild has 100
-minutes, and a run with no time limit 1480: the attach window and the backstop the attach
-sets, so a run that attaches at the end of the window keeps its whole backstop. The
-dispatch keeps it (`dispatches.machine_lifetime_minutes`). A claim may have
+Explore session of 15 minutes has 25 + 30 + 15 + 90 = 160 minutes. A run with no time
+limit has 1480: the attach window and the backstop the attach sets, so a run that
+attaches at the end of the window keeps its whole backstop. A run the claim gives the
+build of its target's environment image (A run that builds its environment image, below)
+has 4500 seconds more for the build (`Apiary.Dispatches.RunEnd.build_seconds/0`), at most
+the contract's most, 10080: 235 minutes for that Explore run, and 1555 with no time
+limit. The dispatch keeps it (`dispatches.machine_lifetime_minutes`). A claim may have
 `offers`, 1 to 64 `machine_spec`s: the machines the pool can start. Qory Apiary keeps the
 offers of the pool's latest claim (`nodes.offers`, null for a claim without them). A pool
 that sends offers takes only a run whose machine type one of them fits (each number at least the
@@ -380,7 +383,7 @@ the type that was the default then (`dispatch_runs.machine_type_was_default`), o
 queued before machine types, and the answer has neither, so the starter uses its default
 machine type. A run queued before machine types has no spec and is of the default type.
 The documents of every run of the step `workflow` have `run_settings`, a stage's runs among
-them, as the run contract requires (`documents.schema.json`); a prebuild's have none.
+them, as the run contract requires (`documents.schema.json`).
 `runtime` and `model` come from the first model choice in this order
 (`Apiary.ModelChoices.Resolution`): a locked choice of the workspace, the workflow's choice
 at the run's target, the target's choice, the workflow's choice at the workspace, the
@@ -444,49 +447,30 @@ workspace, and a gateway that may not serve the run's workspace, are refused
 The claim registers the run, in the claim's transaction, with the run of the queue and
 its dispatch held, through the gateway the pool's choice resolves to: the run's `run_id`
 is the one the run of the queue was given, and so is its instance id; its labels and its
-run variables come from the target, the work item's or the prebuild's collection's, with
-the variables its workspace and target resolve to when the claim registers it
-(`Apiary.Variables.for_run/2`; a prebuild gets none of them, because its image is shared by
-the organisation's workspaces), each under the name as typed: in a walled run, Forager
+run variables come from the work item's target, with the variables its workspace and
+target resolve to when the claim registers it (`Apiary.Variables.for_run/2`), a run that
+builds its environment image included, each under the name as typed: in a walled run, Forager
 gives the agent only the names that begin with `AGENT_`, with the prefix removed once
 (`AGENT_TEST_USER` reaches the agent as `TEST_USER`), and gives the setup container every
 variable, with `AGENT_` removed and a variable without the prefix of the same name winning;
 a setup inside the agent's container receives only the agent's variables, and
 `QORY_RUN_SYSTEM` and `QORY_RUN_REPOSITORIES` reach both, unprefixed (the description of
 `variables` in the contract's `run-configuration.schema.json`, at Forager's commit
-`42f0a413`); and what it is about from the step and the work item, never from the request;
-a prebuild's input is the `environment_ref` its run of the queue was queued for. The claim
+`42f0a413`); and what it is about from the step and the work item, never from the
+request. The claim
 encodes the run's documents once (the run contract's `documents.schema.json`: `step`,
 `domain`, `access` (`read`, `write-no-push` or `write`) and `target` together or neither,
 `subject`, the run's work item, `trigger`, set to `take_in` on the run that a take in
 starts and on its requeues after a missing image or a pause, `run_settings`, `workflow` and
-`harness_hidden` together or none, and `inputs`) and keeps the bytes on the registered
+`harness_hidden` together or none, `build` with `must_understand` for a run that builds its
+environment image (below), and `inputs`) and keeps the bytes on the registered
 run (`runs.run_documents`); every
 redemption of the run code answers them as they are. The 201 of that redemption takes at
 most 1 MiB, what the gateway's relay passes back: the claim measures the rest of the 201
 with a run key of the run's grant and the server's keys, keeps 1,024 bytes free for a
 second server key, and gives the documents the rest; the input of a run of the step
 `workflow` leaves out its oldest comments to fit, and a claim whose documents cannot fit is
-`503` `unavailable`. A prebuild's documents have its destinations in the instance's registry:
-`image_destination`, `<QORY_REGISTRY>/<instance>/<organisation>/targets/<target>`, and
-`environment_destination`,
-`<QORY_REGISTRY>/<instance>/<organisation>/environments/<key>`, or, where an environment
-record of the organisation has an image under that name, `environment_image`, that image
-by its digest (`Apiary.Registry.RunAccess`). They are the names the run's registry
-tokens grant. Where an instance admin saved a largest prebuilt image in Instance settings
-› Configuration, a prebuild's documents also have `largest_prebuilt_image_bytes`, that
-number of GB at the claim times 1,000,000,000; with none saved, and on any other run, the
-member is absent. Prebuilds run only on an instance with a registry
-(`Apiary.Registry.configured?/0`): the `registry` feature on, and `QORY_REGISTRY` set to
-an address whose host has a dot or a port, or is `localhost`. On any other instance no
-prebuild is queued or claimed, no run waits for one, and a run of the step `workflow`
-starts in its pool's default image; a prebuild queued before stays waiting. The instance's
-registry name, the `<instance>` part, is made at the first claim of a prebuild where it is not
-made yet; a claim where it cannot be made is `503` `unavailable`. A prebuild of a
-workspace that serves no run configuration is given, at its attach, the workspace's
-default policy, in `observe` with no rules, composed with the registry's members; where
-that document cannot be composed, its attach is `503` `unavailable`. The registered run
-has no run key. The claim answers `run_code`: a run code, `qecr_` and 26 characters,
+`503` `unavailable`. The registered run has no run key. The claim answers `run_code`: a run code, `qecr_` and 26 characters,
 then `.` and the fingerprint of the instance's key, which the machine redeems once at
 enrolment for the run key, within 15 minutes of the claim (Enrolment). The registered
 run keeps the gateway the pool's choice resolved to (`runs.gateway_id`): the code is
@@ -499,17 +483,102 @@ claims nothing. A claim Qory Apiary cannot make, a run key that cannot be made f
 gateway's address among the causes, is `503` `unavailable`, after which nothing was
 written. When what the run is made from can no longer be formed, Qory Apiary ends the
 run of the queue and its dispatch in the claim's transaction and claims the next run
-that waits: a prebuild's collection ended, moved to another workspace, unassigned or
-left without a target (`collection_ended`), a prebuild of an `environment_ref` its
-collection no longer has (`superseded`), run variables that break their rules for the
-target, or, for a run of a work item, more variables of its workspace and target than a run
-takes, 126 names or 64 KiB (`variables_invalid`), a work item whose ticket is no longer kept
-(`ticket_gone`), or an input that breaks the explore contract's rules for it, or a work
-item with no target in a domain that requires one (`inputs_invalid`).
+that waits: run variables that break their rules for the target, or more variables of
+its workspace and target than a run takes, 126 names or 64 KiB (`variables_invalid`), a
+work item whose ticket is no longer kept (`ticket_gone`), or an input that breaks the
+explore contract's rules for it, or a work item with no target in a domain that requires
+one (`inputs_invalid`).
+
+**A run that builds its environment image.** No run is queued to build an image ahead of
+the runs that need it: a listing, an assign, a new node pool and a Rebuild queue no run.
+A run needs an environment image when it is a run of a work item whose target a live
+collection of the workspace names with an `environment_ref`, in a workspace whose domain
+has environment images (`Apiary.Lingo.Domain.prebuilds?/1`, the software domain), on an
+instance with a registry. The first such
+run that a pool's claim takes while no image serves its target on that pool and no other
+run builds it is given the build (`Apiary.Environments.claim_image/2`). An image serves a target on a
+pool when a record of the pool for a live collection of the workspace with that target is
+not stale and its `built_ref` is the collection's `environment_ref`. Any run of the step
+`workflow` may be given the build, whatever its stage; it keeps the machine type it was
+queued on. The claim writes on its run of the queue the collection it builds for, the
+first named collection of the target by id (`source_collection_id`), the pool
+(`pool_id`) and the collection's `environment_ref`, with `environment_ref_at`, the claim's
+time: these mark the run as one that builds (`Apiary.Dispatches.DispatchRun.builds?/1`).
+It makes the environment record of that collection and pool where there is none
+(`Apiary.Environments.make_record/2`, `ON CONFLICT DO NOTHING`), so the run's end can
+record a failure on it. A claim of a run that builds nothing clears the three columns. The
+claim holds the pool's row `FOR NO KEY UPDATE`, so two claims of one pool take turns and
+never give two runs the same build, and the unique index `dispatch_runs_live_build_index`
+allows one run claimed or handed over per collection, pool and `environment_ref`. A run
+whose lease lapses, or that a release gives back, waits again and records no failure:
+waiting, it holds no run, and the next claim gives the build again.
+
+A member's Rebuild of a target (`Apiary.Environments.rebuild/2`, the action
+`target.rebuild_environment`) queues no run: for each live collection of the target's
+workspace with the target and an `environment_ref`, and each live node pool of that
+workspace, it marks the record stale (`environments.stale_at`) where it keeps an image and
+is not stale yet. A stale image serves no run, so the next run of the target that a claim
+of each pool takes builds the image again, changed or not. The Rebuild writes one audit
+entry about the target with the count of records it marked, and none when it marked
+none. It holds the connections and then the collections `FOR SHARE`, by id, then their
+records `FOR UPDATE`, by collection and then pool, in one statement.
+
+The documents of a run that builds have `build`, after `deliver` and before `inputs`
+(`ApiaryWeb.Contract.DispatchAnswer`): `environment_ref`, the ref it builds;
+`image_destination`, `<QORY_REGISTRY>/<instance>/<organisation>/targets/<target>`; and
+`environment_destination`, `<QORY_REGISTRY>/<instance>/<organisation>/environments/<key>`,
+or, where an environment record of the organisation has an image under that name,
+`environment_image`, that image by its digest (`Apiary.Registry.RunAccess.destinations/1`).
+They are the names the run's registry tokens grant. Where an instance admin saved a
+largest prebuilt image in Instance settings › Configuration, `build` also has
+`largest_prebuilt_image_bytes`, that number of GB at the claim times 1,000,000,000; with
+none saved the member is absent. With `build`, the documents have `must_understand`
+listing `/build`, so a machine that cannot build refuses the run instead of starting it
+without its image. No other run has either member. The run's target is made in its
+workspace where the workspace has no row of it, as the target image's name is made from
+the target's public id. The instance's registry name, the `<instance>` part, is made at
+the first claim that gives a build where it is not made yet; a claim where it cannot be
+made, or where the run builds no image for its target as its registry rights read it, is
+`503` `unavailable`. The registered run is given no image (`runs.configured_image` nil)
+and its run configuration names none: its gateway switches the run to the image it
+built. A run that builds in a workspace that serves no run configuration is given, at its
+attach and on its reloads, the workspace's default policy, in `observe` with no rules,
+composed with the registry's members; where that document cannot be composed, its attach
+is `503` `unavailable`. Its attach adds 4500 seconds to its backstop
+(`Apiary.Dispatches.RunEnd.build_seconds/0`, Liveness), and its claim adds them to its
+machine's lifetime (`max_lifetime_minutes`, above).
+
+A run builds only on an instance with a registry (`Apiary.Registry.configured?/0`): the
+`registry` feature on, and `QORY_REGISTRY` set to an address whose host has a dot or a
+port, or is `localhost`. On any other instance no claim gives a build, no run is held for
+one, and a run of the step `workflow` starts in its pool's default image.
+
+**A run's registry credentials.** A run through a gateway on an instance with the
+`registry` feature has the host credential `registry` in its run configuration
+(`Apiary.Registry.RunAccess`, `Apiary.Registry.Credential`): `scheme` `basic`, the run's
+public id as `username`, the host of the instance's public URL and the path
+`/registry/token`. Its tokens may pull its target's image name. A run that builds also has
+`registry_build`, with `build_only: true` and the user name `<public id>.build`, whose
+secret is made and sealed apart from the first and stored as its SHA-256 in
+`runs.registry_build_credential_sha256`. Only `registry_build` tokens may push: to the
+target's image name, and to the environment image's name while no environment record has
+that image; once one has, they may only pull it. Its push ends once the run has a stored `dev.qory.run.built` or
+`dev.qory.session.started` event, whichever comes first; it then may pull its target's
+image name alone. The `registry_build` entry comes from the claim alone, never from the
+run's events or its target's names, so it stays in the run's configuration for the whole
+run, a reload after `dev.qory.run.built` included: Forager refuses a reload whose
+credentials differ from the run's start, and leaves the entry out of its proxy from the
+run's image switch on. Every run with the `registry` credential and a target has the
+path rules `/v2/T/manifests/sha256:*`,
+`/v2/T/blobs/*` and `/v2/T/referrers/*` for its target's image name `T`. A run that builds
+also has `/v2/T/manifests/<run id>`, the tag it pushes, and the same four rules for its
+environment image's name, whether it may push there or only pull.
+`/registry/token` answers a token that grants push with `expires_in` 120 and a token
+that grants no push with 900 (`Apiary.Registry.Token.lifetime_seconds/1`), so a push
+right that ends during the run lasts at most 120 seconds more.
 
 **The run's harness.** The documents of a run of the step `workflow` have `workflow` and
-`harness_hidden` together, or neither; a prebuild's have neither, and none of
-`target_version` and `harness`. A test work item's run has the workflow of the built-in
+`harness_hidden` together, or neither. A test work item's run has the workflow of the built-in
 harness (`Apiary.Harnesses.Builtin`), whatever the stacks. With the workflow model on, a
 run of a stage has the workflow of its stage entry (`Apiary.Stages.run_workflow/1`),
 whatever the stacks. For any other run, `workflow` is the workflow of the one stored
@@ -591,8 +660,7 @@ another pool's, or a key the action is refused to, one answer; `410` `gone` for 
 dispatch that ended; `409` `lease_expired` for a dispatch not handed over that is stale
 or past its `lease_until`; and `503` `unavailable` last, after which nothing was written.
 A lease that lapsed unswept is freed first, and that is committed: the run waits in its
-queue again, or a prebuild ends `superseded` while another prebuild of its collection,
-pool and `environment_ref` waits, and is answered `410` `gone`. A dispatch handed over accepts `dispatched`
+queue again, and is answered `410` `gone`. A dispatch handed over accepts `dispatched`
 whatever its `lease_until`, and records only the first one: its time, its `external_*` and its
 `machine_type`. When a run
 leaves the claim other than by its handover, its lease lapsing or a release ends its
@@ -605,7 +673,7 @@ waits again as a new queued run with the next number.
 Once handed over, such a run ends with its registered run, in one of three ways, the first
 to come deciding (`Apiary.Dispatches.RunEnd`): its `dev.qory.run.exited` once folded,
 whatever its state, ends it `run_ended`; a `dev.qory.run.refused` once folded ends it
-`run_refused`, for a run that is not a prebuild; and the lost-run check ends it `lost`
+`run_refused`; and the lost-run check ends it `lost`
 when its gateway never attached it by its `attach_by`, when it has no exit by its
 backstop (Liveness), or when it went
 600 seconds without a heartbeat after its attach and before an exit: with the gateway
@@ -613,24 +681,38 @@ down, no exit reaches Qory Apiary, and that end frees the slot. A heartbeat stor
 not yet folded counts by its arrival. Such a silent run is `lost` for good: its registered
 run is set `lost` and its backstop moved back to the end of its silence, and no heartbeat
 or start folded after that end brings it back, whenever it arrived; its exit still changes
-the record. A
-prebuild the lost-run check ends `lost` records that end as its last build's failure on
-the environment record of its collection and of the pool that claimed it, `lost` at its
-`attach_by` or after its silence and `timed_out` at its backstop, with no reason. A
-prebuild its exit ends, `run_ended`, records it there too when the exit's state is
-`failed` or `lost`, as that state, with no reason; any other exit records no failure. The
-record keeps its last good build. While the prebuild's `environment_ref` is still its
-collection's, the first loss of that ref (`lost`) queues one more prebuild of it for
-the pool; a `failed` exit, a `timed_out` end or a second loss ends the runs held for
-that build `build_failed`, with the outcome `error`, unless another live pool keeps an
-image of the target from its collection's `environment_ref`; a prebuild of another pool,
-in any state, keeps no run held, and a run that comes to wait later is held again (see
-the hold below). The
-check and the projection's end hold the target's collections `FOR SHARE`, the work
-items whose runs wait for the build `FOR KEY SHARE`, then that record `FOR UPDATE`,
-before the run of the queue, as a release holds the record; a prebuild whose
-`environment_ref` is older than the record's image's records no failure, and ends all the
-same; so does a prebuild whose reported image is the record's. Its dispatch ends with it,
+the record.
+
+A run that builds its environment image and whose image was not recorded ends as any run
+does, and records its end as its last build's failure on the environment record of its
+collection and of the pool that claimed it (`Apiary.Environments.record_end_failure/3`),
+with no reason: `lost` when the lost-run check ends it at its `attach_by`, after its
+silence, or when its machine stopped before it redeemed the run's code, and `timed_out`
+at its backstop; for an exit, `lost` when the exit is `lost`, and `failed` when it is
+`failed` with the reason `prebuild_failed`, `prebuilt_image_too_large` or
+`environment_image_missing`. Any other exit, a refusal and a run whose image was recorded
+record no failure. The record keeps its last good build. A run whose `environment_ref` is
+older than the record's image's (`Apiary.Environments.newer_build?/2`) records no
+failure, and so does a run whose reported image is the record's
+(`Apiary.Environments.built_by?/2`), whether its report came before its end or after it.
+While the run's `environment_ref` is still its collection's, the runs held on the build
+then go on (`Apiary.Environments.build_failed/6`): after the first loss of that ref on a
+live pool, `lost`, the record keeps the ref as `lost_ref`, no run ends, and the next claim
+of the pool gives one of the held runs the build again. A failure (`failed` or
+`timed_out`), a second loss of the ref, or a loss on a deleted pool clears `lost_ref`, and
+the waiting runs held for the target end `build_failed`, with the outcome `error`
+(`Apiary.Dispatches.end_held/4`), unless a live pool keeps an image of the target from its
+collection's `environment_ref`. A run that comes to wait later gives the next claim of each
+pool a build again. After an end that records no failure, the runs that were held wait
+on no run: the next claim gives them the image where one was recorded, else gives one of
+them the build. The check and the projection's end of a run that builds
+hold the connections and then the collections of its target that name an
+`environment_ref` `FOR SHARE`, by id, as a Rebuild holds them; then the run's work item
+and the work items in Explore whose runs wait on its build, `FOR UPDATE`, by id, in one
+statement; then that record `FOR UPDATE`, before the run of the queue
+(`Apiary.Environments.hold_build/3`). So the end and a Rebuild take turns at the record.
+
+When a run of the queue that was handed over ends, its dispatch ends with it,
 with the same end cause, a stale dispatch of it with `run_ended`, and the slot the
 dispatch took at its claim is freed once (`dispatches.slot_freed_at`, set only where it is
 empty). An end after the first changes none of them. A run of the queue takes no outcome:
@@ -639,52 +721,53 @@ a key for a run the key is not bound
 to, and stores nothing (`Apiary.Runs.Outcome`). A node's keys keep the outcome endpoint
 for the runs the node registers itself. Each end locks the run of the queue, then the
 registered run, then writes the dispatches; an end by an exit or by the lost-run check
-first locks the run's work item `FOR KEY SHARE`, or a prebuild's target's collections,
-waiting work items and environment record as that paragraph says; the end of a run whose
+first locks the run's work item `FOR KEY SHARE`, or, for a run that builds, its target's
+collections, the work items and the environment record as the paragraph on a run that
+builds its environment image says; the end of a run whose
 exit reason is `image_missing` holds the collections of its image, its work item
 `FOR UPDATE` and the environment records of its image first. So two ends of one run take
 turns, and an exit that comes as the check
 loses the run is either taken first, its end cause `run_ended`, or after it, the end cause
 staying `lost`.
 
-A prebuild reports the image it built in its record, `dev.qory.run.built`, with `image`,
-pinned by its digest, `size`, `commit` and `environment_ref` (`Apiary.Dispatches.Built`).
-The projection that folds it stores the image on the environment record of the
-prebuild's collection and of the pool that claimed it, after its pass has committed and
-before the run's end, in a transaction that holds that record: the image, its size, its
-commit, the `environment_ref` reported, as it is, the `environment_ref` the prebuild was
-queued for (`built_ref`), when it was recorded, the target the run was registered for,
-and when the prebuild took the `environment_ref` it built. The last failure and the
-lost ref are cleared, nothing is queued, and the workspace's waiting claims are told, so
-a run held for that build is taken. Only the event of a run registered for a
-run of the queue for the step `prebuild` that was handed over is stored, whether its run
-of the queue has ended or not, so an event that arrives after the exit, or after the
-lost-run check ended the prebuild, is stored as one that arrives before it. The event of
+A run that builds reports the image it built in its record, `dev.qory.run.built`, with
+`image`, pinned by its digest, `size`, `commit` and `environment_ref`
+(`Apiary.Dispatches.Built`). The projection that folds it stores the image on the
+environment record of the run's collection and of the pool that claimed it, after its
+pass has committed and before the run's end, in a transaction that holds that record: the
+image, its size, its commit, the `environment_ref` reported, as it is, the
+`environment_ref` its claim gave the run to build (`built_ref`), when it was recorded, the
+target the run was registered for, and when the run took the `environment_ref` it built
+(`built_queued_at`). The last failure, the lost ref (`lost_ref`) and the Rebuild's mark
+(`stale_at`) are cleared, nothing is queued, and the workspace's waiting claims are told,
+so the later claims give the runs held on that build the image. The run that built the
+image is not given it here: its gateway switches it to the image. Only the event of a run
+registered for a run of the queue that builds and was handed over is stored, whether its
+run of the queue has ended or not, so an event that arrives after the exit, or after the
+lost-run check ended the run, is stored as one that arrives before it. The event of
 any other run is kept with the run's other events, and records nothing; so does an event
 whose `image` is not a lower-case name of at most 255 characters with `@sha256:` and 64
 lower-case hexadecimal digits, whose `size` is not an integer from 1 to 2^53 - 1, whose
 `commit` is not 40 or 64 lower-case hexadecimal characters, or whose `environment_ref`
 is not 1 to 200 characters or contains U+0000, or whose `environment_image` breaks the
 rule of `image`. So does an event whose `image` is not at the run's `image_destination`:
-its name before `@sha256:` must be exactly the `image_destination` of the documents the
-registered run keeps; and one whose `environment_image` is not at exactly its
-`environment_destination`, or is not exactly its `environment_image`. Such an event is
+its name before `@sha256:` must be exactly the `image_destination` of the `build` of the
+documents the registered run keeps; and one whose `environment_image` is not at exactly
+its `environment_destination`, or is not exactly its `environment_image`. Such an event is
 logged as a warning with the run's public id. Of two such events of one run, the lower
 sequence counts, and only the projection that folds it stores it: a later projection of
-the run, and a rebuild of its projection, store nothing. A build whose prebuild took its
-`environment_ref` before the prebuild that made the record's image took its, and the
-build already on the record, change nothing.
+the run, and a rebuild of its projection, store nothing. A build whose run took its
+`environment_ref` before the run that made the record's image took its, and the build
+already on the record, change nothing.
 
 A run of a work item that started in the image its pool's environment record gave it,
 whose `dev.qory.run.exited` is `failed` with the reason `image_missing`, ends
 `run_ended` as any exit ends it, and in the same transaction the image is cleared from
 the records of that pool built for the run's target with that image, so no run is
-given it again. For each such record whose collection is live, assigned to the pool's
-workspace, with a target and an `environment_ref`, a prebuild of the collection's
-`environment_ref` is queued for the pool, as a Rebuild queues it, unless one of that ref
-waits unclaimed. The next run of the work item's take in is then queued with the attempt
-total raised by one, so the work item loses no attempt: attempt 2 of 3 ends, attempt 3
-of 4 waits, held for that build (`dispatch_runs.image_requeue`). The run's explore
+given it again. No build is queued: the next run of the work item's take in is queued
+with the attempt total raised by one, so the work item loses no attempt: attempt 2 of 3
+ends, attempt 3 of 4 waits (`dispatch_runs.image_requeue`), and the next claim of the pool
+gives it, or the run it is held on, the build of that image. The run's explore
 input counts only the runs of the take in that started, so that run's `run` is
 `{"attempt": 2, "of": 3}`, within the explore contract's 1 to 3 of 3. A second
 `image_missing` on a run queued so ends it with no requeue. No run is queued while the
@@ -706,7 +789,7 @@ release of the dispatch after this end is `410` `gone` and queues nothing, and t
 never offers the run again. A refusal that comes after any other end, or while an exit
 decides over it, changes nothing: the run keeps the end cause that came first. A
 refusal folded whose end the projection did not write is ended by the lost-run check at its
-next tick. A prebuild's refusal ends nothing of the queue. A work item's Explore reads a
+next tick. A work item's Explore reads a
 run ended `run_refused` as a run with no result and the outcome `error`, as it reads the
 end causes of a claim that cannot form a run (`Apiary.WorkItems.Explore`).
 
@@ -722,12 +805,11 @@ handed over, by its `dispatched` or by the redemption of its run code; `409`
 `unavailable` last, after which nothing was written. Else the signed `204`, with no body:
 the dispatch ends `released`, its slot is freed, its registered run ends `failed` with
 the reason `machine_not_made`, and the run waits again, as when its lease lapses: a run of
-the step `workflow` with the same `run_id` and `queued_at`, its work item left exploring; a
-prebuild with its `environment_ref`, or it ends `superseded` while another prebuild of its collection,
-pool and `environment_ref` waits. A release records no failure on a prebuild's environment
-record. Qory Apiary keeps every release's reason in its audit entry and on the
-dispatch, and the page of the failed run shows it. A release holds its run's work item, or a prebuild's environment record, before
-anything of the queue, then locks as `dispatched` does; a work item is never locked after
+the step `workflow` with the same `run_id` and `queued_at`, its work item left exploring.
+A release of a run that builds records no failure on its environment record: the next
+claim gives the build again. Qory Apiary keeps every release's reason in its audit entry
+and on the dispatch, and the page of the failed run shows it. A release holds its run's
+work item before anything of the queue, then locks as `dispatched` does; a work item is never locked after
 a run of the queue, so a release, a close, `dispatched`, a redemption and the sweep take
 turns, and of two releases at once one acts and the other is `410` `gone`.
 
@@ -844,32 +926,35 @@ A workspace with no version yet, or any workspace on an instance without the
 run configuration: a registration is answered `{"version":1}`, the document of no policy
 (`Apiary.Policy.Render.no_policy_document/0`), with its digest, and nothing is rendered.
 
-**The image.** A run of a workspace's queue that is not a prebuild (A run of the queue,
+**The image.** A run of a workspace's queue that does not build (A run of the queue,
 above) is given the image the node pool that claimed it recorded for the run's target
-(`Apiary.Environments.image_for/2`): of the pool's builds for that target, the newest
-whose `environment_ref` (`built_ref`) is its collection's `environment_ref`; with none,
-no image, and the run starts in the pool's default, the machine's default image. A
+(`Apiary.Environments.image_for/2`): of the pool's builds for that target that a Rebuild
+did not mark stale, the newest whose `environment_ref` (`built_ref`) is its collection's
+`environment_ref`; with none, no image, and the run starts in the pool's default, the
+machine's default image. A
 machine type sets the size of the machine alone, never an image. The claim chooses the
 image and keeps it on the registered run (`runs.configured_image`), and the attach gives
-the run that image; a run claimed before that rule has it chosen at the attach. A
-prebuild is given no image and starts in the pool's default. A run whose `run.exited` has
+the run that image; a run claimed before that rule has it chosen at the attach. A run
+that builds is given no image (A run that builds its environment image, above). A run whose `run.exited` has
 the reason `image_access_denied`, `image_rate_limited` or `image_registry_unreachable`
 ends as any exit does: a build or a new run pulls from the same registry, so no build is
-cleared or queued, and nothing is queued again.
+cleared, and nothing is queued again.
 
-**A run held for its build.** In a workspace whose domain has prebuilds, a waiting run
-of a work item whose target a live collection names with an `environment_ref` waits for
-the pool's build of that `environment_ref`: a pool's claim does not take it while the
-pool has no such image (`Apiary.Environments.held/1`), and gives it that image once the
-build is recorded. A pool's claim queues a prebuild of the collection's
-`environment_ref` whenever it holds such a run and no prebuild of that ref for the pool
-waits, is claimed or is handed over, so a key change while runs wait is built by the
-next claim; nothing else queues a build ahead of a run, apart from a member's Rebuild
-and an image found missing. The claim holds the collections it queues a build of `FOR
-SHARE`, by id, before the pool's row. A run whose target no collection names, or of a
-workspace whose domain has no prebuilds, waits for nothing and starts in the pool's
-default. A run waits for its target's build whatever its machine type, and whatever image
-the `security_policy` of its target's run configuration sets.
+**A run held for its build.** In a workspace whose domain has environment images, a
+waiting run of a work item whose target a live collection names with an
+`environment_ref` is held on the run that builds that `environment_ref` for a pool, while
+that run is claimed or handed over and no image of the pool that is not stale serves the
+target (`Apiary.Environments.held/1`): that pool's claim does not take it, and a claim
+that reads it before the build starts and finds it held after leaves it waiting
+(`Apiary.Environments.claim_image/2`, `:held`). Once the build is recorded, the next
+claims give the held runs that image. With no live run that builds, a waiting run is
+not held: the next claim of each pool gives it the build (A run that builds its
+environment image, above), so a key change while runs wait is built by the next run that
+a claim of each pool takes. The instance's pool does the same for the runs of every
+workspace it serves. A run whose target no collection names, or of a workspace whose
+domain has no environment images, is never held and starts in the pool's default. A run
+is held for its target's build whatever its machine type, and whatever image the
+`security_policy` of its target's run configuration sets.
 
 A run given an image has its configuration composed for it
 (`Apiary.Policy.ComposedConfiguration`), `image` beside `security_policy` and never
@@ -885,8 +970,8 @@ kept by its digest and the configuration it was composed from, one row per docum
 configuration of a workspace (`composed_run_configurations`), since leaving a policy's
 `image` out can make two configurations give the same bytes; a row goes with its
 configuration and with the workspace. Where the workspace's policy sets an image
-(`security_policy.image`), every run, a prebuild and a run a node registered itself
-among them, is given that policy without its `image`, the rest as stored, beside the
+(`security_policy.image`), every run, a run that builds and a run a node registered
+itself among them, is given that policy without its `image`, the rest as stored, beside the
 image it is given at the top level where it is given one: no run starts in an image a
 policy sets, and the document never sets an image in both places. The attach keeps what
 the run started in (`runs.started_image_from` and `runs.started_image`): the image given
@@ -944,8 +1029,9 @@ on each node, until the node restarts or the table, at 4,096 results, empties.
 **A run's model keys.** A run of the step `workflow` whose model choice resolves to a
 model provider gets the keys of that provider's key group at its claim
 (`Apiary.Dispatches.RunSettings`, `Apiary.ModelKeys.Order`), at most 6, so that the 16
-`credentials` of a run configuration hold them, the registry's credential, the work and
-push credentials, and the harness links. A key group (`Apiary.ModelKeys.Group`) is every
+`credentials` of a run configuration hold them, the registry's credentials (two for a run
+that builds its environment image), the work and push credentials, and the harness
+links. A key group (`Apiary.ModelKeys.Group`) is every
 model provider of the organisation with the provider's kind, chain and settings (its
 address) that serves the run's workspace; its head is the provider the choice points at.
 A run of a stage with `shared_run: true` also gets the keys of the key group of each
@@ -1075,7 +1161,7 @@ in which Qory Apiary still records the run's model keys report, so the report is
 before the claim orders the keys; the claim takes it earlier when that report marked a
 key in `unauthorized` since the window opened, and it then starts on the next key. A mark
 from an earlier pause of the run does not count. The end of a paused run queues no
-continuation for a prebuild, for a work item no longer in Explore, at another take in or
+continuation for a work item no longer in Explore, at another take in or
 placed at another stage, when the work item's stage does not run, such as one that waits
 for a person, or while another run of the take in has not ended. The paused run keeps
 `paused_until`, the earliest end of a cooldown among the keys of the provider of the
@@ -1153,7 +1239,7 @@ from the server's clock `401`, unsigned. Then, the first that applies:
 | `404` | `Apiary.Access` does not let the run's workspace post (`run.post_events`) | `{"error":"not_found"}` |
 | `409` | a repeat, as below, while the gateway may no longer serve the run's workspace (`Apiary.Access.may_serve?/2`) | `{"error":"workspace_not_served"}` |
 | `200` | a repeat: the gateway node and the instance id that attached the run, under any of the node's active keys, while the run is live, whatever the body: a run lost after its attach is live until it is lost for good (`Apiary.Runs.Run.lost_for_good?/2`) | the answer it was given, by its stored digest |
-| `410` | the run has ended: an exit, an outcome, a release after its handover for a run of a workspace's queue before such a release was refused (A run of the queue, under The run endpoint), lost after its attach and lost for good, or its events pruned; or its record is gone; or it is a prebuild whose run of the queue ended `prebuilt`, as a report of the image it built ended one before that report left the provisioner contract | empty |
+| `410` | the run has ended: an exit, an outcome, a release after its handover for a run of a workspace's queue before such a release was refused (A run of the queue, under The run endpoint), lost after its attach and lost for good, or its events pruned; or its record is gone; or it is a run of the step `prebuild` from before whose run of the queue ended `prebuilt`, as a report of the image it built ended one before that report left the provisioner contract | empty |
 | `409` | never attached, and past `attach_by` on the clock read once the run's row is locked, or already `lost` (the lost-run check at `attach_by`, or its instance cleared) | `{"error":"run_key_expired"}` |
 | `409` | the run key names another gateway | `{"error":"wrong_gateway"}` |
 | `409` | the gateway may no longer serve the run's workspace (`Apiary.Access.may_serve?/2`) | `{"error":"workspace_not_served"}` |
@@ -1170,7 +1256,7 @@ run on again, a lost run included until it is lost for good: its `silenced_at` i
 when the lost-run check ended a run of a workspace's queue after 600 seconds with no
 heartbeat, or the clock read once the run's row is locked is past its `backstop_at`. The
 same rule (`Apiary.Runs.Sender.live?/2`) applies to the run's secrets request and the work
-entry it issues, its registry credential, its model keys report, the run API and the
+entry it issues, its registry credentials, its model keys report, the run API and the
 transcript: each serves a run that is pending or running, or lost after its attach and
 not lost for good, with no exit and no pruned events. A run with no `backstop_at`, one
 that is not of a workspace's queue, stays live while lost until its exit arrives or its
@@ -1757,8 +1843,10 @@ through a gateway that is never attached is lost at its `attach_by`, and not bef
 then it holds its node's instance. A run a workspace's queue handed over is also lost at
 its backstop (`runs.backstop_at`), should it have no exit by then, however recently it
 beat. Its attach sets the backstop to the attach and its first session's 30 minutes of
-setup, time limit and 90 minutes of margin; a prebuild's to 4500 seconds after it, and a
-run's with no time limit to 87,300 seconds (24 hours and 15 minutes) after it. Each
+setup, time limit and 90 minutes of margin, and a run's with no time limit to 87,300
+seconds (24 hours and 15 minutes) after it. A run that builds its environment image has
+4500 seconds more, for the build before its first session
+(`Apiary.Dispatches.RunEnd.build_seconds/0`). Each
 next-session answer of a run of a stage with `shared_run: true` moves it to the answer
 and the next session's setup, time limit and margin, where that is later, unless the run
 is past its backstop or went silent. Neither sets it past the end of the machine lifetime
@@ -1943,7 +2031,8 @@ The contract has not fixed these; Qory Apiary chose, and Forager should match:
   unassigned), and is served the workspace's baseline. One function decides this for the
   projector and for the wire. A target is keyed on its adapter and the adapter's ref of
   its collection, and has the address as `system` and `path`. A run of a workspace's queue
-  takes the target of its work item or its prebuild's collection, by adapter and ref. Any
+  takes the target of its work item, or, for a run of the step `prebuild` from before, of
+  its collection, by adapter and ref. Any
   other run takes the one target of the workspace at the address in its labels, or none
   where no target or several have it: labels never make a target. So a registration, a
   reload and the digest in an answer pick the same target as the projector, or none. On the wire the labels are the registration's, compared to the

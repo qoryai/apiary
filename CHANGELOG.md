@@ -3463,6 +3463,39 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   page shows the fix. Before, when the file listed modules, the run stopped later on the
   machine, where qory refused the hooks; when it listed none, the run took the next
   harness.
+<!-- feature: factory -->
+- A target's environment image is built by the run that needs it. When a pool takes the
+  first waiting run of a target and no image of the target's `environment_ref` serves
+  that pool, and no other run builds it, that run builds the image before its work. Its
+  documents have `build`, with the `environment_ref`, the registry addresses and, where
+  one is saved, the largest prebuilt image, and `must_understand` lists `/build`. The
+  target's other waiting runs wait for that run while it is claimed or handed over, then
+  start in the image it built. If the build fails or runs past its time, or two runs in a
+  row that build the image are lost, the waiting runs end with the cause `build_failed`,
+  unless another pool has an image of the target. After the first loss, the next run
+  builds again. A run that
+  builds has 75 minutes more before it counts as lost, and its machine lives 75 minutes
+  longer. It gets its workspace's and target's variables, as any run. Up to this change,
+  a separate prebuild run built the image, with no work item and none of the workspace's
+  variables, and the target's runs waited for it. The run contract copy moves to
+  integrations `203f06b`.
+- **Rebuild** on a target's page queues no build. It marks the image of each pool of the
+  workspace stale, so the next run of the target on each pool builds the image again.
+  The dialog reads “On each pool of Main, the next run builds the image again first.” in
+  place of “Starts one build machine per pool of Main.”, and the toast reads “The next run
+  of northwind/storefront builds its environment image again.” in place of “A build of
+  northwind/storefront is queued.” or “… is already waiting.”. A Rebuild's audit entry
+  keeps how many images it marked, and a Rebuild that marked none writes no entry.
+- The hint of **Largest prebuilt image** on **Instance settings › Configuration** reads
+  “How large an environment image a run may build. A build whose image is larger fails.”
+  A run's line while it waits for its target's image reads only “Waiting for the
+  environment image: a build of northwind/storefront is running.” or “Waiting for the
+  environment image of northwind/storefront.”. The Activity entries of images recorded
+  before this change read “Recorded the image the run built”, and a run page's policy
+  note reads “This run
+  built the environment image under Qory Apiary's default policy, because this workspace
+  had no policy version when the run started.”
+<!-- /feature -->
 
 ### Removed
 
@@ -3491,6 +3524,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
     `model_choice_chain/1`, `operator_chain_organisation/1`, `operator_chain_writer?/1`,
     `operated?/1`, `harness_owner/1`, `harness_source_allowed?/3`, `client_reads/4`,
     `serving_organisations/1` and `served_organisations/1`.
+<!-- /feature -->
+
+<!-- feature: factory -->
+- Prebuild runs: the run of the step `prebuild` that a claim, a Rebuild or a missing image
+  queued for each pool, its 100-minute machine and 75-minute limit, the end of waiting
+  prebuilds of a deleted pool, and their requeue after a lapsed lease or a release. On a
+  target's page, the pool line “A build is waiting.” is gone, and so is the waiting line
+  “Waiting for the environment image: a build of northwind/storefront is queued.”. In
+  the runs list, the Workflow cell no longer shows “Prebuild” or “n/a”: it is empty for a
+  run with no workflow. A prebuild run that ended keeps its run page.
 <!-- /feature -->
 
 ### Fixed
@@ -3795,6 +3838,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   show a pool's reason for releasing a machine through the same filter.
 - A prebuild's image is accepted only at the place Qory Apiary sent the prebuild, so one
   organisation's build cannot make another organisation's runs start in its image.
+<!-- feature: factory -->
+- A run that builds its target's environment image has a second registry credential,
+  `registry_build`, with `build_only: true`, the user name `<run public id>.build` and a
+  separate secret, stored as its SHA-256 in `runs.registry_build_credential_sha256`.
+  Only `registry_build` may push, and only until the run has a stored
+  `dev.qory.run.built` or `dev.qory.session.started` event; the `registry` credential
+  pulls only. The `registry_build` entry stays in the run's configuration for the whole
+  run, as Forager refuses a reload whose credentials differ from the run's start. A
+  registry token that grants push expires after 120 seconds, any other after 900 seconds.
+<!-- /feature -->
 
 ### Upgrading
 
@@ -4578,6 +4631,24 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   check that only an adapter has it, as a JSON object. The first migration adds them
   without a scan; the second validates the check with a scan that does not block writes.
   Rolling back drops the column.
+<!-- /feature -->
+<!-- feature: factory -->
+- `dispatch_runs`, `dispatches`, `environments` and `runs` (20261205100000): ends every run
+  of the step `prebuild` that has not ended, `superseded`, with its dispatches not ended,
+  a stale one `run_ended`. The run registered for it ends as any run of the queue ended
+  `superseded` does:
+  a queued one is cancelled by the lost-run check, one registered at its claim is lost at
+  its `attach_by`, one that started ends by its exit or its backstop. Replaces
+  `dispatch_runs_step_shape_check`, so a run of a work item may have
+  `source_collection_id`, `pool_id` and `environment_ref` together, and a run of the step
+  `prebuild` must have ended; the check is added `NOT VALID` and validated in the same
+  migration, which holds `dispatch_runs` until it commits. Replaces the index
+  `dispatch_runs_waiting_prebuild_ref_index` with `dispatch_runs_live_build_index`, one
+  run claimed or handed over per collection, pool and `environment_ref`. Adds the
+  nullable columns `environments.stale_at` and `runs.registry_build_credential_sha256`,
+  with a check of 32 bytes. Rolling back puts back the earlier check and index and drops
+  the columns; it fails while a run of a work item has an `environment_ref`, and the
+  prebuild runs it ended stay ended.
 <!-- /feature -->
 
 ## [0.1.0] - 2026-10-13

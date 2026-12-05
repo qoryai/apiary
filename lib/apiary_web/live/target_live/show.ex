@@ -199,8 +199,8 @@ defmodule ApiaryWeb.TargetLive.Show do
     end
   end
 
-  # Rebuild opens the spend's dialog (`ApiaryWeb.SpendDialog`): a build machine starts
-  # for each pool. Its Confirm rebuilds.
+  # Rebuild opens the spend's dialog (`ApiaryWeb.SpendDialog`): the next run of the
+  # target on each pool builds the image again. Its Confirm rebuilds.
   def handle_event("rebuild_environment", _params, %{assigns: %{tab: :overview}} = socket) do
     spend =
       SpendDialog.ask("rebuild_environment", %{},
@@ -1043,14 +1043,10 @@ defmodule ApiaryWeb.TargetLive.Show do
   defp failure_words(:lost), do: gettext("The last build was lost before it finished.")
   defp failure_words(:failed), do: gettext("The last build failed.")
 
-  # The time a build has before it is lost, as it is now: the record keeps no time with
-  # its failure.
+  # A build past its backstop: the run's sessions and the build's allowance, which the
+  # record keeps no time of.
   defp failure_words(:timed_out),
-    do:
-      gettext("The last build failed: it ran past %{duration}.",
-        duration:
-          ApiaryWeb.OverviewComponents.duration_words(Apiary.Dispatches.RunEnd.build_seconds())
-      )
+    do: gettext("The last build failed: the run that built it ran out of time.")
 
   defp own_mode_words("observe"), do: gettext("overrides the mode: observe")
   defp own_mode_words("enforce"), do: gettext("overrides the mode: enforce")

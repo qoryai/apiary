@@ -233,7 +233,8 @@ confirmation before an act that spends (below). Every other act happens on a pag
 place:
 
 - **An act that spends is confirmed in a dialog over the page** (`ApiaryWeb.SpendDialog`):
-  each act that starts a run, which uses a machine and model tokens, or a build machine.
+  each act that starts a run, which uses a machine and model tokens, and a target's
+  Rebuild, which makes the next run of the target on each pool build its image again.
   Its title is the act's name as a question ("Run another round?"), then one line on what
   starts ("Starts a run of `explore-a-ticket` on a machine of build-eu. The run uses
   model tokens."), the act's fields where it has them, such as its note, and Cancel with
@@ -382,7 +383,8 @@ replaces the navigation it is in.
   has one, and the hint "Empty: …", saved after a recent sign-in with a toast; a setting
   the environment sets shows read only, with the variable that sets it. Prebuilds shows
   only with the feature `registry`, and has Largest prebuilt image, in GB, which no
-  variable sets: empty, there is no limit. Then the edition's parts
+  variable sets: empty, there is no limit. Its hint reads "How large an environment image
+  a run may build. A build whose image is larger fails." Then the edition's parts
   (`c:ApiaryWeb.Edition.configuration_parts/1`). Features and Run pruning are read only.
   Anyone else is answered not found. The sidebar stays the one
   the person came from, and the sections are the second column (`#instance-tabs`,
@@ -954,9 +956,9 @@ version in force is exported; another version's path sends on to it.
   which covers the row. Workflow is the workflow the claim handed to the machine, in the
   mono font (`explore-a-ticket`, `hello`): the run's harness walk's workflow, only while
   that walk is resolved from the target's harness file, a setting or the built-in
-  harness; "Prebuild", muted, for an environment build; "n/a" for any other run (a walk
-  pending or failed, a walk that resolved to no workflow, a run queued before walks were
-  kept, a direct `qory run`). With the workflow model, the stage that placed the run is a
+  harness; empty for any other run (a walk pending or failed, a walk that resolved to no
+  workflow, a run queued before walks were kept, a run of the step `prebuild` from before,
+  a direct `qory run`). With the workflow model, the stage that placed the run is a
   muted line under it, "Build", a middle dot and "round 2" inside a loop, the stage alone outside one, only
   where the stage's name is not the workflow's name or its first word (Explore with
   explore-a-ticket has none). Work item is "#3 Say hello", a link to the work item for a
@@ -1205,6 +1207,26 @@ reads are `Apiary.Targets`'s, the looks `ApiaryWeb.TargetComponents`'s).
     system and path, when it was first seen and by which run, the same path elsewhere,
     its runs a day, its machines and runtimes). A run that lands is counted, never
     inserted, and comes in when asked.
+  - **Environment**, a card of Overview in a workspace whose domain has environment
+    images, for a reader who may read the workspace's work items
+    (`Apiary.Environments.section/2`): one line per live pool of the workspace, with what
+    a run of the target starts in there. That is the image, "built" and when, and "from"
+    and its commit; "The pool's default image."; "Runs wait until this target's
+    environment image is built." while no image serves the target, as its next run builds
+    it; or "Runs use the pool's default image: this target no longer has an environment
+    set." A pool's line adds "A build is running." while a run of the target that builds
+    the image for that pool is claimed or handed over, and the last build's failure, such
+    as "The last build failed.". With no pool the card reads "No
+    pool serves the workspace of this target."; with no environment set, "This target has
+    no environment set, so runs use each pool's default image."; on an instance without a
+    registry, "Set `QORY_REGISTRY` on the server to build this target's environment image.
+    Until then, runs start in the pool's default image." to an instance admin and "Runs
+    of this target start in the pool's default image." to anyone else. **Rebuild**, for a
+    reader who may rebuild the target's environment (`target.rebuild_environment`), asks
+    "Rebuild?" with "On each pool of Main, the next run builds the image again first."
+    (No modals, above). Confirmed, it marks each pool's image of the target stale, and the
+    toast reads "The next run of northwind/storefront builds its environment image
+    again."
   - Its runs and its Network access are the workspace's lists narrowed to it
     (`/runs?target=tg_…`, `/network?target=tg_…`).
   - **Policy**: the target's view of the policy (`ApiaryWeb.PolicyLive.Target`): its
@@ -2166,10 +2188,11 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   timeline at that item. A run with a failed push or copy step looks only at the newest
   of its results and failed turns, and shows that item if it is a failure. Else a run
   whose push failed shows what happened at the push, with no advice, such as "Push work
-  to git.example.com/acme/web-shop failed with exit code 1." A prebuild whose image was
-  not saved shows the first sentence of the cause line of Save the outputs, in plain
-  text, before its timeline's results. A prebuild that completed shows that line too: it
-  is the one Completed run with "How it ended". A prebuild lost or cancelled before its
+  to git.example.com/acme/web-shop failed with exit code 1." A run of the step `prebuild`
+  from before whose image was not saved shows the first sentence of the cause line of Save
+  the outputs, in plain text, before its timeline's results. Such a run that completed
+  shows that line too: it is the one Completed run with "How it ended". Such a run lost or
+  cancelled before its
   image arrived shows that line only when the header has no other line on how the run
   ended: no starter's outcome in place of the state, no end reason beside it, such as
   "stopped responding", and, for a lost run, no line from a failed step, item or push. A
@@ -2349,9 +2372,10 @@ Forager claimed for the run, when it claimed one, under "Machine id".
      key (a new value, or a new sign-in), as before. Nothing runs when the cooldown ends:
      the first claim
      after that time takes the run.
-  5. "Waiting for the environment image: a build of northwind/storefront is queued." (or
-     "is running."), or "Waiting for the environment image of northwind/storefront." with
-     no build live, while it is held for its target's build.
+  5. "Waiting for the environment image: a build of northwind/storefront is running."
+     while it is held on a run that builds its target's environment image and is claimed
+     or handed over, or "Waiting for the environment image of northwind/storefront." with
+     no such run.
   6. "Waiting for a machine: build-pool runs 3 of its 3 machines." while every pool runs
      as many machines as its limit allows; "Waiting for a machine: Qory Pool runs all of
      its machines." on the Qory Pool, whose count covers other organisations' runs.
@@ -2364,8 +2388,9 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   event." with no sentence that Forager pinged. Run id on the machine stays n/a for a run
   that ended while it waited. At the claim the page becomes the page of
   the run the pool registered, without a reload. A run that ends while it waits keeps
-  its number: Cancelled when its work item was closed or undone, or a prebuild was
-  superseded or its pool deleted; Failed with its cause otherwise.
+  its number: Cancelled when its work item was closed or undone, and for a run of the step
+  `prebuild` from before that was superseded or whose pool was deleted; Failed with its
+  cause otherwise.
 
   The list has one row per step of the run, each named as an action, in the order the
   steps ran, as in GitHub Actions. A step that is made of steps opens to them, and a step
@@ -2400,7 +2425,8 @@ Forager claimed for the run, when it claimed one, under "Machine id".
      session, in order, for a run a pool claimed or not, except the joins and walls, which
      are in the Prepare the session of their Agent session. It runs from its first step's
      start to the end of its last step; on a live run it is running until a step of an
-     agent session, or a prebuild's Build the image, begins or the preparation stops, and
+     agent session, or the Build the image of a run of the step `prebuild` from before,
+     begins or the preparation stops, and
      between two steps it has the word Running and no clock. A step of kind `fetch` is
      Clone the repository, `compose` Compose the harness, `image` Pull the images, `build`
      Build the image, `setup` Set up the dev container, `join` Start the agent, `wall`
@@ -2481,16 +2507,15 @@ Forager claimed for the run, when it claimed one, under "Machine id".
        work back from the wall fails, "How it ended" reads "The run's work did not come
        back from the machine.", under the same rule; the copy step has no row.
 
-     A prebuild, a run of the queue for the step `prebuild`, builds its image in one
-     session that `qory` starts with no agent. That session is the step **Build the
-     image**, between Prepare the machine and Remove the machine, with no Agent session,
+     A run of the step `prebuild` from before, a run of the queue that only built its
+     target's environment image, built it in one session that `qory` started with no
+     agent. That session is the step **Build the image**, between Prepare the machine and Remove the machine, with no Agent session,
      Prepare the session or Run the agent. Build the image opens to the session's join,
      **Start the build**, and its wall, then Started and Finished as Run the agent has
      them, the note of a program that is no runtime of the catalogue as Run the agent has it, and the
-     session's Timeline. The join of any other run is Start the agent. A
-     prebuild's `image` step, which Forager writes in the session's join after the
-     session's start, is in Prepare the machine. A prebuild's `dev.qory.run.built` is
-     the step **Save the outputs**, with Outputs saved and the image it reports. A long
+     session's Timeline. The join of any other run is Start the agent. Such a run's
+     `image` step, which Forager writes in the session's join after the session's start,
+     is in Prepare the machine. Its `dev.qory.run.built` is the step **Save the outputs**, with Outputs saved and the image it reports. A long
      value, such as the image's reference, wraps inside its column. The
      session is read as an agent session whether or not its `dev.qory.session.started`
      has `bare: true`, so its join and wall keep their rows. A failed join or wall fails
@@ -2512,8 +2537,10 @@ Forager claimed for the run, when it claimed one, under "Machine id".
        rn_…". The run's documents have no registry address, as for a run claimed before
        the claim sent one, with "Rebuild **northwind/storefront** to build the image
        again." for a reader who may rebuild the target's environment, else "Ask an admin
-       of Main to rebuild **northwind/storefront**." The run is not recorded as a
-       prebuild handed over to a machine, with "Contact support with run rn_…".
+       of Main to rebuild **northwind/storefront**." The run is not recorded as a run
+       that builds, handed over to a machine: "The image was not saved: this run is not
+       recorded as a run that builds its environment image.", with "Contact support with
+       run rn_…".
      - The run failed after its build session exited 0 and sent no report, as `qory` does
        when its check of the build's result fails: "The image was not saved: the build
        finished, but no image arrived." The cause is in the output of `qory`, so the line

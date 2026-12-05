@@ -22762,7 +22762,7 @@ msgstr ""
 
 #: lib/apiary_web/live/target_live/show.ex
 #, elixir-autogen, elixir-format
-msgid "The last build failed: it ran past %{duration}."
+msgid "The last build failed: the run that built it ran out of time."
 msgstr ""
 
 #: lib/apiary_web/live/target_live/show.ex

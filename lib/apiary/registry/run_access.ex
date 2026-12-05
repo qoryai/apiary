@@ -39,7 +39,7 @@ defmodule Apiary.Registry.RunAccess do
   # **The environment image exists** when an environment record of the run's
   # organisation (`Apiary.Environments.Record`) has an `image` under the name in the
   # registry, `<QORY_REGISTRY>/<name>@…`. A record keeps only an image at the target
-  # image's place its prebuild was sent (`Apiary.Dispatches.Built`), so only a record
+  # image's place its build was sent (`Apiary.Dispatches.Built`), so only a record
   # written before that check can have one; without one, a build may push its
   # environment image.
   #
