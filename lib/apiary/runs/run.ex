@@ -463,6 +463,14 @@ defmodule Apiary.Runs.Run do
   @doc "Every state the pages show: `queued`, then the seven stored states (`states/0`)."
   def shown_states, do: ["queued" | @states]
 
+  @doc """
+  The run's number in the form that texts show it, "#15", from the run or from its
+  number. The number is unique in the run's workspace.
+  """
+  @spec number_ref(t() | %{number: pos_integer()} | pos_integer()) :: String.t()
+  def number_ref(%{number: number}), do: number_ref(number)
+  def number_ref(number) when is_integer(number), do: "#" <> Integer.to_string(number)
+
   @doc "The states of a run that ended well: completed, its outcome a success."
   def ended_well_states, do: ~w(completed)
 

@@ -2444,7 +2444,7 @@ defmodule ApiaryWeb.OverviewComponents do
       rich_gettext(
         "%{contact_support} with run %{run}. The machine stopped sending for 10 minutes.",
         contact_support: ApiaryWeb.Support.rich(),
-        run: "#" <> to_string(run.number)
+        run: Apiary.Runs.Run.number_ref(run)
       )
 
   # How a test run's run ended, as the run page's header shows its state and reason

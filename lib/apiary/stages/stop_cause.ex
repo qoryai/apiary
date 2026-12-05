@@ -654,7 +654,7 @@ defmodule Apiary.Stages.StopCause do
   defp support(%{run: %DispatchRun{id: id}} = n) when is_binary(id) do
     case Repo.one(from r in Run.registered(), where: r.dispatch_run_id == ^id, select: r.number) do
       nil -> support(Map.delete(n, :run))
-      number -> "Contact support with run ##{number}."
+      number -> "Contact support with run #{Run.number_ref(number)}."
     end
   end
 

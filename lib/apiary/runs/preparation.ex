@@ -425,7 +425,7 @@ defmodule Apiary.Runs.Preparation do
         reason: Waiting.reason(queued),
         organisation: scope.organisation,
         workspace: scope.workspace,
-        run: "#" <> to_string(run.number),
+        run: Run.number_ref(run),
         instance_admin: Access.instance_admin?(scope)
       }
     else
@@ -942,7 +942,7 @@ defmodule Apiary.Runs.Preparation do
     else
       case machine && machine.pool do
         %{place: :workspace, name: pool} -> {:pool_log, pool}
-        _instance -> {:support, "#" <> to_string(run.number)}
+        _instance -> {:support, Run.number_ref(run)}
       end
     end
   end
@@ -960,10 +960,10 @@ defmodule Apiary.Runs.Preparation do
     end
   end
 
-  defp built_fix(_scope, run, _machine, :not_build), do: {:support, "#" <> to_string(run.number)}
+  defp built_fix(_scope, run, _machine, :not_build), do: {:support, Run.number_ref(run)}
 
   defp built_fix(_scope, run, _machine, {:form, _member}),
-    do: {:support, "#" <> to_string(run.number)}
+    do: {:support, Run.number_ref(run)}
 
   defp built_fix(_scope, _run, _machine, _why), do: nil
 
@@ -1275,7 +1275,7 @@ defmodule Apiary.Runs.Preparation do
        do:
          gettext(
            "The image this build starts from is no longer in the registry. Contact support with run %{run}.",
-           run: "#" <> Integer.to_string(number)
+           run: Run.number_ref(number)
          )
 
   defp build_fix(_run), do: nil
@@ -1420,7 +1420,7 @@ defmodule Apiary.Runs.Preparation do
   defp pool_fixer(_scope, %{place: :instance}, %Run{number: number}),
     do:
       {:support,
-       {:support, gettext("Contact support with run %{run}.", run: "#" <> to_string(number))}}
+       {:support, gettext("Contact support with run %{run}.", run: Run.number_ref(number))}}
 
   defp pool_fixer(scope, _pool, _run), do: workspace_fixer(scope)
 
