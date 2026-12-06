@@ -38,16 +38,21 @@ defmodule ApiaryWeb.TargetLive.Show do
   # into the workspace's Backlog, named with its source's word for them, which owners and
   # admins turn at once (Apiary.Adapters.Collections.set_backlog/3) and anyone else reads,
   # disabled, with who may change it. After it, where the reader may read the workspace's
-  # work items, the Environment card (Apiary.Environments.section/2): for each node pool
-  # of the workspace, the image a run of the target on the pool starts in, as
-  # Apiary.Environments.image_for/2 gives it, in mono, its digest cut to twelve characters
+  # work items, the Environment card (Apiary.Environments.section/2): for each CPU
+  # architecture of the instance's machine types, under the heading "amd64 machines" or
+  # "arm64 machines" (none on an instance with no machine type, nor on the last line,
+  # with no heading, of the records and builds a run with no architecture left), the
+  # image a run of the
+  # target on that architecture starts in, whichever pool takes it, as
+  # Apiary.Environments.image_for/3 gives it, in mono, its digest cut to twelve characters
   # and the whole reference its title, when it was built and from which commit, or that
   # runs wait until the target's environment image is built, or that runs use the pool's
-  # default image and why; whether a build runs or waits; and the last build's failure,
+  # default image and why; whether a build runs; and the last build's failure,
   # never the reason a starter gave. Where no pool serves the workspace, or the target
   # names no environment, one line says so instead; so does one line, with no Rebuild, on
-  # an instance without a registry, where no build runs. Its Rebuild queues a build for
-  # each pool (Apiary.Environments.rebuild/2), for
+  # an instance without a registry, where no build runs. Its Rebuild marks the target's
+  # image of every architecture stale, so the next run on each architecture builds it
+  # again (Apiary.Environments.rebuild/2), for
   # whoever may ask for one (`target.rebuild_environment`), where the target names an
   # environment and a pool serves the workspace; a reader who may not sees no button. After it, under
   # the same condition, where the workspace's domain has a label for a run's paths
@@ -200,7 +205,7 @@ defmodule ApiaryWeb.TargetLive.Show do
   end
 
   # Rebuild opens the spend's dialog (`ApiaryWeb.SpendDialog`): the next run of the
-  # target on each pool builds the image again. Its Confirm rebuilds.
+  # target on each CPU architecture builds the image again. Its Confirm rebuilds.
   def handle_event("rebuild_environment", _params, %{assigns: %{tab: :overview}} = socket) do
     spend =
       SpendDialog.ask("rebuild_environment", %{},
@@ -230,9 +235,10 @@ defmodule ApiaryWeb.TargetLive.Show do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
-  # Rebuild: the image each pool keeps for the target marked stale, so the next run of
-  # the target on each pool builds it again, with a toast that says so. A refusal, or a target that names no environment any more, reads the card
-  # again and says nothing.
+  # Rebuild: the target's image of every CPU architecture marked stale, so the next run
+  # of the target on each architecture builds it again, with a toast that says so. A
+  # refusal, or a target that names no environment any more, reads the card again and
+  # says nothing.
   defp rebuild(socket) do
     %{current_scope: scope, target: target, shared: shared} = socket.assigns
 
@@ -305,10 +311,10 @@ defmodule ApiaryWeb.TargetLive.Show do
     )
   end
 
-  # What the target's environment is for each node pool of the workspace, where the reader
-  # may read its work items, and whether the reader may ask for a build of it: where it
-  # names an environment, which only a collection assigned to the workspace does, and a
-  # pool serves the workspace.
+  # What the target's environment is for each CPU architecture of the instance's machine
+  # types, where the reader may read its work items, and whether the reader may ask for a
+  # build of it: where it names an environment, which only a collection assigned to the
+  # workspace does, a pool serves the workspace, and the instance has a registry.
   defp load_environment(socket) do
     %{current_scope: scope, target: target} = socket.assigns
     environment = Environments.section(scope, target)
@@ -319,7 +325,7 @@ defmodule ApiaryWeb.TargetLive.Show do
     )
   end
 
-  defp may_rebuild?(scope, target, %{named: true, pools: [_ | _]}),
+  defp may_rebuild?(scope, target, %{named: true, state: :pools}),
     do: Access.can?(scope, :"target.rebuild_environment", target)
 
   defp may_rebuild?(_scope, _target, _environment), do: false
@@ -738,30 +744,36 @@ defmodule ApiaryWeb.TargetLive.Show do
           >
             {gettext("This target has no environment set, so runs use each pool's default image.")}
           </p>
-          <ul :if={@environment.state == :pools} id="target-environment-pools" class="q-tgt-env">
-            <li :for={pool <- @environment.pools} id={"target-environment-pool-#{pool.id}"}>
-              <h3 class="q-tgt-env-pool">{pool.name}</h3>
+          <ul :if={@environment.state == :pools} id="target-environment-arches" class="q-tgt-env">
+            <li
+              :for={line <- @environment.arches}
+              id={"target-environment-arch-#{line.arch || "none"}"}
+            >
+              <h3 :if={line.arch} class="q-tgt-env-pool">{arch_heading(line.arch)}</h3>
               <p class="q-tgt-env-line">
-                <.environment_image id={"target-environment-pool-#{pool.id}"} pool={pool} />
-                <span :if={pool.running} id={"target-environment-pool-#{pool.id}-running"}>
+                <.environment_image
+                  id={"target-environment-arch-#{line.arch || "none"}"}
+                  line={line}
+                />
+                <span :if={line.running} id={"target-environment-arch-#{line.arch || "none"}-running"}>
                   {gettext("A build is running.")}
                 </span>
               </p>
               <p
-                :if={pool.serves == :image && pool.commit}
-                id={"target-environment-pool-#{pool.id}-commit"}
+                :if={line.serves == :image && line.commit}
+                id={"target-environment-arch-#{line.arch || "none"}-commit"}
                 class="q-tgt-env-line"
               >
                 <.rich text={
-                  rich_gettext("from %{commit}", commit: {:m, {:bdi, short_commit(pool.commit)}})
+                  rich_gettext("from %{commit}", commit: {:m, {:bdi, short_commit(line.commit)}})
                 } />
               </p>
               <p
-                :if={pool.failure}
-                id={"target-environment-pool-#{pool.id}-failure"}
+                :if={line.failure}
+                id={"target-environment-arch-#{line.arch || "none"}-failure"}
                 class="q-tgt-env-line q-hot"
               >
-                {failure_words(pool.failure)}
+                {failure_words(line.failure)}
               </p>
             </li>
           </ul>
@@ -876,34 +888,34 @@ defmodule ApiaryWeb.TargetLive.Show do
     """
   end
 
-  # What runs of a pool start in: the image the pool's build of the target's
-  # `environment_ref` made, with when it was built, or that they wait for that build, or
-  # the pool's default image, and why.
+  # What runs on a CPU architecture start in: the image a build of the target's
+  # `environment_ref` made for that architecture, with when it was built, or that they
+  # wait for that build, or the pool's default image, and why.
   attr :id, :string, required: true
-  attr :pool, :map, required: true
+  attr :line, :map, required: true
 
-  defp environment_image(%{pool: %{serves: :image}} = assigns) do
+  defp environment_image(%{line: %{serves: :image}} = assigns) do
     ~H"""
-    <span id={"#{@id}-image"} class="q-tgt-env-image" title={@pool.image}>
-      {short_image(@pool.image)}
+    <span id={"#{@id}-image"} class="q-tgt-env-image" title={@line.image}>
+      {short_image(@line.image)}
     </span>
     <span id={"#{@id}-built"}>
       <.rich text={rich_gettext("built %{time}", time: {:part, :time})}>
         <:part name={:time}>
-          <time datetime={DateTime.to_iso8601(@pool.built_at)}>{built_time(@pool.built_at)}</time>
+          <time datetime={DateTime.to_iso8601(@line.built_at)}>{built_time(@line.built_at)}</time>
         </:part>
       </.rich>
     </span>
     """
   end
 
-  defp environment_image(%{pool: %{serves: :default}} = assigns) do
+  defp environment_image(%{line: %{serves: :default}} = assigns) do
     ~H"""
     <span id={"#{@id}-default"}>{gettext("The pool's default image.")}</span>
     """
   end
 
-  defp environment_image(%{pool: %{serves: :held}} = assigns) do
+  defp environment_image(%{line: %{serves: :held}} = assigns) do
     ~H"""
     <span id={"#{@id}-held"}>
       {gettext("Runs wait until this target's environment image is built.")}
@@ -911,7 +923,7 @@ defmodule ApiaryWeb.TargetLive.Show do
     """
   end
 
-  defp environment_image(%{pool: %{serves: :retired}} = assigns) do
+  defp environment_image(%{line: %{serves: :retired}} = assigns) do
     ~H"""
     <span id={"#{@id}-retired"}>
       {gettext("Runs use the pool's default image: this target no longer has an environment set.")}
@@ -1037,6 +1049,10 @@ defmodule ApiaryWeb.TargetLive.Show do
       do: Format.datetime(at, year: false),
       else: Format.datetime(at)
   end
+
+  # The heading of a CPU architecture's line of the Environment card.
+  defp arch_heading("amd64"), do: gettext("amd64 machines")
+  defp arch_heading("arm64"), do: gettext("arm64 machines")
 
   # The last build's failure, by its cause; the reason a starter gave is never shown.
   defp failure_words(:released), do: gettext("The last build was given back.")

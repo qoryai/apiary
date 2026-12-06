@@ -6,19 +6,26 @@ defmodule Apiary.Dispatches.BuildInRunTest do
   # failure ends them `build_failed`; a first loss lets the next claim give the build to
   # one of them; a Rebuild marks the image stale, so the next run builds again. A run's
   # build is over at its first stored report or session start, and the runs held on it
-  # are let go then, while it goes on. No run of the step `prebuild` is queued.
+  # are let go then, while it goes on. No run of the step `prebuild` is queued. The image,
+  # its build and the runs held on it are per CPU architecture of the run's machine, as
+  # its claim wrote it: the pools of one architecture share them.
   use Apiary.DataCase, async: true
 
   import Ecto.Query, only: [from: 2]
   import Apiary.ContractFixtures, only: [attach_body: 1, instance_id: 0, wire_event: 4]
   import Apiary.DispatchedRunsFixtures
+
+  import Apiary.MachineTypesFixtures,
+    only: [machine_type_fixture: 1, make_default!: 1, spec: 1]
+
   import Apiary.OrganisationsFixtures
   import Apiary.RunEventsFixtures
 
   alias Apiary.{Dispatches, Environments, Repo}
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Environments.Record
-  alias Apiary.Registry.RunAccess
+  alias Apiary.MachineTypes.MachineType
+  alias Apiary.Registry.{Names, RunAccess}
   alias Apiary.Runs.{Attach, Batch, Ingest, Liveness, Run, Waiting}
   alias Apiary.WorkItems.WorkItem
 
@@ -28,6 +35,9 @@ defmodule Apiary.Dispatches.BuildInRunTest do
   @vendored Path.expand("../../fixtures/contract", __DIR__)
   @base "https://qory.dev/contracts/"
   @digest String.duplicate("7a1c", 16)
+
+  # The offer of a pool whose machines are arm64.
+  @arm spec(arch: "arm64")
 
   defmodule Resolver do
     @moduledoc false
@@ -71,20 +81,30 @@ defmodule Apiary.Dispatches.BuildInRunTest do
   defp queued(%{id: work_item_id}),
     do: Repo.one!(from r in DispatchRun, where: r.work_item_id == ^work_item_id)
 
-  defp record!(ctx, build),
-    do:
-      Repo.get_by!(Record, pool_id: ctx.place.pool.id, source_collection_id: build.collection.id)
+  # The record of the collection `build` builds, for the architecture its claim wrote.
+  defp record!(_ctx, build) do
+    %Record{} =
+      Environments.fetch(
+        build.collection.id,
+        Repo.reload!(build.dispatch_run).environment_arch
+      )
+  end
+
+  # The architecture of a run with no machine spec: the default machine type's.
+  defp default_arch,
+    do: DispatchRun.arch(%{machine_spec: nil}, Apiary.MachineTypes.default_type())
 
   defp prebuilds,
     do: Repo.aggregate(from(r in DispatchRun, where: r.step == ^DispatchRun.prebuild()), :count)
 
-  # Whether the run of the queue `queued` is held on a build for the pool of `ctx`.
-  defp held?(ctx, %DispatchRun{id: id}) do
+  # Whether the run of the queue `queued` is held on a build for the architecture of its
+  # machine.
+  defp held?(_ctx, %DispatchRun{id: id}) do
     Repo.exists?(
       from r in DispatchRun,
         as: :run,
         where: r.id == ^id,
-        where: exists(Environments.held(ctx.place.pool.id))
+        where: exists(Environments.held(default_arch()))
     )
   end
 
@@ -155,10 +175,28 @@ defmodule Apiary.Dispatches.BuildInRunTest do
       assert %{
                "environment_ref" => "env-1",
                "image_destination" => image_destination,
-               "environment_destination" => _environment_destination
+               "environment_destination" => environment_destination
              } = sent(build.run, "build")
 
-      assert is_binary(image_destination)
+      # The places: the target's image, and the environment image of the organisation, the
+      # workspace, the ref and the architecture of the run's machine type.
+      instance = Apiary.InstanceConfig.registry_instance()
+      organisation_id = ctx.scope.organisation.id
+      service = Apiary.Registry.service()
+      target = target_of(ctx, build)
+
+      assert image_destination ==
+               "#{service}/#{Names.target_name(instance, organisation_id, target.public_id)}"
+
+      %{"arch" => arch} =
+        build.dispatch_run.machine_spec ||
+          Apiary.MachineTypes.spec(Apiary.MachineTypes.default_type())
+
+      key = Names.environment_key(organisation_id, ctx.scope.workspace.id, "env-1", arch)
+
+      assert environment_destination ==
+               "#{service}/#{Names.environment_name(instance, organisation_id, key)}"
+
       assert "/build" in sent(build.run, "must_understand")
       documents = Jason.decode!(build.run.run_documents)
 
@@ -603,14 +641,14 @@ defmodule Apiary.Dispatches.BuildInRunTest do
       _run = attach!(ctx, build)
       second = queued(target_work_item!(ctx.scope, build.collection))
       assert held?(ctx, second)
-      assert [%{running: true}] = Environments.section(ctx.scope, target_of(ctx, build)).pools
+      assert [%{running: true}] = Environments.section(ctx.scope, target_of(ctx, build)).arches
 
       session!(ctx, build, 4)
       assert %DateTime{} = build_over_at(build)
       assert %Record{image: nil} = record!(ctx, build)
       refute held?(ctx, second)
       refute match?({:image, _path, _build}, Waiting.reason(Repo.reload!(second)))
-      assert [%{running: false}] = Environments.section(ctx.scope, target_of(ctx, build)).pools
+      assert [%{running: false}] = Environments.section(ctx.scope, target_of(ctx, build)).arches
 
       # The next claim gives the build of the same ref, on the same pool, to the held run,
       # while the run whose build is over goes on.
@@ -654,6 +692,91 @@ defmodule Apiary.Dispatches.BuildInRunTest do
       report!(ctx, build)
       session!(ctx, build, 6)
       assert build_over_at(build) == over
+    end
+  end
+
+  describe "the environment image's place" do
+    # A fresh workspace of the organisation of `ctx`, with a scope in it and what a claim
+    # needs (`handover_place_fixture/2`).
+    defp other_workspace!(ctx, opts \\ []) do
+      workspace = workspace_fixture(ctx.scope.organisation)
+      scope = workspace_scope(ctx.scope.user, workspace)
+      %{scope: scope, place: handover_place_fixture(scope, opts)}
+    end
+
+    # The environment place in the documents the claim sent the run of `build`.
+    defp environment_place(build), do: sent(build.run, "build")["environment_destination"]
+
+    @tag needs: [:factory, :registry, :secrets]
+    test "is one for the workspace, the ref and the architecture, whatever the egress hosts or model keys",
+         ctx do
+      keyed = other_workspace!(ctx, allow_secrets: true)
+
+      # A run of the workspace before it has a model key or an allowed egress host.
+      plain_build = build_handed_over!(keyed.scope, keyed.place.key)
+      refute Repo.exists?(from k in Apiary.Runs.ModelKey, where: k.run_id == ^plain_build.run.id)
+
+      {:ok, provider} =
+        Apiary.Connections.create_provider(
+          keyed.scope,
+          %{
+            provider: "anthropic",
+            keys: [%{value_id: "main", value: Apiary.SealedRunsFixtures.model_key()}]
+          },
+          :organisation
+        )
+
+      {:ok, _choice} =
+        Apiary.ModelChoices.put_choice(keyed.scope, :workspace, %{
+          provider: provider.public_id,
+          tiers: Apiary.ModelChoicesFixtures.every_tier(provider)
+        })
+
+      {:ok, _rule} = Apiary.Policy.allow(keyed.scope, nil, %{host: "git.example"})
+      keyed_build = build_handed_over!(keyed.scope, keyed.place.key)
+
+      assert Repo.exists?(from k in Apiary.Runs.ModelKey, where: k.run_id == ^keyed_build.run.id)
+
+      assert keyed_build.dispatch_run.environment_ref == plain_build.dispatch_run.environment_ref
+      place = environment_place(keyed_build)
+      assert place =~ ~r|/environments/[0-9a-f]{16}\z|
+      assert environment_place(plain_build) == place
+
+      # Another workspace of the organisation has another place for the same ref.
+      other = other_workspace!(ctx)
+      other_build = build_handed_over!(other.scope, other.place.key)
+      assert other_build.dispatch_run.environment_ref == keyed_build.dispatch_run.environment_ref
+      assert environment_place(other_build) =~ ~r|/environments/[0-9a-f]{16}\z|
+      refute environment_place(other_build) == place
+
+      # The same ref on an arm64 machine type, taken by a pool whose machines are arm64,
+      # has another place.
+      collection = Apiary.NodesFixtures.collection_fixture(keyed.scope)
+      arm_queued = on_arm!(target_work_item!(keyed.scope, collection))
+      arm = taken!(pool_key!(keyed), [@arm], collection)
+      assert arm.dispatch_run.id == arm_queued.id
+      assert DispatchRun.builds?(arm.dispatch_run)
+      assert arm.dispatch_run.environment_ref == keyed_build.dispatch_run.environment_ref
+      assert environment_place(arm) =~ ~r|/environments/[0-9a-f]{16}\z|
+      refute environment_place(arm) == place
+    end
+
+    test "of a run queued without a machine spec is the default machine type's architecture's",
+         ctx do
+      with_spec = build_handed_over!(ctx.scope, ctx.place.key)
+      %{"arch" => arch} = with_spec.dispatch_run.machine_spec
+      assert arch == Apiary.MachineTypes.default_type().arch
+
+      # A run of another collection of the workspace with the same ref, queued before
+      # machine types.
+      collection = Apiary.NodesFixtures.collection_fixture(ctx.scope)
+      _bare = bare!(ctx, collection)
+
+      %{run: queued, registered: run} = dispatched!(ctx.place.key)
+      assert DispatchRun.builds?(queued)
+      assert queued.machine_spec == nil
+      assert queued.environment_ref == with_spec.dispatch_run.environment_ref
+      assert environment_place(%{run: run}) == environment_place(with_spec)
     end
   end
 
@@ -724,7 +847,7 @@ defmodule Apiary.Dispatches.BuildInRunTest do
       assert %Record{image: image, stale_at: %DateTime{}} = record!(ctx, build)
       assert image == destination_image(build.run, @digest)
 
-      assert Environments.image_for(ctx.place.pool, %{
+      assert Environments.image_for(default_arch(), ctx.scope.workspace.id, %{
                system: build.collection.target_system,
                path: build.collection.target_path
              }) == nil
@@ -758,10 +881,254 @@ defmodule Apiary.Dispatches.BuildInRunTest do
       report!(ctx, build)
       assert %Record{stale_at: nil, image: image} = record!(ctx, build)
 
-      assert Environments.image_for(ctx.place.pool, %{
+      assert Environments.image_for(default_arch(), ctx.scope.workspace.id, %{
                system: build.collection.target_system,
                path: build.collection.target_path
              }) == image
+    end
+  end
+
+  describe "per architecture" do
+    # The key of a fresh node pool of the workspace of `ctx`, which claims through its
+    # default gateway.
+    defp pool_key!(ctx) do
+      pool = Apiary.NodesFixtures.pool_fixture(ctx.scope)
+      %{access_key: key} = Apiary.AccessKeysFixtures.enrolled_key_fixture(ctx.scope, pool)
+      key
+    end
+
+    # A claim of the pool of `key` with `offers`, once the walks resolved. The pool keeps
+    # the offers of its latest claim, so each claim of an arm64 pool sends them.
+    defp claim_with(key, offers) do
+      :ok = walks_resolved!()
+      Dispatches.claim(key, Dispatches.now(), "", offers)
+    end
+
+    # The run the claim of `key` with `offers` took, its machine started, as a build of
+    # `collection`, in the shape `build_handed_over!/3` returns.
+    defp taken!(key, offers, collection) do
+      {:ok, %{dispatch: dispatch, registered: registered, run_code: code}} =
+        claim_with(key, offers)
+
+      :ok = Dispatches.dispatched(key, dispatch.public_id, %{external: nil})
+
+      %{
+        collection: collection,
+        dispatch_run: Repo.get!(DispatchRun, dispatch.dispatch_run_id),
+        run: Repo.get!(Run, registered.id),
+        run_code: code
+      }
+    end
+
+    # The run of `work_item` moved to an arm64 machine type, as a queue on that type
+    # writes it.
+    defp on_arm!(work_item) do
+      {1, _rows} =
+        Repo.update_all(from(r in DispatchRun, where: r.work_item_id == ^work_item.id),
+          set: [machine_type: "arm", machine_spec: @arm, machine_type_was_default: false]
+        )
+
+      queued(work_item)
+    end
+
+    # A fresh work item of the target of `collection`, its run queued with no machine
+    # spec, as a run queued before machine types.
+    defp bare!(ctx, collection) do
+      work_item = target_work_item!(ctx.scope, collection)
+
+      {1, _rows} =
+        Repo.update_all(from(r in DispatchRun, where: r.work_item_id == ^work_item.id),
+          set: [machine_spec: nil]
+        )
+
+      work_item
+    end
+
+    # The architectures of the records of `collection`, sorted.
+    defp arches(collection),
+      do:
+        Repo.all(
+          from r in Record,
+            where: r.source_collection_id == ^collection.id,
+            order_by: r.arch,
+            select: r.arch
+        )
+
+    test "two pools of one architecture build once: the second pool's claim holds its run, then gives it the image",
+         ctx do
+      assert default_arch() == "amd64"
+      b = pool_key!(ctx)
+      collection = Apiary.NodesFixtures.collection_fixture(ctx.scope)
+      first = target_work_item!(ctx.scope, collection)
+      second = queued(target_work_item!(ctx.scope, collection))
+
+      build = taken!(ctx.place.key, nil, collection)
+      assert build.dispatch_run.work_item_id == first.id
+      assert %DispatchRun{environment_arch: "amd64"} = build.dispatch_run
+      assert DispatchRun.builds?(build.dispatch_run)
+
+      assert claim_with(b, nil) == {:ok, :none}
+      assert %DispatchRun{state: :waiting, environment_ref: nil} = Repo.reload!(second)
+      assert held?(ctx, second)
+
+      number = build.run.number
+      public_id = build.run.public_id
+      path = collection.target_path
+
+      assert {:image, ^path, {:running, %{number: ^number, public_id: ^public_id}}} =
+               Waiting.reason(Repo.reload!(second))
+
+      _run = attach!(ctx, build)
+      report!(ctx, build)
+      image = destination_image(build.run, @digest)
+      assert arches(collection) == ["amd64"]
+      assert %Record{image: ^image} = Environments.fetch(collection.id, "amd64")
+
+      assert {:ok, %{run: %DispatchRun{id: id}, registered: registered}} = claim_with(b, nil)
+      assert id == second.id
+      refute DispatchRun.builds?(Repo.get!(DispatchRun, id))
+      assert Repo.get!(Run, registered.id).configured_image == image
+    end
+
+    test "a pool of the other architecture builds a second image", ctx do
+      c = pool_key!(ctx)
+      collection = Apiary.NodesFixtures.collection_fixture(ctx.scope)
+      _first = target_work_item!(ctx.scope, collection)
+      amd = taken!(ctx.place.key, nil, collection)
+      _run = attach!(ctx, amd)
+      report!(ctx, amd)
+      assert arches(collection) == ["amd64"]
+
+      arm_queued = on_arm!(target_work_item!(ctx.scope, collection))
+
+      # A pool without offers takes runs of the default type alone.
+      assert claim_with(ctx.place.key, nil) == {:ok, :none}
+
+      arm = taken!(c, [@arm], collection)
+      assert arm.dispatch_run.id == arm_queued.id
+      assert %DispatchRun{environment_arch: "arm64"} = arm.dispatch_run
+      assert DispatchRun.builds?(arm.dispatch_run)
+      assert arm.run.configured_image == nil
+      assert environment_place(arm) =~ ~r|/environments/[0-9a-f]{16}\z|
+      refute environment_place(arm) == environment_place(amd)
+
+      _run = attach!(ctx, arm)
+      report!(ctx, arm)
+      assert arches(collection) == ["amd64", "arm64"]
+
+      assert %Record{image: amd_image} = Environments.fetch(collection.id, "amd64")
+      assert %Record{image: arm_image} = Environments.fetch(collection.id, "arm64")
+      assert amd_image == destination_image(amd.run, @digest)
+      assert arm_image == destination_image(arm.run, @digest)
+    end
+
+    test "a failed build ends only the held runs of its architecture", ctx do
+      c = pool_key!(ctx)
+      collection = Apiary.NodesFixtures.collection_fixture(ctx.scope)
+      _amd_builder = target_work_item!(ctx.scope, collection)
+      amd_held = queued(target_work_item!(ctx.scope, collection))
+      _arm_builder = on_arm!(target_work_item!(ctx.scope, collection))
+      arm_held = on_arm!(target_work_item!(ctx.scope, collection))
+
+      amd = taken!(ctx.place.key, nil, collection)
+      arm = taken!(c, [@arm], collection)
+
+      assert {amd.dispatch_run.environment_arch, arm.dispatch_run.environment_arch} ==
+               {"amd64", "arm64"}
+
+      assert held?(ctx, amd_held)
+      assert held?(ctx, arm_held)
+
+      _run = attach!(ctx, amd)
+      exit!(ctx, amd, %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1})
+
+      assert %Record{failure_cause: :failed} = Environments.fetch(collection.id, "amd64")
+      assert %Record{failure_cause: nil} = Environments.fetch(collection.id, "arm64")
+
+      assert %DispatchRun{state: :ended, end_cause: :build_failed} = Repo.reload!(amd_held)
+      assert %DispatchRun{state: :waiting} = Repo.reload!(arm_held)
+      assert held?(ctx, arm_held)
+    end
+
+    test "the architecture stays the claim's after the default machine type changes: the record and the environment image's place",
+         ctx do
+      collection = Apiary.NodesFixtures.collection_fixture(ctx.scope)
+      _bare = bare!(ctx, collection)
+      build = taken!(ctx.place.key, nil, collection)
+      assert %DispatchRun{machine_spec: nil, environment_arch: "amd64"} = build.dispatch_run
+
+      make_default!(machine_type_fixture(arch: "arm64"))
+      assert default_arch() == "arm64"
+
+      instance = Apiary.InstanceConfig.registry_instance()
+      organisation_id = ctx.scope.organisation.id
+      key = Names.environment_key(organisation_id, ctx.scope.workspace.id, "env-1", "amd64")
+
+      assert environment_place(build) ==
+               "#{Apiary.Registry.service()}/#{Names.environment_name(instance, organisation_id, key)}"
+
+      _run = attach!(ctx, build)
+      report!(ctx, build)
+      assert arches(collection) == ["amd64"]
+
+      assert %Record{image: image} = Environments.fetch(collection.id, "amd64")
+      assert image == destination_image(build.run, @digest)
+    end
+
+    test "the architecture stays the claim's after the default machine type changes: the end",
+         ctx do
+      collection = Apiary.NodesFixtures.collection_fixture(ctx.scope)
+      _bare = bare!(ctx, collection)
+      held = queued(target_work_item!(ctx.scope, collection))
+      build = taken!(ctx.place.key, nil, collection)
+      assert %DispatchRun{machine_spec: nil, environment_arch: "amd64"} = build.dispatch_run
+
+      # The held run keeps the amd64 spec it was queued with.
+      make_default!(machine_type_fixture(arch: "arm64"))
+      assert held?(ctx, held)
+
+      _run = attach!(ctx, build)
+      exit!(ctx, build, %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1})
+
+      assert %Record{failure_cause: :failed} = Environments.fetch(collection.id, "amd64")
+      assert Environments.fetch(collection.id, "arm64") == nil
+      assert %DispatchRun{state: :ended, end_cause: :build_failed} = Repo.reload!(held)
+    end
+
+    test "with no default machine type, a run with no spec builds for no architecture, which is one value",
+         ctx do
+      {1, _rows} =
+        Repo.update_all(from(t in MachineType, where: t.is_default), set: [is_default: false])
+
+      assert default_arch() == nil
+      collection = Apiary.NodesFixtures.collection_fixture(ctx.scope)
+      _first = target_work_item!(ctx.scope, collection)
+      second = queued(target_work_item!(ctx.scope, collection))
+
+      build = taken!(ctx.place.key, nil, collection)
+      assert %DispatchRun{machine_spec: nil, environment_arch: nil} = build.dispatch_run
+      assert DispatchRun.builds?(build.dispatch_run)
+      assert arches(collection) == [nil]
+
+      # A second claim while the build is live holds the target's next run.
+      assert held?(ctx, second)
+      assert claim_with(ctx.place.key, nil) == {:ok, :none}
+      assert %DispatchRun{state: :waiting} = Repo.reload!(second)
+
+      # The build is over at its session's start: the next claim gives the held run the
+      # build again, of the same record.
+      _run = attach!(ctx, build)
+      session!(ctx, build, 4)
+      again = taken!(ctx.place.key, nil, collection)
+      assert again.dispatch_run.id == second.id
+      assert %DispatchRun{environment_arch: nil} = again.dispatch_run
+      assert DispatchRun.builds?(again.dispatch_run)
+
+      _run = attach!(ctx, again)
+      report!(ctx, again)
+      assert arches(collection) == [nil]
+      assert %Record{image: image} = Environments.fetch(collection.id, nil)
+      assert image == destination_image(again.run, @digest)
     end
   end
 end

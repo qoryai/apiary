@@ -71,10 +71,8 @@ defmodule Apiary.Dispatches.ReleaseTest do
 
   defp dispatch!(%Dispatch{id: id}), do: Repo.get!(Dispatch, id)
   defp queue_run!(%DispatchRun{id: id}), do: Repo.get!(DispatchRun, id)
-  # The pool's environment record of `collection`, which the claim that gave the build
-  # made.
-  defp record!(ctx, collection),
-    do: Repo.get_by!(Record, pool_id: ctx.pool.id, source_collection_id: collection.id)
+  # The environment record of `collection`, which the claim that gave the build made.
+  defp record!(collection), do: Repo.get_by!(Record, source_collection_id: collection.id)
 
   defp registered(%DispatchRun{id: id}),
     do:
@@ -393,7 +391,7 @@ defmodule Apiary.Dispatches.ReleaseTest do
       released!(ctx, dispatch, queued)
 
       assert %Record{failure_cause: nil, failure_reason: nil, failed_at: nil, lost_ref: nil} =
-               record!(ctx, collection)
+               record!(collection)
 
       assert %Run{state: "failed", start_failure: "machine_not_made", dispatch_run_id: nil} =
                Repo.one!(from r in Run, where: r.dispatch_id == ^dispatch.id)
@@ -413,12 +411,12 @@ defmodule Apiary.Dispatches.ReleaseTest do
     test "after dispatched is machine_exists, and the record is left as it was", ctx do
       {queued, collection} = build!(ctx)
       {dispatch, _run} = handed_over!(ctx)
-      kept = record!(ctx, collection)
+      kept = record!(collection)
 
       assert release(ctx.key, dispatch) == {:error, :machine_exists}
       assert %DispatchRun{state: :handed_over} = queue_run!(queued)
       assert DispatchRun.builds?(queue_run!(queued))
-      assert record!(ctx, collection) == kept
+      assert record!(collection) == kept
       assert entries() == []
     end
   end

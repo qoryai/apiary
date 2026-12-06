@@ -849,11 +849,11 @@
       "$ref": "#/$defs/image_place"
     },
     "environment_destination": {
-      "description": "The place at the registry where the build pushes the environment image, such as registry.example.com/environments/0123456789abcdef, as image_place defines a place. The environment image is built from the environment definition alone, and is one image for all of the organisation's targets with the same environment definition. The build pushes nothing there when the environment definition alone does not determine the environment image. build has exactly one of environment_destination and environment_image.",
+      "description": "The place at the registry where the build pushes the environment image, such as registry.example.com/environments/0123456789abcdef, as image_place defines a place. The environment image is built from the environment definition alone. One workspace shares one image per CPU architecture among all of its targets with the same environment definition, and a pool of that architecture uses it: the control plane keys the image by organisation, workspace, environment_ref and architecture. The build uses neither environment_destination nor environment_image when the environment definition alone does not determine the environment image, or when the definition at the commit that it fetched is not the one that environment_ref names; it then makes the target as one image. build has exactly one of environment_destination and environment_image.",
       "$ref": "#/$defs/image_place"
     },
     "environment_image": {
-      "description": "The organisation's existing environment image for this environment definition: a place at the registry, then @sha256: and 64 lower-case hexadecimal digits, as image_by_digest defines an image by its digest. The build starts the target image from it and builds no environment image. build has exactly one of environment_destination and environment_image.",
+      "description": "The workspace's existing environment image for this environment definition: a place at the registry, then @sha256: and 64 lower-case hexadecimal digits, as image_by_digest defines an image by its digest. The build starts the target image from it and builds no environment image. The build uses neither environment_destination nor environment_image when the environment definition alone does not determine the environment image, or when the definition at the commit that it fetched is not the one that environment_ref names; it then makes the target as one image. build has exactly one of environment_destination and environment_image.",
       "$ref": "#/$defs/image_by_digest"
     },
     "largest_prebuilt_image_bytes": {

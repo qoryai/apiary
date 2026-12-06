@@ -16,6 +16,9 @@ defmodule Apiary.Nodes.AdapterMigrationsTest do
   # check `@again` drops. `@records` runs down first, as its foreign key to `work_items`
   # rests on the index `@again` drops, and stays down. `@build` runs down before it, as it
   # replaced the index of the waiting prebuilds that `@prebuilds` drops, and stays down.
+  # `@arch` runs down before `@build`, and stays down: on their way down, `@instance` drops
+  # the trigger on `environments.pool_id` and `@environments` the index on
+  # `environments.source_collection_id`, which `@arch` takes away.
   # The migrations change `nodes`, `access_keys` and `access_key_enrolment_codes` under
   # every other test, so this is not async.
   use Apiary.DataCase, async: false
@@ -90,6 +93,12 @@ defmodule Apiary.Nodes.AdapterMigrationsTest do
   @build {20_261_205_100_000, Apiary.Repo.Migrations.BuildTheEnvironmentInTheRunThatNeedsIt,
           "build_the_environment_in_the_run_that_needs_it"}
 
+  # The later migration that keeps the environment records per CPU architecture. It takes
+  # away `environments.pool_id`, with its trigger and indexes: down first, and it stays
+  # down.
+  @arch {20_261_206_100_000, Apiary.Repo.Migrations.KeepEnvironmentsPerArchitecture,
+         "keep_environments_per_architecture"}
+
   @tables ~w(nodes access_keys access_key_enrolment_codes node_instances)
   @checks ~w(access_keys_place_check access_key_enrolment_codes_place_check
              access_keys_node_fkey access_keys_enrolment_code_fkey
@@ -120,7 +129,8 @@ defmodule Apiary.Nodes.AdapterMigrationsTest do
           @grant_rule,
           @declined,
           @records,
-          @build
+          @build,
+          @arch
         ],
         not Code.ensure_loaded?(migration) do
       Application.app_dir(:apiary, "priv/repo/migrations")
@@ -140,6 +150,7 @@ defmodule Apiary.Nodes.AdapterMigrationsTest do
     do: assert(:ok = Ecto.Migrator.up(Repo, version, migration, @options))
 
   defp down_all! do
+    down!(@arch)
     down!(@build)
     down!(@records)
     down!(@declined)
@@ -252,6 +263,7 @@ defmodule Apiary.Nodes.AdapterMigrationsTest do
   test "rolled back, the adapter's kind refuses to go while an adapter row is there" do
     adapter_fixture()
 
+    down!(@arch)
     down!(@build)
     down!(@records)
     down!(@declined)

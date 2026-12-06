@@ -5,8 +5,9 @@ defmodule Apiary.Environments.TargetMigrationTest do
   # target, where it has one, and keeps no built target. It changes `environments` under
   # every other test, so this is not async. The rows are read and written in raw SQL, as
   # the record's schema names the columns the migration takes away. The migration that
-  # took the queued target away again, and the later one that builds the environment
-  # image in the run that needs it, run down first and up last.
+  # took the queued target away again, and the later ones that build the environment
+  # image in the run that needs it and keep the records per CPU architecture, run down
+  # first and up last.
   use Apiary.DataCase, async: false
 
   import Apiary.NodesFixtures
@@ -26,8 +27,14 @@ defmodule Apiary.Environments.TargetMigrationTest do
   @build {20_261_205_100_000, Apiary.Repo.Migrations.BuildTheEnvironmentInTheRunThatNeedsIt,
           "build_the_environment_in_the_run_that_needs_it"}
 
+  # The later migration that keeps the records per CPU architecture. Down, it gives the
+  # records back their `pool_id`; up, it drops a record with no run that built its image,
+  # as these records have.
+  @arch {20_261_206_100_000, Apiary.Repo.Migrations.KeepEnvironmentsPerArchitecture,
+         "keep_environments_per_architecture"}
+
   setup_all do
-    for {version, migration, name} <- [@target, @hold, @build],
+    for {version, migration, name} <- [@target, @hold, @build, @arch],
         not Code.ensure_loaded?(migration) do
       Application.app_dir(:apiary, "priv/repo/migrations")
       |> Path.join("#{version}_#{name}.exs")
@@ -99,6 +106,7 @@ defmodule Apiary.Environments.TargetMigrationTest do
         environment_ref: nil
       )
 
+    down!(@arch)
     down!(@build)
     down!(@hold)
     down!(@target)
@@ -121,5 +129,6 @@ defmodule Apiary.Environments.TargetMigrationTest do
     assert targets(with_target) == ["code.example.com", "acme/shop", nil, nil]
     up!(@hold)
     up!(@build)
+    up!(@arch)
   end
 end

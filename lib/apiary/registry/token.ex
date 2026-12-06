@@ -20,15 +20,29 @@ defmodule Apiary.Registry.Token do
   # its `exp`. A client fetches a new token for each push. Any other lives 15 minutes.
   @push_lifetime_seconds 120
   @lifetime_seconds 900
+  # The seconds `expires_in_seconds/1` is below the lifetime. A client counts `expires_in`
+  # from when it receives the token, and the registry checks `exp`, counted from the
+  # second of issue, with no leeway: without the margin, a client sends a token in its
+  # last second that the registry refuses with `401` and no challenge, which a client
+  # does not retry.
+  @expiry_margin_seconds 10
 
   @doc false
-  # lifetime_seconds/1 is how long a token with `access` lives, in seconds.
+  # lifetime_seconds/1 is how long a token with `access` lives, in seconds: its `exp`
+  # after the time of issue.
   @spec lifetime_seconds([map]) :: pos_integer
   def lifetime_seconds(access) do
     if Enum.any?(access, &("push" in &1.actions)),
       do: @push_lifetime_seconds,
       else: @lifetime_seconds
   end
+
+  @doc false
+  # expires_in_seconds/1 is the `expires_in` the token route answers for a token with
+  # `access`: `lifetime_seconds/1` less 10 seconds, so a client fetches a new token before
+  # the registry treats the one it has as expired.
+  @spec expires_in_seconds([map]) :: pos_integer
+  def expires_in_seconds(access), do: lifetime_seconds(access) - @expiry_margin_seconds
 
   @doc false
   # issue/4 is the JWT for the run `subject` with `access`, issued at `now`, valid for

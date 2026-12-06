@@ -5,7 +5,8 @@ defmodule Apiary.Registry.Names do
   # documentation leaves out. Every name is one of:
   #
   #   * `<instance>/<org>/targets/<target>`, a target's image;
-  #   * `<instance>/<org>/environments/<key>`, an environment image of the organisation;
+  #   * `<instance>/<org>/environments/<key>`, an environment image of a workspace of the
+  #     organisation;
   #   * `shared/<name>`, an image every organisation pulls.
   #
   # `<instance>` is the instance's registry name, 16 random lower-case hex digits made
@@ -13,9 +14,12 @@ defmodule Apiary.Registry.Names do
   # never `shared`. `<org>` is the first 16 hex digits of the SHA-256 of the
   # organisation's id, in its text form; `<target>` the same of the target's public id
   # (`tg_…`). `<key>` is the first 16 hex digits of the SHA-256 of the JSON array
-  # `["qory registry environment key v1", <organisation id>, <environment_ref>, <machine
-  # kind>, [<egress hosts>], [<credential hosts>]]`, each host list sorted and each host
-  # once, encoded by Jason with no spaces (`environment_key/5`).
+  # `["qory registry environment key v2", <organisation id>, <workspace id>,
+  # <environment_ref>, <arch>]`, encoded by Jason with no spaces (`environment_key/4`):
+  # the workspace, its development container configuration and the CPU architecture,
+  # `amd64` or `arm64`, `null` where none is known. So the runs of one workspace on one
+  # architecture share an environment image, whatever their pool, egress hosts or model
+  # keys, and two workspaces never share one.
   #
   # `layout?/1` is whether a name is one of these, every segment of it a component of the
   # distribution name grammar, and at most 255 bytes long: a token never has an entry
@@ -28,7 +32,7 @@ defmodule Apiary.Registry.Names do
   @shared ~r/\Ashared(\/#{@component})+\z/
   @instance ~r/\A#{@hex16}\z/
 
-  @key_label "qory registry environment key v1"
+  @key_label "qory registry environment key v2"
 
   @doc false
   # instance?/1 is whether `name` is an instance's registry name: 16 lower-case hex
@@ -57,21 +61,16 @@ defmodule Apiary.Registry.Names do
     do: scoped(instance, organisation_id, "environments", key)
 
   @doc false
-  # environment_key/5 is `<key>`, as the comment after the moduledoc encodes it.
-  @spec environment_key(Ecto.UUID.t(), String.t(), String.t(), [String.t()], [String.t()]) ::
+  # environment_key/4 is `<key>`, as the comment after the moduledoc encodes it.
+  @spec environment_key(Ecto.UUID.t(), Ecto.UUID.t(), String.t(), String.t() | nil) ::
           String.t()
-  def environment_key(organisation_id, environment_ref, machine, egress_hosts, credential_hosts) do
-    [
-      @key_label,
-      organisation_id,
-      environment_ref,
-      machine,
-      egress_hosts |> Enum.uniq() |> Enum.sort(),
-      credential_hosts |> Enum.uniq() |> Enum.sort()
-    ]
-    |> Jason.encode!()
-    |> hex16()
-  end
+  def environment_key(organisation_id, workspace_id, environment_ref, arch)
+      when is_binary(organisation_id) and is_binary(workspace_id) and
+             is_binary(environment_ref) and (is_binary(arch) or is_nil(arch)),
+      do:
+        [@key_label, organisation_id, workspace_id, environment_ref, arch]
+        |> Jason.encode!()
+        |> hex16()
 
   @doc false
   # layout?/1 is whether `name` is a name of the layout (see the moduledoc).

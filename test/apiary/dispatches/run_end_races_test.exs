@@ -334,7 +334,7 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
     end
 
     # A waiting run of a fresh work item in Explore whose target is the building run's
-    # collection's: held for the pool's build of it.
+    # collection's: held for the build of it.
     defp held!(ctx, handed) do
       work_item = target_work_item!(ctx.scope, handed.collection)
       Agent.update(ctx.made, &%{&1 | adapters: [work_item.adapter_id | &1.adapters]})
@@ -364,14 +364,12 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
       record
     end
 
-    # The runs of the queue that build the collection for the pool, oldest first: the
-    # building run alone, as no end queues a build.
+    # The runs of the queue that build the collection, oldest first: the building run
+    # alone, as no end queues a build.
     defp runs_of(handed) do
       Repo.all(
         from r in DispatchRun,
-          where:
-            r.source_collection_id == ^handed.collection.id and
-              r.pool_id == ^handed.dispatch_run.pool_id,
+          where: r.source_collection_id == ^handed.collection.id,
           order_by: [r.inserted_at, r.id]
       )
     end
@@ -442,7 +440,13 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
       handed = builder_handed_over!(ctx)
 
       {first, first_pid} =
-        hold(fn -> Environments.lock_record(ctx.place.pool.id, handed.collection.id) end)
+        hold(fn ->
+          Environments.lock_record(
+            handed.dispatch_run.workspace_id,
+            handed.collection.id,
+            handed.dispatch_run.environment_arch
+          )
+        end)
 
       second = start(lose_build(handed))
       await_blocked(second.backend, first_pid)
@@ -536,10 +540,11 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
       assert %DispatchRun{end_cause: :build_failed} = Repo.get!(DispatchRun, run.id)
     end
 
-    # Once a run's build is over, a claim of its pool may give another run the build and
-    # take the record the run's end holds; with the workflow model, that end takes the
-    # counter after the record, for the next run of the stage. The claim, held, stands in
-    # once it took the counter in its free; the end waits longer, so Postgres refuses it.
+    # Once a run's build is over, a claim of a pool of its architecture may give another
+    # run the build and take the record the run's end holds; with the workflow model, that
+    # end takes the counter after the record, for the next run of the stage. The claim,
+    # held, stands in once it took the counter in its free; the end waits longer, so
+    # Postgres refuses it.
     @tag needs: [:factory, :registry, :workflow_model]
     test "an end whose build is over holds its record and waits on the counter a claim holds: the end is refused and writes nothing, and the next lost-run check ends it once",
          ctx do
@@ -596,7 +601,7 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
           # The claim now gives a run the build, at the record the end holds.
           :ok =
             continue(claim, fn ->
-              Environments.make_record(handed.collection, handed.dispatch_run.pool_id)
+              Environments.make_record(handed.collection, handed.dispatch_run.environment_arch)
             end)
 
           assert Task.await(ending.task, 10_000) == []
@@ -633,6 +638,113 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
                %DispatchRun{state: :waiting, workflow: "triage-review"}
              ] =
                runs_of_work_item(handed)
+    end
+
+    # The environment image of the workspace of `ctx` for `env-1` on the default machine
+    # type's architecture, by a digest, as a build reports it.
+    defp environment_image(ctx) do
+      organisation_id = ctx.scope.organisation.id
+      arch = DispatchRun.arch(%{machine_spec: nil}, Apiary.MachineTypes.default_type())
+
+      name =
+        Apiary.Registry.Names.environment_name(
+          Apiary.InstanceConfig.registry_instance(),
+          organisation_id,
+          Apiary.Registry.Names.environment_key(
+            organisation_id,
+            ctx.scope.workspace.id,
+            "env-1",
+            arch
+          )
+        )
+
+      "#{Apiary.Registry.service()}/#{name}@sha256:" <> String.duplicate("7a1c", 16)
+    end
+
+    # The record of a fresh collection of another target, Y, in the workspace
+    # `workspace_id`, whose environment image is `image`: committed.
+    defp other_record!(ctx, image, workspace_id \\ nil) do
+      workspace_id = workspace_id || ctx.scope.workspace.id
+      collection = collection_fixture(ctx.scope, workspace_id: workspace_id)
+      Agent.update(ctx.collections_made, &[collection.adapter_id | &1])
+
+      Repo.insert!(%Record{
+        organisation_id: ctx.scope.organisation.id,
+        workspace_id: workspace_id,
+        arch: DispatchRun.arch(%{machine_spec: nil}, Apiary.MachineTypes.default_type()),
+        source_collection_id: collection.id,
+        environment_image: image
+      })
+    end
+
+    # A build of target X, claimed once Y's record has the environment image `image`, so
+    # its documents send it `{:image, image}`; its record has `image` too, as a build of X
+    # recorded it before. Its exit, `failed` with the reason `environment_image_missing`,
+    # is folded, and the end of its run of the queue has not run: committed.
+    defp environment_missing_handed_over!(ctx, image) do
+      handed = builder_handed_over!(ctx)
+      run = Repo.get!(Run, handed.run.id)
+      assert sent(run, "build")["environment_image"] == image
+
+      {1, _rows} =
+        Repo.update_all(from(r in Record, where: r.id == ^handed.record.id),
+          set: [environment_image: image]
+        )
+
+      {1, _rows} =
+        Repo.update_all(from(r in Run, where: r.id == ^run.id),
+          set: [
+            state: "failed",
+            exit_state: "failed",
+            exit_reason: "environment_image_missing",
+            exited_at: DateTime.utc_now()
+          ]
+        )
+
+      handed
+    end
+
+    defp environment_image_of(%Record{id: id}),
+      do: Repo.one!(from r in Record, where: r.id == ^id, select: r.environment_image)
+
+    test "an end whose environment image was missing clears that name at any digest on the records of its workspace; another workspace's record keeps it",
+         ctx do
+      image = environment_image(ctx)
+      other = other_record!(ctx, image)
+      handed = environment_missing_handed_over!(ctx, image)
+
+      # Added after the claim, so the claim read `image`.
+      [name, _digest] = String.split(image, "@")
+      digest = other_record!(ctx, name <> "@sha256:" <> String.duplicate("5e2f", 16))
+      elsewhere = Apiary.OrganisationsFixtures.workspace_fixture(ctx.scope.organisation)
+      theirs = other_record!(ctx, image, elsewhere.id)
+
+      assert [_ | _] = RunEnd.run_ended(Repo.get!(Run, handed.run.id))
+
+      assert %DispatchRun{state: :ended} = Repo.get!(DispatchRun, handed.dispatch_run.id)
+      assert environment_image_of(handed.record) == nil
+      assert environment_image_of(other) == nil
+      assert environment_image_of(digest) == nil
+      assert environment_image_of(theirs) == image
+    end
+
+    test "an end whose environment image was missing skips a record of another target with that image that another transaction holds: Y keeps it, X's is cleared",
+         ctx do
+      image = environment_image(ctx)
+      other = other_record!(ctx, image)
+      handed = environment_missing_handed_over!(ctx, image)
+
+      {holder, holder_backend} =
+        hold(fn -> Repo.one!(from r in Record, where: r.id == ^other.id, lock: "FOR UPDATE") end)
+
+      ending = start(fn -> RunEnd.run_ended(Repo.get!(Run, handed.run.id)) end)
+      refute_blocked(ending.backend, holder_backend)
+      assert [_ | _] = Task.await(ending.task, 10_000)
+      commit(holder)
+
+      assert %DispatchRun{state: :ended} = Repo.get!(DispatchRun, handed.dispatch_run.id)
+      assert environment_image_of(other) == image
+      assert environment_image_of(handed.record) == nil
     end
   end
 
@@ -759,9 +871,9 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
       %{collections_made: made, target: target}
     end
 
-    # A collection of the work items' target with `env-1`, the pool's record of it with a
-    # build of `@image` for that target, and a run of a work item handed over that started
-    # in `@image`: committed.
+    # A collection of the work items' target with `env-1`, its record for the default
+    # machine type's architecture with a build of `@image` for that target, and a run of a
+    # work item handed over that started in `@image`: committed.
     defp missing_handed_over!(ctx) do
       collection =
         collection_fixture(ctx.scope,
@@ -777,7 +889,7 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
         Repo.insert!(%Record{
           organisation_id: ctx.scope.organisation.id,
           workspace_id: ctx.scope.workspace.id,
-          pool_id: ctx.pool.id,
+          arch: DispatchRun.arch(%{machine_spec: nil}, Apiary.MachineTypes.default_type()),
           source_collection_id: collection.id,
           image: @image,
           size: 734_003_200,
@@ -834,14 +946,13 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
       listing_part(key_scope, connection, [collection], ref)
     end
 
-    # The runs of the queue that build the collection for the pool, waiting or claimed:
-    # none until a claim gives a run the build.
-    defp builds(ctx, handed) do
+    # The runs of the queue that build the collection, waiting or claimed: none until a
+    # claim gives a run the build.
+    defp builds(handed) do
       Repo.all(
         from r in DispatchRun,
-          where:
-            r.source_collection_id == ^handed.collection.id and r.pool_id == ^ctx.pool.id and
-              r.state in [:waiting, :claimed]
+          where: r.source_collection_id == ^handed.collection.id,
+          where: r.state in [:waiting, :claimed]
       )
     end
 
@@ -854,7 +965,7 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
     defp missing_ended!(ctx, handed, requeued \\ true) do
       assert {:run_ended, %Run{}} = ended!(ctx, handed)
       assert %Record{image: nil, built_queued_at: nil} = Repo.get!(Record, handed.record.id)
-      assert builds(ctx, handed) == []
+      assert builds(handed) == []
       refute_received {:deadlock, _query}
 
       waiting =
@@ -953,13 +1064,13 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
 
         assert %Record{image: nil} = Repo.get!(Record, handed.record.id)
 
-        # The runs that build the collection for the pool are of `env-2`: the one the
-        # claim took, and none waits.
+        # The runs that build the collection are of `env-2`: the one the claim took, and
+        # none waits.
         builds =
           Repo.all(
             from r in DispatchRun,
               where: r.source_collection_id == ^handed.collection.id,
-              where: r.pool_id == ^ctx.pool.id and r.state in [:waiting, :claimed],
+              where: r.state in [:waiting, :claimed],
               select: {r.state, r.environment_ref}
           )
 
@@ -1189,7 +1300,10 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
         capture_log(fn ->
           # The claim now gives a run the build, at the record the end holds.
           collection = Repo.get!(Collection, handed.collection.id)
-          :ok = continue(claim, fn -> Environments.make_record(collection, ctx.pool.id) end)
+
+          :ok =
+            continue(claim, fn -> Environments.make_record(collection, handed.record.arch) end)
+
           assert {:ok, %Run{}} = Task.await(ending.task, 10_000)
         end)
 

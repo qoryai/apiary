@@ -12201,6 +12201,11 @@ msgstr ""
 msgid "In %{workspace} (cannot be ticked)"
 msgstr ""
 
+#: lib/apiary_web/components/spend_dialog.ex
+#, elixir-autogen, elixir-format
+msgid "In %{workspace}, the next run on each machine architecture builds the image again first."
+msgstr ""
+
 #: lib/apiary_web/live/work_item_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "In Workspace settings › %{workflows}, give this stage a workflow that writes %{outputs}. Approve needs %{outputs}."
@@ -16201,11 +16206,6 @@ msgid "On changes requested: return to %{stage}, at most %{count} return"
 msgid_plural "On changes requested: return to %{stage}, at most %{count} returns"
 msgstr[0] ""
 msgstr[1] ""
-
-#: lib/apiary_web/components/spend_dialog.ex
-#, elixir-autogen, elixir-format
-msgid "On each pool of %{workspace}, the next run builds the image again first."
-msgstr ""
 
 #: lib/apiary_web/live/instance_live/mail_form.ex
 #, elixir-autogen, elixir-format
@@ -27284,6 +27284,11 @@ msgstr ""
 msgid "allowed"
 msgstr ""
 
+#: lib/apiary_web/live/target_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "amd64 machines"
+msgstr ""
+
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "an earlier stage"
@@ -27353,6 +27358,11 @@ msgid "application/json · %{number} byte"
 msgid_plural "application/json · %{number} bytes"
 msgstr[0] ""
 msgstr[1] ""
+
+#: lib/apiary_web/live/target_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "arm64 machines"
+msgstr ""
 
 #: lib/apiary_web/components/harness_update_components.ex
 #, elixir-autogen, elixir-format

@@ -26,4 +26,15 @@ defmodule ApiaryWeb.SpendDialogLinesTest do
              "Starts a run of qory's hello example on a machine of a pool in " <>
                "#{scope.workspace.name}. The run uses model tokens."
   end
+
+  # The line of a target's Rebuild (`SpendDialog.build_line/1`): it names the workspace
+  # and no pool, as each machine architecture builds its image.
+  test "Rebuild: in the workspace, the next run on each machine architecture builds the image again" do
+    scope = scope_fixture()
+
+    assert scope.workspace.name == "Main"
+
+    assert SpendDialog.build_line(scope.workspace) ==
+             "In Main, the next run on each machine architecture builds the image again first."
+  end
 end

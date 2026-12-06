@@ -40,20 +40,29 @@ defmodule Apiary.Dispatches.Built do
   # with the destination, records nothing, and is logged as a warning with the run's
   # public id and the member, never the image. So is a report of a run whose documents
   # have no destination: one registered before the claim sent them. The destinations are
-  # read from the documents and never made again: the environment image's name depends
-  # on the run configuration in force (`Apiary.Registry.Names.environment_key/5`), which
-  # may change between the claim and the report.
+  # read from the documents (`sent/1`) and never made again, as the run's registry tokens
+  # and path rules read them (`Apiary.Registry.RunAccess`): whether the claim sent an
+  # `environment_destination` or an `environment_image` depends on whether a record of
+  # the workspace had that environment image then, which another build's report or
+  # end can change before this report.
   #
   # ## What is stored
   #
-  # The build is recorded on the environment record of the run's pool and collection
-  # as the provisioner's report of the image stored it before that report left the
-  # provisioner contract (`Apiary.Environments.record_build/4`): the image, its size, its
-  # commit, the `environment_ref` reported, as it is, `built_at`, the target it was built
+  # The build is recorded on the environment record of the run's collection and of the
+  # CPU architecture its claim wrote (`environment_arch`), one record for every pool of
+  # that architecture, as the provisioner's report of the image stored it before that
+  # report left the provisioner contract (`Apiary.Environments.record_build/4`): the
+  # image, its size, its commit, the `environment_ref` reported, as it is, the
+  # `environment_image` reported, or none, `built_at`, the target it was built
   # for, the registered run's target, read from its registration labels by its
   # workspace's domain (`Apiary.Lingo.Domain.target/2`), the `environment_ref` its claim
-  # gave the run to build (`built_ref`), and when (`built_queued_at`). The last failure
-  # and `lost_ref` are cleared, and nothing is queued. Once the transaction commits, the
+  # gave the run to build (`built_ref`), and when (`built_queued_at`). The stored
+  # `environment_image` is what a later build of the workspace with the same
+  # environment image name is sent to start from (`Apiary.Registry.RunAccess`). A build
+  # sent that name's destination may report another image under it than other records
+  # have, as two builds that ran at once or a Rebuild do: each record keeps the one its
+  # build reported, and a claim sends the one built last. The last failure and
+  # `lost_ref` are cleared, and nothing is queued. Once the transaction commits, the
   # workspace's queue is told (`Apiary.Dispatches.broadcast/1`): a claim that listens
   # there takes a run that waited for that image (`Apiary.Environments.held/1`). The run
   # that built it is not given the image here: its gateway switches it to the image it
@@ -68,11 +77,12 @@ defmodule Apiary.Dispatches.Built do
   # cleared because the registry lost it (`Apiary.Environments.forget_image/3`) is not
   # stored again.
   #
-  # **Locks.** The environment record of the run's pool and collection, `FOR UPDATE`
-  # (`Apiary.Environments.lock_record/2`), from the run of the queue read without a lock,
-  # for its build's columns, which no write changes while it is handed over or ended, as
-  # the end of a building run holds it last (`Apiary.Dispatches.RunEnd`): so the store and
-  # the end of the same run take turns at the record. Nothing of the queue is locked.
+  # **Locks.** The environment record of the run's workspace, collection and
+  # architecture, `FOR UPDATE` (`Apiary.Environments.lock_record/3`), from the run of the
+  # queue read without a lock, for its build's columns, which no write changes while it
+  # is handed over or ended, as the end of a building run holds it last
+  # (`Apiary.Dispatches.RunEnd`): so the store and the end of the same run take turns at
+  # the record. Nothing of the queue is locked.
 
   import Ecto.Query, only: [from: 2]
 
@@ -114,7 +124,13 @@ defmodule Apiary.Dispatches.Built do
         with {:ok, data} <- reported(run_id),
              run = Repo.get!(Run, run_id),
              {:ok, dispatch_run, build} <- checked(run, data) do
-          held = Environments.lock_record(dispatch_run.pool_id, dispatch_run.source_collection_id)
+          held =
+            Environments.lock_record(
+              dispatch_run.workspace_id,
+              dispatch_run.source_collection_id,
+              dispatch_run.environment_arch
+            )
+
           {:ok, {store(held, dispatch_run, run, build), dispatch_run}}
         else
           :none ->
@@ -282,7 +298,7 @@ defmodule Apiary.Dispatches.Built do
   # :ok when the build's images are where the run's documents sent them (the moduledoc),
   # `{:refused, why}` otherwise.
   defp placed(%Run{} = run, build) do
-    case destinations(run) do
+    case sent(run) do
       {:ok, image_destination, environment} ->
         cond do
           place(build.image) != image_destination ->
@@ -301,20 +317,25 @@ defmodule Apiary.Dispatches.Built do
     end
   end
 
-  # The destinations in the `build` of the documents the claim sent the run: `{:ok,
-  # image_destination, environment}`, with `{:destination, place}` or `{:image, image}`,
-  # or :error.
-  # A run of the step `prebuild` from before had them at the top level of its documents.
-  defp destinations(%Run{run_documents: documents}) when is_binary(documents) do
+  # sent/1 is the destinations in the `build` of the documents the claim sent `run`
+  # (`runs.run_documents`): `{:ok, image_destination, environment}`, with
+  # `{:destination, place}` or `{:image, image}`, or :error for a run whose documents
+  # have none. A run of the step `prebuild` from before had them at the top level of its
+  # documents. The registry tokens and path rules of a build read them too
+  # (`Apiary.Registry.RunAccess`).
+  @doc false
+  @spec sent(map) ::
+          {:ok, String.t(), {:destination | :image, String.t()}} | :error
+  def sent(%{run_documents: documents}) when is_binary(documents) do
     case Jason.decode(documents) do
-      {:ok, decoded} when is_map(decoded) -> sent(Map.get(decoded, @build, decoded))
+      {:ok, decoded} when is_map(decoded) -> build_sent(Map.get(decoded, @build, decoded))
       _no_documents -> :error
     end
   end
 
-  defp destinations(%Run{}), do: :error
+  def sent(_run), do: :error
 
-  defp sent(%{"image_destination" => image_destination} = decoded)
+  defp build_sent(%{"image_destination" => image_destination} = decoded)
        when is_binary(image_destination) do
     case decoded do
       %{"environment_destination" => place} when is_binary(place) ->
@@ -328,7 +349,7 @@ defmodule Apiary.Dispatches.Built do
     end
   end
 
-  defp sent(_no_destination), do: :error
+  defp build_sent(_no_destination), do: :error
 
   # What the run reported of its environment image, as the documents set it: its place
   # for a destination, the image itself for the image the build started from.

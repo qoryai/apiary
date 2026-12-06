@@ -317,7 +317,10 @@ defmodule Apiary.Processes.LeftoversTest do
          %{scope: scope, work_item: work_item, queued: queued} do
       %{id: choice_id} = choice(scope)
 
-      # A held run whose environment build failed ends while it waits, its work item open.
+      # A held run whose environment build failed ends while it waits, its work item open:
+      # the build was for the architecture of the run's machine.
+      arch = DispatchRun.arch(Repo.reload!(queued), Apiary.MachineTypes.default_type())
+
       {:ok, _told} =
         Repo.transact(fn ->
           _held = Repo.one!(from w in WorkItem, where: w.id == ^work_item.id, lock: "FOR UPDATE")
@@ -327,6 +330,7 @@ defmodule Apiary.Processes.LeftoversTest do
              [work_item.id],
              scope.workspace.id,
              %{system: work_item.target_system, path: work_item.target_path},
+             arch,
              DateTime.utc_now()
            )}
         end)

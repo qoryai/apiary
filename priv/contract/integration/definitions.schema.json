@@ -90,7 +90,7 @@
       "$ref": "#/$defs/text"
     },
     "environment_ref": {
-      "description": "An id of a collection's environment definition, as the adapter reads it: it changes whenever that definition changes, and is absent when the collection has none. 1 to 200 characters, like a ref; the control plane compares it and stores it, and never reads meaning into it.",
+      "description": "An id of a collection's environment definition, as the adapter reads it: it changes whenever that definition changes, and is absent when the collection has none. 1 to 200 characters, like a ref; the control plane compares it and stores it, and never reads meaning into it. For a collection that is a git repository, the value is the git object id of the tree .devcontainer at the head of the default branch, or, when there is no such tree, of the blob .devcontainer.json. For any other collection the value is whatever id the adapter uses, and it stays opaque.",
       "$ref": "#/$defs/ref"
     },
     "url": {

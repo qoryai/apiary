@@ -49,11 +49,11 @@ defmodule Apiary.SealedRunsFixtures do
   (`Apiary.WorkItemsFixtures.work_item_fixture/2`), such as `target_system: nil` and
   `target_path: nil` for a run with no repository.
 
-  With `build: true`, the run builds its target's environment image: its target gets a
-  collection with the `environment_ref` `env-1` after the claim
-  (`Apiary.DispatchedRunsFixtures.target_collection!/2`), and the run the build of it
-  (`Apiary.DispatchedRunsFixtures.give_build!/3`), before the attach. The map then also
-  has `collection`.
+  With `build: true` (or `build: :claim`), the run builds its target's environment
+  image: its target gets a collection with the `environment_ref` `env-1` before the claim
+  (`Apiary.DispatchedRunsFixtures.target_collection!/2`), so the claim gives the run the
+  build and sends it the `build` member of its documents, with its destinations
+  (`Apiary.Registry.RunAccess.destinations/1`). The map then also has `collection`.
 
   With `attach: false`, the gateway does not attach the run: the map has `run` as the
   claim registered it, `run_key`, the run key its run code was redeemed for, and no
@@ -99,19 +99,17 @@ defmodule Apiary.SealedRunsFixtures do
       :ok = Apiary.Runs.Target.insert_new(scope.organisation.id, scope.workspace.id, [target])
     end
 
+    collection =
+      if opts[:build] in [true, :claim],
+        do: Apiary.DispatchedRunsFixtures.target_collection!(work_item)
+
     adapter = if apply = opts[:work], do: callable_adapter_fixture(work_item.adapter_id, apply)
     if opts[:work], do: Apiary.WorkItemsFixtures.target_candidate!(work_item)
     {:ok, _queued} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
     {:ok, claimed} = Apiary.DispatchedRunsFixtures.walked_claim(place.key, Dispatches.now())
     run_key = Apiary.DispatchedRunsFixtures.redeemed_run_key!(claimed.run_code)
 
-    built =
-      if opts[:build] do
-        collection = Apiary.DispatchedRunsFixtures.target_collection!(work_item)
-        dispatch_run_id = claimed.registered.dispatch_run_id
-        :ok = Apiary.DispatchedRunsFixtures.give_build!(dispatch_run_id, collection, place.pool)
-        %{collection: collection}
-      end
+    built = if collection, do: %{collection: collection}
 
     attached =
       if Keyword.get(opts, :attach, true) do

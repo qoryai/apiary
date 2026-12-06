@@ -250,7 +250,7 @@ defmodule Apiary.Dispatches.MachineLogsTest do
       assert %Run{state: "failed", start_failure: "machine_stopped"} = Repo.get!(Run, run.id)
 
       assert %Record{failure_cause: :lost} =
-               Repo.get_by!(Record, source_collection_id: collection.id, pool_id: ctx.pool.id)
+               Repo.get_by!(Record, source_collection_id: collection.id)
     end
   end
 

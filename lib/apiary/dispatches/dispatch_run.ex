@@ -17,8 +17,10 @@ defmodule Apiary.Dispatches.DispatchRun do
   # A run of a work item that builds its target's environment image (`builds?/1`) names,
   # as the claim that took it set them, the collection whose environment it builds
   # (`source_collection_id`), the pool that claimed it (`pool_id`) and the collection's
-  # `environment_ref` it builds, with `environment_ref_at` the claim. A claim that takes a
-  # run which builds nothing clears them. Any other run has none of the three
+  # `environment_ref` it builds, with `environment_ref_at` the claim, and the CPU
+  # architecture it builds for (`environment_arch`, `arch/2` at the claim, nil on an
+  # instance with no default machine type for a run with no machine spec). A claim that
+  # takes a run which builds nothing clears them. Any other run has none of them
   # (`dispatch_runs_step_shape_check`). `build_over_at` is when such a run's build was
   # over: the receiver sets it once, in the transaction that stores the run's first
   # `dev.qory.run.built` or `dev.qory.session.started` (`Apiary.Runs.Ingest`), the events
@@ -164,6 +166,9 @@ defmodule Apiary.Dispatches.DispatchRun do
     field :queued_at, :utc_datetime_usec
     field :environment_ref, :string
     field :environment_ref_at, :utc_datetime_usec
+    # The CPU architecture a run that builds builds for, written by its claim with the
+    # build (the moduledoc). No changeset casts it.
+    field :environment_arch, :string
     field :build_over_at, :utc_datetime_usec
     field :result_outcome, Ecto.Enum, values: @result_outcomes
     field :result, :map
@@ -295,6 +300,18 @@ defmodule Apiary.Dispatches.DispatchRun do
   @spec builds?(t) :: boolean
   def builds?(%__MODULE__{step: step, environment_ref: ref}),
     do: step != @prebuild and is_binary(ref)
+
+  # arch/2 is the CPU architecture of the machine `run` runs on, with `default_type` the
+  # default machine type a claim read: its machine spec's `arch`, else, for a run queued
+  # before machine types, the default type's, nil where there is none. A claim writes it
+  # on the run it gives the build (`environment_arch`), and the environment records and
+  # the runs held on a build are kept per architecture (`Apiary.Environments`).
+  @doc false
+  @spec arch(%{machine_spec: map | nil}, Apiary.MachineTypes.MachineType.t() | nil) ::
+          String.t() | nil
+  def arch(%{machine_spec: %{"arch" => arch}}, _default_type) when is_binary(arch), do: arch
+  def arch(%{machine_spec: _no_spec}, %{arch: arch}) when is_binary(arch), do: arch
+  def arch(%{machine_spec: _no_spec}, _no_default_type), do: nil
 
   # build_over_events/0 is the types of the events of a run after the first of which its
   # build is over (the moduledoc): its report of the image it built, and the start of its

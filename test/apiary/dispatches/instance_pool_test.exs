@@ -239,7 +239,7 @@ defmodule Apiary.Dispatches.InstancePoolTest do
       assert [%Apiary.Environments.Record{} = record] =
                Repo.all(
                  from r in Apiary.Environments.Record,
-                   where: r.pool_id == ^ctx.pool.id and r.source_collection_id == ^collection.id
+                   where: r.source_collection_id == ^collection.id
                )
 
       assert place(record) == place_of(ctx.a)
@@ -261,7 +261,9 @@ defmodule Apiary.Dispatches.InstancePoolTest do
         end)
 
       image = image(ctx.a)
-      assert Apiary.Environments.image_for(ctx.pool, ctx.a.workspace.id, target) == image
+
+      assert Apiary.Environments.image_for(builder.environment_arch, ctx.a.workspace.id, target) ==
+               image
 
       assert {:ok, %{run: %{id: id}, registered: %Run{configured_image: ^image}}} =
                claim(ctx.key)

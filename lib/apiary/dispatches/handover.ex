@@ -1490,8 +1490,10 @@ defmodule Apiary.Dispatches.Handover do
   # (`Apiary.InstanceConfig.registry_instance/0`). Where it cannot be, on a schema whose
   # migration of it has not run, or where the run builds no image for its target as the
   # rights read it, `:no_destination`, and the claim is refused, rolled back. The
-  # registered run keeps the documents (`runs.run_documents`), and the run's report of
-  # what it built is checked against them (`Apiary.Dispatches.Built`).
+  # registered run keeps the documents (`runs.run_documents`). The destinations are
+  # computed here once: the run's registry tokens and path rules read them from the
+  # documents (`Apiary.Registry.RunAccess`), and the run's report of what it built is
+  # checked against them (`Apiary.Dispatches.Built`).
   defp build(%DispatchRun{} = dispatch_run, target) do
     if DispatchRun.builds?(dispatch_run) and is_map(target) do
       run = %Run{
@@ -1674,7 +1676,7 @@ defmodule Apiary.Dispatches.Handover do
   defp gave(%DispatchRun{}, _cause), do: []
 
   # The registered run, pending, with its run code, and, for an explore run, the image the
-  # claim read for it (`Apiary.Environments.claim_image/2`), nil for the pool's default.
+  # claim read for it (`Apiary.Environments.claim_image/3`), nil for the pool's default.
   # The run's record written when it was queued (`Apiary.Dispatches.Queued`) is updated,
   # locked `FOR UPDATE`, and keeps its id, its number and when it was queued.
   defp insert_run(%{run: dispatch_run} = locked, formed, through) do

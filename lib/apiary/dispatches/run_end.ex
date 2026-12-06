@@ -43,7 +43,8 @@ defmodule Apiary.Dispatches.RunEnd do
   # **A build.** A run that builds its target's environment image
   # (`Apiary.Dispatches.DispatchRun.builds?/1`) and that the check ends `lost` records
   # that end as its last build's failure, on the environment record of its collection
-  # and of its pool, the one that claimed it, which its claim made where there was none
+  # and of the CPU architecture its claim wrote (`environment_arch`), which its claim
+  # made where there was none
   # (`Apiary.Environments.record_end_failure/3`): `lost` when its gateway never attached
   # it by its run key's `attach_by`, its machine stopped before it redeemed the run's code
   # or it went silent, `timed_out` when nothing ended it by its backstop. Its run of the
@@ -55,8 +56,9 @@ defmodule Apiary.Dispatches.RunEnd do
   # record keeps its last good build. The runs held on the build then go on as
   # `Apiary.Environments.build_failed/6` says: after the first loss of the collection's
   # `environment_ref` (`lost`) they wait, and the next claim gives the build to one of
-  # them; a failure (`failed` or `timed_out`) or a second loss ends the runs held on it
-  # `build_failed`, with the outcome `error`, unless another live pool keeps the image. A
+  # them; a failure (`failed` or `timed_out`) or a second loss ends the runs of that
+  # architecture held on it `build_failed`, with the outcome `error`, unless a record of
+  # the target for that architecture keeps an image that serves them. A
   # run whose ref is older than the record's image's records no failure
   # (`Apiary.Environments.newer_build?/2`, asked under the record's lock), and ends all
   # the same; so does a run whose reported image is the record's
@@ -64,11 +66,20 @@ defmodule Apiary.Dispatches.RunEnd do
   # last good one, whether its report came before its end or comes after it. Every other
   # end of such a run ends it as any run.
   #
+  # A build whose exit is `failed` with the reason `environment_image_missing`, after its
+  # claim sent it an environment image to start from (`environment_image` in its
+  # documents' `build` member, `Apiary.Dispatches.Built.sent/1`), records that failure as
+  # above, and then, in the same transaction, the environment image is cleared on every
+  # record of the run's workspace whose environment image has that image's registry
+  # name, at any digest (`Apiary.Environments.forget_environment_image/3`,
+  # `FOR UPDATE SKIP LOCKED`), so the next claim of a build with that name sends it
+  # `environment_destination`, and that build pushes the image again.
+  #
   # **An image missing.** A run whose exit is `failed` with the
-  # reason `image_missing` and that started in the image its pool's record gave it
+  # reason `image_missing` and that started in the image a record gave it
   # (`runs.configured_image`), ends `run_ended` as any exit ends it, and then, in the same
-  # transaction, the records of the pool that claimed it whose image is that image, built
-  # for the run's target, have their build cleared
+  # transaction, the records of the run's workspace, of any architecture, whose image
+  # is that image, built for the run's target, have their build cleared
   # (`Apiary.Environments.forget_image/3`). The next run of its take in is then queued
   # with the attempt total raised by one, so the take in loses no attempt, and a claim
   # gives it, or the run it waits on, the build of that image (`Apiary.Dispatches.requeue_for_image/1`); a run that came from such a
@@ -123,7 +134,7 @@ defmodule Apiary.Dispatches.RunEnd do
   #
   # **Locks.** The lost-run check and a projection's end first hold what `hold/1` holds,
   # from the run of the queue read without a lock, for its columns that never change. For
-  # a run that builds (`Apiary.Environments.hold_build/3`), in the order of
+  # a run that builds (`Apiary.Environments.hold_build/4`), in the order of
   # `Apiary.Dispatches.Slots`: the connections and then the collections of its target
   # that name an `environment_ref` `FOR SHARE`, by id, as a Rebuild holds them; then its
   # work item and the work items in Explore whose runs wait on its build, `FOR UPDATE`,
@@ -144,6 +155,8 @@ defmodule Apiary.Dispatches.RunEnd do
   # on, with the workflow model, for the next run of its stage, and the end of a run
   # whose image was missing, for the next run of its take in. Postgres refuses one side; a refused end writes nothing, and the lost-run check
   # ends the run at its next tick (the lock order in `Apiary.Dispatches.Slots`).
+  # The end of a build whose exit is `environment_image_missing` locks the records it
+  # clears last, after the run counter, `FOR UPDATE SKIP LOCKED`, so it waits on no path.
   # For any other run, its work item
   # `FOR KEY SHARE`, which a release and a close hold `FOR UPDATE` before the run of the
   # queue: so the end and either of them take turns at the work item. A run whose folded
@@ -183,7 +196,7 @@ defmodule Apiary.Dispatches.RunEnd do
   import Ecto.Query, only: [from: 2]
 
   alias Apiary.{Dispatches, Environments, ModelKeys, Repo}
-  alias Apiary.Dispatches.{Dispatch, DispatchRun, Settle, Slots}
+  alias Apiary.Dispatches.{Built, Dispatch, DispatchRun, Settle, Slots}
   alias Apiary.Environments.Record
   alias Apiary.Lingo.Domain
   alias Apiary.Organisations.Workspace
@@ -206,6 +219,9 @@ defmodule Apiary.Dispatches.RunEnd do
                      prebuild_failed)
   # The reason of a run's exit whose image the registry does not have.
   @image_missing "image_missing"
+  # The reason of a build's exit whose environment image to start from the registry does
+  # not have.
+  @environment_image_missing "environment_image_missing"
 
   # The seconds from its attach by which a run with no time limit has its exit, or is
   # lost: 24 hours and 15 minutes, the longest time limit (1440 minutes,
@@ -381,11 +397,12 @@ defmodule Apiary.Dispatches.RunEnd do
   # hold/1 locks what an end of the run of the queue `dispatch_run_id` locks before the
   # run of the queue, inside the caller's transaction, from the run of the queue read
   # without a lock, for its columns that are fixed from its handover on: its work item
-  # and the build its claim set (`source_collection_id`, `pool_id`, `environment_ref`).
-  # The ends that call it end only a run handed over. For a run that builds, what
-  # `Apiary.Environments.hold_build/3` holds: the collections of its target `FOR SHARE`,
-  # its work item and the work items whose runs wait on its build `FOR UPDATE`, then its
-  # environment record `FOR UPDATE`, returned as `{:build, record, collections,
+  # and the build its claim set (`source_collection_id`, `pool_id`, `environment_ref`,
+  # `environment_arch`). The ends that call it end only a run handed over. For a run that
+  # builds, what `Apiary.Environments.hold_build/4` holds: the collections of its target
+  # `FOR SHARE`, its work item and the work items whose runs wait on its build
+  # `FOR UPDATE`, then its environment record, of its collection and architecture,
+  # `FOR UPDATE`, returned as `{:build, record, collections,
   # work_item_ids}`, the ids of the waiting ones. Such a run's configuration names no
   # image, so its exit never says its image was missing. For any other run, its work item `FOR KEY SHARE`, or `FOR UPDATE` with the workflow model
   # on, and nil returned: an end
@@ -393,11 +410,11 @@ defmodule Apiary.Dispatches.RunEnd do
   # `dispatch_runs_work_item_id_fkey` again at the second write, with that same lock on
   # the work item, which then comes after the run of the queue unless taken here. For
   # such a run whose folded exit says its image was missing (`missing/1`), the
-  # collections of the records of that image `FOR SHARE` after their connections
-  # (`Apiary.Environments.hold_missing/3`), then its work item `FOR UPDATE`, then
-  # those records `FOR UPDATE` (`Apiary.Environments.lock_missing/3`), returned as
-  # `{:image_missing, records, collections}`; both empty when the run's pool or target is
-  # not found. For such a run whose registered run paused (`paused?/1`), its work item
+  # collections of the records of the run's workspace with that image `FOR SHARE`
+  # after their connections (`Apiary.Environments.hold_missing/3`), then its work item
+  # `FOR UPDATE`, then those records `FOR UPDATE` (`Apiary.Environments.lock_missing/3`),
+  # returned as `{:image_missing, records, collections}`; both empty when the run's
+  # target is not found. For such a run whose registered run paused (`paused?/1`), its work item
   # `FOR UPDATE`, returned as `:paused`. nil for no run, and for a run of the step
   # `prebuild`, which has no work item and has ended.
   @doc false
@@ -409,16 +426,19 @@ defmodule Apiary.Dispatches.RunEnd do
 
     from(d in DispatchRun,
       where: d.id == ^dispatch_run_id,
-      select: {d.environment_ref, d.pool_id, d.source_collection_id, d.work_item_id}
+      select:
+        {d.environment_ref, d.pool_id, d.source_collection_id, d.environment_arch, d.work_item_id,
+         d.workspace_id}
     )
     |> Repo.one()
     |> case do
-      {ref, pool_id, collection_id, work_item_id}
+      {ref, pool_id, collection_id, arch, work_item_id, workspace_id}
       when is_binary(ref) and is_binary(pool_id) and is_binary(collection_id) and
              is_binary(work_item_id) ->
-        Environments.hold_build(pool_id, collection_id, work_item_id)
+        Environments.hold_build(workspace_id, collection_id, arch, work_item_id)
 
-      {_ref, _pool_id, _collection_id, work_item_id} when is_binary(work_item_id) ->
+      {_ref, _pool_id, _collection_id, _arch, work_item_id, _workspace_id}
+      when is_binary(work_item_id) ->
         case missing(dispatch_run_id) do
           nil ->
             if paused?(dispatch_run_id) do
@@ -432,10 +452,11 @@ defmodule Apiary.Dispatches.RunEnd do
             :ok = lock_work_item(work_item_id)
             {:image_missing, [], []}
 
-          %{pool_id: pool_id, target: target, image: image} ->
-            collections = Environments.hold_missing(pool_id, target, image)
+          %{workspace_id: workspace_id, target: target, image: image} ->
+            collections = Environments.hold_missing(workspace_id, target, image)
             :ok = lock_work_item(work_item_id)
-            {:image_missing, Environments.lock_missing(pool_id, target, image), collections}
+
+            {:image_missing, Environments.lock_missing(workspace_id, target, image), collections}
         end
 
       _other ->
@@ -522,7 +543,10 @@ defmodule Apiary.Dispatches.RunEnd do
       requeued = image_missing(held, dispatch_run, run, cause, now)
       continued = paused(held, dispatch_run, run, cause, now)
       told = changed ++ built ++ settled ++ requeued ++ continued
-      told ++ Enum.reject(staged(dispatch_run), &(&1 in told))
+      told = told ++ Enum.reject(staged(dispatch_run), &(&1 in told))
+      # Last, after the run counter `staged/1` takes: its records wait on nothing.
+      :ok = environment_missing(held, run, cause, now)
+      told
     end
   end
 
@@ -563,7 +587,7 @@ defmodule Apiary.Dispatches.RunEnd do
   # `image_missing`, whose records and collections `hold/1` held: that image cleared, and
   # the next run of its take in queued with one more attempt, unless
   # the run came from such a requeue (the moduledoc) or a member cancelled it
-  # (`Apiary.Runs.Run.cancel_requested?/1`): its image is still cleared, as the pool
+  # (`Apiary.Runs.Run.cancel_requested?/1`): its image is still cleared, as the registry
   # lacks it, and no run follows it. The workspaces whose queue changed, and the work
   # item to tell.
   defp image_missing(
@@ -630,34 +654,27 @@ defmodule Apiary.Dispatches.RunEnd do
 
   # For the run of the queue `dispatch_run_id`, read without a lock, when its registered
   # run's folded exit is `failed` with the reason `image_missing` and it started in the
-  # image its pool's record gave it: the pool that claimed it, from its dispatch handed
-  # over, the run's target, read from its registration labels by its workspace's domain
-  # (`Apiary.Lingo.Domain.target/2`), and that image; `:unknown` when the pool or the
-  # target is not found. nil otherwise.
+  # image a record gave it: the run's workspace, the run's target, read from its
+  # registration labels by its workspace's domain (`Apiary.Lingo.Domain.target/2`), and
+  # that image; `:unknown` when the target is not found. nil otherwise.
   defp missing(dispatch_run_id) do
     from(r in Run,
-      left_join: d in Dispatch,
-      on: d.dispatch_run_id == r.dispatch_run_id and not is_nil(d.handed_over_at),
       where: r.dispatch_run_id == ^dispatch_run_id,
       where: r.exit_state == "failed" and r.exit_reason == ^@image_missing,
       where: not is_nil(r.configured_image),
-      order_by: [desc_nulls_last: d.handed_over_at],
       limit: 1,
-      select: {d.pool_id, r.workspace_id, r.registration_labels, r.configured_image}
+      select: {r.workspace_id, r.registration_labels, r.configured_image}
     )
     |> Repo.one()
     |> case do
       nil ->
         nil
 
-      {pool_id, workspace_id, labels, image} when is_binary(pool_id) ->
+      {workspace_id, labels, image} ->
         case Domain.target(Repo.get(Workspace, workspace_id), labels) do
-          {:ok, target} -> %{pool_id: pool_id, target: target, image: image}
+          {:ok, target} -> %{workspace_id: workspace_id, target: target, image: image}
           :none -> :unknown
         end
-
-      _no_pool ->
-        :unknown
     end
   end
 
@@ -1017,6 +1034,29 @@ defmodule Apiary.Dispatches.RunEnd do
   end
 
   defp build_ended(_held, _dispatch_run, _cause, %Run{}, _now), do: []
+
+  # A run that builds, ended by its exit `failed` with the reason
+  # `environment_image_missing`, after its claim sent it an environment image to start
+  # from: the environment images of that name are cleared on the records of the run's
+  # workspace, whatever the run's build recorded
+  # (`Apiary.Environments.forget_environment_image/3`).
+  defp environment_missing(
+         {:build, _record, _collections, _work_item_ids},
+         %Run{exit_state: "failed", exit_reason: @environment_image_missing} = run,
+         :run_ended,
+         now
+       ) do
+    case Built.sent(run) do
+      {:ok, _image_destination, {:image, image}} ->
+        _count = Environments.forget_environment_image(run.workspace_id, image, now)
+        :ok
+
+      _no_image_sent ->
+        :ok
+    end
+  end
+
+  defp environment_missing(_held, %Run{}, _cause, _now), do: :ok
 
   # A build fails by the run's exit, `failed` with one of the reasons of a build
   # (`@build_failures`), or `lost`; any other exit leaves the build as it was, and the

@@ -181,7 +181,7 @@ defmodule Apiary.Dispatches.HandoverRacesTest do
     assert runs(claimed) == []
 
     assert %Apiary.Environments.Record{failure_cause: nil} =
-             Apiary.Environments.fetch(ctx.pool.id, claimed.collection.id)
+             Apiary.Environments.fetch(claimed.collection.id, waiting.environment_arch)
 
     assert Slots.held(ctx.pool.id) == 1
     gone!(ctx, claimed)

@@ -1,13 +1,14 @@
 defmodule Apiary.EnvironmentsTest do
   # The environment records (`Apiary.Environments.Record`): the reads, the table's rules
-  # (one record per pool and collection, the last good build set together, the image
-  # pinned by its digest, the bounds of the refs, a failure's cause and reason), the
-  # trigger that holds a record to its pool's workspace and the composite key that holds
-  # it to its collection's organisation, the purges of a workspace and of an organisation,
-  # the run a pool's claim gives the build of its target's `environment_ref` and the runs
-  # held on it, a build recorded with the target it was built for and the ref its run was
-  # given, whether a run that builds took its ref before the recorded build took its, and
-  # a run's image: which record gives it.
+  # (one record per collection and CPU architecture, nil one value, the last good build
+  # set together, the image pinned by its digest, the bounds of the refs, a failure's
+  # cause and reason), the composite keys that hold a record to its workspace's and its
+  # collection's organisation, the purges of a workspace and of an organisation, the run
+  # a claim gives the build of its target's `environment_ref` for its architecture and the
+  # runs held on it, a build recorded with the target it was built for, the ref its run
+  # was given and the environment image it reported, an environment image forgotten,
+  # whether a run that builds took its ref before the recorded build took its, and a run's
+  # image: which record gives it.
   use Apiary.DataCase, async: true
 
   import Ecto.Query
@@ -98,7 +99,7 @@ defmodule Apiary.EnvironmentsTest do
         %{
           organisation_id: ctx.scope.organisation.id,
           workspace_id: ctx.scope.workspace.id,
-          pool_id: ctx.pool.id,
+          arch: "amd64",
           source_collection_id: ctx.app.id
         },
         attrs
@@ -116,37 +117,63 @@ defmodule Apiary.EnvironmentsTest do
       built_ref: "env-1"
     }
 
+  # `Apiary.Environments.claim_image/3` inside a transaction, as a claim calls it.
+  defp claim_image(arch, work_item) do
+    {:ok, answer} = Repo.transact(fn -> {:ok, Environments.claim_image(arch, work_item)} end)
+    answer
+  end
+
+  # The image of the scope's workspace for `target` on the CPU architecture `arch`.
+  defp image_for(ctx, target, arch \\ "amd64"),
+    do: Environments.image_for(arch, ctx.scope.workspace.id, target)
+
   describe "the reads" do
-    test "fetch/2 by pool and collection, for_collection/1 the oldest first", ctx do
-      other_pool = pool_fixture(ctx.scope)
+    test "fetch/2 by collection and architecture, for_collection/1 the oldest first", ctx do
       first = Repo.insert!(record(ctx, built()))
-      second = Repo.insert!(record(ctx, %{pool_id: other_pool.id}))
+      second = Repo.insert!(record(ctx, %{arch: "arm64"}))
       Repo.insert!(record(ctx, %{source_collection_id: ctx.docs.id}))
 
-      assert %Record{id: id, image: @image} = Environments.fetch(ctx.pool.id, ctx.app.id)
+      assert %Record{id: id, image: @image} = Environments.fetch(ctx.app.id, "amd64")
       assert id == first.id
-      assert Environments.fetch(other_pool.id, ctx.docs.id) == nil
+      assert Environments.fetch(ctx.app.id, "arm64").id == second.id
+      assert Environments.fetch(ctx.docs.id, "arm64") == nil
+      assert Environments.fetch(ctx.app.id, nil) == nil
       assert Enum.map(Environments.for_collection(ctx.app.id), & &1.id) == [first.id, second.id]
       assert Environments.for_collection(Ecto.UUID.generate()) == []
     end
   end
 
   describe "the table's rules" do
-    test "one record per pool and collection", ctx do
+    test "one record per workspace, collection and architecture, nil one value, and only a known architecture",
+         ctx do
       Repo.insert!(record(ctx))
+      Repo.insert!(record(ctx, %{arch: "arm64"}))
+      Repo.insert!(record(ctx, %{arch: nil}))
 
-      assert_raise Ecto.ConstraintError,
-                   ~r/environments_pool_id_source_collection_id_index/,
-                   fn ->
-                     Repo.insert!(record(ctx))
-                   end
+      # Another workspace has a record of the collection and architecture apart.
+      workspace = workspace_fixture(ctx.scope.organisation)
+      Repo.insert!(record(ctx, %{workspace_id: workspace.id}))
+      Repo.insert!(record(ctx, %{workspace_id: workspace.id, arch: nil}))
+
+      for arch <- ["amd64", nil] do
+        assert_raise Ecto.ConstraintError,
+                     ~r/environments_source_collection_id_arch_workspace_id_index/,
+                     fn ->
+                       Repo.insert!(record(ctx, %{arch: arch}))
+                     end
+      end
+
+      assert_raise Ecto.ConstraintError, ~r/environments_arch_check/, fn ->
+        Repo.insert!(record(ctx, %{arch: "x86_64"}))
+      end
     end
 
     test "a build set together, its image pinned by its digest, the bounds", ctx do
       assert {:ok, _} = Repo.insert(record(ctx, built()))
 
       fresh = fn attrs ->
-        Repo.insert(record(ctx, Map.put(attrs, :pool_id, pool_fixture(ctx.scope).id)))
+        collection = collection_fixture(ctx.scope, environment_ref: nil)
+        Repo.insert(record(ctx, Map.put(attrs, :source_collection_id, collection.id)))
       end
 
       # The contract's refused images, each a reference that could move or is not one.
@@ -193,7 +220,9 @@ defmodule Apiary.EnvironmentsTest do
             {%{failure_reason: "x", failed_at: DateTime.utc_now()}, "failure"},
             {Map.put(built(), :built_target_system, "code.example.com"), "built_target"},
             {Map.put(built(), :built_target_path, "acme/shop"), "built_target"},
-            {%{built_queued_at: DateTime.utc_now()}, "built_queued_at"}
+            {%{built_queued_at: DateTime.utc_now()}, "built_queued_at"},
+            {%{environment_image: "registry.example.com/acme/shop-env:latest"},
+             "environment_image"}
           ] do
         assert_raise Ecto.ConstraintError, ~r/environments_#{constraint}_check/, fn ->
           fresh.(attrs)
@@ -216,26 +245,26 @@ defmodule Apiary.EnvironmentsTest do
               built_target_system: "code.example.com",
               built_target_path: "acme/shop"
             }),
-            Map.put(built(), :built_queued_at, DateTime.utc_now())
+            Map.put(built(), :built_queued_at, DateTime.utc_now()),
+            Map.put(built(), :environment_image, @image)
           ] do
         assert {:ok, _} = fresh.(attrs)
       end
     end
 
-    test "a record keeps its pool's workspace and its collection's organisation", ctx do
+    test "a record keeps its workspace's organisation and its collection's organisation",
+         ctx do
       %{scope: other} = sign_up_fixture()
-      theirs = pool_fixture(other)
 
-      assert_raise Ecto.ConstraintError, ~r/pool_place_matches/, fn ->
-        Repo.insert!(record(ctx, %{pool_id: theirs.id}))
+      assert_raise Ecto.ConstraintError, ~r/environments_workspace_id_fkey/, fn ->
+        Repo.insert!(record(ctx, %{workspace_id: other.workspace.id}))
       end
 
       assert_raise Ecto.ConstraintError, ~r/environments_source_collection_id_fkey/, fn ->
         Repo.insert!(
           record(ctx, %{
             organisation_id: other.organisation.id,
-            workspace_id: other.workspace.id,
-            pool_id: theirs.id
+            workspace_id: other.workspace.id
           })
         )
       end
@@ -243,11 +272,10 @@ defmodule Apiary.EnvironmentsTest do
   end
 
   describe "the purges" do
-    test "a workspace's purge deletes the records of its pools", ctx do
+    test "a workspace's purge deletes its records", ctx do
       workspace = workspace_fixture(ctx.scope.organisation)
-      theirs = pool_fixture(%{ctx.scope | workspace: workspace})
       kept = Repo.insert!(record(ctx))
-      Repo.insert!(record(ctx, %{workspace_id: workspace.id, pool_id: theirs.id}))
+      Repo.insert!(record(ctx, %{workspace_id: workspace.id, source_collection_id: ctx.docs.id}))
 
       {:ok, _} = Deletion.delete_workspace(ctx.scope, workspace.id, workspace.slug)
 
@@ -324,14 +352,27 @@ defmodule Apiary.EnvironmentsTest do
         end)
     end
 
-    # A claim of `pool`: what it took, or `:none`.
-    defp claim(ctx, pool) do
+    # A claim of `pool` with `offers`, the machines it can start, none for a pool of the
+    # default machine type: what it took, or `:none`.
+    defp claim(ctx, pool, offers \\ nil) do
       %{access_key: key} = enrolled_key_fixture(ctx.scope, pool)
-      {:ok, claimed} = Apiary.DispatchedRunsFixtures.walked_claim(key, Dispatches.now())
+      :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+      {:ok, claimed} = Dispatches.claim(key, Dispatches.now(), "", offers)
       claimed
     end
 
-    test "while its pool has no image of its collection's ref, the first run a claim takes builds it and the next waits",
+    # Whether the run of the queue `run` is held on a build, for a pool of any
+    # architecture, with the default machine type's architecture `default_arch`.
+    defp held?(run, default_arch) do
+      Repo.exists?(
+        from r in DispatchRun,
+          as: :run,
+          where: r.id == ^run.id,
+          where: exists(Environments.held(default_arch))
+      )
+    end
+
+    test "while its architecture has no image of its collection's ref, the first run a claim takes builds it and the next waits",
          ctx do
       shop = list(ctx, 1, %{environment_ref: "env-1"})
       assert shop.workspace_id == ctx.scope.workspace.id
@@ -349,12 +390,13 @@ defmodule Apiary.EnvironmentsTest do
       assert build.id == first.id
       assert DispatchRun.builds?(build)
       assert {build.source_collection_id, build.pool_id} == {shop.id, ctx.pool.id}
+      assert build.environment_arch == "amd64"
       assert %DispatchRun{state: :waiting} = Repo.get!(DispatchRun, second.id)
-      assert %Record{image: nil, built_ref: nil} = Environments.fetch(ctx.pool.id, shop.id)
+      assert %Record{image: nil, built_ref: nil} = Environments.fetch(shop.id, "amd64")
 
       # Held on the run that builds: the next claim takes nothing and gives no build.
       held_item = Repo.get!(Apiary.WorkItems.WorkItem, second.work_item_id)
-      assert Environments.claim_image(ctx.pool, held_item) == :held
+      assert claim_image("amd64", held_item) == :held
       assert claim(ctx, ctx.pool) == :none
       assert builds(shop) == [{ctx.pool.id, "env-1"}]
 
@@ -396,18 +438,17 @@ defmodule Apiary.EnvironmentsTest do
       assert id == first.id
       land!(first, "1")
 
-      assert Environments.image_for(ctx.pool, @shop_target) ==
-               shop_image(ctx.scope.organisation.id, "1")
+      assert image_for(ctx, @shop_target) == shop_image(ctx.scope.organisation.id, "1")
 
       list(ctx, 2, %{environment_ref: "env-2"})
-      assert Environments.image_for(ctx.pool, @shop_target) == nil
+      assert image_for(ctx, @shop_target) == nil
 
       # No run builds `env-2`: the next run a claim takes is given its build.
       shop_id = shop.id
 
       assert {:build, %Collection{id: ^shop_id, environment_ref: "env-2"}} =
-               Environments.claim_image(
-                 ctx.pool,
+               claim_image(
+                 "amd64",
                  work_item_fixture(ctx.scope, %{
                    target_system: "code.example.com",
                    target_path: "acme/shop"
@@ -423,7 +464,7 @@ defmodule Apiary.EnvironmentsTest do
       assert {taken.id, image} == {next.id, shop_image(ctx.scope.organisation.id, "2")}
     end
 
-    test "is held for each pool apart: a pool with the image gives it, one without builds",
+    test "is held for each architecture apart: another pool of the architecture gives its image, a pool of arm64 machines builds",
          ctx do
       shop = list(ctx, 1, %{environment_ref: "env-1"})
       other = pool_fixture(ctx.scope)
@@ -433,16 +474,130 @@ defmodule Apiary.EnvironmentsTest do
       assert id == first.id
       land!(built, "1")
 
+      # The other pool of the default machine type's architecture builds nothing.
       second = explore!(ctx)
-      assert %{run: %DispatchRun{id: id, pool_id: pool_id} = building} = claim(ctx, other)
-      assert {id, pool_id} == {second.id, other.id}
-      assert DispatchRun.builds?(building)
-      assert building.source_collection_id == shop.id
-
-      third = explore!(ctx)
-      assert %{run: taken, registered: %{configured_image: image}} = claim(ctx, ctx.pool)
-      assert {taken.id, image} == {third.id, shop_image(ctx.scope.organisation.id, "1")}
+      assert %{run: taken, registered: %{configured_image: image}} = claim(ctx, other)
+      assert {taken.id, image} == {second.id, shop_image(ctx.scope.organisation.id, "1")}
       refute DispatchRun.builds?(taken)
+
+      # A run queued on an arm64 machine type has no image yet. A pool without offers
+      # takes runs of the default type alone; a pool of arm64 machines builds the run's
+      # image, and makes a second record.
+      third = explore!(ctx)
+      arm = Apiary.MachineTypesFixtures.spec(arch: "arm64")
+
+      {1, _rows} =
+        Repo.update_all(from(r in DispatchRun, where: r.id == ^third.id),
+          set: [machine_type: "arm", machine_spec: arm, machine_type_was_default: false]
+        )
+
+      assert claim(ctx, other) == :none
+      arm_pool = pool_fixture(ctx.scope)
+
+      assert %{run: %DispatchRun{id: id, pool_id: pool_id} = building} =
+               claim(ctx, arm_pool, [arm])
+
+      assert {id, pool_id} == {third.id, arm_pool.id}
+      assert DispatchRun.builds?(building)
+      assert {building.source_collection_id, building.environment_arch} == {shop.id, "arm64"}
+
+      assert %Record{image: image} = Environments.fetch(shop.id, "amd64")
+      assert image == shop_image(ctx.scope.organisation.id, "1")
+      assert %Record{image: nil} = Environments.fetch(shop.id, "arm64")
+      assert length(Environments.for_collection(shop.id)) == 2
+    end
+
+    test "a run with no machine spec is held on the build of the default machine type's architecture, and its failure ends the run",
+         ctx do
+      shop = list(ctx, 1, %{environment_ref: "env-1"})
+      _first = explore!(ctx)
+      assert %{run: %DispatchRun{environment_arch: "amd64"} = build} = claim(ctx, ctx.pool)
+
+      # A run queued before machine types.
+      second = explore!(ctx)
+
+      {1, _rows} =
+        Repo.update_all(from(r in DispatchRun, where: r.id == ^second.id),
+          set: [machine_spec: nil]
+        )
+
+      assert Apiary.MachineTypes.default_type().arch == "amd64"
+      assert held?(second, "amd64")
+      refute held?(second, "arm64")
+      assert claim(ctx, ctx.pool) == :none
+
+      # The build fails, as the end of its run records it.
+      now = DateTime.utc_now()
+
+      {:ok, _told} =
+        Repo.transact(fn ->
+          {:build, record, collections, work_item_ids} =
+            Environments.hold_build(ctx.scope.workspace.id, shop.id, "amd64", build.work_item_id)
+
+          :ok = Environments.record_end_failure(record, :failed, now)
+
+          {:ok,
+           Environments.build_failed(
+             record,
+             Repo.get!(DispatchRun, build.id),
+             :failed,
+             collections,
+             work_item_ids,
+             now
+           )}
+        end)
+
+      assert %DispatchRun{state: :ended, end_cause: :build_failed} =
+               Repo.get!(DispatchRun, second.id)
+    end
+
+    test "claim_image/3 skips the run while another transaction holds the lock of its build, and gives it the build once free",
+         ctx do
+      shop = list(ctx, 1, %{environment_ref: "env-1"})
+
+      work_item =
+        work_item_fixture(ctx.scope, %{
+          target_system: @shop_target.system,
+          target_path: @shop_target.path
+        })
+
+      # A transaction on a connection apart, outside the sandbox, holds the lock until
+      # it is told to let go.
+      parent = self()
+
+      holder =
+        spawn_link(fn ->
+          :ok = Ecto.Adapters.SQL.Sandbox.checkout(Repo, sandbox: false)
+
+          {:ok, :released} =
+            Repo.transact(fn ->
+              Repo.query!("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+                Environments.build_lock(ctx.scope.workspace.id, @shop_target, "amd64")
+              ])
+
+              send(parent, :locked)
+
+              receive do
+                :release -> {:ok, :released}
+              end
+            end)
+
+          send(parent, :released)
+        end)
+
+      assert_receive :locked, 10_000
+      assert claim_image("amd64", work_item) == :skip
+
+      # The lock of another architecture is free.
+      shop_id = shop.id
+      assert {:build, %Collection{id: ^shop_id}} = claim_image("arm64", work_item)
+
+      send(holder, :release)
+      assert_receive :released, 10_000
+      assert {:build, %Collection{id: ^shop_id}} = claim_image("amd64", work_item)
+
+      # The claim makes the record when it gives a run the build, not claim_image/3.
+      assert Environments.for_collection(shop.id) == []
     end
 
     test "no run waits or builds in a workspace whose domain has no prebuilt images, nor for a target that names no environment",
@@ -498,7 +653,7 @@ defmodule Apiary.EnvironmentsTest do
 
       item = Repo.get!(Apiary.WorkItems.WorkItem, run.work_item_id)
       shop_id = shop.id
-      assert {:build, %Collection{id: ^shop_id}} = Environments.claim_image(ctx.pool, item)
+      assert {:build, %Collection{id: ^shop_id}} = claim_image("amd64", item)
 
       assert %{
                run: %DispatchRun{environment_ref: "env-1"} = build,
@@ -511,11 +666,11 @@ defmodule Apiary.EnvironmentsTest do
 
     test "make_record/2 runs only inside the caller's transaction", ctx do
       assert_raise ArgumentError, ~r/make_record.*caller's transaction/, fn ->
-        Environments.make_record(ctx.app, ctx.pool.id)
+        Environments.make_record(ctx.app, "amd64")
       end
 
       assert_raise ArgumentError, ~r/hold_build.*caller's transaction/, fn ->
-        Environments.hold_build(ctx.pool.id, ctx.app.id, Ecto.UUID.generate())
+        Environments.hold_build(ctx.scope.workspace.id, ctx.app.id, "amd64", Ecto.UUID.generate())
       end
     end
 
@@ -525,24 +680,48 @@ defmodule Apiary.EnvironmentsTest do
 
       {:ok, :ok} =
         Repo.transact(fn ->
-          :ok = Environments.make_record(ctx.app, ctx.pool.id)
-          {:ok, Environments.make_record(ctx.docs, ctx.pool.id)}
+          :ok = Environments.make_record(ctx.app, "amd64")
+          {:ok, Environments.make_record(ctx.docs, "amd64")}
         end)
 
       assert %Record{image: nil, built_ref: nil, failure_cause: nil, stale_at: nil} =
-               made = Environments.fetch(ctx.pool.id, ctx.app.id)
+               made = Environments.fetch(ctx.app.id, "amd64")
 
-      assert {made.organisation_id, made.workspace_id} ==
-               {ctx.scope.organisation.id, ctx.scope.workspace.id}
+      assert {made.organisation_id, made.workspace_id, made.arch} ==
+               {ctx.scope.organisation.id, ctx.scope.workspace.id, "amd64"}
 
-      assert Environments.fetch(ctx.pool.id, ctx.docs.id) == kept
+      assert Environments.fetch(ctx.docs.id, "amd64") == kept
 
       # A second call writes nothing more.
-      {:ok, :ok} =
-        Repo.transact(fn -> {:ok, Environments.make_record(ctx.app, ctx.pool.id)} end)
+      {:ok, :ok} = Repo.transact(fn -> {:ok, Environments.make_record(ctx.app, "amd64")} end)
 
-      assert Environments.fetch(ctx.pool.id, ctx.app.id) == made
+      assert Environments.fetch(ctx.app.id, "amd64") == made
       assert length(Environments.for_collection(ctx.app.id)) == 1
+
+      # Another architecture has a record apart.
+      {:ok, :ok} = Repo.transact(fn -> {:ok, Environments.make_record(ctx.app, "arm64")} end)
+      assert %Record{arch: "arm64", image: nil} = Environments.fetch(ctx.app.id, "arm64")
+      assert Environments.fetch(ctx.app.id, "amd64") == made
+      assert length(Environments.for_collection(ctx.app.id)) == 2
+    end
+
+    test "a missing architecture is one value: on an instance with no default machine type, make_record/2 makes one record, and fetch/2 finds it",
+         ctx do
+      Repo.update_all(from(t in Apiary.MachineTypes.MachineType, where: t.is_default),
+        set: [is_default: false]
+      )
+
+      assert Apiary.MachineTypes.default_type() == nil
+
+      {:ok, :ok} =
+        Repo.transact(fn ->
+          :ok = Environments.make_record(ctx.app, nil)
+          {:ok, Environments.make_record(ctx.app, nil)}
+        end)
+
+      assert [%Record{arch: nil, image: nil} = made] = Environments.for_collection(ctx.app.id)
+      assert Environments.fetch(ctx.app.id, nil) == made
+      assert Environments.fetch(ctx.app.id, "amd64") == nil
     end
   end
 
@@ -555,8 +734,8 @@ defmodule Apiary.EnvironmentsTest do
       environment_ref: "env-2"
     }
 
-    # A run that builds APP for the pool, given `env-1` at its claim, as the run of the
-    # queue holds it.
+    # A run that builds APP on amd64 for the pool, given `env-1` at its claim, as the run
+    # of the queue holds it.
     defp building_run(ctx) do
       %DispatchRun{
         organisation_id: ctx.scope.organisation.id,
@@ -565,18 +744,19 @@ defmodule Apiary.EnvironmentsTest do
         source_collection_id: ctx.app.id,
         step: "workflow",
         environment_ref: "env-1",
+        environment_arch: "amd64",
         queued_at: ~U[2026-10-15 10:00:00.000000Z],
         environment_ref_at: ~U[2026-10-15 11:00:00.000000Z]
       }
     end
 
-    defp record_build!(ctx, target \\ @target, now \\ DateTime.utc_now()) do
+    defp record_build!(ctx, target \\ @target, now \\ DateTime.utc_now(), build \\ @build) do
       {:ok, :ok} =
         Repo.transact(fn ->
-          {:ok, Environments.record_build(building_run(ctx), @build, target, now)}
+          {:ok, Environments.record_build(building_run(ctx), build, target, now)}
         end)
 
-      Environments.fetch(ctx.pool.id, ctx.app.id)
+      Environments.fetch(ctx.app.id, "amd64")
     end
 
     test "keeps the build, its target, the ref its run was given, the reported ref as it is, and clears the last failure, the lost ref and a stale mark from before its run took its ref",
@@ -624,8 +804,8 @@ defmodule Apiary.EnvironmentsTest do
       Repo.insert!(record(ctx, %{lost_ref: "env-1"}))
 
       make! = fn ->
-        {:ok, :ok} = Repo.transact(fn -> {:ok, Environments.make_record(app, ctx.pool.id)} end)
-        Environments.fetch(ctx.pool.id, ctx.app.id)
+        {:ok, :ok} = Repo.transact(fn -> {:ok, Environments.make_record(app, "amd64")} end)
+        Environments.fetch(ctx.app.id, "amd64")
       end
 
       assert %Record{lost_ref: nil} = make!.()
@@ -647,7 +827,7 @@ defmodule Apiary.EnvironmentsTest do
 
     test "makes a record that is missing, with the ref its run was given and the built target",
          ctx do
-      assert Environments.fetch(ctx.pool.id, ctx.app.id) == nil
+      assert Environments.fetch(ctx.app.id, "amd64") == nil
 
       assert %Record{
                built_target_path: "acme/app",
@@ -663,9 +843,159 @@ defmodule Apiary.EnvironmentsTest do
       assert image == @build.image
     end
 
+    test "keeps the environment image the build reported, and none where it reported none",
+         ctx do
+      reported = "registry.example.com/acme/app-env-base@sha256:" <> String.duplicate("8", 64)
+
+      assert %Record{environment_image: ^reported} =
+               record_build!(
+                 ctx,
+                 @target,
+                 DateTime.utc_now(),
+                 Map.put(@build, :environment_image, reported)
+               )
+
+      assert %Record{environment_image: nil, image: image} = record_build!(ctx)
+      assert image == @build.image
+    end
+
     test "runs only inside the caller's transaction", ctx do
       assert_raise ArgumentError, ~r/caller's transaction/, fn ->
         Environments.record_build(building_run(ctx), @build, @target, DateTime.utc_now())
+      end
+    end
+  end
+
+  describe "an environment image forgotten" do
+    @environment_image "registry.example.com/acme/app-env-base@sha256:" <>
+                         String.duplicate("8", 64)
+
+    test "forget_environment_image/3 clears the image of that name, at any digest, on every record of the workspace, of any collection and architecture, and says how many",
+         ctx do
+      other_digest = String.replace(@environment_image, "8", "9")
+      other_name = String.replace(@environment_image, "app-env-base", "docs-env-base")
+      cleared = %{environment_image: @environment_image}
+
+      forgotten =
+        for attrs <- [
+              cleared,
+              Map.put(cleared, :arch, "arm64"),
+              %{source_collection_id: ctx.docs.id, environment_image: other_digest}
+            ],
+            do: Repo.insert!(record(ctx, Map.merge(built(), attrs)))
+
+      kept =
+        Repo.insert!(
+          record(ctx, %{
+            source_collection_id: ctx.docs.id,
+            arch: "arm64",
+            environment_image: other_name
+          })
+        )
+
+      # A record of another workspace of the organisation with the same image.
+      workspace = workspace_fixture(ctx.scope.organisation)
+
+      theirs =
+        Repo.insert!(
+          record(ctx, %{
+            workspace_id: workspace.id,
+            arch: nil,
+            environment_image: @environment_image
+          })
+        )
+
+      now = DateTime.utc_now()
+      assert forget!(ctx.scope.workspace.id, @environment_image, now) == 3
+
+      for %Record{id: id} <- forgotten do
+        assert %Record{environment_image: nil, image: @image, updated_at: updated_at} =
+                 Repo.get!(Record, id)
+
+        assert DateTime.compare(updated_at, now) == :eq
+      end
+
+      assert Repo.get!(Record, kept.id).environment_image == other_name
+      assert Repo.get!(Record, theirs.id).environment_image == @environment_image
+
+      # Nothing of the workspace has the name any more, and an image with no digest
+      # names nothing: none is cleared.
+      assert forget!(ctx.scope.workspace.id, @environment_image, now) == 0
+      assert forget!(workspace.id, "registry.example.com/acme/app-env-base", now) == 0
+      assert Repo.get!(Record, theirs.id).environment_image == @environment_image
+    end
+
+    test "forget_environment_image/3 runs only inside the caller's transaction", ctx do
+      assert_raise ArgumentError, ~r/forget_environment_image.*caller's transaction/, fn ->
+        Environments.forget_environment_image(
+          ctx.scope.workspace.id,
+          @environment_image,
+          DateTime.utc_now()
+        )
+      end
+    end
+
+    # `Apiary.Environments.forget_environment_image/3` inside a transaction: how many it
+    # cleared.
+    defp forget!(workspace_id, image, now) do
+      {:ok, count} =
+        Repo.transact(fn ->
+          {:ok, Environments.forget_environment_image(workspace_id, image, now)}
+        end)
+
+      count
+    end
+  end
+
+  describe "a collection moved" do
+    # `Apiary.Environments.forget_moved/2` inside a transaction: how many it deleted.
+    defp forget_moved!(collection_ids, workspace_id) do
+      {:ok, count} =
+        Repo.transact(fn -> {:ok, Environments.forget_moved(collection_ids, workspace_id)} end)
+
+      count
+    end
+
+    defp record_ids(collection_id),
+      do: Enum.map(Environments.for_collection(collection_id), & &1.id)
+
+    test "forget_moved/2 deletes the records of the collections kept for another workspace, keeps those of the new one, and says how many",
+         ctx do
+      workspace = workspace_fixture(ctx.scope.organisation)
+      third = collection_fixture(ctx.scope, environment_ref: nil)
+
+      # APP's records, of both architectures, and one of DOCS were kept for the
+      # workspace the collections leave; one of DOCS is already the new workspace's.
+      Repo.insert!(record(ctx, built()))
+      Repo.insert!(record(ctx, %{arch: "arm64"}))
+      Repo.insert!(record(ctx, %{source_collection_id: ctx.docs.id}))
+
+      docs_there =
+        Repo.insert!(
+          record(ctx, %{
+            source_collection_id: ctx.docs.id,
+            workspace_id: workspace.id,
+            arch: "arm64"
+          })
+        )
+
+      left_out = Repo.insert!(record(ctx, %{source_collection_id: third.id}))
+
+      assert forget_moved!([ctx.app.id, ctx.docs.id], workspace.id) == 3
+      assert record_ids(ctx.app.id) == []
+      assert record_ids(ctx.docs.id) == [docs_there.id]
+      assert record_ids(third.id) == [left_out.id]
+
+      # Moved to no workspace, a collection keeps no record; none for no collection.
+      assert forget_moved!([ctx.docs.id, third.id], nil) == 2
+      assert record_ids(ctx.docs.id) == []
+      assert record_ids(third.id) == []
+      assert Environments.forget_moved([], workspace.id) == 0
+    end
+
+    test "forget_moved/2 runs only inside the caller's transaction", ctx do
+      assert_raise ArgumentError, ~r/forget_moved.*caller's transaction/, fn ->
+        Environments.forget_moved([ctx.app.id], nil)
       end
     end
   end
@@ -725,16 +1055,16 @@ defmodule Apiary.EnvironmentsTest do
     defp shop(ctx, attrs \\ []),
       do: collection_fixture(ctx.scope, Keyword.merge([target_path: "acme/shop"], attrs))
 
-    test "is the newest build of a live collection of the pool's workspace with that target",
+    test "is the newest build of a live collection of the workspace with that target, for the architecture",
          ctx do
-      assert Environments.image_for(ctx.pool, @shop) == nil
+      assert image_for(ctx, @shop) == nil
 
       built!(ctx, shop(ctx), "1", 1)
-      assert Environments.image_for(ctx.pool, @shop) == image(ctx, "1")
+      assert image_for(ctx, @shop) == image(ctx, "1")
 
       newest = shop(ctx)
       built!(ctx, newest, "2", 2)
-      assert Environments.image_for(ctx.pool, @shop) == image(ctx, "2")
+      assert image_for(ctx, @shop) == image(ctx, "2")
 
       # Newer, but not counted: a collection without an environment_ref, a record built
       # from another ref than its collection's, a collection ended or assigned to another
@@ -757,8 +1087,8 @@ defmodule Apiary.EnvironmentsTest do
       )
 
       built!(ctx, shop(ctx, target_path: "acme/docs"), "7", 7)
-      assert Environments.image_for(ctx.pool, @shop) == image(ctx, "2")
-      assert Environments.image_for(ctx.pool, %{@shop | path: "acme/docs"}) == image(ctx, "7")
+      assert image_for(ctx, @shop) == image(ctx, "2")
+      assert image_for(ctx, %{@shop | path: "acme/docs"}) == image(ctx, "7")
 
       # A collection whose environment_ref changed: its record's image serves no run, and
       # the next newest that its collection's ref built does.
@@ -766,18 +1096,20 @@ defmodule Apiary.EnvironmentsTest do
         set: [environment_ref: "env-2"]
       )
 
-      assert Environments.image_for(ctx.pool, @shop) == image(ctx, "1")
+      assert image_for(ctx, @shop) == image(ctx, "1")
 
-      # Another pool has no build of the target.
-      other = pool_fixture(ctx.scope)
-      assert Environments.image_for(other, @shop) == nil
+      # Another architecture has no build of the target, until a newer one lands for it.
+      assert image_for(ctx, @shop, "arm64") == nil
+      built!(ctx, shop(ctx), "8", 8, %{arch: "arm64"})
+      assert image_for(ctx, @shop, "arm64") == image(ctx, "8")
+      assert image_for(ctx, @shop) == image(ctx, "1")
     end
 
     test "is only an image built for that target, else none, the pool's default",
          ctx do
       shop = shop(ctx)
       built!(ctx, shop, "1", 1)
-      assert Environments.image_for(ctx.pool, @shop) == image(ctx, "1")
+      assert image_for(ctx, @shop) == image(ctx, "1")
 
       # The collection's target moved, and no build for the new one has landed: the image
       # built for the old target is no run's of either.
@@ -785,8 +1117,8 @@ defmodule Apiary.EnvironmentsTest do
         set: [target_path: "acme/moved"]
       )
 
-      assert Environments.image_for(ctx.pool, @shop) == nil
-      assert Environments.image_for(ctx.pool, %{@shop | path: "acme/moved"}) == nil
+      assert image_for(ctx, @shop) == nil
+      assert image_for(ctx, %{@shop | path: "acme/moved"}) == nil
 
       # A newer record built for another target than its collection's gives none either,
       # and an older one built for the target still counts.
@@ -794,7 +1126,7 @@ defmodule Apiary.EnvironmentsTest do
       built!(ctx, older, "2", 2)
       newer = shop(ctx)
       built!(ctx, newer, "3", 3, %{built_target_path: "acme/docs"})
-      assert Environments.image_for(ctx.pool, @shop) == image(ctx, "2")
+      assert image_for(ctx, @shop) == image(ctx, "2")
     end
 
     test "is no image outside the organisation's place in the registry, one stored before that check",
@@ -824,11 +1156,11 @@ defmodule Apiary.EnvironmentsTest do
         )
 
         # The newest build is foreign: no run is given it, and none is held for a build.
-        assert Environments.image_for(ctx.pool, @shop) == nil
-        assert Environments.claim_image(ctx.pool, work_item) == {:ok, nil}
+        assert image_for(ctx, @shop) == nil
+        assert claim_image("amd64", work_item) == {:ok, nil}
 
         Repo.delete_all(from r in Record, where: r.source_collection_id == ^newer.id)
-        assert Environments.image_for(ctx.pool, @shop) == own
+        assert image_for(ctx, @shop) == own
       end
     end
   end

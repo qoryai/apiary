@@ -1196,15 +1196,21 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
       refute Map.has_key?(build, "environment_image")
     end
 
-    test "is sent the organisation's environment image for its key, where a record has one",
+    test "is sent the workspace's environment image for its key, where a record has one",
          ctx do
       first = build_documents(ctx, collection_fixture(ctx.scope))["build"]
       image = first["environment_destination"] <> "@sha256:" <> String.duplicate("5", 64)
 
+      # The record the first claim made for the run's architecture, with the environment
+      # image a build reported beside the target's image.
       {1, _rows} =
-        Repo.update_all(from(r in Apiary.Environments.Record, where: r.pool_id == ^ctx.pool.id),
+        Repo.update_all(
+          from(r in Apiary.Environments.Record,
+            where: r.workspace_id == ^ctx.scope.workspace.id
+          ),
           set: [
-            image: image,
+            image: first["image_destination"] <> "@sha256:" <> String.duplicate("5", 64),
+            environment_image: image,
             size: 1_048_576,
             commit: String.duplicate("4e1c9b0a", 5),
             built_at: DateTime.utc_now(),
@@ -1213,8 +1219,8 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
           ]
         )
 
-      # Another target of the workspace, built from the same environment on the same pool:
-      # the same environment image's name.
+      # Another target of the workspace, built from the same environment on the same
+      # architecture: the same environment image's name.
       second = build_documents(ctx, collection_fixture(ctx.scope))["build"]
       assert second["environment_image"] == image
       refute Map.has_key?(second, "environment_destination")

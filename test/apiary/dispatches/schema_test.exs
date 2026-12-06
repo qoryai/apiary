@@ -583,7 +583,7 @@ defmodule Apiary.Dispatches.SchemaTest do
     end
 
     @tag needs: :factory
-    test "a run of a work item has the collection, the pool and the ref it builds, all three or none",
+    test "a run of a work item has the collection, the pool and the ref it builds, all three or none, and an architecture only with them",
          %{scope: scope} do
       %{pool: pool} = pool!(scope)
       collection = Ecto.UUID.dump!(collection_fixture(scope).id)
@@ -602,16 +602,25 @@ defmodule Apiary.Dispatches.SchemaTest do
 
       assert DispatchRun.builds?(built)
 
+      # A build has the architecture it builds for, or none.
+      assert %{num_rows: 1} = update!("dispatch_runs", run.id, "environment_arch = 'arm64'")
+      assert %DispatchRun{environment_arch: "arm64"} = Repo.get!(DispatchRun, run.id)
+
+      refused("dispatch_runs_environment_arch_check", fn ->
+        update!("dispatch_runs", run.id, "environment_arch = 'riscv64'")
+      end)
+
       none =
         "source_collection_id = NULL, pool_id = NULL, environment_ref = NULL, " <>
-          "environment_ref_at = NULL"
+          "environment_ref_at = NULL, environment_arch = NULL"
 
       assert %{num_rows: 1} = update!("dispatch_runs", run.id, none)
       refute DispatchRun.builds?(Repo.get!(DispatchRun, run.id))
 
-      # Some but not all, or a ref out of its bounds.
+      # Some but not all, an architecture with no build, or a ref out of its bounds.
       for {assignments, params} <- [
             {"source_collection_id = $2", [collection]},
+            {"environment_arch = 'amd64'", []},
             {"pool_id = $2", [pool_id]},
             {"environment_ref = 'env-1', environment_ref_at = now()", []},
             {"source_collection_id = $2, environment_ref = 'env-1', environment_ref_at = now()",
@@ -655,20 +664,20 @@ defmodule Apiary.Dispatches.SchemaTest do
     end
 
     @tag needs: :factory
-    test "one run claimed or handed over whose build is not over builds a collection's ref for a pool",
+    test "one run claimed or handed over whose build is not over builds a collection's ref for an architecture, whichever pool claimed it",
          %{scope: scope} do
-      %{pool: pool} = pool!(scope)
+      [pool_id, other_id] = for _n <- 1..2, do: Ecto.UUID.dump!(pool!(scope).pool.id)
       collection = Ecto.UUID.dump!(collection_fixture(scope).id)
-      pool_id = Ecto.UUID.dump!(pool.id)
 
       build =
         "source_collection_id = $2, pool_id = $3, environment_ref = 'env-1', " <>
-          "environment_ref_at = now()"
+          "environment_ref_at = now(), environment_arch = 'amd64'"
 
-      [first, second, third] = for _n <- 1..3, do: queued!(scope)
+      [first, second, third] = runs = for _n <- 1..3, do: queued!(scope)
 
-      for run <- [first, second, third],
-          do: update!("dispatch_runs", run.id, build, [collection, pool_id])
+      # The second run is of another pool of the same architecture.
+      for {run, pool} <- Enum.zip(runs, [pool_id, other_id, pool_id]),
+          do: update!("dispatch_runs", run.id, build, [collection, pool])
 
       assert %{num_rows: 1} = update!("dispatch_runs", first.id, "state = 'claimed'")
 
@@ -677,6 +686,30 @@ defmodule Apiary.Dispatches.SchemaTest do
           update!("dispatch_runs", second.id, "state = '#{state}'")
         end)
       end
+
+      # A build of the ref for another architecture is another key; no architecture is
+      # one value.
+      assert %{num_rows: 1} =
+               update!(
+                 "dispatch_runs",
+                 second.id,
+                 "environment_arch = 'arm64', state = 'claimed'"
+               )
+
+      assert %{num_rows: 1} = update!("dispatch_runs", first.id, "environment_arch = NULL")
+
+      refused("dispatch_runs_live_build_index", fn ->
+        update!("dispatch_runs", second.id, "environment_arch = NULL")
+      end)
+
+      assert %{num_rows: 1} =
+               update!(
+                 "dispatch_runs",
+                 second.id,
+                 "environment_arch = 'amd64', state = 'waiting'"
+               )
+
+      assert %{num_rows: 1} = update!("dispatch_runs", first.id, "environment_arch = 'amd64'")
 
       # Another ref, the first run's build over, or the first run ended, lets another
       # build.

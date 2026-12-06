@@ -207,7 +207,7 @@ defmodule Apiary.Stages.StopCause do
   # `ended_at`). Its page has the build's log. Its public id, number and exit; nil for none.
   # The match holds as long as nothing writes an ended run of the queue after its end:
   # the held run's `updated_at` is the time its end wrote
-  # (`Apiary.Dispatches.end_held/4`). Two builds ended in one sweep both match; the one
+  # (`Apiary.Dispatches.end_held/5`). Two builds ended in one sweep both match; the one
   # with the highest id is taken, the same on every read.
   @doc false
   @spec build_run(DispatchRun.t(), WorkItem.t()) ::

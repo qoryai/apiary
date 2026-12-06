@@ -234,7 +234,8 @@ place:
 
 - **An act that spends is confirmed in a dialog over the page** (`ApiaryWeb.SpendDialog`):
   each act that starts a run, which uses a machine and model tokens, and a target's
-  Rebuild, which makes the next run of the target on each pool build its image again.
+  Rebuild, which makes the next run of the target on each machine architecture build its
+  image again.
   Its title is the act's name as a question ("Run another round?"), then one line on what
   starts ("Starts a run of `explore-a-ticket` on a machine of build-eu. The run uses
   model tokens."), the act's fields where it has them, such as its note, and Cancel with
@@ -1211,14 +1212,17 @@ reads are `Apiary.Targets`'s, the looks `ApiaryWeb.TargetComponents`'s).
     inserted, and comes in when asked.
   - **Environment**, a card of Overview in a workspace whose domain has environment
     images, for a reader who may read the workspace's work items
-    (`Apiary.Environments.section/2`): one line per live pool of the workspace, with what
-    a run of the target starts in there. That is the image, "built" and when, and "from"
+    (`Apiary.Environments.section/2`): one line per CPU architecture of the instance's
+    machine types, headed "amd64 machines" or "arm64 machines", with what a run of the
+    target on that architecture starts in, whichever pool takes it. With one
+    architecture, the card shows one line, and on an instance with no machine type, one
+    line with no heading. That is the image, "built" and when, and "from"
     and its commit; "The pool's default image."; "Runs wait until this target's
     environment image is built." while no image serves the target, as its next run builds
     it; or "Runs use the pool's default image: this target no longer has an environment
-    set." A pool's line adds "A build is running." while a run of the target that builds
-    the image for that pool is claimed or handed over, until its build is over (its report
-    or its first session's start), and the last build's failure, such
+    set." A line adds "A build is running." while a run of the target that builds
+    the image for that architecture is claimed or handed over, until its build is over
+    (its report or its first session's start), and the last build's failure, such
     as "The last build failed.". With no pool the card reads "No
     pool serves the workspace of this target."; with no environment set, "This target has
     no environment set, so runs use each pool's default image."; on an instance without a
@@ -1226,12 +1230,12 @@ reads are `Apiary.Targets`'s, the looks `ApiaryWeb.TargetComponents`'s).
     Until then, runs start in the pool's default image." to an instance admin and "Runs
     of this target start in the pool's default image." to anyone else. **Rebuild**, for a
     reader who may rebuild the target's environment (`target.rebuild_environment`), asks
-    "Rebuild?" with "On each pool of Main, the next run builds the image again first."
-    (No modals, above). Confirmed, it marks each pool's image of the target stale, and the
-    toast reads "The next run of northwind/storefront builds its environment image
-    again." Pressed while a run builds the image, it marks the pool's record even with no
-    image yet, and the image that run reports serves no run: the run after it builds
-    again.
+    "Rebuild?" with "In Main, the next run on each machine architecture builds the image
+    again first." (No modals, above). Confirmed, it marks the target's image of every
+    architecture stale, and the toast reads "The next run of northwind/storefront builds
+    its environment image again." Pressed while a run builds the image, it marks that
+    architecture's record even with no image yet, and the image that run reports serves
+    no run: the run after it builds again.
   - Its runs and its Network access are the workspace's lists narrowed to it
     (`/runs?target=tg_…`, `/network?target=tg_…`).
   - **Policy**: the target's view of the policy (`ApiaryWeb.PolicyLive.Target`): its
@@ -2389,7 +2393,8 @@ Forager claimed for the run, when it claimed one, under "Machine id".
      the first claim
      after that time takes the run.
   5. "Waiting for the environment image: run #128 is building it." while it is held on
-     a run that builds its target's environment image and is claimed or handed over, until
+     a run that builds its target's environment image for the CPU architecture of its
+     machine, on any pool, and is claimed or handed over, until
      that run's build is over (its report or its first session's start),
      "#128" that run's number, a link to its page; or "Waiting for the environment image
      of northwind/storefront." with no such run, or before that run's claim registered it.

@@ -1,7 +1,7 @@
 defmodule ApiaryWeb.Contract.ComposedRunConfigurationTest do
   # The image a run of the queue is given, through the endpoints alone: the attach of a
-  # run handed over names the image the pool that claimed it recorded for the run's
-  # target, beside the security_policy, under the composed document's digest; its reloads
+  # run handed over names the image recorded for the run's target and machine
+  # architecture, beside the security_policy, under the composed document's digest; its reloads
   # and its batches carry the same image and digest, a policy change moving the digest and
   # never the image. Every run under a policy that sets an image is given the policy
   # without it, beside the image recorded for its target where there is one; a run that
@@ -40,7 +40,7 @@ defmodule ApiaryWeb.Contract.ComposedRunConfigurationTest do
   # with it (`claim/1`): only there is a run given an image or the build.
   setup {Apiary.DataCase, :without_registry}
 
-  # The image a pool recorded: under the registry's place of the scope's organisation,
+  # The image recorded for a target: under the registry's place of the scope's organisation,
   # the only place a claim gives an image from.
   defp image(ctx), do: registry_image(ctx.scope.organisation.id, String.duplicate("3b9d", 16))
 
@@ -105,8 +105,8 @@ defmodule ApiaryWeb.Contract.ComposedRunConfigurationTest do
     })
   end
 
-  # The pool's environment record of a live collection of `target`, with an `image` built
-  # for `built` (the target unless given).
+  # The amd64 environment record of a live collection of `target`, with an `image` built
+  # for `built` (the target unless given): the seeded machine types are amd64.
   defp recorded!(ctx, target, built \\ nil) do
     {system, path} = target
     {built_system, built_path} = built || target
@@ -116,7 +116,7 @@ defmodule ApiaryWeb.Contract.ComposedRunConfigurationTest do
     Repo.insert!(%Record{
       organisation_id: ctx.scope.organisation.id,
       workspace_id: ctx.scope.workspace.id,
-      pool_id: ctx.pool.id,
+      arch: "amd64",
       source_collection_id: collection.id,
       image: image(ctx),
       size: 734_003_200,
@@ -380,7 +380,7 @@ defmodule ApiaryWeb.Contract.ComposedRunConfigurationTest do
       assert Jason.decode!(reloaded.resp_body)["image"] == image(ctx)
 
       # A newer build recorded since gives the run nothing new: its image is fixed.
-      Repo.update_all(from(r in Record, where: r.pool_id == ^ctx.pool.id),
+      Repo.update_all(from(r in Record, where: r.workspace_id == ^ctx.scope.workspace.id),
         set: [image: "registry.example.com/acme/shop-env@sha256:" <> String.duplicate("7e0a", 16)]
       )
 

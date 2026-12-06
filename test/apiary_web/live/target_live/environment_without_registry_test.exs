@@ -1,8 +1,8 @@
 defmodule ApiaryWeb.TargetLive.EnvironmentWithoutRegistryTest do
   # The Environment card of a target on an instance without a registry
   # (`Apiary.Registry.configured?/0`): no build runs there, so the card says how to get
-  # one and that runs start in the pool's default image, with no pool lines and no
-  # Rebuild. Not async: the features are the whole node's.
+  # one and that runs start in the pool's default image, with no architecture lines and
+  # no Rebuild. Not async: the features are the whole node's.
   use ApiaryWeb.ConnCase, async: false
 
   import Ecto.Query, only: [from: 2]
@@ -53,7 +53,7 @@ defmodule ApiaryWeb.TargetLive.EnvironmentWithoutRegistryTest do
     view
   end
 
-  test "a target that names an environment: one line, no pool lines, no Rebuild",
+  test "a target that names an environment: one line, no architecture lines, no Rebuild",
        %{conn: conn, scope: scope, path: path} do
     refute Apiary.Registry.configured?()
     pool = pool_fixture(scope, name: "mac-pool")
@@ -87,9 +87,9 @@ defmodule ApiaryWeb.TargetLive.EnvironmentWithoutRegistryTest do
              "Runs of this repository start in the pool's default image."
            )
 
-    refute has_element?(view, "#target-environment-pools")
-    refute has_element?(view, "#target-environment-pool-#{pool.id}-held")
-    refute has_element?(view, "#target-environment-pool-#{pool.id}-running")
+    refute has_element?(view, "#target-environment-arches")
+    refute has_element?(view, "#target-environment-arch-amd64-held")
+    refute has_element?(view, "#target-environment-arch-amd64-running")
     refute has_element?(view, "#target-environment-rebuild")
     refute render(view) =~ "Runs wait until this repository's environment image is built."
     refute render(view) =~ "A build is running."

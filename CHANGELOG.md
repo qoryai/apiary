@@ -2261,6 +2261,35 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Changed
 
 <!-- feature: factory -->
+- The environment image, the base each target's image is built on, depends only on the
+  workspace, the development container configuration (`environment_ref`) and the CPU
+  architecture of the run's machine type, `amd64` or `arm64`. Runs of one workspace on
+  one architecture share it, whatever their node pool, egress hosts or model keys; two
+  workspaces never share one. Before, the image's name also depended on the node pool
+  and on the hosts of the run's configuration. A build for a second target of the
+  workspace with the same development container configuration and architecture starts
+  from the environment image that an earlier build pushed, and builds only the target's
+  layer on it. If the registry no longer has that environment image, the build fails,
+  and the next build pushes the image again. A collection moved to another workspace
+  leaves its images behind: the next run of its target there builds again.
+- Node pools of one architecture share a target's image, so a second pool builds
+  nothing: the target's runs on any pool of that architecture wait for one build, and a
+  failed build stops only the runs of its architecture. A build lost for the first time
+  stops no run while a pool of that architecture still serves the workspace, even when
+  the pool that ran it was deleted: the next run builds again. **Rebuild** marks the
+  target's image of every architecture stale, and the next build makes the environment
+  image again too; the builds after it start from that new image. It also works in a
+  workspace served only by the instance's pool. A target's Environment card shows one
+  line per machine architecture of the instance, headed “amd64 machines” or “arm64
+  machines”, in place of one line per node pool. Images and builds with no
+  architecture, left by runs from before the instance had a machine type, show on a
+  last line with no heading.
+- The first build after the upgrade builds the environment image again under its new
+  name; the images under the old names stay in the registry. The upgrade merges the
+  environment records of each collection into one per workspace and architecture,
+  keeping the newest image, and drops a record that no run built, so the next run of
+  that target builds the image again. The target images on the records it keeps still
+  serve runs.
 - A run stopped by a failed build of its environment says what that means for the
   member, by how the build ended, and no longer asks for Rebuild. The work item reads
   “The run stopped: it did not start, because Qory could not prepare the environment for
@@ -2290,8 +2319,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   page's header reads “no development container configuration”, “development container
   configuration not accepted”, “a build command failed” or “environment could not be
   prepared”. The runs that waited for the build end as before. A build recorded before
-  these codes keeps its line. The run contract is vendored at integrations `a3ece79`, and
-  so are the integration and diagnostics contracts, whose files are the same.
+  these codes keeps its line. The run contract is vendored at integrations `4878906`, and
+  so are the integration and diagnostics contracts, whose files are the same; it changes
+  only descriptions after `a3ece79`, where these codes came in.
 <!-- /feature -->
 - Texts name a run by its number, such as “Contact support with run #15.”, in place of
   its run id, and the number links to the run's page where the reader may read runs. A
@@ -3530,16 +3560,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- feature: factory -->
 - A target's environment image is built by the run that needs it. When a pool takes the
   first waiting run of a target and no image of the target's `environment_ref` serves
-  that pool, and no other run builds it, that run builds the image before its work. Its
-  documents have `build`, with the `environment_ref`, the registry addresses and, where
-  one is saved, the largest prebuilt image, and `must_understand` lists `/build`. The
-  target's other waiting runs on that pool wait for that run until its build is over, at
-  its report of the image or at the start of its first session, whichever comes first;
+  that run's machine architecture, and no other run builds it, that run builds the image
+  before its work. Its documents have `build`, with the `environment_ref`, the registry
+  addresses and, where one is saved, the largest prebuilt image, and `must_understand`
+  lists `/build`. The target's other waiting runs on that architecture wait for that run
+  until its build is over, at its report of the image or at the start of its first session, whichever comes first;
   they then start in the image it built while that run goes on with its work. Where no
   image serves them then, because a Rebuild came during the build or the run started its
   session with no report, the next run builds the image again. If the build fails or runs
   past its time, or two runs in a row that build the image are lost, the waiting runs end
-  with the cause `build_failed`, unless another pool has an image of the target. A run
+  with the cause `build_failed`, unless an image of the target serves them. A run
   whose build is over records no build failure when it ends. After the first loss, the
   next run builds again. A run that builds has 75 minutes more before it counts as lost,
   and its machine lives 75 minutes longer. It gets its workspace's and target's
@@ -3547,19 +3577,21 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   a separate prebuild run built the image, with no work item and none of the workspace's
   variables, and the target's runs waited for it. The run contract copy moves to
   integrations `203f06b`.
-- **Rebuild** on a target's page queues no build. It marks the image of each pool of the
-  workspace stale, so the next run of the target on each pool builds the image again.
+- **Rebuild** on a target's page queues no build. It marks the target's image on each
+  machine architecture stale, so the next run of the target on each architecture builds
+  the image again.
   Pressed while a run builds the image, it marks the record even with no image yet, and
   the image that run then reports is kept stale, so the next run builds again, as a
   Rebuild during a prebuild queued another, without waiting for the end of the run that
   built. A Rebuild also forgets a first loss of a
   build, as does a claim that builds a changed `environment_ref`, so the next loss is a
   first loss again.
-  The dialog reads “On each pool of Main, the next run builds the image again first.” in
-  place of “Starts one build machine per pool of Main.”, and the toast reads “The next run
-  of northwind/storefront builds its environment image again.” in place of “A build of
-  northwind/storefront is queued.” or “… is already waiting.”. A Rebuild's audit entry
-  keeps how many records it marked, and a Rebuild that marked none writes no entry.
+  The dialog reads “In Main, the next run on each machine architecture builds the image
+  again first.” in place of “Starts one build machine per pool of Main.”, and the toast
+  reads “The next run of northwind/storefront builds its environment image again.” in
+  place of “A build of northwind/storefront is queued.” or “… is already waiting.”. A
+  Rebuild's audit entry keeps how many records it marked, and a Rebuild that marked none
+  writes no entry.
 - On **Instance settings › Configuration**, the part **Prebuilds** is called
   **Environment images**, its setting **Largest environment image** in place of
   **Largest prebuilt image**, in Activity too, and its note reads “A change applies to
@@ -3630,6 +3662,20 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+<!-- feature: factory -->
+- A run that builds its target's environment image gets one registry address for each
+  image. The claim computes the addresses once and sends them in the run's documents;
+  the run's registry tokens, its path rules and the check of its report read them from
+  there. Before, the token route and the path rules computed the environment image's
+  registry address again, with the model provider hosts the claim left out, so a build
+  with a model key pushed to a registry address its token did not grant, and the build
+  failed.
+- A run's registry client fetches a new registry token 10 seconds before the registry
+  treats the token as expired: the token route answers `expires_in` 110 for a token that
+  grants push, whose `exp` stays 120 seconds after its issue, and 890 for any other,
+  whose `exp` stays 900 seconds after. Before, a push or pull that sent a token in its
+  last second was refused with `401`.
+<!-- /feature -->
 <!-- feature: observability -->
 - On a run's Terminal tab, the page stays in place when the Transcript is longer than the
   window: only the Transcript scrolls. Before, the window scrolled the page up and showed an
@@ -3934,7 +3980,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `dev.qory.run.built` or `dev.qory.session.started` event; the `registry` credential
   pulls only. The `registry_build` entry stays in the run's configuration for the whole
   run, as Forager refuses a reload whose credentials differ from the run's start. A
-  registry token that grants push expires after 120 seconds, any other after 900 seconds.
+  registry token that grants push expires after 120 seconds, any other after 900 seconds;
+  the answer's `expires_in` is 10 seconds less, so the client fetches a new token in time.
   The copy of Forager's contract moves to `02a63c0`, whose `build_only` credential may
   share the paths of each of its hosts with one other credential, and whose machine may
   name the image a run starts in when its policy selects none. A run API request
@@ -4003,6 +4050,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the running jobs for up to 15 seconds. Give the container or the service a stop grace
   period of at least 40 seconds. `compose.yaml` sets `stop_grace_period: 40s` for the
   `apiary` service (the Upgrading guide, How the old release stops).
+- Qory Apiary needs Postgres 15 or later: the migration 20261206100000 makes unique
+  indexes that count a missing value as one (`NULLS NOT DISTINCT`). An install on an
+  earlier Postgres stops at that migration; upgrade Postgres first.
 
 ### Migrations
 
@@ -4742,6 +4792,27 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   with a check of 32 bytes. Rolling back puts back the earlier check and index and drops
   the columns; it fails while a run of a work item has an `environment_ref`, and the
   prebuild runs it ended stay ended.
+- `dispatch_runs` and `environments` (20261206100000): adds `dispatch_runs.environment_arch`
+  with a check of `amd64`, `arm64` or null, and sets it on each run of a work item with a
+  build, from the architecture its claim read: the run's machine spec, else its
+  dispatch's, else the default machine type's. Rewrites `dispatch_runs_step_shape_check`
+  so a run with no build has no `environment_arch`, added NOT VALID and then validated.
+  Where two or more live builds have one workspace, collection, architecture and
+  `environment_ref`, the build that started first stays live and the others' builds are
+  over. Adds `environments.arch`, with the same check, read from the run that built each
+  record, and deletes a record with no such run. Merges the records of each workspace,
+  collection and architecture into one: the newest build, a later Rebuild mark, the
+  newest failure after that build, and `lost_ref` cleared. Adds a record, in the run's
+  workspace, for each live build that has none. Drops `environments.pool_id`, its
+  trigger `environments_pool_place_matches` and its indexes, and replaces the unique
+  indexes with `environments_source_collection_id_arch_workspace_id_index` and
+  `dispatch_runs_live_build_index` per workspace, collection, architecture and
+  `environment_ref`, both `NULLS NOT DISTINCT`. The
+  migration holds `dispatch_runs` and `environments` until it commits. Rolling back fails
+  while an environment record exists or a run of a work item has an `environment_ref`;
+  the rows the merge deleted do not come back.
+- `environments` (20261206100100): a nullable column `environment_image`, the environment
+  image a build reported, with the image check. Rolling back drops the column.
 <!-- /feature -->
 
 ## [0.1.0] - 2026-10-13
