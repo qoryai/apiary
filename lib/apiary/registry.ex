@@ -86,7 +86,7 @@ defmodule Apiary.Registry do
   # or a port, or is `localhost`: Docker reads a first part without either as a path on
   # Docker Hub. A read of the node's settings alone, with no query: every claim, hold and
   # page read asks it. Without a registry, a claim gives no run a build and holds no run
-  # for one (`Apiary.Environments.claim_image/2`). The instance's registry name is made
+  # for one (`Apiary.Environments.claim_image/3`). The instance's registry name is made
   # where a claim forms the destinations of a run that builds
   # (`Apiary.InstanceConfig.registry_instance/0`, `Apiary.Dispatches.Handover`).
   @spec configured?() :: boolean

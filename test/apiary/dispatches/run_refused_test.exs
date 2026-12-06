@@ -165,10 +165,7 @@ defmodule Apiary.Dispatches.RunRefusedTest do
       assert [] = RunEnd.refused(run!(build.run))
 
       assert %Record{failure_cause: nil} =
-               Repo.get_by!(Record,
-                 source_collection_id: build.collection.id,
-                 pool_id: ctx.pool.id
-               )
+               Repo.get_by!(Record, source_collection_id: build.collection.id)
 
       assert %DispatchRun{state: :waiting} = queue_run!(held)
       assert {:ok, %{run: %DispatchRun{id: id}}} = walked_claim(ctx.key, Dispatches.now())

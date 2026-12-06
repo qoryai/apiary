@@ -369,7 +369,7 @@ defmodule Apiary.Stages do
   # run_ended/2 acts on the end of the run of the queue `run`, or its id, inside the
   # caller's transaction, which locked its work item `FOR UPDATE` before the run of the
   # queue (`hold_work_item/1`, or `Apiary.Dispatches.RunEnd.hold/1`, or
-  # `Apiary.Environments.hold_build/3` for the runs a build held), with `context` what a
+  # `Apiary.Environments.hold_build/4` for the runs a build held), with `context` what a
   # claim knew (`StopCause.context/0`): when the run is the newest of its work
   # item's stage, the stage is running, and what the run gave is known. The work items to
   # tell once the transaction commits (`Apiary.Dispatches.broadcast/1`).

@@ -15,7 +15,7 @@ defmodule Apiary.Harnesses.WalkJob do
   # The job walks the run's harness while the row is pending and the run waits, and
   # writes the result on the row, the row held `FOR UPDATE`. A walk that failed ends the
   # run before it starts, `harness_unresolved` (`fail/3`); a claim takes no run whose walk
-  # has not resolved (`Apiary.Dispatches.waiting_query/2`). A walk that timed out or
+  # has not resolved (`Apiary.Dispatches.waiting_query/5`). A walk that timed out or
   # reached no adapter, or no public repository's host, is tried again after 10 seconds,
   # then after 30; after the third attempt it fails `adapter_unavailable`, or
   # `source_unreachable` for a host. A refusal is not tried again. A job that

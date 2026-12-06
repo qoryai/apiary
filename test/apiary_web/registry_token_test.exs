@@ -17,7 +17,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
   alias Apiary.Contract.Ed25519
   alias Apiary.Environments.Record
   alias Apiary.Registry.{Credential, Names, RunAccess}
-  alias Apiary.Runs.{Attach, RateLimit, Registration, Run, Target}
+  alias Apiary.Runs.{RateLimit, Registration, Run, Target}
   alias ApiaryWeb.Contract.SignedRequest
 
   @moduletag needs: :registry
@@ -47,6 +47,21 @@ defmodule ApiaryWeb.RegistryTokenTest do
     Map.merge(ctx, %{
       target: target_name(scope, collection.target_system, collection.target_path)
     })
+  end
+
+  # The build of the run's run of the queue as the claim reads it before it inserts the
+  # run (`Apiary.Dispatches.Handover`): a bare run, with no documents.
+  defp bare_run(ctx) do
+    organisation_id = ctx.scope.organisation.id
+    workspace_id = ctx.scope.workspace.id
+    target = Target.dispatched(ctx.run.dispatch_run_id)
+
+    %Run{
+      organisation_id: organisation_id,
+      workspace_id: workspace_id,
+      dispatch_run_id: ctx.run.dispatch_run_id,
+      target_id: Target.id_of(organisation_id, workspace_id, target)
+    }
   end
 
   # The run, attached, as the lost-run check leaves it 300 seconds after its loss, its
@@ -158,6 +173,14 @@ defmodule ApiaryWeb.RegistryTokenTest do
   defp claims(token) do
     [_header, claims, _signature] = String.split(token, ".")
     Jason.decode!(Base.url_decode64!(claims, padding: false))
+  end
+
+  # The answer's `expires_in`, and the seconds from its `issued_at` to its token's `exp`.
+  defp lifetimes(conn) do
+    assert conn.status == 200, conn.resp_body
+    body = Jason.decode!(conn.resp_body)
+    {:ok, issued_at, 0} = DateTime.from_iso8601(body["issued_at"])
+    {body["expires_in"], claims(body["token"])["exp"] - DateTime.to_unix(issued_at)}
   end
 
   defp error(conn) do
@@ -416,7 +439,9 @@ defmodule ApiaryWeb.RegistryTokenTest do
       assert conn.status == 200
       assert get_resp_header(conn, "cache-control") == ["no-store"]
       body = Jason.decode!(conn.resp_body)
-      assert body["expires_in"] == 900
+      # A pull token's `exp` is 900 seconds after its issue; the client is told 890, so it
+      # fetches a new one before the registry treats it as expired.
+      assert body["expires_in"] == 890
       {:ok, issued_at, 0} = DateTime.from_iso8601(body["issued_at"])
 
       [header, payload, signature] = String.split(body["token"], ".")
@@ -614,6 +639,8 @@ defmodule ApiaryWeb.RegistryTokenTest do
     end
 
     test "pushes with registry_build alone; registry pulls its target", ctx do
+      # The claim gave the build and sent it its places in its documents.
+      assert {:ok, _image, {:destination, _place}} = Apiary.Dispatches.Built.sent(ctx.run)
       e = environment(ctx)
       query = scopes(["repository:#{ctx.target}:pull,push", "repository:#{e}:pull,push"])
 
@@ -630,9 +657,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
                %{"type" => "repository", "name" => ctx.target, "actions" => ["pull"]}
              ]
 
-      assert Jason.decode!(conn.resp_body)["expires_in"] == 900
-      claims = claims(Jason.decode!(conn.resp_body)["token"])
-      assert (claims["exp"] - DateTime.to_unix(DateTime.utc_now())) in 890..900
+      assert lifetimes(conn) == {890, 900}
 
       # A push alone with the pull credential grants nothing.
       for name <- [ctx.target, e] do
@@ -647,14 +672,13 @@ defmodule ApiaryWeb.RegistryTokenTest do
                %{"type" => "repository", "name" => e, "actions" => ["pull", "push"]}
              ]
 
-      # A token that grants push lives 120 seconds.
-      assert Jason.decode!(conn.resp_body)["expires_in"] == 120
-      claims = claims(Jason.decode!(conn.resp_body)["token"])
-      assert (claims["exp"] - DateTime.to_unix(DateTime.utc_now())) in 110..120
+      # A token that grants push lives 120 seconds, and the client is told 110.
+      assert lifetimes(conn) == {110, 120}
 
-      # A pull alone with the build's credential lives 900 seconds.
+      # A pull alone with the build's credential lives 900 seconds, and the client is told
+      # 890.
       conn = build_token(ctx, scopes(["repository:#{ctx.target}:pull"]))
-      assert Jason.decode!(conn.resp_body)["expires_in"] == 900
+      assert lifetimes(conn) == {890, 900}
     end
 
     for type <- ["dev.qory.run.built", "dev.qory.session.started"] do
@@ -670,7 +694,7 @@ defmodule ApiaryWeb.RegistryTokenTest do
                  %{"type" => "repository", "name" => ctx.target, "actions" => ["pull"]}
                ]
 
-        assert Jason.decode!(conn.resp_body)["expires_in"] == 900
+        assert lifetimes(conn) == {890, 900}
 
         assert {401, "UNAUTHORIZED", _message} =
                  error(build_token(ctx, scopes(["repository:#{e}:push"])))
@@ -702,49 +726,33 @@ defmodule ApiaryWeb.RegistryTokenTest do
                error(build_token(ctx, scopes(["repository:#{ctx.target}:push"])))
     end
 
-    test "may push its environment image while it does not exist, then pull it alone", ctx do
+    test "may push its environment image as its claim sent it, whatever a record has after; a claim after sends the image to pull",
+         ctx do
       e = environment(ctx)
       query = scopes(["repository:#{ctx.target}:pull,push", "repository:#{e}:pull,push"])
       paths = registry_paths(ctx)
 
-      assert access(build_token(ctx, query)) == [
-               %{"type" => "repository", "name" => ctx.target, "actions" => ["pull", "push"]},
-               %{"type" => "repository", "name" => e, "actions" => ["pull", "push"]}
-             ]
+      push = [
+        %{"type" => "repository", "name" => ctx.target, "actions" => ["pull", "push"]},
+        %{"type" => "repository", "name" => e, "actions" => ["pull", "push"]}
+      ]
 
-      {_count, _rows} =
-        Repo.insert_all(
-          Record,
-          [
-            %{
-              id: Ecto.UUID.generate(),
-              organisation_id: ctx.scope.organisation.id,
-              workspace_id: ctx.scope.workspace.id,
-              pool_id: ctx.pool.id,
-              source_collection_id: ctx.collection.id,
-              image: "#{@service}/#{e}@sha256:" <> String.duplicate("0", 64),
-              size: 1,
-              commit: String.duplicate("a", 40),
-              built_at: DateTime.utc_now(),
-              reported_ref: "env-1",
-              built_ref: "env-1",
-              inserted_at: DateTime.utc_now(),
-              updated_at: DateTime.utc_now()
-            }
-          ],
-          on_conflict: :nothing
-        )
+      assert access(build_token(ctx, query)) == push
 
-      assert access(build_token(ctx, query)) == [
-               %{"type" => "repository", "name" => ctx.target, "actions" => ["pull", "push"]},
-               %{"type" => "repository", "name" => e, "actions" => ["pull"]}
-             ]
+      # A build's report stores the environment image beside the target's image.
+      image = "#{@service}/#{e}@sha256:" <> String.duplicate("0", 64)
+      record_image!(ctx, ctx.target, image)
 
-      # The path rules, and so the run configuration's digest, stay as they were.
+      # The run keeps what its documents sent: push, and the same path rules, so the run
+      # configuration's digest stays as it was.
+      assert access(build_token(ctx, query)) == push
       assert RunAccess.member(Repo.get!(Run, ctx.run.id)).paths == paths
 
       for rule <- ["manifests/sha256:*", "blobs/*", "referrers/*"],
           do: assert("/v2/#{e}/#{rule}" in paths)
+
+      # A claim from now on sends the image to start from, to pull alone.
+      assert %{environment: {:image, ^image}} = RunAccess.destinations(bare_run(ctx))
     end
 
     test "pushes nowhere once a listing changes its collection's target after the claim",
@@ -797,6 +805,222 @@ defmodule ApiaryWeb.RegistryTokenTest do
 
       assert {401, "UNAUTHORIZED", _message} =
                error(build_token(ctx, scopes(["repository:shared/base:push"])))
+    end
+  end
+
+  describe "a build its claim gave" do
+    # A run of the queue with a model key whose claim gave it the build, so the claim
+    # computed the two places and sent them in the `build` member of its documents.
+    setup ctx do
+      ctx = sealed_run_fixture(ctx.scope, build: :claim)
+
+      Map.merge(ctx, %{
+        secret: issue(ctx.run),
+        build_secret: issue(ctx.run, :registry_build)
+      })
+    end
+
+    # The names of the places in the `build` member of the run's documents, without
+    # `<QORY_REGISTRY>/`.
+    defp stored_names(ctx) do
+      build = sent(ctx.run, "build")
+      "#{@service}/" <> target = build["image_destination"]
+      "#{@service}/" <> environment = build["environment_destination"]
+      {target, environment}
+    end
+
+    # The image a build reports, as `dev.qory.run.built` has it, at the places `t` and `e`.
+    defp built_data(t, e) do
+      digest = String.duplicate("7a1c", 16)
+
+      %{
+        "image" => "#{@service}/#{t}@sha256:#{digest}",
+        "size" => 1,
+        "commit" => String.duplicate("a", 40),
+        "environment_ref" => "env-1",
+        "environment_image" => "#{@service}/#{e}@sha256:#{digest}"
+      }
+    end
+
+    defp build_rights(ctx), do: RunAccess.rights(Repo.get!(Run, ctx.run.id), :registry_build)
+
+    defp reloaded_paths(ctx) do
+      {key, _seed} = ctx.secrets_key
+
+      assert {:ok, %{settings: settings}} =
+               Registration.fetch(key, ctx.run.node_run_id, instance_id())
+
+      Jason.decode!(settings)["security_policy"]["egress"]["paths"][@service]
+    end
+
+    test "has one place for each image: the documents', its path rules', its token's and Built's",
+         ctx do
+      queued = Repo.get!(Apiary.Dispatches.DispatchRun, ctx.run.dispatch_run_id)
+      assert Apiary.Dispatches.DispatchRun.builds?(queued)
+      assert Repo.exists?(from k in Apiary.Runs.ModelKey, where: k.run_id == ^ctx.run.id)
+
+      {t, e} = stored_names(ctx)
+      assert t == target_name(ctx.scope, ctx.collection.target_system, ctx.collection.target_path)
+      assert e =~ ~r|\A[0-9a-f]{16}/[0-9a-f]{16}/environments/[0-9a-f]{16}\z|
+
+      # The path rules of the run configuration at the attach and at a reload.
+      for paths <- [registry_paths(ctx), reloaded_paths(ctx)],
+          name <- [t, e],
+          do: assert("/v2/#{name}/blobs/*" in paths)
+
+      # The token route grants push on both.
+      query = scopes(["repository:#{t}:pull,push", "repository:#{e}:pull,push"])
+
+      assert access(build_token(ctx, query)) == [
+               %{"type" => "repository", "name" => t, "actions" => ["pull", "push"]},
+               %{"type" => "repository", "name" => e, "actions" => ["pull", "push"]}
+             ]
+
+      # A report of images at both places passes Built's check.
+      assert Apiary.Dispatches.Built.check(Repo.get!(Run, ctx.run.id), built_data(t, e)) == :ok
+
+      # A change after the claim that changes the computed environment name, here the
+      # architecture the claim wrote with the build and a policy save, moves none of the
+      # places.
+      paths = registry_paths(ctx)
+      rights = build_rights(ctx)
+
+      {1, _rows} =
+        Repo.update_all(
+          from(d in Apiary.Dispatches.DispatchRun, where: d.id == ^ctx.run.dispatch_run_id),
+          set: [environment_arch: "arm64"]
+        )
+
+      {:ok, _rule} = Policy.allow(ctx.scope, nil, %{host: "other.example"})
+
+      # Without documents, or with documents that cannot be read, the run has no names:
+      # they are never computed again.
+      assert_no_names(ctx)
+
+      assert build_rights(ctx) == rights
+      assert RunAccess.member(Repo.get!(Run, ctx.run.id)).paths == paths
+      assert reloaded_paths(ctx) == paths
+
+      assert access(build_token(ctx, query)) == [
+               %{"type" => "repository", "name" => t, "actions" => ["pull", "push"]},
+               %{"type" => "repository", "name" => e, "actions" => ["pull", "push"]}
+             ]
+
+      assert Apiary.Dispatches.Built.check(Repo.get!(Run, ctx.run.id), built_data(t, e)) == :ok
+    end
+
+    test "computes its places for the claim's bare run alone, never for the stored run",
+         ctx do
+      {t, e} = stored_names(ctx)
+
+      # The claim computes them for its bare run, not yet inserted, as it sent them.
+      assert RunAccess.destinations(bare_run(ctx)) == %{
+               image_destination: "#{@service}/#{t}",
+               environment: {:destination, "#{@service}/#{e}"}
+             }
+
+      # The stored run without documents it can read has no names.
+      assert_no_names(ctx)
+    end
+
+    test "reads the places a run was sent before the key changed, and an environment image to pull, as the documents sent it",
+         ctx do
+      {t, _e} = stored_names(ctx)
+
+      # A run claimed before this key: its documents have another environment name.
+      old =
+        "#{InstanceConfig.registry_instance()}/#{Names.organisation(ctx.scope.organisation.id)}" <>
+          "/environments/0123456789abcdef"
+
+      rewrite_build!(ctx, fn build ->
+        Map.put(build, "environment_destination", "#{@service}/#{old}")
+      end)
+
+      assert build_rights(ctx) == %{t => ["pull", "push"], old => ["pull", "push"]}
+      assert "/v2/#{old}/blobs/*" in RunAccess.member(Repo.get!(Run, ctx.run.id)).paths
+
+      # Documents with the image the build starts from: the rights on its name come from
+      # the documents, pull alone, whatever a record has.
+      image = "#{@service}/#{old}@sha256:" <> String.duplicate("0", 64)
+
+      rewrite_build!(ctx, fn build ->
+        build |> Map.delete("environment_destination") |> Map.put("environment_image", image)
+      end)
+
+      assert build_rights(ctx) == %{t => ["pull", "push"], old => ["pull"]}
+      paths = RunAccess.member(Repo.get!(Run, ctx.run.id)).paths
+      assert "/v2/#{old}/blobs/*" in paths and "/v2/#{old}/manifests/sha256:*" in paths
+
+      assert access(build_token(ctx, scopes(["repository:#{old}:pull,push"]))) == [
+               %{"type" => "repository", "name" => old, "actions" => ["pull"]}
+             ]
+
+      record_image!(ctx, t, image)
+      assert build_rights(ctx) == %{t => ["pull", "push"], old => ["pull"]}
+
+      data = built_data(t, old) |> Map.put("environment_image", image)
+      assert Apiary.Dispatches.Built.check(Repo.get!(Run, ctx.run.id), data) == :ok
+
+      # Once the image is cleared on the records, the rights stay as the documents sent
+      # them.
+      {:ok, 1} =
+        Repo.transact(fn ->
+          {:ok,
+           Apiary.Environments.forget_environment_image(
+             ctx.scope.workspace.id,
+             image,
+             DateTime.utc_now()
+           )}
+        end)
+
+      assert %Record{environment_image: nil} =
+               Repo.get_by!(Record, source_collection_id: ctx.collection.id)
+
+      assert build_rights(ctx) == %{t => ["pull", "push"], old => ["pull"]}
+    end
+
+    # The stored run, with no documents and with documents that cannot be read: no rights
+    # with either credential, and only the path rules every run has.
+    defp assert_no_names(ctx) do
+      for documents <- [nil, "not json"] do
+        run = %{Repo.get!(Run, ctx.run.id) | run_documents: documents}
+        assert RunAccess.rights(run, :registry_build) == %{}
+        assert RunAccess.rights(run, :registry) == %{}
+        assert RunAccess.member(run).paths == @base
+      end
+    end
+
+    # Changes the `build` member of the run's documents with `fun`.
+    defp rewrite_build!(ctx, fun) do
+      run = Repo.get!(Run, ctx.run.id)
+      documents = Jason.decode!(run.run_documents)
+      documents = Map.update!(documents, "build", fun)
+
+      {1, _rows} =
+        Repo.update_all(from(r in Run, where: r.id == ^run.id),
+          set: [run_documents: Jason.encode!(documents)]
+        )
+    end
+
+    # Gives the record the claim made for the run's collection the environment image
+    # `image`, as a build's report stores one beside the image of the target `t`.
+    defp record_image!(ctx, t, image) do
+      now = DateTime.utc_now()
+      target_image = "#{@service}/#{t}@sha256:" <> String.duplicate("7a1c", 16)
+
+      {1, _rows} =
+        Repo.update_all(
+          from(r in Record, where: r.source_collection_id == ^ctx.collection.id),
+          set: [
+            image: target_image,
+            environment_image: image,
+            size: 1,
+            commit: String.duplicate("a", 40),
+            built_at: now,
+            reported_ref: "env-1",
+            built_ref: "env-1"
+          ]
+        )
     end
   end
 

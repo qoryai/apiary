@@ -7,6 +7,7 @@ defmodule Apiary.Registry.NamesTest do
 
   @instance "0123456789abcdef"
   @organisation "6f1c2a3e-0b7d-4c55-9a8e-2d4f6b8c0e11"
+  @workspace "2b8e5d71-4f0a-4c3e-8d16-7a9c0e2f4b53"
 
   test "a target's image name is the instance, the organisation and the target, each 16 hex" do
     name = Names.target_name(@instance, @organisation, "tg_example")
@@ -18,27 +19,29 @@ defmodule Apiary.Registry.NamesTest do
   end
 
   test "an environment image's name is of the layout" do
-    key = Names.environment_key(@organisation, "env-1", "standard", ["a.example"], ["b.example"])
+    key = Names.environment_key(@organisation, @workspace, "env-1", "amd64")
     name = Names.environment_name(@instance, @organisation, key)
     assert name == "#{@instance}/#{Names.organisation(@organisation)}/environments/#{key}"
     assert Names.layout?(name)
   end
 
-  test "the environment key depends on each input, and not on the order of the hosts" do
-    key = Names.environment_key(@organisation, "env-1", "m", ["b.example", "a.example"], ["c"])
+  test "the environment key is the organisation, the workspace, the environment_ref and the architecture" do
+    key = Names.environment_key(@organisation, @workspace, "env-1", "amd64")
+    assert Names.environment_key(@organisation, @workspace, "env-1", "amd64") == key
 
     assert key ==
-             Names.environment_key(@organisation, "env-1", "m", ["a.example", "b.example"], [
-               "c",
-               "c"
-             ])
+             ["qory registry environment key v2", @organisation, @workspace, "env-1", "amd64"]
+             |> Jason.encode!()
+             |> then(&:crypto.hash(:sha256, &1))
+             |> binary_part(0, 8)
+             |> Base.encode16(case: :lower)
 
     for other <- [
-          Names.environment_key(Ecto.UUID.generate(), "env-1", "m", ["a.example"], ["c"]),
-          Names.environment_key(@organisation, "env-2", "m", ["a.example", "b.example"], ["c"]),
-          Names.environment_key(@organisation, "env-1", "n", ["a.example", "b.example"], ["c"]),
-          Names.environment_key(@organisation, "env-1", "m", ["a.example"], ["c"]),
-          Names.environment_key(@organisation, "env-1", "m", ["a.example", "b.example"], ["d"])
+          Names.environment_key(Ecto.UUID.generate(), @workspace, "env-1", "amd64"),
+          Names.environment_key(@organisation, Ecto.UUID.generate(), "env-1", "amd64"),
+          Names.environment_key(@organisation, @workspace, "env-2", "amd64"),
+          Names.environment_key(@organisation, @workspace, "env-1", "arm64"),
+          Names.environment_key(@organisation, @workspace, "env-1", nil)
         ] do
       assert other =~ ~r/\A[0-9a-f]{16}\z/
       refute other == key

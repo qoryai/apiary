@@ -23,7 +23,7 @@ defmodule ApiaryWeb.TargetLive.EnvironmentWithoutFactoryTest do
     # A node pool serves the workspace, and a collection assigned there with the target
     # names an environment: made with every feature, as an instance had them before it
     # was launched without one, since no adapter is made where the feature is off.
-    pool = pool_fixture(scope)
+    _pool = pool_fixture(scope)
     previous = Application.get_env(:apiary, :features)
     Application.put_env(:apiary, :features, Apiary.Features.all())
 
@@ -40,17 +40,17 @@ defmodule ApiaryWeb.TargetLive.EnvironmentWithoutFactoryTest do
 
     %{
       shop: Targets.get(scope, "code.example.com", "acme/shop"),
-      pool: pool,
       collection: collection
     }
   end
 
-  # A record of the pool and the collection that keeps an image built for the target.
-  defp built!(scope, pool, collection) do
+  # A record of the collection for amd64, the seeded machine types' architecture, that
+  # keeps an image built for the target.
+  defp built!(scope, collection) do
     Repo.insert!(%Record{
       organisation_id: scope.organisation.id,
       workspace_id: scope.workspace.id,
-      pool_id: pool.id,
+      arch: "amd64",
       source_collection_id: collection.id,
       image: "registry.example.com:5000/acme/shop-env@sha256:" <> String.duplicate("7e0a", 16),
       size: 734_003_200,
@@ -73,8 +73,8 @@ defmodule ApiaryWeb.TargetLive.EnvironmentWithoutFactoryTest do
   end
 
   test "an owner's Rebuild is not found, marks no image stale and queues nothing", ctx do
-    %{scope: scope, shop: shop, pool: pool, collection: collection} = ctx
-    record = built!(scope, pool, collection)
+    %{scope: scope, shop: shop, collection: collection} = ctx
+    record = built!(scope, collection)
 
     assert Environments.rebuild(scope, shop) == {:error, :not_found}
     assert Environments.section(scope, shop) == nil

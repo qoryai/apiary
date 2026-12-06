@@ -20,7 +20,12 @@ defmodule Apiary.Registry.RunAccess do
   # (`builds_target?/2`), as a claim matches them (`Apiary.Environments.held/1`): a
   # listing of the collection's adapter can change the collection's target after the
   # claim. A build also has the name of the environment
-  # image for its key (`environment_key/4`). A run whose two targets differ, or that
+  # image for its key (`Apiary.Registry.Names.environment_key/4`): its organisation and
+  # workspace, the `environment_ref` it builds and the CPU architecture its claim wrote
+  # with the build (`dispatch_runs.environment_arch`,
+  # `Apiary.Dispatches.DispatchRun.arch/2`), as the build's environment record has it
+  # (`Apiary.Environments`).
+  # A run whose two targets differ, or that
   # lacks either, is no build: it has its target's image name, to pull, and no
   # environment image name. A collection that ended still has its target here, so its
   # build keeps its push rights.
@@ -29,8 +34,9 @@ defmodule Apiary.Registry.RunAccess do
   # may pull its target's image name, whichever of its credentials asks. A build has two
   # credentials (`Apiary.Registry.Credential`). With `registry`, it may pull its target's
   # image name, as any run. With `registry_build`, it may push and pull its target's
-  # image name, and push and pull the environment image's name while that image does
-  # not exist (`environment_exists?/2`), then pull it alone, the image it builds on;
+  # image name, and the environment image's name as the run's documents sent it: push
+  # and pull for an `environment_destination`, whatever another build records under
+  # that name meanwhile; pull alone for an `environment_image`, the image it builds on;
   # this ends once the run has a stored `dev.qory.run.built` or
   # `dev.qory.session.started` event (`build_over?/1`), whichever comes first, and the
   # credential then may pull its target's image name alone. The receiver writes that
@@ -39,19 +45,34 @@ defmodule Apiary.Registry.RunAccess do
   # (`Apiary.Environments.held/1`). Every run may also pull
   # what `Apiary.Registry.Grant` grants every run, under `shared/`.
   #
-  # **The environment image exists** when an environment record of the run's
-  # organisation (`Apiary.Environments.Record`) has an `image` under the name in the
-  # registry, `<QORY_REGISTRY>/<name>@…`. A record keeps only an image at the target
-  # image's place its build was sent (`Apiary.Dispatches.Built`), so only a record
-  # written before that check can have one; without one, a build may push its
-  # environment image.
+  # **The environment image exists** when an environment record of the run's workspace
+  # (`Apiary.Environments.Record`), of any collection or architecture, has an
+  # `environment_image` under the name in the registry, `<QORY_REGISTRY>/<name>@…`: the
+  # environment image a build reported (`Apiary.Dispatches.Built`). The name has the
+  # organisation, the workspace, the `environment_ref` and the architecture, so a build
+  # for another target of the workspace, by any pool, with the same `environment_ref` and
+  # architecture is sent that image to start from, and builds only its target's layer
+  # on it. Two workspaces never share an environment image. Without
+  # one, a build may push its environment image. A build sent an image that the registry
+  # no longer has ends `environment_image_missing`, and its end clears the image on the
+  # records (`Apiary.Environments.forget_environment_image/3`), so the next build pushes
+  # it again. A build whose record a member's Rebuild marked stale is sent the
+  # destination too, because after a Rebuild the next build pushes the whole environment
+  # image again; once its report is
+  # recorded, its image is the one built last, and the claims after it send that one.
   #
-  # **A build's destinations** (`destinations/1`), which the claim writes into the
-  # `build` member of the run's documents (`Apiary.Dispatches.Handover`): `image_destination`,
-  # `<QORY_REGISTRY>/<target image name>`; and `environment_destination`,
-  # `<QORY_REGISTRY>/<environment image name>`, while the build may push there, else
-  # `environment_image`, the image the record has under that name. These are the names
-  # its tokens grant, read at the claim; the tokens read them again at each request.
+  # **A build's destinations** (`destinations/1`), which the claim computes once and
+  # writes into the `build` member of the run's documents (`Apiary.Dispatches.Handover`):
+  # `image_destination`, `<QORY_REGISTRY>/<target image name>`; and
+  # `environment_destination`, `<QORY_REGISTRY>/<environment image name>`, while the
+  # build may push there, else `environment_image`, the environment image a record of the
+  # run's workspace has under that name. For a build, `rights/2` and `member/1` read the
+  # two names from the run's documents (`Apiary.Dispatches.Built.sent/1`), as
+  # `Apiary.Dispatches.Built` checks the run's report against them, and never compute
+  # them again, so they stay as the claim sent them, and so does whether the build may
+  # push to its environment image's name. A build whose documents have no destinations,
+  # or none that can be read, or whose destinations are not under `<QORY_REGISTRY>/`, has
+  # no names: no rights and no paths of a name.
   #
   # **What the run configuration gains** (`member/1`):
   #
@@ -89,16 +110,14 @@ defmodule Apiary.Registry.RunAccess do
 
   import Ecto.Query, only: [from: 2]
 
-  alias Apiary.{Features, InstanceConfig, Policy, Registry, Repo}
+  alias Apiary.{Features, InstanceConfig, Registry, Repo}
   alias Apiary.Adapters.Collection
-  alias Apiary.Dispatches.DispatchRun
+  alias Apiary.Dispatches.{Built, DispatchRun}
   alias Apiary.Environments.Record
   alias Apiary.Lingo.Domain
-  alias Apiary.Nodes.Node
   alias Apiary.Organisations.Workspace
-  alias Apiary.Policy.RunConfiguration
   alias Apiary.Registry.{Credential, Names}
-  alias Apiary.Runs.{Event, ProviderCredential, Run, Target}
+  alias Apiary.Runs.{Event, Run, Target}
 
   # The events after which a build's `registry_build` may push no more.
   @build_over DispatchRun.build_over_events()
@@ -129,7 +148,7 @@ defmodule Apiary.Registry.RunAccess do
   @spec member(map | nil) :: member | nil
   def member(run) do
     if applies?(run) do
-      names = names(run)
+      names = names(run, :stored)
 
       %{
         entries: entries(run),
@@ -194,7 +213,7 @@ defmodule Apiary.Registry.RunAccess do
   @spec rights(Run.t(), Credential.kind()) :: %{String.t() => [String.t()]}
   def rights(%Run{} = run, kind) when kind in [:registry, :registry_build] do
     if applies?(run) do
-      case names(run) do
+      case names(run, :stored) do
         %{target: nil} ->
           %{}
 
@@ -240,7 +259,7 @@ defmodule Apiary.Registry.RunAccess do
           }
           | nil
   def destinations(run) do
-    case names(run) do
+    case names(run, :claim) do
       %{build?: true, target: target, environment: environment, existing: existing}
       when is_binary(environment) ->
         %{
@@ -272,25 +291,74 @@ defmodule Apiary.Registry.RunAccess do
 
   # The run's names: its target's image name, nil for a run without a target; whether it
   # is a build; and for a build, its environment image's name and whether it may push
-  # there.
-  defp names(run) do
+  # there. For the claim (`:claim`), whose run is not inserted yet and has no documents,
+  # a build's names are made from its target and its run of the queue. For a stored run
+  # (`:stored`), a build's names are the ones its claim stored in its documents
+  # (`stored_names/1`); a build whose documents have none, or none that can be read, has
+  # no names, so no rights and no paths.
+  defp names(run, from) when from in [:claim, :stored] do
     target_id = target_id(run)
     target = target_name(run, target_id)
     build? = is_binary(target) and builds_target?(run, target_id)
 
     if build? do
-      environment = environment_name(run, target_id)
-      existing = if is_binary(environment), do: existing_environment(run, environment)
+      case build_names(run, target, from) do
+        {:ok, target, environment, existing} ->
+          %{
+            target: target,
+            build?: true,
+            environment: environment,
+            existing: existing,
+            push_environment?: is_binary(environment) and is_nil(existing)
+          }
 
-      %{
-        target: target,
-        build?: true,
-        environment: environment,
-        existing: existing,
-        push_environment?: is_binary(environment) and is_nil(existing)
-      }
+        :error ->
+          %{target: nil, build?: false}
+      end
     else
       %{target: target, build?: false}
+    end
+  end
+
+  defp build_names(run, target, :claim) do
+    environment = environment_name(run)
+    {:ok, target, environment, existing_environment(run, environment)}
+  end
+
+  defp build_names(run, _target, :stored) do
+    case stored_names(run) do
+      {:ok, target, environment, sent} -> {:ok, target, environment, sent_image(sent)}
+      :error -> :error
+    end
+  end
+
+  # The target and environment image names in the destinations the claim stored in the
+  # run's documents (`Apiary.Dispatches.Built.sent/1`), without `<QORY_REGISTRY>/`, and
+  # the environment image's without its digest; :error where the documents have none, or
+  # where a name is not under `<QORY_REGISTRY>/`.
+  defp stored_names(run) do
+    with {:ok, image_destination, sent} <- Built.sent(run),
+         {:ok, target} <- unprefixed(image_destination),
+         {:ok, environment} <- unprefixed(stored_place(sent)) do
+      {:ok, target, environment, sent}
+    end
+  end
+
+  # The environment image the documents sent the build to start from, nil where they
+  # sent a destination: the build pushes there until its build is over, whatever another
+  # build records under that name meanwhile.
+  defp sent_image({:image, image}), do: image
+  defp sent_image({:destination, _place}), do: nil
+
+  defp stored_place({:destination, place}), do: place
+  defp stored_place({:image, image}), do: image |> String.split("@", parts: 2) |> hd()
+
+  defp unprefixed(place) do
+    prefix = Registry.service() <> "/"
+
+    case place do
+      ^prefix <> name when name != "" -> {:ok, name}
+      _other -> :error
     end
   end
 
@@ -352,16 +420,14 @@ defmodule Apiary.Registry.RunAccess do
   end
 
   # The environment image's name of a build: nil where its run of the queue is gone.
-  defp environment_name(%{dispatch_run_id: id} = run, target_id) when is_binary(id) do
+  defp environment_name(%{dispatch_run_id: id} = run) when is_binary(id) do
     case Repo.one(
            from d in DispatchRun,
-             join: p in Node,
-             on: p.id == d.pool_id,
              where: d.id == ^id,
-             select: {d.environment_ref, p.public_id}
+             select: {d.environment_ref, d.environment_arch}
          ) do
-      {ref, pool} when is_binary(ref) ->
-        key = environment_key(run, target_id, ref, pool)
+      {ref, arch} when is_binary(ref) ->
+        key = Names.environment_key(run.organisation_id, run.workspace_id, ref, arch)
 
         with instance when is_binary(instance) <- InstanceConfig.registry_instance(),
              do: Names.environment_name(instance, run.organisation_id, key)
@@ -371,63 +437,50 @@ defmodule Apiary.Registry.RunAccess do
     end
   end
 
-  defp environment_name(_run, _target_id), do: nil
+  defp environment_name(_run), do: nil
 
-  # `<key>` for `run` (`Apiary.Registry.Names.environment_key/5`): its organisation, the
-  # `environment_ref` it builds, the public id of its node pool as its machine kind, and
-  # the hosts of the run configuration in force for its target `target_id`: the
-  # `egress.allow` and `egress.allow_first` of its `security_policy`, and the hosts of its
-  # credentials, the model provider's and the registry credential's.
-  defp environment_key(run, target_id, environment_ref, machine) do
-    egress =
-      case Policy.in_force(run.organisation_id, run.workspace_id, target_id) do
-        {:ok, %RunConfiguration{document: document}} -> egress_hosts(document)
-        {:error, _unmanaged} -> []
-      end
+  # The environment image the claim of the build `run` sends it to start from: the one
+  # an environment record of `run`'s workspace has under `name` in the registry, of any
+  # collection and architecture, the one built last (`newest_environment/2`);
+  # nil for none, and nil while the build's record is stale (`rebuilding?/1`).
+  defp existing_environment(_run, nil), do: nil
 
-    provider =
-      case ProviderCredential.for_run(run) do
-        {:ok, %{hosts: hosts}} -> hosts
-        _none -> []
-      end
+  defp existing_environment(run, name) do
+    if rebuilding?(run), do: nil, else: newest_environment(run, name)
+  end
 
-    Names.environment_key(
-      run.organisation_id,
-      environment_ref,
-      machine,
-      egress ++ provider,
-      provider ++ [instance_host()]
+  # Whether the environment record the build `run` builds for, of its workspace,
+  # collection and architecture, is stale: a member's Rebuild asked for the whole image
+  # again, so the build makes its environment image too
+  # (`Apiary.Environments.rebuild/2`).
+  defp rebuilding?(%{dispatch_run_id: id}) when is_binary(id) do
+    Repo.exists?(
+      from d in DispatchRun,
+        join: e in Record,
+        on:
+          e.workspace_id == d.workspace_id and
+            e.source_collection_id == d.source_collection_id,
+        where: d.id == ^id,
+        where: fragment("? IS NOT DISTINCT FROM ?", e.arch, d.environment_arch),
+        where: not is_nil(e.stale_at)
     )
   end
 
-  defp egress_hosts(document) do
-    case Jason.decode!(document) do
-      %{"security_policy" => %{"egress" => egress}} when is_map(egress) ->
-        List.wrap(egress["allow"]) ++ List.wrap(egress["allow_first"])
+  defp rebuilding?(_run), do: false
 
-      _none ->
-        []
-    end
-  end
-
-  @doc false
-  # environment_exists?/2 is whether an environment record of `run`'s organisation has
-  # an image under `name` in the registry.
-  @spec environment_exists?(map, String.t()) :: boolean
-  def environment_exists?(run, name), do: is_binary(existing_environment(run, name))
-
-  # The image an environment record of `run`'s organisation has under `name` in the
-  # registry, the one built last, nil for none. The prefix has no `%` or `_`: a registry
-  # address and a name of the layout have neither.
-  defp existing_environment(run, name) do
+  # The prefix has no `%` or `_`: a registry address and a name of the layout have
+  # neither.
+  defp newest_environment(run, name) do
     prefix = "#{Registry.service()}/#{name}@"
 
     Repo.one(
       from e in Record,
-        where: e.organisation_id == ^run.organisation_id and like(e.image, ^"#{prefix}%"),
-        order_by: [desc: e.built_at, desc: e.id],
+        where: e.organisation_id == ^run.organisation_id,
+        where: e.workspace_id == ^run.workspace_id,
+        where: like(e.environment_image, ^"#{prefix}%"),
+        order_by: [desc_nulls_last: e.built_at, desc: e.id],
         limit: 1,
-        select: e.image
+        select: e.environment_image
     )
   end
 

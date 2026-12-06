@@ -1,7 +1,8 @@
 defmodule Apiary.Dispatches.ImageMissingTest do
-  # A run of a work item whose exit says the registry has no copy of the image its pool's
-  # record gave it (`failed`, `image_missing`): the end of its run of the queue clears that
-  # image from the pool's records for the run's target and queues no other run; the run
+  # A run of a work item whose exit says the registry has no copy of the image a record
+  # gave it (`failed`, `image_missing`): the end of its run of the queue clears that image
+  # from the records of the run's workspace for the run's target, of any CPU
+  # architecture, and queues no other run; the run
   # of the queue ends as any failed run does, and the next run of its take in is queued
   # with the attempt total raised by one, once, and the next claim gives it the build of
   # the image (`Apiary.Dispatches.RunEnd`, `Apiary.Environments.forget_image/3`,
@@ -33,8 +34,8 @@ defmodule Apiary.Dispatches.ImageMissingTest do
   @labels %{"forge" => "forge.example.com", "repository" => "acme/shop"}
 
   # A node pool with its key, a collection of the work items' target with `env-1`, and
-  # the pool's record of it with a good build of the image for that target, under the
-  # organisation's place in the registry.
+  # its record for the default machine type's architecture with a good build of the image
+  # for that target, under the organisation's place in the registry.
   setup do
     %{scope: scope} = sign_up_fixture()
     pool = pool_fixture(scope)
@@ -43,7 +44,7 @@ defmodule Apiary.Dispatches.ImageMissingTest do
     collection =
       collection_fixture(scope, target_system: @target.system, target_path: @target.path)
 
-    record = Repo.insert!(built_record(scope, pool, collection))
+    record = Repo.insert!(built_record(scope, collection))
 
     %{
       scope: scope,
@@ -57,13 +58,17 @@ defmodule Apiary.Dispatches.ImageMissingTest do
 
   defp image(scope), do: registry_image(scope.organisation.id, @digest)
 
-  defp built_record(scope, pool, collection) do
+  # The architecture of a run with no machine spec: the default machine type's.
+  defp default_arch,
+    do: DispatchRun.arch(%{machine_spec: nil}, Apiary.MachineTypes.default_type())
+
+  defp built_record(scope, collection, arch \\ default_arch()) do
     now = DateTime.utc_now()
 
     %Record{
       organisation_id: scope.organisation.id,
       workspace_id: scope.workspace.id,
-      pool_id: pool.id,
+      arch: arch,
       source_collection_id: collection.id,
       image: image(scope),
       size: 734_003_200,
@@ -85,7 +90,7 @@ defmodule Apiary.Dispatches.ImageMissingTest do
       Repo.update_all(from(r in Record, where: r.id == ^ctx.record.id),
         set:
           Map.take(
-            built_record(ctx.scope, ctx.pool, ctx.collection),
+            built_record(ctx.scope, ctx.collection),
             ~w(image size commit built_at reported_ref built_ref built_target_system built_target_path built_queued_at)a
           )
           |> Map.to_list()
@@ -114,12 +119,12 @@ defmodule Apiary.Dispatches.ImageMissingTest do
         from d in DispatchRun, where: d.work_item_id == ^work_item_id and d.attempt == ^attempt
       )
 
-  # The runs of the queue given the build of the collection for the pool: none until a
-  # claim gives one the build.
+  # The runs of the queue given the build of the collection: none until a claim gives one
+  # the build.
   defp builds(ctx) do
     Repo.all(
       from d in DispatchRun,
-        where: d.source_collection_id == ^ctx.collection.id and d.pool_id == ^ctx.pool.id,
+        where: d.source_collection_id == ^ctx.collection.id,
         select: {d.state, d.environment_ref}
     )
   end
@@ -147,7 +152,7 @@ defmodule Apiary.Dispatches.ImageMissingTest do
              built_queued_at: nil
            } = record!(ctx)
 
-    assert Environments.image_for(ctx.pool, @target) == nil
+    assert Environments.image_for(default_arch(), ctx.scope.workspace.id, @target) == nil
   end
 
   test "clears the image, queues the next attempt with one more, and the next claim gives it the build",
@@ -155,7 +160,9 @@ defmodule Apiary.Dispatches.ImageMissingTest do
     %{dispatch_run: dispatch_run, run: run} =
       handed_over_fixture(ctx.scope, ctx.key, ctx.given)
 
-    assert Environments.image_for(ctx.pool, @target) == image(ctx.scope)
+    assert Environments.image_for(default_arch(), ctx.scope.workspace.id, @target) ==
+             image(ctx.scope)
+
     exit!(run, @missing)
 
     assert %Run{state: "failed", exit_reason: "image_missing"} = Repo.get!(Run, run.id)
@@ -178,7 +185,7 @@ defmodule Apiary.Dispatches.ImageMissingTest do
   end
 
   # Forager's other image codes: a build or a new run pulls from the same registry, so
-  # the image stays in the pool's record and nothing is built or queued again.
+  # the image stays in its record and nothing is built or queued again.
   for code <- ~w(image_access_denied image_rate_limited image_registry_unreachable) do
     test "an exit #{code} ends as any failed run: nothing cleared, built or queued again",
          ctx do
@@ -188,7 +195,10 @@ defmodule Apiary.Dispatches.ImageMissingTest do
       exit!(run, %{@missing | "reason" => unquote(code)})
 
       assert %Run{state: "failed", exit_reason: unquote(code)} = Repo.get!(Run, run.id)
-      assert Environments.image_for(ctx.pool, @target) == image(ctx.scope)
+
+      assert Environments.image_for(default_arch(), ctx.scope.workspace.id, @target) ==
+               image(ctx.scope)
+
       assert builds(ctx) == []
       assert runs_of(dispatch_run.work_item_id) == [{1, :ended, :run_ended}]
       refute Dispatches.requeued_for_image?(Repo.get!(Run, run.id))
@@ -234,7 +244,7 @@ defmodule Apiary.Dispatches.ImageMissingTest do
 
     exit!(run, @missing)
 
-    # The pool lacks the image, so it is cleared; the cancelled run changes nothing more,
+    # The registry lacks the image, so it is cleared; the cancelled run changes nothing more,
     # so no attempt follows it, and no run builds the image until another run of the
     # target is claimed.
     assert_cleared(ctx)
@@ -432,16 +442,42 @@ defmodule Apiary.Dispatches.ImageMissingTest do
     assert runs_of(dispatch_run.work_item_id) == [{1, :ended, :run_ended}]
   end
 
-  test "the image of another pool is left", ctx do
-    # A record of the collection for a second pool, with the same build.
-    other_pool = pool_fixture(ctx.scope)
-    Repo.delete_all(from r in Record, where: r.pool_id == ^other_pool.id)
-    other = Repo.insert!(built_record(ctx.scope, other_pool, ctx.collection))
+  test "the image is cleared on every record of the run's organisation, of any architecture; another organisation's record is left",
+       ctx do
+    arm64 = Repo.insert!(built_record(ctx.scope, ctx.collection, "arm64"))
+
+    # A record of another organisation with the same image name and target.
+    %{scope: elsewhere} = sign_up_fixture()
+
+    theirs =
+      Repo.insert!(%{
+        built_record(
+          elsewhere,
+          collection_fixture(elsewhere, target_system: @target.system, target_path: @target.path)
+        )
+        | image: image(ctx.scope)
+      })
 
     %{run: run} = handed_over_fixture(ctx.scope, ctx.key, ctx.given)
     exit!(run, @missing)
 
     assert_cleared(ctx)
-    assert Repo.get!(Record, other.id) == other
+    assert %Record{image: nil, built_target_path: nil} = Repo.get!(Record, arm64.id)
+    assert Repo.get!(Record, theirs.id) == theirs
+  end
+
+  test "a run whose labels name no target clears nothing, and the next attempt is queued",
+       ctx do
+    %{dispatch_run: dispatch_run, run: run} =
+      handed_over_fixture(ctx.scope, ctx.key, %{ctx.given | registration_labels: %{}})
+
+    exit!(run, @missing)
+
+    assert record!(ctx) == ctx.record
+
+    assert runs_of(dispatch_run.work_item_id) == [
+             {1, :ended, :run_ended},
+             {2, :waiting, nil}
+           ]
   end
 end

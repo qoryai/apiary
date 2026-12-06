@@ -12,10 +12,12 @@ defmodule Apiary.DispatchesRacesTest do
   # (`Apiary.Dispatches.queue_next/2`) take turns on the work item's row, so one is
   # written and the other finds it waiting, as nothing here claims, undoes or closes it.
   # The first waiting run of a target with no image that a claim of a pool takes is given
-  # the build of the target's environment image (`Apiary.Environments.claim_image/2`):
-  # two claims of one pool take turns at the pool's row, so one run of a target builds
-  # for a pool at a time, and the target's other runs wait on it
-  # (`Apiary.Environments.held/1`), never taken while they are held. A claim holds no
+  # the build of the target's environment image (`Apiary.Environments.claim_image/3`):
+  # two claims of one pool take turns at the pool's row, and two claims of two pools of
+  # one CPU architecture take turns at the record of the collection for that
+  # architecture, so one run of a target builds for an architecture at a time, and the
+  # target's other runs of that architecture wait on it (`Apiary.Environments.held/1`),
+  # never taken while they are held. A claim holds no
   # collection: it writes the build on its run of the queue, which locks the collection
   # `FOR KEY SHARE` for its foreign key, so a key change, an assign, a Backlog switch or a
   # disconnect that holds the collection never holds the claim back. A Rebuild marks the
@@ -38,9 +40,10 @@ defmodule Apiary.DispatchesRacesTest do
 
   alias Apiary.{Dispatches, Repo}
   alias Apiary.AccessKeys.{AccessKey, EnrolmentCode, PublicKey}
-  alias Apiary.Adapters.{Collection, Collections, Connection}
+  alias Apiary.Adapters.{Collection, Collections, Connection, Grant}
   alias Apiary.Dispatches.{Dispatch, DispatchRun, Slots}
   alias Apiary.Environments.Record
+  alias Apiary.Harnesses.RunHarness
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.Organisation
   alias Apiary.Runs.Target
@@ -194,8 +197,8 @@ defmodule Apiary.DispatchesRacesTest do
   end
 
   # A member's Rebuild of the target `path` (`Apiary.Environments.rebuild/2`): the
-  # records of its collections that keep an image marked stale, for each live pool of the
-  # workspace. Its result, or what it raised.
+  # records of its collections that keep an image marked stale, of every architecture.
+  # Its result, or what it raised.
   defp rebuild(ctx, path) do
     target = target!(ctx, path)
     rescued(fn -> Apiary.Environments.rebuild(ctx.scope, target) end)
@@ -213,15 +216,29 @@ defmodule Apiary.DispatchesRacesTest do
   end
 
   # The runs claimed or handed over whose build is not over that build an
-  # `environment_ref` of `collection`, `{pool_id, environment_ref}`, sorted: one at most
-  # for each pool and ref.
+  # `environment_ref` of `collection`, `{environment_arch, environment_ref}`, sorted: one
+  # at most for each architecture and ref.
   defp live_builds(collection) do
     Repo.all(
       from r in DispatchRun,
         where: r.source_collection_id == ^collection.id,
         where: r.state in [:claimed, :handed_over] and is_nil(r.build_over_at),
-        order_by: [r.pool_id, r.environment_ref],
-        select: {r.pool_id, r.environment_ref}
+        order_by: [r.environment_arch, r.environment_ref],
+        select: {r.environment_arch, r.environment_ref}
+    )
+  end
+
+  # The CPU architecture of a run queued on the default machine type, which every run
+  # here is.
+  defp arch, do: DispatchRun.arch(%{machine_spec: nil}, Apiary.MachineTypes.default_type())
+
+  # Whether the waiting run `id` is held on a run that builds its target's image.
+  defp held?(id) do
+    Repo.exists?(
+      from r in DispatchRun,
+        as: :run,
+        where: r.id == ^id,
+        where: exists(Apiary.Environments.held(arch()))
     )
   end
 
@@ -243,7 +260,8 @@ defmodule Apiary.DispatchesRacesTest do
           source_collection_id: collection.id,
           pool_id: pool.id,
           environment_ref: collection.environment_ref,
-          environment_ref_at: back
+          environment_ref_at: back,
+          environment_arch: arch()
         ]
       )
 
@@ -745,9 +763,10 @@ defmodule Apiary.DispatchesRacesTest do
       end)
     end
 
-    # The environment record of `collection` for `pool`, committed: with no build, or
-    # with `image` built for the collection's `environment_ref` and target.
-    defp record!(organisation_id, workspace_id, pool, collection, image \\ nil) do
+    # The environment record of `collection` for the architecture of the runs here,
+    # committed: with no build, or with `image` built for the collection's
+    # `environment_ref` and target.
+    defp record!(organisation_id, workspace_id, collection, image \\ nil) do
       now = DateTime.utc_now()
 
       built =
@@ -771,7 +790,7 @@ defmodule Apiary.DispatchesRacesTest do
               id: Ecto.UUID.generate(),
               organisation_id: organisation_id,
               workspace_id: workspace_id,
-              pool_id: pool.id,
+              arch: arch(),
               source_collection_id: collection.id,
               inserted_at: now,
               updated_at: now
@@ -783,14 +802,9 @@ defmodule Apiary.DispatchesRacesTest do
       :ok
     end
 
-    # The environment records of `collection` for `pool`.
-    defp records(collection, pool) do
-      Repo.aggregate(
-        from(e in Record,
-          where: e.source_collection_id == ^collection.id and e.pool_id == ^pool.id
-        ),
-        :count
-      )
+    # The environment records of `collection`.
+    defp records(collection) do
+      Repo.aggregate(from(e in Record, where: e.source_collection_id == ^collection.id), :count)
     end
 
     # What did not go as a claim, a Rebuild, a part or a sweep may answer: `{round, name,
@@ -803,7 +817,7 @@ defmodule Apiary.DispatchesRacesTest do
     end
 
     @tag needs: [:factory, :registry]
-    test "of many claims by two pools of three runs of a target with no image: each pool gives one of them the build, and the third waits",
+    test "of many claims by two pools of one architecture of three runs of a target with no image: one run builds, and the other two wait on it",
          ctx do
       first = pool_fixture(ctx.scope)
       second = pool_fixture(ctx.scope)
@@ -815,32 +829,19 @@ defmodule Apiary.DispatchesRacesTest do
         runs = for _ <- 1..3, do: held!(ctx, path)
 
         answers = claims(Enum.take(Stream.cycle(keys), sides(6)))
-        taken = taken(answers)
-
-        assert length(taken) == 2, "round #{round}: #{inspect(answers)}"
         assert Enum.all?(answers, &match?({:ok, _}, &1)), "round #{round}: #{inspect(answers)}"
+        assert [id] = taken(answers), "round #{round}: #{inspect(answers)}"
 
-        for id <- taken do
-          assert %DispatchRun{environment_ref: "env-0"} = taken_run = Repo.get!(DispatchRun, id)
-          assert DispatchRun.builds?(taken_run)
-        end
+        assert %DispatchRun{environment_ref: "env-0"} = taken_run = Repo.get!(DispatchRun, id)
+        assert DispatchRun.builds?(taken_run)
+        assert live_builds(collection) == [{arch(), "env-0"}]
+        assert records(collection) == 1
 
-        assert live_builds(collection) == Enum.sort([{first.id, "env-0"}, {second.id, "env-0"}])
+        for left <- Enum.map(runs, & &1.id) -- [id] do
+          assert %DispatchRun{state: :waiting, environment_ref: nil} =
+                   Repo.get!(DispatchRun, left)
 
-        assert [left] = Enum.map(runs, & &1.id) -- taken
-
-        assert %DispatchRun{state: :waiting, environment_ref: nil} =
-                 Repo.get!(DispatchRun, left)
-
-        # Held on the run that builds for each pool.
-        for pool <- [first, second] do
-          assert Repo.exists?(
-                   from r in DispatchRun,
-                     as: :run,
-                     where: r.id == ^left,
-                     where: exists(Apiary.Environments.held(pool.id))
-                 ),
-                 "round #{round}: not held for #{pool.id}"
+          assert held?(left), "round #{round}: #{left} not held"
         end
       end
 
@@ -855,6 +856,630 @@ defmodule Apiary.DispatchesRacesTest do
     end
 
     @tag needs: [:factory, :registry]
+    test "of two pools of one architecture, the second while the first is open after it gave the build: the second does not wait and passes the run, and a claim after the first commits holds it",
+         ctx do
+      pools = [pool_fixture(ctx.scope), pool_fixture(ctx.scope)]
+      [a, b] = Enum.map(pools, &key!(ctx, &1))
+
+      for round <- 1..4 do
+        path = "acme/arch-#{round}"
+        collection = collection!(ctx, "A#{round}", path)
+        builder = held!(ctx, path)
+        waiting = held!(ctx, path)
+        :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+        {first, second} = if rem(round, 2) == 1, do: {a, b}, else: {b, a}
+
+        # The first claim gave its run the build, and has not committed.
+        {held, held_backend} = hold(fn -> Dispatches.claim(first, Dispatches.now()) end)
+
+        assert {:ok, %{run: %DispatchRun{id: id} = build}} = held.result,
+               "round #{round}: #{inspect(held.result)}"
+
+        assert id == builder.id
+        assert DispatchRun.builds?(build)
+
+        # The second reads no live build, finds the build lock taken, and passes the
+        # other run without waiting on the first.
+        claim = start(claim_answer(second))
+        refute_blocked(claim.backend, held_backend)
+        assert Task.await(claim.task, 15_000) == {:ok, :none}, "round #{round}"
+
+        assert %DispatchRun{state: :waiting, environment_ref: nil, source_collection_id: nil} =
+                 Repo.get!(DispatchRun, waiting.id)
+
+        commit(held)
+
+        # A claim after the first commits reads its build and holds the run.
+        assert claim_answer(second).() == {:ok, :none}, "round #{round}"
+        assert %DispatchRun{state: :waiting} = Repo.get!(DispatchRun, waiting.id)
+        assert held?(waiting.id), "round #{round}"
+        assert live_builds(collection) == [{arch(), "env-0"}]
+        assert records(collection) == 1
+      end
+    end
+
+    # The record of `collection` locked `FOR UPDATE NOWAIT` from the test's connection, and
+    # let go at once: `:ok`, or the code of the error when another transaction holds it.
+    defp lock_now(collection) do
+      case Repo.query(
+             "SELECT id FROM environments WHERE source_collection_id = $1 FOR UPDATE NOWAIT",
+             [Ecto.UUID.dump!(collection.id)]
+           ) do
+        {:ok, %{num_rows: 1}} -> :ok
+        {:error, %Postgrex.Error{postgres: %{code: code}}} -> code
+      end
+    end
+
+    # Whether the test's connection takes the build lock of the target of `collection` in
+    # its workspace for the architecture of the runs here, and lets it go at once: false
+    # while another transaction holds it (`Apiary.Environments.claim_image/3`).
+    defp build_lock_free?(collection) do
+      target = %{system: collection.target_system, path: collection.target_path}
+
+      %{rows: [[taken]]} =
+        Repo.query!(
+          "SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))",
+          [Apiary.Environments.build_lock(collection.workspace_id, target, arch())]
+        )
+
+      taken
+    end
+
+    @tag needs: [:factory, :registry]
+    test "a claim that passes a run whose build another claim is giving holds neither the record nor the build lock",
+         ctx do
+      [a, b] = for _ <- 1..2, do: key!(ctx, pool_fixture(ctx.scope))
+      collection = collection!(ctx, "H", "acme/held")
+      builder = held!(ctx, "acme/held")
+      waiting = held!(ctx, "acme/held")
+      :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+
+      {first, _first_backend} = hold(fn -> Dispatches.claim(a, Dispatches.now()) end)
+      assert {:ok, %{run: %DispatchRun{id: id}}} = first.result
+      assert id == builder.id
+      refute build_lock_free?(collection)
+
+      # The second claim, held open after it passed the run.
+      {second, _second_backend} = hold(fn -> Dispatches.claim(b, Dispatches.now()) end)
+      assert second.result == {:ok, :none}
+
+      # As the second claim's open transaction reads the run: waiting, with no build.
+      assert continue(second, fn ->
+               %DispatchRun{state: state, source_collection_id: collection_id} =
+                 Repo.get!(DispatchRun, waiting.id)
+
+               {state, collection_id}
+             end) == {:waiting, nil}
+
+      commit(first)
+
+      # With the second claim still open, the test's connection takes both locks.
+      assert build_lock_free?(collection)
+      assert lock_now(collection) == :ok
+      commit(second)
+    end
+
+    @tag needs: [:factory, :registry]
+    test "of two pools of one architecture, the second after a collection of the target with a lower id is listed while the first is open after it gave the build: the second gives no build",
+         ctx do
+      [a, b] = for _ <- 1..2, do: key!(ctx, pool_fixture(ctx.scope))
+      [low, high] = Enum.sort([Ecto.UUID.generate(), Ecto.UUID.generate()])
+      x = collection!(ctx, "X", "acme/listed", id: high)
+      builder = held!(ctx, "acme/listed")
+      waiting = held!(ctx, "acme/listed")
+      :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+
+      # The first claim gave its run the build of X, and has not committed.
+      {first, first_backend} = hold(fn -> Dispatches.claim(a, Dispatches.now()) end)
+      assert {:ok, %{run: %DispatchRun{id: id} = build}} = first.result
+      assert id == builder.id
+      assert DispatchRun.builds?(build)
+      refute build_lock_free?(x)
+
+      # Y is listed with the target, committed, and sorts before X: the target's first
+      # collection is now Y.
+      y = collection!(ctx, "Y", "acme/listed", id: low, environment_ref: "env-1")
+      assert y.id < x.id
+      refute build_lock_free?(y)
+
+      # The second claim reads no live build, finds the target's build lock taken, and
+      # passes the other run without waiting on the first.
+      claim = start(claim_answer(b))
+      refute_blocked(claim.backend, first_backend)
+      assert Task.await(claim.task, 15_000) == {:ok, :none}
+
+      assert %DispatchRun{state: :waiting, environment_ref: nil, source_collection_id: nil} =
+               Repo.get!(DispatchRun, waiting.id)
+
+      commit(first)
+
+      # One run of the target builds, and the other waits on it.
+      runs = Enum.map([builder, waiting], &Repo.get!(DispatchRun, &1.id))
+      assert [%DispatchRun{id: ^id}] = Enum.filter(runs, &DispatchRun.builds?/1)
+      assert %DispatchRun{state: :waiting} = Repo.get!(DispatchRun, waiting.id)
+      assert held?(waiting.id)
+      assert live_builds(x) == [{arch(), "env-0"}]
+      assert live_builds(y) == []
+      assert records(y) == 0
+    end
+
+    # Gives the waiting run `run` a walk of the Qory harness's `main` whose read failed a
+    # moment ago: a claim reads that harness again only 30 seconds later, so it leaves the
+    # run waiting (`Apiary.Dispatches.HarnessReads.at_claim/3`), after it read the run's
+    # image.
+    defp unread_harness!(%DispatchRun{id: id}) do
+      now = DateTime.utc_now()
+      git = Apiary.Harnesses.Qory.git()
+      Repo.delete_all(from h in RunHarness, where: h.dispatch_run_id == ^id)
+
+      {1, _rows} =
+        Repo.update_all(from(r in DispatchRun, where: r.id == ^id),
+          set: [process_version_id: nil]
+        )
+
+      Repo.insert!(%RunHarness{
+        dispatch_run_id: id,
+        state: :resolved,
+        origin: :setting,
+        workflow: "explore-a-ticket",
+        document: %{"extends" => %{"git" => git, "ref" => "main", "stack" => "software"}},
+        read_failed_at: now,
+        inserted_at: now,
+        updated_at: now
+      })
+
+      :ok
+    end
+
+    # Claims of `key` one after another until one takes nothing.
+    defp claim_until_none(key, round) do
+      case claim_answer(key).() do
+        {:ok, :none} -> :ok
+        {:ok, %{run: %DispatchRun{}}} -> claim_until_none(key, round)
+        other -> flunk("round #{round}: #{inspect(other)}")
+      end
+    end
+
+    @tag needs: [:factory, :registry]
+    test "two pools' claims at once, each giving one target's build to a run whose harness it cannot read yet, then picking the other target's run: no deadlock, and each target gets one build",
+         ctx do
+      [a, b] = for _ <- 1..2, do: key!(ctx, pool_fixture(ctx.scope))
+
+      raised =
+        for round <- 1..8, reduce: [] do
+          raised ->
+            [one, two] =
+              for n <- 1..2, do: collection!(ctx, "D#{n}-#{round}", "acme/d#{n}-#{round}")
+
+            # Oldest first: a run of each target that a claim gives the build and then
+            # leaves waiting for its harness, then a run of the second target, then one of
+            # the first. Two claims at once each take one of the first two runs, and go on
+            # to the run of the other target.
+            unread = for c <- [one, two], do: held!(ctx, c.target_path)
+            _two_next = held!(ctx, two.target_path)
+            _one_next = held!(ctx, one.target_path)
+            :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+            Enum.each(unread, &unread_harness!/1)
+
+            answers = together([claim_answer(a), claim_answer(b)])
+
+            # Later claims give each target the build its runs still wait on.
+            claim_until_none(a, round)
+
+            for c <- [one, two] do
+              assert live_builds(c) == [{arch(), "env-0"}], "round #{round}: #{inspect(answers)}"
+            end
+
+            # The runs left waiting end, so the next round's claims start from its runs.
+            {_count, _rows} =
+              Repo.update_all(
+                from(r in DispatchRun,
+                  where: r.workspace_id == ^ctx.scope.workspace.id,
+                  where: fragment("? = 'waiting'", r.state)
+                ),
+                set: [state: :ended, end_cause: :collection_ended]
+              )
+
+            raised ++
+              for answer <- answers,
+                  not match?({:ok, _}, answer),
+                  do: {round, answer}
+        end
+
+      assert raised == []
+    end
+
+    # A gateway of the scope's workspace whose key has the stored-secrets flag, as a run
+    # with a model provider needs, with `pool` pointed at it; the key's public half
+    # remembered for `on_exit`.
+    defp secrets_gateway!(ctx, pool) do
+      gateway = gateway_fixture(ctx.scope)
+      %{pair: pair} = enrolled_key_fixture(ctx.scope, gateway, %{allow_secrets: true})
+      Agent.update(ctx.made, &%{&1 | public_keys: [pair.public_key | &1.public_keys]})
+
+      {1, _rows} =
+        Repo.update_all(from(n in Node, where: n.id == ^pool.id),
+          set: [gateway_choice: :named, gateway_id: gateway.id]
+        )
+
+      gateway
+    end
+
+    # Every key of `provider` in cooldown for an hour, or, with `false`, out of it.
+    defp cooling!(provider, cooling?) do
+      until = DateTime.add(DateTime.utc_now(), if(cooling?, do: 3600, else: -1), :second)
+
+      for key <- ["main", "spare"],
+          do: Apiary.ModelKeysFixtures.key_state!(provider, key, until: until)
+
+      :ok
+    end
+
+    @tag needs: [:factory, :registry]
+    test "a claim that gave a build to a run that then waits for its keys gives no second build, and a Rebuild of the second target does not wait on it",
+         ctx do
+      %{organisation: %{id: organisation_id}, workspace: %{id: workspace_id}} = ctx.scope
+      pool = pool_fixture(ctx.scope)
+      key = key!(ctx, pool)
+      _gateway = secrets_gateway!(ctx, pool)
+
+      {:ok, provider} =
+        Apiary.Connections.create_provider(ctx.scope, %{
+          provider: "anthropic",
+          keys: [
+            %{value_id: "main", value: "sk-ant-races-0123456789"},
+            %{value_id: "spare", value: "sk-ant-races-spare"}
+          ]
+        })
+
+      {:ok, _choice} =
+        Apiary.ModelChoicesFixtures.put_choice(ctx.scope, :workspace, %{
+          provider: provider.public_id
+        })
+
+      :ok = cooling!(provider, true)
+
+      # Two targets whose records exist with no image, and a run of each, the first one's
+      # older. With no model providers on the runs, as runs queued before runs kept them,
+      # the claim's filter passes both, whatever their keys.
+      [one, two] =
+        for n <- 1..2 do
+          collection = collection!(ctx, "W#{n}", "acme/w#{n}")
+          :ok = record!(organisation_id, workspace_id, collection)
+          collection
+        end
+
+      [first, second] = for c <- [one, two], do: held!(ctx, c.target_path)
+
+      {2, _rows} =
+        Repo.update_all(from(r in DispatchRun, where: r.id in ^[first.id, second.id]),
+          set: [model_provider_ids: []]
+        )
+
+      :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+
+      # The claim gives the first run the build, which locks the first target's record,
+      # and leaves the run waiting for its keys. It passes the second run, which would
+      # build: the claim holds one record at most.
+      {claim, claim_backend} = hold(fn -> Dispatches.claim(key, Dispatches.now()) end)
+      assert claim.result == {:ok, :none}
+
+      # As the claim's open transaction reads them.
+      runs = fn ->
+        for run <- [first, second] do
+          r = Repo.get!(DispatchRun, run.id)
+          {r.state, r.source_collection_id, r.model_provider_ids}
+        end
+      end
+
+      assert continue(claim, runs) == [
+               {:waiting, one.id, [provider.id]},
+               {:waiting, nil, []}
+             ]
+
+      assert lock_now(one) == :lock_not_available
+      assert lock_now(two) == :ok
+      assert build_lock_free?(two)
+      assert records(two) == 1
+
+      # A Rebuild of the second target ends while the claim is open; one of the first
+      # waits on the claim, and ends once it commits.
+      rebuild_two = start(rebuild(ctx, "acme/w2"))
+      refute_blocked(rebuild_two.backend, claim_backend)
+      assert {:ok, _count} = Task.await(rebuild_two.task, 15_000)
+
+      rebuild_one = start(rebuild(ctx, "acme/w1"))
+      await_blocked(rebuild_one.backend, claim_backend)
+      commit(claim)
+      assert {:ok, _count} = Task.await(rebuild_one.task, 15_000)
+      assert runs.() == [{:waiting, one.id, [provider.id]}, {:waiting, nil, []}]
+
+      # With the keys out of cooldown, later claims give each target its build.
+      :ok = cooling!(provider, false)
+
+      for _run <- 1..2 do
+        assert {:ok, %{run: %DispatchRun{} = taken}} = claim_answer(key).()
+        assert DispatchRun.builds?(Repo.get!(DispatchRun, taken.id))
+      end
+
+      assert live_builds(one) == [{arch(), "env-0"}]
+      assert live_builds(two) == [{arch(), "env-0"}]
+    end
+
+    @tag needs: [:factory, :registry]
+    test "a claim that gave a build to a run whose registration ended gives no second build, and the second target's record and build lock stay free",
+         ctx do
+      %{organisation: %{id: organisation_id}, workspace: %{id: workspace_id}} = ctx.scope
+      key = key!(ctx, pool_fixture(ctx.scope))
+
+      # The workspace's model provider, which the gateway's key, without the
+      # stored-secrets flag, cannot be sent: the registration of each run ends it.
+      {:ok, provider} =
+        Apiary.Connections.create_provider(ctx.scope, %{
+          provider: "anthropic",
+          keys: [%{value_id: "main", value: "sk-ant-races-0123456789"}]
+        })
+
+      {:ok, _choice} =
+        Apiary.ModelChoicesFixtures.put_choice(ctx.scope, :workspace, %{
+          provider: provider.public_id
+        })
+
+      [one, two] =
+        for n <- 1..2 do
+          collection = collection!(ctx, "E#{n}", "acme/e#{n}")
+          :ok = record!(organisation_id, workspace_id, collection)
+          collection
+        end
+
+      [first, second] = for c <- [one, two], do: held!(ctx, c.target_path)
+      :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+
+      # The claim gives the first run the build, which locks the first target's record,
+      # and its registration ends the run. It passes the second run, which would build.
+      {claim, _claim_backend} = hold(fn -> Dispatches.claim(key, Dispatches.now()) end)
+      assert claim.result == {:ok, :none}
+
+      runs = fn ->
+        for run <- [first, second] do
+          r = Repo.get!(DispatchRun, run.id)
+          {r.state, r.source_collection_id}
+        end
+      end
+
+      assert continue(claim, runs) == [{:ended, one.id}, {:waiting, nil}]
+      assert lock_now(one) == :lock_not_available
+      assert lock_now(two) == :ok
+      assert build_lock_free?(two)
+      assert records(two) == 1
+
+      commit(claim)
+      assert runs.() == [{:ended, one.id}, {:waiting, nil}]
+    end
+
+    # A second workspace of the scope's organisation, with a gateway and a node pool:
+    # `%{ctx: ctx_in_it, workspace: workspace, key: pool_key}`. The public half of the
+    # gateway's key is remembered for `on_exit`.
+    defp second_workspace!(ctx) do
+      workspace = Apiary.OrganisationsFixtures.workspace_fixture(ctx.scope.organisation)
+      scope = %{ctx.scope | workspace: workspace}
+      gateway = workspace_gateway!(scope)
+
+      public_key =
+        Repo.one!(from k in AccessKey, where: k.node_id == ^gateway.id, select: k.public_key)
+
+      Agent.update(ctx.made, &%{&1 | public_keys: [public_key | &1.public_keys]})
+      in_it = %{ctx | scope: scope}
+      %{ctx: in_it, workspace: workspace, key: key!(in_it, pool_fixture(scope))}
+    end
+
+    # After `collection` moved to the workspace of `other`: the records the first
+    # workspace may keep of it, given an image, serve no run there and hold none, and the
+    # next claim there gives a run of the target the build.
+    defp builds_after_move!(ctx, other, collection, round) do
+      now = DateTime.utc_now()
+
+      {_count, _rows} =
+        Repo.update_all(from(e in Record, where: e.source_collection_id == ^collection.id),
+          set: [
+            image: registry_image(ctx.scope.organisation.id, String.duplicate("4c", 32)),
+            built_at: now,
+            reported_ref: collection.environment_ref,
+            built_ref: collection.environment_ref,
+            built_target_system: collection.target_system,
+            built_target_path: collection.target_path
+          ]
+        )
+
+      target = %{system: collection.target_system, path: collection.target_path}
+      assert Apiary.Environments.image_for(arch(), other.workspace.id, target) == nil
+
+      run = held!(other.ctx, collection.target_path)
+      :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+      refute held?(run.id), "round #{round}"
+
+      assert {:ok, %{run: %DispatchRun{id: id}, registered: registered}} =
+               claim_answer(other.key).(),
+             "round #{round}"
+
+      assert id == run.id
+      taken = Repo.get!(DispatchRun, id)
+      assert DispatchRun.builds?(taken)
+
+      assert {taken.workspace_id, taken.source_collection_id} ==
+               {other.workspace.id, collection.id}
+
+      assert registered.configured_image == nil
+    end
+
+    # Ends the waiting runs of the workspace `workspace_id`, so the next round's claim
+    # takes that round's run.
+    defp end_waiting!(workspace_id) do
+      {_count, _rows} =
+        Repo.update_all(
+          from(r in DispatchRun,
+            where: r.workspace_id == ^workspace_id,
+            where: fragment("? = 'waiting'", r.state)
+          ),
+          set: [state: :ended, end_cause: :collection_ended]
+        )
+
+      :ok
+    end
+
+    @tag needs: [:factory, :registry]
+    test "a claim of a collection with no record yet and an assign of it to another workspace at once: no deadlock, and that workspace's next claim builds",
+         ctx do
+      key = key!(ctx, pool_fixture(ctx.scope))
+      other = second_workspace!(ctx)
+
+      raised =
+        for round <- 1..4, reduce: [] do
+          raised ->
+            path = "acme/assign-#{round}"
+            collection = collection!(ctx, "M#{round}", path)
+            _run = held!(ctx, path)
+            :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+            connection = Repo.get!(Connection, collection.connection_id)
+
+            assign =
+              rescued(fn ->
+                Collections.assign_collections(
+                  ctx.scope,
+                  connection,
+                  [collection.id],
+                  other.workspace
+                )
+              end)
+
+            answers =
+              [claim: claim_answer(key), assign: assign]
+              |> Enum.map(fn {name, fun} -> fn -> {name, fun.()} end end)
+              |> together()
+
+            assert {:assign, {:ok, 1}} in answers, "round #{round}: #{inspect(answers)}"
+            builds_after_move!(ctx, other, Repo.get!(Collection, collection.id), round)
+            :ok = end_waiting!(ctx.scope.workspace.id)
+            raised ++ failed(answers, round)
+        end
+
+      assert raised == []
+    end
+
+    # A collection of the target `path` in the scope's workspace, under a fresh
+    # connection whose adapter lists targets, and the connection's live grant, which lists
+    # it, for set-up's chooser (`Apiary.Adapters.Collections.choose/5`): `{collection,
+    # grant}`.
+    defp granted!(ctx, ref, path) do
+      collection = collection!(ctx, ref, path)
+      connection = Repo.get!(Connection, collection.connection_id)
+
+      {1, _rows} =
+        Repo.update_all(from(n in Node, where: n.id == ^connection.adapter_id),
+          set: [targets: true]
+        )
+
+      _ref = listing_grant(connection)
+      grant = Repo.one!(from g in Grant, where: g.connection_id == ^connection.id)
+
+      {1, _rows} =
+        Repo.update_all(from(c in Collection, where: c.id == ^collection.id),
+          set: [grant_id: grant.id]
+        )
+
+      {Repo.get!(Collection, collection.id), grant}
+    end
+
+    @tag needs: [:factory, :registry]
+    test "a claim of a collection with no record yet and a move of it through set-up's chooser at once: no deadlock, and the other workspace's next claim builds",
+         ctx do
+      key = key!(ctx, pool_fixture(ctx.scope))
+      other = second_workspace!(ctx)
+
+      raised =
+        for round <- 1..4, reduce: [] do
+          raised ->
+            path = "acme/choose-#{round}"
+            {collection, grant} = granted!(ctx, "C#{round}", path)
+            _run = held!(ctx, path)
+            :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+
+            # Unticked in the first workspace's Destinations, then ticked in the other's.
+            move =
+              rescued(fn ->
+                with {:ok, 1} <-
+                       Collections.choose(
+                         ctx.scope,
+                         grant,
+                         ctx.scope.workspace,
+                         :destinations,
+                         {:only, []}
+                       ) do
+                  Collections.choose(
+                    ctx.scope,
+                    grant,
+                    other.workspace,
+                    :destinations,
+                    {:only, [collection.id]}
+                  )
+                end
+              end)
+
+            answers =
+              [claim: claim_answer(key), move: move]
+              |> Enum.map(fn {name, fun} -> fn -> {name, fun.()} end end)
+              |> together()
+
+            assert {:move, {:ok, 1}} in answers, "round #{round}: #{inspect(answers)}"
+            moved = Repo.get!(Collection, collection.id)
+            assert moved.workspace_id == other.workspace.id
+            builds_after_move!(ctx, other, moved, round)
+            :ok = end_waiting!(ctx.scope.workspace.id)
+            raised ++ failed(answers, round)
+        end
+
+      assert raised == []
+    end
+
+    @tag needs: [:factory, :registry]
+    test "a run of the workspace a collection moved to is not held on the build a run of the first workspace still runs, and its claim builds",
+         ctx do
+      key = key!(ctx, pool_fixture(ctx.scope))
+      other = second_workspace!(ctx)
+      collection = collection!(ctx, "R", "acme/running")
+      builder = held!(ctx, "acme/running")
+      :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+
+      assert {:ok, %{run: %DispatchRun{id: id}}} = claim_answer(key).()
+      assert id == builder.id
+
+      connection = Repo.get!(Connection, collection.connection_id)
+
+      assert {:ok, 1} =
+               Collections.assign_collections(
+                 ctx.scope,
+                 connection,
+                 [collection.id],
+                 other.workspace
+               )
+
+      # The first workspace's run still builds the moved collection's ref.
+      assert %DispatchRun{state: :claimed} = Repo.get!(DispatchRun, builder.id)
+      assert live_builds(collection) == [{arch(), "env-0"}]
+
+      run = held!(other.ctx, "acme/running")
+      :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+      refute held?(run.id)
+
+      assert {:ok, %{run: %DispatchRun{id: taken_id}}} = claim_answer(other.key).()
+      assert taken_id == run.id
+      taken = Repo.get!(DispatchRun, taken_id)
+      assert DispatchRun.builds?(taken)
+      assert taken.workspace_id == other.workspace.id
+      assert live_builds(collection) == [{arch(), "env-0"}, {arch(), "env-0"}]
+    end
+
+    @tag needs: [:factory, :registry]
     test "a Rebuild and a sweep that frees a building run whose lease lapsed, at once: no deadlock, and the next claim gives that run the build again",
          ctx do
       pool = pool_fixture(ctx.scope)
@@ -865,7 +1490,7 @@ defmodule Apiary.DispatchesRacesTest do
       for round <- 1..4 do
         path = "acme/lapse-#{round}"
         collection = collection!(ctx, "L#{round}", path)
-        :ok = record!(organisation_id, workspace_id, pool, collection, image)
+        :ok = record!(organisation_id, workspace_id, collection, image)
         run = lapsed_build!(ctx, key, pool, collection)
 
         answers =
@@ -885,7 +1510,7 @@ defmodule Apiary.DispatchesRacesTest do
                  Repo.get!(DispatchRun, run.id)
 
         assert live_builds(collection) == []
-        assert %Record{stale_at: %DateTime{}} = Apiary.Environments.fetch(pool.id, collection.id)
+        assert %Record{stale_at: %DateTime{}} = Apiary.Environments.fetch(collection.id, arch())
 
         # The image is stale, so the next claim gives the run the build again.
         assert {:ok, %{run: %DispatchRun{id: id}, registered: registered}} =
@@ -980,7 +1605,7 @@ defmodule Apiary.DispatchesRacesTest do
             # Rebuild marks stale, and a waiting run of that target.
             path = "acme/rebuild-#{round}"
             collection = collection!(ctx, "R#{round}", path)
-            :ok = record!(organisation_id, workspace_id, pool, collection, image)
+            :ok = record!(organisation_id, workspace_id, collection, image)
             run = held!(ctx, path)
             target = target!(ctx, path)
 
@@ -1010,7 +1635,7 @@ defmodule Apiary.DispatchesRacesTest do
               end
 
             assert {:rebuild, {:ok, 1}} = List.keyfind(answers, :rebuild, 0)
-            assert records(collection, pool) == 1
+            assert records(collection) == 1
 
             # Before the Rebuild commits, the claim gives the stored image; after it, the
             # build.
@@ -1098,7 +1723,7 @@ defmodule Apiary.DispatchesRacesTest do
         Enum.sort_by([ctx.scope, %{ctx.scope | workspace: second}], & &1.workspace.id)
 
       # B: a run of a collection's target with no image, which the claim gives the
-      # build, so it inserts the record of the collection for the pool.
+      # build, so it inserts the record of the collection for the run's architecture.
       collection = collection!(%{ctx | scope: b}, "B", "acme/b")
       _held = held!(%{ctx | scope: b}, "acme/b")
 
@@ -1129,10 +1754,11 @@ defmodule Apiary.DispatchesRacesTest do
 
       # The claim paused after its free, which holds A's counter, at the insert of the
       # record of its build: a transaction that inserted the record of the collection for
-      # the pool, not committed, on which the claim's insert of that record waits.
+      # the run's architecture, not committed, on which the claim's insert of that record
+      # waits.
       {insert, insert_backend} =
         hold(fn ->
-          :ok = record!(b.organisation.id, b.workspace.id, pool, collection)
+          :ok = record!(b.organisation.id, b.workspace.id, collection)
         end)
 
       claim = start(claim_answer(key))
@@ -1266,14 +1892,18 @@ defmodule Apiary.DispatchesRacesTest do
       %{lapsed: lapsed, run: lapsed_build!(ctx, key, pool, lapsed)}
     end
 
-    for {holder, name} <- [
-          part: "a listing's part",
-          disconnect: "a disconnect",
-          switch: "a Backlog switch",
-          assign: "an assign"
+    # An assign deletes the environment records of the collections it moves to another
+    # workspace or to none (`Apiary.Environments.forget_moved/2`), so the claim that makes
+    # the record of such a collection waits for it. The others hold the collection alone.
+    for {holder, name, outcome} <- [
+          {:part, "a listing's part", "the claim does not wait for it"},
+          {:disconnect, "a disconnect", "the claim does not wait for it"},
+          {:switch, "a Backlog switch", "the claim does not wait for it"},
+          {:assign, "an assign",
+           "the claim waits for it at the record, and ends once it commits, with no deadlock"}
         ] do
       @tag needs: [:factory, :registry]
-      test "and gives it the build again while #{name} holds that collection: the claim does not wait for it",
+      test "and gives it the build again while #{name} holds that collection: #{outcome}",
            ctx do
         %{organisation: %{id: organisation_id}, workspace: %{id: workspace_id}} = ctx.scope
 
@@ -1289,7 +1919,7 @@ defmodule Apiary.DispatchesRacesTest do
               do: lone!(ctx, key, pool, path),
               else: lapsed_pair!(ctx, key, pool, path)
 
-          :ok = record!(organisation_id, workspace_id, pool, pair.lapsed)
+          :ok = record!(organisation_id, workspace_id, pair.lapsed)
           :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
           {lapsed_until, leases} = lease_ahead!(pair.lapsed)
 
@@ -1309,20 +1939,45 @@ defmodule Apiary.DispatchesRacesTest do
           # The claim's free sets the lapsed run waiting again, and its take gives it the
           # build again, as the collection was before the held side, which has not
           # committed: that write locks the collection `FOR KEY SHARE` for its foreign
-          # key, which the held side's lock lets through, so the claim ends its
-          # transaction without waiting on the held side.
+          # key, which the held side's lock lets through. A part, a disconnect and a
+          # switch hold the collection alone, so the claim ends its transaction without
+          # waiting on them. An assign also deleted the collection's record
+          # (`Apiary.Environments.forget_moved/2`): the claim's insert of that record
+          # waits for it.
           commit(other)
-          refute_blocked(claim.backend, held_backend)
+
+          if unquote(holder) == :assign do
+            await_blocked(claim.backend, held_backend)
+            assert statement(claim.backend) =~ ~s(INSERT INTO "environments")
+          else
+            refute_blocked(claim.backend, held_backend)
+          end
+
           commit(held)
 
           answer = Task.await(claim.task, 15_000)
 
-          assert {:ok, %{run: %DispatchRun{id: id}}} = answer,
-                 "round #{round}: #{inspect(answer)}"
+          if unquote(holder) == :assign do
+            # Once the assign commits, the claim makes the record and goes on, then finds
+            # the target's collections changed: the assign took both out of the workspace,
+            # so the build has no destination, and the claim is refused and rolled back,
+            # with no deadlock (`claim_answer/1` turns any other error into `{:failed,
+            # line}`). The next claim takes the run in the pool's default image.
+            assert answer == {:error, :unavailable}, "round #{round}: #{inspect(answer)}"
+            assert records(pair.lapsed) == 0
 
-          assert id == pair.run.id
-          assert DispatchRun.builds?(Repo.get!(DispatchRun, id))
-          assert live_builds(pair.lapsed) == [{pool.id, "env-1"}], "round #{round}"
+            {:ok, %{run: %DispatchRun{id: id}}} = claim_answer(key).()
+            assert id == pair.run.id
+            refute DispatchRun.builds?(Repo.get!(DispatchRun, id))
+            assert live_builds(pair.lapsed) == [], "round #{round}"
+          else
+            assert {:ok, %{run: %DispatchRun{id: id}}} = answer,
+                   "round #{round}: #{inspect(answer)}"
+
+            assert id == pair.run.id
+            assert DispatchRun.builds?(Repo.get!(DispatchRun, id))
+            assert live_builds(pair.lapsed) == [{arch(), "env-1"}], "round #{round}"
+          end
         end
       end
     end
@@ -1357,7 +2012,13 @@ defmodule Apiary.DispatchesRacesTest do
       fn ->
         Repo.transact(fn ->
           build = Repo.get!(DispatchRun, round.build.id)
-          _record = Apiary.Environments.lock_record(build.pool_id, build.source_collection_id)
+
+          _record =
+            Apiary.Environments.lock_record(
+              build.workspace_id,
+              build.source_collection_id,
+              build.environment_arch
+            )
 
           :ok =
             Apiary.Environments.record_build(
@@ -1469,7 +2130,7 @@ defmodule Apiary.DispatchesRacesTest do
         assert %DispatchRun{state: :claimed, environment_ref: ^changed} =
                  Repo.get!(DispatchRun, round.run.id)
 
-        assert live_builds(round.collection) == [{pool.id, "env-0"}, {pool.id, changed}]
+        assert live_builds(round.collection) == [{arch(), "env-0"}, {arch(), changed}]
         end_round!(round)
       end
     end
@@ -1505,7 +2166,7 @@ defmodule Apiary.DispatchesRacesTest do
 
         assert %DispatchRun{state: :claimed} = Repo.get!(DispatchRun, round.build.id)
         assert %DispatchRun{state: :waiting} = Repo.get!(DispatchRun, round.run.id)
-        assert live_builds(round.collection) == [{pool.id, "env-0"}]
+        assert live_builds(round.collection) == [{arch(), "env-0"}]
         end_round!(round)
       end
     end

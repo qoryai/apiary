@@ -55,8 +55,8 @@ defmodule Apiary.Dispatches.RunEndTest do
   end
 
   # A first loss of the collection's `environment_ref`: the record has it as `lost_ref`,
-  # and no run is queued: the next claim of the pool gives a waiting run of the target the
-  # build again (`Apiary.Environments.build_failed/6`).
+  # and no run is queued: the next claim of a pool of the record's architecture gives a
+  # waiting run of the target the build again (`Apiary.Environments.build_failed/6`).
   defp assert_first_loss(%{record: record} = ctx) do
     assert %Record{lost_ref: "env-1"} = Repo.get!(Record, record.id)
     assert_nothing_queued(ctx)
@@ -700,9 +700,7 @@ defmodule Apiary.Dispatches.RunEndTest do
 
       {1, _rows} =
         Repo.update_all(
-          from(r in Record,
-            where: r.pool_id == ^place.pool.id and r.source_collection_id == ^build.collection.id
-          ),
+          from(r in Record, where: r.source_collection_id == ^build.collection.id),
           set: [
             image: @image,
             size: 734_003_200,
@@ -714,7 +712,7 @@ defmodule Apiary.Dispatches.RunEndTest do
         )
 
       record =
-        Repo.get_by!(Record, pool_id: place.pool.id, source_collection_id: build.collection.id)
+        Apiary.Environments.fetch(build.collection.id, build.dispatch_run.environment_arch)
 
       run_key = redeemed_run_key!(build.run_code)
       run = Repo.get!(Run, build.run.id)
@@ -912,10 +910,29 @@ defmodule Apiary.Dispatches.RunEndTest do
     end
 
     # A waiting run of a fresh work item in Explore with the collection's target, held
-    # for the pool's build of it.
+    # for the build of it.
     defp held!(ctx) do
       %{id: work_item_id} = target_work_item!(ctx.scope, ctx.collection)
       Repo.one!(from r in DispatchRun, where: r.work_item_id == ^work_item_id)
+    end
+
+    # `run` queued on a machine type of the architecture arm64, for which no run builds:
+    # the seeded default type, which the build's claim read, is amd64.
+    defp on_arm64!(%DispatchRun{id: id} = run) do
+      spec = %{
+        "vcpus" => 4,
+        "memory_mib" => 16_384,
+        "disk_gib" => 60,
+        "arch" => "arm64",
+        "virtualization" => false
+      }
+
+      {1, _rows} =
+        Repo.update_all(from(r in DispatchRun, where: r.id == ^id),
+          set: [machine_type: "large", machine_spec: spec, machine_type_was_default: false]
+        )
+
+      %{run | machine_spec: spec}
     end
 
     # The runs held for the build, ended `build_failed` with the outcome `error`, never
@@ -936,9 +953,10 @@ defmodule Apiary.Dispatches.RunEndTest do
           do: assert(%DispatchRun{state: :waiting, environment_ref: nil} = queue_run!(run))
         )
 
-    test "its failed exit ends the runs held for its build build_failed, with the outcome error",
+    test "its failed exit ends the runs held for its build build_failed, with the outcome error; a run of another target or architecture waits",
          ctx do
       held = [held!(ctx), held!(ctx)]
+      arm64 = on_arm64!(held!(ctx))
 
       other =
         work_item_fixture(ctx.scope, %{
@@ -955,6 +973,7 @@ defmodule Apiary.Dispatches.RunEndTest do
       assert_held_ended(held)
       assert_nothing_queued(ctx)
       assert %DispatchRun{state: :waiting} = queue_run!(unheld)
+      assert_held_waiting([arm64])
     end
 
     @tag needs: [:factory, :security, :registry]
@@ -1000,83 +1019,57 @@ defmodule Apiary.Dispatches.RunEndTest do
       assert_held_ended([second])
     end
 
-    for deleted? <- [false, true] do
-      test "a failed build ends the held runs only where no live pool has the image for the target (the other pool deleted: #{deleted?})",
+    for other_arch? <- [false, true] do
+      test "a failed build ends the held runs only where no record of its architecture has the image for the target (the record of another architecture: #{other_arch?})",
            ctx do
         held = [held!(ctx)]
-        other = pool_fixture(ctx.scope)
+
+        # A second collection of the target, whose record has the image.
+        other =
+          collection_fixture(ctx.scope,
+            target_system: ctx.collection.target_system,
+            target_path: ctx.collection.target_path
+          )
 
         %Record{} = record = ctx.record
 
         Repo.insert!(%{
           record
           | id: nil,
-            pool_id: other.id,
+            source_collection_id: other.id,
+            arch: if(unquote(other_arch?), do: "arm64", else: record.arch),
             built_target_system: ctx.collection.target_system,
             built_target_path: ctx.collection.target_path
         })
-
-        if unquote(deleted?) do
-          {1, _rows} =
-            Repo.update_all(from(n in Apiary.Nodes.Node, where: n.id == ^other.id),
-              set: [deleted_at: DateTime.utc_now()]
-            )
-        end
 
         assert {:ok, %{run: _run}} = ctx.attach.()
         exited!(ctx, %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1})
 
         assert %Record{failure_cause: :failed} = record!(ctx.record)
 
-        # A deleted pool's image serves no run: the held runs end.
-        if unquote(deleted?), do: assert_held_ended(held), else: assert_held_waiting(held)
+        # An image of another architecture serves no held run: they end.
+        if unquote(other_arch?), do: assert_held_ended(held), else: assert_held_waiting(held)
       end
     end
 
-    test "two pools whose builds fail one after the other: the first failure ends the held runs, once",
+    test "two pools of one architecture share its build: the second pool's claim holds its run on it, and the build's failure ends both held runs, once",
          ctx do
-      # The second pool's claim gives a run of the target the build for that pool, before
-      # the held run is queued.
+      # The second pool's claim gives no held run a second build of the target.
       second = handover_place_fixture(ctx.scope)
-      _work_item = target_work_item!(ctx.scope, ctx.collection)
-      %{run: other_build, registered: registered, run_code: code} = dispatched!(second.key)
-      assert other_build.pool_id == second.pool.id
-      assert DispatchRun.builds?(other_build)
-      held = [held!(ctx)]
+      held = [held!(ctx), held!(ctx)]
+      assert walked_claim(second.key, Dispatches.now()) == {:ok, :none}
+
+      assert Repo.all(from r in Record, where: r.source_collection_id == ^ctx.collection.id) ==
+               [ctx.record]
 
       assert {:ok, %{run: _run}} = ctx.attach.()
       exited!(ctx, %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1})
+      assert %Record{failure_cause: :failed} = record!(ctx.record)
       assert_held_ended(held)
       ended = Enum.map(held, &queue_run!/1)
 
-      # The second pool's build attaches through the gateway its claim resolved to, and
-      # fails: the held runs keep the end they have.
-      {gateway_key, _seed} =
-        Enum.find_value([ctx.place, second], fn place ->
-          if place.gateway.id == registered.gateway_id, do: place.gateway_key
-        end)
-
-      {:ok, body} = Attach.parse(attach_body(redeemed_run_key!(code)))
-
-      assert {:ok, %{run: _run}} =
-               Attach.attach(gateway_key, other_build.run_id, body, %{instance_id: instance_id()})
-
-      event_fixture(registered, 9, "run.exited", %{
-        "state" => "failed",
-        "reason" => "prebuild_failed",
-        "exit_code" => 1
-      })
-
-      assert {:ok, %Run{state: "failed"}} = Projector.project(registered)
-
-      assert %DispatchRun{state: :ended, end_cause: :run_ended} = queue_run!(other_build)
-
-      assert %Record{failure_cause: :failed} =
-               Repo.get_by!(Record,
-                 source_collection_id: ctx.collection.id,
-                 pool_id: second.pool.id
-               )
-
+      # A second check changes nothing more.
+      assert Liveness.check(DateTime.add(ctx.handed.run.attach_by, 3600, :second)) == []
       assert Enum.map(held, &queue_run!/1) == ended
     end
 
@@ -1272,7 +1265,7 @@ defmodule Apiary.Dispatches.RunEndTest do
       Repo.insert!(%Record{
         organisation_id: ctx.scope.organisation.id,
         workspace_id: ctx.scope.workspace.id,
-        pool_id: ctx.pool.id,
+        arch: "amd64",
         source_collection_id: collection_fixture(ctx.scope).id,
         image: @image,
         size: 734_003_200,

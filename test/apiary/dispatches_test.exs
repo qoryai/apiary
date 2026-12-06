@@ -259,26 +259,34 @@ defmodule Apiary.DispatchesTest do
   describe "claim/2 and a build" do
     @describetag needs: [:factory, :registry]
 
-    test "two claims of one pool, two waiting runs of one target: one run is given the build, the other is held, and no prebuild is queued",
+    test "claims of two pools of one architecture, two waiting runs of one target: one run is given the build, the other is held, one record is made, and no prebuild is queued",
          ctx do
       collection = collection_fixture(ctx.scope)
       first = ctx.scope |> target_work_item!(collection) |> queued_of()
       second = ctx.scope |> target_work_item!(collection) |> queued_of()
+      %{access_key: other_key} = enrolled_key_fixture(ctx.scope, pool_fixture(ctx.scope))
 
       claims =
-        for _claim <- 1..2,
-            do: Apiary.DispatchedRunsFixtures.walked_claim(ctx.key, Dispatches.now())
+        for key <- [ctx.key, other_key],
+            do: Apiary.DispatchedRunsFixtures.walked_claim(key, Dispatches.now())
 
       assert [{:ok, %{run: %{id: id}, image: nil}}, {:ok, :none}] = claims
       assert id == first.id
 
       assert %DispatchRun{state: :claimed, environment_ref: "env-1"} = builder = run!(first)
       assert DispatchRun.builds?(builder)
-      assert {builder.source_collection_id, builder.pool_id} == {collection.id, ctx.pool.id}
+
+      assert {builder.source_collection_id, builder.pool_id, builder.environment_arch} ==
+               {collection.id, ctx.pool.id, default_arch()}
 
       assert %DispatchRun{state: :waiting} = waiting = run!(second)
       refute DispatchRun.builds?(waiting)
-      assert held?(ctx.pool, waiting)
+      assert held?(waiting)
+
+      assert [%Record{arch: arch}] =
+               Repo.all(from r in Record, where: r.source_collection_id == ^collection.id)
+
+      assert arch == default_arch()
 
       assert prebuilds() == 0
     end
@@ -337,15 +345,20 @@ defmodule Apiary.DispatchesTest do
   defp prebuilds,
     do: Repo.aggregate(from(r in DispatchRun, where: r.step == ^DispatchRun.prebuild()), :count)
 
-  # Whether the waiting run `run` is held on a run that builds for `pool`.
-  defp held?(pool, %DispatchRun{id: id}) do
+  # Whether the waiting run `run` is held on a run that builds for the architecture of its
+  # machine.
+  defp held?(%DispatchRun{id: id}) do
     Repo.exists?(
       from r in DispatchRun,
         as: :run,
         where: r.id == ^id,
-        where: exists(Apiary.Environments.held(pool.id))
+        where: exists(Apiary.Environments.held(default_arch()))
     )
   end
+
+  # The architecture of a run with no machine spec: the default machine type's.
+  defp default_arch,
+    do: DispatchRun.arch(%{machine_spec: nil}, Apiary.MachineTypes.default_type())
 
   describe "cancel_for_undo/1" do
     @describetag needs: :factory
@@ -1233,28 +1246,83 @@ defmodule Apiary.DispatchesTest do
   describe "the end of a run that builds, lost on a deleted pool" do
     @describetag needs: [:factory, :registry]
 
-    # A run that builds the image of a fresh collection for the pool of `ctx`, handed
+    # A run that builds the image of a fresh collection by the pool of `ctx`, handed
     # over, and a waiting run of a fresh work item of its target, held on it.
     defp build_and_held!(ctx) do
       build = build_handed_over!(ctx.scope, ctx.key)
       held = ctx.scope |> target_work_item!(build.collection) |> queued_of()
-      true = held?(ctx.pool, held)
+      true = held?(held)
       {build, held}
     end
 
     # The pool of `ctx` deleted, then the run that builds lost by the lost-run check: its
-    # gateway never attached it by its run key's `attach_by`. A loss on a deleted pool is
-    # never a first loss that leaves the held runs waiting.
+    # gateway never attached it by its run key's `attach_by`. A first loss leaves the held
+    # runs waiting only while a live pool that serves the workspace runs machines of the
+    # build's architecture; the setup has no other pool, so a test without one ends them.
     defp lose_on_deleted_pool!(ctx, build) do
       {:ok, _deleted} = Nodes.delete_node(ctx.scope, ctx.pool)
       Apiary.Runs.Liveness.check(DateTime.add(build.run.attach_by, 1, :second))
       :ok
     end
 
-    defp record!(collection, pool),
-      do: Repo.get_by!(Record, source_collection_id: collection.id, pool_id: pool.id)
+    defp record!(collection),
+      do: Apiary.Environments.fetch(collection.id, default_arch())
 
-    test "records the build failed, lost, and ends the held runs build_failed; a run of another target waits",
+    # Another pool of the workspace, whose latest claim offered machines of `arches`; with
+    # `arches` nil it offered none, so it takes the runs of the default machine type.
+    defp other_pool!(ctx, arches) do
+      offers = arches && Enum.map(arches, &%{"arch" => &1, "vcpus" => 4, "memory_mib" => 8192})
+      ctx.scope |> pool_fixture() |> Ecto.Changeset.change(offers: offers) |> Repo.update!()
+    end
+
+    # The CPU architecture that is not the default machine type's.
+    defp other_arch, do: if(default_arch() == "amd64", do: "arm64", else: "amd64")
+
+    # A first loss with a live pool of the build's architecture left: the record keeps the
+    # lost ref, and the held runs wait for the next claim to give one of them the build.
+    defp assert_held_runs_wait(build, held) do
+      assert %DispatchRun{state: :ended, end_cause: :lost} = run!(build.dispatch_run)
+      ref = build.dispatch_run.environment_ref
+      assert is_binary(ref)
+      assert %Record{failure_cause: :lost, lost_ref: ^ref} = record!(build.collection)
+      assert %DispatchRun{state: :waiting, end_cause: nil} = run!(held)
+    end
+
+    test "a first loss with another live pool of the workspace that offers no machines, of the default architecture: the held runs wait",
+         ctx do
+      {build, held} = build_and_held!(ctx)
+      _other = other_pool!(ctx, nil)
+
+      :ok = lose_on_deleted_pool!(ctx, build)
+
+      assert_held_runs_wait(build, held)
+    end
+
+    test "a first loss with another live pool of the workspace whose offers include the build's architecture: the held runs wait",
+         ctx do
+      {build, held} = build_and_held!(ctx)
+      _other = other_pool!(ctx, [other_arch(), default_arch()])
+
+      :ok = lose_on_deleted_pool!(ctx, build)
+
+      assert_held_runs_wait(build, held)
+    end
+
+    test "a first loss with only a pool of another architecture left: the held runs end build_failed",
+         ctx do
+      {build, held} = build_and_held!(ctx)
+      _other = other_pool!(ctx, [other_arch()])
+
+      :ok = lose_on_deleted_pool!(ctx, build)
+
+      assert %DispatchRun{state: :ended, end_cause: :lost} = run!(build.dispatch_run)
+      assert %Record{failure_cause: :lost, lost_ref: nil} = record!(build.collection)
+
+      assert %DispatchRun{state: :ended, end_cause: :build_failed, result_outcome: :error} =
+               run!(held)
+    end
+
+    test "with no other pool: records the build failed, lost, and ends the held runs build_failed; a run of another target waits",
          ctx do
       {build, held} = build_and_held!(ctx)
       unheld = queued!(ctx.scope)
@@ -1270,7 +1338,7 @@ defmodule Apiary.DispatchesTest do
                failure_reason: nil,
                failed_at: %DateTime{},
                lost_ref: nil
-             } = record!(build.collection, ctx.pool)
+             } = record!(build.collection)
 
       assert %DispatchRun{state: :ended, end_cause: :build_failed, result_outcome: :error} =
                run!(held)
@@ -1340,15 +1408,23 @@ defmodule Apiary.DispatchesTest do
       assert %WorkItem{stage_state: :waiting_answers} = Repo.get!(WorkItem, held.work_item_id)
     end
 
-    test "ends no held run while a live pool has the image for the target", ctx do
+    test "ends no held run while a record of the build's architecture has the image for the target",
+         ctx do
       {build, held} = build_and_held!(ctx)
-      other = pool_fixture(ctx.scope)
+
+      # A second collection of the target, whose record for that architecture has the
+      # image.
+      other =
+        collection_fixture(ctx.scope,
+          target_system: build.collection.target_system,
+          target_path: build.collection.target_path
+        )
 
       Repo.insert!(%Record{
         organisation_id: ctx.scope.organisation.id,
         workspace_id: ctx.scope.workspace.id,
-        pool_id: other.id,
-        source_collection_id: build.collection.id,
+        arch: default_arch(),
+        source_collection_id: other.id,
         image: "registry.example.com/acme/env@sha256:" <> String.duplicate("3b9d", 16),
         size: 734_003_200,
         commit: "9c1e4a7b",
@@ -1362,7 +1438,7 @@ defmodule Apiary.DispatchesTest do
       :ok = lose_on_deleted_pool!(ctx, build)
 
       assert %DispatchRun{state: :ended, end_cause: :lost} = run!(build.dispatch_run)
-      assert %Record{failure_cause: :lost} = record!(build.collection, ctx.pool)
+      assert %Record{failure_cause: :lost} = record!(build.collection)
       assert run!(held).state == :waiting
     end
   end

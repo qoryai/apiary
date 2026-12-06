@@ -35,9 +35,9 @@ defmodule Apiary.Runs.Waiting do
   #         provider's name); a provider of
   #         another organisation has none of these two;
   #   * `{:image, target, build}`, it is held on a run that builds its target's
-  #     environment image on every serving pool (`Apiary.Environments.held/1`): `build` is
-  #     `{:running, run}` while such a run is claimed or handed over, its build not over,
-  #     `run` its registered
+  #     environment image for the CPU architecture of its machine
+  #     (`Apiary.Environments.held/1`): `build` is `{:running, run}` while such a run is
+  #     claimed or handed over, its build not over, `run` its registered
   #     run, `%{number:, public_id:}`, both nil before its claim registered it, nil when
   #     none is live;
   #   * `{:busy, pool, in_use, limit}`, every serving pool runs as many machines as its
@@ -155,32 +155,33 @@ defmodule Apiary.Runs.Waiting do
     end
   end
 
-  # Held on a run that builds its target's environment image on every serving pool, with
-  # the newest such run of that target that is live on one of them, claimed or handed
-  # over with its build not over, as `Apiary.Environments.held/1` reads it, and its
-  # registered run.
+  # Held on a run that builds its target's environment image for the CPU architecture of
+  # its machine, with the default machine type read now
+  # (`Apiary.Dispatches.DispatchRun.arch/2`), with the newest such run of that target,
+  # claimed or handed over with its build not over, as `Apiary.Environments.held/1` reads
+  # it, and its registered run.
   defp image(%DispatchRun{work_item_id: nil}, _pools), do: nil
   defp image(_queued, []), do: nil
 
-  defp image(%DispatchRun{} = queued, pools) do
+  defp image(%DispatchRun{} = queued, _pools) do
+    default = Apiary.MachineTypes.default_type()
+
     held? =
       Environments.holds?(queued.workspace_id) and
-        Enum.all?(pools, fn %Node{id: pool_id} ->
-          Repo.exists?(
-            from r in DispatchRun,
-              as: :run,
-              where: r.id == ^queued.id,
-              where: exists(Environments.held(pool_id))
-          )
-        end)
+        Repo.exists?(
+          from r in DispatchRun,
+            as: :run,
+            where: r.id == ^queued.id,
+            where: exists(Environments.held(DispatchRun.arch(%{machine_spec: nil}, default)))
+        )
 
     if held? do
       item = Repo.get!(WorkItem, queued.work_item_id)
-      {:image, item.target_path, build(queued, item, Enum.map(pools, & &1.id))}
+      {:image, item.target_path, build(queued, item, DispatchRun.arch(queued, default))}
     end
   end
 
-  defp build(queued, item, pool_ids) do
+  defp build(queued, item, arch) do
     building =
       Repo.one(
         from r in DispatchRun,
@@ -189,7 +190,8 @@ defmodule Apiary.Runs.Waiting do
           left_join: g in subquery(Apiary.Runs.Run.registered()),
           on: g.dispatch_run_id == r.id,
           where: r.workspace_id == ^queued.workspace_id and r.step != ^DispatchRun.prebuild(),
-          where: r.pool_id in ^pool_ids and r.state in [:claimed, :handed_over],
+          where: fragment("? IS NOT DISTINCT FROM ?", r.environment_arch, type(^arch, :string)),
+          where: r.state in [:claimed, :handed_over],
           where: is_nil(r.build_over_at) and r.environment_ref == c.environment_ref,
           where: c.target_system == ^item.target_system and c.target_path == ^item.target_path,
           order_by: [desc: r.environment_ref_at, desc: r.id],

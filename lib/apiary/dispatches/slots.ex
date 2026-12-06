@@ -92,7 +92,7 @@ defmodule Apiary.Dispatches.Slots do
   #      their connections `FOR SHARE`, by id, then them `FOR SHARE`, by id,
   #      `Apiary.Environments.rebuild/2`, and so do the end of a run whose image was
   #      missing, `Apiary.Environments.hold_missing/3`, and the end of a run that builds,
-  #      `Apiary.Environments.hold_build/3`). A path that holds a work item after them
+  #      `Apiary.Environments.hold_build/4`). A path that holds a work item after them
   #      holds it next: the end of a run that builds, its work item and the work items
   #      whose runs wait on its build, `FOR UPDATE`, by id; the end of a run whose image
   #      was missing, its work item `FOR UPDATE`. A path that writes collections holds
@@ -105,22 +105,44 @@ defmodule Apiary.Dispatches.Slots do
   #      (`Apiary.Nodes.check_instance_limit/3`), and another claim take turns with it,
   #      while the `FOR KEY SHARE` that writes take for their foreign keys to the pool
   #      never waits on it;
-  #   3. the environment records, `FOR UPDATE`, by collection and then pool, each path in
-  #      one statement: a Rebuild locks every record of its collections before it marks
-  #      them stale (`Apiary.Environments.rebuild/2`); the end of a run that builds and
-  #      the end of a run whose image was missing lock theirs, and so does the store of a
-  #      build's report (`Apiary.Dispatches.Built`). A claim that gives a run the build
-  #      inserts the record of its collection and pool where there is none
-  #      (`Apiary.Environments.make_record/2`), with `ON CONFLICT DO UPDATE … WHERE`,
-  #      which locks the record where there is one, whether it updates it or not, and so
-  #      waits on a path that holds it. It takes the record after the waiting run, as 5.,
-  #      out of this order. No path that holds a record then waits on that waiting run:
-  #      only the end of a run that builds goes on to lock waiting runs, to end those
-  #      held on its build (`Apiary.Environments.build_failed/6`), and only while that
-  #      run's build is not over and its `environment_ref` is still its collection's.
-  #      While so, that run is a live build of the record, so a claim of its pool gives
-  #      no run of the target the build and makes no record
-  #      (`Apiary.Environments.claim_image/2`);
+  #   3. the environment records, `FOR UPDATE`, by collection, then architecture, then
+  #      workspace: a Rebuild locks every record of its workspace and its collections in
+  #      one statement before it marks them stale (`Apiary.Environments.rebuild/2`); the
+  #      end of a run that builds and the end of a run whose image was missing lock
+  #      theirs, and so does the store of a build's report (`Apiary.Dispatches.Built`).
+  #      A move of collections to another workspace, or to none, deletes their records
+  #      of other workspaces after it holds the collections, in one statement for each
+  #      workspace they move to (`Apiary.Environments.forget_moved/2`). A claim that
+  #      makes a record the move is deleting waits for the move, and the move waits only
+  #      on a claim that holds one of those records, which makes no other. A claim that
+  #      would give a run the build first takes the build lock of its workspace, target
+  #      and architecture, a transaction-level advisory lock, without waiting: where
+  #      another claim holds it, the claim leaves the run waiting and passes it
+  #      (`:skip`). With the lock, it reads the live builds again, in a new statement, so
+  #      a build another claim committed meanwhile leaves its run waiting (`:held`,
+  #      `Apiary.Environments.claim_image/3`). So a claim never waits on another for a
+  #      build, whatever it does after. When it gives the build, it inserts the record of
+  #      its workspace, collection and architecture where there is none
+  #      (`Apiary.Environments.make_record/2`), with
+  #      `ON CONFLICT DO UPDATE … WHERE`, which locks the record where there is one, and
+  #      keeps both locks until it commits, whether it registers that run or not. A claim
+  #      locks one record at most: once it holds one, it passes every later run that would
+  #      build (`:skip`), so it never holds a record while it waits at another, as a
+  #      Rebuild, which locks every record of its collections, could hold that one. It
+  #      takes the record after the waiting run, as 5., out of this order. No path that
+  #      holds a record then waits on that waiting run: only the end of a run that builds
+  #      goes on to lock waiting runs, to end those held on its build
+  #      (`Apiary.Environments.build_failed/6`), and only while that run's build is not
+  #      over and its `environment_ref` is still its collection's. While so, that run is
+  #      a live build of the record, so a claim of any pool of that architecture reads
+  #      `:held` at its first read of the live builds and makes no record. The end of a
+  #      run that builds whose exit is `environment_image_missing` also clears the
+  #      environment images of that image's name on the records of its workspace
+  #      (`Apiary.Environments.forget_environment_image/3`), out of this order, as the
+  #      last lock of its end, after the run counter, but `FOR UPDATE SKIP LOCKED`, in one
+  #      statement, so it waits on no path and no path waits on it while it waits: a
+  #      record another transaction holds keeps the image until a build sent it from
+  #      there ends the same way;
   #   4. the runs of the queue whose dispatch lapsed, `FOR UPDATE`, by id (`free/2`), and
   #      the runs `Apiary.Dispatches` ends for an undo or a close; a run of the queue is
   #      locked before the run registered for it (`Apiary.Dispatches.RunEnd`), as every
@@ -136,7 +158,7 @@ defmodule Apiary.Dispatches.Slots do
   # A claim (`Apiary.Dispatches`) keeps the order: the pool's row, as 2., then the
   # gateway's row `FOR SHARE`, then the free of its pool, as 4. and 6., which ends with
   # the counters of the runs it sets waiting again, as 7., then the waiting run it takes,
-  # as 5., the record of its build where it gives one, as 3., and its
+  # as 5., the record of a build it would give, as 3., and its
   # dispatch, inserted; then, for an explore run, the rows of the model providers its
   # choices name and of their keys' secrets, each `FOR SHARE`
   # (`Apiary.Dispatches.RunSettings`), which no path that locks anything above locks
@@ -162,10 +184,12 @@ defmodule Apiary.Dispatches.Slots do
   # target that name an `environment_ref` `FOR SHARE`, by id, as 1. has a Rebuild hold
   # them, then its work item and the work items in Explore whose runs wait on its build
   # `FOR UPDATE`, by id, then its environment record `FOR UPDATE`, as 3. has it, then its
-  # run of the queue, its registered run and its dispatches; then, for a failure, the
-  # waiting runs of those work items it ends `build_failed`; then the free of its run,
-  # which finds none lapsed; then, with the workflow model, the next run of its stage,
-  # whose number takes the counter, as 7.
+  # run of the queue, its registered run and its dispatches, then the free of its run,
+  # which finds none lapsed; then, for a failure, the waiting runs of those work items it
+  # ends `build_failed`; then, with the workflow model, the next run of its stage, whose
+  # number takes the counter, as 7.; last, for an exit `environment_image_missing`, the
+  # records of its workspace with that environment image's name
+  # `FOR UPDATE SKIP LOCKED`, as 3. has them.
   # The end of any other run handed over, by the check or by an exit's projection, holds
   # its work item `FOR KEY SHARE` (`FOR UPDATE` with the workflow model on) in place of
   # the rows before the record, then the same.
@@ -185,9 +209,13 @@ defmodule Apiary.Dispatches.Slots do
   #   - the end of a run that builds holds its environment record, then, with the
   #     workflow model, takes the counter for the next run of its stage. While its build
   #     is not over and its `environment_ref` is still its collection's, the run is a
-  #     live build of the record, and no claim of its pool makes it; once its build is
-  #     over (`build_over_at`) or its collection's ref moved on, a claim may give another
-  #     run the build there.
+  #     live build of the record, and no claim of any pool of that architecture makes it;
+  #     once its build is over (`build_over_at`) or its collection's ref moved on, a
+  #     claim may give another run the build there.
+  #
+  # The records an end clears an environment image on come after its counter and wait on
+  # nothing, and a claim takes the build lock without waiting and locks one record at
+  # most, so neither adds a cycle.
   #
   # The refused side writes nothing, as its whole transaction rolls back, and is tried
   # again. A refused claim is `{:error, :unavailable}`, which the claim's answer gives as

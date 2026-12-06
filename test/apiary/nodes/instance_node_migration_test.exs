@@ -17,8 +17,14 @@ defmodule Apiary.Nodes.InstanceNodeMigrationTest do
   @keep {20_261_024_100_000, Apiary.Repo.Migrations.KeepAPoolAndAGatewayAtTheInstance,
          "keep_a_pool_and_a_gateway_at_the_instance"}
 
+  # The later migration that keeps the environment records per CPU architecture. It takes
+  # away `environments.pool_id` with its trigger, which `@keep` changes on its way down:
+  # down first, up last.
+  @arch {20_261_206_100_000, Apiary.Repo.Migrations.KeepEnvironmentsPerArchitecture,
+         "keep_environments_per_architecture"}
+
   setup_all do
-    for {version, migration, name} <- [@keep], not Code.ensure_loaded?(migration) do
+    for {version, migration, name} <- [@keep, @arch], not Code.ensure_loaded?(migration) do
       Application.app_dir(:apiary, "priv/repo/migrations")
       |> Path.join("#{version}_#{name}.exs")
       |> Code.require_file()
@@ -142,14 +148,15 @@ defmodule Apiary.Nodes.InstanceNodeMigrationTest do
   end
 
   describe "pool_place_matches" do
-    test "fires on the four tables whose rows name a pool or a node with a workspace" do
+    # `environments` names no pool since `@arch`.
+    test "fires on the three tables whose rows name a pool or a node with a workspace" do
       %{rows: rows} =
         Repo.query!(
           "SELECT tgrelid::regclass::text FROM pg_trigger WHERE tgname LIKE '%_pool_place_matches'"
         )
 
       assert rows |> List.flatten() |> Enum.sort() ==
-               ~w(dispatch_runs dispatches environments runs)
+               ~w(dispatch_runs dispatches runs)
     end
 
     test "accepts a run on the instance's pool in any workspace", %{scope: scope} do
@@ -221,7 +228,9 @@ defmodule Apiary.Nodes.InstanceNodeMigrationTest do
   describe "the rollback" do
     test "refuses while the instance's pool is there, and runs down and up without one" do
       {version, migration, _name} = @keep
+      {arch_version, arch_migration, _name} = @arch
       id = insert!("pool", nil, nil)
+      assert :ok = Ecto.Migrator.down(Repo, arch_version, arch_migration, @options)
 
       assert_raise Postgrex.Error, ~r/the instance's pool or gateway/, fn ->
         Ecto.Migrator.down(Repo, version, migration, @options)
@@ -233,6 +242,7 @@ defmodule Apiary.Nodes.InstanceNodeMigrationTest do
       refused("nodes_place_check", fn -> insert!("pool", nil, nil) end)
       assert :ok = Ecto.Migrator.up(Repo, version, migration, @options)
       assert insert!("pool", nil, nil)
+      assert :ok = Ecto.Migrator.up(Repo, arch_version, arch_migration, @options)
     end
   end
 end

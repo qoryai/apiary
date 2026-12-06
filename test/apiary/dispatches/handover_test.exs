@@ -406,11 +406,13 @@ defmodule Apiary.Dispatches.HandoverTest do
       assert %DispatchRun{state: :waiting, environment_ref: "env-1"} = waiting
       assert DispatchRun.builds?(waiting)
 
+      default = DispatchRun.arch(%{machine_spec: nil}, Apiary.MachineTypes.default_type())
+
       refute Repo.exists?(
                from r in DispatchRun,
                  as: :run,
                  where: r.id == ^second.id,
-                 where: exists(Apiary.Environments.held(ctx.pool.id))
+                 where: exists(Apiary.Environments.held(default))
              )
 
       # The next claim takes it again, the oldest, and gives it the build again.

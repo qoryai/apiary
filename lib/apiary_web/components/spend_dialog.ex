@@ -228,13 +228,15 @@ defmodule ApiaryWeb.SpendDialog do
     )
   end
 
-  # build_line/1 is what a target's Rebuild asks for: on each pool of the target's
-  # workspace, the next run of the target builds the image again, before its work.
+  # build_line/1 is what a target's Rebuild asks for: in the target's workspace, the next
+  # run of the target on each CPU architecture of a machine builds the image again,
+  # before its work.
   @doc false
   @spec build_line(Workspace.t()) :: String.t()
   def build_line(%Workspace{name: name}),
     do:
-      gettext("On each pool of %{workspace}, the next run builds the image again first.",
+      gettext(
+        "In %{workspace}, the next run on each machine architecture builds the image again first.",
         workspace: name
       )
 

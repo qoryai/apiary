@@ -38,12 +38,12 @@ defmodule Apiary.Environments.RebuildRacesTest do
   setup :setup_races
 
   # A node pool, a target of the workspace, and a collection assigned there with it and
-  # the `environment_ref` `env-1`, whose record for the pool keeps an image built for
-  # that ref and target: a Rebuild marks it stale. All committed.
+  # the `environment_ref` `env-1`, whose amd64 record keeps an image built for that ref
+  # and target: a Rebuild marks it stale. All committed.
   setup do
     started = database_now()
     %{scope: scope} = sign_up()
-    pool = pool_fixture(scope, name: "mac-pool")
+    _pool = pool_fixture(scope, name: "mac-pool")
 
     collection =
       collection_fixture(scope,
@@ -78,7 +78,7 @@ defmodule Apiary.Environments.RebuildRacesTest do
       Sandbox.checkin(Repo)
     end)
 
-    recorded!(scope, pool, collection)
+    recorded!(scope, collection)
 
     :ok =
       Target.insert_new(scope.organisation.id, scope.workspace.id, [
@@ -87,21 +87,19 @@ defmodule Apiary.Environments.RebuildRacesTest do
 
     %{
       scope: scope,
-      pool: pool,
       collection: collection,
       target: Targets.get(scope, @system, @path)
     }
   end
 
-  # The record of `collection` for `pool`, with an image built for the target from
-  # `env-1`.
-  defp recorded!(scope, pool, collection) do
+  # The amd64 record of `collection`, with an image built for the target from `env-1`.
+  defp recorded!(scope, collection) do
     now = DateTime.utc_now()
 
     Repo.insert!(%Record{
       organisation_id: scope.organisation.id,
       workspace_id: scope.workspace.id,
-      pool_id: pool.id,
+      arch: "amd64",
       source_collection_id: collection.id,
       image:
         Apiary.DispatchedRunsFixtures.registry_image(
@@ -119,13 +117,13 @@ defmodule Apiary.Environments.RebuildRacesTest do
     })
   end
 
-  # The pools whose record of `collection` is stale, by id.
+  # The architectures whose record of `collection` is stale, in order.
   defp stale(%Collection{id: id}) do
     Repo.all(
       from r in Record,
         where: r.source_collection_id == ^id and not is_nil(r.stale_at),
-        order_by: r.pool_id,
-        select: r.pool_id
+        order_by: r.arch,
+        select: r.arch
     )
   end
 
@@ -147,19 +145,17 @@ defmodule Apiary.Environments.RebuildRacesTest do
     assert statement(rebuild.backend) =~ ~s(FROM "adapter_connections")
     commit(part)
 
-    # The Rebuild marked the collection's record for the pool stale once the part
-    # committed.
+    # The Rebuild marked the collection's record stale once the part committed.
     assert Task.await(rebuild.task, 10_000) == {:ok, 1}
-    assert stale(ctx.collection) == [ctx.pool.id]
+    assert stale(ctx.collection) == ["amd64"]
     assert %Collection{environment_ref: "env-2"} = Repo.get!(Collection, ctx.collection.id)
   end
 
   test "a part of one connection holds its collections by ref, a Rebuild of two of them waits at the connection: neither deadlocks",
        ctx do
-    %{scope: scope, pool: pool, collection: first} = ctx
+    %{scope: scope, collection: first} = ctx
 
-    # A second collection of the same connection, with the target, and its record for the
-    # pool. Then their refs are given in the reverse of their ids' order: a part holds the
+    # A second collection of the same connection, with the target, and its record. Then their refs are given in the reverse of their ids' order: a part holds the
     # higher id first, a lock by id the lower.
     second =
       Repo.insert!(
@@ -170,7 +166,7 @@ defmodule Apiary.Environments.RebuildRacesTest do
         )
       )
 
-    recorded!(scope, pool, second)
+    recorded!(scope, second)
 
     [low, high] = Enum.sort([first.id, second.id])
 
@@ -199,11 +195,10 @@ defmodule Apiary.Environments.RebuildRacesTest do
     assert statement(rebuild.backend) =~ ~s(FROM "adapter_connections")
     commit(part)
 
-    # The Rebuild marked both collections' records for the pool stale once the part
-    # committed.
+    # The Rebuild marked both collections' records stale once the part committed.
     assert Task.await(rebuild.task, 10_000) == {:ok, 2}
 
     for collection <- [first, second],
-        do: assert(stale(collection) == [pool.id])
+        do: assert(stale(collection) == ["amd64"])
   end
 end

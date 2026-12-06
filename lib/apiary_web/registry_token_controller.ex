@@ -13,8 +13,10 @@ defmodule ApiaryWeb.RegistryTokenController do
   # that builds its environment image, `registry_build`. The answer is `200`,
   # `{"token", "expires_in", "issued_at"}`, the token (`Apiary.Registry.Token`) with the
   # entries `Apiary.Registry.Grant` grants of the request's scopes for the run and that
-  # credential (`Apiary.Registry.RunAccess.rights/2`), and its lifetime in seconds: 120
-  # for a token that grants push, 900 for any other (`Apiary.Registry.Token`).
+  # credential (`Apiary.Registry.RunAccess.rights/2`), and `expires_in`, 10 seconds below
+  # its lifetime: 110 for a token that grants push, whose `exp` is 120 seconds after its
+  # issue, and 890 for any other, whose `exp` is 900 seconds after
+  # (`Apiary.Registry.Token`).
   #
   # The refusals, in order, each `{"errors":[{"code","message"}]}`, the message the fix
   # and then the cause:
@@ -90,7 +92,7 @@ defmodule ApiaryWeb.RegistryTokenController do
         {:ok, token, access, now} ->
           json(conn, %{
             token: token,
-            expires_in: Token.lifetime_seconds(access),
+            expires_in: Token.expires_in_seconds(access),
             issued_at: DateTime.to_iso8601(now)
           })
 

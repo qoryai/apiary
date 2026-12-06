@@ -74,7 +74,7 @@ defmodule Apiary.Dispatches.HarnessReads do
 
   @doc false
   # prefetch/3 is the reads of the walks of the waiting runs of `query`, the claim's
-  # query of the next waiting run (`Apiary.Dispatches.waiting_query/2`), at most `max` of
+  # query of the next waiting run (`Apiary.Dispatches.waiting_query/5`), at most `max` of
   # them, read without a lock and before the claim's transaction, at `now`.
   @spec prefetch(Ecto.Query.t(), pos_integer, DateTime.t()) :: reads
   def prefetch(query, max, now) do

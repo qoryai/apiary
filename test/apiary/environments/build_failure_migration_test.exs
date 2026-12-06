@@ -32,8 +32,7 @@ defmodule Apiary.Environments.BuildFailureMigrationTest do
 
   setup do
     %{scope: scope} = sign_up_fixture()
-
-    %{scope: scope, pool: pool_fixture(scope)}
+    %{scope: scope}
   end
 
   @options [log: false, migration_lock: false]
@@ -44,16 +43,25 @@ defmodule Apiary.Environments.BuildFailureMigrationTest do
   defp up!({version, migration, _name}),
     do: assert(:ok = Ecto.Migrator.up(Repo, version, migration, @options))
 
-  # A record of a build that failed for `cause`, for a collection made for it alone.
+  # A record of a build that failed for `cause`, for a collection made for it alone,
+  # written in raw SQL: the record's schema follows the table's latest shape.
   defp failed!(ctx, cause) do
-    Repo.insert!(%Record{
-      organisation_id: ctx.scope.organisation.id,
-      workspace_id: ctx.scope.workspace.id,
-      pool_id: ctx.pool.id,
-      source_collection_id: collection_fixture(ctx.scope, environment_ref: nil).id,
-      failure_cause: cause,
-      failed_at: DateTime.utc_now()
-    })
+    id = Ecto.UUID.generate()
+
+    Repo.query!(
+      "INSERT INTO environments (id, organisation_id, workspace_id, source_collection_id, " <>
+        "failure_cause, failed_at, inserted_at, updated_at) " <>
+        "VALUES ($1, $2, $3, $4, $5, now(), now(), now())",
+      [
+        Ecto.UUID.dump!(id),
+        Ecto.UUID.dump!(ctx.scope.organisation.id),
+        Ecto.UUID.dump!(ctx.scope.workspace.id),
+        Ecto.UUID.dump!(collection_fixture(ctx.scope, environment_ref: nil).id),
+        to_string(cause)
+      ]
+    )
+
+    %{id: id}
   end
 
   defp set_cause!(record, cause) do
@@ -78,9 +86,10 @@ defmodule Apiary.Environments.BuildFailureMigrationTest do
     down!(@record)
     refute validated?()
 
-    assert_raise Ecto.ConstraintError, ~r/environments_failure_check/, fn ->
-      Repo.transaction(fn -> failed!(ctx, :failed) end)
-    end
+    error =
+      assert_raise Postgrex.Error, fn -> Repo.transaction(fn -> failed!(ctx, :failed) end) end
+
+    assert %{code: :check_violation, constraint: "environments_failure_check"} = error.postgres
 
     lost = failed!(ctx, :lost)
 

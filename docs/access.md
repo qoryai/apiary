@@ -874,7 +874,7 @@ for each other and never on each other at once:
    the limit's row `FOR UPDATE`.
    The claim of a run of the step `workflow` (`Apiary.Dispatches.RunSettings`) holds the
    pool's row, the gateway's row, the run of the queue, the environment record it makes
-   for a run it gives the build of its target's image, and the run's dispatch
+   or locks before it gives a run the build of its target's image, and the run's dispatch
    (`Apiary.Dispatches.Slots`), then reads the choices and their fallbacks without a lock,
    then takes the rows of the providers they name, as a provider or a fallback,
    `FOR SHARE`, by id, then the rows of those providers' keys' secrets `FOR SHARE`, by id.

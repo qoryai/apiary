@@ -1,7 +1,7 @@
 defmodule Apiary.Dispatches.BuiltTest do
   # The image a run that builds its target's environment image reports in its record,
   # `dev.qory.run.built` (`Apiary.Dispatches.Built`): stored on the environment record of
-  # its pool and collection once a projection folds it, whether its run of the queue has
+  # its collection and CPU architecture once a projection folds it, whether its run of the queue has
   # ended or not, from such a run alone, and only at the place in the registry its claim
   # sent it.
   use Apiary.DataCase, async: true
@@ -51,9 +51,7 @@ defmodule Apiary.Dispatches.BuiltTest do
 
     {1, _rows} =
       Repo.update_all(
-        from(r in Record,
-          where: r.pool_id == ^place.pool.id and r.source_collection_id == ^build.collection.id
-        ),
+        from(r in Record, where: r.source_collection_id == ^build.collection.id),
         set: [
           image: registry_image(scope.organisation.id, @old_digest),
           size: 1000,
@@ -71,8 +69,7 @@ defmodule Apiary.Dispatches.BuiltTest do
       scope: scope,
       place: place,
       collection: build.collection,
-      record:
-        Repo.get_by!(Record, pool_id: place.pool.id, source_collection_id: build.collection.id),
+      record: Apiary.Environments.fetch(build.collection.id, build.dispatch_run.environment_arch),
       dispatch_run: build.dispatch_run,
       run: build.run,
       image: destination_image(build.run, @digest)
@@ -122,7 +119,7 @@ defmodule Apiary.Dispatches.BuiltTest do
     assert built_queued_at == queue_run!(ctx).environment_ref_at
   end
 
-  test "a building run's report, once folded, stores its image on the record of its pool and collection",
+  test "a building run's report, once folded, stores its image on the record of its collection and architecture",
        ctx do
     report!(ctx)
     assert_stored(ctx)
@@ -130,11 +127,12 @@ defmodule Apiary.Dispatches.BuiltTest do
     # The report ends nothing of the queue.
     assert %DispatchRun{state: :handed_over} = queue_run!(ctx)
 
-    # A run of the pool for that target is given the image.
-    assert Apiary.Environments.image_for(ctx.place.pool, %{
-             system: "code.example.com",
-             path: ctx.collection.target_path
-           }) == ctx.image
+    # A run on that architecture for that target is given the image.
+    assert Apiary.Environments.image_for(
+             ctx.dispatch_run.environment_arch,
+             ctx.scope.workspace.id,
+             %{system: "code.example.com", path: ctx.collection.target_path}
+           ) == ctx.image
   end
 
   test "a report and a failed build's exit folded together store the image and record no failure",

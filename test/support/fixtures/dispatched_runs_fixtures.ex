@@ -254,17 +254,25 @@ defmodule Apiary.DispatchedRunsFixtures do
 
   @doc """
   Gives the claimed run of the queue `dispatch_run_id` the build of the environment of
-  `collection` for `pool`, as a claim gives it (`Apiary.Dispatches.DispatchRun.builds?/1`),
+  `collection` by `pool`, for the CPU architecture of the run's machine, as a claim gives
+  it (`Apiary.Dispatches.DispatchRun.builds?/1`, `Apiary.Dispatches.DispatchRun.arch/2`),
   for a test that builds the run otherwise than by a claim. Returns `:ok`.
   """
   def give_build!(dispatch_run_id, %Apiary.Adapters.Collection{} = collection, pool) do
+    arch =
+      DispatchRun.arch(
+        Repo.get!(DispatchRun, dispatch_run_id),
+        Apiary.MachineTypes.default_type()
+      )
+
     {1, _rows} =
       Repo.update_all(from(r in DispatchRun, where: r.id == ^dispatch_run_id),
         set: [
           source_collection_id: collection.id,
           pool_id: pool.id,
           environment_ref: collection.environment_ref,
-          environment_ref_at: DateTime.utc_now()
+          environment_ref_at: DateTime.utc_now(),
+          environment_arch: arch
         ]
       )
 

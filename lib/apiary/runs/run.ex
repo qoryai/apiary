@@ -308,8 +308,8 @@ defmodule Apiary.Runs.Run do
     field :start_failure, :string
     field :start_failed_at, :utc_datetime_usec
     belongs_to :dispatch, Apiary.Dispatches.Dispatch
-    # For such a run, not a prebuild: the image its attach gave it, its pool's recorded
-    # image for its target (`Apiary.Environments.image_for/2`), named at the top level of
+    # For such a run, not a prebuild: the image its attach gave it, the image recorded for
+    # its target and its machine's architecture (`Apiary.Environments.image_for/3`), named at the top level of
     # every run configuration it is answered from then on
     # (`Apiary.Policy.ComposedConfiguration`). Nil for a run given none, and for every
     # other run. Not folded: a rebuild keeps it.

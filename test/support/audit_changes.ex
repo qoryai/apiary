@@ -1715,9 +1715,9 @@ defmodule Apiary.AuditChanges do
 
   # A target of the scope's workspace, a node pool there, then a collection assigned there
   # with the target and an `environment_ref`, made after the pool, so nothing is queued
-  # for it yet.
+  # for it yet, and its record for amd64 machines.
   defp prepare(:"target.rebuild_environment", %{scope: scope}) do
-    pool = pool_fixture(scope)
+    _pool = pool_fixture(scope)
 
     collection =
       collection_fixture(scope,
@@ -1728,7 +1728,7 @@ defmodule Apiary.AuditChanges do
       )
 
     {:ok, :ok} =
-      Repo.transact(fn -> {:ok, Apiary.Environments.make_record(collection, pool.id)} end)
+      Repo.transact(fn -> {:ok, Apiary.Environments.make_record(collection, "amd64")} end)
 
     :ok =
       Apiary.Runs.Target.insert_new(scope.organisation.id, scope.workspace.id, [

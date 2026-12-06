@@ -74,7 +74,8 @@ defmodule Apiary.Adapters.Collections do
   #
   # **Builds**: neither a part nor an assign starts a build. The next run of a
   # collection's target that a node pool's claim takes builds the collection's
-  # `environment_ref` for the pool, and the target's other runs wait for it
+  # `environment_ref` for the architecture of the run's machine, and the target's other
+  # runs on that architecture wait for it
   # (`Apiary.Environments`).
   #
   # **The end of a collection** is final: by `POST /v1/sources/disconnect`
@@ -1830,8 +1831,9 @@ defmodule Apiary.Adapters.Collections do
     Domain.target(workspace, labels) == {:ok, %{system: system, path: path}}
   end
 
-  # Links `changed`, held, to `workspace_id`, or to none, with its entry, then the feed's
-  # entries, the adapter's feed counter last.
+  # Links `changed`, held, to `workspace_id`, or to none, and deletes their environment
+  # records of another workspace (`Apiary.Environments.forget_moved/2`), with its entry,
+  # then the feed's entries, the adapter's feed counter last.
   defp relink(_scope, _connection, [], _workspace, _workspace_id), do: :ok
 
   defp relink(scope, connection, changed, workspace, workspace_id) do
@@ -1842,6 +1844,8 @@ defmodule Apiary.Adapters.Collections do
       Repo.update_all(from(c in Collection, where: c.id in ^ids),
         set: [workspace_id: workspace_id, updated_at: now]
       )
+
+    _deleted = Apiary.Environments.forget_moved(ids, workspace_id)
 
     {:ok, _entry} =
       Audit.record(
@@ -2457,9 +2461,11 @@ defmodule Apiary.Adapters.Collections do
   defp untick(collection, _adapter, :destinations, _workspace_id, switch?),
     do: {nil, if(switch?, do: false, else: collection.backlog)}
 
-  # Writes `changes`, `{collection, workspace_id, backlog}` each, held, then the trail's
-  # entries, the targets of those assigned to `workspace`, and the feed's entries, the
-  # adapter's feed counter last.
+  # Writes `changes`, `{collection, workspace_id, backlog}` each, held, and deletes the
+  # environment records of each collection moved to another workspace or to none
+  # (`Apiary.Environments.forget_moved/2`), then the trail's entries, the targets of
+  # those assigned to `workspace`, and the feed's entries, the adapter's feed counter
+  # last.
   defp apply_choice(_scope, _connection, _workspace, []), do: :ok
 
   defp apply_choice(scope, connection, %Workspace{id: workspace_id} = workspace, changes) do
@@ -2472,6 +2478,8 @@ defmodule Apiary.Adapters.Collections do
         Repo.update_all(from(c in Collection, where: c.id in ^ids),
           set: [workspace_id: to, backlog: backlog, updated_at: now]
         )
+
+      _deleted = Apiary.Environments.forget_moved(ids, to)
     end
 
     assigned = for {c, ^workspace_id, _backlog} <- changes, c.workspace_id != workspace_id, do: c

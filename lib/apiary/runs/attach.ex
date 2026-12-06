@@ -106,7 +106,7 @@ defmodule Apiary.Runs.Attach do
   # - A run a workspace's queue handed over that is not a prebuild is given its target's
   #   prebuilt image: the image its claim read for it, the one the node pool that claimed
   #   it recorded for the run's target on its environment record
-  #   (`Apiary.Environments.claim_image/2`), kept from the claim
+  #   (`Apiary.Environments.claim_image/3`), kept from the claim
   #   (`runs.configured_image`); for such a run its claim gave none, the image the pool
   #   recorded for the target its registration's labels name, read at the attach. Either
   #   is fixed at the attach; that is the run given an image at the attach. A prebuild
@@ -481,9 +481,10 @@ defmodule Apiary.Runs.Attach do
   defp started(image) when is_binary(image), do: {"top_level", image}
   defp started(nil), do: {"none", nil}
 
-  # For a run a workspace's queue handed over, its step, and the node pool that claimed
-  # it, when, and the lifetime it gave the machine, of its dispatch that was handed over;
-  # nil for any other run.
+  # For a run a workspace's queue handed over, its step, its build's `environment_ref`
+  # and CPU architecture, its machine spec, and the machine spec the claim answered, the
+  # node pool that claimed it, when, and the lifetime it gave the machine, of its dispatch
+  # that was handed over; nil for any other run.
   defp dispatched(%Run{dispatch_run_id: nil}), do: nil
 
   defp dispatched(%Run{dispatch_run_id: id}) do
@@ -497,6 +498,9 @@ defmodule Apiary.Runs.Attach do
         select: %{
           step: r.step,
           environment_ref: r.environment_ref,
+          machine_spec: r.machine_spec,
+          dispatch_spec: d.machine_spec,
+          environment_arch: r.environment_arch,
           pool_id: d.pool_id,
           claimed_at: d.claimed_at,
           lifetime: d.machine_lifetime_minutes
@@ -510,33 +514,46 @@ defmodule Apiary.Runs.Attach do
 
   # The image a run starts in: for a run a workspace's queue handed over, not a prebuild,
   # its target's image: the one its claim read for it (`runs.configured_image`,
-  # `Apiary.Environments.claim_image/2`), read again here through the registry's place of
+  # `Apiary.Environments.claim_image/3`), read again here through the registry's place of
   # the run's organisation (`Apiary.Environments.own_image/2`), as a claim made before
-  # that check could read an image elsewhere, or, where its claim gave none, the image the
-  # pool that claimed it recorded for the run's target, the one its registration's labels
-  # name (`Apiary.Environments.image_for/3`). Nil for a prebuild from before, for a run
-  # that builds its environment image, which its gateway switches to the image it built,
-  # and for any other run: each starts in the machine's default image.
+  # that check could read an image elsewhere, or, where its claim gave none, the image
+  # recorded for the CPU architecture of the run's machine and the run's target, the one
+  # its registration's labels name (`Apiary.Environments.image_for/3`). Nil for a
+  # prebuild from before, for a run that builds its environment image, which its gateway
+  # switches to the image it built, and for any other run: each starts in the machine's
+  # default image.
   defp image(%Run{}, _workspace, %{step: @prebuild}), do: nil
   defp image(%Run{}, _workspace, %{environment_ref: ref}) when is_binary(ref), do: nil
 
-  defp image(%Run{} = run, workspace, %{pool_id: pool_id}) when is_binary(pool_id),
-    do: target_image(run, workspace, pool_id)
+  defp image(%Run{} = run, workspace, %{pool_id: pool_id} = dispatched)
+       when is_binary(pool_id),
+       do: target_image(run, workspace, dispatched)
 
   defp image(_run, _workspace, _dispatched), do: nil
 
-  defp target_image(%Run{configured_image: image} = run, _workspace, _pool_id)
+  defp target_image(%Run{configured_image: image} = run, _workspace, _dispatched)
        when is_binary(image),
        do: Environments.own_image(image, run.workspace_id)
 
-  defp target_image(%Run{} = run, workspace, pool_id) do
-    with %Node{kind: :pool} = pool <- Repo.get(Node, pool_id),
-         {:ok, target} <- Domain.target(workspace, run.registration_labels) do
-      Environments.image_for(pool, run.workspace_id, target)
-    else
+  defp target_image(%Run{} = run, workspace, dispatched) do
+    case Domain.target(workspace, run.registration_labels) do
+      {:ok, target} -> Environments.image_for(arch(dispatched), run.workspace_id, target)
       _none -> nil
     end
   end
+
+  # The CPU architecture of the run's machine, as its claim stored it: the one it wrote
+  # for a build, else the run's machine spec's, else the spec the claim answered for the
+  # machine (`dispatches.machine_spec`, the default machine type's when the claim read
+  # it), so a default machine type set after the claim changes nothing; else, for a pool
+  # whose claims answer no spec, the default machine type's now
+  # (`Apiary.Dispatches.DispatchRun.arch/2`).
+  defp arch(%{environment_arch: arch}) when is_binary(arch), do: arch
+  defp arch(%{machine_spec: %{"arch" => arch}}) when is_binary(arch), do: arch
+  defp arch(%{dispatch_spec: %{"arch" => arch}}) when is_binary(arch), do: arch
+
+  defp arch(%{machine_spec: spec}),
+    do: DispatchRun.arch(%{machine_spec: spec}, Apiary.MachineTypes.default_type())
 
   # A run a workspace's queue handed over is lost should it have no exit by its backstop,
   # nor an outcome stored on it before a run of the queue was refused one

@@ -58,7 +58,7 @@ defmodule Apiary.Environments.WithoutRegistryTest do
     {work_item, run} = explore!(ctx)
 
     refute Environments.holds?(ctx.scope.workspace.id)
-    assert Environments.claim_image(ctx.place.pool, work_item) == {:ok, nil}
+    assert claim_image(work_item) == {:ok, nil}
 
     assert {:ok, %{run: taken, registered: registered}} =
              Apiary.DispatchedRunsFixtures.walked_claim(ctx.place.key, Dispatches.now())
@@ -92,14 +92,21 @@ defmodule Apiary.Environments.WithoutRegistryTest do
     assert builds(ctx) == [{:claimed, "env-1"}]
   end
 
-  # The pool's record of the collection, with an image built for the target from `env-1`.
+  # `Apiary.Environments.claim_image/3` for a run on amd64, inside a transaction, as a
+  # claim calls it.
+  defp claim_image(work_item) do
+    {:ok, answer} = Repo.transact(fn -> {:ok, Environments.claim_image("amd64", work_item)} end)
+    answer
+  end
+
+  # The amd64 record of the collection, with an image built for the target from `env-1`.
   defp recorded!(ctx) do
     now = DateTime.utc_now()
 
     Repo.insert!(%Record{
       organisation_id: ctx.scope.organisation.id,
       workspace_id: ctx.scope.workspace.id,
-      pool_id: ctx.place.pool.id,
+      arch: "amd64",
       source_collection_id: ctx.collection.id,
       image: "registry.example.com/acme/shop-env@sha256:" <> String.duplicate("4", 64),
       size: 1_048_576,
@@ -116,8 +123,8 @@ defmodule Apiary.Environments.WithoutRegistryTest do
   test "an image a record has is given to no run", ctx do
     recorded!(ctx)
     {work_item, _run} = explore!(ctx)
-    assert Environments.image_for(ctx.place.pool, @target) == nil
-    assert Environments.claim_image(ctx.place.pool, work_item) == {:ok, nil}
+    assert Environments.image_for("amd64", ctx.scope.workspace.id, @target) == nil
+    assert claim_image(work_item) == {:ok, nil}
   end
 
   test "a Rebuild is not found and marks nothing", ctx do

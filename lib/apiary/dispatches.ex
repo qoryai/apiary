@@ -110,8 +110,7 @@ defmodule Apiary.Dispatches do
   #      `{:error, :forbidden}`, one answer whatever its reason;
   #   3. the pool's row locked `FOR NO KEY UPDATE`, so two claims of one pool, and a
   #      claim and a registration on the pool (`Apiary.Nodes.check_instance_limit/3`,
-  #      which locks it `FOR UPDATE`), take turns, and two claims of one pool never give
-  #      two runs the same build (`Apiary.Environments.claim_image/2`), while writes whose
+  #      which locks it `FOR UPDATE`), take turns, while writes whose
   #      foreign keys to the pool take `FOR KEY SHARE` never wait on it
   #      (`Apiary.Dispatches.Slots`); then
   #      the claim's offers kept as the pool's (`nodes.offers`), written only when they
@@ -126,23 +125,32 @@ defmodule Apiary.Dispatches do
   #   6. the oldest waiting run of the key's workspace, by `queued_at`, that the claim may
   #      take, or, for the instance's pool, of any workspace with no pool in use: no pool
   #      that is not deleted, enrolled or not, in a workspace and an organisation in use
-  #      (`waiting_query/2`); locked `FOR UPDATE SKIP LOCKED`, so two claims never take
+  #      (`waiting_query/5`); locked `FOR UPDATE SKIP LOCKED`, so two claims never take
   #      one run and neither waits on the other; none is `{:ok, :none}`. The run's
   #      machine type has to fit the pool (`fit/2`): with offers, one of them fits the
   #      type's spec (`Apiary.MachineTypes.fits?/2`), the default type's for a run queued
   #      before machine types; without offers, the run is of the default type, was
   #      queued on the type that was the default then, or was queued before machine
-  #      types. A run held on a run that builds its target's image for the pool is not
-  #      taken (`Apiary.Environments.held/1`), nor one that a build that started after
-  #      that read holds again (`Apiary.Environments.claim_image/2`): it
+  #      types. A run held on a run that builds its target's image for the CPU
+  #      architecture of the run's machine (`Apiary.Dispatches.DispatchRun.arch/2`, with
+  #      the default type the claim read) is not taken (`Apiary.Environments.held/1`),
+  #      nor one that a build that started after that read holds again
+  #      (`Apiary.Environments.claim_image/3`): it
   #      waits, and so does a run whose harness walk is pending
   #      (`Apiary.Harnesses.WalkJob`), whose harness the claim reads again later
   #      (`Apiary.Dispatches.HarnessReads`). A run is given the image its target's build
-  #      made for the pool, nil for the pool's default; the first run a claim takes while
-  #      no image and no building run serve its target is given the build of that image
-  #      instead, with no image (`Apiary.Environments.claim_image/2`), and its run of the
-  #      queue keeps the collection, the pool and the `environment_ref` it builds, with
-  #      the environment record of that collection and pool made where there is none.
+  #      made for that architecture, by a claim of any pool, nil for the pool's default;
+  #      the first run of that architecture a claim takes while no image and no building
+  #      run serve its target is given the build of that image instead, with no image,
+  #      and its run of the queue keeps the collection, the pool, the architecture and
+  #      the `environment_ref` it builds. Before that, the claim takes the build lock of
+  #      the run's workspace, its target and architecture without waiting, passes the
+  #      run where a claim of another pool holds it, and reads the live builds again
+  #      (`Apiary.Environments.claim_image/3`): two claims of any pools of one
+  #      architecture never give two runs the same build. The claim then makes the
+  #      environment record of that collection and architecture where there is none, and
+  #      holds it until it commits; once it holds one, it passes every later run that
+  #      would build, so it holds one record at most.
   #      A run whose work item has no target is taken as any other. A run whose work item is no longer live (closed, undone, its
   #      connection ended, or gone) or no longer in the run's workspace is not handed
   #      out: it ends, `undone` for a work item undone and `closed` otherwise. A stale dispatch of a run ended so ends with
@@ -600,24 +608,36 @@ defmodule Apiary.Dispatches do
   defp harness_place(%{test: true, connection_id: nil}), do: :test
   defp harness_place(work_item), do: WorkItem.target(work_item)
 
-  # end_held/4 ends the waiting runs of the work items `work_item_ids`, which the caller
-  # holds `FOR UPDATE` (`Apiary.Environments.hold_build/3`), in the workspace
-  # `workspace_id`, of work items with `target`, `build_failed`, with the outcome `error`, with any stale
+  # end_held/5 ends the waiting runs of the work items `work_item_ids`, which the caller
+  # holds `FOR UPDATE` (`Apiary.Environments.hold_build/4`), in the workspace
+  # `workspace_id`, of work items with `target`, on the CPU architecture `arch` of the
+  # build that failed (`Apiary.Dispatches.DispatchRun.arch/2`, with the default machine
+  # type read now), `build_failed`, with the outcome `error`, with any stale
   # dispatch of them (`run_ended`), inside the caller's transaction
   # (`Apiary.Environments.build_failed/6`): the workspace and the work items to tell. A
-  # run a claim took is no longer waiting and is left as it is.
+  # run a claim took is no longer waiting and is left as it is, and so is a run of
+  # another architecture, which waits for a build for that other architecture.
   @doc false
   @spec end_held(
           [Ecto.UUID.t()],
           Ecto.UUID.t(),
           %{system: String.t(), path: String.t()},
+          String.t() | nil,
           DateTime.t()
         ) ::
           [Ecto.UUID.t() | Settle.told()]
-  def end_held([], _workspace_id, _target, %DateTime{}), do: []
+  def end_held([], _workspace_id, _target, _arch, %DateTime{}), do: []
 
-  def end_held(work_item_ids, workspace_id, %{system: system, path: path}, %DateTime{} = now) do
-    in_transaction!("end_held/4")
+  def end_held(
+        work_item_ids,
+        workspace_id,
+        %{system: system, path: path},
+        arch,
+        %DateTime{} = now
+      )
+      when is_binary(arch) or is_nil(arch) do
+    in_transaction!("end_held/5")
+    default = default_arch(MachineTypes.default_type())
 
     {_count, ended} =
       Repo.update_all(
@@ -629,6 +649,13 @@ defmodule Apiary.Dispatches do
           where: r.work_item_id in ^work_item_ids and r.workspace_id == ^workspace_id,
           where: fragment("? = 'waiting'", r.state),
           where: w.target_system == ^system and w.target_path == ^path,
+          where:
+            fragment(
+              "coalesce(?->>'arch', ?) IS NOT DISTINCT FROM ?",
+              r.machine_spec,
+              type(^default, :string),
+              type(^arch, :string)
+            ),
           select: {r.id, r.work_item_id}
         ),
         set: [state: :ended, end_cause: :build_failed, result_outcome: :error, updated_at: now]
@@ -1052,8 +1079,9 @@ defmodule Apiary.Dispatches do
                  where: n.id == ^key.node_id and n.kind == :pool and is_nil(n.deleted_at)
              ),
            :ok <- below_limit(pool, now) do
-        fit = fit(%{pool | offers: offers}, MachineTypes.default_type())
-        HarnessReads.prefetch(waiting_query(key, fit, now), @max_ended, now)
+        default = MachineTypes.default_type()
+        fit = fit(%{pool | offers: offers}, default)
+        HarnessReads.prefetch(waiting_query(key, fit, now, [], default), @max_ended, now)
       else
         _no_read -> %{}
       end
@@ -1203,7 +1231,7 @@ defmodule Apiary.Dispatches do
 
   defp pick(key, pool, through, now, default, max, ended, skipped) do
     stopped = Apiary.Connections.stopped_in_claim()
-    waiting = waiting_query(key, fit(pool, default), now, stopped)
+    waiting = waiting_query(key, fit(pool, default), now, stopped, default)
     query = without_stopped(waiting, stopped)
 
     case Repo.one(from r in query, where: r.id not in ^skipped) do
@@ -1218,7 +1246,7 @@ defmodule Apiary.Dispatches do
   # Leaves out each run whose choice's provider, the first of its `model_provider_ids`,
   # is in `stopped`: the providers whose settings check stopped earlier in this claim
   # (`Apiary.Connections.stopped_in_claim/0`). Those runs take none of the claim's 100
-  # tries. `waiting_query/4` leaves out runs whose other providers all count as cooling.
+  # tries. `waiting_query/5` leaves out runs whose other providers all count as cooling.
   defp without_stopped(query, []), do: query
 
   defp without_stopped(query, stopped) do
@@ -1232,9 +1260,12 @@ defmodule Apiary.Dispatches do
   end
 
   defp pick_run(key, pool, through, now, {run, default, max, ended, skipped}) do
-    case for_run(run, pool) do
+    case for_run(run, default, Map.get(through, :holds_record, false)) do
       :held ->
         pick(key, pool, through, now, default, max - 1, ended, skipped)
+
+      :skip ->
+        pick(key, pool, through, now, default, max - 1, ended, [run.id | skipped])
 
       {:ok, for} ->
         case HarnessReads.at_claim(run, through.reads, now) do
@@ -1290,10 +1321,12 @@ defmodule Apiary.Dispatches do
          }), ended}
 
       {:ended, changed} ->
+        through = holding(through, for)
         pick(key, pool, through, now, default, max - 1, staged(run) ++ changed ++ ended, skipped)
 
       {:wait, provider_ids} ->
         unclaim(claimed, provider_ids)
+        through = holding(through, for)
         pick(key, pool, through, now, default, max - 1, ended, [run.id | skipped])
 
       {:error, :unavailable} = error ->
@@ -1301,20 +1334,42 @@ defmodule Apiary.Dispatches do
     end
   end
 
+  # A claim whose run was given a build and then not registered keeps the lock on that
+  # build's environment record until it commits (`build/3`): it marks that in `through`,
+  # so it gives no other build and locks no second record (`for_run/3`, the lock order
+  # in `Apiary.Dispatches.Slots`).
+  defp holding(through, %{build: _build}), do: Map.put(through, :holds_record, true)
+  defp holding(through, _for), do: through
+
   # A run of a work item the claim ended, for the stage runner once the claim commits.
   defp staged(%DispatchRun{id: id}),
     do: if(Apiary.Stages.on?(), do: [{:stage_run, id}], else: [])
 
-  # What the run is for: its work item, with the image `pool` keeps for its target, or,
-  # for the run that builds that image, the collection whose environment it builds
-  # (`Apiary.Environments.claim_image/2`), with no image. A run held on a building run
-  # since `waiting_query/2` read it is held again: `:held`, and it waits.
-  defp for_run(%DispatchRun{} = run, pool) do
+  # What the run is for: its work item, with the image kept for its target and the CPU
+  # architecture of its machine, read once with the default type `default`
+  # (`Apiary.Dispatches.DispatchRun.arch/2`), or, for the run that builds that image, the
+  # collection whose environment it builds, with that architecture
+  # (`Apiary.Environments.claim_image/3`), and no image. A run held on a building run
+  # since `waiting_query/5` read it is held again: `:held`, and it waits. A run whose
+  # build another claim may be giving at that moment is `:skip`: it waits, and the claim
+  # passes it. So is a run that would build while the claim holds the record of another
+  # build, `holds_record` (`holding/2`): a claim locks one environment record at most.
+  defp for_run(%DispatchRun{} = run, default, holds_record) do
     with {:ok, work_item} <- work_item_of(run) do
-      case Environments.claim_image(pool, work_item) do
-        {:ok, image} -> {:ok, %{work_item: work_item, image: image}}
-        {:build, collection} -> {:ok, %{work_item: work_item, image: nil, build: collection}}
-        :held -> :held
+      arch = DispatchRun.arch(run, default)
+
+      case Environments.claim_image(arch, work_item, not holds_record) do
+        {:ok, image} ->
+          {:ok, %{work_item: work_item, image: image}}
+
+        :skip ->
+          :skip
+
+        {:build, collection} ->
+          {:ok, %{work_item: work_item, image: nil, build: {collection, arch}}}
+
+        :held ->
+          :held
       end
     end
   end
@@ -1416,16 +1471,18 @@ defmodule Apiary.Dispatches do
     )
   end
 
-  # The record of the build is made where there is none, so the run's end can record a
-  # failure on it (`Apiary.Environments.make_record/2`).
-  defp build(%Collection{} = collection, pool, now) do
-    :ok = Environments.make_record(collection, pool.id)
+  # The build of `collection` for the CPU architecture `arch`, by `pool`. Its record is
+  # made where there is none, so the run's end can record a failure on it
+  # (`Apiary.Environments.make_record/2`).
+  defp build({%Collection{} = collection, arch}, pool, now) do
+    :ok = Environments.make_record(collection, arch)
 
     [
       source_collection_id: collection.id,
       pool_id: pool.id,
       environment_ref: collection.environment_ref,
       environment_ref_at: now,
+      environment_arch: arch,
       build_over_at: nil
     ]
   end
@@ -1436,6 +1493,7 @@ defmodule Apiary.Dispatches do
       pool_id: nil,
       environment_ref: nil,
       environment_ref_at: nil,
+      environment_arch: nil,
       build_over_at: nil
     ]
 
@@ -1494,11 +1552,12 @@ defmodule Apiary.Dispatches do
     if Nodes.instances_in_use(pool, now) < limit, do: :ok, else: :at_limit
   end
 
-  # waiting_query/4 is the query of the oldest waiting run the pool of `key` may take at
+  # waiting_query/5 is the query of the oldest waiting run the pool of `key` may take at
   # `now`, the queue's clock when not given, locked `FOR UPDATE SKIP LOCKED`, of the runs
   # that pass `fit`, a condition on a run bound `:run`, by its machine type (`fit/2`), any
-  # run when not given. A run held on a run that builds its target's image for the pool
-  # (`Apiary.Environments.held/1`) is left waiting, and so is a run while every key
+  # run when not given. A run held on a run that builds its target's image for the CPU
+  # architecture of its machine, with `default` the default machine type, read when not
+  # given (`Apiary.Environments.held/1`), is left waiting, and so is a run while every key
   # of each of its model providers is in cooldown at `now`, the providers `except` counted
   # as cooling (`keys_free/2`).
   @doc false
@@ -1506,19 +1565,23 @@ defmodule Apiary.Dispatches do
           AccessKey.t(),
           Ecto.Query.dynamic_expr() | true,
           DateTime.t() | nil,
-          [Ecto.UUID.t()]
+          [Ecto.UUID.t()],
+          MachineTypes.MachineType.t() | nil
         ) :: Ecto.Query.t()
-  def waiting_query(key, fit \\ true, now \\ nil, except \\ [])
+  def waiting_query(
+        key,
+        fit \\ true,
+        now \\ nil,
+        except \\ [],
+        default \\ MachineTypes.default_type()
+      )
 
   def waiting_query(
-        %AccessKey{
-          organisation_id: organisation_id,
-          workspace_id: workspace_id,
-          node_id: pool_id
-        },
+        %AccessKey{organisation_id: organisation_id, workspace_id: workspace_id},
         fit,
         now,
-        except
+        except,
+        default
       )
       when is_binary(workspace_id) do
     query =
@@ -1534,15 +1597,19 @@ defmodule Apiary.Dispatches do
         lock: "FOR UPDATE SKIP LOCKED"
 
     if Environments.holds?(workspace_id),
-      do: from(r in query, where: not exists(Environments.held(pool_id))),
+      do: from(r in query, where: not exists(Environments.held(default_arch(default)))),
       else: query
   end
 
   # The instance's pool takes the oldest waiting run of any workspace with no pool in use,
   # across organisations, each in a place in use (`in_use_place/0`). A workspace whose pool never enrolled has a pool in use: its runs
   # wait for that pool.
-  def waiting_query(%AccessKey{workspace_id: nil, node_id: pool_id}, fit, now, except) do
-    takes = dynamic([run: _r], ^no_pool_in_use() and not exists(Environments.held(pool_id)))
+  def waiting_query(%AccessKey{workspace_id: nil}, fit, now, except, default) do
+    takes =
+      dynamic(
+        [run: _r],
+        ^no_pool_in_use() and not exists(Environments.held(default_arch(default)))
+      )
 
     from r in DispatchRun,
       as: :run,
@@ -1556,6 +1623,8 @@ defmodule Apiary.Dispatches do
       limit: 1,
       lock: "FOR UPDATE SKIP LOCKED"
   end
+
+  defp default_arch(default), do: DispatchRun.arch(%{machine_spec: nil}, default)
 
   defp fitting(true), do: dynamic([run: _r], true)
   defp fitting(fit), do: fit
