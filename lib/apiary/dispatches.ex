@@ -66,9 +66,10 @@ defmodule Apiary.Dispatches do
   # take in, for a work item placed at another stage or whose stage does not run, or while
   # another run of the take in has not ended: `{:error, :not_requeued}`.
   #
-  # `end_held(work_item_ids, workspace_id, target, now)` ends, inside the caller's
-  # transaction, the waiting runs of those work items with `target`, `build_failed`,
-  # with the outcome `error`, when the build they were held on failed (`Apiary.Environments.build_failed/6`).
+  # `end_held(work_item_ids, workspace_id, target, arch, now)` ends, inside the caller's
+  # transaction, the waiting runs of those work items with `target` on the CPU
+  # architecture `arch`, `build_failed`, with the outcome `error`, when the build they
+  # were held on failed (`Apiary.Environments.build_failed/6`).
   #
   # `cancel_for_undo(work_item)`, inside the caller's transaction, is what an undo of
   # the work item's take in asks first. An undo works while no claim holds a run of the

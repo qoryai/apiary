@@ -1357,7 +1357,7 @@ defmodule Apiary.Environments do
   # the run's workspace with an `environment_ref`, no such collection has a record for
   # that architecture whose image was built for the target from that `environment_ref`,
   # and a run claimed or handed over whose build is not over builds that
-  # `environment_ref` of such a collection for that architecture (`live_builds/2`): held
+  # `environment_ref` of such a collection for that architecture (`live_builds/3`): held
   # on a building run (the moduledoc). It reads the run's workspace and machine spec, so
   # one query serves every pool, and the instance's pool, whose runs are in many
   # workspaces.
