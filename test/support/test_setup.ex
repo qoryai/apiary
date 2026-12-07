@@ -132,7 +132,9 @@ defmodule Apiary.TestSetup do
   tests, whose `needs:` is a list: the module lacks `@before_compile Apiary.TestSetup`.
   In a run with a feature off ExUnit logs an ArgumentError, leaves every test of such a
   module out of the result, and `mix test` exits 0. A suite asserts that `unhooked/0` is
-  empty once its test modules are loaded, in a test of a module that is not async.
+  empty once its test modules are loaded, in a test of a module that is not async. A run
+  with `--partitions` loads one part's test files: the test is tagged `:every_test_file`,
+  and CI runs it in a run that loads every test file too.
   """
   @spec unhooked() :: [{module, atom}]
   def unhooked do

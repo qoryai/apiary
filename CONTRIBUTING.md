@@ -136,11 +136,14 @@ CI (`.github/workflows/ci.yml`) runs five jobs side by side. **Checks**, the che
 do not depend on the features, runs once: the formatting check, the compile with warnings
 as errors, the Gettext check, the browser scripts' tests, the documentation build, and
 `MIX_ENV=prod mix assets.deploy` to prove the assets still build. **Elixir tests** runs
-the suite with every feature, then the tests tagged `:feature_sets` under the record and
-the security policy (`observability,security`), under those two and the managed
-organisations (`observability,security,managed_organisations`), and under the record
-alone (`observability`). A weekly run, which you can also start by hand, runs only Elixir
-tests: the whole suite under those three sets. **The image** is built on
+in 7 legs side by side. 4 legs run the suite with every feature, split by test file into 4
+parts (`mix test --partitions 4`). 3 legs run the tests tagged `:feature_sets` again, and
+the test tagged `:every_test_file`, which must see every test file: one leg under the
+record and the security policy (`observability,security`), one under those two and the
+managed organisations (`observability,security,managed_organisations`), and one under the
+record alone (`observability`). The check **Elixir tests** passes when every leg passed.
+A weekly run, which you can also start by hand, runs only Elixir tests: the whole suite
+under each of those three sets, in 4 parts each. **The image** is built on
 each platform, `linux/amd64` and `linux/arm64`. **Database over TLS** runs the tests tagged
 `database_tls` against a Postgres 18 that serves TLS. **Compose install and upgrade**
 runs `compose.yaml` as a person does: the install, a restart, the path from a checkout,
