@@ -694,11 +694,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   line above the changed criteria shows the instruction to check that they match "your
   answer" or "your comment". When the member's account is gone, the mark reads "Changed
   after a member's answer" or "…comment".
-- Explore's gate lists the tracks it offers under the proposal, each with its description,
-  in the gate's order, under "Track to run after you approve". The track that the stage's runs
-  proposed is selected and has the badge "Proposed by <stage>" and, where the run gave a
-  reason, the line "<stage>'s reason: <reason>"; with none proposed, the track the
-  work item is on is selected, else the gate's first. The member keeps it or picks another, and
+- On the **Explore** tab, the step card lists the tracks that Explore's gate offers, right
+  above **Approve**, each with its description, in the gate's order, under "Track to run
+  after you approve". The track that the stage's runs proposed is selected and has the badge
+  "Proposed by <stage>" and, where the run gave a reason, the line "<stage>'s reason:
+  <reason>"; with none proposed, the track the work item is on is selected, else the gate's
+  first. The member keeps it or picks another, and
   Approve records the track that is selected on the page when the member confirms, never a
   value an earlier click carried. A pick ends when the gate's stage or the take in changes,
   and after Approve or Run another round. Typing a comment is no pick. The line on the step

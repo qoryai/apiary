@@ -669,9 +669,10 @@ defmodule ApiaryWeb.WorkItemComponents do
     * Explore, the run limit (`:used_up`, and questions or no result at the take in's
       last run): that the take in used its runs, and why Qory cannot explore again; with
       `can_act`, the way on and, with `can_close`, Close work item… (`"ask_close"`).
-    * Confirm: the proposal waits; with `can_act`, what to do, Approve (`"confirm"`), and
-      Read the proposal (`explore_path`), where the comment, Run another round and the
-      tracks are, under the proposal (`explore_tab/1`). Approve is disabled while a
+    * Confirm: the proposal waits; with `can_act`, what to do, on Explore's tab the tracks
+      the gate offers (`track_offer`), Approve (`"confirm"`), and Read the proposal
+      (`explore_path`), where the comment and Run another round are, under the proposal
+      (`explore_tab/1`). Approve is disabled while a
       changed decision is a draft (`changed`), or where the reader must pick a track on
       Explore's tab first (`pick_first`); under it, how many review comments it leaves
       unread (`open`), and why the last Approve was not made (`error`). Without
@@ -755,6 +756,16 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: false,
     doc: "whether the gate under the proposal offers tracks, which Approve takes with it"
 
+  attr :track_offer, :map,
+    default: nil,
+    doc:
+      "on Explore's tab, the tracks the gate offers, as `explore_tab/1` takes them, drawn above Approve; nil for none"
+
+  attr :track_form, :string,
+    default: nil,
+    doc:
+      "the id of the gate's form under the proposal, which the radios of `track_offer` belong to"
+
   attr :needs_path, :string,
     default: "#work-item-needs",
     doc: "where the block \"What the run needs from you\" is"
@@ -836,6 +847,8 @@ defmodule ApiaryWeb.WorkItemComponents do
         commenting={@commenting}
         points={@points}
         picks_track={@picks_track}
+        track_offer={@track_offer}
+        track_form={@track_form}
         needs_path={@needs_path}
         changed={@changed}
         pick_first={@pick_first}
@@ -936,6 +949,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :commenting, :boolean, default: false
   attr :points, :integer, default: 0
   attr :picks_track, :boolean, default: false
+  attr :track_offer, :map, default: nil
+  attr :track_form, :string, default: nil
   attr :needs_path, :string, default: "#work-item-needs"
   attr :changed, :boolean, default: false
   attr :pick_first, :boolean, default: false
@@ -1187,7 +1202,9 @@ defmodule ApiaryWeb.WorkItemComponents do
     """
   end
 
-  # A reader who may act reads what to do, with Approve (`"confirm"`) under it; one who may
+  # A reader who may act reads what to do, with Approve (`"confirm"`) under it, and on
+  # Explore's tab the radios of the tracks between them (`track_offer`), which belong to the
+  # gate's form under the proposal (`track_form`); one who may
   # not, whose turn it is: the stage's approvers where it lists them and the reader may not
   # confirm (`confirmers`), else the owner. Without an owner there is no one to name: no
   # line. Approve is disabled while a changed decision is a draft (`changed`), with the line
@@ -1234,6 +1251,12 @@ defmodule ApiaryWeb.WorkItemComponents do
     <p :if={@refused} id={"#{@id}-refused"}>
       {gettext("You are listed as an approver, but you may not approve in this workspace.")}
     </p>
+    <.track_picker
+      :if={@can_act and @track_offer}
+      id={"#{@id}-track"}
+      offer={@track_offer}
+      form={@track_form}
+    />
     <div :if={@can_act} class="q-wi-acts">
       <.button
         id={"#{@id}-go"}
@@ -2333,10 +2356,12 @@ defmodule ApiaryWeb.WorkItemComponents do
       draft); for that reader, or one who may change the decisions, Run another round
       (`"answer"`), which starts the next run with the comment, every open review comment
       and the changed decisions, enabled where there is one of them; for a reader who may
-      confirm (`can_act`), the tracks the gate offers (`track_offer`) and Confirm
-      (`"confirm"`), disabled while a changed decision is a draft, unless the step card in
-      the rail has Confirm (`approve` false); under them, why the page's last move on the
-      tab was not made (`move_error`), where it is given;
+      confirm (`can_act`), Confirm (`"confirm"`), disabled while a changed decision is a
+      draft, unless the step card in the rail has Confirm (`approve` false); under them,
+      why the page's last move on the tab was not made (`move_error`), where it is given.
+      Where the gate offers tracks (`track_offer`), their radios are in the step card,
+      above its Approve, and belong to the gate's form, which is there for a reader who may
+      confirm;
     * the frame Open questions (the `open_questions` slot, `open_questions/1`), where a question
       is open: a member answers there or on the Questions tab, from one draft; where the take
       in has questions (not the run's decisions) and none is open, the line that counts
@@ -2470,7 +2495,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :track_offer, :map,
     default: nil,
     doc:
-      "the tracks Explore's gate offers, `%{tracks:, skipped:, selected:, picked:, proposed:, reason:, stage:}`: each track `%{id:, name:, description:}`, the tracks left out because they skip a stage the work item went through, each `%{id:, name:, stage:}`, the id selected, the id the reader chose (nil for none), the id the runs proposed, why they proposed it (nil for none), and the stage's name; nil where the gate offers none"
+      "the tracks Explore's gate offers, `%{tracks:, skipped:, selected:, picked:, proposed:, reason:, stage:}`: each track `%{id:, name:, description:}`, the tracks left out because they skip a stage the work item went through, each `%{id:, name:, stage:}`, the id selected, the id the reader chose (nil for none), the id the runs proposed, why they proposed it (nil for none), and the stage's name; nil where the gate offers none. The step card draws them (`step_card/1`); here they keep the gate's form for their radios"
 
   slot :artifacts, doc: "the work item's artifacts, in the fold of its runs"
 
@@ -2525,7 +2550,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         # The gate shows its controls by the reader's rights; with neither, only the line
         # of a move that was not made, which the page shows after a send of a reader who
         # stopped being an approver. A reader who may only confirm has a gate where it has
-        # Approve or the tracks.
+        # Approve, or where the gate offers tracks: the step card's radios belong to its form.
         gate:
           gate and
             ((assigns.can_act and (assigns.approve or not is_nil(assigns.track_offer))) or
@@ -2620,7 +2645,6 @@ defmodule ApiaryWeb.WorkItemComponents do
         changed={@changed}
         decisions={@decisions != []}
         error={send_words(@move_error, @form_error)}
-        track_offer={@track_offer}
       />
       {render_slot(@open_questions)}
       <.questions_line
@@ -4424,11 +4448,6 @@ defmodule ApiaryWeb.WorkItemComponents do
     values: [:proposal, :outputs],
     doc: "what the next run updates, as the caption names it"
 
-  attr :track_offer, :map,
-    default: nil,
-    doc:
-      "the tracks the gate offers, `%{tracks:, skipped:, selected:, picked:, proposed:, reason:, stage:}` (`explore_tab/1`); nil for none"
-
   # The gate under the proposal: for a reader who may send review comments, the comment on
   # the whole proposal; for a reader who may send them or change the decisions above the
   # gate (`can_change`), Run another round (`"answer"`), which starts the next run with
@@ -4440,19 +4459,33 @@ defmodule ApiaryWeb.WorkItemComponents do
   # starts a run, its click opens the spend's dialog first (`ApiaryWeb.SpendDialog`). The
   # caption has only the changed decisions for a reader who may change a decision and may
   # not comment (`can_send`). Under them, why the last move was not made (`error`), as the
-  # questions form shows its error. Where the gate offers tracks (`track_offer`), the radios
-  # of the tracks sit between the comment and the buttons, for a reader who may confirm;
-  # Approve records the track the page holds as the draft.
+  # questions form shows its error. Where the gate offers tracks, their radios are in the
+  # step card, above its Approve, and belong to this form (`step_card/1`); Approve records
+  # the track the page holds as the draft. A form with nothing to show, there only for the
+  # radios, is hidden, so it adds no gap under the proposal.
   defp gate(assigns) do
+    comment? = assigns.can_send and assigns.commenting
+    sends = (assigns.can_send or assigns.can_change) and assigns.rerun
+
     assigns =
       assign(assigns,
         ready: comment?(assigns.comment) or assigns.open > 0 or assigns.changed,
-        comment?: assigns.can_send and assigns.commenting,
-        sends: (assigns.can_send or assigns.can_change) and assigns.rerun
+        comment?: comment?,
+        sends: sends,
+        empty:
+          not sends and not comment? and not (assigns.can_confirm and assigns.approve) and
+            !assigns.error
       )
 
     ~H"""
-    <form id={@id} class="q-xp-reply" phx-change="answer_draft" phx-submit="answer" novalidate>
+    <form
+      id={@id}
+      class="q-xp-reply"
+      phx-change="answer_draft"
+      phx-submit="answer"
+      novalidate
+      hidden={@empty}
+    >
       <input type="hidden" name="number" value={@number} />
       <p :if={@sends and (@comment? or @can_change)} class="q-xp-cap q-xp-gate-cap">
         <.icon name="hero-information-circle-micro" class="q-xp-cap-i size-3.5" />
@@ -4494,7 +4527,6 @@ defmodule ApiaryWeb.WorkItemComponents do
         decisions={@decisions}
         updates={@updates}
       />
-      <.track_picker :if={@track_offer && @can_confirm} id={"#{@id}-track"} offer={@track_offer} />
       <div :if={@sends or (@can_confirm and @approve)} class="q-xp-form-foot q-xp-gate-go">
         <span class="q-xp-gate-b">
           <.button
@@ -4550,11 +4582,14 @@ defmodule ApiaryWeb.WorkItemComponents do
     doc:
       "`%{tracks:, skipped:, selected:, picked:, proposed:, reason:, stage:}` (`explore_tab/1`)"
 
+  attr :form, :string, required: true, doc: "the id of the gate's form the radios belong to"
+
   # The tracks the gate offers, one radio each in the gate's order with the track's
   # description, the selected one marked; the track the runs proposed has the badge
   # "Proposed by <stage>". Under them, one line for each track left out because it skips a
-  # stage the work item went through. The radios are fields of the gate's form, so a change
-  # reaches the page as the comment does (`"answer_draft"`).
+  # stage the work item went through. The radios sit in the step card and are fields of the
+  # gate's form (`form`), so a change reaches the page as the comment does
+  # (`"answer_draft"`).
   defp track_picker(assigns) do
     ~H"""
     <fieldset id={@id} class="q-xp-tracks">
@@ -4567,6 +4602,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         <input
           type="radio"
           name="track"
+          form={@form}
           value={track.id}
           checked={track.id == @offer.selected}
         />

@@ -297,6 +297,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             no_pool={@no_pool}
             commenting={@can.send and @proposal != nil}
             picks_track={track_offer(@flow, @track) != nil}
+            track_offer={if @tab == :explore, do: track_offer(@flow, @track)}
+            track_form="work-item-explore-gate"
             points={waiting_points(@flow)}
             needs_path={needs_path(@flow, @tab, @current_scope, @number)}
             changed={changed_decision?(@can, @questions, @answers)}

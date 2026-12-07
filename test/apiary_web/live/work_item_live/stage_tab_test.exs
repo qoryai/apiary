@@ -1,3 +1,12 @@
+defmodule ApiaryWeb.WorkItemLive.StageTabTest.ConfirmOnly do
+  # A reader who may confirm, and may not send review comments or answer.
+  def check(_scope, action, _subject)
+      when action in [:"work_item.review_comment", :"work_item.answer"],
+      do: {:error, :forbidden}
+
+  def check(scope, action, subject), do: Apiary.Edition.module().check(scope, action, subject)
+end
+
 defmodule ApiaryWeb.WorkItemLive.StageTabTest do
   # One tab for each stage that runs a workflow and has a run or is the current stage, under
   # the stage's name, at the address of the stage's id: the output frames, the questions
@@ -5336,11 +5345,12 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       |> reload()
     end
 
-    # The reader changes the gate's radios to `track`.
+    # The reader changes the radios to `track`: they are in the step card, and fields of the
+    # gate's form, whose form data takes only a track that a radio offers.
     defp pick(view, track) do
       view
-      |> form("#work-item-explore-gate")
-      |> render_change(%{"track" => track, "_target" => ["track"]})
+      |> form("#work-item-explore-gate", %{"track" => track})
+      |> render_change(%{"_target" => ["track"]})
     end
 
     defp track_draft(view), do: :sys.get_state(view.pid).socket.assigns.track
@@ -5360,30 +5370,47 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
 
+      # The radios sit in the step card, right above Approve, as fields of the gate's form;
+      # under the proposal, the comment is right above Run another round.
+      assert has_element?(view, "#work-item-step #work-item-step-track + .q-wi-acts")
+      refute has_element?(view, "form#work-item-explore-gate[hidden]")
+
       assert has_element?(
                view,
-               "#work-item-explore-gate-track legend",
+               "#work-item-step-track input[type=radio][name=track][form=work-item-explore-gate]"
+             )
+
+      refute has_element?(view, "#work-item-explore-gate input[name=track]")
+
+      assert has_element?(
+               view,
+               "#work-item-explore-gate .q-xp-comment + .q-xp-form-foot #work-item-explore-gate-send"
+             )
+
+      assert has_element?(
+               view,
+               "#work-item-step-track legend",
                "Track to run after you approve"
              )
 
-      assert has_element?(view, "#work-item-explore-gate-track-standard", "Standard")
-      assert has_element?(view, "#work-item-explore-gate-track-standard", "Shape writes a spec.")
-      assert has_element?(view, "#work-item-explore-gate-track-fast-track", "One session.")
+      assert has_element?(view, "#work-item-step-track-standard", "Standard")
+      assert has_element?(view, "#work-item-step-track-standard", "Shape writes a spec.")
+      assert has_element?(view, "#work-item-step-track-fast-track", "One session.")
 
       assert has_element?(
                view,
-               "#work-item-explore-gate-track-fast-track-proposed",
+               "#work-item-step-track-fast-track-proposed",
                "Proposed by Explore"
              )
 
-      refute has_element?(view, "#work-item-explore-gate-track-standard-proposed")
+      refute has_element?(view, "#work-item-step-track-standard-proposed")
 
       assert has_element?(
                view,
-               "#work-item-explore-gate-track-fast-track input[type=radio][checked]"
+               "#work-item-step-track-fast-track input[type=radio][checked]"
              )
 
-      refute has_element?(view, "#work-item-explore-gate-track-standard input[checked]")
+      refute has_element?(view, "#work-item-step-track-standard input[checked]")
 
       assert has_element?(
                view,
@@ -5404,6 +5431,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       work_item = at_explore_gate!(scope)
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/ticket"))
+
+      # The radios are on Explore's tab only, where the gate's form is.
+      refute has_element?(view, "#work-item-step-track")
 
       assert has_element?(
                view,
@@ -5444,11 +5474,11 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       assert has_element?(
                view,
-               "#work-item-explore-gate-track-fast-track-reason",
+               "#work-item-step-track-fast-track-reason",
                "Explore's reason: A small change."
              )
 
-      refute has_element?(view, "#work-item-explore-gate-track-standard-reason")
+      refute has_element?(view, "#work-item-step-track-standard-reason")
     end
 
     test "a blank reason shows no line of reason", %{conn: conn, scope: scope} do
@@ -5457,8 +5487,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       {:ok, view, html} = live(conn, page(scope, work_item.number, "/explore"))
 
-      assert has_element?(view, "#work-item-explore-gate-track-fast-track-proposed")
-      refute has_element?(view, "#work-item-explore-gate-track-fast-track-reason")
+      assert has_element?(view, "#work-item-step-track-fast-track-proposed")
+      refute has_element?(view, "#work-item-step-track-fast-track-reason")
       refute html =~ "reason:"
     end
 
@@ -5471,8 +5501,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
 
-      assert has_element?(view, "#work-item-explore-gate-track-standard input[checked]")
-      refute has_element?(view, "#work-item-explore-gate-track-fast-track-proposed")
+      assert has_element?(view, "#work-item-step-track-standard input[checked]")
+      refute has_element?(view, "#work-item-step-track-fast-track-proposed")
     end
 
     test "the track that the member picks is the one the approval records", %{
@@ -5485,7 +5515,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       pick(view, "standard")
 
-      assert has_element?(view, "#work-item-explore-gate-track-standard input[checked]")
+      assert has_element?(view, "#work-item-step-track-standard input[checked]")
       refute has_element?(view, "#work-item-step-go[phx-value-track]")
 
       view |> element("#work-item-step-go") |> render_click()
@@ -5494,6 +5524,27 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert track_decisions(work_item) == [{@explore, "standard"}]
       assert Stages.track(reload(work_item)) == "standard"
       assert track_draft(view) == nil
+    end
+
+    test "a reader who may only confirm picks a track on the step card, and Approve records it",
+         %{conn: conn, scope: scope} do
+      work_item = at_explore_gate!(scope)
+      :ok = Apiary.Edition.put_test_stub(ApiaryWeb.WorkItemLive.StageTabTest.ConfirmOnly)
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
+
+      # The gate's form has nothing to show, so it is hidden; the radios still belong to it.
+      assert has_element?(view, "form#work-item-explore-gate[hidden]")
+      refute has_element?(view, "#work-item-explore-gate-send")
+      refute has_element?(view, "#work-item-explore-gate-comment")
+
+      pick(view, "standard")
+      assert has_element?(view, "#work-item-step-track-standard input[checked]")
+
+      view |> element("#work-item-step-go") |> render_click()
+      view |> form("#spend-dialog-form") |> render_submit()
+
+      assert track_decisions(work_item) == [{@explore, "standard"}]
     end
 
     test "an Approve click that carries an older value records the track the page shows", %{
@@ -5533,9 +5584,12 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       work_item = at_explore_gate!(scope)
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
-      pick(view, "bogus")
 
-      assert has_element?(view, "#work-item-explore-gate-track-fast-track input[checked]")
+      view
+      |> form("#work-item-explore-gate")
+      |> render_change(%{"track" => "bogus", "_target" => ["track"]})
+
+      assert has_element?(view, "#work-item-step-track-fast-track input[checked]")
       view |> element("#work-item-step-go") |> render_click()
       view |> form("#spend-dialog-form") |> render_submit()
 
@@ -5552,7 +5606,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       render(view)
 
       assert track_draft(view) == "standard"
-      assert has_element?(view, "#work-item-explore-gate-track-standard input[checked]")
+      assert has_element?(view, "#work-item-step-track-standard input[checked]")
     end
 
     # Explore's gate approved with Standard, Shape entered, then a move back to Explore whose
@@ -5573,13 +5627,13 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
 
-      refute has_element?(view, "#work-item-explore-gate-track-fast-track")
-      refute has_element?(view, "#work-item-explore-gate-track input[value=fast-track]")
-      assert has_element?(view, "#work-item-explore-gate-track-standard input[checked]")
+      refute has_element?(view, "#work-item-step-track-fast-track")
+      refute has_element?(view, "#work-item-step-track input[value=fast-track]")
+      assert has_element?(view, "#work-item-step-track-standard input[checked]")
 
       assert has_element?(
                view,
-               "#work-item-explore-gate-track-fast-track-skipped",
+               "#work-item-step-track-fast-track-skipped",
                "Fast track is not offered, because this work item already went through Shape."
              )
     end
@@ -5592,8 +5646,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
 
-      assert has_element?(view, "#work-item-explore-gate-track-fast-track")
-      refute has_element?(view, "#work-item-explore-gate-track-fast-track-skipped")
+      assert has_element?(view, "#work-item-step-track-fast-track")
+      refute has_element?(view, "#work-item-step-track-fast-track-skipped")
     end
 
     test "typing a comment is no pick of the selected track", %{conn: conn, scope: scope} do
@@ -5653,7 +5707,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
 
-      refute has_element?(view, "#work-item-explore-gate-track")
+      refute has_element?(view, "#work-item-step-track")
       refute has_element?(view, ~s|#work-item-step-go[phx-value-track]|)
 
       assert has_element?(
