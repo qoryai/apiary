@@ -1822,6 +1822,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   run failed after it wrote proposal version 2.” Questions wait for answers at any count
   of runs and in any round: a stage no longer escalates them at its last round.
 - `GET work-item` returns the run's number in `run.number`.
+- `GET work-item` has `stage.criteria_locked`: true when the work item's stage comes
+  after the last stage whose outputs list `acceptance-criteria`, such as Build in the
+  software factory, and false otherwise or in no stage. A harness limits a run to the
+  criteria ticked in the notes only where it is true.
 - In `GET artifacts`, the `writer` of a version that a run wrote has `workflow`: the
   workflow of the run's session that pushed the version. It is null for a run with no
   workflow and for a version stored before this change. The `writer` of a person's version
@@ -2261,6 +2265,18 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+<!-- feature: workflow_model -->
+- The dialog before an act that starts a run names the stage the run is in first: “Starts
+  Build: a run of plan-the-build on a machine of build-eu. The run uses model tokens.” For
+  Approve and Confirm that is the stage they enter, or a later one where that stage passes
+  on; for Accept as it is, the same stage, or the next one where the stage passes on; for
+  Run another round, Request changes and Check again, the same stage, unless Request
+  changes returns the work item to an earlier stage, then the stage it returns to, or a
+  later one where that stage passes on; for Move back, the stage it goes to, or a later
+  one where that stage passes on; for Switch, the stage after the gate that recorded the
+  track, or a later one where that stage passes on. Before, it read “Starts a run of
+  plan-the-build on …”.
+<!-- /feature -->
 <!-- feature: factory -->
 - A run whose agent did not start says why on its work item and in Explore: “The run
   stopped: the agent did not start, because the machine could not pull the run's image.”
@@ -2692,9 +2708,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the stage then waits for, the escalation card's button reads Start and the name of that
   entry, in place of **Accept as it is**: "Start %{workflow}", such as **Start
   capture-demo**. Its dialog's title reads "Start %{workflow}?" in place of "Accept as it
-  is?", and its button "Start %{workflow}". The dialog's line is as before: "Starts a run
-  of %{workflow} on %{machine}. The run uses model tokens.", such as "Starts a run of
-  capture-demo on a machine. The run uses model tokens.", with the run's workflow. The
+  is?", and its button "Start %{workflow}". The dialog's line names the stage and the
+  run's workflow: "Starts %{stage}: a run of %{workflow} on %{machine}. The run uses
+  model tokens.", such as "Starts Build: a run of capture-demo on a machine. The run uses
+  model tokens." The
   entry's name is its `name` in the stage's `sequence` in the process version, else its
   workflow, read when the page is drawn and again at the click, after loops and
   `when`/`unless` conditions: for a loop, its first workflow; a later entry whose
@@ -3723,6 +3740,29 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   empty area below.
 <!-- /feature -->
 <!-- feature: workflow_model -->
+- The dialog of Approve and Confirm, and of Accept as it is where the stage passes on,
+  names the workflow that the next stage starts. Before, a note given at the stage, such as the
+  comment of Run another round, counted in the dialog as new feedback for the next stage,
+  so the dialog named the workflow of an entry with `feedback: new`, such as
+  triage-review. The run that started was the right one: the approval closes the stage's
+  notes.
+- The dialog before an act names the run the act starts in these cases too:
+  - Approve and Confirm read the track the act records: the one the member picked, else
+    the proposed one, else the current one, else the gate's first. Before, the dialog
+    read the work item's earlier track: with Standard picked over a proposed Fast track,
+    it named Build, while the act started Shape.
+  - A move back reads the track the work item is on after the move, which withdraws the
+    track that a later gate recorded. Before, after Shape's gate recorded Fast track,
+    Move back to Shape named Fast track's run, while Shape ran on Standard.
+  - Confirm opens its dialog where a newer version of the process requires an output
+    that Explore did not make: Confirm, unlike Approve, does not check outputs. Before,
+    Confirm started the run at once, with no dialog.
+  - A move into a stage that was passed over, such as Move back to Shape on Fast track,
+    names that stage's run. Before, the dialog named the run of the stage after it.
+  - A move with a note into a stage with the gate none that has nothing to run reads the
+    note as closed for the next stage, as the act does. Before, the dialog named the
+    next stage's entry with `feedback: new`, such as triage-review. The note of the
+    escalation's Move back stays open until the escalation's stage is approved.
 - A stage no longer moves on from a run that stopped after its verdict: a verdict other
   than `escalate` counts only from a run that did not end failed, lost or cancelled and
   that no member cancelled. The stage escalates with why the run stopped, or with “The
@@ -3991,11 +4031,21 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Security
 
 <!-- feature: workflow_model -->
-- A person ticks the acceptance criteria that the note of Request changes, Move back or
-  an escalation changes, and the run API sends their ids in `criteria` on those notes,
-  until a run of the stage ends with a result and within the take in, so that a harness
-  lets the next run change only those criteria. Up to this change, such a note let the
-  run change every criterion.
+- A person ticks the acceptance criteria that the note of Request changes, Move back or an
+  escalation changes, and the run API sends their ids in `criteria` on those notes, until
+  a run of the stage ends with a result and within the take in, so that a harness lets the
+  next run change only those criteria. Up to this change, such a note let the run change
+  every criterion. The boxes show only at a stage after the last stage whose outputs list
+  `acceptance-criteria`, such as Build in the software factory. At an earlier stage, such
+  as Explore or Shape, the note and its spend dialog show none. Move back while a stage
+  waits for inputs shows them for the stage picked in its list, and a note to a stage
+  where they are hidden keeps no ticks. Where the act's run starts in an earlier stage
+  whose criteria are not locked, such as Shape, that run can change any criterion; the
+  ticks limit the runs from the first stage after it where they are locked, and the hint
+  under the boxes names that stage: “From Build on, runs can change only the criteria you
+  tick.” On an escalation's card the hint follows the stage that Move back's list shows.
+  Accept as it is that passes a gate `none` closes the note with its approval, so its
+  dialog shows no boxes and the escalation keeps no ticks.
 <!-- /feature -->
 <!-- feature: factory, secrets -->
 - A gateway made in a workspace receives a run's work credential, or a model key of

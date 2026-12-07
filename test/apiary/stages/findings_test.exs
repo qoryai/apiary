@@ -372,7 +372,7 @@ defmodule Apiary.Stages.FindingsTest do
         ])
 
       user_id = scope.user.id
-      assert {:run, "verify-a-ticket"} = Stages.starts(work_item, :accept)
+      assert {:run, "verify-a-ticket", "Verify"} = Stages.starts_in(work_item, :accept)
 
       # A run raises a blocking finding after the page loaded: it is accepted too.
       live = live_stage_run!(work_item, @build)
@@ -443,7 +443,7 @@ defmodule Apiary.Stages.FindingsTest do
       assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
 
       assert {:error, {:open_blocking_findings, %{findings: ["f1"]}}} = approve(scope, work_item)
-      assert Stages.starts(work_item, :approve) == :none
+      assert Stages.starts_in(work_item, :approve) == :none
       assert reload(work_item).stage_state == :at_gate
 
       # Request changes starts the run that closes the finding.
@@ -451,7 +451,7 @@ defmodule Apiary.Stages.FindingsTest do
         Stages.request_changes(scope, work_item, "Fix the total.", nil, expect_stage: @build)
 
       work_item = end_run!(work_item, closing([1], "passed"))
-      assert {:run, "release-a-change"} = Stages.starts(work_item, :approve)
+      assert {:run, "release-a-change", "Release"} = Stages.starts_in(work_item, :approve)
       assert {:ok, %WorkItem{stage_id: @release}} = approve(scope, work_item)
     end
 
@@ -529,7 +529,7 @@ defmodule Apiary.Stages.FindingsTest do
       assert {:error, {:open_blocking_findings, %{stage: "Build", findings: ["f1"]}}} =
                Stages.move(scope, item, @verify, nil, expect_stage: @build)
 
-      assert Stages.starts(item, {:move, @verify}) == :none
+      assert Stages.starts_in(item, {:move, @verify}) == :none
       assert reload(item).stage_id == @build
 
       fixed!(item)
@@ -585,7 +585,7 @@ defmodule Apiary.Stages.FindingsTest do
       work_item = needs_approval!(scope, "person")
       user_id = scope.user.id
 
-      assert {:run, "release-a-change"} = Stages.starts(work_item, :approve)
+      assert {:run, "release-a-change", "Release"} = Stages.starts_in(work_item, :approve)
       assert {:ok, %WorkItem{stage_id: @release}} = approve(scope, work_item)
 
       assert %Finding{state: "accepted", closed_by_person: true} = finding(work_item, 1)
@@ -665,7 +665,7 @@ defmodule Apiary.Stages.FindingsTest do
                 {:open_approval_findings,
                  %{stage_id: @build, stage: "Build", findings: ["f1"], count: 1}}}
 
-      assert Stages.starts(work_item, {:move, @verify}) == :none
+      assert Stages.starts_in(work_item, {:move, @verify}) == :none
       assert reload(work_item).stage_id == @build
       assert %Finding{state: "open"} = finding(work_item, 1)
     end

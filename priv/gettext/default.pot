@@ -11453,6 +11453,11 @@ msgstr ""
 msgid "From"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "From %{stage} on, runs can change only the criteria you tick. Tick none if your note changes no criterion."
+msgstr ""
+
 #: lib/apiary_web/live/integration_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "From a release…"
@@ -21317,7 +21322,7 @@ msgstr ""
 
 #: lib/apiary_web/components/spend_dialog.ex
 #, elixir-autogen, elixir-format
-msgid "Starts a run of %{workflow} on %{machine}. The run uses model tokens."
+msgid "Starts %{stage}: a run of %{workflow} on %{machine}. The run uses model tokens."
 msgstr ""
 
 #: lib/apiary_web/components/spend_dialog.ex

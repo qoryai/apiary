@@ -5526,6 +5526,24 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert track_draft(view) == nil
     end
 
+    # Explore proposed Fast track, which passes Shape over; the member picks Standard, on
+    # which Shape runs.
+    test "the dialog of Approve names the run on the track that the member picks", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = at_explore_gate!(scope)
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number, "/explore"))
+      pick(view, "standard")
+      view |> element("#work-item-step-go") |> render_click()
+
+      assert has_element?(view, "#spend-dialog-line", "Starts Shape: a run of shape-a-ticket")
+      view |> form("#spend-dialog-form") |> render_submit()
+
+      assert %{workflow: "shape-a-ticket", stage_id: @shape} = newest_run(work_item)
+    end
+
     test "a reader who may only confirm picks a track on the step card, and Approve records it",
          %{conn: conn, scope: scope} do
       work_item = at_explore_gate!(scope)
@@ -7377,8 +7395,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       # passes it over again and starts no run.
       work_item = at_shape!(scope)
       assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = work_item
-      assert Stages.starts(work_item, :request_changes) == :none
-      assert Stages.starts(work_item, :request_changes, true) == {:run, "build-it"}
+      assert Stages.starts_in(work_item, :request_changes) == :none
+      assert Stages.starts_in(work_item, :request_changes, true) == {:run, "build-it", "Shape"}
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number))
       view |> element("#work-item-stage-gate-ask-changes") |> render_click()
@@ -7411,6 +7429,99 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
                  "Add a note that says what to change."
       end
 
+      assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = reload(work_item)
+    end
+  end
+
+  describe "the spend's line of Approve and Move back on a stage's tab" do
+    @people_gate %{"kind" => "person", "approvers" => "members"}
+
+    # Build with `sequence`, no inputs and no outputs, and a gate of every member.
+    defp build_with(sequence),
+      do: %{"inputs" => [], "outputs" => [], "sequence" => sequence, "gate" => @people_gate}
+
+    test "Approve with a track names the run on that track, which the dialog starts", %{
+      conn: conn,
+      scope: scope
+    } do
+      tracks = ["standard", "fast-track"]
+
+      process!(
+        scope,
+        %{"gate" => Map.put(@people_gate, "tracks", tracks)},
+        build_with([
+          %{"workflow" => "build-it", "when" => %{"track" => "fast-track"}},
+          %{"workflow" => "shape-a-ticket"}
+        ]),
+        %{},
+        %{"tracks" => tracks}
+      )
+
+      work_item = at_gate!(scope)
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
+
+      view
+      |> form("#work-item-stage-gate-approve")
+      |> render_submit(%{"track" => "fast-track"})
+
+      assert has_element?(view, "#spend-dialog-line", "Starts Build: a run of build-it")
+      view |> form("#spend-dialog-form") |> render_submit()
+
+      assert %{workflow: "build-it", stage_id: @build} = newest_run(work_item)
+    end
+
+    # Shape approves itself. The note of the escalation's Move back stays open until Build
+    # is approved, so Build's build-it runs on it; a member's move's note would close with
+    # Shape's approval.
+    test "the escalation's Move back names the run that its note starts", %{
+      conn: conn,
+      scope: scope
+    } do
+      process!(
+        scope,
+        %{"sequence" => [], "gate" => %{"kind" => "none"}, "outputs" => []},
+        build_with([
+          %{"workflow" => "build-it", "when" => %{"feedback" => "new"}},
+          %{"workflow" => "shape-a-ticket"}
+        ])
+      )
+
+      work_item = at_shape!(scope)
+      assert %{workflow: "shape-a-ticket", stage_id: @build} = newest_run(work_item)
+      work_item = stopped!(work_item)
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
+
+      view
+      |> form("#work-item-stage-escalation-form", %{
+        "note" => "Use the new format.",
+        "stage" => @shape
+      })
+      |> render_submit(%{"how" => "move_back"})
+
+      assert has_element?(view, "#spend-dialog-line", "Starts Build: a run of build-it")
+      view |> form("#spend-dialog-form", %{"note" => "Use the new format."}) |> render_submit()
+
+      assert %{workflow: "build-it", stage_id: @build} = newest_run(work_item)
+    end
+
+    test "a move to a later stage opens no dialog: the act refuses it", %{
+      conn: conn,
+      scope: scope
+    } do
+      process!(scope, %{}, build_with([%{"workflow" => "build-it"}]))
+      work_item = at_gate!(scope)
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
+
+      render_hook(view, "stage_move", %{
+        "number" => Integer.to_string(work_item.number),
+        "seen" => @shape,
+        "stage" => @build,
+        "note" => ""
+      })
+
+      refute has_element?(view, "#spend-dialog")
       assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = reload(work_item)
     end
   end

@@ -182,7 +182,8 @@ defmodule Apiary.WorkflowEndToEndTest do
              "slug" => "explore",
              "round" => 1,
              "rounds" => nil,
-             "state" => "running"
+             "state" => "running",
+             "criteria_locked" => false
            }
 
     assert snapshot["inputs"] == []
@@ -339,7 +340,9 @@ defmodule Apiary.WorkflowEndToEndTest do
              "slug" => "build",
              "round" => 1,
              "rounds" => 3,
-             "state" => "running"
+             "state" => "running",
+             # Shape, before Build, lists the acceptance criteria among its outputs.
+             "criteria_locked" => true
            }
 
     assert snapshot["inputs"] == [

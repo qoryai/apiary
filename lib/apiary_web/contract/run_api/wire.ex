@@ -63,6 +63,9 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
     with {:ok, inputs} <- explore do
       status = Boundary.status(work_item)
       stage = get(status, :stage)
+      stage_id = stage_value(stage, :id)
+      # The process document, read once for the stage's slug and lock; nil in no stage.
+      document = if stage_id, do: Boundary.process_document(work_item)
 
       {:ok,
        object(
@@ -84,12 +87,13 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
             ])},
            {"stage",
             object([
-              {"id", stage_value(stage, :id) || Boundary.stage_id(dispatch_run)},
+              {"id", stage_id || Boundary.stage_id(dispatch_run)},
               {"name", stage_value(stage, :name)},
-              {"slug", slug(work_item, stage_value(stage, :id))},
+              {"slug", slug(document, stage_id)},
               {"round", get(status, :round)},
               {"rounds", get(status, :rounds)},
-              {"state", text(get(status, :state))}
+              {"state", text(get(status, :state))},
+              {"criteria_locked", Boundary.criteria_locked?(document, stage_id)}
             ])},
            {"inputs", Enum.map(Boundary.inputs(work_item) || [], &input/1)},
            {"outputs", Enum.map(get(status, :outputs) || [], &output/1)},
@@ -123,11 +127,10 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   end
 
   # The name of the work item's stage in the run contract, the one POST findings takes
-  # (`Apiary.Findings.stage_name/2`); nil for a work item in no stage.
-  defp slug(_work_item, nil), do: nil
-
-  defp slug(work_item, stage_id),
-    do: Findings.stage_name(Boundary.process_document(work_item), stage_id)
+  # (`Apiary.Findings.stage_name/2`) in the work item's process document; nil for a work
+  # item in no stage.
+  defp slug(_document, nil), do: nil
+  defp slug(document, stage_id), do: Findings.stage_name(document, stage_id)
 
   # The stage as `Apiary.Stages.status/1` returns it: the stage of the process document,
   # a map with its `id` and `name`, or its name alone.

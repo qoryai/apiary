@@ -12,6 +12,9 @@ defmodule Apiary.Stages.NoteCriteria do
   # `acceptance-criteria` `main` that no cancelled run wrote, when it is no withdrawal
   # (`acceptance-criteria.schema.json`). `validate/2` is the check of a note's ids against
   # them, at the time of the note.
+  #
+  # The page offers the boxes only at a stage where the criteria are locked (`locked?/2`),
+  # and `GET work-item` sends that as `stage.criteria_locked`.
   @moduledoc false
 
   import Ecto.Changeset,
@@ -22,6 +25,48 @@ defmodule Apiary.Stages.NoteCriteria do
   alias Apiary.WorkItems.WorkItem
 
   @pattern ~r/\Aac-[1-9][0-9]{0,3}\z/
+
+  # locked?/2 is whether the acceptance criteria are locked at the stage `stage_id` of a
+  # process version's document: the stage comes after the last stage, in the
+  # process's order, whose declared outputs list `acceptance-criteria`. With no such
+  # stage they are locked at no stage. The order is the document's, whatever track the
+  # work item is on, so a stage that a track skips still counts.
+  @doc false
+  @spec locked?(map | nil, String.t() | nil) :: boolean
+  def locked?(%{"stages" => stages}, stage_id) when is_list(stages) and is_binary(stage_id) do
+    stages = Enum.filter(stages, &is_map/1)
+    at = Enum.find_index(stages, &(&1["id"] == stage_id))
+    last = stages |> Enum.reverse() |> Enum.find_index(&writes_criteria?/1)
+
+    is_integer(at) and is_integer(last) and at > length(stages) - 1 - last
+  end
+
+  def locked?(_document, _stage_id), do: false
+
+  # locked_from/2 is the name of the first stage, in the document's order, from the stage
+  # `stage_id` on, where the criteria are locked (`locked?/2`): the name of `stage_id` where
+  # they are locked there; nil where they are locked nowhere after it.
+  @doc false
+  @spec locked_from(map | nil, String.t() | nil) :: String.t() | nil
+  def locked_from(%{"stages" => stages} = document, stage_id)
+      when is_list(stages) and is_binary(stage_id) do
+    stages
+    |> Enum.filter(&is_map/1)
+    |> Enum.drop_while(&(&1["id"] != stage_id))
+    |> Enum.find_value(&(locked?(document, &1["id"]) && &1["name"]))
+  end
+
+  def locked_from(_document, _stage_id), do: nil
+
+  defp writes_criteria?(stage) do
+    case stage["outputs"] do
+      outputs when is_list(outputs) ->
+        Enum.any?(outputs, &match?(%{"type" => "acceptance-criteria"}, &1))
+
+      _none ->
+        false
+    end
+  end
 
   @typedoc "A live criterion: its id (`ac-3`) and its text."
   @type criterion :: %{id: String.t(), text: String.t()}
