@@ -666,6 +666,18 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
                Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
     end
 
+    # Cancel is shared by Request changes' form, a comment's delete and Close work item…:
+    # it leaves the card's hint as it is.
+    test "Cancel of Close work item… leaves the card's hint", %{conn: conn, scope: scope} do
+      work_item = escalated!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      id = "work-item-stage-escalation-criteria"
+      assert hint(view, id) == @from_build
+      render_click(view, "ask_close", %{"number" => work_item.number})
+      render_click(view, "cancel_question", %{})
+      assert hint(view, id) == @from_build
+    end
+
     # The escalation's note goes to the escalated stage's run, whichever stage Move back's
     # list picks. Only the hint follows the pick: Explore's run changes any criterion.
     test "a stage picked in Move back's list leaves the boxes as they are",
@@ -954,8 +966,15 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
       work_item = at_gate!(scope)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
-      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
-      view |> form("#work-item-stage-gate-changes", %{"note" => " "}) |> render_submit()
+
+      # A blank note sent from a form the page has not opened since it loaded, as from
+      # a page that loaded again: the act opens the form with the error.
+      render_submit(view, "stage_request_changes", %{
+        "number" => work_item.number,
+        "seen" => @build,
+        "note" => " "
+      })
+
       assert has_element?(view, "#work-item-stage-gate-changes-note-error")
       assert hint(view, "work-item-stage-gate-changes-criteria") == @from_build
     end

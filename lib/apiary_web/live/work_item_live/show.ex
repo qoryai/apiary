@@ -993,16 +993,21 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   ## What a reader does
 
   @impl true
-  def handle_event("cancel_question", _params, socket),
-    do:
-      {:noreply,
-       assign(socket,
-         asking: nil,
-         deleting_comment: nil,
-         stage_asking: nil,
-         stage_error: nil,
-         note_locked_from: nil
-       )}
+  # Cancel of a question: of Request changes' form, a comment's delete, or Close work
+  # item…. The hint under the page's boxes is read again for the form closed: none at the
+  # gate, the escalation card's while escalated (`note_locked_from/5`).
+  def handle_event("cancel_question", _params, socket) do
+    %{row: row, flow: flow, note_criteria: criteria, stage_pick: pick} = socket.assigns
+
+    {:noreply,
+     assign(socket,
+       asking: nil,
+       deleting_comment: nil,
+       stage_asking: nil,
+       stage_error: nil,
+       note_locked_from: note_locked_from(row, flow, criteria, pick, nil)
+     )}
+  end
 
   def handle_event(event, params, socket) when event in @comment_events,
     do: Comments.handle_event(event, params, socket)
