@@ -395,7 +395,8 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                "slug" => "explore",
                "round" => 1,
                "rounds" => nil,
-               "state" => "running"
+               "state" => "running",
+               "criteria_locked" => false
              }
 
       assert body["inputs"] == []
@@ -747,7 +748,8 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                "slug" => nil,
                "round" => nil,
                "rounds" => nil,
-               "state" => nil
+               "state" => nil,
+               "criteria_locked" => false
              }
 
       assert body["inputs"] == []
@@ -787,7 +789,8 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
                "slug" => Apiary.Findings.stage_name(document, stage["id"]),
                "round" => 1,
                "rounds" => nil,
-               "state" => "running"
+               "state" => "running",
+               "criteria_locked" => false
              }
 
       assert body["outputs"] ==
@@ -4698,6 +4701,111 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
     @impl true
     def open(key) do
       with {:ok, path} <- Volume.open(key), do: {:ok, File.stream!(path, 65_536)}
+    end
+  end
+
+  describe "GET work-item stage.criteria_locked" do
+    @shape "st_p9w5cvh311"
+    @build "st_6ns22c4pav"
+
+    # A process version of the work item's workspace whose stages are `stages`, each
+    # `{id, name, output types}`; `criteria_locked/3` reads `stage.criteria_locked` with
+    # the work item in one of its stages, or in none for nil.
+    defp process!(ctx, stages) do
+      gate = %{"kind" => "person", "approvers" => "members"}
+
+      document = %{
+        "schema" => "qory.process/v1",
+        "machine" => "default",
+        "stages" =>
+          for {id, name, types} <- stages do
+            %{
+              "id" => id,
+              "name" => name,
+              "inputs" => [],
+              "sequence" => [],
+              "gate" => gate,
+              "outputs" => for(type <- types, do: %{"type" => type, "required" => false})
+            }
+          end
+      }
+
+      {:ok, version} = Apiary.Processes.save(ctx.scope, ctx.work_item_workspace, document)
+      version
+    end
+
+    defp criteria_locked(ctx, version, stage_id) do
+      placed =
+        if stage_id,
+          do: [stage_state: :running, stage_round: 1, stage_entry: 0],
+          else: [stage_state: nil, stage_round: nil, stage_entry: nil]
+
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
+          set: [process_version_id: version.id, stage_id: stage_id] ++ placed
+        )
+
+      json_response(read(ctx, "/work-item"), 200)["stage"]["criteria_locked"]
+    end
+
+    test "is true only after the last stage whose outputs list the acceptance criteria", ctx do
+      stages = [
+        {@explore, "Explore", ["proposal"]},
+        {@shape, "Shape", ["acceptance-criteria"]},
+        {@build, "Build", ["screenshot"]}
+      ]
+
+      version = process!(ctx, stages)
+      assert criteria_locked(ctx, version, @explore) == false
+      assert criteria_locked(ctx, version, @shape) == false
+      assert criteria_locked(ctx, version, @build) == true
+    end
+
+    test "follows the work item's process version, not the workspace's current one", ctx do
+      # The work item stays on the version where Shape writes the criteria; the current
+      # version moves the writer to Build.
+      older =
+        process!(ctx, [
+          {@explore, "Explore", ["proposal"]},
+          {@shape, "Shape", ["acceptance-criteria"]},
+          {@build, "Build", ["screenshot"]}
+        ])
+
+      current =
+        process!(ctx, [
+          {@explore, "Explore", ["proposal"]},
+          {@shape, "Shape", []},
+          {@build, "Build", ["acceptance-criteria"]}
+        ])
+
+      assert Apiary.Processes.current(ctx.work_item_workspace).id == current.id
+      assert criteria_locked(ctx, older, @build) == true
+      assert criteria_locked(ctx, current, @build) == false
+    end
+
+    test "is false for a work item in no stage", ctx do
+      stages = [{@explore, "Explore", ["acceptance-criteria"]}, {@build, "Build", []}]
+      assert criteria_locked(ctx, process!(ctx, stages), nil) == false
+    end
+
+    test "follows the outputs, not the stage names", ctx do
+      stages = [
+        {@explore, "Build", []},
+        {@shape, "Draft", ["acceptance-criteria"]},
+        {@build, "Explore", []}
+      ]
+
+      version = process!(ctx, stages)
+      assert criteria_locked(ctx, version, @explore) == false
+      assert criteria_locked(ctx, version, @build) == true
+    end
+
+    test "is false at every stage when no stage lists the acceptance criteria", ctx do
+      stages = [{@explore, "Explore", ["proposal"]}, {@build, "Build", ["screenshot"]}]
+
+      version = process!(ctx, stages)
+      assert criteria_locked(ctx, version, @explore) == false
+      assert criteria_locked(ctx, version, @build) == false
     end
   end
 end

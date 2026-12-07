@@ -3052,7 +3052,7 @@ defmodule Apiary.StagesTest do
       assert %{missing_outputs: ["walkthrough"], gate: %{approvable?: false}} =
                Stages.status(work_item, scope)
 
-      assert Stages.starts(work_item, :approve) == :none
+      assert Stages.starts_in(work_item, :approve) == :none
 
       assert Stages.approve(scope, work_item, nil, expect_stage: @shape) ==
                {:error, {:outputs_not_written, ["walkthrough"]}}
@@ -3077,7 +3077,7 @@ defmodule Apiary.StagesTest do
       assert %WorkItem{stage_entry: 0} = work_item
       assert %Escalation{cause: :run_stopped} = escalation(work_item)
       assert %{missing_outputs: ["proposal"], accept_needs: []} = Stages.status(work_item, scope)
-      assert Stages.starts(work_item, :accept) == {:run, "triage-review"}
+      assert Stages.starts_in(work_item, :accept) == {:run, "triage-review", "Explore"}
 
       assert {:ok, %WorkItem{stage_state: :running, stage_entry: 1}} =
                Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @explore)
@@ -3089,7 +3089,7 @@ defmodule Apiary.StagesTest do
       assert %{missing_outputs: ["proposal"], accept_needs: ["proposal"]} =
                Stages.status(work_item, scope)
 
-      assert Stages.starts(work_item, :accept) == :none
+      assert Stages.starts_in(work_item, :accept) == :none
 
       assert Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @explore) ==
                {:error, :invalid}
@@ -3200,7 +3200,7 @@ defmodule Apiary.StagesTest do
          %{scope: scope} do
       work_item =
         at_verify!(scope, nil, fn work_item ->
-          assert Stages.starts(work_item, :approve) == {:run, "verify-a-ticket"}
+          assert Stages.starts_in(work_item, :approve) == {:run, "verify-a-ticket", "Verify"}
         end)
 
       assert %WorkItem{stage_id: @verify, stage_state: :running, stage_entry: 1} = work_item
@@ -3240,7 +3240,7 @@ defmodule Apiary.StagesTest do
          %{scope: scope} do
       work_item =
         at_verify!(scope, "# Scenario 1", fn work_item ->
-          assert Stages.starts(work_item, :approve) == {:run, "capture-demos"}
+          assert Stages.starts_in(work_item, :approve) == {:run, "capture-demos", "Verify"}
         end)
 
       assert %WorkItem{stage_id: @verify, stage_state: :running, stage_entry: 0} = work_item
@@ -3254,7 +3254,7 @@ defmodule Apiary.StagesTest do
     test "a version of demo-scenarios with one file of 0 bytes does not count", %{scope: scope} do
       work_item =
         at_verify!(scope, "", fn work_item ->
-          assert Stages.starts(work_item, :approve) == {:run, "verify-a-ticket"}
+          assert Stages.starts_in(work_item, :approve) == {:run, "verify-a-ticket", "Verify"}
         end)
 
       assert [%{size: 0}] = hd(versions(work_item, "demo-scenarios")).files
@@ -3295,7 +3295,7 @@ defmodule Apiary.StagesTest do
       work_item =
         two_gates!(scope, %{"kind" => "person", "approvers" => "members"}, "# Scenario 1")
 
-      assert Stages.starts(work_item, :approve) == {:run, "review-scenarios"}
+      assert Stages.starts_in(work_item, :approve) == {:run, "review-scenarios", "Review"}
       {:ok, _work_item} = Stages.approve(scope, reload(work_item), nil, expect_stage: @shape)
 
       # Review's run stores a version of 0 bytes, and Review's gate none passes.
@@ -3401,7 +3401,8 @@ defmodule Apiary.StagesTest do
 
       # Request changes runs the sequence again: capture-demos passed after Scenario 1 was
       # stored, so it does not run; no key and no new version.
-      assert Stages.starts(work_item, :request_changes, true) == {:run, "verify-a-ticket"}
+      assert Stages.starts_in(work_item, :request_changes, true) ==
+               {:run, "verify-a-ticket", "Verify"}
 
       {:ok, again} =
         Stages.request_changes(scope, work_item, "Look again.", nil, expect_stage: @verify)
@@ -3424,7 +3425,7 @@ defmodule Apiary.StagesTest do
       again = end_run!(again, passed_with("# Scenario 2"))
       assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = again
 
-      assert Stages.starts(again, :request_changes, true) == {:run, "capture-demos"}
+      assert Stages.starts_in(again, :request_changes, true) == {:run, "capture-demos", "Verify"}
 
       {:ok, third} =
         Stages.request_changes(scope, again, "And again.", nil, expect_stage: @verify)
@@ -3455,7 +3456,8 @@ defmodule Apiary.StagesTest do
       assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = work_item
 
       # capture-demos has no pass that counts, so the scenarios are still new to it.
-      assert Stages.starts(work_item, :request_changes, true) == {:run, "capture-demos"}
+      assert Stages.starts_in(work_item, :request_changes, true) ==
+               {:run, "capture-demos", "Verify"}
     end
 
     test "a page reads a stage with the condition while a verdict cannot be read; a click's check raises",
@@ -3485,7 +3487,7 @@ defmodule Apiary.StagesTest do
       assert Stages.inputs(work_item) == []
 
       assert_raise Stages.VerdictUnreadable, fn ->
-        Stages.starts(work_item, :request_changes, true)
+        Stages.starts_in(work_item, :request_changes, true)
       end
     end
 
@@ -3575,7 +3577,8 @@ defmodule Apiary.StagesTest do
       assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = work_item
 
       # Scenario 1 is older than capture-demos' run, but the run did not pass.
-      assert Stages.starts(work_item, :request_changes, true) == {:run, "capture-demos"}
+      assert Stages.starts_in(work_item, :request_changes, true) ==
+               {:run, "capture-demos", "Verify"}
 
       {:ok, again} =
         Stages.request_changes(scope, work_item, "Look again.", nil, expect_stage: @verify)
@@ -3607,7 +3610,8 @@ defmodule Apiary.StagesTest do
       work_item = work_item |> end_run!(verdict("passed")) |> end_run!(verdict("passed"))
       assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = work_item
 
-      assert Stages.starts(work_item, :request_changes, true) == {:run, "verify-a-ticket"}
+      assert Stages.starts_in(work_item, :request_changes, true) ==
+               {:run, "verify-a-ticket", "Verify"}
 
       # The process was edited, and another workflow now sits at entry 0.
       {1, _rows} =
@@ -3618,7 +3622,8 @@ defmodule Apiary.StagesTest do
           set: [workflow: "old-workflow"]
         )
 
-      assert Stages.starts(work_item, :request_changes, true) == {:run, "capture-demos"}
+      assert Stages.starts_in(work_item, :request_changes, true) ==
+               {:run, "capture-demos", "Verify"}
     end
 
     test "only the verdicts of the workflows with a changed condition are read", %{scope: scope} do
@@ -3646,7 +3651,8 @@ defmodule Apiary.StagesTest do
       on_exit(fn -> File.rename(path <> ".away", path) end)
 
       # The run of verify-a-ticket has no condition on it: its unreadable verdict is not read.
-      assert Stages.starts(work_item, :request_changes, true) == {:run, "verify-a-ticket"}
+      assert Stages.starts_in(work_item, :request_changes, true) ==
+               {:run, "verify-a-ticket", "Verify"}
     end
 
     test "an unless passes the entry over while the version is new", %{scope: scope} do
@@ -3873,6 +3879,197 @@ defmodule Apiary.StagesTest do
       assert Stages.notes(work_item) == []
       assert %DispatchRun{workflow: "plan-the-build", stage_entry: 1} = newest_run(work_item)
       assert [%{workflow: "triage-review", reason: "feedback"}] = Stages.skips(work_item)
+    end
+
+    # Approve at Shape's gate starts Build at plan-the-build, as the dialog reads it at the
+    # click (`Stages.starts_in/4`) and as the runner queues it.
+    defp approve_starts_plan!(scope, work_item) do
+      assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = work_item
+      starts = Stages.starts_in(work_item, :approve)
+      {:ok, work_item} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
+      assert %DispatchRun{workflow: "plan-the-build", stage_entry: 1} = newest_run(work_item)
+      assert starts == {:run, "plan-the-build", "Build"}
+    end
+
+    test "a comment of Run another round that Shape's next run handled is no feedback for Build",
+         %{scope: scope} do
+      feedback_process!(scope)
+      work_item = shaped_with_criteria!(scope)
+
+      {:ok, _work_item} =
+        WorkItems.another_round(scope, work_item, newest_run(work_item).attempt, %{
+          comment: "Keep the library at version 2."
+        })
+
+      assert %DispatchRun{workflow: "shape-a-ticket"} = newest_run(work_item)
+      approve_starts_plan!(scope, work_item |> reload() |> end_run!(&criteria_passed/2))
+    end
+
+    test "a note of Request changes that Shape's next run handled is no feedback for Build",
+         %{scope: scope} do
+      feedback_process!(scope)
+      work_item = shaped_with_criteria!(scope)
+
+      {:ok, work_item} =
+        Stages.request_changes(scope, work_item, "Keep the library at version 2.", nil,
+          expect_stage: @shape
+        )
+
+      approve_starts_plan!(scope, work_item |> reload() |> end_run!(&criteria_passed/2))
+    end
+
+    test "a note of Run another round at Shape's escalation that Shape's next run handled is no feedback for Build",
+         %{scope: scope} do
+      feedback_process!(scope)
+      work_item = take_in!(scope) |> end_run!(understood_result())
+      {:ok, _work_item} = WorkItems.confirm(scope, work_item, 1)
+
+      work_item =
+        work_item |> reload() |> end_run!(verdict("escalate", [again("The version is open.")]))
+
+      assert %WorkItem{stage_id: @shape, stage_state: :escalated} = work_item
+
+      # Run another round runs Shape again: the dialog names Shape.
+      assert Stages.starts_in(work_item, :another_round, true) ==
+               {:run, "shape-a-ticket", "Shape"}
+
+      {:ok, work_item} =
+        Stages.resolve_escalation(scope, work_item, :another_round, "Keep version 2.",
+          expect_stage: @shape
+        )
+
+      approve_starts_plan!(scope, work_item |> reload() |> end_run!(&criteria_passed/2))
+    end
+
+    # The approval closes every note of Shape, also one that no run handled.
+    test "a note of Shape that no run handled is no feedback for Build once Shape is approved",
+         %{scope: scope} do
+      feedback_process!(scope)
+      work_item = shaped_with_criteria!(scope)
+
+      {:ok, work_item} =
+        Stages.request_changes(scope, work_item, "Keep the library at version 2.", nil,
+          expect_stage: @shape
+        )
+
+      work_item = work_item |> reload() |> end_run!(nil)
+      assert %WorkItem{stage_id: @shape, stage_state: :escalated} = work_item
+
+      {:ok, work_item} =
+        Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @shape)
+
+      approve_starts_plan!(scope, reload(work_item))
+    end
+
+    # Shape with the gate none: Accept as it is at Shape's end approves Shape, which closes
+    # its notes, and enters Build.
+    test "Accept as it is at the end of Shape with the gate none closes Shape's notes for Build",
+         %{scope: scope} do
+      save!(scope, [
+        explore_stage(),
+        stage(@shape, "Shape", [%{"workflow" => "shape-a-ticket"}], %{
+          "outputs" => [%{"type" => "acceptance-criteria", "required" => false}],
+          "gate" => %{"kind" => "none"}
+        }),
+        stage(@build, "Build", [
+          %{"workflow" => "triage-review", "when" => %{"feedback" => "new"}},
+          %{"workflow" => "plan-the-build", "when" => @changed_criteria},
+          %{"workflow" => "implement-changes"}
+        ])
+      ])
+
+      escalated = fn run, registered ->
+        {:ok, _version} =
+          Artifacts.push(
+            {:run, run},
+            Repo.get!(WorkItem, run.work_item_id),
+            "acceptance-criteria",
+            criteria(),
+            stage_id: run.stage_id
+          )
+
+        verdict("escalate", [again("The version is open.")]).(run, registered)
+      end
+
+      work_item = take_in!(scope) |> end_run!(understood_result())
+      {:ok, _work_item} = WorkItems.confirm(scope, work_item, 1)
+      work_item = work_item |> reload() |> end_run!(escalated)
+
+      {:ok, work_item} =
+        Stages.resolve_escalation(scope, work_item, :another_round, "Keep version 2.",
+          expect_stage: @shape
+        )
+
+      work_item = work_item |> reload() |> end_run!(escalated)
+      assert %WorkItem{stage_id: @shape, stage_state: :escalated} = work_item
+
+      starts = Stages.starts_in(work_item, :accept)
+      accept = Stages.accept_starts(work_item)
+
+      {:ok, work_item} =
+        Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @shape)
+
+      assert %DispatchRun{workflow: "plan-the-build", stage_id: @build} = newest_run(work_item)
+      assert starts == {:run, "plan-the-build", "Build"}
+      assert %{run: {:run, "plan-the-build", "Build"}, approves: true} = accept
+    end
+
+    # The process of `feedback_process!/1` with Review between Shape and Build, `review`
+    # merged into it: Review runs review-scenarios.
+    defp review_between!(scope, review) do
+      save!(scope, [
+        explore_stage(),
+        stage(@shape, "Shape", [%{"workflow" => "shape-a-ticket"}], %{
+          "outputs" => [%{"type" => "acceptance-criteria", "required" => false}]
+        }),
+        stage(@verify, "Review", [%{"workflow" => "review-scenarios"}], review),
+        stage(@build, "Build", [
+          %{"workflow" => "triage-review", "when" => %{"feedback" => "new"}},
+          %{"workflow" => "plan-the-build", "when" => @changed_criteria},
+          %{"workflow" => "implement-changes"}
+        ])
+      ])
+    end
+
+    # The work item at Shape's gate with a note of Request changes that no run handled.
+    defp shape_note_unhandled!(scope) do
+      work_item = shaped_with_criteria!(scope)
+
+      {:ok, work_item} =
+        Stages.request_changes(scope, work_item, "Keep the library at version 2.", nil,
+          expect_stage: @shape
+        )
+
+      work_item = work_item |> reload() |> end_run!(nil)
+
+      {:ok, work_item} =
+        Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @shape)
+
+      reload(work_item)
+    end
+
+    test "Approve past a stage that is passed over closes Shape's notes for Build",
+         %{scope: scope} do
+      # Shape's criteria pass Review over.
+      review_between!(scope, %{"unless" => %{"input" => "acceptance-criteria"}})
+      work_item = shape_note_unhandled!(scope)
+
+      approve_starts_plan!(scope, work_item)
+      refute Enum.any?(runs(work_item), &(&1.stage_id == @verify))
+    end
+
+    # Review with the gate none and no workflow that runs: Approve at Shape enters Review,
+    # which approves itself and enters Build.
+    test "Approve into a stage with the gate none that approves itself closes Shape's notes for Build",
+         %{scope: scope} do
+      review_between!(scope, %{"gate" => %{"kind" => "none"}, "sequence" => []})
+      work_item = shape_note_unhandled!(scope)
+
+      approve_starts_plan!(scope, work_item)
+      refute Enum.any?(runs(work_item), &(&1.stage_id == @verify))
+
+      assert [%GateDecision{automatic: true}] =
+               Enum.filter(decisions(work_item), &(&1.stage_id == @verify))
     end
   end
 
@@ -4217,7 +4414,7 @@ defmodule Apiary.StagesTest do
         reload(work_item) |> end_run!(nil, %{exit_state: "failed", outcome_state: "failed"})
 
       assert %WorkItem{stage_state: :escalated, stage_entry: 1} = work_item
-      assert Stages.starts(work_item, :another_round) == {:run, "plan-the-build"}
+      assert Stages.starts_in(work_item, :another_round) == {:run, "plan-the-build", "Build"}
 
       work_item = round!(scope, work_item, nil)
 
@@ -4240,26 +4437,92 @@ defmodule Apiary.StagesTest do
     } do
       # At Build's gate: Request changes and a move into Build.
       work_item = at_build_gate!(scope)
-      assert Stages.starts(work_item, :request_changes) == :none
-      assert Stages.starts(work_item, :request_changes, true) == {:run, "triage-review"}
-      assert Stages.starts(work_item, {:move, @build}) == {:run, "implement-changes"}
-      assert Stages.starts(work_item, {:move, @build}, true) == {:run, "triage-review"}
+      assert Stages.starts_in(work_item, :request_changes) == :none
+
+      assert Stages.starts_in(work_item, :request_changes, true) ==
+               {:run, "triage-review", "Build"}
+
+      assert Stages.starts_in(work_item, {:move, @build}) == {:run, "implement-changes", "Build"}
+
+      assert Stages.starts_in(work_item, {:move, @build}, true) ==
+               {:run, "triage-review", "Build"}
 
       # At the round limit: Run another round, with and without a note.
       work_item = round_limit_item!(scope)
-      assert Stages.starts(work_item, :another_round) == {:run, "implement-changes"}
-      assert Stages.starts(work_item, :another_round, true) == {:run, "triage-review"}
-      assert Stages.starts(work_item, :accept, true) == Stages.starts(work_item, :accept)
+      assert Stages.starts_in(work_item, :another_round) == {:run, "implement-changes", "Build"}
+      assert Stages.starts_in(work_item, :another_round, true) == {:run, "triage-review", "Build"}
+      assert Stages.starts_in(work_item, :accept, true) == Stages.starts_in(work_item, :accept)
 
       # Questions with no escalation: answers alone, and answers with a comment.
       work_item = in_build!(scope) |> end_run!(asking("Which export format?", false))
-      assert Stages.starts(work_item, :next_run) == {:run, "plan-the-build"}
-      assert Stages.starts(work_item, :next_run, true) == {:run, "triage-review"}
+      assert Stages.starts_in(work_item, :next_run) == {:run, "plan-the-build", "Build"}
+      assert Stages.starts_in(work_item, :next_run, true) == {:run, "triage-review", "Build"}
 
       # An answer to an escalation's question.
       work_item = in_build!(scope) |> end_run!(asking("Which export format?", true))
       assert %Escalation{resolved_at: nil} = escalation(work_item)
-      assert Stages.starts(work_item, :next_run) == {:run, "triage-review"}
+      assert Stages.starts_in(work_item, :next_run) == {:run, "triage-review", "Build"}
+    end
+
+    # Explore; Shape with the gate none and no workflow, which approves itself when it is
+    # entered; Build, whose triage-review runs on new feedback. The work item in Build,
+    # which ran implement-changes.
+    defp in_build_after_shape_none!(scope) do
+      save!(scope, [
+        explore_stage(),
+        stage(@shape, "Shape", [], %{"gate" => %{"kind" => "none"}}),
+        stage(@build, "Build", [
+          %{"workflow" => "triage-review", "when" => %{"feedback" => "new"}},
+          %{"workflow" => "implement-changes"}
+        ])
+      ])
+
+      work_item = take_in!(scope) |> end_run!(understood_result())
+      {:ok, _work_item} = WorkItems.confirm(scope, work_item, 1)
+      work_item = reload(work_item)
+      assert %DispatchRun{workflow: "implement-changes", stage_id: @build} = newest_run(work_item)
+      work_item
+    end
+
+    # The note of a move closes when the stage the move went to is approved: Shape approves
+    # itself, so Build reads no feedback.
+    test "a move with a note into a stage that approves itself starts the run the dialog reads",
+         %{scope: scope} do
+      work_item = in_build_after_shape_none!(scope) |> end_run!(verdict("passed"))
+      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
+      before = newest_run(work_item)
+
+      starts = Stages.starts_in(work_item, {:move, @shape}, true)
+
+      {:ok, moved} =
+        Stages.move(scope, work_item, @shape, "Use the new format.", expect_stage: @build)
+
+      assert %DispatchRun{workflow: "implement-changes", stage_id: @build} =
+               run = newest_run(moved)
+
+      assert run.id != before.id
+      assert starts == {:run, "implement-changes", "Build"}
+    end
+
+    # The note of the escalation's Move back is the escalation's, which closes only when
+    # Build is approved: Build reads it as feedback after Shape approves itself.
+    test "the escalation's Move back with a note into a stage that approves itself starts the run the dialog reads",
+         %{scope: scope} do
+      work_item =
+        in_build_after_shape_none!(scope)
+        |> end_run!(verdict("escalate", [again("A server check reads it.")]))
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+
+      starts = Stages.starts_in(work_item, {:move_back, @shape}, true)
+
+      {:ok, moved} =
+        Stages.resolve_escalation(scope, work_item, {:move_back, @shape}, "Use the new format.",
+          expect_stage: @build
+        )
+
+      assert %DispatchRun{workflow: "triage-review", stage_id: @build} = newest_run(moved)
+      assert starts == {:run, "triage-review", "Build"}
     end
   end
 
@@ -5547,6 +5810,34 @@ defmodule Apiary.StagesTest do
       {:ok, back} = Stages.move(scope, reload(third), @explore, nil, expect_stage: @shape)
       assert %WorkItem{stage_id: @explore} = back
       assert Enum.map(decisions(back), & &1.track) == ["standard", nil]
+    end
+
+    # The move records the proposed track, Fast track, on which Shape runs write-spec in
+    # place of shape-a-ticket.
+    test "the read of a move forward past a gate that offers tracks is the run on the track it records",
+         %{scope: scope} do
+      document = %{
+        "schema" => "qory.process/v1",
+        "machine" => "default",
+        "tracks" => @tracks,
+        "stages" => [
+          explore_stage(offering(["standard", "fast-track"])),
+          stage(@shape, "Shape", [
+            %{"workflow" => "shape-a-ticket", "unless" => %{"track" => "fast-track"}},
+            %{"workflow" => "write-spec"}
+          ])
+        ]
+      }
+
+      {:ok, _version} = Processes.save(scope, scope.workspace, document)
+
+      work_item = take_in!(scope) |> end_run!(proposing("fast-track"))
+      starts = Stages.starts_in(work_item, {:move, @shape})
+
+      {:ok, moved} = Stages.move(scope, work_item, @shape, nil, expect_stage: @explore)
+
+      assert %DispatchRun{workflow: "write-spec", stage_id: @shape} = newest_run(moved)
+      assert starts == {:run, "write-spec", "Shape"}
     end
 
     test "after a move back, a track that skips a stage the work item went through is refused",
@@ -7116,7 +7407,7 @@ defmodule Apiary.StagesTest do
     } do
       # The failed run pushed no proposal, which Explore requires.
       assert Stages.missing_outputs(work_item) == ["proposal"]
-      assert Stages.starts(work_item, :accept) == :none
+      assert Stages.starts_in(work_item, :accept) == :none
 
       assert Stages.resolve_escalation(scope, work_item, :accept, nil,
                expect_stage: reload(work_item).stage_id
@@ -7749,7 +8040,8 @@ defmodule Apiary.StagesTest do
       assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = work_item
 
       # With a note too, Request changes at Verify's gate returns the work item to Build.
-      assert Stages.starts(work_item, :request_changes, true) == {:run, "triage-review"}
+      assert Stages.starts_in(work_item, :request_changes, true) ==
+               {:run, "triage-review", "Build"}
 
       assert {:ok, %WorkItem{stage_id: @build, stage_state: :running, stage_entry: 0}} =
                Stages.request_changes(scope, work_item, "Drop the CSV option.", nil,
@@ -7771,7 +8063,8 @@ defmodule Apiary.StagesTest do
       work_item = end_run!(work_item, verdict("passed"))
       assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = work_item
 
-      assert Stages.starts(work_item, :request_changes, true) == {:run, "triage-review"}
+      assert Stages.starts_in(work_item, :request_changes, true) ==
+               {:run, "triage-review", "Build"}
 
       assert {:ok, %WorkItem{stage_id: @build, stage_state: :running, stage_entry: 0}} =
                Stages.request_changes(scope, work_item, "Drop the CSV option.", nil,
@@ -8968,6 +9261,19 @@ defmodule Apiary.StagesTest do
     defp switch(scope, work_item, track),
       do: Stages.resolve_escalation(scope, work_item, {:switch, track}, nil, expect_stage: @build)
 
+    # On Fast track Shape was passed over. A person's move into Shape runs it: the stage's
+    # condition does not pass it over.
+    test "a move back into a stage that was passed over starts the run the dialog reads",
+         %{scope: scope} do
+      work_item = escalated_in_build!(scope, "fast-track")
+      starts = Stages.starts_in(work_item, {:move, @shape})
+
+      {:ok, moved} = Stages.move(scope, work_item, @shape, nil, expect_stage: @build)
+
+      assert %DispatchRun{workflow: "shape-a-ticket", stage_id: @shape} = newest_run(moved)
+      assert starts == {:run, "shape-a-ticket", "Shape"}
+    end
+
     test "Switch to Standard records the track and starts the first stage that runs it",
          %{scope: scope} do
       work_item = escalated_in_build!(scope, "fast-track")
@@ -8984,7 +9290,8 @@ defmodule Apiary.StagesTest do
              ] =
                Stages.switch_tracks(work_item)
 
-      assert Stages.starts(work_item, {:switch, "standard"}) == {:run, "shape-a-ticket"}
+      assert Stages.starts_in(work_item, {:switch, "standard"}) ==
+               {:run, "shape-a-ticket", "Shape"}
 
       assert {:ok, %WorkItem{stage_id: @shape, stage_state: :running}} =
                switch(scope, work_item, "standard")
@@ -9087,7 +9394,7 @@ defmodule Apiary.StagesTest do
       assert switch(scope, work_item, "fast-track") == {:error, {:already_on, "Fast track"}}
 
       for track <- ["express", "fast-track"],
-          do: assert(Stages.starts(work_item, {:switch, track}) == :none)
+          do: assert(Stages.starts_in(work_item, {:switch, track}) == :none)
 
       assert %WorkItem{stage_id: @build, stage_state: :escalated} = reload(work_item)
       assert %Escalation{resolution: nil} = escalation(work_item)
@@ -9255,7 +9562,7 @@ defmodule Apiary.StagesTest do
 
       # Fast track would pass Shape over, which already ran: no switch is offered.
       assert Stages.switch_tracks(escalated) == []
-      assert Stages.starts(escalated, {:switch, "fast-track"}) == :none
+      assert Stages.starts_in(escalated, {:switch, "fast-track"}) == :none
 
       # A switch from a page that still shows it is refused and writes nothing.
       before = decisions(escalated)
@@ -9339,7 +9646,7 @@ defmodule Apiary.StagesTest do
       work_item = escalated!(scope, "standard", @shape)
       expect = [expect_stage: @shape]
       assert Stages.switch_tracks(work_item) == []
-      assert Stages.starts(work_item, {:switch, "fast-track"}) == :none
+      assert Stages.starts_in(work_item, {:switch, "fast-track"}) == :none
 
       assert Stages.resolve_escalation(scope, work_item, {:switch, "fast-track"}, nil, expect) ==
                {:error, :invalid}
@@ -9412,7 +9719,7 @@ defmodule Apiary.StagesTest do
       switch_process!(scope)
       work_item = take_in!(scope)
       assert Stages.switch_tracks(work_item) == []
-      assert Stages.starts(work_item, {:switch, "standard"}) == :none
+      assert Stages.starts_in(work_item, {:switch, "standard"}) == :none
     end
   end
 
@@ -10750,7 +11057,7 @@ defmodule Apiary.StagesTest do
     defp loop_of(workflows),
       do: %{"loop" => %{"rounds" => 3, "body" => Enum.map(workflows, &%{"workflow" => &1})}}
 
-    test "the next entry: its workflow, the run that starts/2 finds", %{scope: scope} do
+    test "the next entry: its workflow, the run that starts_in/4 finds", %{scope: scope} do
       work_item =
         escalated_in_shape!(scope, [
           %{"workflow" => "shape-a-ticket"},
@@ -10758,11 +11065,12 @@ defmodule Apiary.StagesTest do
         ])
 
       assert %{accept_entry: "capture-demo"} = Stages.status(work_item, scope)
-      assert Stages.starts(work_item, :accept) == {:run, "capture-demo"}
+      assert Stages.starts_in(work_item, :accept) == {:run, "capture-demo", "Shape"}
       # At the click, the entry and the run come from one step.
       assert Stages.accept_starts(work_item) == %{
                entry: "capture-demo",
-               run: {:run, "capture-demo"}
+               run: {:run, "capture-demo", "Shape"},
+               approves: false
              }
     end
 
@@ -10787,7 +11095,8 @@ defmodule Apiary.StagesTest do
 
       assert Stages.accept_starts(work_item) == %{
                entry: "Second review",
-               run: {:run, "review-spec"}
+               run: {:run, "review-spec", "Shape"},
+               approves: false
              }
     end
 
@@ -10804,7 +11113,7 @@ defmodule Apiary.StagesTest do
 
       assert %WorkItem{stage_entry: 0, loop_entry: 0, stage_state: :escalated} = work_item
       assert %{accept_entry: "Plan the build"} = Stages.status(work_item, scope)
-      assert Stages.starts(work_item, :accept) == {:run, "plan-the-build"}
+      assert Stages.starts_in(work_item, :accept) == {:run, "plan-the-build", "Shape"}
     end
 
     test "every later entry held back, a required output missing: the loop the accept starts again",
@@ -10829,8 +11138,13 @@ defmodule Apiary.StagesTest do
       # capture-demos is passed over, the walkthrough check fails, and the loop runs its
       # next round: the button reads Start write-spec, the run that starts.
       assert %{accept_entry: "write-spec", accept_needs: []} = Stages.status(work_item, scope)
-      assert Stages.starts(work_item, :accept) == {:run, "write-spec"}
-      assert Stages.accept_starts(work_item) == %{entry: "write-spec", run: {:run, "write-spec"}}
+      assert Stages.starts_in(work_item, :accept) == {:run, "write-spec", "Shape"}
+
+      assert Stages.accept_starts(work_item) == %{
+               entry: "write-spec",
+               run: {:run, "write-spec", "Shape"},
+               approves: false
+             }
     end
 
     test "the next workflow not listed by the harness: that entry, which the stage waits for",
@@ -10844,8 +11158,13 @@ defmodule Apiary.StagesTest do
       :ok = Processes.record_declared(scope.workspace, ["shape-a-ticket"])
 
       assert %{accept_entry: "Film the demo"} = Stages.status(work_item, scope)
-      assert Stages.starts(work_item, :accept) == :none
-      assert Stages.accept_starts(work_item) == %{entry: "Film the demo", run: :none}
+      assert Stages.starts_in(work_item, :accept) == :none
+
+      assert Stages.accept_starts(work_item) == %{
+               entry: "Film the demo",
+               run: :none,
+               approves: false
+             }
 
       assert {:ok, %WorkItem{stage_state: :waiting_workflow, stage_entry: 1}} =
                Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @shape)
@@ -10867,7 +11186,7 @@ defmodule Apiary.StagesTest do
         ])
 
       assert %{accept_entry: "implement-the-change"} = Stages.status(work_item, scope)
-      assert Stages.starts(work_item, :accept) == {:run, "implement-the-change"}
+      assert Stages.starts_in(work_item, :accept) == {:run, "implement-the-change", "Shape"}
     end
 
     test "a named entry: its name from the process; the run is of its workflow", %{
@@ -10880,7 +11199,7 @@ defmodule Apiary.StagesTest do
         ])
 
       assert %{accept_entry: "Acceptance test run"} = Stages.status(work_item, scope)
-      assert Stages.starts(work_item, :accept) == {:run, "verify-a-ticket"}
+      assert Stages.starts_in(work_item, :accept) == {:run, "verify-a-ticket", "Shape"}
     end
 
     test "a later entry whose condition is not met is passed over", %{scope: scope} do
@@ -10892,14 +11211,14 @@ defmodule Apiary.StagesTest do
         ])
 
       assert %{accept_entry: "verify-a-ticket"} = Stages.status(work_item, scope)
-      assert Stages.starts(work_item, :accept) == {:run, "verify-a-ticket"}
+      assert Stages.starts_in(work_item, :accept) == {:run, "verify-a-ticket", "Shape"}
     end
 
     test "the last entry: none, as the accept takes the stage to its gate", %{scope: scope} do
       work_item = escalated_in_shape!(scope, [%{"workflow" => "shape-a-ticket"}])
 
       assert %{accept_entry: nil, accept_needs: []} = Stages.status(work_item, scope)
-      assert Stages.starts(work_item, :accept) == :none
+      assert Stages.starts_in(work_item, :accept) == :none
     end
 
     # Shape requires no output: the accept passes over every later entry, the checks
@@ -10912,7 +11231,7 @@ defmodule Apiary.StagesTest do
         ])
 
       assert %{accept_entry: nil} = Stages.status(work_item, scope)
-      assert Stages.starts(work_item, :accept) == :none
+      assert Stages.starts_in(work_item, :accept) == :none
     end
 
     test "a work item that is not escalated: none", %{scope: scope} do
@@ -11133,5 +11452,509 @@ defmodule Apiary.StagesTest do
       assert %Escalation{} = escalation(work_item)
       assert changes(adapter) == []
     end
+  end
+
+  describe "the read at the click and the run the act starts" do
+    # The run the act queued after `before`, as a read names it: `{:run, workflow,
+    # stage_name}`; :none for no new run.
+    defp queued_since(work_item, before) do
+      case newest_run(work_item) do
+        %DispatchRun{id: id} = run when is_nil(before) or id != before.id ->
+          version = Processes.version_for(reload(work_item))
+          {:run, run.workflow, Processes.stage(version, run.stage_id)["name"]}
+
+        _same ->
+          :none
+      end
+    end
+
+    # Reads what `act` would start on `work_item`, does it with `act!`, which succeeds, and
+    # compares the two.
+    defp read_then_act!(work_item, act, noted, opts, act!) do
+      before = newest_run(work_item)
+      starts = Stages.starts_in(work_item, act, noted, opts)
+      assert {:ok, _done} = act!.(reload(work_item))
+      assert starts == queued_since(work_item, before)
+      starts
+    end
+
+    # Reads what `act` would start on `work_item`, then does it with `act!`, which refuses
+    # it with `refusal`: the act queues no run, and the read names none.
+    defp read_then_refused!(work_item, act, noted, opts, act!, refusal) do
+      before = newest_run(work_item)
+      starts = Stages.starts_in(work_item, act, noted, opts)
+      assert act!.(reload(work_item)) == {:error, refusal}
+      assert queued_since(work_item, before) == :none
+      assert starts == :none
+    end
+
+    # Explore with the gate that offers both tracks; Shape with `sequence`, whose gate
+    # offers both too; Build.
+    defp two_gates!(scope, sequence) do
+      document = %{
+        "schema" => "qory.process/v1",
+        "machine" => "default",
+        "tracks" => @switch_tracks,
+        "stages" => [
+          explore_stage(offering(["standard", "fast-track"])),
+          stage(@shape, "Shape", sequence, offering(["standard", "fast-track"])),
+          stage(@build, "Build", [
+            %{"workflow" => "make-a-small-change", "when" => %{"track" => "fast-track"}},
+            %{"workflow" => "implement-changes"}
+          ])
+        ]
+      }
+
+      {:ok, _version} = Processes.save(scope, scope.workspace, document)
+    end
+
+    # The work item at Shape's gate, on the track that Explore's gate recorded.
+    defp at_tracked_shape_gate!(scope, track) do
+      work_item = take_in!(scope) |> end_run!(understood_result())
+      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: track)
+      work_item = work_item |> reload() |> end_run!(verdict("passed"))
+      assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = work_item
+      work_item
+    end
+
+    test "a move back reads the track the move leaves: it withdraws the track of a later gate",
+         %{scope: scope} do
+      two_gates!(scope, [
+        %{"workflow" => "write-spec", "when" => %{"track" => "fast-track"}},
+        %{"workflow" => "shape-a-ticket"}
+      ])
+
+      work_item = at_tracked_shape_gate!(scope, "standard")
+
+      {:ok, _moved} =
+        Stages.approve(scope, work_item, nil, track: "fast-track", expect_stage: @shape)
+
+      # On Fast track Build runs make-a-small-change, then implement-changes.
+      work_item =
+        work_item |> reload() |> end_run!(verdict("passed")) |> end_run!(verdict("passed"))
+
+      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
+      assert Stages.track(work_item) == "fast-track"
+
+      # The move withdraws Shape's approval and its Fast track: Shape runs on Standard.
+      assert {:run, "shape-a-ticket", "Shape"} =
+               read_then_act!(
+                 work_item,
+                 {:move, @shape},
+                 false,
+                 [],
+                 &Stages.move(scope, &1, @shape, nil, expect_stage: @build)
+               )
+    end
+
+    test "Confirm's read checks what Confirm checks: an output a later version requires does not stop it",
+         %{scope: scope} do
+      shape = stage(@shape, "Shape", [%{"workflow" => "shape-a-ticket"}])
+      save!(scope, [explore_stage(), shape])
+      work_item = take_in!(scope) |> end_run!(understood_result())
+
+      required = [
+        %{"type" => "proposal", "required" => true},
+        %{"type" => "walkthrough", "required" => true}
+      ]
+
+      version = save!(scope, [explore_stage(%{"outputs" => required}), shape])
+      {:ok, work_item} = Processes.assign(scope, work_item, version)
+
+      assert Stages.starts_in(work_item, :approve) == :none
+
+      assert {:run, "shape-a-ticket", "Shape"} =
+               read_then_act!(
+                 work_item,
+                 :confirm,
+                 false,
+                 [attempt: 1],
+                 &WorkItems.confirm(scope, &1, 1)
+               )
+    end
+
+    test "the escalation's Move back into a stage that was passed over runs it", %{scope: scope} do
+      work_item = escalated_in_build!(scope, "fast-track")
+
+      assert {:run, "shape-a-ticket", "Shape"} =
+               read_then_act!(
+                 work_item,
+                 {:move_back, @shape},
+                 false,
+                 [],
+                 &Stages.resolve_escalation(scope, &1, {:move_back, @shape}, nil,
+                   expect_stage: @build
+                 )
+               )
+    end
+
+    # Shape approves itself; Review, after it, is passed over without Shape's criteria.
+    test "a move runs the stage it goes to, and a stage after it is passed over as before",
+         %{scope: scope} do
+      save!(scope, [
+        explore_stage(),
+        stage(@shape, "Shape", [], %{
+          "gate" => %{"kind" => "none"},
+          "outputs" => [%{"type" => "acceptance-criteria", "required" => false}]
+        }),
+        stage(@verify, "Review", [%{"workflow" => "review-scenarios"}], %{
+          "when" => %{"input" => "acceptance-criteria"}
+        }),
+        stage(@build, "Build", [%{"workflow" => "implement-changes"}])
+      ])
+
+      work_item = take_in!(scope) |> end_run!(understood_result())
+      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1)
+      work_item = work_item |> reload() |> end_run!(verdict("passed"))
+      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
+
+      assert {:run, "implement-changes", "Build"} =
+               read_then_act!(
+                 work_item,
+                 {:move, @shape},
+                 false,
+                 [],
+                 &Stages.move(scope, &1, @shape, nil, expect_stage: @build)
+               )
+
+      refute Enum.any?(runs(work_item), &(&1.stage_id == @verify))
+    end
+
+    # Explore; Shape, which approves itself; Review, whose run makes the walkthrough, with
+    # the gate none and `review` merged into it; Build, which reads the walkthrough.
+    defp review_stages(review) do
+      [
+        explore_stage(),
+        stage(@shape, "Shape", [], %{
+          "gate" => %{"kind" => "none"},
+          "outputs" => [%{"type" => "acceptance-criteria", "required" => false}]
+        }),
+        stage(
+          @verify,
+          "Review",
+          [%{"workflow" => "review-scenarios"}],
+          Map.merge(
+            %{
+              "outputs" => [%{"type" => "walkthrough", "required" => true}],
+              "gate" => %{"kind" => "none"}
+            },
+            review
+          )
+        ),
+        stage(@build, "Build", [%{"workflow" => "implement-changes"}], %{
+          "inputs" => [%{"type" => "walkthrough", "required" => true}]
+        })
+      ]
+    end
+
+    # The work item at Build's gate after Review approved its walkthrough, then on the
+    # process with `review` merged into Review.
+    defp reviewed_then_assigned!(scope, review) do
+      save!(scope, review_stages(%{}))
+      work_item = take_in!(scope) |> end_run!(understood_result())
+      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1)
+
+      work_item =
+        work_item
+        |> reload()
+        |> end_run!(fn run, registered ->
+          {:ok, _version} =
+            Stages.Artifacts.push(
+              {:run, run},
+              Repo.get!(WorkItem, run.work_item_id),
+              "walkthrough",
+              [%{filename: "walkthrough.md", content_type: "text/markdown", binary: "# A"}],
+              stage_id: run.stage_id
+            )
+
+          verdict("passed").(run, registered)
+        end)
+        |> end_run!(verdict("passed"))
+
+      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
+      {:ok, work_item} = Processes.assign(scope, work_item, save!(scope, review_stages(review)))
+      work_item
+    end
+
+    # No acceptance criteria count, so the move passes Review over.
+    test "a move withdraws the approval of a stage it passes over: the stage after it waits",
+         %{scope: scope} do
+      work_item =
+        reviewed_then_assigned!(scope, %{"when" => %{"input" => "acceptance-criteria"}})
+
+      assert :none =
+               read_then_act!(
+                 work_item,
+                 {:move, @shape},
+                 false,
+                 [],
+                 &Stages.move(scope, &1, @shape, nil, expect_stage: @build)
+               )
+
+      assert %WorkItem{stage_id: @build, stage_state: :waiting_inputs} = reload(work_item)
+    end
+
+    # No acceptance criteria count, so Review passes its run over and approves its
+    # walkthrough again for Build.
+    test "a move into a stage that approves itself reads its new approval in the stage after it",
+         %{scope: scope} do
+      work_item =
+        reviewed_then_assigned!(scope, %{
+          "sequence" => [
+            %{"workflow" => "review-scenarios", "when" => %{"input" => "acceptance-criteria"}}
+          ]
+        })
+
+      assert {:run, "implement-changes", "Build"} =
+               read_then_act!(
+                 work_item,
+                 {:move, @verify},
+                 false,
+                 [],
+                 &Stages.move(scope, &1, @verify, nil, expect_stage: @build)
+               )
+    end
+
+    test "the escalation's Move back reads no run while the stage is not escalated",
+         %{scope: scope} do
+      work_item = at_build_gate!(scope)
+      assert Stages.starts_in(work_item, {:move_back, @shape}) == :none
+      assert {:run, _workflow, "Shape"} = Stages.starts_in(work_item, {:move, @shape})
+
+      assert {:error, _refused} =
+               Stages.resolve_escalation(scope, work_item, {:move_back, @shape}, nil,
+                 expect_stage: @build
+               )
+    end
+
+    # An escalation offered a switch leaves only the switch and Move back.
+    test "a move that the open escalation refuses reads no run", %{scope: scope} do
+      work_item = escalated_in_build!(scope, "fast-track")
+      assert Stages.starts_in(work_item, {:move, @build}) == :none
+      assert {:error, :invalid} = Stages.move(scope, work_item, @build, nil, expect_stage: @build)
+    end
+
+    # Each act, with the work item where it acts, the read's arguments and the act.
+    defp act_case(:approve, scope) do
+      feedback_process!(scope)
+
+      {shaped_with_criteria!(scope), :approve, false, [],
+       &Stages.approve(scope, &1, nil, expect_stage: @shape)}
+    end
+
+    defp act_case(:approve_with_track, scope) do
+      two_gates!(scope, [%{"workflow" => "shape-a-ticket"}])
+
+      {at_tracked_shape_gate!(scope, "standard"), :approve, false, [track: "fast-track"],
+       &Stages.approve(scope, &1, nil, track: "fast-track", expect_stage: @shape)}
+    end
+
+    defp act_case(:confirm, scope) do
+      switch_process!(scope)
+      work_item = take_in!(scope) |> end_run!(understood_result())
+
+      {work_item, :confirm, false, [track: "standard", attempt: 1],
+       &WorkItems.confirm(scope, &1, 1, track: "standard")}
+    end
+
+    # A move took the work item from Explore to Shape's gate, where Approve would start
+    # Build: Confirm of Explore's proposal is refused there.
+    defp act_case(:confirm_after_a_move, scope) do
+      save!(scope, [
+        explore_stage(),
+        stage(@shape, "Shape", []),
+        stage(@build, "Build", [%{"workflow" => "implement-changes"}])
+      ])
+
+      work_item = take_in!(scope) |> end_run!(understood_result())
+      {:ok, _moved} = Stages.move(scope, work_item, @shape, nil, expect_stage: @explore)
+      work_item = reload(work_item)
+      assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = work_item
+
+      {work_item, :confirm, false, [attempt: 1], &WorkItems.confirm(scope, &1, 1),
+       {:refused, :stage_changed}}
+    end
+
+    defp act_case(:request_changes, scope) do
+      feedback_process!(scope)
+
+      {shaped_with_criteria!(scope), :request_changes, true, [],
+       &Stages.request_changes(scope, &1, "Keep version 2.", nil, expect_stage: @shape)}
+    end
+
+    defp act_case(:request_changes_return, scope) do
+      returning!(scope)
+      work_item = take_in!(scope) |> through_build!() |> end_run!(verdict("passed"))
+      assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = work_item
+
+      {work_item, :request_changes, true, [],
+       &Stages.request_changes(scope, &1, "Add the PDF.", nil, expect_stage: @verify)}
+    end
+
+    defp act_case(:accept, scope) do
+      {stopped_in_build!(scope), :accept, false, [],
+       &Stages.resolve_escalation(scope, &1, :accept, nil, expect_stage: @build)}
+    end
+
+    defp act_case(:another_round, scope) do
+      {stopped_in_build!(scope), :another_round, false, [],
+       &Stages.resolve_escalation(scope, &1, :another_round, nil, expect_stage: @build)}
+    end
+
+    defp act_case(:another_round_with_a_note, scope) do
+      {stopped_in_build!(scope), :another_round, true, [],
+       &Stages.resolve_escalation(scope, &1, :another_round, "Use PDF.", expect_stage: @build)}
+    end
+
+    defp act_case(:move_back, scope) do
+      {at_build_gate!(scope), {:move, @shape}, false, [],
+       &Stages.move(scope, &1, @shape, nil, expect_stage: @build)}
+    end
+
+    defp act_case(:move_back_with_a_note, scope) do
+      {at_build_gate!(scope), {:move, @shape}, true, [],
+       &Stages.move(scope, &1, @shape, "Plan again.", expect_stage: @build)}
+    end
+
+    defp act_case(:move_back_into_a_stage_passed_over, scope) do
+      {escalated_in_build!(scope, "fast-track"), {:move, @shape}, false, [],
+       &Stages.move(scope, &1, @shape, nil, expect_stage: @build)}
+    end
+
+    defp act_case(:escalation_move_back, scope) do
+      {escalated_in_build!(scope, "fast-track"), {:move_back, @shape}, true, [],
+       &Stages.resolve_escalation(scope, &1, {:move_back, @shape}, "Plan again.",
+         expect_stage: @build
+       )}
+    end
+
+    # At Build's gate, with no escalation: there is no Move back to resolve one.
+    defp act_case(:escalation_move_back_with_no_escalation, scope) do
+      {at_build_gate!(scope), {:move_back, @shape}, false, [],
+       &Stages.resolve_escalation(scope, &1, {:move_back, @shape}, nil, expect_stage: @build),
+       {:refused, :not_escalated}}
+    end
+
+    defp act_case(:switch, scope) do
+      {escalated_in_build!(scope, "fast-track"), {:switch, "standard"}, false, [],
+       &Stages.resolve_escalation(scope, &1, {:switch, "standard"}, nil, expect_stage: @build)}
+    end
+
+    defp act_case(:switch_with_a_note, scope) do
+      {escalated_in_build!(scope, "fast-track"), {:switch, "standard"}, true, [],
+       &Stages.resolve_escalation(scope, &1, {:switch, "standard"}, "Plan again.",
+         expect_stage: @build
+       )}
+    end
+
+    # At Build's gate on Fast track, with no escalation: there is no switch to resolve one.
+    defp act_case(:switch_with_no_escalation, scope) do
+      switch_process!(scope)
+      work_item = take_in!(scope) |> end_run!(understood_result())
+      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "fast-track")
+      work_item = work_item |> reload() |> end_run!(verdict("passed"))
+      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
+
+      {work_item, {:switch, "standard"}, false, [],
+       &Stages.resolve_escalation(scope, &1, {:switch, "standard"}, nil, expect_stage: @build),
+       {:refused, :not_escalated}}
+    end
+
+    # Build escalated on Fast track, with the gate none and Verify after it: the escalation
+    # offers a switch to Standard, so it has no Accept as it is.
+    defp act_case(:accept_where_a_switch_is_offered, scope) do
+      document = %{
+        "schema" => "qory.process/v1",
+        "machine" => "default",
+        "tracks" => @switch_tracks,
+        "stages" => [
+          explore_stage(offering(["standard", "fast-track"])),
+          stage(@shape, "Shape", [%{"workflow" => "shape-a-ticket"}], %{"when" => @on_standard}),
+          stage(@build, "Build", [%{"workflow" => "make-a-small-change"}], %{
+            "gate" => %{"kind" => "none"}
+          }),
+          stage(@verify, "Verify", [%{"workflow" => "verify-a-ticket"}])
+        ]
+      }
+
+      {:ok, _version} = Processes.save(scope, scope.workspace, document)
+      work_item = take_in!(scope) |> end_run!(understood_result())
+      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "fast-track")
+
+      work_item =
+        work_item
+        |> reload()
+        |> end_run!(verdict("escalate", [again("A server check reads it.")]))
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+      assert Stages.accept_starts(work_item).run == :none
+
+      {work_item, :accept, false, [],
+       &Stages.resolve_escalation(scope, &1, :accept, nil, expect_stage: @build),
+       {:refused, :invalid}}
+    end
+
+    defp act_case(:check_again, scope) do
+      Repo.insert!(%Apiary.Stacks.Stack{
+        organisation_id: scope.workspace.organisation_id,
+        workspace_id: scope.workspace.id,
+        choice: :repository,
+        version_kind: :commit,
+        version_name: String.duplicate("c3", 20),
+        harness: "extends:\n  git: https://code.example.com/acme/harness\n  stack: core\n"
+      })
+
+      :ok = Processes.record_declared(scope.workspace, ["review"])
+      save!(scope, [stage(@explore, "Explore", [%{"workflow" => "capture-demo"}])])
+      work_item = take_in!(scope)
+      assert work_item.stage_state == :waiting_workflow
+
+      {work_item, :found, false, [],
+       &Stages.check_workflows(scope, &1, fn _scope, _workspace -> {:ok, ["capture-demo"]} end)}
+    end
+
+    defp act_case(:next_run, scope) do
+      feedback_process!(scope)
+      work_item = in_build!(scope) |> end_run!(asking("Which export format?", false))
+
+      {work_item, :next_run, false, [],
+       &WorkItems.answer(scope, &1, newest_run(&1).attempt, %{"1" => "PDF."})}
+    end
+
+    defp act_case(:next_run_with_a_comment, scope) do
+      feedback_process!(scope)
+      work_item = in_build!(scope) |> end_run!(asking("Which export format?", false))
+      round = %{answers: [%{"id" => "q1", "note" => "PDF."}], comment: "Keep the CSV too."}
+
+      {work_item, :next_run, true, [],
+       &WorkItems.another_round(scope, &1, newest_run(&1).attempt, round)}
+    end
+
+    # Build's plan-the-build stopped: Build escalated at its second entry.
+    defp stopped_in_build!(scope) do
+      feedback_process!(scope)
+      work_item = in_build!(scope) |> end_run!(nil)
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+      work_item
+    end
+
+    # Each row starts a run, unless its act is refused: the read then names none.
+    for act <- ~w(approve approve_with_track confirm confirm_after_a_move request_changes
+                  request_changes_return accept accept_where_a_switch_is_offered another_round
+                  another_round_with_a_note move_back move_back_with_a_note
+                  move_back_into_a_stage_passed_over escalation_move_back
+                  escalation_move_back_with_no_escalation switch
+                  switch_with_a_note switch_with_no_escalation check_again next_run
+                  next_run_with_a_comment)a do
+      test "#{act}: the read at the click is the run the act starts", %{scope: scope} do
+        act_case(unquote(act), scope) |> compared!()
+      end
+    end
+
+    defp compared!({work_item, act, noted, opts, act!, {:refused, refusal}}),
+      do: read_then_refused!(work_item, act, noted, opts, act!, refusal)
+
+    defp compared!({work_item, act, noted, opts, act!}),
+      do: assert({:run, _workflow, _stage} = read_then_act!(work_item, act, noted, opts, act!))
   end
 end

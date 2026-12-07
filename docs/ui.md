@@ -237,22 +237,28 @@ place:
   Rebuild, which makes the next run of the target on each machine architecture build its
   image again.
   Its title is the act's name as a question ("Run another round?"), then one line on what
-  starts ("Starts a run of `explore-a-ticket` on a machine of build-eu. The run uses
-  model tokens."), the act's fields where it has them, such as its note, and Cancel with
-  the act's name. Focus goes to Cancel, not to the act's button, so an Enter held down
-  on the button that opened the dialog starts nothing. For a dialog whose first focus
-  belongs on a field, set `focus` on `ApiaryWeb.SpendDialog.frame/1` to the field's id.
-  Use a textarea or another control where Enter does not submit: Enter in a single-line
-  input confirms the spend. Focus stays in the dialog; Cancel, Escape and a click outside
-  close it, change nothing and keep what was typed on the page, and focus goes back to
-  the button that opened it. An act that starts a run only in some states (Confirm,
-  Approve, Request changes, Accept as it is, Move back, Check again) opens
-  the dialog only where it starts one, and acts at once otherwise. Where an accept of an
-  escalation starts a run of the stage, or an entry whose workflow the stage then waits
-  for, the card's button and its dialog read **Start** and the name of that entry, from
-  the process, else its workflow: "Start capture-demo?" and **Start capture-demo** in
-  place of "Accept as it is?" and **Accept as it is**. Where the accept takes the stage
-  to its gate, or the stage escalates again, the button stays **Accept as it is**.
+  starts, with the stage the run is in first ("Starts Explore: a run of `explore-a-ticket`
+  on a machine of build-eu. The run uses model tokens."): for Approve and Confirm the
+  stage they enter, or a later one where that stage passes on; for Accept as it is the
+  same stage, or the next one where the stage passes on; for Run another round, Request
+  changes and Check again the same stage, unless Request changes returns the work item to
+  an earlier stage; for Move back the stage it goes to, or a later one where that stage
+  passes on; for Switch the stage after the gate that recorded the track, or a later one
+  where that stage passes on. Then the act's fields where it has them, such as its note,
+  and Cancel with the act's name. Focus goes to Cancel, not to the act's button, so an
+  Enter held down on the button that opened the dialog starts nothing. For a dialog whose
+  first focus belongs on a field, set `focus` on `ApiaryWeb.SpendDialog.frame/1` to the
+  field's id. Use a textarea or another control where Enter does not submit: Enter in a
+  single-line input confirms the spend. Focus stays in the dialog; Cancel, Escape and a
+  click outside close it, change nothing and keep what was typed on the page, and focus
+  goes back to the button that opened it. An act that starts a run only in some states
+  (Confirm, Approve, Request changes, Accept as it is, Move back, Switch, Check again)
+  opens the dialog only where it starts one, and acts at once otherwise. Where an accept
+  of an escalation starts a run of the stage, or an entry whose workflow the stage then
+  waits for, the card's button and its dialog read **Start** and the name of that entry,
+  from the process, else its workflow: "Start capture-demo?" and **Start capture-demo** in
+  place of "Accept as it is?" and **Accept as it is**. Where the accept takes the stage to
+  its gate, or the stage escalates again, the button stays **Accept as it is**.
 
 - **A form is a page** of its section at a separate path, never a dialog over a list:
   Invite people, New machine, a policy's New rule and Edit rule,
@@ -3171,17 +3177,51 @@ Workflows, Instance settings › Workspace types and a workspace type's page use
 A note that goes to a stage's next run is written in **Request changes** at the gate, in
 **Move back** while a stage waits for inputs, and under the points of "What the run needs
 from you" while a stage waits for a person. Under **Note**, each of these forms has the
-group "Criteria this note changes" where the work item has acceptance criteria: a
-`<fieldset>` with that `<legend>`, the hint "The next run can change only the criteria you
-tick. Tick none if your note changes no criterion.", and one checkbox per criterion with
-no `removed`, in their order, labelled "AC-3 · " and the criterion's text
-(`ApiaryWeb.WorkItemLive.StageComponents.note_criteria/1`). The criteria are those of the
-newest version of `acceptance-criteria` `main` that no cancelled run wrote, and there are
-none when that version is a withdrawal. With no such criteria the group is not shown.
-Where the act opens the spend dialog, the dialog shows the group again under its note,
-with the boxes ticked as on the page, and its ticks are the ones the act keeps. The ticks
-go to the next run with the note (`criteria` in the run API's `notes`), until a run of the
-stage ends with a result, and never beyond the take in they were written in.
+group "Criteria this note changes" where the criteria are locked and the work item has
+acceptance criteria. The criteria are locked at a stage after the last stage, in the order
+of the work item's process version, whose outputs list `acceptance-criteria`
+(`Apiary.Stages.NoteCriteria.locked?/2`); with no such stage they are locked nowhere. In
+the software factory that is Build and every stage after it: at Explore and Shape neither
+the forms nor the spend dialog show the group. The stage is the one whose run reads the
+note last: for Move back while a stage waits for inputs, the stage picked in its list, so
+the group shows again when the list changes, with the note and the ticks kept; for Request
+changes, the current stage; for an escalation's note, also with its Move back, the
+escalated stage. That note stays open until the escalated stage is approved, so runs of
+the stage it moves back to and of each stage after it may read it first, and the escalated
+stage is the last stage to read it. A request that sends ticks where the group is not
+shown keeps none. The group is a `<fieldset>` with that `<legend>`, a hint, and one
+checkbox per criterion with no `removed`, in their order, labelled "AC-3 · " and the
+criterion's text (`ApiaryWeb.WorkItemLive.StageComponents.note_criteria/1`). The hint
+reads "The next run can change only the criteria you tick. Tick none if your note changes
+no criterion." where the act's run starts in a stage whose criteria are locked. Where it
+starts in an earlier stage whose criteria are not locked, that run can change every
+criterion, and the ticks limit the runs from the first stage after it, in the process's
+order, where the criteria are locked: the hint reads "From Build on, runs can change only
+the criteria you tick. Tick none if your note changes no criterion." It names the first
+locked stage in the process's order, even where the work item's track passes over that
+stage. Each spend dialog with the group reads the stage its act's run starts in as the act
+steps it (`Apiary.Stages.starts_in/4`, or `Apiary.Stages.accept_starts/1` for Accept as it
+is), so a stage a return or a move enters that passes on counts as the later stage the run
+starts in. The form of Request changes reads its hint as its dialog does, with a note. The
+escalation's card has one note for all its acts, and its hint follows the stage that Move
+back's list shows: the stage picked in it, else the stage it opens on, the return's stage
+or the nearest earlier stage (`ApiaryWeb.WorkItemLive.Workflow.move_back_target/2`, which
+the line under Move back follows too). A Move back enters that stage as a person's move
+and runs it, so the hint reads that stage's lock from the process, with no other read, and
+a change of the note or of the ticks leaves it as it is. The hint holds for the other acts
+too: Run another round starts its run in the escalated stage, and Accept as it is starts
+it there too, or, where the escalated stage's gate is `none` and passes it on, in a later
+stage, and those stages are locked wherever the boxes show, so the stage the hint names,
+or a later one, reads the ticks. A switch makes no choice on the card, so only its dialog
+shows its hint. Accept as it is that approves the escalated stage, at a gate `none` it
+passes, closes the note with that approval before any run reads it: its dialog shows no
+group, and the escalation keeps no ticks. The criteria are those of the newest version of
+`acceptance-criteria` `main` that no cancelled run wrote, and there are none when that
+version is a withdrawal. With no such criteria the group is not shown. Where the act opens
+the spend dialog, the dialog shows the group again under its note, with the boxes ticked
+as on the page, and its ticks are the ones the act keeps. The ticks go to the next run
+with the note (`criteria` in the run API's `notes`), until a run of the stage ends with a
+result, and never beyond the take in they were written in.
 
 ## Words
 

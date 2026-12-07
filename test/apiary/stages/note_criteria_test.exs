@@ -26,7 +26,9 @@ defmodule Apiary.Stages.NoteCriteriaTest do
     stage = %{"inputs" => [], "outputs" => [], "gate" => gate}
 
     # Explore, whose one workflow runs only for new feedback, with no gate, so a take in
-    # enters Build; Build, one run at a person's gate; Release, with no workflow.
+    # enters Build; Build, one run at a person's gate; Release, with no workflow. Explore
+    # lists the acceptance criteria among its outputs, so they are locked at Build and
+    # Release, where a note keeps its ticks (`NoteCriteria.locked?/2`).
     document = %{
       "schema" => "qory.process/v1",
       "machine" => "default",
@@ -35,6 +37,7 @@ defmodule Apiary.Stages.NoteCriteriaTest do
           "id" => @explore,
           "name" => "Explore",
           "sequence" => [%{"workflow" => "triage-review", "when" => %{"feedback" => "new"}}],
+          "outputs" => [%{"type" => "acceptance-criteria", "required" => false}],
           "gate" => %{"kind" => "none"}
         }),
         Map.merge(stage, %{
@@ -175,12 +178,14 @@ defmodule Apiary.Stages.NoteCriteriaTest do
              decisions(work_item, :request_changes)
   end
 
+  # A move's note goes to the run of the stage it moves to: Release, where the criteria
+  # are locked, keeps the ticks; Explore, where they are not, keeps none.
   test "a move with a note keeps the ticked criteria; a move with no note keeps none",
        %{scope: scope} do
     work_item = at_gate!(scope)
 
     assert {:ok, work_item} =
-             Stages.move(scope, work_item, @explore, "Back to Explore.",
+             Stages.move(scope, work_item, @release, "On to Release.",
                expect_stage: @build,
                criteria: ["ac-3"]
              )
@@ -191,7 +196,7 @@ defmodule Apiary.Stages.NoteCriteriaTest do
     work_item = at_gate!(scope)
 
     assert {:ok, _work_item} =
-             Stages.move(scope, work_item, @explore, nil,
+             Stages.move(scope, work_item, @release, nil,
                expect_stage: @build,
                criteria: ["ac-3"]
              )
@@ -202,13 +207,26 @@ defmodule Apiary.Stages.NoteCriteriaTest do
   test "a move refuses an unknown id and writes nothing", %{scope: scope} do
     work_item = at_gate!(scope)
 
-    assert Stages.move(scope, work_item, @explore, "Back to Explore.",
+    assert Stages.move(scope, work_item, @release, "On to Release.",
              expect_stage: @build,
              criteria: ["ac-2"]
            ) == {:error, {:invalid, :criteria}}
 
     assert decisions(work_item, :move) == []
     assert %WorkItem{stage_id: @build} = reload(work_item)
+  end
+
+  test "a move to a stage where the criteria are not locked keeps no ticks and refuses none",
+       %{scope: scope} do
+    work_item = at_gate!(scope)
+
+    assert {:ok, _work_item} =
+             Stages.move(scope, work_item, @explore, "Back to Explore.",
+               expect_stage: @build,
+               criteria: ["ac-2", "ac-3"]
+             )
+
+    assert [%GateDecision{to_stage_id: @explore, criteria: []}] = decisions(work_item, :move)
   end
 
   describe "an escalation's note" do
@@ -452,6 +470,134 @@ defmodule Apiary.Stages.NoteCriteriaTest do
 
       assert NoteCriteria.live(nil) == []
       assert NoteCriteria.live(%{"criteria" => "ac-1"}) == []
+    end
+  end
+
+  describe "locked?/2" do
+    # A stage of a process document: its id, its name and the types of its outputs.
+    defp stage(id, name, types),
+      do: %{"id" => id, "name" => name, "outputs" => Enum.map(types, &%{"type" => &1})}
+
+    defp locked(document),
+      do: for(%{"id" => id} <- document["stages"], do: {id, NoteCriteria.locked?(document, id)})
+
+    test "locks the stages after the last stage whose outputs list the criteria" do
+      document = %{
+        "stages" => [
+          stage("st_1", "Explore", ["proposal"]),
+          stage("st_2", "Shape", ["spec", "acceptance-criteria"]),
+          stage("st_3", "Build", ["pull-request"]),
+          stage("st_4", "Verify", ["verification"]),
+          stage("st_5", "Release", [])
+        ]
+      }
+
+      assert locked(document) == [
+               {"st_1", false},
+               {"st_2", false},
+               {"st_3", true},
+               {"st_4", true},
+               {"st_5", true}
+             ]
+    end
+
+    test "locked_from/2 names the first locked stage from a stage on" do
+      document = %{
+        "stages" => [
+          stage("st_1", "Explore", ["proposal"]),
+          stage("st_2", "Shape", ["spec", "acceptance-criteria"]),
+          stage("st_3", "Build", ["pull-request"]),
+          stage("st_4", "Verify", ["verification"])
+        ]
+      }
+
+      assert for(id <- ~w(st_1 st_2 st_3 st_4 st_9), do: NoteCriteria.locked_from(document, id)) ==
+               ["Build", "Build", "Build", "Verify", nil]
+
+      assert NoteCriteria.locked_from(%{"stages" => [stage("st_1", "Build", [])]}, "st_1") ==
+               nil
+    end
+
+    test "locks no stage where no stage lists the criteria" do
+      document = %{
+        "stages" => [stage("st_1", "Explore", ["proposal"]), stage("st_2", "Build", [])]
+      }
+
+      assert locked(document) == [{"st_1", false}, {"st_2", false}]
+    end
+
+    test "with several stages listing the criteria, locks only after the last one" do
+      document = %{
+        "stages" => [
+          stage("st_1", "Explore", ["acceptance-criteria"]),
+          stage("st_2", "Shape", []),
+          stage("st_3", "Build", ["acceptance-criteria"]),
+          stage("st_4", "Verify", [])
+        ]
+      }
+
+      assert locked(document) == [
+               {"st_1", false},
+               {"st_2", false},
+               {"st_3", false},
+               {"st_4", true}
+             ]
+    end
+
+    test "follows the outputs, not the stage names" do
+      document = %{
+        "stages" => [
+          stage("st_1", "Build", []),
+          stage("st_2", "Draft", ["acceptance-criteria"]),
+          stage("st_3", "Make", []),
+          stage("st_4", "Shape", [])
+        ]
+      }
+
+      assert locked(document) == [
+               {"st_1", false},
+               {"st_2", false},
+               {"st_3", true},
+               {"st_4", true}
+             ]
+    end
+
+    test "reads the outputs only: a stage that lists the criteria among its inputs moves no lock" do
+      document = %{
+        "stages" => [
+          stage("st_1", "Shape", ["acceptance-criteria"]),
+          "st_2"
+          |> stage("Build", ["screenshot"])
+          |> Map.put("inputs", [%{"type" => "acceptance-criteria", "required" => true}]),
+          stage("st_3", "Verify", [])
+        ]
+      }
+
+      assert locked(document) == [{"st_1", false}, {"st_2", true}, {"st_3", true}]
+    end
+
+    test "keeps the lock at a stage after one that a track skips" do
+      document = %{
+        "tracks" => [%{"id" => "standard"}, %{"id" => "fast-track"}],
+        "stages" => [
+          stage("st_1", "Explore", ["proposal"]),
+          "st_2"
+          |> stage("Shape", ["acceptance-criteria"])
+          |> Map.put("unless", %{"track" => "fast-track"}),
+          stage("st_3", "Build", [])
+        ]
+      }
+
+      assert NoteCriteria.locked?(document, "st_3")
+    end
+
+    test "locks nothing for a stage the document lacks, or a document with no stages" do
+      document = %{"stages" => [stage("st_1", "Shape", ["acceptance-criteria"])]}
+
+      refute NoteCriteria.locked?(document, "st_9")
+      refute NoteCriteria.locked?(document, nil)
+      refute NoteCriteria.locked?(%{}, "st_1")
+      refute NoteCriteria.locked?(nil, "st_1")
     end
   end
 end

@@ -50,7 +50,9 @@ defmodule ApiaryWeb.SpendDialog do
   `lines` is nil, or the line with no note (`plain`) and the line with a note (`noted`),
   where the note changes what starts: the dialog then shows the one for the note typed
   (`noted/2`). `criteria` is nil, or the acceptance criteria a note can tick
-  (`options`, each `%{id:, text:}`) with the ids ticked (`ticked`).
+  (`options`, each `%{id:, text:}`) with the ids ticked (`ticked`) and the first locked
+  stage from where the run starts, or nil where the run starts in a locked stage
+  (`locked_from`).
   """
   @type t :: %{
           event: String.t(),
@@ -62,7 +64,7 @@ defmodule ApiaryWeb.SpendDialog do
           top: pos_integer,
           note: nil | %{value: String.t(), optional: boolean, hint: String.t() | nil},
           lines: nil | %{plain: term, noted: term},
-          criteria: nil | %{options: [map], ticked: [String.t()]}
+          criteria: nil | %{options: [map], ticked: [String.t()], locked_from: String.t() | nil}
         }
 
   # ask/3 is the confirmation of `event`, sent with `params`; `opts` has `:title`,
@@ -73,7 +75,8 @@ defmodule ApiaryWeb.SpendDialog do
   # being the line with no note; either is nil where that act starts no run, and the
   # dialog then shows no line. `:criteria`, with `:note`, is the acceptance criteria the
   # note can tick (`ApiaryWeb.WorkItemLive.StageComponents.note_criteria/1`), shown under
-  # the note with the ids of `params["criteria"]` ticked; none for [].
+  # the note with the ids of `params["criteria"]` ticked; none for []. `:locked_from` is
+  # the stage the boxes' hint names (`locked_from` of that component), nil by default.
   @doc false
   @spec ask(String.t(), map, keyword) :: t
   def ask(event, params, opts) do
@@ -92,8 +95,15 @@ defmodule ApiaryWeb.SpendDialog do
 
     criteria =
       case {note, Keyword.get(opts, :criteria, [])} do
-        {%{}, [_ | _] = options} -> %{options: options, ticked: ids(params["criteria"])}
-        _none -> nil
+        {%{}, [_ | _] = options} ->
+          %{
+            options: options,
+            ticked: ids(params["criteria"]),
+            locked_from: Keyword.get(opts, :locked_from)
+          }
+
+        _none ->
+          nil
       end
 
     lines =
@@ -174,13 +184,17 @@ defmodule ApiaryWeb.SpendDialog do
 
   ## The lines
 
-  # run_line/2 is what a run starts: `{:workflow, name}` where the code knows the
-  # run's workflow, else `{:stage, name}`, the stage whose next run it is; on a machine
-  # of the workspace's one serving pool, by its name, or of a pool in the workspace.
+  # run_line/2 is what a run starts: `{:workflow, name, stage}` where the code knows the
+  # run's workflow, with the name of the stage the run is in, else `{:stage, name}`, the
+  # stage whose next run it is; on a machine of the workspace's one serving pool, by its
+  # name, or of a pool in the workspace.
   @doc false
-  @spec run_line({:workflow | :stage, String.t()}, Workspace.t()) :: term
-  def run_line({:workflow, workflow}, %Workspace{} = workspace) do
-    rich_gettext("Starts a run of %{workflow} on %{machine}. The run uses model tokens.",
+  @spec run_line({:workflow, String.t(), String.t()} | {:stage, String.t()}, Workspace.t()) ::
+          term
+  def run_line({:workflow, workflow, stage}, %Workspace{} = workspace) do
+    rich_gettext(
+      "Starts %{stage}: a run of %{workflow} on %{machine}. The run uses model tokens.",
+      stage: stage,
       workflow: {:m, workflow},
       machine: machine(workspace)
     )
@@ -289,6 +303,7 @@ defmodule ApiaryWeb.SpendDialog do
         id={"#{@id}-criteria"}
         criteria={@spend.criteria.options}
         ticked={@spend.criteria.ticked}
+        locked_from={@spend.criteria.locked_from}
       />
     </.frame>
     """

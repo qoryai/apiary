@@ -725,6 +725,26 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   @spec move_back?(list) :: boolean
   def move_back?(earlier), do: earlier != []
 
+  # move_back_target/2 is the stage that the escalation card's Move back list shows, as
+  # `{picked, stage}`: `picked`, the id the list marks selected, is the stage picked in it
+  # (`pick`) where it is an earlier stage, else the return's stage (`return_to` of the
+  # page's escalation); `stage` is that earlier stage of `page`, else the nearest one, the
+  # list's first option, which a browser shows where no option is selected; nil with no
+  # earlier stage. The line under Move back and the hint under the note's boxes both
+  # follow `stage`.
+  @doc false
+  @spec move_back_target(map, String.t() | nil) :: {String.t() | nil, map | nil}
+  def move_back_target(%{earlier: earlier} = page, pick) do
+    picked =
+      if Enum.any?(earlier, &(&1.id == pick)),
+        do: pick,
+        else: get(Map.get(page, :escalation) || %{}, :return_to)
+
+    {picked, Enum.find(earlier, &(&1.id == picked)) || List.last(earlier)}
+  end
+
+  def move_back_target(_page, _pick), do: {nil, nil}
+
   # offers_tracks?/2 is whether the gate of `stage`, a stage of the process version's
   # `document`, offers tracks: one of its tracks is declared in the document.
   @doc false
@@ -1171,11 +1191,18 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # `:unknown_stage` for a stage the version does not have.
   defp back(action, id, page) do
     cond do
-      Enum.any?(page.earlier, &(&1.id == id)) -> {:ok, action}
+      earlier?(page, id) -> {:ok, action}
       Enum.any?(page.stages, &(&1.id == id)) -> {:error, :not_earlier}
       true -> {:error, :unknown_stage}
     end
   end
+
+  @doc false
+  # earlier?/2 is whether `id` is a stage before the work item's stage, as `page` lists
+  # them (`earlier`): the only stage a move back goes to.
+  @spec earlier?(map, String.t()) :: boolean
+  def earlier?(%{earlier: earlier}, id), do: Enum.any?(earlier, &(&1.id == id))
+  def earlier?(_page, _id), do: false
 
   @doc false
   # check/2 reads again whether the harness lists the workflows of the work item's stage

@@ -3,7 +3,8 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
   # while a stage waits for inputs, and of an escalation: one box per live criterion of the
   # work item's newest acceptance criteria, none without criteria. The spend dialog shows
   # the boxes again, ticked as on the page, and the act keeps the dialog's ticks
-  # (`Apiary.Stages.NoteCriteria`). Every state comes from real runs.
+  # (`Apiary.Stages.NoteCriteria`). The group shows only where the criteria are locked:
+  # after Shape, the last stage whose outputs list them. Every state comes from real runs.
   #
   # The fake changes the whole node (`ApiaryWeb.WorkflowFake.install/0`), so the module is
   # not async.
@@ -21,6 +22,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
   @moduletag needs: [:factory, :workflow_model]
 
+  @explore "st_r79kph11eg"
   @shape "st_p9w5cvh311"
   @build "st_6ns22c4pav"
   @verify "st_m1mqbeywdg"
@@ -29,6 +31,10 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
   @legend "Criteria this note changes"
   @hint "The next run can change only the criteria you tick. Tick none if your note changes no criterion."
+
+  # The hint where the act's run starts in a stage whose criteria are not locked: that run
+  # changes any criterion, and the ticks limit the runs from the first locked stage on.
+  @from_build "From Build on, runs can change only the criteria you tick. Tick none if your note changes no criterion."
 
   setup_all do
     previous = WorkflowFake.install()
@@ -72,8 +78,9 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
   # The default process with Shape writing the spec and the acceptance criteria, Build
   # running plan-the-build at a person's gate, and Verify requiring the verify report,
-  # which no run writes: once Build passes, Verify waits for inputs.
-  defp process!(scope) do
+  # which no run writes: once Build passes, Verify waits for inputs. `build` and `verify`
+  # are merged into Build and Verify.
+  defp process!(scope, build \\ %{}, verify \\ %{}) do
     document = Processes.default_document("software")
     gate = %{"kind" => "person", "approvers" => "members"}
 
@@ -96,6 +103,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
             "outputs" => [%{"type" => "build-report", "required" => false}],
             "gate" => gate
           })
+          |> Map.merge(build)
 
         %{"id" => @verify} = stage ->
           Map.merge(stage, %{
@@ -104,6 +112,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
             "outputs" => [],
             "gate" => gate
           })
+          |> Map.merge(verify)
 
         stage ->
           stage
@@ -163,6 +172,98 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
     work_item
   end
 
+  # A work item on Fast track escalated at Build, in a process of Explore, whose outputs
+  # list the acceptance criteria, Shape, whose gate offers the tracks and whose outputs do
+  # not list them, and Build, which requires the spec on Standard only. The criteria are
+  # locked at Shape and Build. Build's run stored the criteria, then escalated.
+  defp switch_escalated!(scope) do
+    document = Processes.default_document("software")
+    gate = %{"kind" => "person", "approvers" => "members"}
+
+    stages =
+      for stage <- document["stages"], stage["id"] in [@explore, @shape, @build] do
+        case stage do
+          %{"id" => @explore} ->
+            Map.update(
+              stage,
+              "outputs",
+              [],
+              &(&1 ++ [%{"type" => "acceptance-criteria", "required" => false}])
+            )
+
+          %{"id" => @shape} ->
+            stage
+            |> Map.drop(["when", "unless"])
+            |> Map.merge(%{
+              "inputs" => [],
+              "sequence" => [%{"workflow" => "shape-a-ticket"}],
+              "outputs" => [],
+              "gate" => Map.put(gate, "tracks", ["standard", "fast-track"])
+            })
+
+          %{"id" => @build} ->
+            Map.merge(stage, %{
+              "inputs" => [
+                %{"type" => "spec", "required" => true, "unless" => %{"track" => "fast-track"}}
+              ],
+              "sequence" => [%{"workflow" => "plan-the-build"}],
+              "outputs" => [],
+              "gate" => gate
+            })
+        end
+      end
+
+    tracks = [
+      %{"id" => "standard", "name" => "Standard"},
+      %{"id" => "fast-track", "name" => "Fast track"}
+    ]
+
+    {:ok, _version} =
+      Processes.save(
+        scope,
+        scope.workspace,
+        Map.merge(document, %{"stages" => stages, "tracks" => tracks})
+      )
+
+    work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
+    {:ok, _confirmed} = WorkItems.confirm(scope, work_item, 1)
+
+    shaped =
+      end_run(work_item, fn run, _registered ->
+        json!(run, "verdict", %{"verdict" => "passed"})
+      end)
+
+    assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = shaped
+    {:ok, _built} = Stages.approve(scope, shaped, nil, expect_stage: @shape, track: "fast-track")
+    assert %WorkItem{stage_id: @build, stage_state: :running} = reload(work_item)
+
+    escalated =
+      end_run(work_item, fn run, _registered ->
+        json!(run, "acceptance-criteria", criteria_document())
+
+        json!(run, "verdict", %{
+          "verdict" => "escalate",
+          "points" => [%{"text" => "The ticket names two prices.", "action" => "run_again"}]
+        })
+      end)
+
+    assert %WorkItem{stage_id: @build, stage_state: :escalated} = escalated
+    assert [%{id: "standard"}] = Stages.switch_tracks(escalated)
+    escalated
+  end
+
+  # A work item at Shape after Shape's run stored the acceptance criteria and ended with
+  # `verdict`. Shape lists the criteria among its outputs, so they are not locked there.
+  defp at_shape!(scope, verdict) do
+    work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
+    {:ok, _confirmed} = WorkItems.confirm(scope, work_item, 1)
+
+    end_run(work_item, fn run, _registered ->
+      json!(run, "acceptance-criteria", criteria_document())
+      json!(run, "verdict", verdict)
+    end)
+  end
+
   defp waiting_inputs!(scope, criteria \\ criteria_document()) do
     work_item = at_gate!(scope, criteria)
     {:ok, _at_verify} = Stages.approve(scope, work_item, nil, expect_stage: @build)
@@ -193,10 +294,10 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
     "AC-3 · The basket shows what the gift card leaves to pay."
   ]
 
-  defp assert_group(view, id) do
+  defp assert_group(view, id, hint \\ @hint) do
     assert has_element?(view, "fieldset##{id} > legend", @legend)
     assert has_element?(view, "fieldset##{id}[aria-describedby='#{id}-hint']")
-    assert has_element?(view, "##{id}-hint", @hint)
+    assert has_element?(view, "##{id}-hint", hint)
     assert boxes(view, id) == {@labels, []}
     assert has_element?(view, "input##{id}-ac-1[name='criteria[]'][value='ac-1']")
     assert has_element?(view, "label[for='#{id}-ac-1']")
@@ -212,6 +313,14 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
     form = form(view, "#spend-dialog-form")
     if criteria, do: render_submit(form, %{"criteria" => criteria}), else: render_submit(form)
   end
+
+  # A change of Move back's form while the stage waits for inputs, with `params` over what
+  # the form holds.
+  defp pick!(view, params), do: view |> form("#work-item-stage-move") |> render_change(params)
+
+  # A change of the escalation card's form, with `params` over what the form holds.
+  defp escalation_change!(view, params),
+    do: view |> form("#work-item-stage-escalation-form") |> render_change(params)
 
   defp decision(work_item, kind),
     do:
@@ -381,6 +490,154 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
     end
   end
 
+  describe "Move back's target" do
+    # The note of Move back goes to the run of the stage picked in the list: the criteria
+    # are locked at Build, the nearest earlier stage of Verify, and not at Shape.
+    test "the boxes follow the stage picked in the list", %{conn: conn, scope: scope} do
+      work_item = waiting_inputs!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      id = "work-item-stage-move-criteria"
+
+      assert has_element?(view, "#work-item-stage-move-stage option[value='#{@build}']")
+      assert_group(view, id)
+
+      pick!(view, %{"stage" => @shape})
+      refute has_element?(view, "##{id}")
+      assert has_element?(view, "#work-item-stage-move-stage option[value='#{@shape}'][selected]")
+
+      pick!(view, %{"stage" => @build})
+      assert_group(view, id)
+    end
+
+    test "the note and the ticks stay when the list changes", %{conn: conn, scope: scope} do
+      work_item = waiting_inputs!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      id = "work-item-stage-move-criteria"
+      note = "Show the gift card total."
+
+      pick!(view, %{"stage" => @build, "note" => note, "criteria" => ["ac-3"]})
+      assert has_element?(view, "#work-item-stage-move-note", note)
+      assert boxes(view, id) == {@labels, ["ac-3"]}
+
+      # At Shape the form shows no boxes, so it sends no ticks: the ticks stay for Build.
+      pick!(view, %{"stage" => @shape})
+      assert has_element?(view, "#work-item-stage-move-note", note)
+      refute has_element?(view, "##{id}")
+
+      pick!(view, %{"stage" => @build})
+      assert has_element?(view, "#work-item-stage-move-note", note)
+      assert boxes(view, id) == {@labels, ["ac-3"]}
+
+      pick!(view, %{"stage" => @build, "criteria" => []})
+      assert boxes(view, id) == {@labels, []}
+    end
+
+    test "after the move, the form is empty when the stage waits again",
+         %{conn: conn, scope: scope} do
+      work_item = waiting_inputs!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      note = "Show the gift card total."
+
+      pick!(view, %{"stage" => @build, "note" => note, "criteria" => ["ac-3"]})
+      view |> form("#work-item-stage-move") |> render_submit()
+      confirm!(view, ["ac-3"])
+
+      assert %WorkItem{stage_id: @build} = reload(work_item)
+
+      at_gate =
+        end_run(work_item, fn run, _registered ->
+          json!(run, "verdict", %{"verdict" => "passed"})
+        end)
+
+      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = at_gate
+      {:ok, _at_verify} = Stages.approve(scope, at_gate, nil, expect_stage: @build)
+      assert %WorkItem{stage_id: @verify, stage_state: :waiting_inputs} = reload(work_item)
+
+      render(view)
+      assert has_element?(view, "#work-item-stage-move-stage")
+      refute has_element?(view, "#work-item-stage-move-stage option[selected]")
+      refute has_element?(view, "#work-item-stage-move-note", note)
+      assert boxes(view, "work-item-stage-move-criteria") == {@labels, []}
+    end
+
+    test "a stage that is not in the list shows the boxes of the nearest earlier stage",
+         %{conn: conn, scope: scope} do
+      work_item = waiting_inputs!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      render_change(view, "stage_move_change", %{"seen" => @verify, "stage" => "st_0000000000"})
+      assert_group(view, "work-item-stage-move-criteria")
+
+      # The pick, kept while the stage waits, is read again when the page reloads.
+      send(view.pid, {:stage_changed, work_item.id})
+      assert_group(view, "work-item-stage-move-criteria")
+    end
+
+    test "to Shape, the spend dialog shows no boxes and the move keeps none, even with hand-made ticks",
+         %{conn: conn, scope: scope} do
+      work_item = waiting_inputs!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      pick!(view, %{"stage" => @shape})
+
+      view
+      |> element("#work-item-stage-move")
+      |> render_submit(%{
+        "stage" => @shape,
+        "note" => "Show the gift card total.",
+        "criteria" => ["ac-3"]
+      })
+
+      assert has_element?(view, "#spend-dialog")
+      refute has_element?(view, "#spend-dialog-criteria")
+      view |> form("#spend-dialog-form") |> render_submit()
+
+      assert %GateDecision{to_stage_id: @shape, criteria: []} = decision(work_item, :move)
+    end
+  end
+
+  describe "ticks from a request that the page did not send" do
+    test "Request changes at Shape keeps none; at Build it keeps them", %{scope: scope} do
+      shaped = at_shape!(scope, %{"verdict" => "passed"})
+
+      assert {:ok, _work_item} =
+               Stages.request_changes(scope, shaped, "Name the price rule.", nil,
+                 expect_stage: @shape,
+                 criteria: ["ac-1", "ac-2"]
+               )
+
+      # `ac-2` is a removed criterion, which Build would refuse: at Shape it is dropped.
+      assert %GateDecision{criteria: []} = decision(shaped, :request_changes)
+
+      built = at_gate!(scope)
+
+      assert {:ok, _work_item} =
+               Stages.request_changes(scope, built, "Name the price rule.", nil,
+                 expect_stage: @build,
+                 criteria: ["ac-1"]
+               )
+
+      assert %GateDecision{criteria: ["ac-1"]} = decision(built, :request_changes)
+    end
+
+    test "an escalation's note at Shape keeps none", %{scope: scope} do
+      work_item =
+        at_shape!(scope, %{
+          "verdict" => "escalate",
+          "points" => [%{"text" => "The ticket names two prices.", "action" => "run_again"}]
+        })
+
+      assert {:ok, _work_item} =
+               Stages.resolve_escalation(scope, work_item, :another_round, "Use the sale price.",
+                 expect_stage: @shape,
+                 criteria: ["ac-1"]
+               )
+
+      assert %Escalation{note: "Use the sale price.", criteria: []} =
+               Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
+    end
+  end
+
   describe "an escalation's note" do
     test "shows one box per live criterion in the escalation's form, and keeps the ticks",
          %{conn: conn, scope: scope} do
@@ -388,7 +645,8 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       id = "work-item-stage-escalation-criteria"
-      assert_group(view, id)
+      # Move back's list opens on Shape, where the criteria are not locked.
+      assert_group(view, id, @from_build)
 
       # The boxes are under the points, outside the escalation card's form, which they
       # name.
@@ -408,12 +666,677 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
                Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
     end
 
+    # Cancel is shared by Request changes' form, a comment's delete and Close work item…:
+    # it leaves the card's hint as it is.
+    test "Cancel of Close work item… leaves the card's hint", %{conn: conn, scope: scope} do
+      work_item = escalated!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      id = "work-item-stage-escalation-criteria"
+      assert hint(view, id) == @from_build
+      render_click(view, "ask_close", %{"number" => work_item.number})
+      render_click(view, "cancel_question", %{})
+      assert hint(view, id) == @from_build
+    end
+
+    # The escalation's note goes to the escalated stage's run, whichever stage Move back's
+    # list picks. Only the hint follows the pick: Explore's run changes any criterion.
+    test "a stage picked in Move back's list leaves the boxes as they are",
+         %{conn: conn, scope: scope} do
+      work_item = escalated!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      id = "work-item-stage-escalation-criteria"
+
+      escalation_change!(view, %{"stage" => @explore})
+      assert has_element?(view, "fieldset##{id} > legend", @legend)
+      assert boxes(view, id) == {@labels, []}
+
+      assert has_element?(view, "##{id}-hint", @from_build)
+    end
+
+    test "the stage picked in Move back's list ends with the escalation",
+         %{conn: conn, scope: scope} do
+      work_item = escalated!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      select = "#work-item-stage-escalation-stage"
+
+      refute has_element?(view, "#{select} option[selected]")
+      escalation_change!(view, %{"stage" => @explore})
+      assert has_element?(view, "#{select} option[value='#{@explore}'][selected]")
+
+      {:ok, _running} =
+        Stages.resolve_escalation(scope, reload(work_item), :another_round, nil,
+          expect_stage: @build
+        )
+
+      render(view)
+      refute has_element?(view, select)
+
+      escalated =
+        end_run(work_item, fn run, _registered ->
+          json!(run, "verdict", %{
+            "verdict" => "escalate",
+            "points" => [%{"text" => "The ticket names two prices.", "action" => "run_again"}]
+          })
+        end)
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = escalated
+      render(view)
+      refute has_element?(view, "#{select} option[selected]")
+    end
+
+    test "the note and the ticks stay when Move back's list changes",
+         %{conn: conn, scope: scope} do
+      work_item = escalated!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      id = "work-item-stage-escalation-criteria"
+      note = "Use the sale price."
+
+      escalation_change!(view, %{"note" => note, "criteria" => ["ac-1"]})
+      escalation_change!(view, %{"stage" => @explore})
+
+      assert has_element?(view, "#work-item-stage-escalation-note", note)
+      assert boxes(view, id) == {@labels, ["ac-1"]}
+
+      assert has_element?(
+               view,
+               "#work-item-stage-escalation-stage option[value='#{@explore}'][selected]"
+             )
+
+      escalation_change!(view, %{"criteria" => []})
+      assert boxes(view, id) == {@labels, []}
+      assert has_element?(view, "#work-item-stage-escalation-note", note)
+    end
+
+    # Switch to Standard enters Build again, which waits for the spec that only Standard
+    # requires: the stage stays Build and its state changes.
+    test "a switch that leaves the stage waiting for inputs ends the pick, the note and the ticks",
+         %{conn: conn, scope: scope} do
+      work_item = switch_escalated!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      note = "Use the sale price."
+
+      # Shape, the nearest earlier stage, picked by hand, with the note and a tick.
+      escalation_change!(view, %{"stage" => @shape, "note" => note, "criteria" => ["ac-1"]})
+      assert has_element?(view, "#work-item-stage-escalation-note", note)
+      assert boxes(view, "work-item-stage-escalation-criteria") == {@labels, ["ac-1"]}
+
+      assert has_element?(
+               view,
+               "#work-item-stage-escalation-stage option[value='#{@shape}'][selected]"
+             )
+
+      # The switch starts no run, as Build waits for the spec: it opens no spend dialog and
+      # acts at once, and the escalation keeps the note and the ticks of the page.
+      view
+      |> form("#work-item-stage-escalation-form")
+      |> put_submitter("#work-item-stage-escalation-switch-standard")
+      |> render_submit()
+
+      refute has_element?(view, "#spend-dialog")
+
+      assert %Escalation{resolution: :switch, note: ^note, criteria: ["ac-1"]} =
+               Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
+
+      assert %WorkItem{stage_id: @build, stage_state: :waiting_inputs} = reload(work_item)
+      render(view)
+
+      # Move back opens on Shape, where the criteria are locked: the boxes show, none
+      # ticked.
+      assert_group(view, "work-item-stage-move-criteria")
+      refute has_element?(view, "#work-item-stage-move-criteria input[checked]")
+      refute has_element?(view, "#work-item-stage-move-stage option[selected]")
+      refute has_element?(view, "#work-item-stage-move-note", note)
+    end
+
+    test "a change sent for another stage, or another state, is not kept",
+         %{conn: conn, scope: scope} do
+      work_item = escalated!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      note = "Use the sale price."
+
+      render_change(view, "stage_escalation_change", %{"seen" => @shape, "note" => note})
+      refute has_element?(view, "#work-item-stage-escalation-note", note)
+
+      # Move back's change, while the stage is escalated, not waiting for inputs.
+      render_change(view, "stage_move_change", %{
+        "seen" => @build,
+        "stage" => @explore,
+        "note" => note
+      })
+
+      refute has_element?(view, "#work-item-stage-escalation-note", note)
+
+      render_change(view, "stage_escalation_change", %{"seen" => @build, "note" => note})
+      assert has_element?(view, "#work-item-stage-escalation-note", note)
+    end
+
     test "without acceptance criteria shows no group", %{conn: conn, scope: scope} do
       work_item = escalated!(scope, nil)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert has_element?(view, "#work-item-stage-escalation-note")
       refute has_element?(view, "#work-item-stage-escalation-criteria")
+    end
+  end
+
+  describe "where the criteria are not locked" do
+    test "at Shape's gate, Request changes and the spend dialog show no group, and the note keeps none",
+         %{conn: conn, scope: scope} do
+      work_item = at_shape!(scope, %{"verdict" => "passed"})
+      assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = work_item
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
+      assert has_element?(view, "#work-item-stage-gate-changes-note")
+      refute has_element?(view, "#work-item-stage-gate-changes-criteria")
+      refute render(view) =~ @legend
+
+      view
+      |> form("#work-item-stage-gate-changes", %{"note" => "Name the price rule."})
+      |> render_submit()
+
+      assert has_element?(view, "#spend-dialog-note")
+      refute has_element?(view, "#spend-dialog-criteria")
+      refute render(view) =~ @legend
+      view |> form("#spend-dialog-form") |> render_submit()
+
+      assert %GateDecision{note: "Name the price rule.", criteria: []} =
+               decision(work_item, :request_changes)
+    end
+
+    test "at an escalation of Explore, the note and the spend dialog show no group, and the note keeps none",
+         %{conn: conn, scope: scope} do
+      # Explore's run stored acceptance criteria, then failed: Explore escalates.
+      work_item =
+        scope
+        |> taken_in_fixture()
+        |> end_run!(
+          fn run, _registered -> json!(run, "acceptance-criteria", criteria_document()) end,
+          %{exit_state: "failed", outcome_state: "failed"}
+        )
+
+      assert %WorkItem{stage_id: @explore, stage_state: :escalated} = work_item
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert has_element?(view, "#work-item-stage-escalation-note")
+      refute has_element?(view, "#work-item-stage-escalation-criteria")
+      refute render(view) =~ @legend
+
+      view
+      |> element("#work-item-stage-escalation-form")
+      |> render_submit(%{"how" => "another_round", "note" => "Use the sale price."})
+
+      assert has_element?(view, "#spend-dialog-note")
+      refute has_element?(view, "#spend-dialog-criteria")
+      view |> form("#spend-dialog-form") |> render_submit()
+
+      assert %Escalation{note: "Use the sale price.", criteria: []} =
+               Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
+    end
+
+    test "at an escalation of Shape, the escalation's note shows no group",
+         %{conn: conn, scope: scope} do
+      work_item =
+        at_shape!(scope, %{
+          "verdict" => "escalate",
+          "points" => [%{"text" => "The ticket names two prices.", "action" => "run_again"}]
+        })
+
+      assert %WorkItem{stage_id: @shape, stage_state: :escalated} = work_item
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert has_element?(view, "#work-item-stage-escalation-note")
+      refute has_element?(view, "#work-item-stage-escalation-criteria")
+      refute render(view) =~ @legend
+    end
+  end
+
+  describe "the hint under the boxes" do
+    @escalate %{
+      "verdict" => "escalate",
+      "points" => [%{"text" => "The ticket names two prices.", "action" => "run_again"}]
+    }
+
+    # Verify with no required input, whose run returns the work item to Build.
+    @verify_returns %{
+      "inputs" => [],
+      "sequence" => [%{"workflow" => "verify-a-ticket", "return" => %{"stage" => @build}}]
+    }
+
+    defp hint(view, id),
+      do:
+        view
+        |> element("##{id}-hint")
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.text()
+        |> String.trim()
+
+    # A work item at Verify after Build's gate passed and Verify's run ended with `verdict`.
+    defp at_verify!(scope, verdict) do
+      work_item = at_gate!(scope)
+      {:ok, _at_verify} = Stages.approve(scope, work_item, nil, expect_stage: @build)
+      end_run(work_item, fn run, _registered -> json!(run, "verdict", verdict) end)
+    end
+
+    test "Request changes that returns the work item to Shape names Build",
+         %{conn: conn, scope: scope} do
+      process!(scope, %{
+        "sequence" => [%{"workflow" => "plan-the-build", "return" => %{"stage" => @shape}}]
+      })
+
+      work_item = at_gate!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
+      assert hint(view, "work-item-stage-gate-changes-criteria") == @from_build
+
+      view
+      |> form("#work-item-stage-gate-changes", %{"note" => "Name the price rule."})
+      |> render_submit()
+
+      assert hint(view, "spend-dialog-criteria") == @from_build
+      confirm!(view, [], ["ac-1"])
+      assert %WorkItem{stage_id: @shape, stage_state: :running} = reload(work_item)
+    end
+
+    test "the form keeps the hint when the page reads the work item again and opens again",
+         %{conn: conn, scope: scope} do
+      process!(scope, %{
+        "sequence" => [%{"workflow" => "plan-the-build", "return" => %{"stage" => @shape}}]
+      })
+
+      work_item = at_gate!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      id = "work-item-stage-gate-changes-criteria"
+      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
+      assert hint(view, id) == @from_build
+      send(view.pid, {:stage_changed, work_item.id})
+      assert hint(view, id) == @from_build
+      view |> element("#work-item-stage-gate-changes-cancel") |> render_click()
+      refute has_element?(view, "##{id}")
+      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
+      assert hint(view, id) == @from_build
+    end
+
+    test "the form keeps the hint when it opens again for a blank note",
+         %{conn: conn, scope: scope} do
+      process!(scope, %{
+        "sequence" => [%{"workflow" => "plan-the-build", "return" => %{"stage" => @shape}}]
+      })
+
+      work_item = at_gate!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      # A blank note sent from a form the page has not opened since it loaded, as from
+      # a page that loaded again: the act opens the form with the error.
+      render_submit(view, "stage_request_changes", %{
+        "number" => work_item.number,
+        "seen" => @build,
+        "note" => " "
+      })
+
+      assert has_element?(view, "#work-item-stage-gate-changes-note-error")
+      assert hint(view, "work-item-stage-gate-changes-criteria") == @from_build
+    end
+
+    # Build's criteria are locked, as Verify's are.
+    test "Request changes that returns the work item to Build keeps the hint",
+         %{conn: conn, scope: scope} do
+      process!(scope, %{}, @verify_returns)
+      work_item = at_verify!(scope, %{"verdict" => "passed"})
+      assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = work_item
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
+      assert hint(view, "work-item-stage-gate-changes-criteria") == @hint
+
+      view
+      |> form("#work-item-stage-gate-changes", %{"note" => "Name the price rule."})
+      |> render_submit()
+
+      assert hint(view, "spend-dialog-criteria") == @hint
+      confirm!(view, [], ["ac-1"])
+      assert %WorkItem{stage_id: @build, stage_state: :running} = reload(work_item)
+    end
+
+    # The card has one note for each of its acts, and its hint follows the stage Move
+    # back's list shows. Escalated at Verify, the list opens on Build, where the criteria
+    # are locked; Shape is not locked, and the runs from Build on read the ticks.
+    test "the escalation's Move back to Shape names Build on the card and in its dialog",
+         %{conn: conn, scope: scope} do
+      process!(scope, %{}, Map.delete(@verify_returns, "sequence"))
+      work_item = at_verify!(scope, @escalate)
+      assert %WorkItem{stage_id: @verify, stage_state: :escalated} = work_item
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      id = "work-item-stage-escalation-criteria"
+      assert hint(view, id) == @hint
+      escalation_change!(view, %{"stage" => @shape})
+      assert hint(view, id) == @from_build
+      escalation_change!(view, %{"stage" => @build})
+      assert hint(view, id) == @hint
+      escalation_change!(view, %{"stage" => @shape})
+
+      view
+      |> element("#work-item-stage-escalation-form")
+      |> render_submit(%{
+        "how" => "move_back",
+        "stage" => @shape,
+        "note" => "Use the sale price."
+      })
+
+      assert hint(view, "spend-dialog-criteria") == @from_build
+      confirm!(view, [], ["ac-1"])
+      assert %WorkItem{stage_id: @shape, stage_state: :running} = reload(work_item)
+    end
+
+    # Escalated at Build, the list opens on Shape, the nearest earlier stage, where the
+    # criteria are not locked.
+    test "the card opens with the hint of the stage its list shows",
+         %{conn: conn, scope: scope} do
+      work_item = escalated!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      assert hint(view, "work-item-stage-escalation-criteria") == @from_build
+    end
+
+    # Verify's run returns the work item to Shape once (limit 1); the second
+    # changes-requested escalates at the return limit, and the list opens on Shape, the
+    # return's stage, not on Build, the nearest one.
+    test "the card opens on the return's stage with its hint", %{conn: conn, scope: scope} do
+      changes = %{
+        "verdict" => "changes-requested",
+        "points" => [%{"text" => "The ticket names two prices.", "action" => "run_again"}]
+      }
+
+      process!(scope, %{}, %{
+        "inputs" => [],
+        "sequence" => [
+          %{"workflow" => "verify-a-ticket", "return" => %{"stage" => @shape, "limit" => 1}}
+        ]
+      })
+
+      work_item = at_verify!(scope, changes)
+      assert %WorkItem{stage_id: @shape, stage_state: :running} = work_item
+
+      work_item =
+        end_run(work_item, fn run, _registered ->
+          json!(run, "verdict", %{"verdict" => "passed"})
+        end)
+
+      {:ok, _at_build} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
+
+      work_item =
+        end_run(work_item, fn run, _registered ->
+          json!(run, "verdict", %{"verdict" => "passed"})
+        end)
+
+      {:ok, _at_verify} = Stages.approve(scope, work_item, nil, expect_stage: @build)
+      work_item = end_run(work_item, fn run, _registered -> json!(run, "verdict", changes) end)
+      assert %WorkItem{stage_id: @verify, stage_state: :escalated} = work_item
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert has_element?(
+               view,
+               "#work-item-stage-escalation-stage option[value='#{@shape}'][selected]"
+             )
+
+      assert hint(view, "work-item-stage-escalation-criteria") == @from_build
+    end
+
+    # The list is in the card's form, so each change sends the stage it shows.
+    test "a change of the ticks or of the note leaves the card's hint as it is",
+         %{conn: conn, scope: scope} do
+      work_item = escalated!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      id = "work-item-stage-escalation-criteria"
+      shown = hint(view, id)
+      escalation_change!(view, %{"criteria" => ["ac-1"]})
+      assert hint(view, id) == shown
+      escalation_change!(view, %{"note" => "Use the sale price."})
+      assert hint(view, id) == shown
+    end
+
+    test "the card keeps the hint of the stage picked when the page reads the work item again",
+         %{conn: conn, scope: scope} do
+      process!(scope, %{}, Map.delete(@verify_returns, "sequence"))
+      work_item = at_verify!(scope, @escalate)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      escalation_change!(view, %{"stage" => @shape})
+      send(view.pid, {:stage_changed, work_item.id})
+      assert hint(view, "work-item-stage-escalation-criteria") == @from_build
+    end
+
+    test "the escalation's Move back to Build keeps the hint", %{conn: conn, scope: scope} do
+      process!(scope, %{}, Map.delete(@verify_returns, "sequence"))
+      work_item = at_verify!(scope, @escalate)
+      assert %WorkItem{stage_id: @verify, stage_state: :escalated} = work_item
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      escalation_change!(view, %{"stage" => @build})
+
+      view
+      |> element("#work-item-stage-escalation-form")
+      |> render_submit(%{
+        "how" => "move_back",
+        "stage" => @build,
+        "note" => "Use the sale price."
+      })
+
+      assert hint(view, "spend-dialog-criteria") == @hint
+      confirm!(view, [], ["ac-1"])
+      assert %WorkItem{stage_id: @build, stage_state: :running} = reload(work_item)
+    end
+
+    # A process of Explore, whose gate offers the tracks, Shape, which runs on Standard
+    # only, and Build, with `explore`, `shape` and `build` merged into them; and a work
+    # item on Fast track whose Build run stored the criteria and ended with `verdict`.
+    defp on_fast_track!(scope, verdict, explore, shape, build) do
+      document = Processes.default_document("software")
+      gate = %{"kind" => "person", "approvers" => "members"}
+
+      stages =
+        for stage <- document["stages"], stage["id"] in [@explore, @shape, @build] do
+          case stage do
+            %{"id" => @explore} ->
+              stage
+              |> Map.put("gate", Map.put(gate, "tracks", ["standard", "fast-track"]))
+              |> Map.merge(explore)
+
+            %{"id" => @shape} ->
+              stage
+              |> Map.drop(["unless"])
+              |> Map.merge(%{
+                "when" => %{"track" => "standard"},
+                "sequence" => [%{"workflow" => "shape-a-ticket"}],
+                "outputs" => [%{"type" => "acceptance-criteria", "required" => false}],
+                "gate" => gate
+              })
+              |> Map.merge(shape)
+
+            %{"id" => @build} ->
+              stage
+              |> Map.merge(%{
+                "inputs" => [],
+                "sequence" => [%{"workflow" => "plan-the-build"}],
+                "outputs" => [],
+                "gate" => gate
+              })
+              |> Map.merge(build)
+          end
+        end
+
+      tracks = [
+        %{"id" => "standard", "name" => "Standard"},
+        %{"id" => "fast-track", "name" => "Fast track"}
+      ]
+
+      {:ok, _version} =
+        Processes.save(
+          scope,
+          scope.workspace,
+          Map.merge(document, %{"stages" => stages, "tracks" => tracks})
+        )
+
+      work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
+      {:ok, _confirmed} = WorkItems.confirm(scope, work_item, 1, track: "fast-track")
+
+      end_run(work_item, fn run, _registered ->
+        json!(run, "acceptance-criteria", criteria_document())
+        json!(run, "verdict", verdict)
+      end)
+    end
+
+    defp switch_dialog!(view) do
+      view
+      |> element("#work-item-stage-escalation-form")
+      |> render_submit(%{"switch" => "standard", "note" => "Use the sale price."})
+    end
+
+    # On Fast track Build escalated: Switch to Standard starts Shape, which writes the
+    # criteria.
+    test "a switch whose run starts in Shape names Build in its dialog",
+         %{conn: conn, scope: scope} do
+      work_item = on_fast_track!(scope, @escalate, %{}, %{}, %{})
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      switch_dialog!(view)
+      assert hint(view, "spend-dialog-criteria") == @from_build
+      confirm!(view, [], ["ac-1"])
+      assert %WorkItem{stage_id: @shape, stage_state: :running} = reload(work_item)
+    end
+
+    # Explore writes the criteria and Shape does not, so they are locked at Shape too.
+    test "a switch whose run starts in a locked Shape keeps the hint",
+         %{conn: conn, scope: scope} do
+      outputs = %{"outputs" => [%{"type" => "acceptance-criteria", "required" => false}]}
+      work_item = on_fast_track!(scope, @escalate, outputs, %{"outputs" => []}, %{})
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      switch_dialog!(view)
+      assert hint(view, "spend-dialog-criteria") == @hint
+      confirm!(view, [], ["ac-1"])
+      assert %WorkItem{stage_id: @shape, stage_state: :running} = reload(work_item)
+    end
+
+    # Build's return goes to Shape, which Fast track passes over: the return enters it as
+    # no person's move, so the run starts in Build again.
+    test "Request changes whose return passes Shape over keeps the hint",
+         %{conn: conn, scope: scope} do
+      build = %{
+        "sequence" => [%{"workflow" => "plan-the-build", "return" => %{"stage" => @shape}}]
+      }
+
+      work_item = on_fast_track!(scope, %{"verdict" => "passed"}, %{}, %{}, build)
+      assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
+      assert hint(view, "work-item-stage-gate-changes-criteria") == @hint
+
+      view
+      |> form("#work-item-stage-gate-changes", %{"note" => "Name the price rule."})
+      |> render_submit()
+
+      assert hint(view, "spend-dialog-criteria") == @hint
+      confirm!(view, [], ["ac-1"])
+      assert %WorkItem{stage_id: @build, stage_state: :running} = reload(work_item)
+    end
+
+    test "Move back while a stage waits for inputs keeps the hint in its dialog",
+         %{conn: conn, scope: scope} do
+      work_item = waiting_inputs!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      pick!(view, %{"stage" => @build})
+
+      view
+      |> form("#work-item-stage-move", %{"stage" => @build, "note" => "Use the sale price."})
+      |> render_submit()
+
+      assert hint(view, "spend-dialog-criteria") == @hint
+    end
+
+    test "Run another round keeps the hint in its dialog", %{conn: conn, scope: scope} do
+      work_item = escalated!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      view
+      |> element("#work-item-stage-escalation-form")
+      |> render_submit(%{"how" => "another_round", "note" => "Use the sale price."})
+
+      assert hint(view, "spend-dialog-criteria") == @hint
+    end
+
+    # Build's second entry runs on Accept as it is.
+    test "Accept as it is keeps the hint in its dialog", %{conn: conn, scope: scope} do
+      process!(scope, %{
+        "sequence" => [%{"workflow" => "plan-the-build"}, %{"workflow" => "verify-a-ticket"}]
+      })
+
+      work_item = escalated!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      view
+      |> element("#work-item-stage-escalation-form")
+      |> render_submit(%{"how" => "accept", "note" => "Use the sale price."})
+
+      assert hint(view, "spend-dialog-criteria") == @hint
+    end
+
+    # Escalated at Verify, the work item moves back to Shape: the hint names Build, the
+    # first stage from Shape on where the criteria are locked, not Verify.
+    test "Move back from Verify to Shape names Build", %{conn: conn, scope: scope} do
+      process!(scope, %{}, Map.delete(@verify_returns, "sequence"))
+      work_item = at_verify!(scope, @escalate)
+      assert %WorkItem{stage_id: @verify, stage_state: :escalated} = work_item
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      escalation_change!(view, %{"stage" => @shape})
+      assert hint(view, "work-item-stage-escalation-criteria") == @from_build
+
+      view
+      |> element("#work-item-stage-escalation-form")
+      |> render_submit(%{
+        "how" => "move_back",
+        "stage" => @shape,
+        "note" => "Use the sale price."
+      })
+
+      assert hint(view, "spend-dialog-criteria") == @from_build
+    end
+
+    # Build's gate is `none`: Accept as it is approves Build, which closes the note before
+    # Verify's run starts, so the ticks would limit no run.
+    test "Accept as it is that passes a gate none shows no boxes and keeps no ticks",
+         %{conn: conn, scope: scope} do
+      process!(scope, %{"gate" => %{"kind" => "none"}}, %{"inputs" => []})
+      work_item = escalated!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      view
+      |> element("#work-item-stage-escalation-form")
+      |> render_submit(%{"how" => "accept", "note" => "Use the sale price."})
+
+      assert has_element?(view, "#spend-dialog")
+      refute has_element?(view, "#spend-dialog-criteria")
+
+      # An id that is not a live criterion is refused, as for every act.
+      assert {:error, {:invalid, :criteria}} =
+               Stages.resolve_escalation(scope, reload(work_item), :accept, "Use the sale price.",
+                 criteria: ["ac-2"],
+                 expect_stage: @build
+               )
+
+      {:ok, _accepted} =
+        Stages.resolve_escalation(scope, reload(work_item), :accept, "Use the sale price.",
+          criteria: ["ac-1"],
+          expect_stage: @build
+        )
+
+      assert %Escalation{id: escalation_id, resolution: :accept, criteria: []} =
+               Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
+
+      work_item = reload(work_item)
+      assert %WorkItem{stage_id: @verify, stage_state: :running} = work_item
+
+      # The approval of Build closed the note: the run reads it no more.
+      escalation = Repo.get!(Escalation, escalation_id)
+      refute Enum.any?(Stages.notes(work_item), &(&1.id == escalation.public_id))
     end
   end
 end

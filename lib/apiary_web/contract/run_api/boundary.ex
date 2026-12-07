@@ -134,6 +134,13 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
   @spec process_document(WorkItem.t()) :: map
   def process_document(work_item), do: Apiary.Processes.version_for(work_item).document
 
+  # Whether the acceptance criteria are locked at the stage `stage_id` of `document`, the
+  # work item's process document (`process_document/1`), as the work item page reads it
+  # (`Apiary.Stages.NoteCriteria.locked?/2`); false for a work item in no stage.
+  @spec criteria_locked?(map | nil, String.t() | nil) :: boolean
+  def criteria_locked?(document, stage_id),
+    do: Apiary.Stages.NoteCriteria.locked?(document, stage_id)
+
   @spec inputs(WorkItem.t()) :: [map]
   def inputs(work_item), do: Apiary.Stages.inputs(work_item)
 

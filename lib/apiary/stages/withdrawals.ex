@@ -36,22 +36,37 @@ defmodule Apiary.Stages.Withdrawals do
       "WHERE pv.id = #{version} AND s.stage ->> 'id' = #{stage})"
   end
 
+  # Whether a move to the stage `to` under the process version `version` withdraws a
+  # decision with the `escalation_id`, `stage_id` and `to_stage_id` given, each as SQL. A
+  # comparison with an unknown place is NULL, which COALESCE turns into a withdrawal.
+  withdraws = fn version, to, escalation, stage, to_stage ->
+    """
+    COALESCE(
+      #{position.(version, to)} <=
+        CASE WHEN #{escalation} IS NULL THEN #{position.(version, stage)}
+          ELSE #{position.(version, to_stage)} - 1 END,
+      true
+    )
+    """
+  end
+
   # Whether a move made after the decision withdraws it. The arguments are the decision's
   # work item, take in and time, its `escalation_id`, its `stage_id`, and its
-  # `to_stage_id`. A comparison with an unknown place is NULL, which COALESCE turns into a
-  # withdrawal.
+  # `to_stage_id`.
   @withdrawn """
   EXISTS (
     SELECT 1 FROM gate_decisions AS m
     WHERE m.work_item_id = ? AND m.take_in = ? AND m.kind = 'move' AND m.inserted_at > ?
       AND m.to_stage_id IS NOT NULL
-      AND COALESCE(
-        #{position.("m.process_version_id", "m.to_stage_id")} <=
-          CASE WHEN ? IS NULL THEN #{position.("m.process_version_id", "?")}
-            ELSE #{position.("m.process_version_id", "?")} - 1 END,
-        true
-      )
+      AND #{withdraws.("m.process_version_id", "m.to_stage_id", "?", "?", "?")}
   )
+  """
+
+  # Whether a move not written yet withdraws the decision. The arguments are the move's
+  # process version and stage, the decision's `escalation_id`, the version, the
+  # decision's `stage_id`, the version and the decision's `to_stage_id`.
+  @withdrawn_by """
+  #{withdraws.("?", "?", "?", "?", "?")}
   """
 
   # Whether a move made after the confirmation withdraws it, with the confirmation's
@@ -111,6 +126,29 @@ defmodule Apiary.Stages.Withdrawals do
           d.stage_id,
           d.to_stage_id
         )
+  end
+
+  # counted/3 is `counted/2` without the decisions that `moves` would withdraw too: each
+  # `{process_version_id, to_stage_id}` of a move that an act would write, for a read of
+  # what the act starts (`Apiary.Stages.starts_in/4`).
+  @doc false
+  @spec counted(Ecto.Queryable.t(), WorkItem.t(), [{Ecto.UUID.t(), String.t()}]) ::
+          Ecto.Query.t()
+  def counted(query, work_item, moves) do
+    Enum.reduce(moves, counted(query, work_item), fn {version_id, to}, query ->
+      from [decision: d] in query,
+        where:
+          not fragment(
+            @withdrawn_by,
+            type(^version_id, Ecto.UUID),
+            ^to,
+            d.escalation_id,
+            type(^version_id, Ecto.UUID),
+            d.stage_id,
+            type(^version_id, Ecto.UUID),
+            d.to_stage_id
+          )
+    end)
   end
 
   # confirmations/0 is the query of the confirmations that count, bound as

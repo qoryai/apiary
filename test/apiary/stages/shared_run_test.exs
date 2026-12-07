@@ -2239,7 +2239,10 @@ defmodule Apiary.Stages.SharedRunTest do
       # The note is unhandled: a rerun with no comment, before the run's exit, starts
       # triage-review again.
       assert [%{note: "Keep the title short."}] = Stages.notes(reload(work_item))
-      assert Stages.starts(reload(work_item), :another_round) == {:run, "triage-review"}
+
+      assert Stages.starts_in(reload(work_item), :another_round) ==
+               {:run, "triage-review", "Build"}
+
       work_item = another_round!(scope, work_item, nil)
 
       assert %DispatchRun{workflow: "triage-review", stage_entry: 0, round: 1} =

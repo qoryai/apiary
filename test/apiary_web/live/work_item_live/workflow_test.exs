@@ -5517,7 +5517,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
              ]
 
       view
-      |> element("#work-item-stage-escalation-stage")
+      |> form("#work-item-stage-escalation-form")
       |> render_change(%{"stage" => @explore})
 
       assert texts(view, "#work-item-stage-escalation-move-line") == [
@@ -5558,7 +5558,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
              ]
 
       view
-      |> element("#work-item-stage-escalation-stage")
+      |> form("#work-item-stage-escalation-form")
       |> render_change(%{"stage" => @explore})
 
       assert texts(view, "#work-item-stage-escalation-move-line") == [
@@ -5570,7 +5570,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       view
-      |> element("#work-item-stage-escalation-stage")
+      |> form("#work-item-stage-escalation-form")
       |> render_change(%{"stage" => @explore})
 
       assert texts(view, "#work-item-stage-escalation-move-line") == [
@@ -5586,7 +5586,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       view
-      |> element("#work-item-stage-escalation-stage")
+      |> form("#work-item-stage-escalation-form")
       |> render_change(%{"stage" => @explore})
 
       view
@@ -5637,7 +5637,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       pick_explore = fn ->
         view
-        |> element("#work-item-stage-escalation-stage")
+        |> form("#work-item-stage-escalation-form")
         |> render_change(%{"stage" => @explore})
 
         assert texts(view, "#work-item-stage-escalation-move-line") == [
@@ -8880,7 +8880,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#spend-dialog-title", "Run another round?")
 
       assert line(view, "#spend-dialog-line") ==
-               "Starts a run of explore-a-ticket on #{machine(scope)}. The run uses model tokens."
+               "Starts Explore: a run of explore-a-ticket on #{machine(scope)}. The run uses model tokens."
 
       assert has_element?(view, "#spend-dialog-note", "Read the export log first.")
       assert has_element?(view, "#spend-dialog-cancel", "Cancel")
@@ -8954,7 +8954,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#spend-dialog-title", "Request changes?")
 
       assert line(view, "#spend-dialog-line") ==
-               "Starts a run of capture-demo on #{machine(scope)}. The run uses model tokens."
+               "Starts Build: a run of capture-demo on #{machine(scope)}. The run uses model tokens."
 
       assert has_element?(view, "#spend-dialog-note", "Record the demo again")
       refute has_element?(view, "#spend-dialog", "(optional)")
@@ -9019,7 +9019,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#spend-dialog-go", "Approve")
 
       assert line(view, "#spend-dialog-line") ==
-               "Starts a run of implement on #{machine(scope)}. The run uses model tokens."
+               "Starts Build: a run of implement on #{machine(scope)}. The run uses model tokens."
 
       refute has_element?(view, "#spend-dialog-note")
       assert runs |> decisions(:approve) |> Enum.filter(&(&1.stage_id == @shape)) == []
@@ -9060,13 +9060,63 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, ~s|#spend-dialog[data-return="work-item-step-go"]|)
 
       assert line(view, "#spend-dialog-line") ==
-               "Starts a run of plan-the-change on #{machine(scope)}. The run uses model tokens."
+               "Starts Shape: a run of plan-the-change on #{machine(scope)}. The run uses model tokens."
 
       assert decisions(work_item, :approve) == []
 
       view |> form("#spend-dialog-form") |> render_submit()
       assert [%GateDecision{stage_id: @explore}] = decisions(work_item, :approve)
       assert spend_runs(work_item) == before + 1
+    end
+
+    # Confirm checks no output, unlike Approve: a walkthrough that a newer version of the
+    # process requires at Explore does not hold it back.
+    test "Confirm: the dialog where a newer process version requires an output Explore lacks",
+         %{conn: conn, scope: scope} do
+      document = Processes.current(scope.workspace).document
+
+      with_stages = fn change ->
+        %{document | "stages" => Enum.map(document["stages"], change)}
+      end
+
+      plan = fn stage -> %{stage | "sequence" => [%{"workflow" => "plan-the-change"}]} end
+
+      save!(
+        scope,
+        with_stages.(fn
+          %{"id" => @shape} = stage -> plan.(stage)
+          stage -> stage
+        end)
+      )
+
+      work_item = explore_gate_fixture(scope)
+
+      required =
+        with_stages.(fn
+          %{"id" => @shape} = stage ->
+            plan.(stage)
+
+          %{"id" => @explore} = stage ->
+            outputs = Map.get(stage, "outputs", [])
+            Map.put(stage, "outputs", outputs ++ [%{"type" => "walkthrough", "required" => true}])
+
+          stage ->
+            stage
+        end)
+
+      {:ok, work_item} = Processes.assign(scope, work_item, save!(scope, required))
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
+      before = spend_runs(work_item)
+      view |> element("#work-item-step-go", "Approve") |> render_click()
+
+      assert has_element?(view, "#spend-dialog-title", "Confirm?")
+
+      assert line(view, "#spend-dialog-line") ==
+               "Starts Shape: a run of plan-the-change on #{machine(scope)}. The run uses model tokens."
+
+      view |> form("#spend-dialog-form") |> render_submit()
+      assert spend_runs(work_item) == before + 1
+      assert %DispatchRun{workflow: "plan-the-change"} = newest_run(work_item)
     end
 
     test "Move back: the dialog to a stage that starts a run, with the note; none to one that waits",
@@ -9089,7 +9139,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#spend-dialog-note", "Explore the refund")
 
       assert line(view, "#spend-dialog-line") ==
-               "Starts a run of explore-a-ticket on #{machine(scope)}. The run uses model tokens."
+               "Starts Explore: a run of explore-a-ticket on #{machine(scope)}. The run uses model tokens."
 
       assert decisions(work_item, :move) == []
 
@@ -9157,7 +9207,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert line(view, "#spend-dialog-go") == "Start capture-demo"
 
       assert line(view, "#spend-dialog-line") ==
-               "Starts a run of capture-demo on #{machine(scope)}. The run uses model tokens."
+               "Starts Build: a run of capture-demo on #{machine(scope)}. The run uses model tokens."
 
       assert has_element?(
                view,
@@ -9188,7 +9238,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       |> render_submit(%{"how" => "accept"})
 
       assert line(view, "#spend-dialog-line") ==
-               "Starts a run of capture-demo on #{machine(scope)}. The run uses model tokens."
+               "Starts Build: a run of capture-demo on #{machine(scope)}. The run uses model tokens."
 
       view |> form("#spend-dialog-form") |> render_submit()
       assert %Escalation{resolution: :accept} = escalation(work_item)
@@ -9222,7 +9272,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#spend-dialog-title", "Check again?")
 
       assert line(view, "#spend-dialog-line") ==
-               "Starts a run of capture-demo on #{machine(scope)}. The run uses model tokens."
+               "Starts Build: a run of capture-demo on #{machine(scope)}. The run uses model tokens."
 
       render_async(view)
       assert spend_runs(work_item) == before
@@ -9287,7 +9337,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#spend-dialog-title", "Approve this stage?")
 
       assert line(view, "#spend-dialog-line") ==
-               "Starts a run of verify-change on #{machine(scope)}. The run uses model tokens."
+               "Starts Verify: a run of verify-change on #{machine(scope)}. The run uses model tokens."
 
       assert spend_runs(approve) == before
       view |> form("#spend-dialog-form") |> render_submit()
@@ -9316,7 +9366,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#spend-dialog-title", "Confirm?")
 
       assert line(view, "#spend-dialog-line") ==
-               "Starts a run of plan-the-change on #{machine(scope)}. The run uses model tokens."
+               "Starts Build: a run of plan-the-change on #{machine(scope)}. The run uses model tokens."
 
       assert spend_runs(confirm) == before
       view |> form("#spend-dialog-form") |> render_submit()
@@ -9351,7 +9401,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
              )
 
       assert line(view, "#spend-dialog-line") ==
-               "Starts a run of explore-a-ticket on #{machine(scope)}. The run uses model tokens."
+               "Starts Explore: a run of explore-a-ticket on #{machine(scope)}. The run uses model tokens."
 
       assert %Escalation{resolution: nil} = escalation(work_item)
       assert spend_runs(work_item) == before
@@ -9528,6 +9578,38 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       assert decisions(work_item, :request_changes) == []
       assert spend_runs(work_item) == before
+    end
+  end
+
+  describe "move_back_target/2" do
+    @shape_stage %{id: "st_shape", name: "Shape"}
+    @build_stage %{id: "st_build", name: "Build"}
+    @verify_stage %{id: "st_verify", name: "Verify"}
+
+    # The page of a work item at Release, in the process's order, with an escalation that
+    # returns to `return_to`.
+    defp page_of(earlier, return_to), do: %{earlier: earlier, escalation: %{return_to: return_to}}
+
+    @earlier [@shape_stage, @build_stage, @verify_stage]
+
+    for {label, earlier, pick, return_to, expected} <- [
+          {"a picked earlier stage", @earlier, "st_shape", "st_build",
+           {"st_shape", @shape_stage}},
+          {"the return's stage, which is not the nearest", @earlier, nil, "st_shape",
+           {"st_shape", @shape_stage}},
+          {"a return's stage that is not earlier: the nearest", @earlier, "st_release",
+           "st_release", {"st_release", @verify_stage}},
+          {"a pick that is not earlier: the return's stage", @earlier, "st_release", "st_shape",
+           {"st_shape", @shape_stage}},
+          {"no earlier stage", [], "st_shape", nil, {nil, nil}}
+        ] do
+      @earlier_stages earlier
+      @pick pick
+      @return_to return_to
+      @expected expected
+      test "#{label}" do
+        assert Workflow.move_back_target(page_of(@earlier_stages, @return_to), @pick) == @expected
+      end
     end
   end
 end

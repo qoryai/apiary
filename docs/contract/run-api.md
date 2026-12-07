@@ -245,7 +245,7 @@ Returns `200` with the work item snapshot:
   "work_item": {"id": "wi_...", "number": 12, "url": "https://...", "take_in": {"number": 1}},
   "run": {"id": "<run_id>", "number": 57, "workflow": "capture-demo", "round": 2},
   "stage": {"id": "st_...", "name": "Build", "slug": "build", "round": 2, "rounds": 3,
-            "state": "running"},
+            "state": "running", "criteria_locked": true},
   "inputs": [
     {"type": "acceptance-criteria", "required": true, "version": {"id": "av_...", "number": 2}}
   ],
@@ -281,6 +281,12 @@ Returns `200` with the work item snapshot:
   as `GET findings` describes. `stage` is the work item's stage, which can differ from the
   run's stage after a member moved the work item; a raise of `POST findings` takes the
   run's stage.
+- `stage.criteria_locked` is true when the work item's stage comes after the last stage,
+  in the order of the process version's stages, whose outputs list
+  `acceptance-criteria`. It is false at that stage and at every stage before it, at every
+  stage when no stage lists `acceptance-criteria`, and for a work item in no stage. In
+  the software factory it is false at Explore and Shape and true from Build on. The
+  work item page shows the boxes for `criteria` under a note only where it is true.
 - `inputs` contains each input of the current stage with the version that the gate of
   the stage that made it approved; `version` is null when there is none. A person's
   change to an approved output comes first. A change is a version that has a `decision`
@@ -361,13 +367,18 @@ Returns `200` with the work item snapshot:
   note: the newest version of `acceptance-criteria` `main` that no cancelled run wrote,
   none when that version is a withdrawal. `criteria` comes only on notes written since
   the stage's newest run that ended with a result, in the work item's current take in,
-  and is `[]` on older open notes; it is also `[]` when the person ticked none, and on a
-  note with no text. A run that ended with a result is a run of the stage the work item
-  is in whose verdict is `passed` or `changes-requested`; a run that failed, was
-  cancelled, escalated, asked questions or gave no verdict delivered nothing, so the
-  next run gets the same ticks. A consumer lets a run change only the criteria named in
-  the `criteria` of the notes it gets: it takes their union, and none when the union is
-  empty.
+  and is `[]` on older open notes; it is also `[]` when the person ticked none, on a
+  note with no text, and on a note written where the criteria were not locked at the
+  stage whose run reads it last: for a move, the stage it moved to; for a request for
+  changes or an escalation, the stage it was written at. A run that ended with a result
+  is a run of the stage the work item is in whose verdict is `passed` or
+  `changes-requested`; a run that failed, was cancelled, escalated, asked questions or
+  gave no verdict delivered nothing, so the next run gets the same ticks. When
+  `stage.criteria_locked` is true, a consumer lets a run change only the criteria in the
+  union of the `criteria` of the notes it gets; when that union is empty, as when the
+  run gets no note with an id in `criteria`, the run changes no criterion. When
+  `stage.criteria_locked` is false, the `criteria` of the notes limit nothing, and the
+  run may change every criterion.
   `id` is the note's id: `gd_` and 16 characters for a request for changes or a move, a
   decision at a gate; `es_` and 16 characters for an escalation; `an_` and 16
   characters for an `answer` to a run's question; `rc_` and 16 characters for the
@@ -400,9 +411,10 @@ Returns `200` with the work item snapshot:
   when the work item is read, so a cancel after the report marks the run's earlier commits
   too. `at` is when Qory Apiary recorded the commit. The list is `[]`, never null, when
   there is none.
-- For a work item that is in no stage, `stage` has all six members: `id` is the stage
-  id of the run, or null when the run has none, and `name`, `slug`, `round`, `rounds`
-  and `state` are null; `inputs` and `outputs` are empty lists.
+- For a work item that is in no stage, `stage` has all seven members: `id` is the stage
+  id of the run, or null when the run has none, `name`, `slug`, `round`, `rounds`
+  and `state` are null, and `criteria_locked` is false; `inputs` and `outputs` are
+  empty lists.
 - `run.number` is the run's number in its workspace, from 1, the number in the address of
   the run's page. A run takes its number when it is queued, before a machine takes it. No two runs of a workspace have the same number, and each workspace
   counts its runs apart from the others. A work item that moves into a workspace whose

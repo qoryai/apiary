@@ -140,9 +140,17 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     default: [],
     doc: "the criteria a note to the next run can tick (`note_criteria/1`)"
 
+  attr :note_locked_from, :string,
+    default: nil,
+    doc: "for Request changes' boxes, `locked_from` of `note_criteria/1`"
+
   attr :pick, :string,
     default: nil,
     doc: "the stage picked in Move back's list of an escalation, nil for none"
+
+  attr :note_draft, :map,
+    default: %{note: nil, ticked: []},
+    doc: "what is typed and ticked in the note of Move back while the stage waits for inputs"
 
   def stage_card(assigns) do
     ~H"""
@@ -179,7 +187,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         check={@check}
         needs_path={@needs_path}
         note_criteria={@note_criteria}
+        note_locked_from={@note_locked_from}
         pick={@pick}
+        note_draft={@note_draft}
       />
     </section>
     """
@@ -272,7 +282,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :check, :any, default: nil
   attr :needs_path, :string, default: "#work-item-needs"
   attr :note_criteria, :list, default: []
+  attr :note_locked_from, :string, default: nil
   attr :pick, :string, default: nil
+  attr :note_draft, :map, default: %{note: nil, ticked: []}
 
   defp stage_body(%{page: %{state: :running}} = assigns) do
     assigns =
@@ -304,6 +316,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       page={@page}
       number={@number}
       note_criteria={@note_criteria}
+      pick={@pick}
+      draft={@note_draft}
     />
     """
   end
@@ -378,6 +392,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       asking={@asking}
       error={@error}
       note_criteria={@note_criteria}
+      note_locked_from={@note_locked_from}
     />
     """
   end
@@ -419,6 +434,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :asking, :atom, default: nil
   attr :error, :atom, default: nil
   attr :note_criteria, :list, default: []
+  attr :note_locked_from, :string, default: nil
 
   defp gate_card(assigns) do
     shown = assigns.page |> shown_outputs() |> Enum.flat_map(&named_rows/1) |> by_scenario()
@@ -598,7 +614,11 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           id={"#{@id}-changes-note"}
           error={@error == :note && gettext("Write what needs to change.")}
         />
-        <.note_criteria id={"#{@id}-changes-criteria"} criteria={@note_criteria} />
+        <.note_criteria
+          id={"#{@id}-changes-criteria"}
+          criteria={@note_criteria}
+          locked_from={@note_locked_from}
+        />
         <div class="q-wi-acts">
           <.button id={"#{@id}-changes-go"} type="submit" variant="primary">
             {gettext("Request changes")}
@@ -838,20 +858,20 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :pick, :string, default: nil, doc: "the stage picked in Move back's list, nil for none"
 
   # The escalation in the rail: one line, "Waits for you: N points", which links to the
-  # block "What the run needs from you" (`needs_block/1`), the run it came from, and Accept as
-  # it is (only where `Workflow.accept?/2` is true: with a result, with no required output
-  # missing where the accept takes the stage to its gate, and with no switch), Move back
-  # and Close; where the page shows a switch
-  # (`page.switch`, one track a button, "Switch to <track>"), the switches, Move back and
-  # Close, with a line under Move back. That line follows the
-  # stage picked in its list (`pick`, `"stage_move_pick"`), else the stage the list opens
-  # on: the return's stage (`return_to`), else the nearest earlier stage.
-  # Their form has the note field and Run another round in the block, which name it in
-  # their `form` attribute, so the note goes with every action.
+  # block "What the run needs from you" (`needs_block/1`), the run it came from, and
+  # Accept as it is (only where `Workflow.accept?/2` is true: with a result, with no
+  # required output missing where the accept takes the stage to its gate, and with no
+  # switch), Move back and Close; where the page shows a switch (`page.switch`, one track
+  # a button, "Switch to <track>"), the switches, Move back and Close, with a line under
+  # Move back. That line follows the stage the list shows (`Workflow.move_back_target/2`):
+  # the stage picked in it (`pick`), else the return's stage (`return_to`), else the
+  # nearest earlier stage. Their form has the note field and Run another round in the
+  # block, which name it in their `form` attribute, so the note goes with every action. A
+  # change of the form (`"stage_escalation_change"`) keeps the pick, the note and the
+  # ticks, which the block renders again (`needs_block/1`).
   defp escalation_card(assigns) do
     switch = Map.get(assigns.page, :switch) || []
     result = Map.get(assigns.page, :accept_needs, []) == []
-    earlier = assigns.page.earlier
 
     assigns =
       assign(
@@ -869,16 +889,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       )
       |> assign(:switch, switch)
 
-    picked =
-      if Enum.any?(earlier, &(&1.id == assigns.pick)),
-        do: assigns.pick,
-        else: Map.get(assigns.escalation, :return_to)
-
-    assigns =
-      assign(assigns,
-        picked: picked,
-        move_to: Enum.find(earlier, &(&1.id == picked)) || List.last(earlier)
-      )
+    {picked, move_to} = Workflow.move_back_target(assigns.page, assigns.pick)
+    assigns = assign(assigns, picked: picked, move_to: move_to)
 
     ~H"""
     <div id={@id} class="flex flex-col gap-2">
@@ -898,6 +910,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         novalidate
         id={"#{@id}-form"}
         phx-submit="stage_resolve"
+        phx-change="stage_escalation_change"
         class="flex flex-col gap-2"
       >
         <input type="hidden" name="number" value={@number} />
@@ -934,11 +947,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         </div>
         <div :if={Workflow.move_back?(@page.earlier)} class="q-wi-acts flex-wrap">
           <label for={"#{@id}-stage"} class="sr-only">{gettext("Earlier stage")}</label>
-          <select
-            id={"#{@id}-stage"}
-            name="stage"
-            phx-change={@switch != [] && "stage_move_pick"}
-          >
+          <select id={"#{@id}-stage"} name="stage">
             <option
               :for={stage <- Enum.reverse(@page.earlier)}
               value={stage.id}
@@ -1070,6 +1079,14 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     default: [],
     doc: "the criteria a note to the next run can tick (`note_criteria/1`)"
 
+  attr :note_draft, :map,
+    default: %{note: nil, ticked: []},
+    doc: "what is typed and ticked in the escalation's note, shown again"
+
+  attr :locked_from, :string,
+    default: nil,
+    doc: "`locked_from` of the note's boxes (`note_criteria/1`), for the act picked"
+
   attr :class, :string, default: nil
 
   def needs_block(assigns) do
@@ -1149,11 +1166,18 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         rows="2"
         maxlength={note_units()}
         form={@form_id}
-      ></textarea>
+        phx-debounce="blur"
+      >{["\n", @note_draft.note || ""]}</textarea>
       <p class="text-xs opacity-70">
         {gettext("A note you add goes to the next run as work item data.")}
       </p>
-      <.note_criteria id={"#{@field}-criteria"} criteria={@note_criteria} form={@form_id} />
+      <.note_criteria
+        id={"#{@field}-criteria"}
+        criteria={@note_criteria}
+        ticked={@note_draft.ticked}
+        form={@form_id}
+        locked_from={@locked_from}
+      />
       <div class="q-wi-acts flex-wrap">
         <.button
           id={"#{@field}-another"}
@@ -1247,19 +1271,43 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :event, :string, required: true
   attr :page, :map, required: true
   attr :number, :integer, required: true
-  attr :note_criteria, :list, default: []
 
+  attr :note_criteria, :list,
+    default: [],
+    doc: "the criteria the note can tick, for the stage picked in the list"
+
+  attr :pick, :string, default: nil, doc: "the stage picked in the list, nil for the nearest"
+
+  attr :draft, :map,
+    default: %{note: nil, ticked: []},
+    doc: "the note and the ticks as the form last sent them, shown again"
+
+  # Move back while the stage waits for inputs. The note goes to the run of the stage
+  # picked in the list, so a change of the form (`stage_move_change`) shows the criteria
+  # of that stage again (`note_criteria/1`), with the note and the ticks kept.
   defp move_back(assigns) do
     ~H"""
-    <form novalidate id={@id} phx-submit={@event} class="flex flex-col gap-2">
+    <form
+      novalidate
+      id={@id}
+      phx-submit={@event}
+      phx-change="stage_move_change"
+      class="flex flex-col gap-2"
+    >
       <input type="hidden" name="number" value={@number} />
       <input type="hidden" name="seen" value={@page.stage.id} />
       <label for={"#{@id}-stage"}>{gettext("Move back to")}</label>
       <select id={"#{@id}-stage"} name="stage">
-        <option :for={stage <- Enum.reverse(@page.earlier)} value={stage.id}>{stage.name}</option>
+        <option
+          :for={stage <- Enum.reverse(@page.earlier)}
+          value={stage.id}
+          selected={stage.id == @pick}
+        >
+          {stage.name}
+        </option>
       </select>
-      <.note id={"#{@id}-note"} />
-      <.note_criteria id={"#{@id}-criteria"} criteria={@note_criteria} />
+      <.note id={"#{@id}-note"} value={@draft.note} />
+      <.note_criteria id={"#{@id}-criteria"} criteria={@note_criteria} ticked={@draft.ticked} />
       <div class="q-wi-acts">
         <.button id={"#{@id}-go"} type="submit">{gettext("Move back")}</.button>
       </div>
@@ -1269,6 +1317,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   attr :id, :string, required: true
   attr :error, :any, default: nil, doc: "what is wrong with the note, or nil"
+  attr :value, :string, default: nil, doc: "the text to show again, or nil"
 
   defp note(assigns) do
     assigns = assign(assigns, :units, @note_units)
@@ -1282,7 +1331,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       maxlength={@units}
       aria-describedby={@error && "#{@id}-error"}
       aria-invalid={@error && "true"}
-    ></textarea>
+      phx-debounce="blur"
+    >{["\n", @value || ""]}</textarea>
     <p :if={@error} id={"#{@id}-error"} class="q-xp-err">
       <.icon name="hero-exclamation-triangle-micro" class="size-3.5" />{@error}
     </p>
@@ -1294,11 +1344,19 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :ticked, :list, default: [], doc: "the ids of the criteria ticked"
   attr :form, :string, default: nil, doc: "the id of the form the boxes belong to, if not theirs"
 
+  attr :locked_from, :string,
+    default: nil,
+    doc: "the first locked stage from where the act's run starts, nil where that is locked"
+
   @doc false
   # note_criteria/1 is the group under a note to the next run: one checkbox for each live
   # criterion of the work item's newest acceptance criteria (`Apiary.Stages.NoteCriteria`),
   # in their order, labelled with the criterion's id as the page shows it and its text. A
   # box sends the criterion's id in `criteria`. With no criteria there is no group.
+  #
+  # The hint says which runs the ticks limit. Where the act's run starts in a stage whose
+  # criteria are not locked, that run changes any criterion, and the ticks limit the runs
+  # from the first locked stage on (`locked_from`).
   def note_criteria(assigns) do
     ~H"""
     <fieldset
@@ -1308,10 +1366,19 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       aria-describedby={"#{@id}-hint"}
     >
       <legend class="text-sm">{gettext("Criteria this note changes")}</legend>
+      <%!-- Tells a change of the form that it showed the boxes, so that no ticks mean none. --%>
+      <input type="hidden" name="criteria_shown" value="true" form={@form} />
       <p id={"#{@id}-hint"} class="text-xs opacity-70">
-        {gettext(
-          "The next run can change only the criteria you tick. Tick none if your note changes no criterion."
-        )}
+        <%= if @locked_from do %>
+          {gettext(
+            "From %{stage} on, runs can change only the criteria you tick. Tick none if your note changes no criterion.",
+            stage: @locked_from
+          )}
+        <% else %>
+          {gettext(
+            "The next run can change only the criteria you tick. Tick none if your note changes no criterion."
+          )}
+        <% end %>
       </p>
       <label
         :for={criterion <- @criteria}
