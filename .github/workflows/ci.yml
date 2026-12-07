@@ -128,10 +128,10 @@ jobs:
   #
   # A leg's database is apiary_test followed by MIX_TEST_PARTITION (config/test.exs): the
   # part's number, 2, 4 and 3 for the feature_sets legs, and 5 for the :every_test_file
-  # leg. A leg drops its database as its
-  # suite ends (test/support/test_database.ex), and the step "Check that the test database
-  # was dropped" fails if it is still there. A failed leg cancels no other leg, so one run
-  # shows every failure. The job "Elixir tests" passes only when every leg passed.
+  # leg. A leg drops its database as its suite ends (test/support/test_database.ex), and
+  # the step "Check that the test database was dropped" fails if it is still there. A
+  # failed leg cancels no other leg, so one run shows every failure. The job "Elixir tests"
+  # passes only when every leg passed.
   test:
     name: "${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'next') && 'Elixir tests leg · checked by the push run' || format('Elixir tests ({0})', matrix.leg || format('{0}, part {1} of 4', matrix.features || 'every feature', matrix.partition)) }}"
     if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'next') }}
