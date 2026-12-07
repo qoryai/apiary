@@ -1981,7 +1981,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       alone = gate_tab([comment("rc1")], approve: false, can_send: false)
       assert count(alone, g) == 0
 
-      # May only confirm, where the gate offers tracks: the tracks, and no buttons.
+      # May only confirm, where the gate offers tracks: the gate's form, hidden, for the step
+      # card's radios, with no radio and no button in it.
       offer = %{
         tracks: [
           %{id: "standard", name: "Standard", description: nil},
@@ -1996,8 +1997,15 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       }
 
       tracks = gate_tab([comment("rc1")], approve: false, can_send: false, track_offer: offer)
-      assert attr(tracks, "#{g}-track input", "value") == ["standard", "fast-track"]
+      assert count(tracks, "form#{g}[hidden]") == 1
+      assert count(tracks, "#{g} input[name=track], #{g}-track") == 0
       assert count(tracks, "#{g} button, #{g} .q-xp-gate-go") == 0
+
+      # May send, where the gate offers tracks: the comment right above Run another round.
+      sends = gate_tab([comment("rc1")], approve: false, track_offer: offer)
+      assert count(sends, "form#{g}[hidden]") == 0
+      assert count(sends, "#{g} input[name=track]") == 0
+      assert count(sends, "#{g} .q-xp-comment + .q-xp-form-foot #{g}-send") == 1
     end
 
     test "each control by its right: the comment and Run another round, Confirm and its line" do

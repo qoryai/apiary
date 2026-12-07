@@ -15151,7 +15151,7 @@
     display: grid;
     gap: 8px;
     min-width: 0;
-    margin: 20px 0 0;
+    margin: 0;
     padding: 0;
     border: 0;
   }
@@ -15182,6 +15182,7 @@
   .q-xp-track-body {
     display: flex;
     min-width: 0;
+    overflow-wrap: anywhere;
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 8px;

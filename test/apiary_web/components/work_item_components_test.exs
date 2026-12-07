@@ -538,6 +538,45 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
       assert attr(picked, "#work-item-step-go", "disabled") == []
     end
 
+    test "on Explore's tab, the tracks sit right above Approve, as fields of the gate's form" do
+      offer = %{
+        tracks: [
+          %{id: "standard", name: "Standard", description: "Shape writes a spec."},
+          %{id: "fast-track", name: "Fast track", description: "One session."}
+        ],
+        skipped: [],
+        selected: "fast-track",
+        picked: nil,
+        proposed: "fast-track",
+        reason: "A small change.",
+        stage: "Explore"
+      }
+
+      html =
+        card(work_item(),
+          picks_track: true,
+          track_offer: offer,
+          track_form: "work-item-explore-gate"
+        )
+
+      t = "#work-item-step-track"
+      assert text(html, "#{t} legend") == "Track to run after you approve"
+      assert attr(html, "#{t} input[type=radio]", "value") == ["standard", "fast-track"]
+
+      assert attr(html, "#{t} input", "form") == [
+               "work-item-explore-gate",
+               "work-item-explore-gate"
+             ]
+
+      assert attr(html, "#{t}-fast-track input", "checked") == [""]
+      assert text(html, "#{t}-fast-track-proposed") == "Proposed by Explore"
+      assert text(html, "#{t}-fast-track-reason") == "Explore's reason: A small change."
+      assert count(html, "#{t} + .q-wi-acts #work-item-step-go") == 1
+
+      # A reader who may not approve has no tracks.
+      assert count(card(work_item(), can_act: false, track_offer: offer), t) == 0
+    end
+
     test "Approve says how many review comments it leaves unread" do
       one = card(work_item(), open: 1)
       assert text(one, "#work-item-step-unread") == "Approve leaves 1 comment unread."
