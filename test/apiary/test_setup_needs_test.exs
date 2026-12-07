@@ -302,8 +302,8 @@ defmodule Apiary.TestSetupNeedsTest do
     end
   end
 
-  # `mix test --partitions` loads only one part's test files, so each CI run also runs this
-  # test in a leg that loads every test file (`--only every_test_file`, .github/workflows/ci.yml).
+  # `mix test --partitions` loads only one part's test files, so CI runs this test only in a
+  # leg that loads every test file (`--only every_test_file`, .github/workflows/ci.yml).
   @tag :every_test_file
   test "every module of the suite that tags needs: with a list has the hook" do
     assert Enum.reject(Apiary.TestSetup.unhooked(), fn {module, _} -> module == NoHook end) ==

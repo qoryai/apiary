@@ -119,8 +119,8 @@ jobs:
   # every feature is on, so in the 4 parts (test/support/test_setup.ex).
   #
   # A part loads only its test files. The test that checks every loaded test module for the
-  # hook of Apiary.TestSetup (`unhooked/0`) is tagged :every_test_file, and the 3
-  # feature_sets legs, which load every test file, run it too.
+  # hook of Apiary.TestSetup (`unhooked/0`) is tagged :every_test_file: the parts leave it
+  # out, and only the legs that load every test file run it.
   #
   # The weekly run, and a run started by hand, run the whole suite under each of the three
   # sets, in 4 parts each, to find a test that reads the features and lacks the tag; and
@@ -210,7 +210,7 @@ jobs:
           CONTRACT_FIXTURES_REQUIRED: "1"
           QORY_FEATURES: ${{ matrix.features }}
           MIX_TEST_PARTITION: ${{ matrix.partition }}
-        run: mix test ${{ matrix.args || '--partitions 4' }}
+        run: mix test ${{ matrix.args || '--partitions 4 --exclude every_test_file' }}
 
       - name: Check that the test database was dropped
         if: ${{ !cancelled() }}

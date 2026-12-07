@@ -35,12 +35,12 @@ defmodule Apiary.TestSetup do
       (`:with_features`).
     - A test tagged `:feature_sets` reads the instance's features while it runs, before it
       sets them: in its body, a `setup` or a helper. CI runs every test once with every
-      feature, and `mix test --only feature_sets` under each other feature set, so the
-      tagged tests alone run again. ExUnit lets the include of `--only` win over an
-      exclude, so `__before_compile__/1` drops `:feature_sets` from a test the suite
-      leaves out, such as one whose `needs:` has a feature that is off, and such a run
-      leaves it out too (`run_tags/2`). A test tagged `with_features:` runs once, in the
-      run with every feature on, under the features it lists, and takes no
+      feature, and `mix test --only feature_sets --only every_test_file` under each other
+      feature set, so the tagged tests alone run again. ExUnit lets the include of
+      `--only` win over an exclude, so `__before_compile__/1` drops `:feature_sets` from
+      a test the suite leaves out, such as one whose `needs:` has a feature that is off,
+      and such a run leaves it out too (`run_tags/2`). A test tagged `with_features:` runs
+      once, in the run with every feature on, under the features it lists, and takes no
       `:feature_sets`. `Apiary.FeatureSetsScan` finds the test files that read the
       features without the tag.
     - The tests tagged `:load` measure the receiver under a gateway's backlog, for long and
@@ -134,7 +134,7 @@ defmodule Apiary.TestSetup do
   module out of the result, and `mix test` exits 0. A suite asserts that `unhooked/0` is
   empty once its test modules are loaded, in a test of a module that is not async. A run
   with `--partitions` loads one part's test files: the test is tagged `:every_test_file`,
-  and CI runs it in a run that loads every test file too.
+  and CI runs it only in a run that loads every test file.
   """
   @spec unhooked() :: [{module, atom}]
   def unhooked do
