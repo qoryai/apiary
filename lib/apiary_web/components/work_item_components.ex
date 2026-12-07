@@ -1367,6 +1367,12 @@ defmodule ApiaryWeb.WorkItemComponents do
        when is_integer(version),
        do: place_ref(run, failed_after(version))
 
+  defp no_result_line(:no_result, %{stopped_by: %{cause: {:agent_did_not_start, _, _}}} = run),
+    do:
+      rich_gettext("%{attempt} stopped before its agent started, so Explore has no result.",
+        attempt: attempt_words(run)
+      )
+
   defp no_result_line(:no_result, run) do
     case run[:outcome] do
       :none ->
@@ -1384,6 +1390,13 @@ defmodule ApiaryWeb.WorkItemComponents do
         )
     end
   end
+
+  defp no_result_line(:lost, %{stopped_by: %{cause: :machine_lost}} = run),
+    do:
+      rich_gettext(
+        "%{attempt} was lost when its machine stopped responding, so Explore has no result.",
+        attempt: attempt_words(run)
+      )
 
   defp no_result_line(:lost, run),
     do:
@@ -1429,6 +1442,24 @@ defmodule ApiaryWeb.WorkItemComponents do
     do:
       rich_gettext(
         "%{attempt} reached its time limit, so Explore has no result. That was attempt %{number} of %{of}, the last attempt of this take in.",
+        attempt: attempt_words(run),
+        number: Format.number(run.attempt),
+        of: Format.number(run.of)
+      )
+
+  defp used_up_line(%{stopped_by: %{cause: {:agent_did_not_start, _, _}}} = run),
+    do:
+      rich_gettext(
+        "%{attempt} stopped before its agent started, so Explore has no result. That was attempt %{number} of %{of}, the last attempt of this take in.",
+        attempt: attempt_words(run),
+        number: Format.number(run.attempt),
+        of: Format.number(run.of)
+      )
+
+  defp used_up_line(%{stopped_by: %{cause: :machine_lost}} = run),
+    do:
+      rich_gettext(
+        "%{attempt} was lost when its machine stopped responding, so Explore has no result. That was attempt %{number} of %{of}, the last attempt of this take in.",
         attempt: attempt_words(run),
         number: Format.number(run.attempt),
         of: Format.number(run.of)
@@ -1597,11 +1628,20 @@ defmodule ApiaryWeb.WorkItemComponents do
   defp person_key(person), do: person[:id] || make_ref()
 
   # A run in the Thread, by its attempt in the take in, as a link to the run's page where
-  # the run has a page, with no number.
+  # the run has a page, with no number. The lines of a run whose agent did not start, or
+  # whose machine stopped responding, say "Attempt 2 (Run 14)" (`thread_attempt/1`).
   defp attempt_ref(%{path: path, attempt: attempt}) when is_binary(path),
     do: {:link, path, shown_number(attempt), "q-wi-run"}
 
   defp attempt_ref(run), do: shown_number(run[:attempt])
+
+  # The words "Attempt 2 (Run 14)" in a Thread line, linked to the run's page where the run
+  # has one, with the look of the other Thread lines' links (`attempt_ref/1`); else
+  # "Attempt 2".
+  defp thread_attempt(%{path: path} = run) when is_binary(path),
+    do: {:link, path, numbered(run_place(run), run_number(run)), "q-wi-run"}
+
+  defp thread_attempt(run), do: run_place(run)
 
   # A run's words in a block ("Attempt 2", or a whole line), as a link to the run's page
   # where the page has one, with the run's number in its workspace after the words and
@@ -6817,9 +6857,16 @@ defmodule ApiaryWeb.WorkItemComponents do
     Enum.reject([{:b, session.workflow}, round | said], &is_nil/1)
   end
 
-  # A session that reported failed or cancelled with no verdict reads that state, in lower
-  # case as the verdict words beside it (`session_state_word/1`). A capture-demos session
-  # whose verdict did not pass reads that verdict in place of what it recorded.
+  # A session that reported failed or cancelled with no verdict that counts reads that
+  # state, in lower case as the verdict words beside it (`session_state_word/1`). Of such
+  # a session, only escalate counts. No verdict counts from a run a member cancelled or
+  # that ended before its exit, escalate neither, but for a run that ended for a cause the
+  # stage runner ignores, whose escalate reads "did not pass". None but escalate counts
+  # from a run that stopped: its exit is failed, lost or cancelled, or its newest reported
+  # session failed or was cancelled. That holds whatever the session's state; a succeeded
+  # session there reads "ended without a verdict" (`Apiary.Stages.run_sessions/1`). A
+  # capture-demos session whose verdict did not pass reads that verdict in place of what
+  # it recorded.
   defp ended_parts(session, ended_at, recorded, now) do
     words =
       cond do
@@ -7377,6 +7424,11 @@ defmodule ApiaryWeb.WorkItemComponents do
   defp no_result_words(%{state: :lost, wrote: version}, _earlier) when is_integer(version),
     do: {"hero-signal-slash-micro", gettext("The run was lost."), nil}
 
+  defp no_result_words(%{state: :lost, stopped_by: %{cause: :machine_lost} = by}, earlier),
+    do:
+      {"hero-signal-slash-micro", gettext("The run was lost."),
+       stopped_by_body(gettext("Its machine stopped responding."), by, earlier)}
+
   defp no_result_words(%{state: :lost}, earlier),
     do:
       {"hero-signal-slash-micro", gettext("The run was lost."),
@@ -7563,6 +7615,25 @@ defmodule ApiaryWeb.WorkItemComponents do
       {"hero-exclamation-triangle-micro", gettext("The run ended without a result."),
        write_needs_words(facts)}
 
+  defp no_result_words(
+         %{stopped_by: %{cause: {:end_code, code, place}, target: target} = by},
+         earlier
+       )
+       when is_binary(target) do
+    words = Apiary.Stages.StopCause.end_code_words(code, place, by)
+
+    {"hero-exclamation-triangle-micro", gettext("The run ended without a result."),
+     end_code_body(words, by, earlier)}
+  end
+
+  defp no_result_words(
+         %{stopped_by: %{cause: {:agent_did_not_start, what, _place}} = by},
+         earlier
+       ),
+       do:
+         {"hero-exclamation-triangle-micro", gettext("The agent did not start."),
+          stopped_by_body(not_started_words(what), by, earlier)}
+
   defp no_result_words(%{outcome: :none}, earlier),
     do:
       {"hero-exclamation-triangle-micro", gettext("The run ended without a result."),
@@ -7593,6 +7664,57 @@ defmodule ApiaryWeb.WorkItemComponents do
     do:
       {"hero-exclamation-triangle-micro", gettext("The run did not start."),
        StagesWords.refusal(%{error: :session_key_missing, detail: detail}, nil)}
+
+  # What Explore's tab says under a run whose agent did not start or whose machine stopped
+  # responding (`Apiary.Stages.StopCause.stopped_by/2`): `cause`, then who acts, as the
+  # work item's escalation says it: on the pool shared with every workspace, and for a
+  # lost machine, nothing in the target needs to change; on a pool of the workspace, its
+  # admin can see the cause on the run's page. Then Run Explore again, and a proposal of
+  # an earlier round below where there is one.
+  defp stopped_by_body(cause, by, earlier) do
+    [cause, " "] ++
+      who_acts(by) ++
+      [gettext("Run Explore again.")] ++ if(earlier, do: [" ", nothing_left(true)], else: [])
+  end
+
+  # What Explore's tab says under a run that ended with an end code
+  # (`Apiary.Stages.StopCause.end_code_words/3`): the cause, then who acts as the work
+  # item says it, then the fix where there is one for Explore, then Run Explore again.
+  defp end_code_body(words, by, earlier) do
+    who =
+      case words.who do
+        :nothing -> nothing_to_change(by.target)
+        :admin -> admin_reads(by)
+        nil -> []
+      end
+
+    fix = if words.explore_fix, do: [words.explore_fix, " "], else: []
+
+    [words.cause, " "] ++
+      who ++
+      fix ++
+      [gettext("Run Explore again.")] ++ if(earlier, do: [" ", nothing_left(true)], else: [])
+  end
+
+  defp who_acts(%{cause: {:agent_did_not_start, _what, :workspace}} = by), do: admin_reads(by)
+  defp who_acts(%{target: target}) when is_binary(target), do: nothing_to_change(target)
+
+  defp who_acts(_by), do: []
+
+  defp admin_reads(by),
+    do: [
+      gettext("An admin of %{workspace} can see the cause on the page of run %{run}.",
+        workspace: by.workspace,
+        run: by.run
+      ),
+      " "
+    ]
+
+  defp nothing_to_change(target),
+    do: [gettext("Nothing in %{target} needs to change.", target: target), " "]
+
+  defp not_started_words(:image), do: gettext("The machine could not pull the run's image.")
+  defp not_started_words(:agent), do: gettext("The machine could not start the agent.")
 
   # What is left to read below a run with no result: a proposal of an earlier round
   # (`earlier`), or nothing.
@@ -8473,7 +8595,9 @@ defmodule ApiaryWeb.WorkItemComponents do
       result, and why (`outcome`: `:error`, `:none` or `:refused`), or for a failed run
       that pushed a proposal first, its version (`wrote`); for a run the gateway stopped for
       want of a model key (`end_cause: :run_refused`, `end_detail: "model_key_missing"`),
-      what a member fixes;
+      what a member fixes; for a run whose agent did not start (`agent_not_started`), that
+      it stopped before its agent started; for a `:lost` run whose machine stopped
+      responding (`machine_lost`), that;
     * `:explore_again` - who ran Explore again;
     * `:confirmed` - who approved the proposal, with their changes (`changed`);
     * `:closed` - who closed it; a close by the instance has no `actor`, and says why
@@ -8533,6 +8657,10 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: nil,
     doc: "the name of the stage after Explore's that `run` ran at; nil for Explore"
 
+  attr :machine_lost, :boolean,
+    default: false,
+    doc: "`:lost`: whether the run was lost because its machine stopped responding"
+
   attr :questions, :list, default: [], doc: "`:asked`, `:answered`: the questions, as above"
   attr :comment, :string, default: nil, doc: "`:answered`: a comment on an output"
   attr :artifact, :string, default: nil, doc: "`:answered`: the type `comment` is on"
@@ -8560,6 +8688,10 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :wrote, :integer,
     default: nil,
     doc: "`:no_result`: the version of the proposal a failed run pushed before it failed"
+
+  attr :agent_not_started, :boolean,
+    default: false,
+    doc: "`:no_result`: whether the run's agent did not start"
 
   attr :changed, :boolean, default: false, doc: "`:confirmed`: with the member's changes"
 
@@ -8927,6 +9059,20 @@ defmodule ApiaryWeb.WorkItemComponents do
   defp event_line(%{kind: :no_result, wrote: version}) when is_integer(version),
     do: failed_after(version)
 
+  defp event_line(%{kind: :no_result, agent_not_started: true, stage: stage, run: run})
+       when is_binary(stage),
+       do:
+         rich_gettext("%{attempt} stopped before its agent started, so %{stage} has no result",
+           attempt: thread_attempt(run),
+           stage: stage
+         )
+
+  defp event_line(%{kind: :no_result, agent_not_started: true, run: run}),
+    do:
+      rich_gettext("%{attempt} stopped before its agent started, so Explore has no result",
+        attempt: thread_attempt(run)
+      )
+
   defp event_line(%{kind: :no_result, outcome: :none, run: run}),
     do: rich_gettext("Attempt %{attempt} ended without a result", attempt: attempt_ref(run))
 
@@ -8949,6 +9095,15 @@ defmodule ApiaryWeb.WorkItemComponents do
         attempt: attempt_ref(run)
       )
 
+  defp event_line(%{kind: :lost, stage: stage, run: run, machine_lost: true})
+       when is_binary(stage),
+       do:
+         rich_gettext(
+           "%{attempt} was lost when its machine stopped responding, so %{stage} has no result",
+           attempt: thread_attempt(run),
+           stage: stage
+         )
+
   defp event_line(%{kind: :lost, stage: stage, run: run}) when is_binary(stage),
     do:
       rich_gettext("Attempt %{attempt} was lost before it ended, so %{stage} has no result",
@@ -8970,6 +9125,13 @@ defmodule ApiaryWeb.WorkItemComponents do
         "Attempt %{attempt} was cancelled before it ended, so %{stage} has no result",
         attempt: attempt_ref(run),
         stage: stage
+      )
+
+  defp event_line(%{kind: :lost, run: run, machine_lost: true}),
+    do:
+      rich_gettext(
+        "%{attempt} was lost when its machine stopped responding, so Explore has no result",
+        attempt: thread_attempt(run)
       )
 
   defp event_line(%{kind: :lost, run: run}),

@@ -39,11 +39,14 @@ defmodule Apiary.Registry.RunAccess do
   # that name meanwhile; pull alone for an `environment_image`, the image it builds on;
   # this ends once the run has a stored `dev.qory.run.built` or
   # `dev.qory.session.started` event (`build_over?/1`), whichever comes first, and the
-  # credential then may pull its target's image name alone. The receiver writes that
-  # moment on the run of the queue, `build_over_at`, in the transaction that stores the
-  # event (`Apiary.Runs.Ingest`), and the runs held on the build are let go then
-  # (`Apiary.Environments.held/1`). Every run may also pull
-  # what `Apiary.Registry.Grant` grants every run, under `shared/`.
+  # credential then may pull its target's image name alone. The runs held on the build
+  # are let go once its run of the queue has `build_over_at`
+  # (`Apiary.Environments.held/1`): at the stored session start of a run with no stored
+  # report; for a report, once its record commits (`Apiary.Dispatches.Built`), after its
+  # push ended; or, for a run with a stored report not recorded yet, at the run's end
+  # (`Apiary.Dispatches.RunEnd`), whichever comes first.
+  # Every run may also pull what `Apiary.Registry.Grant` grants every run, under
+  # `shared/`.
   #
   # **The environment image exists** when an environment record of the run's workspace
   # (`Apiary.Environments.Record`), of any collection or architecture, has an
@@ -119,8 +122,10 @@ defmodule Apiary.Registry.RunAccess do
   alias Apiary.Registry.{Credential, Names}
   alias Apiary.Runs.{Event, Run, Target}
 
-  # The events after which a build's `registry_build` may push no more.
-  @build_over DispatchRun.build_over_events()
+  # The types of the events after the first of which a build's `registry_build` may push
+  # no more (`build_over?/1`): its report of the image it built, and the start of its
+  # first session.
+  @push_over ["dev.qory.run.built", "dev.qory.session.started"]
 
   @typedoc "What a run's run configuration gains: its credential, hosts and path rules."
   @type member :: %{
@@ -241,7 +246,7 @@ defmodule Apiary.Registry.RunAccess do
   defp build_over?(%Run{id: id}) do
     Repo.exists?(
       from e in Event,
-        where: e.run_id == ^id and e.type in ^@build_over
+        where: e.run_id == ^id and e.type in ^@push_over
     )
   end
 

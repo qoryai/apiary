@@ -117,9 +117,6 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
   @spec get_version!(String.t()) :: map
   def get_version!(id), do: artifacts().get_version!(id)
 
-  @spec newest(struct, String.t()) :: map | nil
-  def newest(work_item, type), do: artifacts().newest(work_item, type, "main")
-
   @spec open_file(map) :: {:ok, Path.t() | Enumerable.t()} | {:error, term}
   def open_file(file), do: artifacts().open_file(file)
 
@@ -127,6 +124,11 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
 
   @spec status(WorkItem.t()) :: map | nil
   def status(work_item), do: Apiary.Stages.status(work_item)
+
+  # counted_verdict/1 is the work item's newest verdict that counts, with its files
+  # (`Apiary.Stages.counted_verdict_version/1`).
+  @spec counted_verdict(WorkItem.t()) :: map | nil
+  def counted_verdict(work_item), do: Apiary.Stages.counted_verdict_version(work_item)
 
   # The document of the process version the work item runs under.
   @spec process_document(WorkItem.t()) :: map

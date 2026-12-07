@@ -77,12 +77,36 @@ defmodule Apiary.Dispatches.Built do
   # cleared because the registry lost it (`Apiary.Environments.forget_image/3`) is not
   # stored again.
   #
+  # ## The build is over
+  #
+  # The same transaction sets `build_over_at` on the run of the queue that builds, where
+  # it is not set yet and the run has not ended: when the record is written, when the
+  # record is kept, and when the report is refused. From its commit, the runs held on the
+  # build are let go (`Apiary.Environments.held/1`), and the next claim gives them the
+  # stored image, or the build where no image serves them. Once the transaction commits,
+  # the workspace's queue is told when it set `build_over_at`, as when it wrote the
+  # record. An ended run keeps a nil `build_over_at`, so the line of its failed build
+  # stays on the runs held on it (`Apiary.Stages.StopCause`).
+  #
+  # The receiver does not set it for a stored report (`Apiary.Runs.Ingest`): a claim
+  # between the two commits would find no image and no live build, and build the image
+  # again. Nor does it at the start of the run's first session while the run has a stored
+  # report: so a building run that has a stored report and a nil `build_over_at` has a
+  # report that is not recorded yet. The lost-run check records such a report once it was
+  # received more than 10 seconds before (`sweep/2`), and the run's end records it in the
+  # end's transaction (`record_locked/3`, `Apiary.Dispatches.RunEnd`), or, where the
+  # record raises, sets `build_over_at` alone.
+  #
   # **Locks.** The environment record of the run's workspace, collection and
   # architecture, `FOR UPDATE` (`Apiary.Environments.lock_record/3`), from the run of the
   # queue read without a lock, for its build's columns, which no write changes while it
   # is handed over or ended, as the end of a building run holds it last
   # (`Apiary.Dispatches.RunEnd`): so the store and the end of the same run take turns at
-  # the record. Nothing of the queue is locked.
+  # the record. Then the run of the queue, by the write of its `build_over_at`, after the
+  # record, as the end takes them. A refused report locks the run of the queue alone.
+  # `record_locked/3` locks nothing: the end holds the record and the run of the queue
+  # already, in that order, and its upsert's conflict target is the record held. The end
+  # runs it under a savepoint.
 
   import Ecto.Query, only: [from: 2]
 
@@ -91,6 +115,7 @@ defmodule Apiary.Dispatches.Built do
   alias Apiary.{Environments, Repo}
   alias Apiary.Adapters.Wire, as: AdapterWire
   alias Apiary.Dispatches.DispatchRun
+  alias Apiary.Environments.Record
   alias Apiary.Lingo.Domain
   alias Apiary.Organisations.Workspace
   alias Apiary.Runs.{Event, Run}
@@ -100,6 +125,8 @@ defmodule Apiary.Dispatches.Built do
   @build "build"
   @max_size 9_007_199_254_740_991
   @max_ref 200
+  # The reports one lost-run check records at most (`sweep/2`); the rest wait for the next.
+  @sweep_limit 100
   # The provisioner contract's `$defs/image`, whose name is at most 255 characters: with
   # the digest's 72 after it, at most 327 in all, held before the pattern is matched.
   @image ~r/\A(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::[0-9]{1,5})?\/)?[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:\/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*@sha256:[0-9a-f]{64}\z/
@@ -114,45 +141,25 @@ defmodule Apiary.Dispatches.Built do
   # record/1 stores the image the building `run` reported (the moduledoc): `:recorded`
   # when the record was written, `:kept` when the record already had that build or a
   # newer one, `:refused` for a report that fails its check (`check/2`), and `:none`
-  # when the run has no such event.
+  # when the run has no such event. Each but `:none` ends the build of a run that has not
+  # ended, in the same transaction (the moduledoc, The build is over).
   @doc false
   @spec record(Run.t()) :: :recorded | :kept | :refused | :none
-  def record(%Run{id: run_id, public_id: public_id, dispatch_run_id: dispatch_run_id})
+  def record(%Run{id: run_id, dispatch_run_id: dispatch_run_id} = run)
       when is_binary(dispatch_run_id) do
-    {:ok, recorded} =
+    {:ok, {recorded, told}} =
       Repo.transact(fn ->
-        with {:ok, data} <- reported(run_id),
-             run = Repo.get!(Run, run_id),
-             {:ok, dispatch_run, build} <- checked(run, data) do
-          held =
-            Environments.lock_record(
-              dispatch_run.workspace_id,
-              dispatch_run.source_collection_id,
-              dispatch_run.environment_arch
-            )
-
-          {:ok, {store(held, dispatch_run, run, build), dispatch_run}}
-        else
-          :none ->
-            {:ok, :none}
-
-          {:refused, why} ->
-            warn(public_id, why)
-            {:ok, :refused}
-        end
+        {:ok,
+         record_with(
+           run,
+           fn -> Repo.get!(Run, run_id) end,
+           &lock_held/1,
+           Apiary.Dispatches.now()
+         )}
       end)
 
-    case recorded do
-      {:recorded, %DispatchRun{workspace_id: workspace_id}} ->
-        Apiary.Dispatches.broadcast([workspace_id])
-        :recorded
-
-      {kept, %DispatchRun{}} ->
-        kept
-
-      other ->
-        other
-    end
+    Apiary.Dispatches.broadcast(told)
+    recorded
   end
 
   def record(%Run{id: run_id}) do
@@ -161,6 +168,117 @@ defmodule Apiary.Dispatches.Built do
       :none -> :none
     end
   end
+
+  # record_locked/3 is `record/1` inside the transaction of the end of `run`
+  # (`Apiary.Dispatches.RunEnd`), which locked `held`, the environment record of the run's
+  # collection and architecture, then the run of the queue, then `run`: it locks nothing
+  # more, sets `build_over_at` to `now`, and tells no workspace, as the end tells the
+  # run's workspace once it commits.
+  @doc false
+  @spec record_locked(Run.t(), Record.t(), DateTime.t()) :: :recorded | :kept | :refused | :none
+  def record_locked(%Run{dispatch_run_id: id} = run, %Record{} = held, %DateTime{} = now)
+      when is_binary(id) do
+    unless Repo.in_transaction?(),
+      do: raise(ArgumentError, "a build's report is recorded inside the end's transaction")
+
+    {recorded, _told} = record_with(run, fn -> run end, fn _dispatch_run -> held end, now)
+    recorded
+  end
+
+  # sweep/2 records the reports of the building runs still handed over whose build is not
+  # over and whose report was received before `before`, as no projection recorded them
+  # (the moduledoc, The build is over), at most `limit`, each by `record/1`. One that
+  # raises is logged by its run and `error_words/2`, and the rest are still recorded. The
+  # lost-run check calls it (`Apiary.Runs.Liveness`).
+  @doc false
+  @spec sweep(DateTime.t(), pos_integer()) :: :ok
+  def sweep(%DateTime{} = before, limit \\ @sweep_limit) do
+    from(r in Run,
+      as: :run,
+      join: d in DispatchRun,
+      on: d.id == r.dispatch_run_id,
+      where: fragment("? = 'handed_over'", d.state),
+      where: d.step != ^@prebuild and not is_nil(d.environment_ref),
+      where: is_nil(d.build_over_at),
+      where:
+        exists(
+          from e in Event,
+            where: e.run_id == parent_as(:run).id and e.type == @built,
+            where: e.received_at < ^before
+        ),
+      order_by: d.id,
+      limit: ^limit
+    )
+    |> Repo.all()
+    |> Enum.each(&sweep_one/1)
+  end
+
+  defp sweep_one(%Run{id: id} = run) do
+    _recorded = record(run)
+    :ok
+  rescue
+    error ->
+      Logger.error(
+        "a build's report was not recorded run=#{id} #{error_words(error, __STACKTRACE__)}"
+      )
+  end
+
+  @doc false
+  # error_words/2 is what a log line says of `error`, an exception the record of a report
+  # raised with `stacktrace`: its module, then the SQLSTATE of a database error, or else
+  # the top frame of `stacktrace` with the arity in place of the arguments, so that an
+  # error in the code shows in the log. Neither has a value of the row, which a message or
+  # an argument can have.
+  @spec error_words(Exception.t(), Exception.stacktrace()) :: String.t()
+  def error_words(%Postgrex.Error{postgres: %{code: code, pg_code: sqlstate}}, _stacktrace),
+    do: "error=Postgrex.Error sqlstate=#{sqlstate} code=#{code}"
+
+  def error_words(error, stacktrace),
+    do: "error=#{inspect(error.__struct__)} at=#{inspect(top_frame(stacktrace))}"
+
+  defp top_frame([{module, function, args, location} | _rest]) when is_list(args),
+    do: Exception.format_stacktrace_entry({module, function, length(args), location})
+
+  defp top_frame([{function, args, location} | _rest]) when is_list(args),
+    do: Exception.format_stacktrace_entry({function, length(args), location})
+
+  defp top_frame([entry | _rest]), do: Exception.format_stacktrace_entry(entry)
+  defp top_frame([]), do: "unknown"
+
+  # The record of the report of `run`, read by `read_run`, on the record `held` answers
+  # for its run of the queue: what `record/1` answers, and the workspaces to tell, those
+  # whose queue changed.
+  defp record_with(
+         %Run{id: run_id, public_id: public_id, dispatch_run_id: id},
+         read_run,
+         held,
+         now
+       ) do
+    with {:ok, data} <- reported(run_id),
+         run = read_run.(),
+         {:ok, dispatch_run, build} <- checked(run, data) do
+      stored = store(held.(dispatch_run), dispatch_run, run, build)
+      over = build_over(id, now)
+
+      {stored,
+       if(stored == :recorded, do: Enum.uniq([dispatch_run.workspace_id | over]), else: over)}
+    else
+      :none ->
+        {:none, []}
+
+      {:refused, why} ->
+        warn(public_id, why)
+        {:refused, build_over(id, now)}
+    end
+  end
+
+  defp lock_held(%DispatchRun{} = dispatch_run),
+    do:
+      Environments.lock_record(
+        dispatch_run.workspace_id,
+        dispatch_run.source_collection_id,
+        dispatch_run.environment_arch
+      )
 
   @typedoc """
   Why a report fails its check, with the values a reader needs to see why:
@@ -395,6 +513,24 @@ defmodule Apiary.Dispatches.Built do
 
       :recorded
     end
+  end
+
+  # The build of the run of the queue `id` is over at `now` (the moduledoc), where it
+  # builds, has not ended and its build is not over yet: the ids of the workspaces whose
+  # queue changed, none or its one. A run that builds nothing, a run whose first session
+  # started first, and an ended run are left as they are.
+  defp build_over(id, now) do
+    {_count, workspace_ids} =
+      Repo.update_all(
+        from(d in DispatchRun,
+          where: d.id == ^id and d.step != ^@prebuild and not is_nil(d.environment_ref),
+          where: is_nil(d.build_over_at) and fragment("? <> 'ended'", d.state),
+          select: d.workspace_id
+        ),
+        set: [build_over_at: now]
+      )
+
+    workspace_ids
   end
 
   # The registered run's target, read from its registration labels by its workspace's

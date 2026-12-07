@@ -102,8 +102,11 @@ defmodule Apiary.Stages do
   # whose build failed store the end and leave the stage as it is
   # (`run_ended_or_later/2`), and the stage sweep acts on the end later (`sweep/3`). Any
   # other workflow reports with artifacts: the open questions of the run's take in, else
-  # the newest `verdict` the run pushed, else stopped when its registered run failed, was
-  # lost or was cancelled (`reported_result/2`).
+  # the verdict `escalate` the run pushed, else stopped when its registered run failed, was
+  # lost or was cancelled, else the newest `verdict` the run pushed (`reported_result/2`).
+  # As Explore counts a proposal, a verdict other than `escalate` counts only from a run
+  # that did not stop (`counted_verdict/2`): a run that stopped after it pushed one
+  # escalates, `run_stopped`, as a run with no verdict does.
   #
   # ## What a person does
   #
@@ -1208,10 +1211,12 @@ defmodule Apiary.Stages do
 
   # The result of the session, as `reported_result/2` reads a run's end, with the number of the
   # run's newest verdict version: a verdict counts only when it is newer than `previous`,
-  # the number the previous step saw.
+  # the number the previous step saw, and, other than `escalate`, only from a session that
+  # did not end `failed` or `cancelled` (`counted_verdict/2`).
   defp session_result(work_item, run, state, previous) do
     open = open_questions(work_item, run)
-    {verdict, seen} = session_verdict(run, previous)
+    {pushed, seen} = session_verdict(run, previous)
+    verdict = counted_verdict(pushed, state)
 
     result =
       cond do
@@ -1220,6 +1225,9 @@ defmodule Apiary.Stages do
 
         verdict ->
           open_points(verdict, open)
+
+        pushed ->
+          {:stopped, Points.no_verdict()}
 
         state in ["failed", "cancelled"] ->
           {:stopped, Points.run_stopped(StopCause.no_result(), nil)}
@@ -3130,7 +3138,11 @@ defmodule Apiary.Stages do
   # started and ended, nil for not yet. A run of Explore with no verdict whose outcome is
   # its proposal (`Apiary.Explore.Outcome`) has the verdict `:passed`, as the work item
   # page showed it when Core wrote that verdict for it. A run that an escalation
-  # `run_stopped` came from has none, whatever it pushed: one run never reads as passed
+  # `run_stopped` came from has none, whatever it pushed, nor does a run that a member
+  # cancelled, nor a run that ended other than by its exit, but for an escalate from a run
+  # that ended for a cause the stage runner ignores, which shows as `:failed`. Nor does a
+  # run that stopped (`run_stop/2`) with a verdict other than escalate
+  # (`shown_verdict/3`): such a verdict does not count, and one run never reads as passed
   # and stopped.
   @doc false
   @spec runs(WorkItem.t()) :: [map]
@@ -3138,15 +3150,19 @@ defmodule Apiary.Stages do
     verdicts = run_verdicts(work_item)
     stopped = stopped_runs(work_item)
 
-    Repo.all(
-      from d in DispatchRun,
-        left_join: r in subquery(Run.registered()),
-        on: r.dispatch_run_id == d.id,
-        where: d.work_item_id == ^id and not is_nil(d.stage_id),
-        order_by: [desc: d.take_in, desc: d.attempt],
-        select: {d, r}
-    )
-    |> Enum.map(fn {dispatch_run, run} ->
+    rows =
+      Repo.all(
+        from d in DispatchRun,
+          left_join: r in subquery(Run.registered()),
+          on: r.dispatch_run_id == d.id,
+          where: d.work_item_id == ^id and not is_nil(d.stage_id),
+          order_by: [desc: d.take_in, desc: d.attempt],
+          select: {d, r}
+      )
+
+    states = reported_states(Enum.map(rows, fn {dispatch_run, _run} -> dispatch_run.id end))
+
+    Enum.map(rows, fn {dispatch_run, run} ->
       %{
         id: run && run.public_id,
         workflow: dispatch_run.workflow,
@@ -3159,7 +3175,15 @@ defmodule Apiary.Stages do
         end_cause: dispatch_run.end_cause,
         verdict:
           unless MapSet.member?(stopped, dispatch_run.id) do
-            verdicts[dispatch_run.id] || (run && verdicts[run.id]) || proposed(dispatch_run)
+            shown_verdict(
+              verdicts[dispatch_run.id] || proposed(dispatch_run),
+              dispatch_run.end_cause,
+              %{
+                exit_state: run && run.exit_state,
+                cancel_requested_at: run && run.cancel_requested_at,
+                session_state: states[dispatch_run.id]
+              }
+            )
           end,
         started_at: run && run.started_at,
         ended_at: ended_at(dispatch_run, run)
@@ -3336,7 +3360,8 @@ defmodule Apiary.Stages do
   defp ended_at(%DispatchRun{state: :ended, updated_at: at}, _run), do: at
   defp ended_at(_dispatch_run, _run), do: nil
 
-  # The verdict of each run that stored one, by the run's id: the newest of its versions.
+  # The verdict of each run that stored one, by the id of the run of the queue, which a
+  # version's `run_id` is: the newest of its versions, as `stored_verdict/1` reads it.
   defp run_verdicts(work_item) do
     for artifact <- Artifacts.list(work_item),
         artifact.type == "verdict" and artifact.name == "main",
@@ -3347,15 +3372,31 @@ defmodule Apiary.Stages do
     end
   end
 
-  # The verdict a version of `verdict` stores: `:passed`; `:failed` for changes-requested
-  # or escalate; nil for none, and for a file the store cannot read.
+  # The verdict a version of `verdict` stores: `:passed`, `:failed` for changes-requested,
+  # or `:escalate`; nil for none, and for a file the store cannot read. A page shows
+  # escalate as `:failed` (`shown_verdict/3`).
   defp stored_verdict(version) do
     case (Artifacts.read_json(version) || %{})["verdict"] do
       "passed" -> :passed
-      value when value in ["changes-requested", "escalate"] -> :failed
+      "changes-requested" -> :failed
+      "escalate" -> :escalate
       _none -> nil
     end
   end
+
+  # shown_verdict/3 is `verdict` (`stored_verdict/1`) of a run of the queue with the end
+  # cause `end_cause` and the registered run `registered`, as `run_stop/2` takes them, as
+  # `runs/1` shows it: nil where it does not count, as a member cancelled the run, the run
+  # ended other than by its exit, or the run stopped and the verdict is not escalate;
+  # else `:failed` for escalate, which counts from a run that ended by its exit and
+  # stopped too. A run that ended for a cause the stage runner ignores shows its escalate
+  # as `:failed` all the same.
+  defp shown_verdict(verdict, end_cause, registered),
+    do: stop_verdict(verdict, run_stop(end_cause, registered))
+
+  defp stop_verdict(:escalate, stop) when stop in [nil, :stopped, :ignored], do: :failed
+  defp stop_verdict(verdict, nil), do: verdict
+  defp stop_verdict(_verdict, _stop), do: nil
 
   # run_sessions/1 is the sessions of each of the registered runs `ids` (their public ids,
   # `rn_…`) that ran as one run of a stage with `shared_run: true` (`Apiary.Stages.Session`),
@@ -3369,7 +3410,13 @@ defmodule Apiary.Stages do
   #   * `verdict` is that of the run's `verdict` version that the session stored, read as
   #     `runs/1` reads a run's (`:passed`, `:failed` or nil): the version the step on the
   #     session's end read (`verdict_number`), or for a session no report ended the run's
-  #     newest, where it is newer than the one the session before read; else nil;
+  #     newest, where it is newer than the one the session before read; else nil. It is
+  #     shown as `runs/1` shows a run's verdict (`stop_verdict/2`), where the run stopped
+  #     as `run_stop/2` says. No session of a run that a member cancelled or that ended
+  #     other than by its exit has one, but for an escalate in a run that ended for a cause
+  #     the stage runner ignores, shown as `:failed`. In a run that stopped, such as one
+  #     that ended by its exit and stopped, or whose newest reported session failed or was
+  #     cancelled, only escalate counts, as `:failed`;
   #   * `started_at` and `ended_at` are those of the session's `Apiary.Runs.SessionRecord`;
   #     with no record, or none of that time, when the row was written and, for a session a
   #     report ended, when the report was recorded. `ended_at` is nil for no end. With a
@@ -3390,11 +3437,26 @@ defmodule Apiary.Stages do
         from s in Session,
           join: r in subquery(Run.registered()),
           on: r.dispatch_run_id == s.dispatch_run_id,
+          join: d in DispatchRun,
+          on: d.id == s.dispatch_run_id,
           where: r.public_id in ^ids,
           order_by: [s.dispatch_run_id, s.sequence],
-          select: {r.public_id, s}
+          select:
+            {r.public_id, s,
+             {d.end_cause,
+              %{exit_state: r.exit_state, cancel_requested_at: r.cancel_requested_at}}}
       )
 
+    # How each run stopped (`run_stop/2`), by public id.
+    stops =
+      rows
+      |> Enum.group_by(fn {id, _session, _stop} -> id end)
+      |> Map.new(fn {id, [{_id, _session, {end_cause, registered}} | _rest] = sessions} ->
+        state = sessions |> Enum.map(fn {_id, session, _stop} -> session end) |> reported_state()
+        {id, run_stop(end_cause, Map.put(registered, :session_state, state))}
+      end)
+
+    rows = Enum.map(rows, fn {id, session, _stop} -> {id, session} end)
     run_ids = rows |> Enum.map(fn {_id, session} -> session.dispatch_run_id end) |> Enum.uniq()
     records = session_records(run_ids)
     versions = verdict_versions(run_ids)
@@ -3431,7 +3493,8 @@ defmodule Apiary.Stages do
       {id,
        for {session, number} <- sessions do
          record = records[{session.dispatch_run_id, session.forager_session}]
-         shown_session(session, record, number && read[{session.dispatch_run_id, number}])
+         verdict = number && read[{session.dispatch_run_id, number}]
+         shown_session(session, record, stop_verdict(verdict, stops[id]))
        end}
     end)
   end
@@ -4421,7 +4484,10 @@ defmodule Apiary.Stages do
   # `{:ok, %{id:, reason:}}` or `{:ok, nil}` for the track proposed; `{:error,
   # :store_unavailable}` where a verdict's file cannot be read from the store. A verdict
   # version whose workflow (`artifact_versions.workflow`) does not judge in its run's
-  # harness (`judges?/2`) proposes none: no person checks such a run's verdict.
+  # harness (`judges?/2`) proposes none: no person checks such a run's verdict. Nor does a
+  # version of a run that stopped after it (`run_stop/2`), or that a member cancelled
+  # while it runs, or of a shared run whose newest reported session failed or was
+  # cancelled, as its verdict does not count.
   defp proposal(work_item, artifacts \\ nil)
 
   defp proposal(%WorkItem{stage_id: stage_id} = work_item, artifacts) when is_binary(stage_id) do
@@ -4434,7 +4500,11 @@ defmodule Apiary.Stages do
         where:
           d.work_item_id == ^work_item.id and d.take_in == ^work_item.take_in and
             d.stage_id == ^stage_id,
-        select: {d.id, r.id, h.non_judging_workflows}
+        # Each field by name: `map/2` on a subquery reads a timestamp untyped, as a
+        # NaiveDateTime, which `Run.cancel_requested?/1` does not take.
+        select:
+          {d.id, h.non_judging_workflows, d.end_cause,
+           %{exit_state: r.exit_state, cancel_requested_at: r.cancel_requested_at}}
 
     runs =
       case work_item.stage_entered_at do
@@ -4442,23 +4512,29 @@ defmodule Apiary.Stages do
         entered -> from d in runs, where: d.inserted_at >= ^entered
       end
 
-    # Each id of the stage's runs, with the workflows that do not judge in its harness.
+    runs = Repo.all(runs)
+    states = reported_states(Enum.map(runs, &elem(&1, 0)))
+
+    # Each id of the stage's runs that did not stop, with the workflows that do not judge
+    # in its harness. A version's `run_id` is that of the run of the queue.
     non_judging =
-      for {dispatch_run_id, run_id, names} <- Repo.all(runs),
-          id <- [dispatch_run_id, run_id],
-          id != nil,
+      for {dispatch_run_id, names, end_cause, registered} <- runs,
+          registered = Map.put(registered, :session_state, states[dispatch_run_id]),
+          is_nil(run_stop(end_cause, registered)),
           into: %{},
-          do: {id, names}
+          do: {dispatch_run_id, names}
 
     # The versions are newest first: the first with a track is the newest, and the rest are
     # not read.
     (artifacts || Artifacts.list(work_item))
     |> Stream.filter(&(&1.type == "verdict" and &1.name == "main"))
     |> Stream.flat_map(& &1.versions)
-    |> Stream.filter(
-      &(Map.has_key?(non_judging, &1.run_id) and
-          judges?(&1.workflow, non_judging[&1.run_id]))
-    )
+    |> Stream.filter(fn version ->
+      case Map.fetch(non_judging, version.run_id) do
+        {:ok, names} -> judges?(version.workflow, names)
+        :error -> false
+      end
+    end)
     |> Enum.reduce_while({:ok, nil}, fn version, found ->
       case Artifacts.stored_json(version) do
         {:ok, %{"track" => %{"id" => id} = track}} when is_binary(id) ->
@@ -5002,17 +5078,106 @@ defmodule Apiary.Stages do
     end
   end
 
-  # A run that ended before its exit, or whose registered run failed, was lost or was
-  # cancelled; or that a member cancelled, whatever its exit (`Apiary.Runs.Cancel`).
-  defp stopped?(%DispatchRun{end_cause: :run_ended} = run) do
-    case Repo.one(from r in Run.registered(), where: r.dispatch_run_id == ^run.id) do
-      %Run{exit_state: state} when state in ["failed", "lost", "cancelled"] -> true
-      %Run{} = registered -> Run.cancel_requested?(registered)
-      nil -> false
+  # stopped?/1 is whether the run of the queue `run` stopped: it ended before its exit,
+  # or its registered run failed, was lost or was cancelled; or a member cancelled it,
+  # whatever its exit (`Apiary.Runs.Cancel`). `Apiary.Explore.Outcome` reads it too.
+  @doc false
+  @spec stopped?(DispatchRun.t()) :: boolean
+  def stopped?(%DispatchRun{end_cause: :run_ended} = run),
+    do:
+      ended_stopped?(
+        :run_ended,
+        Repo.one(from r in Run.registered(), where: r.dispatch_run_id == ^run.id)
+      )
+
+  def stopped?(%DispatchRun{}), do: true
+
+  # `stopped?/1` of a run of the queue with the end cause `end_cause`, whose registered run
+  # is `registered`, a map with its `exit_state` and `cancel_requested_at`, or nil for
+  # none. A run that has not ended (a nil `end_cause`) has not stopped.
+  defp ended_stopped?(nil, _registered), do: false
+
+  defp ended_stopped?(:run_ended, %{exit_state: state})
+       when state in ["failed", "lost", "cancelled"],
+       do: true
+
+  defp ended_stopped?(:run_ended, %{} = registered), do: Run.cancel_requested?(registered)
+  defp ended_stopped?(:run_ended, nil), do: false
+  defp ended_stopped?(_end_cause, _registered), do: true
+
+  # run_stop/2 is how a run of the queue with the end cause `end_cause` and the registered
+  # run `registered` (as `ended_stopped?/2` takes it) stopped, for the verdicts it pushed.
+  # For a shared run, `registered` also has `session_state`, the state of the run's newest
+  # session that a report ended (`reported_state/1`), nil for none.
+  #
+  #   * `:cancelled`, a member cancelled it: no verdict of it counts;
+  #   * `:ignored`, it ended for a cause the stage runner ignores (`@ignored_ends`): no
+  #     verdict of it counts, but a page shows its escalate as did not pass;
+  #   * `:before_exit`, it ended for any other cause but its exit: no verdict of it
+  #     counts, as the stage reads it stopped, whatever it pushed (`run_result/3`);
+  #   * `:stopped`, it ended by its exit and stopped (`ended_stopped?/2`), or it is a
+  #     shared run whose newest reported session failed or was cancelled: only its
+  #     escalate counts (`counted_verdict/2`). The step on that session's report ends the
+  #     run, so the run reads as stopped from that step on, before its exit and after it;
+  #   * nil, it did not stop, or has not ended: each verdict counts.
+  defp run_stop(end_cause, registered) do
+    cond do
+      Run.cancel_requested?(registered) -> :cancelled
+      end_cause in @ignored_ends -> :ignored
+      end_cause not in [nil, :run_ended] -> :before_exit
+      ended_stopped?(end_cause, registered) -> :stopped
+      session_stopped?(registered) -> :stopped
+      true -> nil
     end
   end
 
-  defp stopped?(%DispatchRun{}), do: true
+  defp session_stopped?(%{session_state: state}), do: state in ["failed", "cancelled"]
+  defp session_stopped?(_registered), do: false
+
+  # The state of the newest of `sessions`, a shared run's sessions in order, that a report
+  # ended: "succeeded", "failed" or "cancelled"; nil for none.
+  defp reported_state(sessions), do: sessions |> Enum.reverse() |> Enum.find_value(& &1.state)
+
+  # reported_states/1 is `reported_state/1` of each run of the queue of `ids`, by its id,
+  # in one read; a run with no session that a report ended has no entry.
+  defp reported_states([]), do: %{}
+
+  defp reported_states(ids) do
+    Repo.all(
+      from s in Session,
+        where: s.dispatch_run_id in ^ids and not is_nil(s.state),
+        distinct: s.dispatch_run_id,
+        order_by: [desc: s.sequence],
+        select: {s.dispatch_run_id, s.state}
+    )
+    |> Map.new()
+  end
+
+  # sessions_count?/1 is whether a verdict of a session of a shared run can count, from
+  # `chunk`, the run's sessions in order, each `{run, session, registered}` with the
+  # fields of its registered run that `run_stop/2` reads: the run did not stop
+  # (`run_stop/2`). A run that has not ended has not stopped, so its sessions count while
+  # it goes on, until the step on a session that failed or was cancelled ends it. Where
+  # the run stopped, no session's verdict counts, not even one that succeeded; only its
+  # escalate, which passes nothing and handles no feedback, would. A run whose newest
+  # reported session succeeded stops only by its exit: where that exit is failed, lost or
+  # cancelled, its sessions count before the exit and not after it.
+  defp sessions_count?([{run, _session, registered} | _rest] = chunk) do
+    state = chunk |> Enum.map(fn {_run, session, _registered} -> session end) |> reported_state()
+    is_nil(run_stop(run.end_cause, Map.put(registered, :session_state, state)))
+  end
+
+  # The sessions of shared runs, `{run, session, registered}` by run and sequence, as
+  # `{run, session}` by run, without the runs whose sessions do not count
+  # (`sessions_count?/1`).
+  defp counted_session_chunks(sessions) do
+    sessions
+    |> Enum.chunk_by(fn {run, _session, _registered} -> run.id end)
+    |> Enum.filter(&sessions_count?/1)
+    |> Enum.map(fn chunk ->
+      Enum.map(chunk, fn {run, session, _registered} -> {run, session} end)
+    end)
+  end
 
   # The number of the newest version of the proposal named `main` that `run`, which ended
   # by its exit, pushed before its registered run failed; nil for none, and for a run a
@@ -5034,12 +5199,15 @@ defmodule Apiary.Stages do
 
   # A run of a workflow other than Explore: the open questions of the run's take in
   # (`open_questions/2`), with the points of its verdict `escalate` where it pushed one,
-  # else the newest verdict named `main` that the run pushed (`ended_verdict!/1`), else
-  # stopped when its registered run failed, was lost or was cancelled, or a member
-  # cancelled it (`stopped?/1`).
+  # else the newest verdict named `main` that the run pushed (`ended_verdict!/1`) where it
+  # counts (`counted_verdict/2`); else stopped when its registered run failed, was lost or
+  # was cancelled, or a member cancelled it (`stopped?/1`), with its cause. A run that
+  # pushed a verdict that does not count has the point of a run with no verdict where its
+  # cause would be that it ended without a result (`pushed_points/2`).
   defp reported_result(work_item, run) do
     open = open_questions(work_item, run)
-    verdict = ended_verdict!(run)
+    pushed = ended_verdict!(run)
+    verdict = counted_verdict(pushed, run)
 
     cond do
       open != [] ->
@@ -5048,11 +5216,108 @@ defmodule Apiary.Stages do
       verdict ->
         open_points(verdict, open)
 
+      pushed ->
+        {:stopped, pushed_points(run, work_item)}
+
       stopped?(run) ->
         {:stopped, stopped_points(run, work_item, %{})}
 
       true ->
         {:verdict, nil, nil}
+    end
+  end
+
+  # The point of a run that pushed a verdict that does not count: its stop cause where it
+  # stopped with one, else "The run stopped before its verdict." (`Points.no_verdict/0`).
+  defp pushed_points(run, work_item) do
+    no_result = {StopCause.no_result(), nil}
+
+    with true <- stopped?(run),
+         parts when parts != no_result <- StopCause.parts(run, work_item, %{}) do
+      Points.stopped(parts)
+    else
+      _no_cause -> Points.no_verdict()
+    end
+  end
+
+  # counted_verdict/2 is `verdict`, a verdict that a run pushed, where it counts for the
+  # stage's next step: `escalate` from any run that ended by its exit and any session, as
+  # Explore reads it (`explore_result/3`); any other verdict only from a run that did not
+  # stop, as Explore counts a proposal (`Apiary.Explore.Outcome`). A run that ended other
+  # than by its exit has no verdict that counts (`reported_verdict/1`), and its stage
+  # reads it stopped (`run_result/3`). `stop` is the run of the queue (`stopped?/1`), or
+  # the state of a session of a shared run (`session_result/4`), which stopped when it is
+  # `failed` or `cancelled`. nil for a verdict that does not count, for none, and for a
+  # verdict whose file the store cannot read.
+  defp counted_verdict({:verdict, :escalate, _points} = verdict, _stop), do: verdict
+
+  defp counted_verdict({:verdict, _verdict, _points} = verdict, stop),
+    do: if(stopped_at?(stop), do: nil, else: verdict)
+
+  defp counted_verdict(_none, _stop), do: nil
+
+  defp stopped_at?(%DispatchRun{} = run), do: stopped?(run)
+  defp stopped_at?(state), do: state in ["failed", "cancelled"]
+
+  # counted_verdict_version/1 is the newest version of the work item's `verdict` named
+  # `main` that counts, with its files, as the run API serves it to a run: a person's
+  # version, or a run's where no member cancelled the run (`reported_verdict/1`), the run
+  # did not end other than by its exit (`run_stop/2`), and, but for `escalate`
+  # (`counted_verdict/2`), the run did not stop: it did not end stopped
+  # (`ended_stopped?/2`), and, for a shared run, its newest reported session did not fail
+  # and was not cancelled. A run that has not ended has not stopped, so its later
+  # sessions read its verdict. nil for none.
+  @doc false
+  @spec counted_verdict_version(WorkItem.t()) :: Apiary.Artifacts.Version.t() | nil
+  def counted_verdict_version(%WorkItem{id: id} = work_item) do
+    runs =
+      Repo.all(
+        from d in DispatchRun,
+          left_join: r in subquery(Run.registered()),
+          on: r.dispatch_run_id == d.id,
+          where: d.work_item_id == ^id,
+          select:
+            {d.id, d.end_cause,
+             %{exit_state: r.exit_state, cancel_requested_at: r.cancel_requested_at}}
+      )
+
+    states = reported_states(Enum.map(runs, &elem(&1, 0)))
+
+    # How each of the work item's runs of the queue stopped, by its id, which a version's
+    # `run_id` is.
+    stops =
+      Map.new(runs, fn {dispatch_run_id, end_cause, registered} ->
+        registered = Map.put(registered, :session_state, states[dispatch_run_id])
+        {dispatch_run_id, run_stop(end_cause, registered)}
+      end)
+
+    work_item
+    |> Artifacts.versions("verdict", "main")
+    |> Enum.find(&verdict_counts?(&1, Map.fetch(stops, &1.run_id)))
+  end
+
+  # A version that no run wrote, or whose run is gone, counts. None counts from a run that
+  # a member cancelled or that ended other than by its exit, a cause the stage runner
+  # ignores too (`run_stop/2`). For a run that the stage did not step during the run, the
+  # stage did not act on that version either. A shared run is stepped at each session's
+  # end: where a session pushed `escalate`, the stage escalated with its points, and the
+  # escalation keeps them, though the version does not count.
+  defp verdict_counts?(_version, :error), do: true
+
+  defp verdict_counts?(_version, {:ok, stop}) when stop in [:cancelled, :ignored, :before_exit],
+    do: false
+
+  defp verdict_counts?(version, {:ok, :stopped}), do: escalate_or_unread?(version)
+  defp verdict_counts?(_version, {:ok, nil}), do: true
+
+  # Whether `version` is escalate, or its file cannot be read from the store: such a
+  # version counts, so that the run API serves the newest version, with no content, and
+  # not an older one in its place.
+  defp escalate_or_unread?(version) do
+    case Artifacts.stored_json(version) do
+      {:ok, %{"verdict" => value}} -> verdict(value) == :escalate
+      {:ok, _none} -> false
+      {:error, :store_unavailable} -> true
     end
   end
 
@@ -5610,10 +5875,19 @@ defmodule Apiary.Stages do
        ),
        do: Points.check_failed(missing(outputs))
 
+  # A run that pushed a verdict that does not count shows its stop cause where it has one,
+  # as its end wrote it (`pushed_points/2`).
   defp shown_points(%Escalation{cause: :run_stopped}, run, stopped, work_item, _stage, _outputs) do
-    if stopped,
-      do: stopped_run_points(run, work_item),
-      else: Points.no_verdict()
+    cond do
+      stopped ->
+        stopped_run_points(run, work_item)
+
+      match?(%DispatchRun{explore: false, end_cause: c} when c != nil, run) ->
+        pushed_points(run, work_item)
+
+      true ->
+        Points.no_verdict()
+    end
   end
 
   defp shown_points(_escalation, _run, _stopped, _work_item, _stage, _outputs), do: []
@@ -6396,24 +6670,27 @@ defmodule Apiary.Stages do
   # handled_at/5 is when the newest run that handled feedback started, nil for none: a run
   # of `stage` at the position of one of `keys` (`{entry, loop_entry, workflow}`, every
   # position for nil) that started after `since` (any time for nil) and ended with a
-  # verdict `passed` or `changes-requested`. A run that stopped, escalated or gave no
-  # verdict handled nothing. A run's start is when it was queued; in a run of a stage with
-  # `shared_run: true`, each session counts separately, from when it started
-  # (`handling_sessions/4`). A verdict whose file the store cannot read raises with
-  # `strict?`, as `verdict!/1` does, and handles nothing without it. The runs and sessions
-  # are read newest first, and the read stops at the first that handled feedback.
+  # verdict `passed` or `changes-requested` that counts (`counted_verdict/2`). A run that
+  # stopped, escalated or gave no verdict handled nothing. A run's start is when it was
+  # queued; in a run of a stage with `shared_run: true`, each session counts separately,
+  # from when it started, unless the run stopped (`handling_sessions/4`). A verdict whose
+  # file the store cannot read raises with `strict?`, as `verdict!/1` does, and handles
+  # nothing without it. The runs and sessions are read newest first, and the read stops at
+  # the first that handled feedback.
   defp handled_at(work_item, stage, strict?, keys, since) do
     sessions =
       Repo.all(
         from s in Session,
           join: d in DispatchRun,
           on: d.id == s.dispatch_run_id,
+          left_join: r in subquery(Run.registered()),
+          on: r.dispatch_run_id == d.id,
           where: d.work_item_id == ^work_item.id and d.stage_id == ^stage["id"],
           order_by: [s.dispatch_run_id, s.sequence],
-          select: {d, s}
+          select: {d, s, %{exit_state: r.exit_state, cancel_requested_at: r.cancel_requested_at}}
       )
 
-    shared = MapSet.new(sessions, fn {run, _session} -> run.id end)
+    shared = MapSet.new(sessions, fn {run, _session, _registered} -> run.id end)
 
     ended =
       from d in DispatchRun,
@@ -6450,10 +6727,13 @@ defmodule Apiary.Stages do
   # The sessions at a position of `keys`, after `since`, that stored a verdict: one newer
   # than the verdict the session before it saw (`verdict_number`). Each is its start and
   # a function that reads whether that verdict is `passed` or `changes-requested`, as the
-  # step reads it (`session_verdict/2`).
+  # step reads it (`session_verdict/2`), and counts: the session did not end `failed` or
+  # `cancelled` (`counted_verdict/2`). The sessions are `{run, session, registered}`, by
+  # run and sequence. The sessions of a run that a member cancelled, or that stopped, do
+  # not count (`sessions_count?/1`).
   defp handling_sessions(sessions, keys, since, strict?) do
     sessions
-    |> Enum.chunk_by(fn {run, _session} -> run.id end)
+    |> counted_session_chunks()
     |> Enum.flat_map(fn [{run, _first} | _rest] = chunk ->
       {found, _seen} =
         Enum.reduce(chunk, {[], nil}, fn {_run, session}, {found, seen} ->
@@ -6465,7 +6745,12 @@ defmodule Apiary.Stages do
                  at?(key, keys) and started_after?(session.inserted_at, since),
                do: [
                  {session.inserted_at,
-                  fn -> handled?(session_verdict_at(run, number, strict?)) end}
+                  fn ->
+                    run
+                    |> session_verdict_at(number, strict?)
+                    |> counted_verdict(session.state)
+                    |> handled?()
+                  end}
                  | found
                ],
                else: found
@@ -6480,8 +6765,8 @@ defmodule Apiary.Stages do
   defp handled?({:verdict, verdict, _points}), do: verdict in [:passed, :changes_requested]
   defp handled?(_result), do: false
 
-  defp handled_verdict(run, true), do: verdict!(run)
-  defp handled_verdict(run, false), do: reported_verdict(run)
+  defp handled_verdict(run, true), do: run |> verdict!() |> counted_verdict(run)
+  defp handled_verdict(run, false), do: run |> reported_verdict() |> counted_verdict(run)
 
   # The verdict of the version `number` of the verdict named `main` that `run` stored.
   defp session_verdict_at(run, number, strict?) do
@@ -6538,7 +6823,7 @@ defmodule Apiary.Stages do
 
   # The runs of `stage` on the work item that ended `passed`, as the runner reads the end:
   # a run that ended by its exit, which no member cancelled, whose newest verdict `main` says
-  # `passed` (`reported_verdict/1`); a verdict whose file the store cannot read raises, as
+  # `passed` and counts (`reported_verdict/1`, `counted_verdict/2`); a verdict whose file the store cannot read raises, as
   # `verdict!/1` does, with `strict?`, and is no pass without it. Only the runs of the
   # workflows of the entries that have a changed condition are read
   # (`Runner.changed_workflows/1`), each at its position in the stage. In a run of a stage
@@ -6552,12 +6837,14 @@ defmodule Apiary.Stages do
         from s in Session,
           join: d in DispatchRun,
           on: d.id == s.dispatch_run_id,
+          left_join: r in subquery(Run.registered()),
+          on: r.dispatch_run_id == d.id,
           where: d.work_item_id == ^work_item.id and d.stage_id == ^stage["id"],
           order_by: [s.dispatch_run_id, s.sequence],
-          select: {d, s}
+          select: {d, s, %{exit_state: r.exit_state, cancel_requested_at: r.cancel_requested_at}}
       )
 
-    shared = MapSet.new(sessions, fn {run, _session} -> run.id end)
+    shared = MapSet.new(sessions, fn {run, _session, _registered} -> run.id end)
 
     runs =
       for run <-
@@ -6582,19 +6869,19 @@ defmodule Apiary.Stages do
     runs ++ passed_sessions(sessions, workflows, strict?)
   end
 
-  defp passed?(run, true), do: match?({:verdict, :passed, _points}, verdict!(run))
-  defp passed?(run, false), do: match?({:verdict, :passed, _points}, reported_verdict(run))
+  defp passed?(run, strict?),
+    do: match?({:verdict, :passed, _points}, handled_verdict(run, strict?))
 
-  # The sessions of shared runs, `{run, session}` by run and sequence, of `workflows`,
-  # whose verdict says `passed`: a session whose step read a verdict newer than the one
-  # the session before it saw (`session_verdict_at/3`), and the session no report ended in
-  # a run that ended by its exit, whose end read a newer verdict (`ended_verdict!/1`). The
-  # sessions of a run that a member cancelled do not count, as `reported_verdict/1` reads
-  # such a run.
+  # The sessions of shared runs, `{run, session, registered}` by run and sequence, of
+  # `workflows`, whose verdict says `passed` and counts (`counted_verdict/2`): a session
+  # whose step read a verdict newer than the one the session before it saw
+  # (`session_verdict_at/3`), and that did not end `failed` or `cancelled`; and the
+  # session no report ended in a run that ended by its exit, whose end read a newer
+  # verdict (`ended_verdict!/1`), where the run did not stop. The sessions of a run that a
+  # member cancelled, or that stopped, do not count (`sessions_count?/1`).
   defp passed_sessions(sessions, workflows, strict?) do
     sessions
-    |> Enum.chunk_by(fn {run, _session} -> run.id end)
-    |> Enum.reject(fn [{run, _session} | _rest] -> Cancel.dispatch_run_cancelled?(run) end)
+    |> counted_session_chunks()
     |> Enum.flat_map(fn [{run, _first} | _rest] = chunk ->
       {passed, seen} =
         Enum.reduce(chunk, {[], nil}, fn {_run, session}, {passed, seen} ->
@@ -6603,7 +6890,7 @@ defmodule Apiary.Stages do
           passed =
             if not is_nil(session.response) and is_integer(number) and number != seen and
                  session.workflow in workflows and
-                 session_passed?(run, number, strict?),
+                 session_passed?(run, number, strict?, session.state),
                do: [session_pass(session) | passed],
                else: passed
 
@@ -6624,7 +6911,7 @@ defmodule Apiary.Stages do
     with true <- session.workflow in workflows,
          %{number: number} when is_nil(seen) or number > seen <-
            Artifacts.newest_of_run(run, "verdict", "main"),
-         true <- session_passed?(run, number, strict?) do
+         true <- session_passed?(run, number, strict?, run) do
       [session_pass(session)]
     else
       _other -> []
@@ -6633,8 +6920,12 @@ defmodule Apiary.Stages do
 
   defp unreported_pass(_run, _last, _seen, _workflows, _strict?), do: []
 
-  defp session_passed?(run, number, strict?),
-    do: match?({:verdict, :passed, _points}, session_verdict_at(run, number, strict?))
+  # Whether the version `number` of the run's verdict says `passed` and counts from `stop`,
+  # the session's state or the run of the queue (`counted_verdict/2`).
+  defp session_passed?(run, number, strict?, stop) do
+    verdict = run |> session_verdict_at(number, strict?) |> counted_verdict(stop)
+    match?({:verdict, :passed, _points}, verdict)
+  end
 
   defp session_pass(session),
     do: %{

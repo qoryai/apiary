@@ -169,9 +169,9 @@ defmodule ApiaryWeb.PreparationCleanUpTest do
              |> Enum.count() == 1
     end
 
-    test "Cause is Keep-alive lost for a lost run, and is left out for any other run" do
+    test "Cause is Machine stopped responding for a lost run, and is left out for any other run" do
       row = row({:report, :gone, @report_at}, machine(%{removal_cause: :keep_alive_lost}))
-      assert {"Cause", "Keep-alive lost"} in facts(row)
+      assert {"Cause", "Machine stopped responding"} in facts(row)
 
       row = row({:report, :gone, @report_at}, machine(%{removal_cause: nil}))
 

@@ -14,9 +14,9 @@ defmodule Apiary.Explore.Outcome do
   #   * `:proposal` when a run of its take in, this one or an earlier one, pushed a
   #     version of the work item's `proposal` named `main`, the one Explore reads
   #     (`Apiary.WorkItems.Explore.proposal/2`), and the run did not stop: its registered
-  #     run did not exit failed, lost or cancelled, and no member cancelled it, as the
-  #     stage runner reads a run that stopped (`Apiary.Stages`). A proposal a cancelled
-  #     run pushed counts for no run;
+  #     run did not exit failed, lost or cancelled, and no member cancelled it
+  #     (`Apiary.Stages.stopped?/1`). The stage runner counts a verdict other than
+  #     `escalate` by the same rule. A proposal a cancelled run pushed counts for no run;
   #   * `:none` otherwise.
   #
   # nil when the newest questions cannot be read (`Apiary.Explore.Questions.current/1`),
@@ -75,22 +75,16 @@ defmodule Apiary.Explore.Outcome do
   # What a run with no open question gave: nil where the store cannot read its verdict.
   defp without_questions(run) do
     case Apiary.Stages.reported_verdict(run) do
-      {:error, :store_unavailable} -> nil
-      {:verdict, :escalate, _points} -> :none
-      _none_or_other -> if not stopped?(run) and proposal?(run), do: :proposal, else: :none
+      {:error, :store_unavailable} ->
+        nil
+
+      {:verdict, :escalate, _points} ->
+        :none
+
+      _none_or_other ->
+        if not Apiary.Stages.stopped?(run) and proposal?(run), do: :proposal, else: :none
     end
   end
-
-  # Its registered run failed, was lost or was cancelled, or a member cancelled it
-  # (`Apiary.Runs.Cancel`), whatever its exit.
-  defp stopped?(%DispatchRun{id: id}),
-    do:
-      Repo.exists?(
-        from r in Apiary.Runs.Run.registered(),
-          where: r.dispatch_run_id == ^id,
-          where:
-            r.exit_state in ["failed", "lost", "cancelled"] or not is_nil(r.cancel_requested_at)
-      )
 
   # Whether a run of the take in of `run`, up to it, pushed a version of the proposal
   # named `main`; a run a member cancelled counts for none.

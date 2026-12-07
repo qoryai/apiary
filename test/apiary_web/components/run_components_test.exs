@@ -160,7 +160,12 @@ defmodule ApiaryWeb.RunComponentsTest do
             {"credential_expired", "permission to run expired"},
             {"stopped", "stopped, no outcome given"},
             {"interrupted", "interrupted"},
-            {"session_lost", "stopped responding"},
+            {"session_lost", "machine stopped responding"},
+            {"no_session", "agent did not start"},
+            {"image_registry_unreachable", "image registry not reachable"},
+            {"image_access_denied", "no access to the image"},
+            {"image_rate_limited", "too many image pulls"},
+            {"image_missing", "image not found"},
             {"gateway_lost", "end not recorded"},
             {"batch_refused", "events refused"},
             {"credential_check_unreachable",
@@ -175,6 +180,55 @@ defmodule ApiaryWeb.RunComponentsTest do
 
       assert RunComponents.reason_words(%{reason: "run_closed"}) == nil
       assert RunComponents.reason_words(%{reason: nil}) == nil
+    end
+
+    test "reason_words says qory's end codes in words, each in the catalogue" do
+      pot = File.read!(Path.expand("../../../priv/gettext/default.pot", __DIR__))
+
+      for {reason, words} <- [
+            {"push_credential_missing", "work could not be sent"},
+            {"push_not_recorded", "sent work not recorded"},
+            {"run_documents_invalid", "run settings could not be read"},
+            {"machine_setup_invalid", "machine not set up for the run"},
+            {"target_fetch_failed", "target could not be fetched"},
+            {"forge_unreachable", "target not reachable"},
+            {"repository_check_failed", "a step on the target's files failed"},
+            {"push_scope_refused", "files changed outside the plan"},
+            {"push_key_found", "work contains a secret"},
+            {"history_rewritten", "earlier work changed"},
+            {"push_head_changed", "changed during the run"},
+            {"push_refused", "target did not allow the work"},
+            {"harness_invalid", "harness could not be used"},
+            {"outputs_invalid", "an output does not match its type"},
+            {"run_api_failed", "lost contact"}
+          ] do
+        Gettext.with_locale(ApiaryWeb.Gettext, "en", fn ->
+          assert RunComponents.reason_words(%{reason: reason}) == words
+        end)
+
+        assert pot =~ ~s(\nmsgid "#{words}"\n), reason
+      end
+
+      # In a software workspace's words.
+      Gettext.with_locale(ApiaryWeb.Gettext, "en@software", fn ->
+        for {reason, words} <- [
+              {"repository_check_failed", "a git step failed"},
+              {"history_rewritten", "history rewritten"},
+              {"push_head_changed", "branch changed during the run"},
+              {"push_refused", "push not allowed"}
+            ] do
+          assert RunComponents.reason_words(%{reason: reason}) == words
+        end
+      end)
+    end
+
+    test "reason_words: a run the lost-run check ended for its silence stopped responding" do
+      silenced = %Apiary.Runs.Run{state: "lost", reason: nil, silenced_at: DateTime.utc_now()}
+
+      assert RunComponents.reason_words(silenced) == "machine stopped responding"
+      assert RunComponents.exit_note(silenced) == "machine stopped responding"
+      # A run lost another way has no reason.
+      assert RunComponents.reason_words(%{silenced | silenced_at: nil}) == nil
     end
 
     test "reason_words says qory's four reasons for a read-only run, each in the catalogue" do

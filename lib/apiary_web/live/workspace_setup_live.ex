@@ -265,7 +265,6 @@ defmodule ApiaryWeb.WorkspaceSetupLive do
     ModelTiers,
     NodeComponents,
     OverviewComponents,
-    RunPaths,
     SetUpComponents,
     SettingsComponents,
     SpendDialog,
@@ -699,7 +698,6 @@ defmodule ApiaryWeb.WorkspaceSetupLive do
       test_preparation: test_preparation(scope, workspace, test),
       test_choice: test_choice(test),
       test_machine: test_machine(scope, workspace, test),
-      test_run_link: test_run_link(scope, workspace, test),
       test_pool: test_pool(machines, workspace),
       machines: machines,
       may: Access.can?(scope, :"work_item.take_in", workspace),
@@ -747,14 +745,6 @@ defmodule ApiaryWeb.WorkspaceSetupLive do
   end
 
   defp test_machine(_scope, _workspace, _test), do: nil
-
-  # The path of the test run's page, which its number links to in the line to contact
-  # support, where the reader may read runs in the workspace; nil otherwise.
-  defp test_run_link(scope, workspace, %{run: %Run{} = run}),
-    do:
-      RunPaths.run_path(%{scope: scope, readable: RunPaths.readable(scope, [workspace.id])}, run)
-
-  defp test_run_link(_scope, _workspace, _test), do: nil
 
   # The model choice a new test run takes, for a test run that ended at its claim on a
   # cause of its model choice, so the line names the Model step only where its choice is
@@ -2650,7 +2640,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive do
             item={@test.work_item && @test.work_item.number}
             pool={@test_pool}
             machine={@test_machine}
-            run_link={@test_run_link}
+            workspace={@workspace.name}
           />
         </span>
       </.notice>

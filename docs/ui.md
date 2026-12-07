@@ -1104,11 +1104,18 @@ what needs the reader, then what their agents did, and never grows with the data
   A resolved
   item stays, struck, until the next
   navigation; one that arrives is announced (`#overview-announcer`), never inserted above
-  what is read. A lost run says how it was lost: "Lost, never posted its exit" when the
-  lost-run check marked it, with the tip "Nothing was heard for three heartbeat intervals.
-  The run may still be going; the record is not.", and "Lost, stopped responding" or
-  "Lost, end not recorded" when its exit said so, with the tip "The run's end was not
-  recorded; how it went is not known." It offers Open, its page. A run the
+  what is read. A lost run says how it was lost: "Lost, machine stopped responding" when
+  the lost-run check marked it for three heartbeat intervals of silence, with the tip
+  "The run's machine stopped responding. If it responds again, the run goes on.", or when
+  it ended it after 10 minutes of silence, with the tip "The run's machine sent nothing
+  for 10 minutes, so the run was marked lost. Nothing in acme/shop needs to change.";
+  "Lost, never posted its exit" when the check marked it past its backstop or never
+  picked up, with their tips; "Lost, machine stopped responding" when its exit said
+  `session_lost`, with the tip "The run's machine stopped responding during the run.
+  Nothing in acme/shop needs to change."; and "Lost, end not recorded" when its exit said
+  `gateway_lost`, with the tip "The run's end was not recorded; how it went is not
+  known." A tip names the run's target only where the run has one. It offers Open, its
+  page. A run the
   check marked leaves when its start arrives, an exit that does not say it was lost, or a
   heartbeat that counts within three intervals of its arrival (a backlog's old heartbeats
   do not), and then says what became of it ("Completed.", "Failed.", "Cancelled.",
@@ -1222,7 +1229,8 @@ reads are `Apiary.Targets`'s, the looks `ApiaryWeb.TargetComponents`'s).
     it; or "Runs use the pool's default image: this target no longer has an environment
     set." A line adds "A build is running." while a run of the target that builds
     the image for that architecture is claimed or handed over, until its build is over
-    (its report or its first session's start), and the last build's failure, such
+    (once its report is recorded, at its first session's start when no report has
+    arrived, or at its end when its report has arrived), and the last build's failure, such
     as "The last build failed.". With no pool the card reads "No
     pool serves the workspace of this target."; with no environment set, "This target has
     no environment set, so runs use each pool's default image."; on an instance without a
@@ -2205,7 +2213,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   cancelled before its
   image arrived shows that line only when the header has no other line on how the run
   ended: no starter's outcome in place of the state, no end reason beside it, such as
-  "stopped responding", and, for a lost run, no line from a failed step, item or push. A
+  "machine stopped responding", and, for a lost run, no line from a failed step, item or push. A
   step's line wraps whole and has no "Jump to it". After "Why it waits", a run that
   continues a paused run (`dispatch_runs.continues_id`) reads "This run started again
   without its earlier conversation." when its last `dev.qory.session.resume` has the
@@ -2395,7 +2403,8 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   5. "Waiting for the environment image: run #128 is building it." while it is held on
      a run that builds its target's environment image for the CPU architecture of its
      machine, on any pool, and is claimed or handed over, until
-     that run's build is over (its report or its first session's start),
+     that run's build is over (once its report is recorded, at its first session's
+     start when no report has arrived, or at its end when its report has arrived),
      "#128" that run's number, a link to its page; or "Waiting for the environment image
      of northwind/storefront." with no such run, or before that run's claim registered it.
   6. "Waiting for a machine: build-pool runs 3 of its 3 machines." while every pool runs
@@ -2640,7 +2649,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
      of the machine (`PreparationComponents.clean_up/3`). It starts at the end of the
      run's dispatch, or the run's end, and takes the time to the starter's `gone` report.
      It opens to Machine removed and the time of that report, Cause, "Run ended" for a run
-     that exited or "Keep-alive lost" for a run that was lost (`runs.lost_at`), and Alive,
+     that exited or "Machine stopped responding" for a run that was lost (`runs.lost_at`), and Alive,
      from `dispatched` to the `gone` report; each is left out when it does not apply. A
      report that is no `gone` shows "Machine removal requested" or "Removal failed: the
      machine still exists" beside the name, with no duration. With no report, a run that
@@ -2702,6 +2711,12 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   as qory's `prepare`, have no parentheses: "Set up the dev container failed with exit
   code 1." For an image step named by its image reference alone, the parentheses contain
   that reference: "Pull the images failed (registry.example.com/acme/storefront-dev:1)."
+  The environment image Qory Apiary built and stores for the workspace
+  (`Apiary.Environments.own_image/2`) has no parentheses: "Pull the images failed with
+  exit code 1." The fix after the cause line, in the set-up's Test run and in the
+  diagnostics, names who acts by the run's pool: on the Qory Pool, "Nothing in acme/shop
+  needs to change." (no sentence for a run with no target); on a pool of the workspace,
+  its admin.
   A run whose pull ended with one of Forager's image codes (`image_missing`,
   `image_access_denied`, `image_rate_limited`, `image_registry_unreachable`) has that
   line too. Under Start
@@ -2739,9 +2754,14 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   reason, and the others the outcome's
   ([contract-assumptions.md](contract-assumptions.md), How a run ends):
   "time limit reached", "permission to run expired",
-  "stopped, no outcome given", "interrupted", "stopped responding", "end not recorded",
-  "events refused", "couldn't check whether the run may go on: no answer", "couldn't
-  check whether the run may go on: unreadable answer", and for a run that did not start
+  "stopped, no outcome given", "interrupted", "machine stopped responding", "end not
+  recorded", "events refused", "couldn't check whether the run may go on: no answer",
+  "couldn't check whether the run may go on: unreadable answer", "machine stopped
+  responding" too for a run the lost-run check ended for 10 minutes of silence, the words
+  of qory's end codes (below), for a run whose agent
+  did not start "agent did not start" (`no_session`), "image registry not reachable",
+  "no access to the image", "too many image pulls" and "image not found" (Forager's
+  image codes), and for a run that did not start
   its refusal: for a code of a check of the run's settings on the machine
   (`run_configuration_invalid`, `tool_unknown`, `image_unknown`, `image_not_allowed`,
   `image_user_root`, `variable_reserved`, `placeholder_conflict`, `mount_mode_conflict`
@@ -2812,7 +2832,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
     than Qory accepts. Make it smaller, for example with a smaller base image in
     .devcontainer/devcontainer.json, or ask support to accept a larger image.";
   - `environment_image_missing`: "The image this build starts from is no longer in the
-    registry. Contact support with run #128.";
+    registry. Nothing in northwind/storefront needs to change.";
   - `prebuild_failed` keeps "A workspace admin reads the cause in the step's output.".
 
   "#128" is the run itself, so it has no link there. Once retention deleted the run's log
@@ -2850,9 +2870,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   "#128" is the run that built, linked to its page where the reader may read runs. None
   of the four codes that say the side reads the `prebuild_failed` line. The run that
   built gets these lines only when it ended `failed` with one of the seven codes. A run
-  that built and was lost keeps its line: "The run stopped reporting and was marked
-  lost." when it was marked lost, and "it ended without a result." when it ended with its
-  session lost. Explore's tab shows "The run did not start." for a run that waited, and
+  that built and was lost reads as any lost run (below). Explore's tab shows "The run did not start." for a run that waited, and
   "The run ended without a result." for the run that built, over the same cause without
   its opening, for example "northwind/storefront has no development container configuration. …", "The
   development container configuration of northwind/storefront asks for something Qory
@@ -2864,15 +2882,92 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   Build has no result." ("Attempt" stays capitalised after "The run stopped:"; "Build" is
   the stage's name, and "the stage" stands for a run with no stage), with no fix: another
   round is the next step. A run that qory closes with `next_session_failed`,
-  `outputs_invalid` or `run_api_failed` reads "next session failed", "outputs invalid"
-  or "run api failed" on its run page. The work item shows, after "The run stopped:"
-  and with no fix, "after session 2, Qory Apiary refused or did not answer the request
-  to start session 3." (2 is the last session the run reported; a run with no session
-  number shows "it ended without a result."), "before sending its work, because the
-  output walkthrough is missing or does not match its type." ("one of its outputs
+  `outputs_invalid` or `run_api_failed` reads "next session failed", "an output does not
+  match its type" or "lost contact" on its run page. The work item shows, after "The run
+  stopped:" and with no fix, "after session 2, Qory Apiary refused or did not answer the
+  request to start session 3." (2 is the last session the run reported; a run with no
+  session number shows "it ended without a result."), "before sending its work, because
+  the output walkthrough is missing or does not match its type." ("one of its outputs
   (walkthrough, decision-record)" for a stage with several outputs, "an output" when
-  none is known), or "it lost contact with Qory Apiary.". A lost run and a run with
-  another end keep their lines. Any
+  none is known), or "its machine lost its connection during the run. Nothing in
+  acme/shop needs to change.".
+  Each other end code qory closes a run with for a cause it knows has words on the run
+  page, and a cause on the work item after "The run stopped:"
+  (`Apiary.Stages.StopCause.end_code_words/3`); the words in parentheses are a software
+  workspace's:
+  - our side, then "Nothing in acme/shop needs to change.": `push_credential_missing`,
+    "work could not be sent", "the run's work could not be sent, because the run had no
+    permission to send it."; `push_not_recorded`, "sent work not recorded", "the run sent
+    its work to acme/shop, but the sending was not recorded."; `run_documents_invalid`,
+    "run settings could not be read", "the machine could not read the run's settings.";
+  - the pool's machine: `machine_setup_invalid`, "machine not set up for the run", "the
+    machine was not set up for this run.", then on the Qory Pool "Nothing in acme/shop
+    needs to change.", and on a pool of the workspace the fix "An admin of Main reads the
+    cause on the page of run #128.";
+  - a side the code does not say, then another round: `target_fetch_failed`, "target
+    could not be fetched", "the machine could not fetch acme/shop."; `forge_unreachable`,
+    "target not reachable", "the machine could not reach acme/shop.";
+    `repository_check_failed`, "a step on the target's files failed" ("a git step
+    failed"), "a step on the files of acme/shop failed on the machine." ("a git step on
+    acme/shop failed on the machine.");
+  - the agent's work, then another round: `push_scope_refused`, "files changed outside the
+    plan", "the agent changed files that this step may not change, for example a file
+    outside its plan, so the run's work was not sent."; `push_key_found`, "work contains
+    a secret", "the run's work contains the value of a secret, or is too large to check,
+    so none of it was sent."; `history_rewritten`, "earlier work changed" ("history
+    rewritten"), "the agent changed the work that the run started from, so the run's work
+    was not sent." ("the agent rewrote commits that the run started from, so nothing was
+    pushed.");
+  - the workspace's side, with its fix in place of "Run another round.":
+    `push_head_changed`, "changed during the run" ("branch changed during the run"), "the
+    changes of this work item in acme/shop were changed or removed during the run, so the
+    run's work was not sent." ("the branch of this work item in acme/shop changed or was
+    deleted during the run, so nothing was pushed."), fix "Leave the changes of this work
+    item to the run, then run another round." ("Push nothing to branches named qory/…
+    yourself, then run another round."); `push_refused`, "target did not allow the work"
+    ("push not allowed"), "acme/shop did not allow the run's work." ("acme/shop did not
+    allow the push."), fix "Check that the connection for acme/shop may change it, for
+    example that no rule in acme/shop blocks the change, then run another round." ("Check
+    that the integration for acme/shop may push to branches named qory/…, for example that
+    no branch rule protects them, then run another round."); `harness_invalid`, "harness
+    could not be used", "the harness of Main could not be used on the machine.", fix
+    "Whoever maintains the harness corrects it, for example a workflow whose agent cannot
+    run unattended. Then run another round.", and for a harness shared with every
+    workspace, the one built into Qory Apiary or the Qory harness of the workspace's type,
+    "the harness could not be used on the machine. Nothing in acme/shop needs to
+    change.".
+
+  A cause that names the target reads "it ended without a result." for a work item with
+  no target.
+
+  Explore's tab shows these under "The run ended without a result.": the cause as a
+  sentence, then who acts as on the work item, with "An admin of Main can see the cause
+  on the page of run #128." for its admin, then for the workspace's harness "Whoever
+  maintains the harness corrects it, for example a workflow whose agent cannot run
+  unattended.", then "Run Explore again.". Its step card keeps "Attempt 1 (Run 16) ended
+  without a result.".
+  A run whose agent did not start reads, after "The run stopped:", "the agent did not
+  start, because the machine could not pull the run's image." when its first failed step
+  of the machine's side was an image step or it ended with one of Forager's image codes,
+  and "the agent did not start on the run's machine." when it was a join or a wall step.
+  On the Qory Pool, "Nothing in acme/shop needs to change." follows (none for a work item
+  with no target) and the card asks for another round. On a pool of the workspace, the
+  fix "An admin of Main can see the cause on the page of run #128." replaces "Run another
+  round.". A run that ended with `session_lost`, or that the lost-run check ended for 10
+  minutes of silence, reads "it was lost, because its machine stopped responding. Nothing
+  in acme/shop needs to change.". A run lost another way, and a run with another end,
+  keep their lines. Explore's tab shows the same causes: "The agent did not start." over
+  "The machine could not pull the run's image." or "The machine could not start the
+  agent.", and "The run was lost." over "Its machine stopped responding.", then who acts
+  as on the work item, on a pool of the workspace "An admin of Main can see the cause on
+  the page of run #128.", then "Run Explore again.". Its step card reads "Attempt 1 (Run 16)
+  stopped before its agent started, so Explore has no result." and "Attempt 1 (Run 16)
+  was lost when its machine stopped responding, so Explore has no result.", with "That
+  was attempt 3 of 3, the last attempt of this take in." after it on the last attempt. The
+  Thread reads "Attempt 2 (Run 20) was lost when its machine stopped responding, so Build
+  has no result" for such a lost run, and "Attempt 2 (Run 19) stopped before its agent
+  started, so Build has no result" for a run whose agent did not start ("Explore" at
+  Explore). Any
   other code is the run's starter's, shown as given with spaces for underscores: "no
   longer needed".
   A run a pool's claim registered whose machine never started it reads its cause in
@@ -2899,8 +2994,8 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   "Run completed after 12 m 04 s.", or "Run completed."; "Run failed with exit 1.", "Run
   failed with SIGKILL.", or "Run failed." where the header says no exit; "Run did not
   start."; "Run cancelled: time limit reached.", or "Run cancelled." with no reason; "Run
-  lost: stopped responding." for a run whose exit's state is `lost`, and "Run lost. No
-  heartbeat for 90 s." for one the lost-run check marked; a paused run in the words of
+  lost: machine stopped responding." for a run whose exit's state is `lost`, and for one
+  the lost-run check marked for its silence; a paused run in the words of
   its paused line, "Paused: every key of Northwind Claude is in cooldown until Fri 14:00
   or needs a new key. It continues in run 15." where a key of the provider needs a new
   key too, else "Paused: every key of Northwind Claude is in cooldown until Fri 14:00.

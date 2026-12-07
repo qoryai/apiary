@@ -920,6 +920,48 @@ defmodule ApiaryWeb.WorkItemExploreTest do
     end
   end
 
+  describe "step_card/1, a run whose agent did not start or whose machine stopped responding" do
+    test "the line says so, with its attempt; on the last attempt, that it was the last" do
+      by = fn cause -> %{cause: cause, target: "acme/shop", workspace: "Main", run: "#16"} end
+
+      for {status, overrides, line} <- [
+            {:no_result,
+             %{
+               state: :failed,
+               outcome: :none,
+               stopped_by: by.({:agent_did_not_start, :image, :instance})
+             }, "Attempt 1 (Run 16) stopped before its agent started, so Explore has no result."},
+            {:lost, %{state: :lost, outcome: nil, stopped_by: by.(:machine_lost)},
+             "Attempt 1 (Run 16) was lost when its machine stopped responding, so Explore has no result."}
+          ] do
+        r =
+          run(
+            Map.merge(
+              %{id: "rn_01aa52d07c4a91e6", number: 16, path: "/8wonders/main/runs/16"},
+              overrides
+            )
+          )
+
+        html = card(work_item(%{number: 97, status: status, run: r}))
+        assert text(html, "#work-item-step-line") == line
+        assert text(html, "#work-item-step-again") == "Run Explore again"
+
+        last =
+          card(
+            work_item(%{
+              number: 97,
+              status: :used_up,
+              run: %{r | attempt: 3, of: 3, number: 15, path: "/8wonders/main/runs/15"}
+            })
+          )
+
+        assert text(last, "#work-item-step-line") ==
+                 String.replace(line, "Attempt 1 (Run 16)", "Attempt 3 (Run 15)") <>
+                   " That was attempt 3 of 3, the last attempt of this take in."
+      end
+    end
+  end
+
   describe "step_card/1, the run limit" do
     defp used(overrides, extra \\ []) do
       r =
@@ -3249,6 +3291,93 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       end
     end
 
+    test "a run whose agent did not start, or whose machine stopped responding: the cause, who acts, Run Explore again" do
+      shared = fn cause -> %{cause: cause, target: "acme/shop", workspace: "Main", run: "#12"} end
+
+      for {status, overrides, heading, body} <- [
+            {:no_result,
+             %{
+               state: :failed,
+               outcome: :none,
+               stopped_by: shared.({:agent_did_not_start, :image, :instance})
+             }, "The agent did not start (Run 12).",
+             "The machine could not pull the run's image. Nothing in acme/shop needs to change. Run Explore again."},
+            {:no_result,
+             %{
+               state: :failed,
+               outcome: :none,
+               stopped_by: shared.({:agent_did_not_start, :agent, :instance})
+             }, "The agent did not start (Run 12).",
+             "The machine could not start the agent. Nothing in acme/shop needs to change. Run Explore again."},
+            {:no_result,
+             %{
+               state: :failed,
+               outcome: :none,
+               stopped_by: shared.({:agent_did_not_start, :image, :workspace})
+             }, "The agent did not start (Run 12).",
+             "The machine could not pull the run's image. An admin of Main can see the cause on the page of run #12. Run Explore again."},
+            {:lost, %{state: :lost, outcome: nil, stopped_by: shared.(:machine_lost)},
+             "The run was lost (Run 12).",
+             "Its machine stopped responding. Nothing in acme/shop needs to change. Run Explore again."}
+          ] do
+        r =
+          run(Map.merge(%{proposal: nil, ended_at: ago(3600), duration: "4 minutes"}, overrides))
+
+        html = tab(work_item(%{number: 97, status: status, run: r}))
+        assert text(html, "#work-item-explore-none-h") == heading
+        assert Enum.take(texts(html, "#work-item-explore-none p"), 2) == [heading, body]
+
+        earlier = tab(work_item(%{number: 97, status: status, run: r}), proposal: proposal_v(1))
+
+        assert Enum.at(texts(earlier, "#work-item-explore-none p"), 1) ==
+                 body <> " The proposal below is from an earlier round."
+      end
+    end
+
+    test "a run that ended with an end code: the cause, who acts, the fix, Run Explore again" do
+      by = fn code, place ->
+        %{
+          cause: {:end_code, code, place},
+          target: "acme/shop",
+          workspace: "Main",
+          run: "#12"
+        }
+      end
+
+      for {stopped_by, body} <- [
+            {by.("run_documents_invalid", nil),
+             "The machine could not read the run's settings. Nothing in acme/shop needs to change. Run Explore again."},
+            {by.("machine_setup_invalid", :workspace),
+             "The machine was not set up for this run. An admin of Main can see the cause on the page of run #12. Run Explore again."},
+            {by.("forge_unreachable", nil),
+             "The machine could not reach acme/shop. Run Explore again."},
+            {by.("harness_invalid", :workspace),
+             "The harness of Main could not be used on the machine. Whoever maintains the harness corrects it, for example a workflow whose agent cannot run unattended. Run Explore again."},
+            {by.("harness_invalid", :instance),
+             "The harness could not be used on the machine. Nothing in acme/shop needs to change. Run Explore again."}
+          ] do
+        r =
+          run(%{
+            proposal: nil,
+            ended_at: ago(3600),
+            duration: "4 minutes",
+            state: :failed,
+            outcome: :none,
+            stopped_by: stopped_by
+          })
+
+        html = tab(work_item(%{number: 97, status: :no_result, run: r}))
+        heading = "The run ended without a result (Run 12)."
+        assert Enum.take(texts(html, "#work-item-explore-none p"), 2) == [heading, body]
+        # The step card keeps its line: it gives no cause for an end code.
+        assert text(
+                 card(work_item(%{number: 97, status: :no_result, run: r})),
+                 "#work-item-step-line"
+               ) ==
+                 "Attempt 1 (Run 12) ended without a result."
+      end
+    end
+
     test "above a proposal of an earlier round: the banner says so, and so does the proposal" do
       earlier = "The proposal below is from an earlier round."
 
@@ -4442,6 +4571,46 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         assert line(html) == words <> " 14 Oct, 11:25"
         assert count(html, ".q-wi-ev-bad") == 1
       end
+    end
+
+    test "a run lost because its machine stopped responding says so, at Explore and after it" do
+      r = run(%{})
+
+      for {extra, words} <- [
+            {[],
+             "Attempt 1 (Run 12) was lost when its machine stopped responding, so Explore has no result"},
+            {[stage: "Build"],
+             "Attempt 1 (Run 12) was lost when its machine stopped responding, so Build has no result"}
+          ] do
+        html = event([kind: :lost, run: r, machine_lost: true] ++ extra)
+        assert line(html) == words <> " 14 Oct, 11:25"
+        assert count(html, ".q-wi-ev-bad") == 1
+        assert attr(html, "p a", "href") == ["/8wonders/main/runs/12"]
+        assert attr(html, "p a", "class") == ["q-wi-run"]
+        assert text(html, "p a") == "Attempt 1 (Run 12)"
+      end
+    end
+
+    test "a run whose agent did not start says so, at Explore and after it; others keep their line" do
+      r = run(%{})
+
+      for {extra, words} <- [
+            {[], "Attempt 1 (Run 12) stopped before its agent started, so Explore has no result"},
+            {[stage: "Build"],
+             "Attempt 1 (Run 12) stopped before its agent started, so Build has no result"}
+          ] do
+        html = event([kind: :no_result, run: r, outcome: :none, agent_not_started: true] ++ extra)
+        assert line(html) == words <> " 14 Oct, 11:25"
+        assert count(html, ".q-wi-ev-bad") == 1
+        assert attr(html, "p a", "href") == ["/8wonders/main/runs/12"]
+        assert attr(html, "p a", "class") == ["q-wi-run"]
+        assert text(html, "p a") == "Attempt 1 (Run 12)"
+      end
+
+      # Its link has the look of the other lines' links.
+      html = event(kind: :no_result, run: r, outcome: :none, stage: "Build")
+      assert line(html) == "Attempt 1 ended without a result 14 Oct, 11:25"
+      assert attr(html, "p a", "class") == ["q-wi-run"]
     end
 
     test "asked to explore again, confirmed, changed and confirmed" do

@@ -1180,7 +1180,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       end
     end
 
-    test "a stage tab's run that wrote passed and whose row was lost: passed in the fold",
+    test "a stage tab's run that wrote passed and whose row was lost: Lost in the fold, with no verdict",
          %{conn: conn, scope: scope} do
       work_item = at_workflow_stage(scope)
       {run, dispatch_run} = registered!(work_item, newest_run(work_item), :handed_over)
@@ -1201,13 +1201,13 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
           set: [state: :ended, end_cause: :lost]
         )
 
-      # The verdict comes before the run's state.
-      assert [:passed, :passed] = shows(scope, work_item)
+      # The run stopped after its verdict, so the verdict does not count.
+      assert [:no_verdict, :passed] = shows(scope, work_item)
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/ticket")
       row = fold_rows(view) |> List.last()
 
-      assert row =~ ~r/^Attempt 2 \(Run #{run.number}\) · shape-a-ticket · round 1 · passed · \S/
-      refute row =~ "Lost"
+      assert row =~ ~r/^Attempt 2 \(Run #{run.number}\) · shape-a-ticket · round 1 · Lost/
+      refute row =~ "passed"
     end
 
     test "an address with no tab: Explore's tab after a move back from Build", %{

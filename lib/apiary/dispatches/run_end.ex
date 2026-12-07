@@ -52,10 +52,12 @@ defmodule Apiary.Dispatches.RunEnd do
   # records its last build's failure there too when the exit is `lost`, or `failed` with
   # one of the reasons of a build (`@build_failures`), as that state; any other
   # exit records no failure, and the next claim gives the build to a waiting run. Nor does
-  # any end of a run whose build was over before it (`build_over_at`). The
-  # record keeps its last good build. The runs held on the build then go on as
-  # `Apiary.Environments.build_failed/6` says: after the first loss of the collection's
-  # `environment_ref` (`lost`) they wait, and the next claim gives the build to one of
+  # any end of a run whose build was over before it (`build_over_at`), or that stored a
+  # report of its image before it, which the end then records (`reported/4`), or sets
+  # its `build_over_at` alone where the record raises. The record keeps its last good
+  # build. The runs held on the build then go on as `Apiary.Environments.build_failed/6`
+  # says: after the first loss of the collection's `environment_ref` (`lost`) they wait,
+  # and the next claim gives the build to one of
   # them; a failure (`failed` or `timed_out`) or a second loss ends the runs of that
   # architecture held on it `build_failed`, with the outcome `error`, unless a record of
   # the target for that architecture keeps an image that serves them. A
@@ -182,10 +184,12 @@ defmodule Apiary.Dispatches.RunEnd do
   # work item. Taken there alone, after the run of the queue, that lock waits on a
   # release that holds the work item and waits on the run of the queue: a deadlock
   # (40P01). Then the run of the queue is locked `FOR UPDATE`, then the registered run,
-  # then the dispatches are written. With the workflow model off, `refused/1` holds
-  # nothing first: it writes the run of the queue once. With it on, it holds the work
-  # item `FOR UPDATE` first (`Apiary.Stages.hold_work_item/1`), since the end writes the
-  # work item's place in its stage.
+  # then the dispatches are written. The record of a building run's stored report at its
+  # end (`reported/4`) writes, under a savepoint, the environment record and the run of
+  # the queue the end holds already, and locks nothing more. With the workflow model off,
+  # `refused/1` holds nothing first: it writes the run of the queue once. With it on, it
+  # holds the work item `FOR UPDATE` first (`Apiary.Stages.hold_work_item/1`), since the
+  # end writes the work item's place in its stage.
   # Every path that locks a run of the queue together with its dispatches or its
   # registered run locks the run of the queue first (`Apiary.Dispatches.Slots`), so two
   # ends of one run take turns there and the second finds it ended. A projection and an
@@ -194,6 +198,8 @@ defmodule Apiary.Dispatches.RunEnd do
   # queue before it calls here locks the run of the queue first.
 
   import Ecto.Query, only: [from: 2]
+
+  require Logger
 
   alias Apiary.{Dispatches, Environments, ModelKeys, Repo}
   alias Apiary.Dispatches.{Built, Dispatch, DispatchRun, Settle, Slots}
@@ -537,6 +543,7 @@ defmodule Apiary.Dispatches.RunEnd do
     if missing_unheld?(dispatch_run, run, held) or paused_unheld?(dispatch_run, run, held) do
       []
     else
+      dispatch_run = reported(dispatch_run, run, held, now)
       changed = end_locked(dispatch_run, cause, now, detail(cause, run))
       built = build_ended(held, dispatch_run, cause, run, now)
       settled = settled(dispatch_run, run, cause, now)
@@ -551,6 +558,66 @@ defmodule Apiary.Dispatches.RunEnd do
   end
 
   def finish(_dispatch_run, %Run{}, _cause, %DateTime{}, _held), do: []
+
+  # A run that builds with a stored report of its image (`Apiary.Dispatches.Built`) and
+  # no `build_over_at`: the report's record has not committed yet, or never ran, as its
+  # projection stopped. The end records the report in its transaction
+  # (`Apiary.Dispatches.Built.record_locked/3`) on the record `held` holds, which sets
+  # `build_over_at` to `now`, so the runs held on the build are given the image from the
+  # end's commit, and the end records no build failure. With no record held, or when the
+  # record raises, the end sets `build_over_at` to `now` alone, and the runs held on the
+  # build are given the build. The registered run is locked, so a report stored before
+  # the end is read here.
+  defp reported(
+         %DispatchRun{build_over_at: nil} = dispatch_run,
+         %Run{id: run_id} = run,
+         held,
+         now
+       ) do
+    if DispatchRun.builds?(dispatch_run) and
+         Repo.exists?(from e in Event, where: e.run_id == ^run_id and e.type == ^Built.type()) do
+      :ok = report_over(held, dispatch_run, run, now)
+      %{dispatch_run | build_over_at: now}
+    else
+      dispatch_run
+    end
+  end
+
+  defp reported(dispatch_run, %Run{}, _held, _now), do: dispatch_run
+
+  # The record runs under a savepoint, so a record that raises cannot stop the end: the
+  # end rolls back to it, logs the run and the exception (`Built.error_words/2`), and sets
+  # `build_over_at` alone. The record takes no lock that the end does not hold already
+  # (`Apiary.Dispatches.Built`), so the savepoint changes no lock order.
+  defp report_over({:build, %Record{} = record, _collections, _ids}, dispatch_run, run, now) do
+    Repo.query!("SAVEPOINT run_end_report")
+
+    try do
+      Built.record_locked(run, record, now)
+    rescue
+      error ->
+        Repo.query!("ROLLBACK TO SAVEPOINT run_end_report")
+        Repo.query!("RELEASE SAVEPOINT run_end_report")
+
+        Logger.error(
+          "a build's report was not recorded at the run's end run=#{run.id} " <>
+            Built.error_words(error, __STACKTRACE__)
+        )
+
+        report_over(nil, dispatch_run, run, now)
+    else
+      _recorded ->
+        Repo.query!("RELEASE SAVEPOINT run_end_report")
+        :ok
+    end
+  end
+
+  defp report_over(_held, %DispatchRun{id: id}, %Run{}, now) do
+    {1, _rows} =
+      Repo.update_all(from(d in DispatchRun, where: d.id == ^id), set: [build_over_at: now])
+
+    :ok
+  end
 
   # Hand-over: with the workflow model, the stage runner acts on the run's end
   # (`Apiary.Stages.run_ended/1`), after a requeue for a missing image, which it then reads

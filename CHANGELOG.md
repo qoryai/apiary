@@ -2261,6 +2261,45 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Changed
 
 <!-- feature: factory -->
+- A run whose agent did not start says why on its work item and in Explore: “The run
+  stopped: the agent did not start, because the machine could not pull the run's image.”
+  or “… the agent did not start on the run's machine.” On the Qory Pool, “Nothing in
+  acme/shop needs to change.” follows; on a pool of the workspace, “An admin of Main can
+  see the cause on the page of run #128.” A run whose machine stopped responding reads “The
+  run stopped: it was lost, because its machine stopped responding. Nothing in acme/shop
+  needs to change.” Explore's step card says “Attempt 1 (Run 16) stopped before its agent
+  started …” or “… was lost when its machine stopped responding …”.
+<!-- /feature -->
+- The run page says “machine stopped responding” for a run whose machine went silent, in
+  the header, the rail, the timeline, the runs list and the announcer, which no longer
+  counts the seconds without a heartbeat. It names the image codes in words, such as
+  “image not found”, and “agent did not start”. The cause line of a failed pull no longer
+  shows the reference of the environment image Qory Apiary built. On the Qory Pool, the
+  fix after a failed step reads “Nothing in acme/shop needs to change.” in place of
+  “Contact support with run #128.”
+- The overview's **To review** says “Lost, machine stopped responding” for a run whose
+  machine went silent, with a tip that says what that means for the run.
+<!-- feature: factory -->
+- A run that qory closed with an end code it knows the cause of says the cause on its
+  work item and in Explore, in place of “it ended without a result”, and its run page
+  names it in words, such as “Failed · target not reachable” and “The run stopped: the
+  machine could not reach acme/shop.” A cause on our side adds “Nothing in acme/shop
+  needs to change.”; a cause on the workspace's side gives its fix, such as “Leave the
+  changes of this work item to the run, then run another round.” A run that lost its
+  connection reads “The run stopped: its machine lost its connection during the run.
+  Nothing in acme/shop needs to change.”, and “Failed · lost contact” on its run page.
+- A missing image to build from reads “Nothing in acme/shop needs to change.” in place of
+  “Contact support with run #128.”
+- The set-up's **Test run** says that a lost test run's machine stopped responding, with
+  “Nothing in Shop needs to change. Press Run the test again.” on the Qory Pool in place
+  of a line to contact support.
+- The Thread says “Attempt 2 (Run 20) was lost when its machine stopped responding, so
+  Build has no result” for such a run.
+<!-- /feature -->
+- A run the lost-run check ended for its silence reads “Lost · machine stopped
+  responding” in its header, rail and the runs list's preview. **Stop machine** gives its
+  cause as “Machine stopped responding” in place of “Keep-alive lost”.
+<!-- feature: factory -->
 - The environment image, the base each target's image is built on, depends only on the
   workspace, the development container configuration (`environment_ref`) and the CPU
   architecture of the run's machine type, `amd64` or `arm64`. Runs of one workspace on
@@ -3564,7 +3603,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   before its work. Its documents have `build`, with the `environment_ref`, the registry
   addresses and, where one is saved, the largest prebuilt image, and `must_understand`
   lists `/build`. The target's other waiting runs on that architecture wait for that run
-  until its build is over, at its report of the image or at the start of its first session, whichever comes first;
+  until its build is over: once its report of the image is recorded, at the start of its
+  first session when no report has arrived, or at its end when its report has arrived;
   they then start in the image it built while that run goes on with its work. Where no
   image serves them then, because a Rebuild came during the build or the run started its
   session with no report, the next run builds the image again. If the build fails or runs
@@ -3682,6 +3722,42 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   empty area below.
 <!-- /feature -->
 <!-- feature: workflow_model -->
+- A stage no longer moves on from a run that stopped after its verdict: a verdict other
+  than `escalate` counts only from a run that did not end failed, lost or cancelled and
+  that no member cancelled. The stage escalates with why the run stopped, or with “The
+  run stopped before its verdict.” where it ended without a result.
+- The Thread says “Attempt 2 (Run 19) stopped before its agent started, so Build has no
+  result” for a run whose agent did not start (“Explore” at Explore).
+- In a stage with `shared_run: true`, once a session failed or was cancelled, no session
+  of its run counts as passed or as having handled the feedback, not even an earlier one
+  that succeeded. The step on that session's report ends the run, so this holds from that
+  step on, also before the run exits. The same holds for each session of a run that a
+  member cancelled, or that exited failed, lost or cancelled. This changes what Run
+  another round runs only for an entry with the condition `changed: true` or `feedback:
+  new`: such an entry is no longer passed over for the pass or the handled feedback of
+  such a session.
+- A track that a run proposed in its verdict is not proposed when a member cancelled the
+  run, even before the run ends, when the run stopped after that verdict, or when a
+  session of the shared run that pushed it failed or was cancelled.
+- `verdict` in `GET work-item` is the newest verdict that counts. Before, a later run
+  could fix the points of a run that stopped, or read its `passed` as the stage's pass. A
+  verdict from a run that a member cancelled, or that ended before it exited, such as a
+  lost run, never counts; any other verdict but `escalate` does not count from a run that
+  exited failed, lost or cancelled, or from a shared run once a session of it failed or
+  was cancelled.
+- On a stage's tab, the row of a session of a shared run that pushed a verdict other than
+  `escalate` and then failed or was cancelled reads “failed” or “cancelled” in place of
+  the verdict, as does the row of such a session of a run that a member cancelled,
+  whatever its verdict. In a run that a member cancelled, the row of a session that
+  succeeded reads “ended without a verdict”, and so it does, but for `escalate`, in a run
+  that exited failed, lost or cancelled, or in which a session failed or was cancelled.
+  The work item's runs no longer show the verdict of a run that a member cancelled, or of
+  a run that pushed a verdict other than `escalate` and then exited failed, lost or
+  cancelled: one with open questions shows its questions, as a run with no verdict does.
+  A run that Qory Apiary marked lost because it got no report from it ended before it
+  exited, unlike a run that exited lost: it shows no verdict, `escalate` neither, nor do
+  the rows of its sessions. A run undone, closed, released or superseded still shows its
+  `escalate` as “did not pass”.
 - On Workspace settings › Workflows and Instance settings › Workspace types, the page stays
   in place when the panel beside the canvas is longer than the window: only the canvas and
   the panel scroll. Before, the window scrolled the page up and showed an empty area below.

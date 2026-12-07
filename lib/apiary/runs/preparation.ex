@@ -108,6 +108,10 @@ defmodule Apiary.Runs.Preparation do
   # and the copy of it back from the wall.
   @after_kinds ~w(push copy)
 
+  # The build codes whose fix `build_fix/2` gives in place of the step's.
+  @build_fix_reasons ~w(build_config_missing build_config_refused build_commands_failed
+                        build_platform_failed prebuilt_image_too_large environment_image_missing)
+
   @typedoc "Where the cause of a failure lies, by who can fix it."
   @type fixer :: :support | :workspace_admin
 
@@ -220,7 +224,8 @@ defmodule Apiary.Runs.Preparation do
   @typedoc """
   Why the preparation failed: the cause, the number of the failed step for `:step_failed`
   (nil for any other cause), who can fix it, and the cause line: `text`, what happened
-  and who fixes it, `what`, its first sentence alone, and `fix`, its second. `detail` is
+  and who fixes it, `what`, its first sentence alone, and `fix`, its second: nil for a
+  cause on the pool shared with every workspace of a run with no target. `detail` is
   the part of qory's step name that the step's label leaves out (`step_detail/1`), in
   parentheses at the end of `what`; nil when there is none.
   """
@@ -230,7 +235,7 @@ defmodule Apiary.Runs.Preparation do
           fixer: fixer,
           text: String.t(),
           what: String.t(),
-          fix: String.t(),
+          fix: String.t() | nil,
           detail: String.t() | nil
         }
 
@@ -1147,7 +1152,7 @@ defmodule Apiary.Runs.Preparation do
       cause: cause,
       step: nil,
       fixer: fixer,
-      text: what <> " " <> fix,
+      text: Enum.join(Enum.reject([what, fix], &is_nil/1), " "),
       what: what,
       fix: fix,
       detail: nil
@@ -1170,19 +1175,38 @@ defmodule Apiary.Runs.Preparation do
         do: pool_fixer(scope, machine && machine.pool, run),
         else: workspace_fixer(scope)
 
+    step = without_built_image(step, run)
     {what, fix} = step_line(step, who, run.log_pruned_at)
-    fix = build_fix(run) || fix
+    fix = build_fix(scope, run) || fix
 
     %{
       cause: :step_failed,
       step: step.number,
       fixer: fixer,
-      text: what <> " " <> fix,
+      text: Enum.join(Enum.reject([what, fix], &is_nil/1), " "),
       what: what,
       fix: fix,
       detail: step_detail(step)
     }
   end
+
+  # The cause line of a failed pull leaves out the reference of the environment image that
+  # Qory Apiary built and keeps (`Apiary.Environments.own_image/2`): its reader can do
+  # nothing with it. An image the workspace named keeps its reference, which its admin
+  # needs.
+  defp without_built_image(%{kind: "image"} = step, %Run{workspace_id: workspace_id}) do
+    case step_detail(step) do
+      nil ->
+        step
+
+      image ->
+        if Apiary.Environments.own_image(image, workspace_id),
+          do: %{step | sent_name: nil},
+          else: step
+    end
+  end
+
+  defp without_built_image(step, _run), do: step
 
   # Each cause line is two sentences: what happened, then who fixes it. The first sentence
   # of a machine's cause is the one the run's header shows as the run's reason
@@ -1209,7 +1233,8 @@ defmodule Apiary.Runs.Preparation do
     {gettext("The machine stopped before it started the run."), reads_why(who, place)}
   end
 
-  # Only support reaches the cause in the Qory Pool, so the line names the run to give them.
+  # On the pool shared with every workspace, the line says only that nothing in the target
+  # needs to change, and none where the run has no target (`pool_fixer/3`).
   defp checks_running({:support, line}, _pool), do: line
 
   defp checks_running(who, pool),
@@ -1261,18 +1286,22 @@ defmodule Apiary.Runs.Preparation do
   # this run's number. An image too large, or a missing image to build from: the step's
   # output shows a build that worked, or none, so it does not say why. `prebuild_failed`
   # keeps the step's fix. Once retention deleted the run's log lines, a line that points
-  # to the log is not shown: the step's fix says the output was deleted.
-  defp build_fix(%Run{reason: "build_config_missing", target_path: target})
-       when is_binary(target),
-       do:
-         gettext(
-           "%{target} has no development container configuration. Add one on its default version, for example .devcontainer/devcontainer.json.",
-           target: target
-         )
+  # to the log is not shown: the step's fix says the output was deleted. The target is
+  # the run's, as `run_target/2` reads it, so a run that stopped before its start event
+  # names its work item's.
+  defp build_fix(scope, %Run{reason: reason} = run) when reason in @build_fix_reasons,
+    do: build_fix(reason, run_target(scope, run), run)
 
-  defp build_fix(
-         %Run{reason: "build_config_refused", target_path: target, log_pruned_at: nil} = run
-       )
+  defp build_fix(_scope, _run), do: nil
+
+  defp build_fix("build_config_missing", target, _run) when is_binary(target),
+    do:
+      gettext(
+        "%{target} has no development container configuration. Add one on its default version, for example .devcontainer/devcontainer.json.",
+        target: target
+      )
+
+  defp build_fix("build_config_refused", target, %Run{log_pruned_at: nil} = run)
        when is_binary(target),
        do:
          gettext(
@@ -1281,9 +1310,7 @@ defmodule Apiary.Runs.Preparation do
            run: Run.number_ref(run)
          )
 
-  defp build_fix(
-         %Run{reason: "build_commands_failed", target_path: target, log_pruned_at: nil} = run
-       )
+  defp build_fix("build_commands_failed", target, %Run{log_pruned_at: nil} = run)
        when is_binary(target),
        do:
          gettext(
@@ -1292,31 +1319,31 @@ defmodule Apiary.Runs.Preparation do
            run: Run.number_ref(run)
          )
 
-  defp build_fix(%Run{reason: "build_platform_failed", target_path: target})
-       when is_binary(target),
-       do:
-         gettext(
-           "Qory could not prepare the environment for target %{target}. Nothing in %{target} needs to change.",
-           target: target
-         )
+  defp build_fix("build_platform_failed", target, _run) when is_binary(target),
+    do:
+      gettext(
+        "Qory could not prepare the environment for target %{target}. Nothing in %{target} needs to change.",
+        target: target
+      )
 
-  defp build_fix(%Run{reason: "prebuilt_image_too_large", target_path: target})
-       when is_binary(target),
-       do:
-         gettext(
-           "The environment image of %{target} is larger than Qory accepts. Make it smaller, for example with a smaller base image in .devcontainer/devcontainer.json, or ask support to accept a larger image.",
-           target: target
-         )
+  defp build_fix("prebuilt_image_too_large", target, _run) when is_binary(target),
+    do:
+      gettext(
+        "The environment image of %{target} is larger than Qory accepts. Make it smaller, for example with a smaller base image in .devcontainer/devcontainer.json, or ask support to accept a larger image.",
+        target: target
+      )
 
-  defp build_fix(%Run{reason: "environment_image_missing", number: number})
-       when is_integer(number),
-       do:
-         gettext(
-           "The image this build starts from is no longer in the registry. Contact support with run %{run}.",
-           run: Run.number_ref(number)
-         )
+  defp build_fix("environment_image_missing", target, _run) when is_binary(target),
+    do:
+      gettext(
+        "The image this build starts from is no longer in the registry. Nothing in %{target} needs to change.",
+        target: target
+      )
 
-  defp build_fix(_run), do: nil
+  defp build_fix("environment_image_missing", _target, _run),
+    do: gettext("The image this build starts from is no longer in the registry.")
+
+  defp build_fix(_reason, _target, _run), do: nil
 
   # Once retention deleted the run's log lines, the step's output is gone.
   defp reads_cause({:support, line}, nil), do: line
@@ -1453,14 +1480,31 @@ defmodule Apiary.Runs.Preparation do
 
   defp pool_name(%{name: name}), do: name
 
-  # Who fixes a cause in the pool: support for the instance's pool, an admin of the
-  # workspace for the workspace's and for a pool that is not known.
-  defp pool_fixer(_scope, %{place: :instance}, %Run{number: number}),
-    do:
-      {:support,
-       {:support, gettext("Contact support with run %{run}.", run: Run.number_ref(number))}}
+  # Who fixes a cause in the pool: for the pool shared with every workspace, its operators,
+  # so the line asks the reader for nothing: nothing in the run's target needs to change;
+  # an admin of the workspace for the workspace's and for a pool that is not known.
+  defp pool_fixer(scope, %{place: :instance}, %Run{} = run) do
+    case run_target(scope, run) do
+      nil ->
+        {:support, {:support, nil}}
+
+      target ->
+        {:support, {:support, gettext("Nothing in %{target} needs to change.", target: target)}}
+    end
+  end
 
   defp pool_fixer(scope, _pool, _run), do: workspace_fixer(scope)
+
+  # The run's target as its labels named it, else its work item's: a run that stopped
+  # before its start event has no labels.
+  defp run_target(_scope, %Run{target_path: target}) when is_binary(target), do: target
+
+  defp run_target(scope, run) do
+    case work_item(scope, run) do
+      %{target_path: target} -> target
+      nil -> nil
+    end
+  end
 
   defp workspace_fixer(%Scope{workspace: workspace}),
     do: {:workspace_admin, gettext("An admin of %{workspace}", workspace: workspace.name)}

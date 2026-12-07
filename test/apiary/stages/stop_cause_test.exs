@@ -995,11 +995,13 @@ defmodule Apiary.Stages.StopCauseTest do
                "The run stopped: before sending its work, because an output is missing or does not match its type."
     end
 
-    test "run_api_failed: the run lost contact with Qory Apiary", %{scope: scope} do
+    test "run_api_failed: its machine lost its connection; nothing in the target needs to change",
+         %{scope: scope} do
       {run, work_item} = closed(scope, "run_api_failed")
 
-      assert StopCause.parts(run, work_item) == {"The run lost contact with Qory Apiary.", nil}
-      assert page_line(run, work_item) == "The run stopped: it lost contact with Qory Apiary."
+      assert page_line(run, work_item) ==
+               "The run stopped: its machine lost its connection during the run. " <>
+                 "Nothing in #{work_item.target_path} needs to change."
     end
   end
 

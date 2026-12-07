@@ -540,14 +540,25 @@ architecture and workspace; both count a missing architecture as one value
 (`NULLS NOT DISTINCT`). Every read and lock of the records and the live builds that a
 run or a member makes names the run's or the target's workspace.
 
-A run's build is over once the run has a stored `dev.qory.run.built` or
-`dev.qory.session.started` event, whichever comes first, the moment its push ends (below).
-The receiver sets the run's `dispatch_runs.build_over_at` once, in the transaction that
-stores the first of them (`Apiary.Runs.Ingest`); it locks the run of the queue
+A run's build is over once the record of its `dev.qory.run.built` report has committed,
+whether the report was stored on the environment record or refused
+(`Apiary.Dispatches.Built`); at its first stored `dev.qory.session.started` event when it
+has no stored report; or at the end of a run whose report is stored and not yet
+recorded. The run's
+`dispatch_runs.build_over_at` is set once: by the transaction that writes the report's
+record, which stores the image in the same commit, so a held run waits until the image
+is stored and is then given the stored image, or the build where no image serves it; or
+by the receiver, in the transaction that stores the first session start of a run with
+no stored report (`Apiary.Runs.Ingest`), where it locks the run of the queue
 `FOR NO KEY UPDATE` before the run's row, and a duplicate or a conflicting event sets
-nothing. The run goes on, and builds for no other run from then on. A run
-whose lease lapses, or that a release gives back, waits again and records no failure:
-waiting, it holds no run, and the next claim gives the build again.
+nothing. The lost-run check records a stored report that no projection recorded once it
+was received more than 10 seconds before. A run that ends with a stored report and no
+record of it yet has the report recorded by its end, in the end's transaction
+(`Apiary.Dispatches.RunEnd`); where that record raises, the end rolls it back and sets
+`build_over_at` alone. Its push ends at the stored event (below), at or before
+the moment `build_over_at` is set. The run goes on, and builds for no other run from
+then on. A run whose lease lapses, or that a release gives back, waits again and records
+no failure: waiting, it holds no run, and the next claim gives the build again.
 
 A member's Rebuild of a target (`Apiary.Environments.rebuild/2`, the action
 `target.rebuild_environment`) queues no run: for each live collection of the target's
@@ -620,7 +631,7 @@ secret is made and sealed apart from the first and stored as its SHA-256 in
 target's image name, and to the environment image's name where the run's documents have
 `environment_destination`, whatever another build records under that name meanwhile;
 where they have `environment_image`, they may only pull it. Its push ends once the run has a stored `dev.qory.run.built` or
-`dev.qory.session.started` event, whichever comes first, when its build is over; it then
+`dev.qory.session.started` event, whichever comes first; it then
 may pull its target's image name alone. The `registry_build` entry comes from the claim alone, never from the
 run's events or its target's names, so it stays in the run's configuration for the whole
 run, a reload after `dev.qory.run.built` included: Forager refuses a reload whose
@@ -755,7 +766,8 @@ at its backstop; for an exit, `lost` when the exit is `lost`, and `failed` when 
 `build_commands_failed`, `build_platform_failed`, `prebuilt_image_too_large`,
 `environment_image_missing` or `prebuild_failed`, the code of builds recorded before the
 four that say on whose side the cause is. Any other exit, a refusal, a run whose image
-was recorded and a run whose build was over before its end record no failure. The record
+was recorded, a run whose build was over before its end and a run that stored its report
+before its end record no failure. The record
 keeps its last good build. A run whose `environment_ref` is older than the record's
 image's (`Apiary.Environments.newer_build?/2`) records no failure, and so does a run
 whose reported image is the record's (`Apiary.Environments.built_by?/2`), whether its

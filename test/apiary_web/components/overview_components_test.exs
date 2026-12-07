@@ -2,7 +2,8 @@ defmodule ApiaryWeb.OverviewComponentsTest do
   @moduledoc """
   What a row of the overview calls a run (`ApiaryWeb.OverviewComponents.row_title/1`), a
   target's last run (`ApiaryWeb.OverviewComponents.last_run/1`), and the Paused part of
-  the fourteen-day chart (`ApiaryWeb.OverviewComponents.days_chart/1`).
+  the fourteen-day chart (`ApiaryWeb.OverviewComponents.days_chart/1`), and the line of a
+  silent test run with no workspace name (`ApiaryWeb.OverviewComponents.test_failed/1`).
   """
   use ExUnit.Case, async: true
 
@@ -23,6 +24,18 @@ defmodule ApiaryWeb.OverviewComponentsTest do
 
     ended = %{marked | state: "cancelled", exit_state: "cancelled"}
     assert word.(render_component(&OverviewComponents.last_run/1, run: ended)) == "Cancelled"
+  end
+
+  test "a silent test run of the Qory Pool with no workspace name says to run the test again" do
+    html =
+      render_component(&OverviewComponents.test_failed/1,
+        cause: :silent,
+        run: %Apiary.Runs.Run{state: "lost", node: %Apiary.Nodes.Node{organisation_id: nil}}
+      )
+
+    assert html |> LazyHTML.from_fragment() |> LazyHTML.text() |> String.trim() ==
+             "The test run was lost because its machine stopped responding. " <>
+               "Press Run the test again."
   end
 
   test "a row calls a run by its title, else its command line, else Run and its number" do

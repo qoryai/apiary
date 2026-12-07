@@ -31,10 +31,34 @@ defmodule Apiary.StagesTest do
   # The point of a run outside a loop that ended with no verdict (`Apiary.Stages.Points`).
   @no_verdict %{"text" => "The run stopped before its verdict.", "action" => "run_again"}
 
+  # The exits of a run that stopped, as `Apiary.StagesFixtures.end_run!/3` takes them: failed,
+  # lost (its machine stopped responding), and cancelled with no member's mark.
+  @stopped_exits [
+    %{state: "failed", exit_state: "failed", outcome_state: "failed"},
+    %{state: "lost", exit_state: "lost", exit_reason: "session_lost", outcome_state: "failed"},
+    %{state: "cancelled", exit_state: "cancelled", exit_reason: "timeout", outcome_state: nil}
+  ]
+
   setup do
     %{scope: scope} = sign_up_fixture()
     %{scope: scope}
   end
+
+  # The points of a run that pushed a verdict and then stopped with `exit`
+  # (`@stopped_exits`): why it stopped where there is a cause, else that it stopped
+  # before its verdict.
+  defp stopped_points(%WorkItem{target_path: target}, %{exit_reason: "session_lost"}) do
+    [
+      %{
+        "text" =>
+          "The run stopped: it was lost, because its machine stopped responding. " <>
+            "Nothing in #{target} needs to change.",
+        "action" => "run_again"
+      }
+    ]
+  end
+
+  defp stopped_points(_work_item, _exit), do: [@no_verdict]
 
   defp take_in!(scope), do: taken_in_fixture(scope)
 
@@ -948,16 +972,20 @@ defmodule Apiary.StagesTest do
       refute escalation(work_item)
     end
 
-    test "a run that passed and then failed stopped: its exit comes before the verdict", %{
+    test "a run that passed and then stopped: its exit comes before the verdict", %{
       scope: scope
     } do
-      work_item =
-        take_in!(scope)
-        |> end_run!(verdict("passed"), %{exit_state: "failed", outcome_state: "failed"})
+      for exit <- @stopped_exits do
+        work_item = take_in!(scope) |> end_run!(verdict("passed"), exit)
 
-      assert %Escalation{cause: :run_stopped, points: [%{"text" => text}]} = escalation(work_item)
-      assert text =~ "The run stopped: "
-      assert %{verdict: nil} = hd(Stages.runs(work_item))
+        assert %WorkItem{stage_id: @explore, stage_state: :escalated} = work_item
+
+        assert %Escalation{cause: :run_stopped, points: [%{"text" => text}]} =
+                 escalation(work_item)
+
+        assert text =~ "The run stopped: "
+        assert %{verdict: nil} = hd(Stages.runs(work_item))
+      end
     end
 
     test "a run with a proposal, passed and a failed exit has no verdict, also after Approve", %{
@@ -1307,6 +1335,22 @@ defmodule Apiary.StagesTest do
 
       assert work_item.stage_state == :waiting_answers
       refute escalation(work_item)
+    end
+
+    test "a run that pushed passed with an open question and then stopped has no verdict", %{
+      scope: scope
+    } do
+      for exit <- @stopped_exits do
+        work_item = take_in!(scope) |> end_run!(questions_result(), exit)
+
+        assert work_item.stage_state == :waiting_answers
+        assert [%{writer: :run}] = versions(work_item, "verdict")
+        assert %{verdict: nil} = hd(Stages.runs(work_item))
+      end
+
+      # The same run that exited completed keeps its verdict.
+      work_item = take_in!(scope) |> end_run!(questions_result())
+      assert %{verdict: :passed} = hd(Stages.runs(work_item))
     end
 
     test "a run that pushed a proposal and no open question goes on to the gate", %{
@@ -2388,6 +2432,171 @@ defmodule Apiary.StagesTest do
 
       assert work_item.stage_state == :at_gate
     end
+
+    test "a verdict counts only from a run that did not stop: one that stopped escalates", %{
+      scope: scope
+    } do
+      sequence = [%{"workflow" => "capture-demo"}, %{"workflow" => "verify-a-ticket"}]
+      save!(scope, [passed_explore(), stage(@build, "Build", sequence)])
+
+      for value <- ["passed", "changes-requested"], exit <- @stopped_exits do
+        work_item = take_in!(scope) |> end_run!(verdict(value), exit)
+
+        assert %WorkItem{stage_id: @build, stage_state: :escalated, stage_entry: 0} = work_item
+        assert %Escalation{cause: :run_stopped, points: points} = escalation(work_item)
+        assert points == stopped_points(work_item, exit)
+        assert [%DispatchRun{workflow: "capture-demo"}] = runs(work_item)
+        assert %{verdict: nil} = hd(Stages.runs(work_item))
+      end
+
+      # The same verdict from a run that exited completed moves the stage on.
+      work_item = take_in!(scope) |> end_run!(verdict("passed"))
+      assert %WorkItem{stage_id: @build, stage_state: :running, stage_entry: 1} = work_item
+      assert %DispatchRun{workflow: "verify-a-ticket"} = newest_run(work_item)
+      refute escalation(work_item)
+    end
+
+    test "a run that pushed a verdict and then stopped escalates with why it stopped", %{
+      scope: scope
+    } do
+      save!(scope, [passed_explore(), stage(@build, "Build", [%{"workflow" => "capture-demo"}])])
+
+      # Its machine stopped responding.
+      work_item = take_in!(scope) |> end_run!(verdict("passed"), Enum.at(@stopped_exits, 1))
+      target = work_item.target_path
+      assert is_binary(target)
+
+      lost = %{
+        "text" =>
+          "The run stopped: it was lost, because its machine stopped responding. Nothing in #{target} needs to change.",
+        "action" => "run_again"
+      }
+
+      assert %Escalation{cause: :run_stopped, points: [^lost]} = escalation(work_item)
+      assert %{escalation: %{points: [^lost], no_verdict: true}} = Stages.status(work_item)
+
+      # qory closed it with an end code of its push, whose fix is the workspace's.
+      pushed = %{
+        state: "failed",
+        exit_state: "failed",
+        exit_reason: "push_head_changed",
+        outcome_state: "failed"
+      }
+
+      work_item = take_in!(scope) |> end_run!(verdict("changes-requested"), pushed)
+
+      head_changed = %{
+        "text" =>
+          "The run stopped: the branch of this work item in #{work_item.target_path} changed " <>
+            "or was deleted during the run, so nothing was pushed.",
+        "action" => "run_again",
+        "fix" => "Push nothing to branches named qory/… yourself, then run another round."
+      }
+
+      assert %Escalation{cause: :run_stopped, points: [^head_changed]} = escalation(work_item)
+      assert %{escalation: %{points: [^head_changed]}} = Stages.status(work_item)
+
+      # A run with no cause ended without a result: it stopped before its verdict.
+      work_item = take_in!(scope) |> end_run!(verdict("passed"), hd(@stopped_exits))
+      assert %Escalation{cause: :run_stopped, points: [@no_verdict]} = escalation(work_item)
+      assert %{escalation: %{points: [@no_verdict]}} = Stages.status(work_item)
+    end
+
+    test "an escalation with no stored points for a run that pushed a verdict and then stopped shows why it stopped",
+         %{scope: scope} do
+      save!(scope, [passed_explore(), stage(@build, "Build", [%{"workflow" => "capture-demo"}])])
+
+      # Its machine stopped responding after it pushed passed: the run ended by its exit.
+      work_item = take_in!(scope) |> end_run!(verdict("passed"), Enum.at(@stopped_exits, 1))
+      assert %Escalation{cause: :run_stopped, run_id: run_id} = escalation = escalation(work_item)
+      assert %DispatchRun{end_cause: :run_ended} = Repo.get!(DispatchRun, run_id)
+
+      # An escalation opened before its points were stored keeps none.
+      {1, _rows} =
+        Repo.update_all(from(e in Escalation, where: e.id == ^escalation.id), set: [points: []])
+
+      lost = %{
+        "text" =>
+          "The run stopped: it was lost, because its machine stopped responding. Nothing in #{work_item.target_path} needs to change.",
+        "action" => "run_again"
+      }
+
+      assert %{escalation: %{points: [^lost], no_verdict: true}} = Stages.status(work_item)
+    end
+
+    test "escalate counts from a run that stopped too, as Explore reads it", %{scope: scope} do
+      save!(scope, [passed_explore(), stage(@build, "Build", [%{"workflow" => "capture-demo"}])])
+      points = [%{"text" => "The demo needs a login.", "action" => "run_again"}]
+
+      for exit <- @stopped_exits do
+        work_item = take_in!(scope) |> end_run!(verdict("escalate", points), exit)
+
+        assert work_item.stage_state == :escalated
+        assert %Escalation{cause: :escalate, points: ^points} = escalation(work_item)
+        # The work item's runs show it as did not pass.
+        assert %{verdict: :failed} = hd(Stages.runs(work_item))
+      end
+    end
+
+    test "a run that a member cancelled after it exited completed has no verdict", %{
+      scope: scope
+    } do
+      save!(scope, [passed_explore(), stage(@build, "Build", [%{"workflow" => "capture-demo"}])])
+      points = [%{"text" => "The demo needs a login.", "action" => "run_again"}]
+
+      for {value, shown} <- [{verdict("passed"), :passed}, {verdict("escalate", points), :failed}] do
+        work_item = take_in!(scope) |> end_run!(value)
+        assert %{verdict: ^shown} = hd(Stages.runs(work_item))
+
+        {1, _rows} =
+          Repo.update_all(
+            from(r in Apiary.Runs.Run, where: r.dispatch_run_id == ^newest_run(work_item).id),
+            set: [cancel_requested_at: DateTime.utc_now(), cancel_requested_by_id: scope.user.id]
+          )
+
+        assert %{verdict: nil} = hd(Stages.runs(work_item))
+      end
+    end
+
+    test "escalate from a run of the queue that was lost does not count", %{scope: scope} do
+      save!(scope, [passed_explore(), stage(@build, "Build", [%{"workflow" => "capture-demo"}])])
+      points = [%{"text" => "The demo needs a login.", "action" => "run_again"}]
+      work_item = take_in!(scope)
+      run = newest_run(work_item)
+      verdict("escalate", points).(run, nil)
+      run |> Ecto.Changeset.change(state: :ended, end_cause: :lost) |> Repo.update!()
+
+      # The work item's runs show no verdict, before the stage reads the end too.
+      assert %{verdict: nil} = hd(Stages.runs(work_item))
+
+      {:ok, _told} = Repo.transact(fn -> {:ok, Stages.run_ended(run.id)} end)
+
+      assert %Escalation{
+               cause: :run_stopped,
+               points: [
+                 %{
+                   "text" =>
+                     "The run stopped: Qory Apiary got no report from it and marked it lost.",
+                   "action" => "run_again"
+                 }
+               ]
+             } = escalation(work_item)
+
+      assert %{verdict: nil} = hd(Stages.runs(work_item))
+    end
+
+    test "escalate from a run whose end the stage ignores reads as did not pass", %{
+      scope: scope
+    } do
+      save!(scope, [passed_explore(), stage(@build, "Build", [%{"workflow" => "capture-demo"}])])
+      points = [%{"text" => "The demo needs a login.", "action" => "run_again"}]
+      work_item = take_in!(scope)
+      run = newest_run(work_item)
+      verdict("escalate", points).(run, nil)
+      run |> Ecto.Changeset.change(state: :ended, end_cause: :undone) |> Repo.update!()
+
+      assert %{verdict: :failed} = hd(Stages.runs(work_item))
+    end
   end
 
   describe "Explore's gate" do
@@ -3225,6 +3434,28 @@ defmodule Apiary.StagesTest do
       assert workflows_run(third) ==
                ~w(explore-a-ticket shape-a-ticket capture-demos verify-a-ticket verify-a-ticket
                   capture-demos)
+    end
+
+    test "a pass from a run that stopped is no pass: Request changes runs the entry again",
+         %{scope: scope} do
+      changed_process!(scope, [
+        %{"workflow" => "capture-demos", "when" => @new_scenarios},
+        %{"workflow" => "verify-a-ticket"}
+      ])
+
+      work_item = in_verify!(scope, "# Scenario 1")
+      work_item = end_run!(work_item, verdict("passed"), hd(@stopped_exits))
+      assert %Escalation{cause: :run_stopped, points: [@no_verdict]} = escalation(work_item)
+
+      {:ok, work_item} =
+        Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @verify)
+
+      assert %DispatchRun{workflow: "verify-a-ticket"} = newest_run(work_item)
+      work_item = end_run!(work_item, verdict("passed"))
+      assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = work_item
+
+      # capture-demos has no pass that counts, so the scenarios are still new to it.
+      assert Stages.starts(work_item, :request_changes, true) == {:run, "capture-demos"}
     end
 
     test "a page reads a stage with the condition while a verdict cannot be read; a click's check raises",
@@ -4771,6 +5002,50 @@ defmodule Apiary.StagesTest do
       assert Stages.track(moved) == "fast-track"
     end
 
+    test "a run that a member cancelled after it exited completed proposes no track", %{
+      scope: scope
+    } do
+      tracked_process!(scope, ["standard", "fast-track"])
+      work_item = take_in!(scope) |> end_run!(proposing("fast-track"))
+      assert Stages.proposed_track(work_item) == "fast-track"
+
+      {1, _rows} =
+        Repo.update_all(
+          from(r in Apiary.Runs.Run, where: r.dispatch_run_id == ^newest_run(work_item).id),
+          set: [cancel_requested_at: DateTime.utc_now(), cancel_requested_by_id: scope.user.id]
+        )
+
+      assert Stages.proposed_track(work_item) == nil
+    end
+
+    test "a run that has not ended proposes its track until a member cancels it", %{
+      scope: scope
+    } do
+      tracked_process!(scope, ["standard", "fast-track"])
+      work_item = take_in!(scope) |> end_run!(proposing("fast-track"))
+      run = newest_run(work_item)
+
+      # The run goes on: it has no exit, and its run of the queue has not ended.
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^run.id),
+          set: [state: :handed_over, end_cause: nil, result_outcome: nil]
+        )
+
+      registered = from(r in Apiary.Runs.Run, where: r.dispatch_run_id == ^run.id)
+
+      {1, _rows} =
+        Repo.update_all(registered, set: [state: "running", exit_state: nil, exited_at: nil])
+
+      assert Stages.proposed_track(work_item) == "fast-track"
+
+      {1, _rows} =
+        Repo.update_all(registered,
+          set: [cancel_requested_at: DateTime.utc_now(), cancel_requested_by_id: scope.user.id]
+        )
+
+      assert Stages.proposed_track(work_item) == nil
+    end
+
     test "a run of a workflow that does not judge proposes no track", %{scope: scope} do
       tracked_process!(scope, ["standard", "fast-track"])
       work_item = take_in!(scope) |> end_run!(proposing("fast-track"))
@@ -5099,6 +5374,50 @@ defmodule Apiary.StagesTest do
             stage_id: run.stage_id
           )
       end
+    end
+
+    test "a track from a run that stopped after its verdict is neither proposed nor recorded",
+         %{scope: scope} do
+      process_of!(
+        scope,
+        ["standard", "fast-track"],
+        stage(
+          @shape,
+          "Shape",
+          [%{"workflow" => "capture-demo"}, %{"workflow" => "verify-a-ticket"}],
+          offering(["standard", "fast-track"])
+        ),
+        people_stage(@build, "Build")
+      )
+
+      work_item = take_in!(scope) |> end_run!(understood_result())
+      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "standard")
+      work_item = reload(work_item)
+      assert %DispatchRun{workflow: "capture-demo"} = newest_run(work_item)
+
+      # Run 1 proposes Fast track with passed, then fails: its verdict does not count.
+      work_item =
+        end_run!(work_item, verdict_on("passed", "fast-track"), %{
+          state: "failed",
+          exit_state: "failed",
+          outcome_state: "failed"
+        })
+
+      assert %WorkItem{stage_id: @shape, stage_state: :escalated} = work_item
+      assert Stages.proposed_track(work_item) == nil
+
+      # The member accepts, and run 2 passes with no track.
+      {:ok, work_item} =
+        Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @shape)
+
+      assert %DispatchRun{workflow: "verify-a-ticket"} = newest_run(work_item)
+      work_item = end_run!(work_item, verdict_on("passed", nil))
+      assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = work_item
+      assert Stages.proposed_track(work_item) == nil
+
+      # The approval records the track the work item is on, not run 1's.
+      assert {:ok, approved} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
+      assert tracks_of(approved) == ["standard", "standard"]
     end
 
     test "a proposal counts from any of the stage's runs: the newest verdict with a track",
@@ -7269,6 +7588,36 @@ defmodule Apiary.StagesTest do
             where: d.work_item_id == ^work_item.id and not is_nil(d.returned_to),
             select: d.returned_to
         )
+
+    test "changes-requested from a run that stopped returns nothing: Verify escalates", %{
+      scope: scope
+    } do
+      returning!(scope)
+
+      for exit <- @stopped_exits do
+        work_item = take_in!(scope) |> through_build!()
+        work_item = end_run!(work_item, verdict("changes-requested", @findings), exit)
+
+        assert %WorkItem{stage_id: @verify, stage_state: :escalated} = work_item
+        assert %Escalation{cause: :run_stopped, points: points} = escalation(work_item)
+        assert points == stopped_points(work_item, exit)
+        assert returned(work_item) == []
+      end
+    end
+
+    test "a verdict in Build's loop from a run that stopped leaves neither the loop nor the stage",
+         %{scope: scope} do
+      returning!(scope)
+
+      for value <- ["passed", "changes-requested"], exit <- @stopped_exits do
+        work_item = take_in!(scope) |> end_run!(verdict(value), exit)
+
+        assert %WorkItem{stage_id: @build, stage_state: :escalated, stage_entry: 0} = work_item
+        assert %Escalation{cause: :run_stopped, points: points} = escalation(work_item)
+        assert points == stopped_points(work_item, exit)
+        assert [%DispatchRun{workflow: "implement-changes"}] = runs(work_item)
+      end
+    end
 
     test "a first and a second return start Build's loop; a third escalates", %{scope: scope} do
       returning!(scope)

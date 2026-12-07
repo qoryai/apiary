@@ -363,6 +363,48 @@ defmodule Apiary.WorkItems.ExploreViewTest do
       assert facts == %{code: "write_needs_wall", installed: false}
     end
 
+    test "a run whose agent did not start, or whose machine stopped responding: stopped_by",
+         ctx do
+      %{run: run} =
+        explore_run_fixture(ctx.work_item,
+          run: %{state: "failed", exit_state: "failed", exit_reason: "image_missing"}
+        )
+
+      ref = "#" <> Integer.to_string(run.number)
+
+      assert %{run: %{stopped_by: by}} = WorkItems.explore(ctx.scope, ctx.work_item)
+
+      # A run whose dispatch names no pool reads as one on a pool of the workspace.
+      assert %{cause: {:agent_did_not_start, :image, _place}, target: target, run: ^ref} = by
+      assert target == ctx.work_item.target_path
+      assert by.workspace == ctx.scope.workspace.name
+
+      run
+      |> Ecto.Changeset.change(state: "lost", exit_state: "lost", exit_reason: "session_lost")
+      |> Repo.update!()
+
+      assert %{run: %{stopped_by: %{cause: :machine_lost}}} =
+               WorkItems.explore(ctx.scope, ctx.work_item)
+
+      run
+      |> Repo.reload!()
+      |> Ecto.Changeset.change(
+        state: "failed",
+        exit_state: "failed",
+        exit_reason: "forge_unreachable"
+      )
+      |> Repo.update!()
+
+      assert %{run: %{stopped_by: %{cause: {:end_code, "forge_unreachable", nil}}}} =
+               WorkItems.explore(ctx.scope, ctx.work_item)
+
+      run
+      |> Ecto.Changeset.change(state: "failed", exit_state: "failed", exit_reason: "no_model_key")
+      |> Repo.update!()
+
+      assert %{run: %{stopped_by: nil}} = WorkItems.explore(ctx.scope, ctx.work_item)
+    end
+
     test "any other run has no read_needs", ctx do
       explore_run_fixture(ctx.work_item, run: %{state: "failed", reason: "no_longer_needed"})
 
@@ -636,6 +678,47 @@ defmodule Apiary.WorkItems.ExploreViewTest do
                %{kind: :no_result, run: %{id: nil, attempt: 2}},
                %{kind: :closed, stage: :explore}
              ] = WorkItems.explore_thread(ctx.scope, closed, now)
+    end
+
+    test "a run lost because its machine stopped responding says so; one lost another way does not",
+         ctx do
+      %{run: run} =
+        explore_run_fixture(ctx.work_item,
+          end_cause: :lost,
+          run: %{state: "lost", exit_state: "lost", exit_reason: "session_lost"}
+        )
+
+      lost = fn ->
+        Enum.find(WorkItems.explore_thread(ctx.scope, ctx.work_item), &(&1.kind == :lost))
+      end
+
+      assert %{machine_lost: true} = lost.()
+
+      run
+      |> Ecto.Changeset.change(exit_state: nil, exit_reason: nil, silenced_at: nil)
+      |> Repo.update!()
+
+      assert %{machine_lost: false} = lost.()
+    end
+
+    test "a run whose agent did not start says so; a run without a result another way does not",
+         ctx do
+      %{run: run} =
+        explore_run_fixture(ctx.work_item,
+          run: %{state: "failed", exit_state: "failed", exit_reason: "image_missing"}
+        )
+
+      no_result = fn ->
+        Enum.find(WorkItems.explore_thread(ctx.scope, ctx.work_item), &(&1.kind == :no_result))
+      end
+
+      assert %{agent_not_started: true} = no_result.()
+
+      run
+      |> Ecto.Changeset.change(exit_reason: "no_model_key")
+      |> Repo.update!()
+
+      assert %{agent_not_started: false} = no_result.()
     end
 
     test "a run that has not ended has no entry at its end", ctx do

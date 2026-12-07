@@ -54,7 +54,9 @@ defmodule Apiary.Stages.Runner do
   #     Explore that pushed `passed` or `changes-requested`, which Explore counts as no
   #     verdict (`facts.explore_verdict`): the stage's checks then read its outputs.
   #   * `escalate` escalates, `escalate`, with the verdict's points; a run that stopped
-  #     escalates, `run_stopped`, with a point of its cause.
+  #     escalates, `run_stopped`, with a point of its cause, or, where it stopped after it
+  #     pushed another verdict, which does not count, with the point of a run with no
+  #     verdict (`Apiary.Stages`).
   #   * Questions wait for answers (`:waiting_answers`), in any round and at any count of
   #     runs; the answers run the same workflow again, as the loop's next round, unless
   #     they are feedback (below). Open

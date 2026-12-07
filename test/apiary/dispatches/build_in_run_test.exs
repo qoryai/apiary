@@ -5,10 +5,11 @@ defmodule Apiary.Dispatches.BuildInRunTest do
   # wait on it; its report records the image, which the next claim gives them; its
   # failure ends them `build_failed`; a first loss lets the next claim give the build to
   # one of them; a Rebuild marks the image stale, so the next run builds again. A run's
-  # build is over at its first stored report or session start, and the runs held on it
-  # are let go then, while it goes on. No run of the step `prebuild` is queued. The image,
-  # its build and the runs held on it are per CPU architecture of the run's machine, as
-  # its claim wrote it: the pools of one architecture share them.
+  # build is over once its report is recorded, or at its first session start with no
+  # report stored, and the runs held on it are let go then, while it goes on. No run of
+  # the step `prebuild` is queued. The image, its build and the runs held on it are per
+  # CPU architecture of the run's machine, as its claim wrote it: the pools of one
+  # architecture share them.
   use Apiary.DataCase, async: true
 
   import Ecto.Query, only: [from: 2]
@@ -285,6 +286,36 @@ defmodule Apiary.Dispatches.BuildInRunTest do
     end
   end
 
+  describe "a build refused" do
+    test "a building run's refused report lets the held run go, and the next claim gives it the build",
+         ctx do
+      build = build_handed_over!(ctx.scope, ctx.place.key)
+      second = queued(target_work_item!(ctx.scope, build.collection))
+      _run = attach!(ctx, build)
+      assert held?(ctx, second)
+
+      image = sent(build.run, "build")["image_destination"] <> "-x@sha256:" <> @digest
+
+      ExUnit.CaptureLog.capture_log(fn ->
+        deliver!(ctx, build, 5, "run.built", %{
+          "image" => image,
+          "size" => 734_003_200,
+          "commit" => String.duplicate("4e1c9b0a", 5),
+          "environment_ref" => build.collection.environment_ref
+        })
+      end)
+
+      assert %Record{image: nil} = record!(ctx, build)
+      assert %DateTime{} = build_over_at(build)
+      refute held?(ctx, second)
+
+      assert {:ok, %{run: %DispatchRun{id: id}, registered: registered}} = claim!(ctx)
+      assert id == second.id
+      assert DispatchRun.builds?(Repo.get!(DispatchRun, id))
+      assert Repo.get!(Run, registered.id).configured_image == nil
+    end
+  end
+
   describe "a build that fails" do
     test "a failed exit with a build reason ends the held runs build_failed", ctx do
       build = build_handed_over!(ctx.scope, ctx.place.key)
@@ -465,7 +496,8 @@ defmodule Apiary.Dispatches.BuildInRunTest do
                   "Nothing in #{path} needs to change.", nil}
     end
 
-    test "a second loss is Qory's, and the lost run keeps its line", ctx do
+    test "a second loss is Qory's, and the lost run reads as any run whose machine stopped responding",
+         ctx do
       build = build_handed_over!(ctx.scope, ctx.place.key)
       second = queued(target_work_item!(ctx.scope, build.collection))
       third = queued(target_work_item!(ctx.scope, build.collection))
@@ -484,7 +516,10 @@ defmodule Apiary.Dispatches.BuildInRunTest do
                {"The run did not start, because Qory could not prepare the environment for repository #{path}. " <>
                   "Nothing in #{path} needs to change.", nil}
 
-      assert stopped(retry) == {"The run ended without a result.", nil}
+      assert stopped(retry) ==
+               {:whole,
+                "The run stopped: it was lost, because its machine stopped responding. " <>
+                  "Nothing in #{path} needs to change."}
     end
 
     test "each held run names the build that ended it, not a later one", ctx do
@@ -852,8 +887,9 @@ defmodule Apiary.Dispatches.BuildInRunTest do
                path: build.collection.target_path
              }) == nil
 
-      # The run's build is over at its report: the held run is let go, and the next claim
-      # gives it the build while the run that built goes on with its session.
+      # The run's build is over once its report is recorded: the held run is let go, and
+      # the next claim gives it the build while the run that built goes on with its
+      # session.
       assert %DateTime{} = build_over_at(build)
       session!(ctx, build, 6)
       refute held?(ctx, held)

@@ -142,8 +142,10 @@ defmodule Apiary.WorkItems.ExploreView do
   #     then at its end `:asked` (`run`, `questions`, the questions it wrote or reopened,
   #     `duration_ms`), `:proposed` (`run`, `duration_ms`, `owner_id`), `:no_result`
   #     (`run`, `outcome`, the end cause and its code, `end_cause` and `end_detail`, as a
-  #     run map has them, and `wrote`, the version of the proposal a failed run pushed
-  #     before it failed, nil for none), `:lost`, `:time_limit` or `:cancelled` (`run`). A
+  #     run map has them, `wrote`, the version of the proposal a failed run pushed
+  #     before it failed, nil for none, and `agent_not_started`, whether the run's agent
+  #     did not start), `:lost` (`run`, and `machine_lost`, whether its machine stopped
+  #     responding), `:time_limit` or `:cancelled` (`run`). A
   #     run that waits on an earlier run's open questions and wrote or reopened none ends as
   #     `:proposed` with no `owner_id` where it wrote a proposal, as `:replied` (`run`,
   #     `replies`, how many replies to review comments it wrote, `duration_ms`) where it
@@ -668,9 +670,47 @@ defmodule Apiary.WorkItems.ExploreView do
       current_runs: current_runs(work_item, current),
       waiting: waiting || nil,
       # Why each paused run paused, in one read for every run of the work item.
-      pauses: Pause.of(for(%{run: %{id: id, state: "paused"}} <- steps, do: id))
+      pauses: Pause.of(for(%{run: %{id: id, state: "paused"}} <- steps, do: id)),
+      stopped_by: stopped_by_all(steps)
     }
   end
+
+  # How each run of `steps` stopped where the run page says it in other words
+  # (`Apiary.Stages.StopCause.stopped_by/2`), by its run of the queue's id: `cause`, with
+  # the name of the run's `workspace` and its number as `run`, "#19". Read once for every
+  # run of the work item; a run with no such cause is left out.
+  defp stopped_by_all(steps) do
+    pairs =
+      for %{run: %Apiary.Runs.Run{} = run, dispatch_run: dispatch_run} <- steps,
+          do: {run, dispatch_run}
+
+    causes = StopCause.stopped_by_all(pairs)
+
+    stopped =
+      for {run, dispatch_run} <- pairs,
+          cause = causes[dispatch_run.id],
+          cause != nil,
+          do: {dispatch_run, cause, Apiary.Runs.Run.number_ref(run)}
+
+    names =
+      workspace_names(
+        for {dispatch_run, _cause, _run} <- stopped, uniq: true, do: dispatch_run.workspace_id
+      )
+
+    Map.new(stopped, fn {dispatch_run, cause, run} ->
+      {dispatch_run.id, %{cause: cause, workspace: names[dispatch_run.workspace_id], run: run}}
+    end)
+  end
+
+  defp workspace_names([]), do: %{}
+
+  defp workspace_names(ids),
+    do:
+      Map.new(
+        Repo.all(
+          from w in Apiary.Organisations.Workspace, where: w.id in ^ids, select: {w.id, w.name}
+        )
+      )
 
   defp document({_version, document}), do: document
   defp document(nil), do: nil
@@ -803,6 +843,10 @@ defmodule Apiary.WorkItems.ExploreView do
       # whose build failed (`Apiary.Stages.StopCause.failed_build?/2`), this run. With
       # the run's workspace and the target; nil for any other run.
       build: build(step.dispatch_run, step.run, work_item),
+      # How the run stopped where the run page says it in other words
+      # (`Apiary.Stages.StopCause.stopped_by/2`): `cause`, with the work item's `target`,
+      # the run's `workspace` and its number as `run`, "#19"; nil for any other run.
+      stopped_by: stopped_by(step, work_item, ctx),
       adapter_failure: adapter_failure(step.dispatch_run),
       harness_failure: harness_failure(step.dispatch_run),
       workflow_gap: workflow_gap(step, work_item),
@@ -877,6 +921,13 @@ defmodule Apiary.WorkItems.ExploreView do
   defp build(%DispatchRun{} = dispatch_run, run, work_item) do
     if StopCause.failed_build?(run, dispatch_run),
       do: build_of(Map.take(run, [:number, :exit_state, :exit_reason]), dispatch_run, work_item)
+  end
+
+  defp stopped_by(%{dispatch_run: %{id: id}}, %WorkItem{target_path: target}, ctx) do
+    case ctx.stopped_by[id] do
+      nil -> nil
+      stopped -> Map.put(stopped, :target, target)
+    end
   end
 
   defp build_of(build, dispatch_run, %WorkItem{target_path: target}),
@@ -1075,7 +1126,8 @@ defmodule Apiary.WorkItems.ExploreView do
           outcome: :none,
           end_cause: step.dispatch_run.end_cause,
           end_detail: step.dispatch_run.end_detail,
-          wrote: nil
+          wrote: nil,
+          agent_not_started: agent_not_started?(step, ctx)
         }
     end
   end
@@ -1540,14 +1592,27 @@ defmodule Apiary.WorkItems.ExploreView do
             outcome: step.outcome,
             end_cause: step.dispatch_run.end_cause,
             end_detail: step.dispatch_run.end_detail,
-            wrote: (Explore.run_state(step) == :failed && wrote(step, ctx)) || nil
+            wrote: (Explore.run_state(step) == :failed && wrote(step, ctx)) || nil,
+            agent_not_started: agent_not_started?(step, ctx)
           }
         ]
 
-      place when place in [:lost, :time_limit, :cancelled] ->
+      :lost ->
+        [%{kind: :lost, at: at, run: run, machine_lost: machine_lost?(step, ctx)}]
+
+      place when place in [:time_limit, :cancelled] ->
         [%{kind: place, at: at, run: run}]
     end
   end
+
+  # Whether the run was lost because its machine stopped responding
+  # (`Apiary.Stages.StopCause.stopped_by/2`).
+  defp machine_lost?(%{dispatch_run: %{id: id}}, ctx),
+    do: match?(%{cause: :machine_lost}, ctx.stopped_by[id])
+
+  # Whether the run's agent did not start (`Apiary.Stages.StopCause.stopped_by/2`).
+  defp agent_not_started?(%{dispatch_run: %{id: id}}, ctx),
+    do: match?(%{cause: {:agent_did_not_start, _what, _place}}, ctx.stopped_by[id])
 
   defp duration_ms(step, ended_at) do
     case {step.run, Explore.started_at(step)} do

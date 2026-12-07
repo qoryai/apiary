@@ -190,6 +190,12 @@ defmodule Apiary.Dispatches.Slots do
   # number takes the counter, as 7.; last, for an exit `environment_image_missing`, the
   # records of its workspace with that environment image's name
   # `FOR UPDATE SKIP LOCKED`, as 3. has them.
+  # The record of a build's report (`Apiary.Dispatches.Built`) keeps it too: the
+  # environment record `FOR UPDATE`, as 3., then the run of the queue that built it, by
+  # the write of its `build_over_at`, as 4.; a refused report writes that run alone. The
+  # lost-run check's retry of such a record takes the same locks. The end of a building
+  # run records its stored report on the record and the run of the queue it holds, and
+  # locks nothing more.
   # The end of any other run handed over, by the check or by an exit's projection, holds
   # its work item `FOR KEY SHARE` (`FOR UPDATE` with the workflow model on) in place of
   # the rows before the record, then the same.

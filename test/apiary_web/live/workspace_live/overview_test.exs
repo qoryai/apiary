@@ -1476,7 +1476,7 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewTest do
                "Open the rule"
              )
 
-      assert text(view, "#att-run-#{lost.public_id}") =~ "Lost, never posted its exit"
+      assert text(view, "#att-run-#{lost.public_id}") =~ "Lost, machine stopped responding"
 
       assert has_element?(
                view,
@@ -1814,7 +1814,7 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewTest do
       view = open(conn, scope)
 
       for run <- runs do
-        assert text(view, "#att-run-#{run.public_id}") =~ "Lost, never posted its exit"
+        assert text(view, "#att-run-#{run.public_id}") =~ "Lost, machine stopped responding"
 
         assert has_element?(
                  view,
@@ -1839,8 +1839,7 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewTest do
       attach_by = DateTime.add(issued, 600, :second)
       attached = ago.(99_000)
 
-      silent =
-        "Nothing was heard for three heartbeat intervals. The run may still be going; the record is not."
+      silent = "The run's machine stopped responding. If it responds again, the run goes on."
 
       never =
         "It never started: its gateway did not pick it up in the time it was given, and now it can't."
@@ -1849,8 +1848,9 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewTest do
         "Qory Apiary received no exit within #{word} after the gateway took the run, so it marked the run lost. The run may still be running; only its exit changes this record now."
       end
 
+      # The run has no target, so the tip has no sentence about one.
       ended_silent =
-        "Qory Apiary received nothing from the run for 10 minutes, so it marked the run lost and freed its slot. The run may still be running; only its exit changes this record now."
+        "The run's machine sent nothing for 10 minutes, so the run was marked lost."
 
       gateway =
         now
@@ -1918,7 +1918,14 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewTest do
         view = open(conn, scope)
         case_ = inspect(Map.take(attrs, [:attached_at, :backstop_at, :lost_at, :silenced_at]))
 
-        assert text(view, "#att-run-#{run.public_id}") =~ "Lost, never posted its exit", case_
+        # A run the check marked for its silence stopped responding; one never picked up
+        # or past its backstop never posted its exit.
+        words =
+          if tip in [silent, ended_silent],
+            do: "Lost, machine stopped responding",
+            else: "Lost, never posted its exit"
+
+        assert text(view, "#att-run-#{run.public_id}") =~ words, case_
 
         assert view
                |> render()
@@ -1929,6 +1936,29 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewTest do
 
         Repo.delete!(run)
       end
+    end
+
+    test "a run the check ended for its silence says that nothing in its target needs to change",
+         %{conn: conn, scope: scope} do
+      now = DateTime.utc_now()
+
+      run =
+        lost_run(scope, %{
+          target_path: "acme/shop",
+          silenced_at: DateTime.add(now, -3000, :second)
+        })
+
+      view = open(conn, scope)
+      assert text(view, "#att-run-#{run.public_id}") =~ "Lost, machine stopped responding"
+
+      assert view
+             |> render()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.query("#att-run-#{run.public_id} .q-ar-why")
+             |> LazyHTML.attribute("title") == [
+               "The run's machine sent nothing for 10 minutes, so the run was marked lost. " <>
+                 "Nothing in acme/shop needs to change."
+             ]
     end
 
     test "a run that ended Lost lists with its own words; Apiary's own Lost keeps its line",
@@ -1950,25 +1980,31 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewTest do
       assert %Run{state: "lost", lost_at: %DateTime{}} = Repo.reload!(silent)
       view = open(conn, scope)
 
-      assert text(view, "#att-run-#{own.public_id}") =~ "Lost, never posted its exit"
+      assert text(view, "#att-run-#{own.public_id}") =~ "Lost, machine stopped responding"
 
       assert has_element?(
                view,
-               "#att-run-#{own.public_id} .q-ar-why[title='Nothing was heard for three heartbeat intervals. The run may still be going; the record is not.']"
+               "#att-run-#{own.public_id} .q-ar-why[title=\"The run's machine stopped responding. If it responds again, the run goes on.\"]"
              )
 
-      for {run, words} <- [
-            {silent, "Lost, stopped responding"},
-            {unrecorded, "Lost, end not recorded"}
+      for {run, words, tip} <- [
+            {silent, "Lost, machine stopped responding",
+             ~r/\AThe run's machine stopped responding during the run\. Nothing in acme\/shop needs to change\.\z/},
+            {unrecorded, "Lost, end not recorded",
+             ~r/\AThe run's end was not recorded; how it went is not known\.\z/}
           ] do
         assert has_element?(view, "#att-run-#{run.public_id}[data-kind=lost]", "Lost")
         assert text(view, "#att-run-#{run.public_id}") =~ words
         refute text(view, "#att-run-#{run.public_id}") =~ "never posted its exit"
 
-        assert has_element?(
-                 view,
-                 ~s(#att-run-#{run.public_id} .q-ar-why[title="The run's end was not recorded; how it went is not known."])
-               )
+        assert [title] =
+                 view
+                 |> render()
+                 |> LazyHTML.from_fragment()
+                 |> LazyHTML.query("#att-run-#{run.public_id} .q-ar-why")
+                 |> LazyHTML.attribute("title")
+
+        assert title =~ tip
       end
     end
 

@@ -340,6 +340,45 @@ defmodule Apiary.Stages.SharedRunTest do
                )
     end
 
+    test "no track of a run whose session failed or was cancelled is proposed, before its exit and after it",
+         %{scope: scope} do
+      tracks = [
+        %{"id" => "standard", "name" => "Standard"},
+        %{"id" => "fast-track", "name" => "Fast track"}
+      ]
+
+      gate = %{"kind" => "person", "approvers" => "members", "tracks" => ~w(standard fast-track)}
+
+      document = %{
+        "schema" => "qory.process/v1",
+        "machine" => "default",
+        "tracks" => tracks,
+        "stages" => [
+          build(workflows(~w(plan-the-build write-acceptance-checks)), %{"gate" => gate})
+        ]
+      }
+
+      {:ok, _version} = Processes.save(scope, scope.workspace, document)
+
+      for state <- ~w(failed cancelled) do
+        {work_item, run} = taken_in!(scope)
+        registered = registered!(scope, run)
+
+        :ok = verdict!(run, "passed", "standard")
+        assert {:session, %{workflow: "write-acceptance-checks"}} = report(run, 1)
+
+        # Session 2 proposes Fast track, then fails or is cancelled. The step on that report
+        # ends the run, which reads as stopped from then on: session 1's track does not
+        # count either, before the run's exit and after it.
+        :ok = verdict!(run, "passed", "fast-track")
+        assert report(run, 2, state) == :end
+        assert Stages.proposed_track(reload(work_item)) == nil
+
+        exited!(run, registered, %{state: state, exit_state: state, outcome_state: nil})
+        assert Stages.proposed_track(reload(work_item)) == nil
+      end
+    end
+
     test "a session of a workflow that does not judge, as the last entry, escalates with no verdict",
          %{scope: scope} do
       save!(scope, [build(workflows(~w(plan-the-build write-acceptance-checks)))])
@@ -502,6 +541,78 @@ defmodule Apiary.Stages.SharedRunTest do
                  ]
                }
              ] = escalations(work_item)
+    end
+
+    test "a session that pushed a verdict and then failed or was cancelled stopped: its verdict does not count",
+         %{scope: scope} do
+      save!(scope, [build(workflows(~w(plan-the-build write-acceptance-checks)))])
+
+      for {state, reason} <- [{"failed", nil}, {"cancelled", "interrupted"}],
+          value <- ["passed", "changes-requested"] do
+        {work_item, run} = taken_in!(scope)
+        :ok = verdict!(run, value)
+
+        assert Stages.next_session(run, %{session: 1, state: state, reason: reason}) == :end
+        assert %WorkItem{stage_state: :escalated, stage_entry: 0} = reload(work_item)
+        assert [%Escalation{cause: :run_stopped, points: [@no_verdict]}] = escalations(work_item)
+        assert [%Session{sequence: 1}] = sessions(run)
+      end
+    end
+
+    test "a run that stopped after its last session pushed passed does not go on", %{
+      scope: scope
+    } do
+      save_after_plan!(
+        scope,
+        build(workflows(~w(plan-the-build write-acceptance-checks implement-changes)))
+      )
+
+      stopped = [
+        %{state: "failed", exit_state: "failed", outcome_state: "failed"},
+        %{
+          state: "lost",
+          exit_state: "lost",
+          exit_reason: "session_lost",
+          outcome_state: "failed"
+        },
+        %{state: "cancelled", exit_state: "cancelled", exit_reason: "timeout", outcome_state: nil}
+      ]
+
+      for exit <- stopped do
+        {work_item, run} = at_build!(scope)
+        registered = registered!(scope, run)
+
+        :ok = verdict!(run, "passed")
+        assert {:session, %{workflow: "write-acceptance-checks"}} = report(run, 1)
+        :ok = verdict!(run, "passed")
+        exited!(run, registered, exit)
+
+        assert %WorkItem{stage_state: :escalated, stage_entry: 1} = work_item = reload(work_item)
+        assert [%Escalation{cause: :run_stopped, points: [point]}] = escalations(work_item)
+
+        # Why it stopped where there is a cause, else that it stopped before its verdict.
+        if exit[:exit_reason] == "session_lost" do
+          assert point == %{
+                   "text" =>
+                     "The run stopped: it was lost, because its machine stopped responding. " <>
+                       "Nothing in #{work_item.target_path} needs to change.",
+                   "action" => "run_again"
+                 }
+        else
+          assert point == @no_verdict
+        end
+      end
+
+      # The same verdicts from a run that exited completed go on to the next entry.
+      {work_item, run} = at_build!(scope)
+      registered = registered!(scope, run)
+      :ok = verdict!(run, "passed")
+      assert {:session, %{workflow: "write-acceptance-checks"}} = report(run, 1)
+      :ok = verdict!(run, "passed")
+      exited!(run, registered)
+
+      assert %WorkItem{stage_state: :running, stage_entry: 2} = reload(work_item)
+      assert escalations(work_item) == []
     end
   end
 
@@ -1242,8 +1353,9 @@ defmodule Apiary.Stages.SharedRunTest do
     registered
   end
 
-  # qory closes the run: its exit, settled as the projection settles it.
-  defp exited!(run, registered) do
+  # qory closes the run: its exit, with the registered run's columns `changes` changes,
+  # settled as the projection settles it.
+  defp exited!(run, registered, changes \\ %{}) do
     now = DateTime.utc_now()
 
     registered
@@ -1257,6 +1369,7 @@ defmodule Apiary.Stages.SharedRunTest do
       outcome_received_at: DateTime.add(now, -30, :second),
       outcome_digest: :crypto.strong_rand_bytes(32)
     )
+    |> Ecto.Changeset.change(changes)
     |> Repo.update!()
 
     run
@@ -2088,10 +2201,10 @@ defmodule Apiary.Stages.SharedRunTest do
       assert {:session, %{workflow: "plan-the-build"}} = report(second, 1)
       :ok = verdict!(second, "passed")
       assert {:session, %{workflow: "implement-changes"}} = report(second, 2)
-      assert report(second, 3, "failed") == :end
+      :ok = to_round_limit!(second, 3, %{"verdict" => "changes-requested"})
 
       # The note is still open, but the run started after it: a rerun with no comment
-      # runs the failed workflow, not triage-review.
+      # runs the loop again, not triage-review.
       assert [%{note: "Keep the title short."}] = Stages.notes(reload(work_item))
       work_item = another_round!(scope, work_item, nil)
 
@@ -2099,6 +2212,40 @@ defmodule Apiary.Stages.SharedRunTest do
                newest_run(work_item)
 
       assert Enum.count(runs(work_item), &(&1.workflow == "triage-review")) == 1
+    end
+
+    test "a triage-review session that passed in a run whose later session failed handled no note, before the run's exit",
+         %{scope: scope} do
+      save!(scope, [feedback_build()])
+      {work_item, run} = taken_in!(scope)
+
+      :ok = verdict!(run, "passed")
+      assert {:session, %{workflow: "implement-changes"}} = report(run, 1)
+      :ok = to_round_limit!(run, 2, %{"verdict" => "changes-requested"})
+      work_item = another_round!(scope, work_item, "Keep the title short.")
+
+      # triage-review's and plan-the-build's sessions pass; implement-changes' session
+      # fails. The step on that report ends the run, which reads as stopped from then on,
+      # before its exit: triage-review's pass handled nothing.
+      second = claimed_newest!(work_item)
+      assert %DispatchRun{workflow: "triage-review", stage_entry: 0} = second
+      :ok = verdict!(second, "passed")
+      assert {:session, %{workflow: "plan-the-build"}} = report(second, 1)
+      :ok = verdict!(second, "passed")
+      assert {:session, %{workflow: "implement-changes"}} = report(second, 2)
+      assert report(second, 3, "failed") == :end
+      assert %WorkItem{stage_state: :escalated, stage_entry: 2} = reload(work_item)
+
+      # The note is unhandled: a rerun with no comment, before the run's exit, starts
+      # triage-review again.
+      assert [%{note: "Keep the title short."}] = Stages.notes(reload(work_item))
+      assert Stages.starts(reload(work_item), :another_round) == {:run, "triage-review"}
+      work_item = another_round!(scope, work_item, nil)
+
+      assert %DispatchRun{workflow: "triage-review", stage_entry: 0, round: 1} =
+               newest_run(work_item)
+
+      assert Enum.count(runs(work_item), &(&1.workflow == "triage-review")) == 2
     end
 
     test "a triage-review session that stopped runs again on Run another round with no note",
@@ -2171,7 +2318,7 @@ defmodule Apiary.Stages.SharedRunTest do
       assert %WorkItem{stage_state: :running, stage_entry: 0} = reload(work_item)
     end
 
-    test "an answer given while no escalation is open is handled by the session that passes after it",
+    test "an answer given while no escalation is open starts nothing again: Run another round with no comment reruns the loop",
          %{scope: scope} do
       save!(scope, [feedback_build()])
       {work_item, run} = taken_in!(scope)
@@ -2191,12 +2338,16 @@ defmodule Apiary.Stages.SharedRunTest do
       second = claimed_newest!(work_item)
       assert %DispatchRun{workflow: "plan-the-build", stage_entry: 1} = second
 
-      # plan-the-build's session passes and handles the answer; implement-changes stops.
+      # plan-the-build's session passes; implement-changes' session fails. The step on that
+      # report ends the run, which reads as stopped from then on: plan-the-build's pass
+      # handles nothing, and the answer stays unhandled.
       :ok = verdict!(second, "passed")
       assert {:session, %{session: 2, workflow: "implement-changes"}} = report(second, 1)
       assert report(second, 2, "failed") == :end
       assert %WorkItem{stage_state: :escalated, stage_entry: 2} = reload(work_item)
 
+      # A plain answer, given while no escalation was open, starts nothing again: a rerun
+      # with no comment runs the loop again, not triage-review.
       work_item = another_round!(scope, work_item, nil)
 
       assert %DispatchRun{workflow: "implement-changes", stage_entry: 2, loop_entry: 0} =
@@ -2275,6 +2426,236 @@ defmodule Apiary.Stages.SharedRunTest do
       :ok = to_round_limit!(run, 3, %{"verdict" => "changes-requested"})
 
       passed_over_after_feedback!(scope, work_item)
+    end
+
+    test "no session of a run whose session passed and then failed counts for changed: true, before its exit",
+         %{scope: scope} do
+      work_item = changed_build!(scope)
+
+      # plan-the-build passes; write-acceptance-checks pushes passed, then its session
+      # fails, and the stage escalates. The step on that report ends the run, which reads
+      # as stopped from then on, before its exit: neither pass counts.
+      run = claimed_newest!(work_item)
+      assert %DispatchRun{workflow: "plan-the-build", stage_entry: 1} = run
+      :ok = verdict!(run, "passed")
+      assert {:session, %{session: 2, workflow: "write-acceptance-checks"}} = report(run, 1)
+      :ok = verdict!(run, "passed")
+      assert report(run, 2, "failed") == :end
+      assert %WorkItem{stage_state: :escalated, stage_entry: 2} = reload(work_item)
+
+      # A note starts Build again at triage-review; plan-the-build runs again after it.
+      work_item = another_round!(scope, work_item, "Keep the title short.")
+      run = claimed_newest!(work_item)
+      assert %DispatchRun{workflow: "triage-review", stage_entry: 0} = run
+      :ok = verdict!(run, "passed")
+      assert {:session, %{session: 2, workflow: "plan-the-build"}} = report(run, 1)
+    end
+
+    test "a run whose session failed reads the same before its exit and after it", %{
+      scope: scope
+    } do
+      work_item = changed_build!(scope)
+      [shape | _rest] = runs(work_item)
+
+      run = claimed_newest!(work_item)
+      registered = registered!(scope, run)
+      id = registered.public_id
+      :ok = verdict!(run, "passed")
+      assert {:session, %{session: 2, workflow: "write-acceptance-checks"}} = report(run, 1)
+      assert report(run, 2, "failed") == :end
+
+      # The run's verdict, its sessions' verdicts, and the run of the verdict that the run
+      # API serves: Shape's, as no verdict of Build's run counts.
+      read = fn ->
+        work_item = reload(work_item)
+
+        %{
+          run: hd(Stages.runs(work_item)).verdict,
+          sessions: Enum.map(Stages.run_sessions([id])[id], & &1.verdict),
+          served: Stages.counted_verdict_version(work_item).run_id
+        }
+      end
+
+      expected = %{run: nil, sessions: [nil, nil], served: shape.id}
+      assert read.() == expected
+
+      exited!(run, registered, %{state: "failed", exit_state: "failed", outcome_state: "failed"})
+      assert read.() == expected
+
+      # A note starts Build again at triage-review; plan-the-build runs again after it.
+      work_item = another_round!(scope, work_item, "Keep the title short.")
+      run = claimed_newest!(work_item)
+      assert %DispatchRun{workflow: "triage-review", stage_entry: 0} = run
+      :ok = verdict!(run, "passed")
+      assert {:session, %{session: 2, workflow: "plan-the-build"}} = report(run, 1)
+    end
+
+    test "a run whose session failed with open questions shows no verdict, before its exit and after it",
+         %{scope: scope} do
+      save!(scope, [feedback_build()])
+      {work_item, run} = taken_in!(scope)
+      registered = registered!(scope, run)
+
+      # plan-the-build's session passes: the run shows its verdict while it goes on.
+      :ok = verdict!(run, "passed")
+      assert {:session, %{session: 2, workflow: "implement-changes"}} = report(run, 1)
+      assert [%{verdict: :passed}] = Stages.runs(reload(work_item))
+
+      # implement-changes' session asks a question, then fails. The stage waits for the
+      # answer and opens no escalation `run_stopped`, but the step on that report ends the
+      # run, which reads as stopped from then on: plan-the-build's pass shows no more.
+      push_output!(run, registered, questions_result(["Which export format?"]))
+      assert report(run, 2, "failed") == :end
+      assert %WorkItem{stage_state: :waiting_answers, stage_entry: 2} = reload(work_item)
+      refute Enum.any?(escalations(work_item), &(&1.cause == :run_stopped))
+      assert [%{verdict: nil}] = Stages.runs(reload(work_item))
+
+      exited!(run, registered, %{state: "failed", exit_state: "failed", outcome_state: "failed"})
+      assert [%{verdict: nil}] = Stages.runs(reload(work_item))
+    end
+
+    test "a triage-review session that passed and then failed handled no note", %{scope: scope} do
+      save!(scope, [feedback_build()])
+      {work_item, run} = taken_in!(scope)
+
+      :ok = verdict!(run, "passed")
+      assert {:session, %{workflow: "implement-changes"}} = report(run, 1)
+      assert report(run, 2, "failed") == :end
+      work_item = another_round!(scope, work_item, "Keep the title short.")
+
+      # triage-review's session pushes passed, then fails: the note is unhandled.
+      second = claimed_newest!(work_item)
+      assert %DispatchRun{workflow: "triage-review", stage_entry: 0} = second
+      :ok = verdict!(second, "passed")
+      assert report(second, 1, "failed") == :end
+      assert %WorkItem{stage_state: :escalated, stage_entry: 0} = reload(work_item)
+
+      # The member accepts; implement-changes' session of the next run fails.
+      {:ok, work_item} =
+        Stages.resolve_escalation(scope, reload(work_item), :accept, nil, expect_stage: @build)
+
+      third = claimed_newest!(work_item)
+      assert %DispatchRun{workflow: "plan-the-build", stage_entry: 1} = third
+      :ok = verdict!(third, "passed")
+      assert {:session, %{workflow: "implement-changes"}} = report(third, 1)
+      assert report(third, 2, "failed") == :end
+
+      # A rerun with no comment starts triage-review: no session handled the note.
+      work_item = another_round!(scope, work_item, nil)
+
+      assert %DispatchRun{workflow: "triage-review", stage_entry: 0, round: 1} =
+               newest_run(work_item)
+    end
+
+    test "a triage-review session that requested changes in a run a member cancelled handled no note",
+         %{scope: scope} do
+      save!(scope, [feedback_build()])
+      {work_item, run} = taken_in!(scope)
+
+      :ok = verdict!(run, "passed")
+      assert {:session, %{workflow: "implement-changes"}} = report(run, 1)
+      assert report(run, 2, "failed") == :end
+      work_item = another_round!(scope, work_item, "Keep the title short.")
+
+      # triage-review's session requests changes and succeeds; plan-the-build's session is
+      # cancelled, as a member cancelled the run, which then exits.
+      second = claimed_newest!(work_item)
+      assert %DispatchRun{workflow: "triage-review", stage_entry: 0} = second
+      registered = registered!(scope, second)
+      :ok = verdict!(second, "changes-requested")
+      assert {:session, %{workflow: "plan-the-build"}} = report(second, 1)
+      assert report(second, 2, "cancelled") == :end
+
+      registered =
+        registered
+        |> Ecto.Changeset.change(
+          cancel_requested_at: DateTime.utc_now(),
+          cancel_requested_by_id: scope.user.id
+        )
+        |> Repo.update!()
+
+      :ok = exited!(second, registered)
+      assert %WorkItem{stage_state: :escalated} = reload(work_item)
+
+      # A rerun with no comment starts triage-review: no session handled the note.
+      work_item = another_round!(scope, work_item, nil)
+
+      assert %DispatchRun{workflow: "triage-review", stage_entry: 0, round: 1} =
+               newest_run(work_item)
+    end
+
+    test "a triage-review session that passed in a run that then failed handled no note",
+         %{scope: scope} do
+      save!(scope, [feedback_build()])
+      {work_item, run} = taken_in!(scope)
+
+      :ok = verdict!(run, "passed")
+      assert {:session, %{workflow: "implement-changes"}} = report(run, 1)
+      assert report(run, 2, "failed") == :end
+      work_item = another_round!(scope, work_item, "Keep the title short.")
+
+      # triage-review's session passes and succeeds; the run fails in plan-the-build's.
+      second = claimed_newest!(work_item)
+      assert %DispatchRun{workflow: "triage-review", stage_entry: 0} = second
+      registered = registered!(scope, second)
+      :ok = verdict!(second, "passed")
+      assert {:session, %{workflow: "plan-the-build"}} = report(second, 1)
+
+      exited!(second, registered, %{
+        state: "failed",
+        exit_state: "failed",
+        outcome_state: "failed"
+      })
+
+      assert %WorkItem{stage_state: :escalated} = reload(work_item)
+
+      # A rerun with no comment starts triage-review: no session handled the note.
+      work_item = another_round!(scope, work_item, nil)
+
+      assert %DispatchRun{workflow: "triage-review", stage_entry: 0, round: 1} =
+               newest_run(work_item)
+    end
+
+    # The exits that stop a run: failed, lost, and cancelled with no member's cancel, as
+    # at the run's time limit.
+    for {state, exit} <- [
+          {"failed", %{state: "failed", exit_state: "failed", outcome_state: "failed"}},
+          {"lost",
+           %{
+             state: "lost",
+             exit_state: "lost",
+             exit_reason: "session_lost",
+             outcome_state: "failed"
+           }},
+          {"cancelled",
+           %{
+             state: "cancelled",
+             exit_state: "cancelled",
+             exit_reason: "timeout",
+             outcome_state: nil
+           }}
+        ] do
+      test "a session that passed in a run that then exited #{state} does not count for changed: true",
+           %{scope: scope} do
+        work_item = changed_build!(scope)
+
+        # plan-the-build passes and succeeds; the run exits in write-acceptance-checks'
+        # session.
+        run = claimed_newest!(work_item)
+        assert %DispatchRun{workflow: "plan-the-build", stage_entry: 1} = run
+        registered = registered!(scope, run)
+        :ok = verdict!(run, "passed")
+        assert {:session, %{session: 2, workflow: "write-acceptance-checks"}} = report(run, 1)
+        exited!(run, registered, unquote(Macro.escape(exit)))
+        assert %WorkItem{stage_state: :escalated, stage_entry: 2} = reload(work_item)
+
+        # A note starts Build again at triage-review; plan-the-build runs again after it.
+        work_item = another_round!(scope, work_item, "Keep the title short.")
+        run = claimed_newest!(work_item)
+        assert %DispatchRun{workflow: "triage-review", stage_entry: 0} = run
+        :ok = verdict!(run, "passed")
+        assert {:session, %{session: 2, workflow: "plan-the-build"}} = report(run, 1)
+      end
     end
 
     test "a session that no report ended counts as passed when the run's end reads its passed verdict",
