@@ -34,9 +34,10 @@ defmodule Apiary.TestSetup do
       each: it runs where the suite has every feature, and a run with fewer leaves it out
       (`:with_features`).
     - A test tagged `:feature_sets` reads the instance's features while it runs, before it
-      sets them: in its body, a `setup` or a helper. CI runs every test once with every
-      feature, and `mix test --only feature_sets --only every_test_file` under each other
-      feature set, so the tagged tests alone run again. ExUnit lets the include of
+      sets them: in its body, a `setup` or a helper. CI runs every test but the one tagged
+      `:every_test_file` once with every feature, and `mix test --only feature_sets --only
+      every_test_file` under each other feature set, so the tests tagged `:feature_sets`
+      run again and the test tagged `:every_test_file` runs. ExUnit lets the include of
       `--only` win over an exclude, so `__before_compile__/1` drops `:feature_sets` from
       a test the suite leaves out, such as one whose `needs:` has a feature that is off,
       and such a run leaves it out too (`run_tags/2`). A test tagged `with_features:` runs

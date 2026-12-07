@@ -78,29 +78,29 @@ result, and `mix test` exits 0. A row of `ApiaryWeb.RefusalsCase` takes
 in a test tagged `:every_test_file`: `mix test --partitions` loads one part's test files, so CI
 runs that test only in a run that loads every test file.
 
-CI runs every test once, with every feature on, and runs only the tests tagged
-`@tag :feature_sets` again, under `QORY_FEATURES=observability,security`,
-`QORY_FEATURES=observability,security,managed_organisations` and
-`QORY_FEATURES=observability` (`mix test --only feature_sets --only every_test_file`). Tag a
-test `:feature_sets` (or `@describetag`, `@moduletag`) when it reads the instance's features,
-in its body, a `setup` or a helper: `Apiary.Features.on?/1`, `enabled/0`, `visible?/2` or
-`hidden_of/1`, `ApiaryWeb.Features.on?/1`, `Apiary.TestSetup.off/0`, or `Application.get_env/2`,
-`fetch_env/2` or `fetch_env!/2` of `:features`. A test tagged `with_features:` runs once,
-in the run with every feature on, under the features it lists, and takes no tag. So does a
-test whose `needs:` lists a feature of the guard's `@once`, which the three other runs
-leave off. No CI run uses `all`: the suite's registry address (`config/test.exs`) makes `all`
-every feature, which the run with every feature on already covers. The guard does not count a
-`put_env` of the features or `without_registry` as setting them, because `without_registry`
-keeps the set's other features: a test that reads them after either takes the tag. The guard
-`test/apiary/feature_sets_tag_test.exs` fails for a test that reads the features with
-neither the tag, `with_features:` nor a feature of `@once` in its `needs:`; for a tagged
-file that reads nothing; for a test with both `with_features:` and the tag; and for a
-helper of `test/support` that reads the features and is not on its list
-(`Apiary.FeatureSetsScan`). The guard follows calls within a file only: a reviewer checks a
-test that reaches a listed helper or a module of `lib/`. Before you report a chunk done,
-run the full suite locally under all 4 sets: `QORY_FEATURES` blank,
-`observability,security`, `observability,security,managed_organisations` and
-`observability`.
+CI runs every test once, with every feature on, except the test tagged `:every_test_file`, and
+runs only the tests tagged `@tag :feature_sets` again, under
+`QORY_FEATURES=observability,security`,
+`QORY_FEATURES=observability,security,managed_organisations` and `QORY_FEATURES=observability`
+(`mix test --only feature_sets --only every_test_file`). Tag a test `:feature_sets` (or
+`@describetag`, `@moduletag`) when it reads the instance's features, in its body, a `setup` or
+a helper: `Apiary.Features.on?/1`, `enabled/0`, `visible?/2` or `hidden_of/1`,
+`ApiaryWeb.Features.on?/1`, `Apiary.TestSetup.off/0`, or `Application.get_env/2`, `fetch_env/2`
+or `fetch_env!/2` of `:features`. A test tagged `with_features:` runs once, in the run with
+every feature on, under the features it lists, and takes no tag. So does a test whose `needs:`
+lists a feature of the guard's `@once`, which the three other runs leave off. No CI run uses
+`all`: the suite's registry address (`config/test.exs`) makes `all` every feature, which the
+run with every feature on already covers. The guard does not count a `put_env` of the features
+or `without_registry` as setting them, because `without_registry` keeps the set's other
+features: a test that reads them after either takes the tag. The guard
+`test/apiary/feature_sets_tag_test.exs` fails for a test that reads the features with neither
+the tag, `with_features:` nor a feature of `@once` in its `needs:`; for a tagged file that
+reads nothing; for a test with both `with_features:` and the tag; and for a helper of
+`test/support` that reads the features and is not on its list (`Apiary.FeatureSetsScan`). The
+guard follows calls within a file only: a reviewer checks a test that reaches a listed helper
+or a module of `lib/`. Before you report a chunk done, run the full suite locally under all 4
+sets: `QORY_FEATURES` blank, `observability,security`,
+`observability,security,managed_organisations` and `observability`.
 
 A template that makes many people and places for each of many tests may make them once
 for its module (`cast: :module` of `ApiaryWeb.RefusalsCase`, on

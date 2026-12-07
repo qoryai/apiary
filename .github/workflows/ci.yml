@@ -109,9 +109,9 @@ jobs:
   # Elixir tests, in legs side by side, each on a separate runner with a separate Postgres.
   # A push and a pull request run 7 legs. 4 legs run the suite with every feature, the
   # opt-in ones included (QORY_FEATURES empty, which the tests take for every feature),
-  # split by test file into 4 parts (`mix test --partitions 4`). 3 legs run the tests tagged
-  # :feature_sets again, one leg per set: the record and the security policy
-  # (observability,security), those two and the managed organisations
+  # split by test file into 4 parts (`mix test --partitions 4 --exclude every_test_file`).
+  # 3 legs run the tests tagged :feature_sets again, one leg per set: the record and the
+  # security policy (observability,security), those two and the managed organisations
   # (observability,security,managed_organisations), and the record alone (observability).
   # No leg runs under `all`: the suite's registry address (config/test.exs) makes `all`
   # every feature, the first set. A test tagged `needs:` is left out where its feature is
