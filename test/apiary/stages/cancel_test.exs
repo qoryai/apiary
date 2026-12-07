@@ -2,7 +2,8 @@ defmodule Apiary.Stages.CancelTest do
   # What a member's cancel (`Apiary.Runs.Cancel`) changes for the stage of a run of a work
   # item: whatever the run's exit, its open questions, its verdict, its outputs and its
   # proposal do not count, and the stage escalates `run_stopped` with the person in its
-  # point. A run with no mark, a time-limit cancel among them, keeps today's behaviour.
+  # point. A run with no mark that ended `cancelled`, a time-limit cancel among them,
+  # stopped: its verdict does not count either, and the stage escalates `run_stopped`.
   # Not async: a test sets the store adapter, the application's setting.
   use Apiary.DataCase, async: false
 
@@ -135,15 +136,25 @@ defmodule Apiary.Stages.CancelTest do
       end
     end
 
-    test "a time-limit cancel with no mark keeps today's: its verdict counts", %{scope: scope} do
+    test "a time-limit cancel with no mark stopped the run: its verdict does not count", %{
+      scope: scope
+    } do
       capture_demo!(scope)
 
       work_item =
         take_in_fixture!(scope)
         |> end_run!(verdict("passed"), %{@cancelled_exit | exit_reason: "timeout"})
 
-      refute work_item.stage_state == :escalated
-      assert %{verdict: :passed} = hd(Stages.runs(work_item))
+      assert work_item.stage_state == :escalated
+
+      assert %Escalation{
+               cause: :run_stopped,
+               points: [
+                 %{"text" => "The run stopped before its verdict.", "action" => "run_again"}
+               ]
+             } = escalation(work_item)
+
+      assert %{verdict: nil} = hd(Stages.runs(work_item))
     end
 
     test "its question keeps neither its end nor the next run's waiting", %{scope: scope} do

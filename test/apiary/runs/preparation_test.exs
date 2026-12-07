@@ -1435,9 +1435,9 @@ defmodule Apiary.Runs.PreparationTest do
                fixer: :support,
                text:
                  "The machine did not start the run within 15 minutes of the request. " <>
-                   "Contact support with run ##{run.number}.",
+                   "Nothing in acme/shop needs to change.",
                what: "The machine did not start the run within 15 minutes of the request.",
-               fix: "Contact support with run ##{run.number}.",
+               fix: "Nothing in acme/shop needs to change.",
                detail: nil
              }
 
@@ -1542,7 +1542,7 @@ defmodule Apiary.Runs.PreparationTest do
 
       assert stopped.text ==
                "Pull the images failed with exit code 0 (fetch image registry.example/agent). " <>
-                 "Contact support with run ##{run.number}."
+                 "Nothing in acme/shop needs to change."
     end
 
     test "a failed machine step takes the pool's row", ctx do
@@ -1563,7 +1563,7 @@ defmodule Apiary.Runs.PreparationTest do
 
       assert stopped.text ==
                "Start machine failed with exit code 1. " <>
-                 "Contact support with run ##{run.number}."
+                 "Nothing in acme/shop needs to change."
     end
 
     test "a refused join has no exit status: its line shows no exit code", ctx do
@@ -1603,13 +1603,35 @@ defmodule Apiary.Runs.PreparationTest do
                  ".devcontainer/devcontainer.json, or ask support to accept a larger image."
 
       assert %{stopped: %{what: what, fix: missing, text: text}} =
-               Preparation.read(ctx.scope, %{run | reason: "environment_image_missing"})
+               Preparation.read(ctx.scope, %{
+                 run
+                 | reason: "environment_image_missing",
+                   target_path: "acme/shop"
+               })
 
+      # Our side: nothing in the target needs to change, and no line names support.
       assert missing ==
-               "The image this build starts from is no longer in the registry. Contact " <>
-                 "support with run ##{run.number}."
+               "The image this build starts from is no longer in the registry. Nothing in " <>
+                 "acme/shop needs to change."
 
       assert text == what <> " " <> missing
+
+      # A run with no target stored names its work item's target; a run with neither has
+      # no sentence about one.
+      assert %{stopped: %{fix: ^missing}} =
+               Preparation.read(ctx.scope, %{
+                 run
+                 | reason: "environment_image_missing",
+                   target_path: nil
+               })
+
+      assert %{stopped: %{fix: "The image this build starts from is no longer in the registry."}} =
+               Preparation.read(ctx.scope, %{
+                 run
+                 | reason: "environment_image_missing",
+                   target_path: nil,
+                   dispatch_run_id: nil
+               })
     end
 
     test "a failed build with a code that says the side: the code's line, naming this run",

@@ -1419,9 +1419,8 @@ defmodule ApiaryWeb.PreparationComponents do
   # Who fixes why a queued run waits; nil where nobody does. An instance admin reads that
   # an instance admin fixes the type, or the pool's admin adds an offer: "Qory Pool" for
   # the instance's pool. Anyone else reads "Contact support with run …" in place of the
-  # instance admin, as the run page's other lines for the instance's pool do: an
-  # organisation's people never see the word "instance", and "support" is how they reach
-  # the instance admins. For a pool that is not the instance's, they also read that they
+  # instance admin: an organisation's people never see the word "instance", and "support"
+  # is how they reach the instance admins. For a pool that is not the instance's, they also read that they
   # can ask the pool's admin for an offer.
   defp waiting_fix({:no_fit, _key, pool}, %{instance_admin: true}) when not is_nil(pool),
     do:
@@ -2157,7 +2156,7 @@ defmodule ApiaryWeb.PreparationComponents do
   defp clean_up_text(:waiting), do: gettext("Waiting for a report")
   defp clean_up_text(:no_report), do: gettext("No removal report")
 
-  defp cause_text(:keep_alive_lost), do: gettext("Keep-alive lost")
+  defp cause_text(:keep_alive_lost), do: gettext("Machine stopped responding")
   defp cause_text(:run_ended), do: gettext("Run ended")
   defp cause_text(_cause), do: nil
 

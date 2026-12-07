@@ -63,10 +63,17 @@ defmodule Apiary.Environments do
   # and architecture where there is none (`make_record/2`), so the run's end can record a
   # failure there, and holds it until it commits; a claim holds one record at most.
   #
-  # A run's build is over once the run stored its first `dev.qory.run.built` or
-  # `dev.qory.session.started` event: the receiver sets its `build_over_at` in the
-  # transaction that stores that event (`Apiary.Runs.Ingest`), the moment its push ends
-  # (`Apiary.Registry.RunAccess`). The run goes on, and builds for no other run.
+  # A run's build is over once the record of its `dev.qory.run.built` report committed,
+  # whether the report was stored on its record or refused (`Apiary.Dispatches.Built`);
+  # at its first stored `dev.qory.session.started` event when it has no stored report; or
+  # at the end of a run whose report is stored and not yet recorded. The transaction that
+  # writes the report's record, or that stores the session start (`Apiary.Runs.Ingest`),
+  # sets its `build_over_at`, so a held run is let go in the commit that stores the image,
+  # and the next claim gives it the stored image, or the build where no image serves it.
+  # The run's end records a report stored and not yet recorded, and sets it, or sets it
+  # alone where the record raises (`Apiary.Dispatches.RunEnd`). The run's push ends at the
+  # stored event (`Apiary.Registry.RunAccess`). The run goes on, and builds for no other
+  # run.
   #
   # Every other waiting run of that target on that architecture is held on the building
   # run while it is claimed or handed over, its build is not over, and no image serves

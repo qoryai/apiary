@@ -13,8 +13,10 @@ defmodule ApiaryWeb.LingoCatalogueTest do
   # writes, the wall of a run that writes (the checkout), what a person reads at a gate
   # whose stage started no run (the build report), what Shape's tab says of a Shape that
   # did not run (the criterion), the commit that a full test suite ran on, the two lines
-  # of a device sign-in that say when its code stops working (the code), and where a
-  # missing development container configuration goes (the default branch).
+  # of a device sign-in that say when its code stops working (the code), where a
+  # missing development container configuration goes (the default branch), and the
+  # causes, fixes and run page words of the end codes of a run's push (the push, the
+  # branch and the commits).
   @software_sentences [
     "%{contact_support} to correct the version of %{source}: a version name has 1 to 255 letters, digits, dots, underscores, slashes and hyphens, and no spaces.",
     "%{contact_support}. A run that writes needs a wall, and this machine has none.",
@@ -68,7 +70,15 @@ defmodule ApiaryWeb.LingoCatalogueTest do
     "the host does not have the version",
     "the host returned something other than a git source over HTTPS",
     "the host serves nothing public at that address",
-    "the source is larger than 16 MiB, or a harness file is larger than 0.25 MiB"
+    "the source is larger than 16 MiB, or a harness file is larger than 0.25 MiB",
+    "%{target} did not allow the run's work.",
+    "A step on the files of %{target} failed on the machine.",
+    "Check that the connection for %{target} may change it, for example that no rule in %{target} blocks the change, then run another round.",
+    "Leave the changes of this work item to the run, then run another round.",
+    "The agent changed the work that the run started from, so the run's work was not sent.",
+    "The changes of this work item in %{target} were changed or removed during the run, so the run's work was not sent.",
+    "changed during the run",
+    "earlier work changed"
   ]
 
   use ApiaryWeb.LingoCatalogueCase,

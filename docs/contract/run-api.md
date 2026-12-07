@@ -325,10 +325,17 @@ Returns `200` with the work item snapshot:
   made in the stage, or a higher-numbered version of that artifact that a person's
   approval lists or that is a change, which every later run reads, also after a move
   back to the stage.
-- `verdict` is the work item's newest verdict, or null for none. It can be from an earlier
-  stage or an earlier run. At a run's end, the stage reads only a verdict that run pushed.
-  `points` is its list of points, as the verdict's file has them, or null for a verdict
-  with none.
+- `verdict` is the work item's newest verdict that counts, or null for none. A verdict
+  counts unless a member cancelled its run or its run ended before it exited, such as a
+  run that was lost; or, for any verdict but `escalate`, its run exited failed, lost or
+  cancelled, or its run is a shared run whose newest reported session failed or was
+  cancelled. The step on that session's report ends the run, so from that step on, before
+  the run exits too, no verdict of the run but `escalate` counts, not even one that an
+  earlier session pushed. A run that has not ended reads the verdicts it pushed, and none
+  once a member cancelled it. The verdict can be
+  from an earlier stage or an earlier run. At a run's end, the stage reads only a verdict
+  that run pushed. `points` is its list of points, as the verdict's file has them, or
+  null for a verdict with none.
 - `gaps` is why the stage waits for a workflow, or the failed checks that started its
   round; null otherwise.
 - `ticket`, `instruction`, `comments` and `comments_omitted` are the same as in
@@ -985,9 +992,19 @@ the run sent it. A body with `"track": null` has none: it is stored
 without `track`, as `"points": null` is stored without `points`, and `"full_suite": null`
 is stored without `full_suite`. A run of any workflow may
 push a verdict. A `changes-requested` verdict moves the stage in the same way with points
-as without them. For a run of Explore, only
-`escalate` changes what happens: the stage escalates with the points. Explore treats
-`passed` and `changes-requested` as no verdict. A run that leaves questions open and
+as without them. A verdict other than `escalate` counts only from a run that does not
+stop after it, with no member's cancel: where the run's exit is `failed`, `lost` or
+`cancelled`, or a member cancelled the run, the stage escalates with why the run
+stopped, such as "The run stopped: it was lost, because its machine stopped responding.",
+or with "The run stopped before its verdict." where the run ended without a result. A
+run that ends before it exits, such as a run that was lost, stopped too: no verdict of
+it counts, `escalate` neither. For a run that the stage did not step during the run, the
+stage does not act on its `escalate` either. A shared run is stepped at each session's
+end, so a session's `escalate` has already escalated the stage, and that escalation keeps
+its points if the run is lost later. A track in such a verdict is not proposed at the
+gate. For
+a run of Explore, only `escalate` changes what happens: the stage escalates with the
+points. Explore treats `passed` and `changes-requested` as no verdict. A run that leaves questions open and
 gives `escalate` waits for answers first: its escalation is kept, and the answers run the
 next round. The version has the workflow of the session that sent the verdict, found by
 the query `session` ([Requests](#requests)). Returns `201` with the
@@ -1213,7 +1230,9 @@ run contract:
 Qory Apiary steps the stage on the session's end as on the end of a run of a stage that
 does not share its run: the open questions of the run's take in, else the newest
 `verdict` version the run stored after the previous step, else, for `failed` or
-`cancelled`, a run that stopped without a result. Then it returns `200`, signed, with
+`cancelled`, a run that stopped without a result. A verdict other than `escalate` from a
+`failed` or `cancelled` session does not count: the stage escalates with "The run
+stopped before its verdict." Then it returns `200`, signed, with
 `Content-Type: application/json` and one of two bodies, `next-session-answer.schema.json`
 of the run contract. A next session of the same stage:
 

@@ -311,12 +311,52 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
+msgid "%{attempt} stopped before its agent started, so %{stage} has no result"
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{attempt} stopped before its agent started, so Explore has no result"
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{attempt} stopped before its agent started, so Explore has no result."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{attempt} stopped before its agent started, so Explore has no result. That was attempt %{number} of %{of}, the last attempt of this take in."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
 msgid "%{attempt} was cancelled before it ended, so Explore has no result."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{attempt} was lost before it ended, so Explore has no result."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{attempt} was lost when its machine stopped responding, so %{stage} has no result"
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{attempt} was lost when its machine stopped responding, so Explore has no result"
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{attempt} was lost when its machine stopped responding, so Explore has no result."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{attempt} was lost when its machine stopped responding, so Explore has no result. That was attempt %{number} of %{of}, the last attempt of this take in."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -424,11 +464,6 @@ msgstr "%{contact_support} to correct the version of %{source}: a branch, tag or
 #, elixir-autogen, elixir-format
 msgctxt "plain"
 msgid "%{contact_support} to make %{source} available to %{organisation}."
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{contact_support} with run %{run}. The machine stopped sending for 10 minutes."
 msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
@@ -3678,6 +3713,11 @@ msgstr ""
 msgid "%{targets} · %{mode}"
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "%{target} did not allow the run's work."
+msgstr "%{target} did not allow the push."
+
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{target} enforces; the rest follow the workspace."
@@ -4747,6 +4787,11 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "A starter that reaches Qory Apiary directly can leave %{via} out."
 msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "A step on the files of %{target} failed on the machine."
+msgstr "A git step on %{target} failed on the machine."
 
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
@@ -6032,6 +6077,12 @@ msgstr ""
 #: lib/apiary/runs/preparation.ex
 #, elixir-autogen, elixir-format
 msgid "An admin of %{workspace}"
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "An admin of %{workspace} can see the cause on the page of run %{run}."
 msgstr ""
 
 #: lib/apiary_web/live/run_live/show.ex
@@ -7662,7 +7713,7 @@ msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
-msgid "Check on the Machines page that %{machine} is running. It stopped sending for 10 minutes."
+msgid "Check on the Machines page that %{machine} is running, then press Run the test. The machine stopped responding during the test run."
 msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
@@ -7679,6 +7730,11 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Check that %{adapter} is running. It has a key in use, but it has not sent the address where it is set up; this step updates once it has."
 msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Check that the connection for %{target} may change it, for example that no rule in %{target} blocks the change, then run another round."
+msgstr "Check that the integration for %{target} may push to branches named qory/…, for example that no branch rule protects them, then run another round."
 
 #: lib/apiary_web/live/work_item_live/gate_changes.ex
 #, elixir-autogen, elixir-format
@@ -8711,7 +8767,6 @@ msgstr ""
 msgid "Contact support with run %{run}, or ask the admin of %{pool} to add an offer that fits."
 msgstr ""
 
-#: lib/apiary/runs/preparation.ex
 #: lib/apiary_web/components/preparation_components.ex
 #, elixir-autogen, elixir-format
 msgid "Contact support with run %{run}."
@@ -12837,6 +12892,11 @@ msgstr ""
 msgid "Its keys are revoked, so the adapter can no longer reach Qory Apiary. A command still waiting is cancelled."
 msgstr ""
 
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "Its machine stopped responding."
+msgstr ""
+
 #: lib/apiary_web/live/instance_live/adapter.ex
 #, elixir-autogen, elixir-format
 msgid "Its name is free again. This cannot be undone."
@@ -13055,11 +13115,6 @@ msgstr ""
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
 msgid "Keep this loop. Its condition cannot move to %{workflow}, which has a condition already."
-msgstr ""
-
-#: lib/apiary_web/components/preparation_components.ex
-#, elixir-autogen, elixir-format
-msgid "Keep-alive lost"
 msgstr ""
 
 #: lib/apiary_web/live/node_live/access_key.ex
@@ -13313,6 +13368,11 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Leave it empty to keep the value."
 msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Leave the changes of this work item to the run, then run another round."
+msgstr "Push nothing to branches named qory/… yourself, then run another round."
 
 #: lib/apiary_web/live/member_live/index.ex
 #, elixir-autogen, elixir-format
@@ -13705,12 +13765,12 @@ msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
-msgid "Lost, never posted its exit"
+msgid "Lost, machine stopped responding"
 msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
-msgid "Lost, stopped responding"
+msgid "Lost, never posted its exit"
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
@@ -13808,6 +13868,11 @@ msgstr ""
 #: lib/apiary_web/components/preparation_components.ex
 #, elixir-autogen, elixir-format
 msgid "Machine stays registered"
+msgstr ""
+
+#: lib/apiary_web/components/preparation_components.ex
+#, elixir-autogen, elixir-format
+msgid "Machine stopped responding"
 msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
@@ -15942,6 +16007,14 @@ msgstr ""
 msgid "Nothing here is running now."
 msgstr ""
 
+#: lib/apiary/runs/preparation.ex
+#: lib/apiary/stages/stop_cause.ex
+#: lib/apiary_web/components/overview_components.ex
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "Nothing in %{target} needs to change."
+msgstr ""
+
 #: lib/apiary_web/components/work_item_list_components.ex
 #, elixir-autogen, elixir-format
 msgid "Nothing is exploring"
@@ -16028,11 +16101,6 @@ msgstr ""
 #: lib/apiary_web/live/workspace_setup_live.ex
 #, elixir-autogen, elixir-format
 msgid "Nothing was changed. Try again."
-msgstr ""
-
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Nothing was heard for three heartbeat intervals. The run may still be going; the record is not."
 msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
@@ -17951,11 +18019,6 @@ msgstr ""
 msgid "Qory Apiary received no exit within %{duration} after the gateway took the run, so it marked the run lost. The run may still be running; only its exit changes this record now."
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#, elixir-autogen, elixir-format
-msgid "Qory Apiary received nothing from the run for 10 minutes, so it marked the run lost and freed its slot. The run may still be running; only its exit changes this record now."
-msgstr ""
-
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Qory Apiary refreshed the sign-in of %{identity}"
@@ -19510,11 +19573,6 @@ msgstr ""
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Run lost."
-msgstr ""
-
-#: lib/apiary_web/live/run_live/show.ex
-#, elixir-autogen, elixir-format
-msgid "Run lost. No heartbeat for %{seconds} s."
 msgstr ""
 
 #: lib/apiary_web/live/run_live/show.ex
@@ -22273,6 +22331,31 @@ msgstr ""
 msgid "The addresses of %{organisation} change to start with %{new}. Links to %{old} stop working."
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The agent changed files that this step may not change, for example a file outside its plan, so the run's work was not sent."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The agent changed the work that the run started from, so the run's work was not sent."
+msgstr "The agent rewrote commits that the run started from, so nothing was pushed."
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The agent did not start on the run's machine."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The agent did not start, because the machine could not pull the run's image."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "The agent did not start."
+msgstr ""
+
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "The agent is writing a reply to the line."
@@ -22350,6 +22433,11 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "The change was not made: the run configuration it renders is over 1 MiB, more than the gateway reads. Say the paths with fewer, shorter patterns (a final * matches everything below)."
 msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The changes of this work item in %{target} were changed or removed during the run, so the run's work was not sent."
+msgstr "The branch of this work item in %{target} changed or was deleted during the run, so nothing was pushed."
 
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
@@ -22640,6 +22728,11 @@ msgstr "The harness comes from the harness file at the root of repository %{targ
 msgid "The harness could not be read"
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The harness could not be used on the machine."
+msgstr ""
+
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
 msgid "The harness has not been read yet."
@@ -22663,6 +22756,11 @@ msgstr ""
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
 msgid "The harness listed no workflows %{time}."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The harness of %{workspace} could not be used on the machine."
 msgstr ""
 
 #: lib/apiary_web/components/host_components.ex
@@ -22702,7 +22800,12 @@ msgstr ""
 
 #: lib/apiary/runs/preparation.ex
 #, elixir-autogen, elixir-format
-msgid "The image this build starts from is no longer in the registry. Contact support with run %{run}."
+msgid "The image this build starts from is no longer in the registry."
+msgstr ""
+
+#: lib/apiary/runs/preparation.ex
+#, elixir-autogen, elixir-format
+msgid "The image this build starts from is no longer in the registry. Nothing in %{target} needs to change."
 msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
@@ -22913,6 +23016,31 @@ msgstr ""
 msgid "The machine could not check an earlier run's container (%{code})."
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The machine could not fetch %{target}."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "The machine could not pull the run's image."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The machine could not reach %{target}."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The machine could not read the run's settings."
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "The machine could not start the agent."
+msgstr ""
+
 #: lib/apiary/runs/preparation.ex
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
@@ -22938,6 +23066,11 @@ msgstr ""
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "The machine stopped before it started the run."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The machine was not set up for this run."
 msgstr ""
 
 #: lib/apiary_web/live/workspace_setup_live.ex
@@ -23408,11 +23541,6 @@ msgstr ""
 msgid "The run last reported %{version}."
 msgstr ""
 
-#: lib/apiary/stages/stop_cause.ex
-#, elixir-autogen, elixir-format
-msgid "The run lost contact with Qory Apiary."
-msgstr ""
-
 #: lib/apiary_web/live/node_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "The run on the runs list"
@@ -23440,6 +23568,11 @@ msgstr ""
 msgid "The run reloaded its policy: version %{n}."
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The run sent its work to %{target}, but the sending was not recorded."
+msgstr ""
+
 #: lib/apiary_web/components/submission_components.ex
 #, elixir-autogen, elixir-format
 msgid "The run sent no draft to the destination."
@@ -23453,6 +23586,26 @@ msgstr ""
 #: lib/apiary/stages/points.ex
 #, elixir-autogen, elixir-format
 msgid "The run stopped: %{cause}"
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The run stopped: it was lost, because its machine stopped responding."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The run stopped: it was lost, because its machine stopped responding. Nothing in %{target} needs to change."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The run stopped: its machine lost its connection during the run."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The run stopped: its machine lost its connection during the run. Nothing in %{target} needs to change."
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/stage_components.ex
@@ -23500,6 +23653,21 @@ msgstr ""
 msgid "The run's last result was an error. There is nothing to show or approve."
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "The run's machine sent nothing for 10 minutes, so the run was marked lost."
+msgstr ""
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "The run's machine stopped responding during the run."
+msgstr ""
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "The run's machine stopped responding. If it responds again, the run goes on."
+msgstr ""
+
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "The run's outputs"
@@ -23518,6 +23686,16 @@ msgstr ""
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "The run's settings did not pass a check on the machine (%{code})."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The run's work contains the value of a secret, or is too large to check, so none of it was sent."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The run's work could not be sent, because the run had no permission to send it."
 msgstr ""
 
 #: lib/apiary/runs/preparation.ex
@@ -23715,6 +23893,21 @@ msgstr ""
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
 msgid "The test run was lost after the session started: %{reason}."
+msgstr ""
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "The test run was lost because its machine stopped responding. Press Run the test again."
+msgstr ""
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "The test run was lost, because its machine stopped responding."
+msgstr ""
+
+#: lib/apiary_web/components/overview_components.ex
+#, elixir-autogen, elixir-format
+msgid "The test run was lost, because its machine stopped responding. Nothing in %{workspace} needs to change. Press Run the test again."
 msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
@@ -23934,6 +24127,11 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgctxt "plain"
 msgid "Then reload this page. The guides are also in the %{directory} directory of the repository, as Markdown."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Then run another round."
 msgstr ""
 
 #: lib/apiary/policy.ex
@@ -25948,6 +26146,11 @@ msgstr ""
 msgid "Whoever maintains %{source} makes it smaller, or owners and admins of %{ws} choose another harness on the set-up step Harness. %{source} is larger than Qory Apiary reads."
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Whoever maintains the harness corrects it, for example a workflow whose agent cannot run unattended."
+msgstr ""
+
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Why"
@@ -27249,6 +27452,11 @@ msgstr ""
 msgid "a removed stage"
 msgstr ""
 
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "a step on the target's files failed"
+msgstr "a git step failed"
+
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
 msgid "a track"
@@ -27267,6 +27475,11 @@ msgstr ""
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
 msgid "after session %{n}, Qory Apiary refused or did not answer the request to start session %{next}."
+msgstr ""
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "agent did not start"
 msgstr ""
 
 #: lib/apiary_web/live/run_live/index.ex
@@ -27292,6 +27505,11 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "an earlier stage"
+msgstr ""
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "an output does not match its type"
 msgstr ""
 
 #: lib/apiary_web/live/policy_live/show.ex
@@ -27478,6 +27696,11 @@ msgstr ""
 msgid "changed"
 msgstr ""
 
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "changed during the run"
+msgstr "branch changed during the run"
+
 #: lib/apiary_web/components/source_components.ex
 #, elixir-autogen, elixir-format
 msgctxt "source collection, when its adapter names none"
@@ -27597,6 +27820,11 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "dropped"
 msgstr ""
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "earlier work changed"
+msgstr "history rewritten"
 
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
@@ -27748,6 +27976,11 @@ msgstr ""
 msgid "fetched from the run configuration"
 msgstr ""
 
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "files changed outside the plan"
+msgstr ""
+
 #: lib/apiary_web/components/transcript_components.ex
 #, elixir-autogen, elixir-format
 msgid "finished in %{duration}"
@@ -27803,6 +28036,11 @@ msgstr ""
 msgid "harness"
 msgstr ""
 
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "harness could not be used"
+msgstr ""
+
 #: lib/apiary_web/components/model_key_components.ex
 #, elixir-autogen, elixir-format
 msgid "hours"
@@ -27811,6 +28049,16 @@ msgstr ""
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "image has nested Docker"
+msgstr ""
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "image not found"
+msgstr ""
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "image registry not reachable"
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
@@ -28107,6 +28355,22 @@ msgstr ""
 msgid "lost %{when}"
 msgstr ""
 
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "lost contact"
+msgstr ""
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "machine not set up for the run"
+msgstr ""
+
+#: lib/apiary_web/components/run_components.ex
+#: lib/apiary_web/live/run_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "machine stopped responding"
+msgstr ""
+
 #: lib/apiary_web/components/node_components.ex
 #, elixir-autogen, elixir-format
 msgid "made by %{person}, %{date}"
@@ -28187,6 +28451,11 @@ msgstr ""
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "next and previous item"
+msgstr ""
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "no access to the image"
 msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
@@ -28579,6 +28848,11 @@ msgstr ""
 msgid "run %{run}"
 msgstr ""
 
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "run settings could not be read"
+msgstr ""
+
 #: lib/apiary_web/components/transcript_components.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
@@ -28598,6 +28872,11 @@ msgstr ""
 #: lib/apiary_web/live/node_live/access_key.ex
 #, elixir-autogen, elixir-format
 msgid "secret · shown once"
+msgstr ""
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "sent work not recorded"
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
@@ -28658,11 +28937,6 @@ msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
-msgid "stopped responding"
-msgstr ""
-
-#: lib/apiary_web/components/run_components.ex
-#, elixir-autogen, elixir-format
 msgid "stopped, no outcome given"
 msgstr ""
 
@@ -28694,6 +28968,21 @@ msgstr "repository"
 msgctxt "qualifier"
 msgid "target"
 msgstr "repo"
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "target could not be fetched"
+msgstr "repository could not be fetched"
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "target did not allow the work"
+msgstr "push not allowed"
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "target not reachable"
+msgstr "repository not reachable"
 
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
@@ -29089,6 +29378,11 @@ msgstr ""
 msgid "today"
 msgstr ""
 
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "too many image pulls"
+msgstr ""
+
 #: lib/apiary/runs/record/timeline.ex
 #, elixir-autogen, elixir-format
 msgid "tool"
@@ -29182,6 +29476,16 @@ msgid "while %{number} call was open"
 msgid_plural "while %{number} calls were open"
 msgstr[0] ""
 msgstr[1] ""
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "work contains a secret"
+msgstr ""
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "work could not be sent"
+msgstr ""
 
 #: lib/apiary_web/components/policy_components.ex
 #: lib/apiary_web/live/policy_live/views.ex

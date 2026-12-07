@@ -3,7 +3,7 @@ defmodule Apiary.Dispatches.BuiltTest do
   # `dev.qory.run.built` (`Apiary.Dispatches.Built`): stored on the environment record of
   # its collection and CPU architecture once a projection folds it, whether its run of the queue has
   # ended or not, from such a run alone, and only at the place in the registry its claim
-  # sent it.
+  # sent it. The record of the report, stored or refused, ends the run's build.
   use Apiary.DataCase, async: true
 
   import Ecto.Query, only: [from: 2]
@@ -13,9 +13,9 @@ defmodule Apiary.Dispatches.BuiltTest do
   import Apiary.OrganisationsFixtures
   import Apiary.RunEventsFixtures
 
-  alias Apiary.Dispatches.{Built, DispatchRun}
+  alias Apiary.Dispatches.{Built, DispatchRun, RunEnd}
   alias Apiary.Environments.Record
-  alias Apiary.Runs.{Liveness, Projector, Run}
+  alias Apiary.Runs.{Event, Liveness, Projector, Run}
 
   # A claim gives a run the build, with its destinations, only with the registry.
   @moduletag needs: [:factory, :registry]
@@ -87,6 +87,14 @@ defmodule Apiary.Dispatches.BuiltTest do
     assert {:ok, %Run{}} = Projector.project(ctx.run)
   end
 
+  # The event as its projection's pass leaves it, folded.
+  defp projected!(%Event{id: id}) do
+    {1, _rows} =
+      Repo.update_all(from(e in Event, where: e.id == ^id),
+        set: [projected_at: DateTime.utc_now()]
+      )
+  end
+
   defp exit!(ctx, data) do
     event_fixture(ctx.run, 9, "run.exited", data)
     assert {:ok, %Run{exited_at: %DateTime{}}} = Projector.project(ctx.run)
@@ -121,11 +129,15 @@ defmodule Apiary.Dispatches.BuiltTest do
 
   test "a building run's report, once folded, stores its image on the record of its collection and architecture",
        ctx do
-    report!(ctx)
+    # Stored and not yet recorded, the report leaves the build live.
+    event_fixture(ctx.run, 5, "run.built", built(ctx))
+    assert %DispatchRun{build_over_at: nil} = queue_run!(ctx)
+
+    assert {:ok, %Run{}} = Projector.project(ctx.run)
     assert_stored(ctx)
 
-    # The report ends nothing of the queue.
-    assert %DispatchRun{state: :handed_over} = queue_run!(ctx)
+    # The report ends nothing of the queue, and its record ends the build.
+    assert %DispatchRun{state: :handed_over, build_over_at: %DateTime{}} = queue_run!(ctx)
 
     # A run on that architecture for that target is given the image.
     assert Apiary.Environments.image_for(
@@ -151,10 +163,14 @@ defmodule Apiary.Dispatches.BuiltTest do
     assert %Record{failure_cause: :failed, image: old_image} = record!(ctx)
     assert old_image == ctx.record.image
 
-    # Its sequence is lower than the exit's: it was sent first and arrived last.
+    # Its sequence is lower than the exit's: it was sent first and arrived last. The ended
+    # run's build stays not over, so the line of its failed build stays on the runs held
+    # on it (`Apiary.Stages.StopCause`).
     report!(ctx)
     assert_stored(ctx)
-    assert %DispatchRun{state: :ended, end_cause: :run_ended} = queue_run!(ctx)
+
+    assert %DispatchRun{state: :ended, end_cause: :run_ended, build_over_at: nil} =
+             queue_run!(ctx)
   end
 
   test "a report that arrives after the lost-run check ended the building run is stored, the loss cleared",
@@ -165,6 +181,93 @@ defmodule Apiary.Dispatches.BuiltTest do
 
     report!(ctx)
     assert_stored(ctx)
+    assert %DispatchRun{state: :ended, build_over_at: nil} = queue_run!(ctx)
+  end
+
+  test "a report stored and not recorded when the lost-run check ends the run is recorded by the end, with no failure",
+       ctx do
+    event_fixture(ctx.run, 5, "run.built", built(ctx))
+    RunEnd.lose(DateTime.add(ctx.run.attach_by, 1, :second))
+
+    # The end records the report in its transaction, which ends the build, and records no
+    # loss.
+    assert %DispatchRun{state: :ended, end_cause: :lost, build_over_at: %DateTime{}} =
+             queue_run!(ctx)
+
+    assert_stored(ctx)
+
+    # The lost-run check's sweep projects the report no task projected, and its record
+    # keeps the build the end stored.
+    stored = record!(ctx)
+    assert Liveness.sweep() == 1
+    assert record!(ctx) == stored
+  end
+
+  test "a report stored and not recorded when a failed build's exit ends the run is recorded by the end, with no failure",
+       ctx do
+    # Its pass committed and its record did not run, as a node that stopped between them.
+    projected!(event_fixture(ctx.run, 5, "run.built", built(ctx)))
+    exit!(ctx, %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1})
+
+    assert %DispatchRun{state: :ended, end_cause: :run_ended, build_over_at: %DateTime{}} =
+             queue_run!(ctx)
+
+    assert_stored(ctx)
+  end
+
+  test "a report stored and not recorded when a failed build's exit ends a run with no record ends the build and records nothing",
+       ctx do
+    projected!(event_fixture(ctx.run, 5, "run.built", built(ctx)))
+    Repo.delete!(ctx.record)
+    exit!(ctx, %{"state" => "failed", "reason" => "prebuild_failed", "exit_code" => 1})
+
+    assert %DispatchRun{state: :ended, end_cause: :run_ended, build_over_at: %DateTime{}} =
+             queue_run!(ctx)
+
+    refute Repo.exists?(from r in Record, where: r.source_collection_id == ^ctx.collection.id)
+  end
+
+  test "a report stored and not recorded when the lost-run check ends a run with no record ends the build and records nothing",
+       ctx do
+    projected!(event_fixture(ctx.run, 5, "run.built", built(ctx)))
+    Repo.delete!(ctx.record)
+    RunEnd.lose(DateTime.add(ctx.run.attach_by, 1, :second))
+
+    assert %DispatchRun{state: :ended, end_cause: :lost, build_over_at: %DateTime{}} =
+             queue_run!(ctx)
+
+    refute Repo.exists?(from r in Record, where: r.source_collection_id == ^ctx.collection.id)
+  end
+
+  test "the lost-run check records a report no projection recorded once it is 10 seconds old",
+       ctx do
+    now = DateTime.utc_now()
+    Apiary.Dispatches.subscribe(ctx.scope.workspace.id)
+
+    # Its pass committed and its record did not run, as a node that stopped between them.
+    projected!(event_fixture(ctx.run, 5, "run.built", built(ctx), received_at: now))
+
+    Liveness.check(DateTime.add(now, 10, :second))
+    assert %DispatchRun{build_over_at: nil} = queue_run!(ctx)
+    assert record!(ctx) == ctx.record
+    refute_received {Apiary.Dispatches, :changed}
+
+    Liveness.check(DateTime.add(now, 11, :second))
+    assert %DispatchRun{state: :handed_over, build_over_at: %DateTime{}} = queue_run!(ctx)
+    assert_stored(ctx)
+    assert_received {Apiary.Dispatches, :changed}
+  end
+
+  test "a refused report ends the run's build, records nothing and tells the workspace",
+       ctx do
+    image = build_sent(ctx.run, "image_destination") <> "-x@sha256:" <> @digest
+    Apiary.Dispatches.subscribe(ctx.scope.workspace.id)
+    log = capture_log(fn -> report!(ctx, built(ctx, %{"image" => image})) end)
+
+    assert log =~ "a build's report was not recorded"
+    assert record!(ctx) == ctx.record
+    assert %DispatchRun{state: :handed_over, build_over_at: %DateTime{}} = queue_run!(ctx)
+    assert_received {Apiary.Dispatches, :changed}
   end
 
   test "a second projection of the report writes nothing again", ctx do
@@ -204,8 +307,13 @@ defmodule Apiary.Dispatches.BuiltTest do
       )
 
     kept = record!(ctx)
+    Apiary.Dispatches.subscribe(ctx.scope.workspace.id)
     report!(ctx)
     assert record!(ctx) == kept
+
+    # The record ends the run's build, and the workspace is told.
+    assert %DispatchRun{build_over_at: %DateTime{}} = queue_run!(ctx)
+    assert_received {Apiary.Dispatches, :changed}
   end
 
   test "a report that breaks its rules records nothing", ctx do
@@ -247,6 +355,7 @@ defmodule Apiary.Dispatches.BuiltTest do
     assert {:ok, %Run{}} = Projector.project(explore)
     assert Built.record(Repo.get!(Run, explore.id)) == :refused
     assert record!(ctx) == ctx.record
+    assert %DispatchRun{build_over_at: nil} = Repo.reload!(other)
 
     # Nor does a run a node registered itself.
     node_run = run_fixture(ctx.scope)
@@ -512,6 +621,38 @@ defmodule Apiary.Dispatches.BuiltTest do
   test "a run with no report records nothing", ctx do
     assert Built.record(ctx.run) == :none
     assert record!(ctx) == ctx.record
+  end
+
+  test "error_words/2 names a database error by its SQLSTATE, and any other error by its top frame, with no value" do
+    refused = %Postgrex.Error{
+      postgres: %{code: :raise_exception, pg_code: "P0001", message: "image of acme/shop"}
+    }
+
+    assert Built.error_words(refused, []) ==
+             "error=Postgrex.Error sqlstate=P0001 code=raise_exception"
+
+    # A frame with its arguments, as a FunctionClauseError has, is named by its arity.
+    frame = {Acme.Store, :write, [%{image: "acme/shop"}, 2], [file: ~c"lib/a.ex", line: 3]}
+
+    assert Built.error_words(%Postgrex.Error{message: "connection closed"}, [frame]) ==
+             ~s(error=Postgrex.Error at="lib/a.ex:3: Acme.Store.write/2")
+
+    assert Built.error_words(%KeyError{key: :image, term: %{image: "acme/shop"}}, [
+             {Acme.Store, :write, 1, [file: ~c"lib/a.ex", line: 7]}
+           ]) == ~s(error=KeyError at="lib/a.ex:7: Acme.Store.write/1")
+
+    assert Built.error_words(%ArgumentError{message: "acme/shop"}, []) ==
+             ~s(error=ArgumentError at="unknown")
+
+    # The stacktrace of a raise, as a rescue passes it, whose top frame has the value.
+    words =
+      try do
+        String.to_integer(Process.get(:size, "acme/shop"))
+      rescue
+        error -> Built.error_words(error, __STACKTRACE__)
+      end
+
+    assert words == ~s(error=ArgumentError at=":erlang.binary_to_integer/1")
   end
 
   # The fixture's image is at a place no claim sends: its digest is moved to the run's

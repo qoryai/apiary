@@ -70,7 +70,10 @@ defmodule Apiary.Runs.Ingest do
   @digest ~r/\Asha256=[0-9a-f]{64}\z/
   @log "dev.qory.run.log"
   @exited "dev.qory.run.exited"
-  @build_over DispatchRun.build_over_events()
+  # The event at whose storing the receiver ends a run's build, while the run has no
+  # stored report of its image, `dev.qory.run.built`, which ends it when its record is
+  # written (`Apiary.Dispatches.Built`).
+  @session_started "dev.qory.session.started"
   @insert_chunk 500
 
   @typedoc """
@@ -207,13 +210,14 @@ defmodule Apiary.Runs.Ingest do
 
   # The id of the run of the queue under the batch's run id that builds and whose build
   # is not over (`Apiary.Dispatches.DispatchRun`, `build_over_at`), locked
-  # `FOR NO KEY UPDATE`, for a batch with an event that ends a build; nil otherwise. It is
+  # `FOR NO KEY UPDATE`, for a batch with a session's start; nil otherwise. It is
   # locked before the run's row, as every path that locks both takes them
   # (`Apiary.Dispatches.Slots`), and `FOR NO KEY UPDATE`, which the `FOR KEY SHARE` of a
   # projection's foreign key check never waits on. Two batches with such events take
-  # turns here, and the second finds the build over and locks nothing.
+  # turns here, and the second finds the build over and locks nothing, unless the first
+  # left it live for a stored report.
   defp lock_building(%Batch{subject: subject, events: events}) do
-    if Batch.uuid?(subject) and Enum.any?(events, &(&1.type in @build_over)) do
+    if Batch.uuid?(subject) and Enum.any?(events, &(&1.type == @session_started)) do
       Repo.one(
         from d in DispatchRun,
           where: d.run_id == ^subject and d.step != ^DispatchRun.prebuild(),
@@ -570,13 +574,17 @@ defmodule Apiary.Runs.Ingest do
   end
 
   # The build of the run of the queue `building`, locked by `lock_building/1`, is over at
-  # `now` when this batch stored the run's first event that ends a build, in the same
+  # `now` when this batch stored the run's first session start, in the same
   # transaction: from its commit, the run builds for no run that waits on it
   # (`Apiary.Environments.held/1`), as its push ends (`Apiary.Registry.RunAccess`). A
   # duplicate or a conflict stored nothing, and sets nothing. Its `updated_at` stays, as
-  # a run that ended keeps when it ended there (`Apiary.Dispatches.Settle`).
-  defp build_over(%Run{dispatch_run_id: id}, id, types, now) when is_binary(id) do
-    if Enum.any?(@build_over, &MapSet.member?(types, &1)) do
+  # a run that ended keeps when it ended there (`Apiary.Dispatches.Settle`). A run with a
+  # stored report of the image, in this batch or an earlier one, sets nothing here: the
+  # runs held on the build wait until the report's record commits, and are then given
+  # the image (`Apiary.Dispatches.Built`). The registered run is locked, so a report
+  # another batch stored before this one is read here.
+  defp build_over(%Run{id: run_id, dispatch_run_id: id}, id, types, now) when is_binary(id) do
+    if MapSet.member?(types, @session_started) and not reported?(run_id) do
       {1, _rows} =
         Repo.update_all(from(d in DispatchRun, where: d.id == ^id and is_nil(d.build_over_at)),
           set: [build_over_at: now]
@@ -587,6 +595,12 @@ defmodule Apiary.Runs.Ingest do
   end
 
   defp build_over(%Run{}, _building, _types, _now), do: :ok
+
+  defp reported?(run_id),
+    do:
+      Repo.exists?(
+        from e in Event, where: e.run_id == ^run_id and e.type == ^Apiary.Dispatches.Built.type()
+      )
 
   # An event that was not inserted is a duplicate when the workspace holds the same id
   # in the same run at the same sequence, and a conflict otherwise: its id is

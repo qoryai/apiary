@@ -331,6 +331,11 @@ defmodule ApiaryWeb.RunComponents do
     if reason =~ @reason_code, do: words_of(Map.get(@earlier_reasons, reason, reason), run)
   end
 
+  # The lost-run check ended a run for its silence (`silenced_at`): its machine stopped
+  # responding, as an exit `session_lost` says it.
+  defp given_words(%{reason: nil, state: "lost", silenced_at: %DateTime{}}),
+    do: words_of("session_lost", nil)
+
   defp given_words(_run), do: nil
 
   @doc """
@@ -398,7 +403,7 @@ defmodule ApiaryWeb.RunComponents do
   # Forager writes `interrupted` only with cancelled, for a session's run stopped where it was
   # started (a Ctrl-C, or a signal to `qory run`).
   defp words_of("interrupted", _run), do: gettext("interrupted")
-  defp words_of("session_lost", _run), do: gettext("stopped responding")
+  defp words_of("session_lost", _run), do: gettext("machine stopped responding")
   defp words_of("gateway_lost", _run), do: gettext("end not recorded")
   defp words_of("batch_refused", _run), do: gettext("events refused")
 
@@ -438,6 +443,35 @@ defmodule ApiaryWeb.RunComponents do
   defp words_of("prebuilt_image_too_large", _run), do: gettext("environment image too large")
 
   defp words_of("environment_image_missing", _run), do: gettext("image to build from not found")
+
+  # A run that stopped before its agent started: Forager's `no_session`, and its codes of
+  # a failed pull of an image.
+  defp words_of("no_session", _run), do: gettext("agent did not start")
+  defp words_of("image_registry_unreachable", _run), do: gettext("image registry not reachable")
+  defp words_of("image_access_denied", _run), do: gettext("no access to the image")
+  defp words_of("image_rate_limited", _run), do: gettext("too many image pulls")
+  defp words_of("image_missing", _run), do: gettext("image not found")
+
+  # qory closes a run with one of these end codes for a cause it knows. The work item says
+  # the cause and the fix (`Apiary.Stages.StopCause.end_code_words/3`).
+  defp words_of("push_credential_missing", _run), do: gettext("work could not be sent")
+  defp words_of("push_not_recorded", _run), do: gettext("sent work not recorded")
+  defp words_of("run_documents_invalid", _run), do: gettext("run settings could not be read")
+  defp words_of("machine_setup_invalid", _run), do: gettext("machine not set up for the run")
+  defp words_of("target_fetch_failed", _run), do: gettext("target could not be fetched")
+  defp words_of("forge_unreachable", _run), do: gettext("target not reachable")
+
+  defp words_of("repository_check_failed", _run),
+    do: gettext("a step on the target's files failed")
+
+  defp words_of("push_scope_refused", _run), do: gettext("files changed outside the plan")
+  defp words_of("push_key_found", _run), do: gettext("work contains a secret")
+  defp words_of("history_rewritten", _run), do: gettext("earlier work changed")
+  defp words_of("push_head_changed", _run), do: gettext("changed during the run")
+  defp words_of("push_refused", _run), do: gettext("target did not allow the work")
+  defp words_of("harness_invalid", _run), do: gettext("harness could not be used")
+  defp words_of("outputs_invalid", _run), do: gettext("an output does not match its type")
+  defp words_of("run_api_failed", _run), do: gettext("lost contact")
 
   defp words_of("run_closed", _run), do: nil
   defp words_of(code, _run), do: String.replace(code, "_", " ")

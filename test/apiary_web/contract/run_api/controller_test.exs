@@ -1079,6 +1079,277 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       # The stage's gaps come from failed checks alone, not from a verdict.
       assert body["gaps"] == nil
     end
+
+    # A run of the work item beside `ctx`'s, at `attempt` of its take in, registered with
+    # `changes` and not ended.
+    defp beside_run!(ctx, attempt, changes \\ %{}) do
+      dispatch_run =
+        Repo.insert!(%DispatchRun{
+          organisation_id: ctx.dispatch_run.organisation_id,
+          workspace_id: ctx.dispatch_run.workspace_id,
+          work_item_id: ctx.work_item.id,
+          run_id: Ecto.UUID.generate(),
+          step: ctx.dispatch_run.step,
+          take_in: ctx.dispatch_run.take_in,
+          attempt: attempt,
+          of: attempt,
+          queued_at: Apiary.Dispatches.now()
+        })
+
+      registered =
+        Apiary.RunEventsFixtures.run_fixture(
+          ctx.scope,
+          Map.merge(%{dispatch_run_id: dispatch_run.id, state: "running"}, changes)
+        )
+
+      %{dispatch_run: dispatch_run, registered: registered}
+    end
+
+    # The verdict `document` stored by the run of the queue `dispatch_run`.
+    defp verdict_of!(ctx, dispatch_run, document) do
+      store!(%{ctx | dispatch_run: dispatch_run}, "verdict", [
+        file("verdict.json", "application/json", Jason.encode!(document))
+      ])
+    end
+
+    defp served(ctx) do
+      case json_response(read(ctx, "/work-item"), 200)["verdict"] do
+        nil -> nil
+        %{"version" => %{"number" => number}} -> number
+      end
+    end
+
+    defp set_run!(%{registered: registered}, changes) do
+      {1, _rows} = Repo.update_all(from(r in Run, where: r.id == ^registered.id), set: changes)
+    end
+
+    defp set_dispatch_run!(%{dispatch_run: dispatch_run}, changes) do
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^dispatch_run.id), set: changes)
+    end
+
+    test "passes over a verdict whose run stopped after it, or that a member cancelled", ctx do
+      earlier = beside_run!(ctx, 2)
+      verdict_of!(ctx, earlier.dispatch_run, %{"verdict" => "passed"})
+
+      later = beside_run!(ctx, 3)
+
+      verdict_of!(ctx, later.dispatch_run, %{
+        "verdict" => "changes-requested",
+        "points" => [%{"text" => "The ticket has no test steps.", "action" => "run_again"}]
+      })
+
+      assert served(ctx) == 2
+
+      # The later run exits failed, lost or cancelled: its points are not served.
+      set_dispatch_run!(later, state: :ended, end_cause: :run_ended)
+
+      for exit <- ~w(failed lost cancelled) do
+        set_run!(later, state: exit, exit_state: exit)
+        assert served(ctx) == 1
+      end
+
+      set_run!(later, state: "completed", exit_state: "completed")
+      assert served(ctx) == 2
+
+      # A member cancels it while it runs.
+      set_dispatch_run!(later, state: :handed_over, end_cause: nil)
+
+      set_run!(later,
+        state: "running",
+        exit_state: nil,
+        cancel_requested_at: DateTime.utc_now(),
+        cancel_requested_by_id: ctx.scope.user.id
+      )
+
+      assert served(ctx) == 1
+
+      # With no verdict that counts, none is served.
+      set_run!(earlier,
+        cancel_requested_at: DateTime.utc_now(),
+        cancel_requested_by_id: ctx.scope.user.id
+      )
+
+      assert json_response(read(ctx, "/work-item"), 200)["verdict"] == nil
+    end
+
+    test "passes over each verdict of a shared run from the step on a session that failed or was cancelled",
+         ctx do
+      shared = beside_run!(ctx, 2)
+      verdict_of!(ctx, shared.dispatch_run, %{"verdict" => "changes-requested"})
+
+      Repo.insert!(%Session{
+        organisation_id: ctx.dispatch_run.organisation_id,
+        workspace_id: ctx.dispatch_run.workspace_id,
+        dispatch_run_id: shared.dispatch_run.id,
+        sequence: 1,
+        stage_entry: 0,
+        round: 1,
+        workflow: "plan-the-build",
+        state: "succeeded",
+        verdict_number: 1,
+        response: %{}
+      })
+
+      # Session 2 pushes passed, then reports failed. The step on that report ends the run,
+      # which reads as stopped before its exit: session 1's verdict does not count either.
+      verdict_of!(ctx, shared.dispatch_run, %{"verdict" => "passed"})
+
+      second =
+        Repo.insert!(%Session{
+          organisation_id: ctx.dispatch_run.organisation_id,
+          workspace_id: ctx.dispatch_run.workspace_id,
+          dispatch_run_id: shared.dispatch_run.id,
+          sequence: 2,
+          stage_entry: 1,
+          round: 1,
+          workflow: "write-acceptance-checks",
+          state: "failed",
+          verdict_number: 2,
+          response: %{}
+        })
+
+      assert served(ctx) == nil
+
+      second |> Ecto.Changeset.change(state: "cancelled") |> Repo.update!()
+      assert served(ctx) == nil
+
+      # So does a session that pushed nothing and failed.
+      second |> Ecto.Changeset.change(state: "failed", verdict_number: 1) |> Repo.update!()
+      assert served(ctx) == nil
+
+      second |> Ecto.Changeset.change(state: "succeeded", verdict_number: 2) |> Repo.update!()
+      assert served(ctx) == 2
+    end
+
+    test "serves a run that has not ended the verdict it pushed", ctx do
+      assert write(ctx, "/verdict", %{"verdict" => "passed"}).status == 201
+      assert served(ctx) == 1
+
+      # Its later session reads it while the run goes on.
+      Repo.insert!(%Session{
+        organisation_id: ctx.dispatch_run.organisation_id,
+        workspace_id: ctx.dispatch_run.workspace_id,
+        dispatch_run_id: ctx.dispatch_run.id,
+        sequence: 1,
+        stage_entry: 0,
+        round: 1,
+        workflow: "plan-the-build",
+        state: "succeeded",
+        verdict_number: 1,
+        response: %{}
+      })
+
+      assert served(ctx) == 1
+    end
+
+    test "serves escalate from a run that stopped after it", ctx do
+      points = [%{"text" => "The demo needs a login.", "action" => "run_again"}]
+      stopped = beside_run!(ctx, 2)
+      verdict_of!(ctx, stopped.dispatch_run, %{"verdict" => "escalate", "points" => points})
+      set_dispatch_run!(stopped, state: :ended, end_cause: :run_ended)
+      set_run!(stopped, state: "failed", exit_state: "failed")
+
+      assert %{"verdict" => "escalate", "points" => ^points, "version" => %{"number" => 1}} =
+               json_response(read(ctx, "/work-item"), 200)["verdict"]
+    end
+
+    test "passes over escalate from a run that a member cancelled", ctx do
+      earlier = beside_run!(ctx, 2)
+      verdict_of!(ctx, earlier.dispatch_run, %{"verdict" => "passed"})
+
+      cancelled = beside_run!(ctx, 3)
+      points = [%{"text" => "The demo needs a login.", "action" => "run_again"}]
+      verdict_of!(ctx, cancelled.dispatch_run, %{"verdict" => "escalate", "points" => points})
+      assert served(ctx) == 2
+
+      set_run!(cancelled,
+        cancel_requested_at: DateTime.utc_now(),
+        cancel_requested_by_id: ctx.scope.user.id
+      )
+
+      assert served(ctx) == 1
+    end
+
+    test "passes over a verdict whose run of the queue was lost", ctx do
+      earlier = beside_run!(ctx, 2)
+      verdict_of!(ctx, earlier.dispatch_run, %{"verdict" => "passed"})
+
+      lost = beside_run!(ctx, 3)
+      verdict_of!(ctx, lost.dispatch_run, %{"verdict" => "changes-requested"})
+      assert served(ctx) == 2
+
+      set_dispatch_run!(lost, state: :ended, end_cause: :lost)
+      assert served(ctx) == 1
+    end
+
+    test "passes over escalate from a run of the queue that ended other than by its exit",
+         ctx do
+      earlier = beside_run!(ctx, 2)
+      verdict_of!(ctx, earlier.dispatch_run, %{"verdict" => "passed"})
+      points = [%{"text" => "The demo needs a login.", "action" => "run_again"}]
+
+      # Lost, and undone, whose end the stage runner ignores, as it does a run's that
+      # ended closed, released or superseded.
+      for {cause, attempt} <- [lost: 3, undone: 4] do
+        stopped = beside_run!(ctx, attempt)
+        verdict_of!(ctx, stopped.dispatch_run, %{"verdict" => "escalate", "points" => points})
+        assert served(ctx) == attempt - 1
+
+        set_dispatch_run!(stopped, state: :ended, end_cause: cause)
+        assert served(ctx) == 1
+      end
+    end
+
+    test "passes over a verdict whose file cannot be read from a run that ended before its exit",
+         ctx do
+      earlier = beside_run!(ctx, 2)
+      verdict_of!(ctx, earlier.dispatch_run, %{"verdict" => "passed"})
+
+      lost = beside_run!(ctx, 3)
+      version = verdict_of!(ctx, lost.dispatch_run, %{"verdict" => "changes-requested"})
+      set_dispatch_run!(lost, state: :ended, end_cause: :lost)
+
+      # No verdict of such a run counts, so the version is passed over without a read.
+      unreadable!(version)
+      assert served(ctx) == 1
+    end
+
+    test "serves a person's verdict past the verdict of a run that stopped", ctx do
+      person = beside_run!(ctx, 2)
+      version = verdict_of!(ctx, person.dispatch_run, %{"verdict" => "passed"})
+
+      # A person made version 1.
+      {1, _rows} =
+        Repo.update_all(from(v in Apiary.Artifacts.Version, where: v.id == ^version.id),
+          set: [writer: :person, run_id: nil, user_id: ctx.scope.user.id]
+        )
+
+      stopped = beside_run!(ctx, 3)
+      verdict_of!(ctx, stopped.dispatch_run, %{"verdict" => "changes-requested"})
+      set_dispatch_run!(stopped, state: :ended, end_cause: :run_ended)
+      set_run!(stopped, state: "failed", exit_state: "failed")
+
+      assert served(ctx) == 1
+    end
+
+    test "serves the newest verdict of a run that stopped, with no content, where its file cannot be read",
+         ctx do
+      earlier = beside_run!(ctx, 2)
+      verdict_of!(ctx, earlier.dispatch_run, %{"verdict" => "passed"})
+
+      stopped = beside_run!(ctx, 3)
+      version = verdict_of!(ctx, stopped.dispatch_run, %{"verdict" => "changes-requested"})
+      set_dispatch_run!(stopped, state: :ended, end_cause: :run_ended)
+      set_run!(stopped, state: "failed", exit_state: "failed")
+      assert served(ctx) == 1
+
+      # The store cannot read it: whether it counts is not known, so no older one is served.
+      unreadable!(version)
+
+      assert %{"verdict" => nil, "points" => nil, "version" => %{"number" => 2}} =
+               json_response(read(ctx, "/work-item"), 200)["verdict"]
+    end
   end
 
   describe "GET artifacts" do

@@ -47,7 +47,7 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
   alias Apiary.AccessKeys.{AccessKey, EnrolmentCode, PublicKey}
   alias Apiary.Adapters.{Collection, Connection}
   alias Apiary.Audit.Entry
-  alias Apiary.Dispatches.{Dispatch, DispatchRun, RunEnd, Settle, Slots}
+  alias Apiary.Dispatches.{Built, Dispatch, DispatchRun, RunEnd, Settle, Slots}
   alias Apiary.Environments.Record
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.Organisation
@@ -466,6 +466,69 @@ defmodule Apiary.Dispatches.RunEndRacesTest do
       assert Task.await(second.task) != []
       assert end_cause(handed) == :lost
       assert %Record{failure_cause: :lost} = record_kept!(handed)
+    end
+
+    # The report of the image the building run reported at its destination, stored and
+    # not recorded: committed.
+    defp reported!(handed) do
+      image = destination_image(handed.run, String.duplicate("7a1c", 16))
+
+      event_fixture(handed.run, 5, "run.built", %{
+        "image" => image,
+        "size" => 734_003_200,
+        "commit" => String.duplicate("4e1c9b0a", 5),
+        "environment_ref" => "env-1"
+      })
+
+      image
+    end
+
+    defp record_report(handed), do: fn -> Built.record(Repo.get!(Run, handed.run.id)) end
+
+    test "the report's record first: the check waits on the record, then ends the run with no failure",
+         ctx do
+      handed = builder_handed_over!(ctx)
+      image = reported!(handed)
+
+      {first, first_pid} = hold(record_report(handed))
+      assert first.result == :recorded
+
+      second = start(lose_build(handed))
+      await_blocked(second.backend, first_pid)
+      assert statement(second.backend) =~ ~s(FROM "environments")
+      commit(first)
+
+      assert Task.await(second.task) != []
+      assert end_cause(handed) == :lost
+
+      assert %Record{image: ^image, failure_cause: nil, lost_ref: nil} =
+               Repo.get!(Record, handed.record.id)
+
+      assert %DispatchRun{build_over_at: %DateTime{}} =
+               Repo.get!(DispatchRun, handed.dispatch_run.id)
+    end
+
+    test "the check first: the report's record waits on the record, then keeps the build the end recorded",
+         ctx do
+      handed = builder_handed_over!(ctx)
+      image = reported!(handed)
+
+      {first, first_pid} = hold(lose_build(handed))
+      assert first.result != []
+
+      second = start(record_report(handed))
+      await_blocked(second.backend, first_pid)
+      assert statement(second.backend) =~ ~s(FROM "environments")
+      commit(first)
+
+      assert Task.await(second.task) == :kept
+      assert end_cause(handed) == :lost
+
+      assert %Record{image: ^image, failure_cause: nil, lost_ref: nil} =
+               Repo.get!(Record, handed.record.id)
+
+      assert %DispatchRun{build_over_at: %DateTime{}} =
+               Repo.get!(DispatchRun, handed.dispatch_run.id)
     end
 
     test "a second loss and a claim at once: the held runs end build_failed once, and the claim takes none",

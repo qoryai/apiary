@@ -2,8 +2,8 @@ defmodule Apiary.Stages.Artifacts do
   # Artifacts is the one place the stage runner (`Apiary.Stages`) reaches a work item's
   # artifacts through: `list/1`, `exists?/3`, `cancelled?/1`, `withdrawn?/1`,
   # `member_types/0`, `newest_counted/1` and `name_order/1` of `Apiary.Artifacts`, and
-  # `newest_of_run/3`, `read_json/1` and `stored_json/1`, which this module adds. Only
-  # tests call `push/5` and `push_json/5`, which store a version as a run would.
+  # `versions/3`, `newest_of_run/3`, `read_json/1` and `stored_json/1`, which this module
+  # adds. Only tests call `push/5` and `push_json/5`, which store a version as a run would.
   @moduledoc false
 
   import Ecto.Query, only: [from: 2]
@@ -87,6 +87,22 @@ defmodule Apiary.Stages.Artifacts do
         where: a.type == ^type and a.name == ^name,
         order_by: [desc: v.number],
         limit: 1,
+        preload: [files: ^from(f in ArtifactFile, order_by: f.filename)]
+    )
+  end
+
+  # versions/3 is every version of the work item's artifact of `type` and `name`, newest
+  # first, each with its files in the order of their names; [] for none.
+  @doc false
+  @spec versions(struct, String.t(), String.t()) :: [Version.t()]
+  def versions(%{id: id, workspace_id: workspace_id}, type, name) do
+    Repo.all(
+      from v in Version,
+        join: a in Artifact,
+        on: a.id == v.artifact_id,
+        where: a.work_item_id == ^id and a.workspace_id == ^workspace_id,
+        where: a.type == ^type and a.name == ^name,
+        order_by: [desc: v.number],
         preload: [files: ^from(f in ArtifactFile, order_by: f.filename)]
     )
   end

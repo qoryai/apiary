@@ -693,9 +693,10 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
     end
   end
 
-  # The newest verdict of the work item, with its content, for the work item's answer.
+  # The newest verdict of the work item that counts, with its content, for the work
+  # item's answer.
   defp newest_verdict(work_item) do
-    case Boundary.newest(work_item, "verdict") do
+    case Boundary.counted_verdict(work_item) do
       nil ->
         nil
 

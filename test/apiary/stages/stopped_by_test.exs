@@ -1,0 +1,436 @@
+defmodule Apiary.Stages.StoppedByTest do
+  # How a run whose agent did not start, or whose machine stopped responding, reads on the
+  # work item (`Apiary.Stages.StopCause.stopped_by/2`) and in the cause line of its
+  # preparation (`Apiary.Runs.Preparation`).
+  # Not async: a test makes the instance's pool, of which the instance has one at most.
+  use Apiary.DataCase, async: false
+
+  import Ecto.Query, only: [from: 2]
+  import Apiary.AccessKeysFixtures
+  import Apiary.DispatchedRunsFixtures
+  import Apiary.NodesFixtures
+  import Apiary.OrganisationsFixtures
+  import Apiary.RunEventsFixtures
+
+  alias Apiary.Dispatches.{Dispatch, DispatchRun}
+  alias Apiary.Runs.{Preparation, Projector, Run}
+  alias Apiary.Stages.StopCause
+  alias Apiary.WorkItems.WorkItem
+
+  @moduletag needs: :factory
+
+  setup do
+    %{scope: scope} = sign_up_fixture()
+    pool = pool_fixture(scope, %{name: "build-pool"})
+    %{access_key: key} = enrolled_key_fixture(scope, pool)
+    %{scope: scope, pool: pool, key: key}
+  end
+
+  # A run handed over on the pool of `place` (`:instance` or `:workspace`), whose
+  # preparation ran `steps`, `{kind, name, state}` each, then ended: the registered run's
+  # columns `changes`, and the run of the queue ended `end_cause`. The registered run, the
+  # run of the queue and its work item.
+  defp stopped!(ctx, place, steps, changes, end_cause \\ :run_ended) do
+    %{run: run, dispatch: dispatch} = handed_over_fixture(ctx.scope, ctx.key)
+
+    if place == :instance do
+      pool =
+        Repo.one(
+          from n in Apiary.Nodes.Node, where: is_nil(n.organisation_id) and n.kind == :pool
+        )
+
+      pool = pool || instance_pool_fixture(%{name: "qory-pool"})
+
+      {1, _rows} =
+        Repo.update_all(from(d in Dispatch, where: d.id == ^dispatch.id), set: [pool_id: pool.id])
+    end
+
+    events =
+      steps
+      |> Enum.with_index(1)
+      |> Enum.flat_map(fn {{kind, name, state}, n} ->
+        [
+          {2 * n - 1, "run.step_started", %{"step" => n, "name" => name, "kind" => kind}},
+          {2 * n, "run.step_exited",
+           %{"step" => n, "state" => state, "exit_code" => 1, "duration_ms" => 100}}
+        ]
+      end)
+
+    events_fixture(run, events)
+    {:ok, run} = Projector.project(run)
+    run = run |> Ecto.Changeset.change(changes) |> Repo.update!()
+
+    dispatch_run =
+      DispatchRun
+      |> Repo.get!(run.dispatch_run_id)
+      |> Ecto.Changeset.change(state: :ended, end_cause: end_cause)
+      |> Repo.update!()
+
+    {run, dispatch_run, Repo.get!(WorkItem, dispatch_run.work_item_id)}
+  end
+
+  defp no_session, do: %{state: "failed", exit_state: "failed", exit_reason: "no_session"}
+
+  describe "a run whose agent did not start" do
+    test "at the pull of the images, on the pool shared with every workspace", ctx do
+      {_run, dispatch_run, work_item} =
+        stopped!(
+          ctx,
+          :instance,
+          [{"image", "pull registry.example.com/a:1", "failed"}],
+          no_session()
+        )
+
+      cause =
+        "The agent did not start, because the machine could not pull the run's image. " <>
+          "Nothing in #{work_item.target_path} needs to change."
+
+      assert StopCause.parts(dispatch_run, work_item) == {cause, nil}
+
+      assert Apiary.Stages.Points.stopped(StopCause.parts(dispatch_run, work_item)) == [
+               %{
+                 "text" =>
+                   "The run stopped: the agent did not start, because the machine could not " <>
+                     "pull the run's image. Nothing in #{work_item.target_path} needs to change.",
+                 "action" => "run_again"
+               }
+             ]
+    end
+
+    test "at the start of the agent or of the wall, on the pool shared with every workspace",
+         ctx do
+      for kind <- ["join", "wall"] do
+        {_run, dispatch_run, work_item} =
+          stopped!(ctx, :instance, [{kind, "#{kind} 1", "failed"}], no_session())
+
+        assert StopCause.parts(dispatch_run, work_item) ==
+                 {"The agent did not start on the run's machine. " <>
+                    "Nothing in #{work_item.target_path} needs to change.", nil}
+      end
+    end
+
+    test "an image code reads as the pull of the images, with no failed image step", ctx do
+      for code <-
+            ~w(image_registry_unreachable image_access_denied image_rate_limited image_missing) do
+        {_run, dispatch_run, work_item} =
+          stopped!(ctx, :instance, [], %{state: "failed", exit_state: "failed", exit_reason: code})
+
+        assert {"The agent did not start, because the machine could not pull the run's image." <>
+                  _nothing, nil} = StopCause.parts(dispatch_run, work_item)
+      end
+    end
+
+    test "on a pool of the workspace, its admin can see the cause on the run's page", ctx do
+      {run, dispatch_run, work_item} =
+        stopped!(
+          ctx,
+          :workspace,
+          [{"image", "pull registry.example.com/a:1", "failed"}],
+          no_session()
+        )
+
+      assert StopCause.parts(dispatch_run, work_item) ==
+               {"The agent did not start, because the machine could not pull the run's image.",
+                "An admin of #{ctx.scope.workspace.name} can see the cause on the page of run ##{run.number}."}
+    end
+
+    test "a failed step of the workspace's side keeps the line of a run with no result", ctx do
+      for steps <- [[{"fetch", "fetch git.example.com/acme/shop", "failed"}], []] do
+        {_run, dispatch_run, work_item} = stopped!(ctx, :instance, steps, no_session())
+
+        assert StopCause.parts(dispatch_run, work_item) ==
+                 {"The run ended without a result.", nil}
+      end
+    end
+  end
+
+  describe "many runs at once (stopped_by_all/1)" do
+    test "reads each run as stopped_by/2 does, by its run of the queue", ctx do
+      stopped = [
+        stopped!(
+          ctx,
+          :instance,
+          [{"image", "pull registry.example.com/a:1", "failed"}],
+          no_session()
+        ),
+        stopped!(ctx, :workspace, [{"join", "join 1", "failed"}], no_session()),
+        stopped!(ctx, :workspace, [], %{
+          state: "failed",
+          exit_state: "failed",
+          exit_reason: "machine_setup_invalid"
+        }),
+        stopped!(ctx, :instance, [], %{
+          state: "lost",
+          exit_state: "lost",
+          exit_reason: "session_lost"
+        }),
+        stopped!(ctx, :instance, [], %{state: "failed", exit_state: "failed"})
+      ]
+
+      pairs = for {run, dispatch_run, _work_item} <- stopped, do: {run, dispatch_run}
+      [image, join, setup, lost, other] = Enum.map(pairs, fn {_run, d} -> d.id end)
+
+      assert StopCause.stopped_by_all(pairs) == %{
+               image => {:agent_did_not_start, :image, :instance},
+               join => {:agent_did_not_start, :agent, :workspace},
+               setup => {:end_code, "machine_setup_invalid", :workspace},
+               lost => :machine_lost,
+               other => nil
+             }
+
+      for {run, dispatch_run} <- pairs do
+        assert StopCause.stopped_by_all(pairs)[dispatch_run.id] ==
+                 StopCause.stopped_by(run, dispatch_run)
+      end
+    end
+  end
+
+  describe "a run whose machine stopped responding" do
+    @lost "The run stopped: it was lost, because its machine stopped responding."
+
+    test "its exit is lost with session_lost", ctx do
+      {_run, dispatch_run, work_item} =
+        stopped!(ctx, :instance, [], %{
+          state: "lost",
+          exit_state: "lost",
+          exit_reason: "session_lost"
+        })
+
+      assert StopCause.parts(dispatch_run, work_item) ==
+               {:whole, @lost <> " Nothing in #{work_item.target_path} needs to change."}
+
+      assert [
+               %{
+                 "text" =>
+                   "The run stopped: it was lost, because its machine stopped responding." <> _
+               }
+             ] =
+               Apiary.Stages.Points.stopped(StopCause.parts(dispatch_run, work_item))
+    end
+
+    test "the lost-run check ended it for its silence", ctx do
+      {_run, dispatch_run, work_item} =
+        stopped!(ctx, :instance, [], %{state: "lost", silenced_at: DateTime.utc_now()}, :lost)
+
+      assert StopCause.parts(dispatch_run, work_item) ==
+               {:whole, @lost <> " Nothing in #{work_item.target_path} needs to change."}
+    end
+
+    test "another lost run keeps the line of a lost run", ctx do
+      # Past its deadline or never attached: lost, with no silence.
+      {_run, dispatch_run, work_item} = stopped!(ctx, :instance, [], %{state: "lost"}, :lost)
+
+      assert StopCause.parts(dispatch_run, work_item) ==
+               {"Qory Apiary got no report from it and marked it lost.", nil}
+
+      # Its end not recorded at the gateway.
+      {_run, dispatch_run, work_item} =
+        stopped!(ctx, :instance, [], %{
+          state: "lost",
+          exit_state: "lost",
+          exit_reason: "gateway_lost"
+        })
+
+      assert StopCause.parts(dispatch_run, work_item) == {"The run ended without a result.", nil}
+    end
+  end
+
+  describe "a run that ended with an end code" do
+    defp ended!(ctx, place, code),
+      do:
+        stopped!(ctx, place, [], %{
+          state: "failed",
+          exit_state: "failed",
+          exit_reason: code,
+          reason: code
+        })
+
+    # The point the work item shows: its text, and its fix where it has one.
+    defp point(dispatch_run, work_item) do
+      [point] = Apiary.Stages.Points.stopped(StopCause.parts(dispatch_run, work_item))
+      {point["text"], point["fix"]}
+    end
+
+    test "a cause on our side: nothing in the target needs to change", ctx do
+      for {code, cause} <- [
+            {"push_credential_missing",
+             "the run's work could not be sent, because the run had no permission to send it."},
+            {"push_not_recorded",
+             "the run sent its work to TARGET, but the sending was not recorded."},
+            {"run_documents_invalid", "the machine could not read the run's settings."},
+            {"machine_setup_invalid", "the machine was not set up for this run."}
+          ] do
+        {_run, dispatch_run, work_item} = ended!(ctx, :instance, code)
+        t = work_item.target_path
+
+        assert point(dispatch_run, work_item) ==
+                 {"The run stopped: " <>
+                    String.replace(cause, "TARGET", t) <>
+                    " Nothing in #{t} needs to change.", nil},
+               code
+      end
+    end
+
+    test "a machine of a pool of the workspace not set up: its admin can see the cause", ctx do
+      {run, dispatch_run, work_item} = ended!(ctx, :workspace, "machine_setup_invalid")
+
+      assert point(dispatch_run, work_item) ==
+               {"The run stopped: the machine was not set up for this run.",
+                "An admin of #{ctx.scope.workspace.name} can see the cause on the page of run ##{run.number}."}
+    end
+
+    test "a cause whose side the code does not say, and the agent's: another round", ctx do
+      for {code, cause} <- [
+            {"target_fetch_failed", "the machine could not fetch TARGET."},
+            {"forge_unreachable", "the machine could not reach TARGET."},
+            {"repository_check_failed", "a git step on TARGET failed on the machine."},
+            {"push_scope_refused",
+             "the agent changed files that this step may not change, for example a file outside its plan, so the run's work was not sent."},
+            {"push_key_found",
+             "the run's work contains the value of a secret, or is too large to check, so none of it was sent."},
+            {"history_rewritten",
+             "the agent rewrote commits that the run started from, so nothing was pushed."}
+          ] do
+        {_run, dispatch_run, work_item} = ended!(ctx, :instance, code)
+
+        assert point(dispatch_run, work_item) ==
+                 {"The run stopped: " <> String.replace(cause, "TARGET", work_item.target_path),
+                  nil},
+               code
+      end
+    end
+
+    test "a cause on the workspace's side: its fix, then another round", ctx do
+      {_run, dispatch_run, work_item} = ended!(ctx, :instance, "push_head_changed")
+      t = work_item.target_path
+
+      assert point(dispatch_run, work_item) ==
+               {"The run stopped: the branch of this work item in #{t} changed or was deleted during the run, so nothing was pushed.",
+                "Push nothing to branches named qory/… yourself, then run another round."}
+
+      {_run, dispatch_run, work_item} = ended!(ctx, :instance, "push_refused")
+      t = work_item.target_path
+
+      assert point(dispatch_run, work_item) ==
+               {"The run stopped: #{t} did not allow the push.",
+                "Check that the integration for #{t} may push to branches named qory/…, for example that no branch rule protects them, then run another round."}
+    end
+
+    test "a harness that could not be used: the workspace's, or the one built in", ctx do
+      {_run, dispatch_run, work_item} = ended!(ctx, :instance, "harness_invalid")
+
+      assert point(dispatch_run, work_item) ==
+               {"The run stopped: the harness of #{ctx.scope.workspace.name} could not be used on the machine.",
+                "Whoever maintains the harness corrects it, for example a workflow whose agent cannot run unattended. Then run another round."}
+
+      {_run, dispatch_run, work_item} = ended!(ctx, :instance, "harness_invalid")
+
+      {1, _rows} =
+        Repo.update_all(
+          from(h in Apiary.Harnesses.RunHarness, where: h.dispatch_run_id == ^dispatch_run.id),
+          set: [origin: :builtin, document: %{"extends" => %{"stack" => "core"}}]
+        )
+
+      assert point(dispatch_run, work_item) ==
+               {"The run stopped: the harness could not be used on the machine. " <>
+                  "Nothing in #{work_item.target_path} needs to change.", nil}
+
+      # The Qory harness of the workspace's type, which a walk takes where the workspace
+      # chose none, is shared with every workspace too.
+      {_run, dispatch_run, work_item} = ended!(ctx, :instance, "harness_invalid")
+
+      {1, _rows} =
+        Repo.update_all(
+          from(h in Apiary.Harnesses.RunHarness, where: h.dispatch_run_id == ^dispatch_run.id),
+          set: [origin: :setting, stack_id: nil, document: %{"extends" => %{"stack" => "core"}}]
+        )
+
+      assert {"The run stopped: the harness could not be used on the machine." <> _nothing, nil} =
+               point(dispatch_run, work_item)
+    end
+
+    test "a cause that names the target reads as no result for a work item with no target",
+         ctx do
+      {_run, dispatch_run, work_item} = ended!(ctx, :instance, "push_refused")
+      work_item = %{work_item | target_path: nil}
+
+      assert StopCause.parts(dispatch_run, work_item) == {"The run ended without a result.", nil}
+
+      # One that names no target says its cause.
+      {_run, dispatch_run, work_item} = ended!(ctx, :instance, "push_key_found")
+
+      assert {"The run's work contains the value of a secret" <> _rest, nil} =
+               StopCause.parts(dispatch_run, %{work_item | target_path: nil})
+    end
+
+    test "the words of every code: the source's, with no software word", _ctx do
+      facts = %{target: "acme/shop", workspace: "Shop", run: "#19"}
+
+      Gettext.with_locale(ApiaryWeb.Gettext, "en", fn ->
+        assert %{cause: "acme/shop did not allow the run's work.", fix: fix} =
+                 StopCause.end_code_words("push_refused", nil, facts)
+
+        assert fix ==
+                 "Check that the connection for acme/shop may change it, for example that no rule in acme/shop blocks the change, then run another round."
+
+        assert %{cause: "A step on the files of acme/shop failed on the machine."} =
+                 StopCause.end_code_words("repository_check_failed", nil, facts)
+      end)
+    end
+  end
+
+  describe "the cause line of a failed pull" do
+    @tag needs: [:factory, :registry]
+    test "leaves out the reference of the environment image Qory Apiary built", ctx do
+      image = registry_image(ctx.scope.organisation.id, String.duplicate("a", 64))
+
+      {run, _dispatch_run, work_item} =
+        stopped!(ctx, :instance, [{"image", image, "failed"}], no_session())
+
+      assert %{
+               stopped: %{what: "Pull the images failed with exit code 1.", detail: nil} = stopped
+             } =
+               Preparation.read(ctx.scope, run)
+
+      assert stopped.fix == "Nothing in #{work_item.target_path} needs to change."
+    end
+
+    test "keeps the reference of an image the workspace named", ctx do
+      {run, _dispatch_run, _work_item} =
+        stopped!(
+          ctx,
+          :instance,
+          [{"image", "registry.example.com/acme/storefront-dev:1", "failed"}],
+          no_session()
+        )
+
+      assert %{stopped: %{what: what}} = Preparation.read(ctx.scope, run)
+
+      assert what ==
+               "Pull the images failed with exit code 1 (registry.example.com/acme/storefront-dev:1)."
+    end
+
+    test "on a pool of the workspace keeps its admin as who reads the cause", ctx do
+      {run, _dispatch_run, _work_item} =
+        stopped!(
+          ctx,
+          :workspace,
+          [{"image", "registry.example.com/acme/a:1", "failed"}],
+          no_session()
+        )
+
+      assert %{stopped: %{fix: fix}} = Preparation.read(ctx.scope, run)
+
+      assert fix ==
+               "An admin of #{ctx.scope.workspace.name} reads the cause in the step's output."
+    end
+  end
+
+  test "a registered run is read with what stopped_by reads", ctx do
+    {run, dispatch_run, _work_item} =
+      stopped!(ctx, :instance, [{"join", "join 1", "failed"}], no_session())
+
+    assert StopCause.stopped_by(Repo.get!(Run, run.id), dispatch_run) ==
+             {:agent_did_not_start, :agent, :instance}
+  end
+end

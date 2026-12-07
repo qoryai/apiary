@@ -5347,7 +5347,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
             {%{"state" => "cancelled", "reason" => "run_ended_at_issuer"}, "cancelled",
              "stopped, no outcome given"},
             {%{"reason" => "gateway_lost"}, "lost", "end not recorded"},
-            {%{"reason" => "session_lost"}, "lost", "stopped responding"},
+            {%{"reason" => "session_lost"}, "lost", "machine stopped responding"},
             {%{"state" => "cancelled", "reason" => "timeout"}, "cancelled", "time limit reached"}
           ] do
         run = ended_run(scope, exit)
@@ -5544,13 +5544,13 @@ defmodule ApiaryWeb.RunLive.ShowTest do
         live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}")
 
       assert has_element?(lv, "#run-meta #run-state", "Lost")
-      assert has_element?(lv, "#run-reason", "stopped responding")
+      assert has_element?(lv, "#run-reason", "machine stopped responding")
       refute has_element?(lv, "#run-meta", "exit")
-      assert has_element?(lv, "#rail-reason", "stopped responding")
+      assert has_element?(lv, "#rail-reason", "machine stopped responding")
       assert "Exit" in run_terms(lv)
       assert exit_row(lv) == "not recorded"
       assert has_element?(lv, "#e-2", "Run ended")
-      assert has_element?(lv, "#e-2", "stopped responding")
+      assert has_element?(lv, "#e-2", "machine stopped responding")
       assert has_element?(lv, "#e-2 .q-n-warn .hero-signal-slash-micro")
       refute html =~ "exit -1"
     end
@@ -5703,7 +5703,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
              "not recorded", nil},
             # the session went silent; a batch was refused; the record's machine died
             {%{"state" => "failed", "reason" => "session_lost", "exit_code" => -1}, "Lost",
-             "stopped responding", "not recorded", nil},
+             "machine stopped responding", "not recorded", nil},
             {%{"state" => "failed", "reason" => "batch_refused", "exit_code" => -1}, "Failed",
              "events refused", "not recorded", nil},
             {%{"state" => "failed", "reason" => "gateway_lost", "exit_code" => -1}, "Lost",
@@ -5855,7 +5855,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
              "Run cancelled: interrupted."},
             {{"run.exited",
               %{"state" => "failed", "reason" => "session_lost", "exit_code" => -1}},
-             "Run lost: stopped responding."},
+             "Run lost: machine stopped responding."},
             {{"run.refused", %{"code" => "image_unknown"}}, "Run did not start."},
             {{"run.exited", %{"state" => "failed", "exit_code" => 1}}, "Run failed with exit 1."},
             {{"run.exited", %{"state" => "failed", "signal" => "SIGKILL", "exit_code" => -1}},
@@ -5907,7 +5907,8 @@ defmodule ApiaryWeb.RunLive.ShowTest do
 
       assert length(Apiary.Runs.Liveness.check(now)) == 2
 
-      for {lv, sentence} <- Enum.zip(pages, ["Run lost.", "Run lost. No heartbeat for 90 s."]) do
+      for {lv, sentence} <-
+            Enum.zip(pages, ["Run lost.", "Run lost: machine stopped responding."]) do
         flush(lv)
         assert words_of(lv, "#run-announcer") == sentence
       end

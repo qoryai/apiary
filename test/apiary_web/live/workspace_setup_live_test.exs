@@ -647,14 +647,6 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
     defdelegate check(scope, action, subject), to: Apiary.EditionStubs.NoTakeIn
   end
 
-  defmodule ReadyNoRunRead do
-    # The machines ready, as `Apiary.EditionStubs.SetupReady` has them, and nobody reads
-    # runs (`run.read`).
-    defdelegate machines_ready(workspace), to: Apiary.EditionStubs.SetupReady
-    def check(_scope, :"run.read", _subject), do: {:error, :forbidden}
-    def check(scope, action, subject), do: Apiary.Edition.module().check(scope, action, subject)
-  end
-
   defp words(lv, selector) do
     lv
     |> element(selector)
@@ -3737,7 +3729,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
                  "run yet."
     end
 
-    test "a lost run of a machine of the workspace names the machine; of the Qory Pool, support",
+    test "a lost run of a machine of the workspace names the machine; of the Qory Pool, nothing to change",
          %{conn: conn, scope: scope} do
       :ok = Apiary.Edition.put_test_stub(Apiary.EditionStubs.SetupReady)
       {:ok, item} = WorkItems.take_in_test(scope, @line)
@@ -3749,60 +3741,24 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
 
       for {node, line} <- [
             {machine,
-             "Check on the Machines page that build-01 is running. It stopped sending for 10 minutes."},
+             "Check on the Machines page that build-01 is running, then press Run the test. " <>
+               "The machine stopped responding during the test run."},
             {pool,
-             "Check on the Machines page that i-7 is running. It stopped sending for 10 minutes."},
+             "Check on the Machines page that i-7 is running, then press Run the test. " <>
+               "The machine stopped responding during the test run."},
             {qory_pool,
-             "Contact support with run #RUN_NUMBER. The machine stopped sending for 10 minutes."}
+             "The test run was lost, because its machine stopped responding. " <>
+               "Nothing in #{scope.workspace.name} needs to change. Press Run the test again."}
           ] do
         Repo.delete_all(from r in Run, where: r.workspace_id == ^scope.workspace.id)
-        run = test_run!(item, changes, Map.put(lost, :node_id, node.id))
+        test_run!(item, changes, Map.put(lost, :node_id, node.id))
         {:ok, lv, _html} = live(conn, test_path(scope))
 
         assert has_element?(lv, "#set-up-test-failed[data-cause=silent]")
-
-        assert words(lv, "#set-up-test-failed") ==
-                 String.replace(line, "RUN_NUMBER", to_string(run.number)),
-               node.name
+        assert words(lv, "#set-up-test-failed") == line, node.name
+        # No line names support, or the run's number.
+        refute has_element?(lv, "#set-up-test-failed a")
       end
-    end
-
-    # A lost run of the Qory Pool, the line to contact support with its number.
-    defp lost_on_qory_pool!(scope) do
-      {:ok, item} = WorkItems.take_in_test(scope, @line)
-
-      test_run!(item, [state: :ended, end_cause: :lost, end_detail: nil], %{
-        state: "lost",
-        silenced_at: DateTime.utc_now(),
-        node_id: instance_pool_fixture().id
-      })
-    end
-
-    @tag needs: [:factory, :observability]
-    test "a lost run's number links to its page in the line to contact support", %{
-      conn: conn,
-      scope: scope
-    } do
-      :ok = Apiary.Edition.put_test_stub(Apiary.EditionStubs.SetupReady)
-      run = lost_on_qory_pool!(scope)
-      {:ok, lv, _html} = live(conn, test_path(scope))
-      path = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}"
-
-      assert has_element?(lv, ~s|#set-up-test-failed a[href="#{path}"]|, "##{run.number}")
-    end
-
-    test "a lost run's number is plain text for one who may not read runs", %{
-      conn: conn,
-      scope: scope
-    } do
-      :ok = Apiary.Edition.put_test_stub(ReadyNoRunRead)
-      run = lost_on_qory_pool!(scope)
-      {:ok, lv, _html} = live(conn, test_path(scope))
-
-      assert words(lv, "#set-up-test-failed") ==
-               "Contact support with run ##{run.number}. The machine stopped sending for 10 minutes."
-
-      refute has_element?(lv, ~s|#set-up-test-failed a[href*="/runs/"]|)
     end
 
     test "one who may not take an item in reads who runs the test, and has no field", %{
@@ -3951,7 +3907,8 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
              "Add a model key on the Model step. The gateway had no model key for the run."},
             {[state: :ended, end_cause: :lost, end_detail: nil],
              %{state: "lost", silenced_at: DateTime.utc_now()}, "silent",
-             "Contact support with run #RUN_NUMBER. The machine stopped sending for 10 minutes."},
+             "The test run was lost, because its machine stopped responding. " <>
+               "Nothing in WORKSPACE needs to change. Press Run the test again."},
             {[state: :ended, end_cause: :run_ended],
              %{state: "failed", exit_code: 1, exited_at: DateTime.utc_now()}, "ended",
              "The test run failed: exit 1. See the run"},
@@ -3976,13 +3933,13 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
              "The test run was cancelled: no longer needed. See the run"}
           ] do
         Repo.delete_all(from r in Run, where: r.workspace_id == ^scope.workspace.id)
-        run = test_run!(item, changes, run_attrs)
+        test_run!(item, changes, run_attrs)
         {:ok, lv, _html} = live(conn, test_path(scope))
 
         assert has_element?(lv, "#set-up-test-failed[data-cause=#{cause}]")
 
         assert words(lv, "#set-up-test-failed") ==
-                 String.replace(line, "RUN_NUMBER", to_string(run.number))
+                 String.replace(line, "WORKSPACE", scope.workspace.name)
 
         refute has_element?(lv, "#set-up-test-preparation")
         assert has_element?(lv, "#set-up-test-run", "Run the test")
@@ -4131,7 +4088,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
             {%{state: "failed", exited_at: now},
              "The test run failed after the session started."},
             {%{state: "lost", reason: "session_lost", exited_at: now},
-             "The test run was lost after the session started: stopped responding."},
+             "The test run was lost, because its machine stopped responding."},
             {%{state: "lost"}, "The test run was lost after the session started."},
             {%{state: "cancelled", reason: "no_longer_needed"},
              "The test run was cancelled after the session started: no longer needed."},

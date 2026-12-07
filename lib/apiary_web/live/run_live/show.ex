@@ -3907,13 +3907,13 @@ defmodule ApiaryWeb.RunLive.Show do
   end
 
   # A run lost at the deadline its attach set for its end (`backstop_at`) was lost however
-  # recently it beat: no heartbeat to count.
+  # recently it beat. Any other attached run the check marked lost stopped beating: its
+  # machine stopped responding, as an exit `session_lost` says it.
   defp state_sentence("lost", %Run{heartbeat_interval_seconds: interval} = run)
        when is_integer(interval) do
     if lost_past_backstop?(run),
       do: gettext("Run lost."),
-      else:
-        gettext("Run lost. No heartbeat for %{seconds} s.", seconds: Format.number(interval * 3))
+      else: gettext("Run lost: %{reason}.", reason: gettext("machine stopped responding"))
   end
 
   defp state_sentence("lost", _run), do: gettext("Run lost.")

@@ -408,6 +408,20 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     :ok
   end
 
+  # The verdict `escalate`, with one point, that `run` pushes.
+  defp escalate!(run) do
+    {:ok, _version} =
+      Stages.Artifacts.push_json(
+        {:run, run},
+        Repo.get!(WorkItem, run.work_item_id),
+        "verdict",
+        %{"verdict" => "escalate", "points" => [%{"text" => "Ask.", "action" => "run_again"}]},
+        stage_id: run.stage_id
+      )
+
+    :ok
+  end
+
   # The end of the session `session` of `run`, as the run reports it.
   defp report!(run, session, state \\ "succeeded"),
     do: Stages.next_session(run, %{session: session, state: state, reason: nil})
@@ -2715,6 +2729,240 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert [line, plan] = fold_rows(view)
       assert untimed(plan) == "plan-the-build · failed"
       assert line =~ ~r/^Attempt 3 \(Run #{registered.number}\) · 1 workflow · round 1 · /
+    end
+
+    for state <- ~w(failed cancelled) do
+      test "a session that pushed passed and then reported #{state} reads #{state}", %{
+        conn: conn,
+        scope: scope
+      } do
+        {work_item, run, registered} =
+          shared_build!(scope, [
+            %{"workflow" => "plan-the-build"},
+            %{"workflow" => "verify-a-ticket"}
+          ])
+
+        :ok = verdict!(run, "passed")
+        assert report!(run, 1, unquote(state)) == :end
+        :ok = exited!(run, registered)
+
+        {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
+
+        assert [_line, plan] = fold_rows(view)
+        assert untimed(plan) == "plan-the-build · #{unquote(state)}"
+      end
+    end
+
+    for state <- ~w(failed cancelled) do
+      test "a session that pushed escalate and then reported #{state} reads did not pass", %{
+        conn: conn,
+        scope: scope
+      } do
+        {work_item, run, registered} =
+          shared_build!(scope, [
+            %{"workflow" => "plan-the-build"},
+            %{"workflow" => "verify-a-ticket"}
+          ])
+
+        :ok = escalate!(run)
+        assert report!(run, 1, unquote(state)) == :end
+        :ok = exited!(run, registered)
+
+        {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
+
+        assert [_line, plan] = fold_rows(view)
+        assert untimed(plan) == "plan-the-build · did not pass"
+      end
+    end
+
+    test "a session that pushed escalate in a run a member cancelled reads cancelled", %{
+      conn: conn,
+      scope: scope
+    } do
+      {work_item, run, registered} =
+        shared_build!(scope, [
+          %{"workflow" => "plan-the-build"},
+          %{"workflow" => "verify-a-ticket"}
+        ])
+
+      :ok = escalate!(run)
+      assert report!(run, 1, "cancelled") == :end
+
+      # A member cancelled the run, which then exits.
+      registered =
+        registered
+        |> Ecto.Changeset.change(
+          cancel_requested_at: DateTime.utc_now(),
+          cancel_requested_by_id: scope.user.id
+        )
+        |> Repo.update!()
+
+      :ok = exited!(run, registered)
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
+
+      assert [_line, plan] = fold_rows(view)
+      assert untimed(plan) == "plan-the-build · cancelled"
+    end
+
+    test "a session that passed in a run a member cancelled reads ended without a verdict", %{
+      conn: conn,
+      scope: scope
+    } do
+      {work_item, run, registered} =
+        shared_build!(scope, [
+          %{"workflow" => "plan-the-build"},
+          %{"workflow" => "verify-a-ticket"}
+        ])
+
+      :ok = verdict!(run, "passed")
+      {:session, %{workflow: "verify-a-ticket"}} = report!(run, 1)
+      assert report!(run, 2, "cancelled") == :end
+
+      # A member cancelled the run, which then exits.
+      registered =
+        registered
+        |> Ecto.Changeset.change(
+          cancel_requested_at: DateTime.utc_now(),
+          cancel_requested_by_id: scope.user.id
+        )
+        |> Repo.update!()
+
+      :ok = exited!(run, registered)
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
+
+      assert [_line, plan, verify] = fold_rows(view)
+      assert untimed(plan) == "plan-the-build · ended without a verdict"
+      assert untimed(verify) == "verify-a-ticket · cancelled"
+    end
+
+    test "a session that passed in a run that then failed reads ended without a verdict", %{
+      conn: conn,
+      scope: scope
+    } do
+      {work_item, run, registered} =
+        shared_build!(scope, [
+          %{"workflow" => "plan-the-build"},
+          %{"workflow" => "verify-a-ticket"}
+        ])
+
+      :ok = verdict!(run, "passed")
+      {:session, %{workflow: "verify-a-ticket"}} = report!(run, 1)
+
+      # The run fails in verify-a-ticket's session.
+      registered
+      |> Ecto.Changeset.change(
+        state: "failed",
+        exit_state: "failed",
+        exited_at: DateTime.utc_now()
+      )
+      |> Repo.update!()
+
+      run
+      |> Repo.reload!()
+      |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+      |> Repo.update!()
+
+      run.id |> Apiary.Dispatches.Settle.settle() |> Apiary.Dispatches.broadcast()
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
+
+      assert [_line, plan, _verify] = fold_rows(view)
+      assert untimed(plan) == "plan-the-build · ended without a verdict"
+    end
+
+    test "a session that pushed escalate in a run of the queue that was lost reads failed", %{
+      conn: conn,
+      scope: scope
+    } do
+      {work_item, run, registered} =
+        shared_build!(scope, [
+          %{"workflow" => "plan-the-build"},
+          %{"workflow" => "verify-a-ticket"}
+        ])
+
+      # plan-the-build pushes escalate and fails; then the run of the queue is lost.
+      :ok = escalate!(run)
+      assert report!(run, 1, "failed") == :end
+
+      registered
+      |> Ecto.Changeset.change(state: "failed", exit_state: "lost", exited_at: DateTime.utc_now())
+      |> Repo.update!()
+
+      run
+      |> Repo.reload!()
+      |> Ecto.Changeset.change(state: :ended, end_cause: :lost)
+      |> Repo.update!()
+
+      {:ok, _told} = Repo.transact(fn -> {:ok, Stages.run_ended(run.id)} end)
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
+
+      assert [_line, plan] = fold_rows(view)
+      assert untimed(plan) == "plan-the-build · failed"
+    end
+
+    test "a session that pushed escalate and succeeded in a run that then failed reads did not pass",
+         %{conn: conn, scope: scope} do
+      {work_item, run, registered} =
+        shared_build!(scope, [
+          %{"workflow" => "plan-the-build"},
+          %{"workflow" => "verify-a-ticket"}
+        ])
+
+      # plan-the-build pushes escalate and succeeds; then the run exits failed.
+      :ok = escalate!(run)
+      assert report!(run, 1) == :end
+
+      registered
+      |> Ecto.Changeset.change(
+        state: "failed",
+        exit_state: "failed",
+        exited_at: DateTime.utc_now()
+      )
+      |> Repo.update!()
+
+      run
+      |> Repo.reload!()
+      |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+      |> Repo.update!()
+
+      run.id |> Apiary.Dispatches.Settle.settle() |> Apiary.Dispatches.broadcast()
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
+
+      assert [_line, plan] = fold_rows(view)
+      assert untimed(plan) == "plan-the-build · did not pass"
+    end
+
+    test "the sessions of a run whose end the stage ignores read escalate as did not pass", %{
+      conn: conn,
+      scope: scope
+    } do
+      {work_item, run, _registered} =
+        shared_build!(scope, [
+          %{"workflow" => "plan-the-build"},
+          %{"workflow" => "verify-a-ticket"}
+        ])
+
+      # plan-the-build passes; verify-a-ticket pushes escalate. Then the run of the queue
+      # ends undone, an end the stage runner ignores, with no exit.
+      :ok = verdict!(run, "passed")
+      {:session, %{workflow: "verify-a-ticket"}} = report!(run, 1)
+      :ok = escalate!(run)
+      assert report!(run, 2) == :end
+
+      run
+      |> Repo.reload!()
+      |> Ecto.Changeset.change(state: :ended, end_cause: :undone)
+      |> Repo.update!()
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
+
+      assert [_line, plan, verify] = fold_rows(view)
+      assert untimed(plan) == "plan-the-build · ended without a verdict"
+      assert untimed(verify) == "verify-a-ticket · did not pass"
     end
 
     test "a session that reported cancelled reads cancelled", %{conn: conn, scope: scope} do

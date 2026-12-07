@@ -644,8 +644,10 @@ defmodule Apiary.Runs.Projector do
   # its claim gave no build. Only that pass stores it: a later pass, with a second report or
   # without one, and a rebuild of the projection (`rebuild/1`) store nothing, so an image
   # cleared since because the registry lost it (`Apiary.Environments.forget_image/3`) is
-  # not stored again. A failure is logged by run and the kind of the error, and the image
-  # is not stored.
+  # not stored again. The same transaction ends the run's build, so the runs held on it
+  # are given the image from its commit. A failure is logged by run and the kind of the
+  # error, and the image is not stored; the lost-run check records the report later, or
+  # the run's end does (`Apiary.Dispatches.Built`, The build is over).
   defp record_built(%Run{id: id, dispatch_run_id: dispatch_run_id} = run, first, last)
        when is_binary(dispatch_run_id) do
     counted =

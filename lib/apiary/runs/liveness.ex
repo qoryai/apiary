@@ -47,6 +47,9 @@ defmodule Apiary.Runs.Liveness do
   exit stored. So before the rules, every check projects the runs that have events
   unprojected for more than ten seconds, at most 100 runs a check, oldest first. It
   also runs once when the process starts, which is when a restarted node finds them.
+  Then every check records the image reports of the building runs still handed over
+  whose build is not over, received more than ten seconds before, as no projection
+  recorded them.
 
   Each rule is one `UPDATE … WHERE`, so several nodes ticking at once do not disagree:
   the row is changed by whichever gets there first and the other matches nothing. No
@@ -74,7 +77,7 @@ defmodule Apiary.Runs.Liveness do
 
   require Logger
 
-  alias Apiary.Dispatches.{Queued, RunEnd, Settle}
+  alias Apiary.Dispatches.{Built, Queued, RunEnd, Settle}
   alias Apiary.Repo
   alias Apiary.Runs
   alias Apiary.Runs.{Event, Projector, Run}
@@ -108,6 +111,7 @@ defmodule Apiary.Runs.Liveness do
   # not read (`Apiary.Stages.sweep/3`). The runs lost, and the `cursors` of the next tick.
   defp check(now, cursors) do
     sweep(now)
+    :ok = Built.sweep(DateTime.add(now, -@sweep_after, :second))
     lost = mark(running_silent(now), now) ++ mark(pending_silent(now), now)
     Enum.each(lost, &Runs.broadcast_changed/1)
     # Then the queued runs whose run of the queue a node of the previous release ended

@@ -90,7 +90,6 @@ defmodule ApiaryWeb.RunApiStubs do
 
     defdelegate type(workspace, name), to: Apiary.Artifacts
     defdelegate get_version!(id), to: Apiary.Artifacts
-    defdelegate newest(work_item, type, name), to: Apiary.Artifacts
     defdelegate open_file(file), to: Apiary.Artifacts
 
     def push(actor, work_item, type, files, opts) do

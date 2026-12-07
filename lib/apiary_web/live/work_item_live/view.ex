@@ -498,11 +498,15 @@ defmodule ApiaryWeb.WorkItemLive.View do
       outcome: entry.outcome,
       end_cause: entry.end_cause,
       end_detail: entry.end_detail,
-      wrote: entry[:wrote]
+      wrote: entry[:wrote],
+      agent_not_started: entry[:agent_not_started] == true
     }
 
+  defp event_fields(%{kind: :lost} = entry, _row, _names, ctx),
+    do: %{run: run_ref(entry.run, ctx), machine_lost: entry[:machine_lost] == true}
+
   defp event_fields(%{kind: kind} = entry, _row, _names, ctx)
-       when kind in [:lost, :time_limit, :cancelled, :explore_again],
+       when kind in [:time_limit, :cancelled, :explore_again],
        do: %{run: run_ref(entry.run, ctx)}
 
   defp event_fields(%{kind: :answered} = entry, _row, _names, ctx),

@@ -1059,12 +1059,25 @@ defmodule ApiaryWeb.OverviewComponents do
   defp port_words(%{port: nil}), do: ""
   defp port_words(%{port: port}), do: ":#{port}"
 
-  # A run Apiary marked lost when nothing was heard, which a heartbeat still revives, or one
-  # whose exit said it was lost (`Apiary.Runs.Fold`): the session stopped responding, or the
-  # run's end was never recorded. Only the second has an exit time.
-  defp lost_words(%{exited_at: nil}), do: gettext("Lost, never posted its exit")
-  defp lost_words(%{reason: "session_lost"}), do: gettext("Lost, stopped responding")
+  # A run marked lost when nothing was heard, which a heartbeat still revives, or one
+  # whose exit said it was lost (`Apiary.Runs.Fold`): its machine stopped responding, or
+  # the run's end was never recorded. Only the second has an exit time. A run the check
+  # marked for its silence, or for three heartbeat intervals, stopped responding too; one
+  # past its deadline or never attached never posted its exit.
+  defp lost_words(%{exited_at: nil} = run) do
+    if machine_silent?(run),
+      do: gettext("Lost, machine stopped responding"),
+      else: gettext("Lost, never posted its exit")
+  end
+
+  defp lost_words(%{reason: "session_lost"}), do: gettext("Lost, machine stopped responding")
   defp lost_words(_run), do: gettext("Lost, end not recorded")
+
+  # Whether the lost-run check marked `run`, which has no exit, because its machine sent
+  # nothing: for its silence, or for three heartbeat intervals, and not past its deadline
+  # or never attached (`lost_tip/1`).
+  defp machine_silent?(run),
+    do: silenced?(run) or not (lost_past_backstop?(run) or lost_unattached?(run))
 
   # A run lost with no exit, by the rule the lost-run check applied (`Apiary.Runs.Liveness`),
   # told from the stored run alone: ended for a silence of 600 s, which frees its slot
@@ -1075,8 +1088,9 @@ defmodule ApiaryWeb.OverviewComponents do
   defp lost_tip(%{exited_at: nil} = run) do
     cond do
       silenced?(run) ->
-        gettext(
-          "Qory Apiary received nothing from the run for 10 minutes, so it marked the run lost and freed its slot. The run may still be running; only its exit changes this record now."
+        unchanged(
+          gettext("The run's machine sent nothing for 10 minutes, so the run was marked lost."),
+          run
         )
 
       lost_past_backstop?(run) ->
@@ -1091,13 +1105,21 @@ defmodule ApiaryWeb.OverviewComponents do
         )
 
       true ->
-        gettext(
-          "Nothing was heard for three heartbeat intervals. The run may still be going; the record is not."
-        )
+        gettext("The run's machine stopped responding. If it responds again, the run goes on.")
     end
   end
 
+  defp lost_tip(%{reason: "session_lost"} = run),
+    do: unchanged(gettext("The run's machine stopped responding during the run."), run)
+
   defp lost_tip(_run), do: gettext("The run's end was not recorded; how it went is not known.")
+
+  # `line`, then that nothing in the run's target needs to change; `line` alone for a run
+  # with no target.
+  defp unchanged(line, %{target_path: target}) when is_binary(target),
+    do: line <> " " <> gettext("Nothing in %{target} needs to change.", target: target)
+
+  defp unchanged(line, _run), do: line
 
   defp lost_past_backstop?(%{lost_at: %DateTime{} = lost_at, attached_at: %DateTime{}} = run),
     do: Apiary.Runs.Liveness.past_backstop?(run, lost_at)
@@ -2290,10 +2312,7 @@ defmodule ApiaryWeb.OverviewComponents do
     doc: "the ready pool, else the first pool that serves the workspace's runs, or nil"
 
   attr :machine, :string, default: nil, doc: "the name of the machine a lost run ran on"
-
-  attr :run_link, :string,
-    default: nil,
-    doc: "the run page's path, where the reader may read runs, for the run's number to link"
+  attr :workspace, :string, default: nil, doc: "the workspace's name"
 
   def test_failed(%{cause: cause, preparation: %{stopped: %{} = stopped}} = assigns)
       when cause in [:ended, :silent] do
@@ -2301,14 +2320,14 @@ defmodule ApiaryWeb.OverviewComponents do
       assign(assigns,
         step: Preparation.stopped_step(assigns.preparation),
         what: ApiaryWeb.PreparationComponents.cause_what(stopped),
-        fix: ApiaryWeb.Support.stored_line(stopped.fix)
+        fix: stopped.fix && ApiaryWeb.Support.stored_line(stopped.fix)
       )
 
     ~H"""
     <.rich text={rich_gettext("The test run stopped at %{step}.", step: {:part, :step})}>
       <:part name={:step}><.external_text text={@step} /></:part>
     </.rich>
-    <.rich text={@what} /> <.rich text={@fix} />
+    <.rich text={@what} /> <.rich :if={@fix} text={@fix} />
     <.link id="set-up-test-preparation" navigate={@path <> "#prepare-machine"} class="q-link">
       {gettext("Open the run's steps")}
     </.link>
@@ -2439,19 +2458,22 @@ defmodule ApiaryWeb.OverviewComponents do
        when not is_nil(id) and is_binary(machine),
        do:
          gettext(
-           "Check on the Machines page that %{machine} is running. It stopped sending for 10 minutes.",
+           "Check on the Machines page that %{machine} is running, then press Run the test. The machine stopped responding during the test run.",
            machine: machine
          )
 
-  defp failed_line(:silent, %{run: run} = assigns) do
-    number = Apiary.Runs.Run.number_ref(run)
+  defp failed_line(:silent, %{workspace: workspace}) when is_binary(workspace),
+    do:
+      gettext(
+        "The test run was lost, because its machine stopped responding. Nothing in %{workspace} needs to change. Press Run the test again.",
+        workspace: workspace
+      )
 
-    rich_gettext(
-      "%{contact_support} with run %{run}. The machine stopped sending for 10 minutes.",
-      contact_support: ApiaryWeb.Support.rich(),
-      run: if(assigns[:run_link], do: {:link, assigns.run_link, number}, else: number)
-    )
-  end
+  defp failed_line(:silent, _assigns),
+    do:
+      gettext(
+        "The test run was lost because its machine stopped responding. Press Run the test again."
+      )
 
   # How a test run's run ended, as the run page's header shows its state and reason
   # (`ApiaryWeb.RunComponents.exit_note/1`), after the session started where it did. A
@@ -2474,9 +2496,13 @@ defmodule ApiaryWeb.OverviewComponents do
         )
 
       _none ->
-        session? = match?(%{session_started_at: %DateTime{}}, preparation)
-        reason = if is_nil(code), do: exit_note(run)
-        ended_line(run.state, session?, reason)
+        if run.state == "lost" and run.reason == "session_lost" do
+          gettext("The test run was lost, because its machine stopped responding.")
+        else
+          session? = match?(%{session_started_at: %DateTime{}}, preparation)
+          reason = if is_nil(code), do: exit_note(run)
+          ended_line(run.state, session?, reason)
+        end
     end
   end
 
