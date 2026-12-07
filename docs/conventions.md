@@ -74,21 +74,23 @@ when it adds a feature. `Apiary.DataCase` and `ApiaryWeb.ConnCase` accept a list
 `use ExUnit.Case` alone adds `@before_compile Apiary.TestSetup` after it. Without it, in a run
 with a feature off, ExUnit logs an ArgumentError, leaves every test of the module out of the
 result, and `mix test` exits 0. A row of `ApiaryWeb.RefusalsCase` takes
-`needs:` in the same way. The core's suite checks `Apiary.TestSetup.unhooked/0` for such modules.
+`needs:` in the same way. The core's suite checks `Apiary.TestSetup.unhooked/0` for such modules,
+in a test tagged `:every_test_file`: `mix test --partitions` loads one part's test files, so CI
+also runs that test in a run that loads every test file.
 
 CI runs every test once, with every feature on, and runs only the tests tagged
 `@tag :feature_sets` again, under `QORY_FEATURES=observability,security`,
 `QORY_FEATURES=observability,security,managed_organisations` and
-`QORY_FEATURES=observability` (`mix test --only feature_sets`). Tag a test `:feature_sets`
-(or `@describetag`, `@moduletag`) when it reads the instance's features, in its body, a
-`setup` or a helper: `Apiary.Features.on?/1`, `enabled/0`, `visible?/2` or `hidden_of/1`,
-`ApiaryWeb.Features.on?/1`, `Apiary.TestSetup.off/0`, or `Application.get_env/2`,
+`QORY_FEATURES=observability` (`mix test --only feature_sets --only every_test_file`). Tag a
+test `:feature_sets` (or `@describetag`, `@moduletag`) when it reads the instance's features,
+in its body, a `setup` or a helper: `Apiary.Features.on?/1`, `enabled/0`, `visible?/2` or
+`hidden_of/1`, `ApiaryWeb.Features.on?/1`, `Apiary.TestSetup.off/0`, or `Application.get_env/2`,
 `fetch_env/2` or `fetch_env!/2` of `:features`. A test tagged `with_features:` runs once,
 in the run with every feature on, under the features it lists, and takes no tag. So does a
 test whose `needs:` lists a feature of the guard's `@once`, which the three other runs
 leave off. No CI run uses `all`: the suite's registry address (`config/test.exs`) makes `all`
-every feature, the set of the first run. The guard does not count a `put_env` of the
-features or `without_registry` as setting them, because `without_registry` keeps the set's
+every feature, the set of the run with every feature on. The guard does not count a `put_env`
+of the features or `without_registry` as setting them, because `without_registry` keeps the set's
 other features: a test that reads them after either takes the tag. The guard
 `test/apiary/feature_sets_tag_test.exs` fails for a test that reads the features with
 neither the tag, `with_features:` nor a feature of `@once` in its `needs:`; for a tagged

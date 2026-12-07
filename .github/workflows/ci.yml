@@ -123,16 +123,17 @@ jobs:
   # feature_sets legs, which load every test file, run it too.
   #
   # The weekly run, and a run started by hand, run the whole suite under each of the three
-  # sets, in 4 parts each: 12 legs, to find a test that reads the features and lacks the
-  # tag.
+  # sets, in 4 parts each, to find a test that reads the features and lacks the tag; and
+  # the test tagged :every_test_file in one more leg: 13 legs.
   #
   # A leg's database is apiary_test followed by MIX_TEST_PARTITION (config/test.exs): the
-  # part's number, or 2, 4 and 3 for the feature_sets legs. A leg drops its database as its
+  # part's number, 2, 4 and 3 for the feature_sets legs, and 5 for the :every_test_file
+  # leg. A leg drops its database as its
   # suite ends (test/support/test_database.ex), and the step "Check that the test database
   # was dropped" fails if it is still there. A failed leg cancels no other leg, so one run
   # shows every failure. The job "Elixir tests" passes only when every leg passed.
   test:
-    name: "${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'next') && 'Elixir tests leg · checked by the push run' || format('Elixir tests ({0})', matrix.args && format('{0}, feature_sets', matrix.features) || format('{0}, part {1} of 4', matrix.features || 'every feature', matrix.partition)) }}"
+    name: "${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'next') && 'Elixir tests leg · checked by the push run' || format('Elixir tests ({0})', matrix.leg || format('{0}, part {1} of 4', matrix.features || 'every feature', matrix.partition)) }}"
     if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'next') }}
     runs-on: ubuntu-latest
     strategy:
@@ -140,7 +141,7 @@ jobs:
       matrix:
         features: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["observability,security", "observability,security,managed_organisations", "observability"]' || '[""]') }}
         partition: [1, 2, 3, 4]
-        include: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '[]' || '[{"features":"observability,security","partition":2,"args":"--only feature_sets --only every_test_file"}, {"features":"observability,security,managed_organisations","partition":4,"args":"--only feature_sets --only every_test_file"}, {"features":"observability","partition":3,"args":"--only feature_sets --only every_test_file"}]') }}
+        include: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '[{"leg":"every test file","features":"observability","partition":5,"args":"--only every_test_file"}]' || '[{"leg":"observability,security, feature_sets","features":"observability,security","partition":2,"args":"--only feature_sets --only every_test_file"}, {"leg":"observability,security,managed_organisations, feature_sets","features":"observability,security,managed_organisations","partition":4,"args":"--only feature_sets --only every_test_file"}, {"leg":"observability, feature_sets","features":"observability","partition":3,"args":"--only feature_sets --only every_test_file"}]') }}
     services:
       postgres:
         image: ghcr.io/qoryai/ci-images:postgres-18@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336
