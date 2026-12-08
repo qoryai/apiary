@@ -907,7 +907,8 @@ value changes, because the work item enters or passes the marked stage, moves ba
 it, or is assigned to a process version whose mark is elsewhere, Qory Apiary writes the
 entry of the newest sent version of each change again, later in the feed. The entry
 written again has the same members, with the new `handed_over`, and its `previous` has
-the entry's `title` and the newest `address` that the adapter reported for the version.
+the entry's `title` and the newest `address` that the adapter reported for the change,
+for this version or an earlier one.
 Qory Apiary writes it only after it has the adapter's reply or failure report for the
 entry before it. A value that changes more than once while it waits is written once, with
 its newest value, and not at all when that value equals the value last written. The

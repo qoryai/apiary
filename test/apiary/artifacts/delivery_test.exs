@@ -126,7 +126,7 @@ defmodule Apiary.Artifacts.DeliveryTest do
     end
   end
 
-  describe "previous_address/1" do
+  describe "previous_address/2" do
     test "is nil for the first version of the artifact", %{artifact: artifact} do
       assert Delivery.previous_address(version!(artifact, 1)) == nil
     end

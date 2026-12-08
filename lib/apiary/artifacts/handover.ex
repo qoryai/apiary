@@ -35,8 +35,9 @@ defmodule Apiary.Artifacts.Handover do
   # Otherwise it reads the entry from the adapter's feed and writes it again, later in the
   # feed: the same members, with `handed_over` the fact, `must_understand`
   # `["/handed_over"]` (`Apiary.Artifacts.ChangeEntry.must_understand/0`), and `previous`
-  # the entry's `title` and the version's address, the `address` of its newest reply that
-  # has one. The version is `sent` again, with the new number and fact; its reply stays,
+  # the entry's `title` and the newest address that the adapter reported for the change
+  # request, from a reply to this version or to an earlier one
+  # (`Apiary.Artifacts.Delivery.previous_address/2`). The version is `sent` again, with the new number and fact; its reply stays,
   # and its failure is cleared. The work item's trail gets the entry
   # `change_request.hand_over`, by the instance.
   #
@@ -167,12 +168,13 @@ defmodule Apiary.Artifacts.Handover do
   end
 
   # The entry written again: the same members, with `handed_over` the fact and `previous`
-  # the title of the entry it repeats and the version's address, each where there is one.
+  # the title of the entry it repeats and the change request's newest address, each where
+  # there is one.
   defp copy(data, version, fact) do
     previous =
       %{}
       |> put_given("title", data["title"])
-      |> put_given("address", address(version.delivery_reply))
+      |> put_given("address", address(Delivery.previous_address(version, written_again: true)))
 
     data
     |> Map.put("kind", "change_request")
@@ -182,14 +184,14 @@ defmodule Apiary.Artifacts.Handover do
     |> then(&if(previous == %{}, do: &1, else: Map.put(&1, "previous", previous)))
   end
 
-  defp address(%{"address" => %{} = address}) do
+  defp address(%{} = address) do
     case Map.take(address, ["url", "ref"]) do
       taken when taken == %{} -> nil
       taken -> taken
     end
   end
 
-  defp address(_reply), do: nil
+  defp address(_none), do: nil
 
   defp put_given(map, _key, nil), do: map
   defp put_given(map, key, value), do: Map.put(map, key, value)

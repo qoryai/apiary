@@ -62,7 +62,7 @@ defmodule Apiary.Artifacts.Delivery do
   # `FOR UPDATE` first, and then write the entry again where the work item's handover
   # changed while the entry waited for its reply (`Apiary.Artifacts.Handover.sync/1`).
 
-  import Ecto.Query, only: [from: 2]
+  import Ecto.Query, only: [dynamic: 2, from: 2]
 
   require Logger
 
@@ -80,7 +80,7 @@ defmodule Apiary.Artifacts.Delivery do
   @line ~r/\A(?:[^\p{Cc}\p{Cf}\x{2028}\x{2029}]|[\x{200C}\x{200D}])*\z/u
 
   @doc """
-  previous_address/1 is the address of `version`'s previous delivery, the `address` of the
+  previous_address/2 is the address of `version`'s previous delivery, the `address` of the
   adapter's newest reply for the same target and type, for the entry's `previous.address`:
   a map as the adapter sent it, or nil when no other version of the artifact has a reply,
   or when the newest reply has no address (a reply for an entry that asked for no change).
@@ -89,13 +89,24 @@ defmodule Apiary.Artifacts.Delivery do
   `inserted_at` of its version. A version with a reply and no `delivery_at` is older than
   every version with one. The version itself is left out. It reads the versions of the
   artifact by `artifact_id`, which the unique index on `artifact_id` and `number` serves.
+
+  With `written_again: true`, for the entry of `version` written again
+  (`Apiary.Artifacts.Handover`), it is the newest address that the adapter reported for
+  the change request: the version's own reply counts, and the newest reply that has an
+  address gives it.
   """
-  @spec previous_address(Version.t()) :: map | nil
-  def previous_address(%Version{id: id, artifact_id: artifact_id}) do
+  @spec previous_address(Version.t(), keyword) :: map | nil
+  def previous_address(%Version{id: id, artifact_id: artifact_id}, opts \\ []) do
+    which =
+      if Keyword.get(opts, :written_again, false),
+        do: dynamic([v], fragment("jsonb_typeof(? -> 'address') = 'object'", v.delivery_reply)),
+        else: dynamic([v], v.id != ^id)
+
     reply =
       Repo.one(
         from v in Version,
-          where: v.artifact_id == ^artifact_id and v.id != ^id and not is_nil(v.delivery_reply),
+          where: v.artifact_id == ^artifact_id and not is_nil(v.delivery_reply),
+          where: ^which,
           order_by: [desc_nulls_last: v.delivery_at, desc: v.inserted_at],
           limit: 1,
           select: v.delivery_reply
@@ -375,7 +386,7 @@ defmodule Apiary.Artifacts.Delivery do
 
   # The entry's `previous`: the title of the newest earlier version of the artifact that has
   # an entry in the adapter's feed, from its stored content, and the address of the newest
-  # reply (`previous_address/1`); nil where neither is there. Where the store cannot read
+  # reply (`previous_address/2`); nil where neither is there. Where the store cannot read
   # that version's file, the title is left out, with a warning in the log: an adapter keeps
   # the current title of a change request whose entry has none.
   defp previous(version, schema) do

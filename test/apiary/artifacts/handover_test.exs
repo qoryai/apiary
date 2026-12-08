@@ -385,6 +385,25 @@ defmodule Apiary.Artifacts.HandoverTest do
       assert %{delivery: :sent, delivery_failure: nil, delivery_detail: nil} = stored(version)
     end
 
+    test "names the address the adapter reported for an earlier version", ctx do
+      {work_item, version} = approved!(ctx)
+      settle!(ctx, version)
+      work_item = move!(ctx, work_item, @explore)
+
+      next = pushed_at_stage!(ctx, work_item)
+      assert %{data: sent} = List.last(changes(ctx))
+      assert sent["change_request_id"] == next.public_id
+      assert sent["previous"]["address"] == @created["address"]
+      assert {:ok, :stored} = failure!(ctx, next)
+
+      _work_item = move!(ctx, work_item, @review)
+
+      assert %{data: copy} = List.last(changes(ctx))
+      assert copy["change_request_id"] == next.public_id
+      assert copy["handed_over"] == true
+      assert copy["previous"]["address"] == @created["address"]
+    end
+
     test "takes the reply or the failure report of the entry written again", ctx do
       {_work_item, version} = approved!(ctx)
       {:ok, :stored} = reply!(ctx, version)
