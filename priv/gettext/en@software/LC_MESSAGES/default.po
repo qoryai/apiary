@@ -11867,6 +11867,11 @@ msgstr ""
 msgid "Handed to %{tool}, path %{path}"
 msgstr ""
 
+#: lib/apiary_web/live/stages_live/words.ex
+#, elixir-autogen, elixir-format
+msgid "Hands the change over for review."
+msgstr ""
+
 #: lib/apiary_web/components/set_up_components.ex
 #: lib/apiary_web/components/settings_components.ex
 #, elixir-autogen, elixir-format

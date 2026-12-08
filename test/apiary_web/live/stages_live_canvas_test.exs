@@ -150,6 +150,22 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
     assert label.("Ship it!") == "Shape. Ship it! No workflow. Gate: a member approves"
   end
 
+  test "a stage with hands_over has the handover line, and a stage without has none" do
+    doc = document()
+    build = Enum.find(doc["stages"], &(&1["name"] == "Build"))
+    marked = Draft.update_stage(doc, build["id"], &Map.put(&1, "hands_over", true))
+    stages = Canvas.view(marked, :view).stages
+
+    build = Enum.find(stages, &(&1.name == "Build"))
+    assert build.hands_over == "Hands the change over for review."
+    assert build.label =~ ~r/\ABuild\. Hands the change over for review\. /
+
+    # Only the marked stage has the line; the stages after it are handed over too, but
+    # draw nothing.
+    for stage <- stages, stage.name != "Build", do: refute(Map.has_key?(stage, :hands_over))
+    refute Enum.any?(Canvas.view(doc, :view).stages, &Map.has_key?(&1, :hands_over))
+  end
+
   describe "lanes" do
     # Explore offers Standard and Fast track. Shape is skipped on Fast track and has no
     # workflow. Build runs a loop on Standard and one workflow on Fast track. Verify runs the

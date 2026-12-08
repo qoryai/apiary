@@ -94,8 +94,10 @@ export const estimateHeight = data => {
   const under = line => (line ? CONDITION_GAP + CONDITION_LINE : 0)
   const description = data?.description ? [descriptionLines(data.description) * DESCRIPTION_LINE] : []
   const condition = data?.condition ? [CONDITION_LINE] : []
+  const handsOver = data?.hands_over ? [CONDITION_LINE] : []
   const rows = [
     ...condition,
+    ...handsOver,
     ...description,
     lanesHeight(data?.lanes || []),
     LINE + under(data?.offers),
@@ -213,6 +215,7 @@ export const layout = (view, heights = {}) => {
     name: text(stage.name),
     description: text(stage.description),
     condition: text(stage.condition),
+    hands_over: text(stage.hands_over),
     offers: text(stage.offers),
     lanes: (Array.isArray(stage.lanes) ? stage.lanes : []).map(lane),
     gate: text(stage.gate),
