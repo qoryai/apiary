@@ -450,4 +450,116 @@ defmodule Apiary.Artifacts.HandoverTest do
       assert length(changes(ctx)) == 1
     end
   end
+
+  # The work item's ticket and the connection it came through, as a take in again needs.
+  defp ticket(work_item), do: Repo.get!(Apiary.Sources.Item, work_item.item_id)
+
+  defp connection(ctx), do: Repo.get!(Apiary.Adapters.Connection, ctx.collection.connection_id)
+
+  # The work item, closed, taken in again in a new workspace of the organisation.
+  defp moved!(ctx, work_item) do
+    there =
+      workspace_scope(ctx.scope.user, workspace_fixture(ctx.scope.organisation, "Other site"))
+
+    %{work_item: moved} =
+      moved_work_item_fixture(ctx.scope, work_item, ticket(work_item), connection(ctx), there)
+
+    moved = reload(moved)
+    assert moved.workspace_id == there.workspace.id
+    moved
+  end
+
+  # The work item, closed, taken in again in its workspace: it enters Explore again.
+  defp taken_in_again!(ctx, work_item) do
+    {:ok, _closed} = Apiary.WorkItems.close(ctx.scope, reload(work_item))
+    {:ok, again} = Apiary.WorkItems.take_in_again(ctx.scope, ticket(work_item).public_id)
+    again = reload(again)
+    assert again.stage_id == @explore
+    again
+  end
+
+  describe "the entry written again after a take in again" do
+    # The target's row is gone, so the version has no `delivery_target_id` and the take
+    # in again into another workspace may move it.
+    test "into another workspace records target_removed when the target's row is gone, and the take in again stands",
+         ctx do
+      {work_item, version} = approved!(ctx)
+      {:ok, :stored} = reply!(ctx, version)
+      {:ok, :stored} = reply!(ctx, version)
+
+      {1, _rows} = Repo.delete_all(from(t in Target, where: t.id == ^ctx.target_id))
+
+      moved = moved!(ctx, work_item)
+
+      assert moved.state == :exploring
+      assert length(changes(ctx)) == 2
+
+      assert %{delivery: :failed, delivery_failure: :target_removed, delivery_handed_over: true} =
+               stored(version)
+
+      assert [{:instance, %{"handed_over" => true}}] = handovers(moved)
+    end
+
+    test "in the same workspace says false at Explore, and an undo puts back true", ctx do
+      {work_item, version} = approved!(ctx)
+      {:ok, :stored} = reply!(ctx, version)
+      {:ok, :stored} = reply!(ctx, version)
+
+      again = taken_in_again!(ctx, work_item)
+
+      assert [_first, _true, %{data: %{"handed_over" => false}}] = changes(ctx)
+      assert %{delivery: :sent, delivery_handed_over: false} = stored(version)
+
+      # The reply to the false entry writes nothing: the fact is still false.
+      {:ok, :stored} = reply!(ctx, version)
+      assert length(changes(ctx)) == 3
+
+      {:ok, back} = Apiary.WorkItems.undo(ctx.scope, again)
+      assert reload(back).stage_id == @review
+
+      assert [_first, _true, _false, %{data: %{"handed_over" => true} = copy}] = changes(ctx)
+      assert copy["previous"]["address"] == @created["address"]
+      assert %{delivery: :sent, delivery_handed_over: true} = stored(version)
+
+      assert [
+               {:instance, %{"handed_over" => true}},
+               {:instance, %{"handed_over" => false}},
+               {:instance, %{"handed_over" => true}}
+             ] = handovers(back)
+    end
+
+    test "and its undo write nothing where the stage put back says what the entry said",
+         ctx do
+      {work_item, version} = approved!(ctx)
+      work_item = move!(ctx, work_item, @explore)
+      {:ok, :stored} = reply!(ctx, version)
+
+      again = taken_in_again!(ctx, work_item)
+      {:ok, back} = Apiary.WorkItems.undo(ctx.scope, again)
+
+      assert reload(back).stage_id == @explore
+      assert [_first] = changes(ctx)
+      assert %{delivery: :delivered, delivery_handed_over: false} = stored(version)
+      assert handovers(back) == []
+    end
+
+    test "an undo records target_removed when the collection ended, and the undo stands", ctx do
+      {work_item, version} = approved!(ctx)
+      {:ok, :stored} = reply!(ctx, version)
+      {:ok, :stored} = reply!(ctx, version)
+      again = taken_in_again!(ctx, work_item)
+      {:ok, :stored} = reply!(ctx, version)
+
+      {1, _rows} =
+        Repo.update_all(from(c in Collection, where: c.id == ^ctx.collection.id),
+          set: [ended_at: DateTime.utc_now(), ended_reason: :not_listed]
+        )
+
+      {:ok, back} = Apiary.WorkItems.undo(ctx.scope, again)
+
+      assert reload(back).stage_id == @review
+      assert length(changes(ctx)) == 3
+      assert %{delivery: :failed, delivery_failure: :target_removed} = stored(version)
+    end
+  end
 end
