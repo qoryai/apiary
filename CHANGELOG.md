@@ -524,11 +524,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   changes until support fixes it." A process with no such schema saves.
 <!-- /feature -->
 <!-- feature: workflow_model -->
-- The gate card of a stage starts with the draft of the work item's newest submission,
-  the type in `submit.type` of a process version saved with a submit step, one line per
-  repository that has one: “Submission: the draft in example/shop”, a link that opens
-  the draft in a new tab. A submission with no draft, a draft with no number or a link
-  that is not `https` shows no line.
+- The gate card of a stage starts with the pull request of the work item's newest
+  submission, the type in `submit.type` of a process version saved with a submit step, one
+  line per repository that has one: “Submission: the pull request in example/shop”, a link
+  that opens the pull request in a new tab. A submission with no pull request, a pull
+  request with no number or a link that is not `https` shows no line.
 - The tab of a stage with a `verification` output, such as Verify, shows the run's
   verification as a table of the acceptance criteria with the columns Criterion, State
   and Evidence and the states Met and Not met, another state as the run wrote it; the
@@ -589,9 +589,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   first, then the points, then the note and Run another round. A line under each action
   says what it does: under **Switch to `<track>`**, the stage it starts and the stages after
   it that run on the track; under **Run another round**, the entry it runs again; under
-  **Close**, "Ends the work item. No draft is sent." These texts are drafts. A refused
-  switch to a track that the gate does not offer names the gate that recorded the track.
-  One component takes a run and lists its versions, so another page can show them.
+  **Close**, "Ends the work item. No pull request is opened or updated." A refused switch
+  to a track that the gate does not offer names the gate that recorded the track. One
+  component takes a run and lists its versions, so another page can show them.
 - A `diff` code block in a run's Markdown shows as a diff box with the file and the count of
   changed lines, on every page that renders a run's Markdown. In the block "What the run
   needs from you" and in the text of the frames of a stage's tab, the headings of the

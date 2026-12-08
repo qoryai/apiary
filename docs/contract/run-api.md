@@ -915,14 +915,14 @@ A run cannot withdraw a name of a delivered type. No one edits or deletes a type
 Artifact types page while the current process version, or a version in use, marks it
 `deliver` or has its entry with a JSON Schema: the page shows it as Set by the harness.
 
-## The drafts the pages show
+## The change requests the pages show
 
 The gate card and the Workflow tab of a work item whose process version has a `submit`
-step, saved before Qory Apiary dropped that step, show the drafts of the newest version
-of the type in `submit.type`. They read each entry of its `repositories`, at most 20, with
-`system`, `path`, `commit` (40 or 64 lowercase hex characters) and `draft`: `{number, url,
-title}`, with `number` a positive integer and `url` an `https` address. They show no draft
-for any other form.
+step, saved before Qory Apiary dropped that step, show the change requests of the newest
+version of the type in `submit.type`. They read each entry of its `repositories`, at most
+20, with `system`, `path`, `commit` (40 or 64 lowercase hex characters) and `draft`:
+`{number, url, title}`, with `number` a positive integer and `url` an `https` address. They
+show no change request for any other form.
 
 ## POST verdict
 
