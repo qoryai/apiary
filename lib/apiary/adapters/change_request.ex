@@ -33,7 +33,7 @@ defmodule Apiary.Adapters.ChangeRequest do
   """
   @spec validate(term) :: :ok | {:error, map}
   def validate(entry) do
-    case JSV.validate(copy_defined(entry), root(), cast: false) do
+    case JSV.validate(entry, root(), cast: false) do
       {:ok, _entry} -> data_size(entry["data"])
       {:error, %JSV.ValidationError{} = error} -> {:error, Schema.summary(error)}
     end
@@ -47,16 +47,6 @@ defmodule Apiary.Adapters.ChangeRequest do
         {:error,
          %{valid: false, count: 1, errors: [%{kind: :maxBytes, instanceLocation: "#/data"}]}}
   end
-
-  # shortcut: the copy of `changes.schema.json` predates `handed_over`, so its
-  # `must_understand` refuses the pointer `/handed_over` that every entry carries
-  # (`Apiary.Artifacts.ChangeEntry.must_understand/0`). The check leaves out a
-  # `must_understand` of exactly that pointer; replace when the copy moves to a contract
-  # commit that defines `handed_over`.
-  defp copy_defined(%{"must_understand" => ["/handed_over"]} = entry),
-    do: Map.delete(entry, "must_understand")
-
-  defp copy_defined(entry), do: entry
 
   @doc "The most bytes the `data` of an entry has, serialized."
   @spec max_data() :: pos_integer

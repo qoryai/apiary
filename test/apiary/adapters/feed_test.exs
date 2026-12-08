@@ -75,13 +75,6 @@ defmodule Apiary.Adapters.FeedTest do
     %{page | changes: Enum.map(page.changes, &(&1 |> Jason.encode!() |> Jason.decode!()))}
   end
 
-  # A change of a fixture as this writer writes it: a change_request entry with
-  # `handed_over`, false where the copy of the contract's fixtures has none.
-  defp handed_over(%{"kind" => "change_request"} = change),
-    do: Map.put_new(change, "handed_over", false)
-
-  defp handed_over(change), do: change
-
   defp raises(adapter, entry) do
     assert_raise ArgumentError, fn -> Repo.transaction(fn -> Feed.append(adapter, entry) end) end
   end
@@ -103,7 +96,7 @@ defmodule Apiary.Adapters.FeedTest do
 
       for path <- paths do
         adapter = if path == "changes/feed.json", do: adapter, else: adapter_fixture()
-        changes = Enum.map(fixture(path)["changes"], &handed_over/1)
+        %{"changes" => changes} = fixture(path)
 
         seqs = Enum.map(changes, &append!(adapter, entry(&1)))
         assert seqs == Enum.to_list(1..length(changes)//1), path
@@ -377,7 +370,6 @@ defmodule Apiary.Adapters.FeedTest do
     test "takes a change_request entry with data at the contract's bound, and reads it back",
          %{adapter: adapter} do
       %{"changes" => [change]} = fixture("changes/change-request-reply.json")
-      change = handed_over(change)
 
       # A string inside a part has at most 20,000 characters: 39 of them, and a last member
       # `"k49":"…"`, 9 bytes with its comma, whose value makes up the rest.
