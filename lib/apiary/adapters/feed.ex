@@ -179,6 +179,7 @@ defmodule Apiary.Adapters.Feed do
               required(:text) => String.t(),
               required(:data) => map,
               optional(:ref) => String.t(),
+              optional(:handed_over) => boolean,
               optional(:previous) => map
             }
 
