@@ -27,7 +27,7 @@
         "workflow": {"$ref": "#/$defs/workflow"},
         "round_limit": {"description": "An integer from 1 to 10. Optional, and 3 when the entry has none.", "type": "integer", "minimum": 1, "maximum": 10, "default": 3},
         "machine": {"description": "The machine type of a run that the entry starts.", "$ref": "#/$defs/machine"},
-        "access": {"description": "Lowers the access level the stack declares, for a run that the entry starts.", "const": "read"}
+        "access": {"description": "Lowers the access level the stack declares, for a run that the entry starts.", "enum": ["read", "write-no-push"]}
       },
       "if": {"properties": {"when": {"required": ["event"]}}},
       "else": {"required": ["workflow"]}
