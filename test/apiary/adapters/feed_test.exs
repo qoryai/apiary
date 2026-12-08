@@ -30,11 +30,11 @@ defmodule Apiary.Adapters.FeedTest do
 
   # The contract's answers whose entries an answer never has: every refused answer under
   # `invalid/` but the one without `revision`, whose entries are good, and the failure
-  # reports and replies, which are no answer; and five answers that the contract's open
+  # reports and replies, which are no answer; and six answers that the contract's open
   # schema accepts, as it ignores a member that it does not define:
-  # `changes/unknown-kind.json`, `closed/changes-watch-with-ref.json` and the three
+  # `changes/unknown-kind.json`, `closed/changes-watch-with-ref.json` and the four
   # `closed/changes-change-request-*.json`. This writer raises on the entries of those
-  # five: it has no entry kind `settings` or `change_request`, and no `ref` on a `watch`
+  # six: it has no entry kind `settings` or `change_request`, and no `ref` on a `watch`
   # entry.
   defp refused_entries do
     Enum.reject(
