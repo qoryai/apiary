@@ -952,7 +952,7 @@ defmodule Apiary.Harnesses.ReaderTest do
 
   # qory's process.schema.json and primitives.schema.json, vendored from the qory commit
   # in the `.contract-ref` file beside them, by their SHA-256 there.
-  @qory_ref "a69c8828dcaf40a6d4a051c531970e0157b8b2f1"
+  @qory_ref "86a40e85afa3b486b870ccbf5507d47c1c2f0141"
   @vendored "priv/contract/harness/v1"
   @vendored_sha256 %{
     "process.schema.json" => "03923552e0c3779d01428a2bad3408595fcf46ffe788c6fb967cef6c3f2780b4",

@@ -31,7 +31,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - An artifact type in a harness's `artifact_types` can set `audience: agents` (or
   `people`, the default). A stage's tab on the work item page shows the outputs of such
   types after the outputs for people, in one folded section, "Agents' working documents",
-  that every reader can open. The process schema copy moves to qory `a69c8828dc`, which
+  that every reader can open. The process schema copy moves to qory `86a40e85af`, which
   adds the key; a version's harness record keeps it, and Export writes it.
 <!-- /feature -->
 <!-- feature: workflow_model -->
