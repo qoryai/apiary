@@ -950,17 +950,13 @@ defmodule Apiary.Harnesses.ReaderTest do
     end
   end
 
-  # qory's process.schema.json, primitives.schema.json and side-workflows.schema.json,
-  # vendored from the qory commit in the `.contract-ref` file beside them, by their SHA-256
-  # there.
-  @qory_ref "fc8631d270fbf58c868d68b1f6c0cdebb9506556"
+  # qory's process.schema.json and primitives.schema.json, vendored from the qory commit
+  # in the `.contract-ref` file beside them, by their SHA-256 there.
+  @qory_ref "bedd06bccf9bc712924387f58a59689de23e5fe7"
   @vendored "priv/contract/harness/v1"
   @vendored_sha256 %{
-    "process.schema.json" => "cdd3e9aa124ca71a89e9b14416c53c369b41019a8fe372f83121d2b396ba9b75",
-    "primitives.schema.json" =>
-      "3afc6bdd78e412b9e6a3fe3d6a0a69a2f3c7032e0236355e17ea7f2f9c2d71ea",
-    "side-workflows.schema.json" =>
-      "38c189133f88b9204063daceba96a6e8e384da1d9cea568ce5ecf7aaff8a1c10"
+    "process.schema.json" => "0ab9c370c62ff0e864c686757cc531007bb48427210c6752f108b427d00bccbf",
+    "primitives.schema.json" => "3afc6bdd78e412b9e6a3fe3d6a0a69a2f3c7032e0236355e17ea7f2f9c2d71ea"
   }
 
   describe "the files vendored from qory" do
