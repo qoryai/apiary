@@ -2794,7 +2794,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#work-item-stage-gate-draft-0")
     end
 
-    test "the submission's draft, linked, above the outputs", %{conn: conn, scope: scope} do
+    test "the submission's pull request, linked, above the outputs", %{conn: conn, scope: scope} do
       work_item = scope |> at_build(:at_gate) |> submitting!()
       push!({:run, build_run!(work_item)}, work_item, "submission", @build)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
@@ -2804,7 +2804,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(
                view,
                ~s|#work-item-stage-gate-draft-0 a[href="https://forge.example.com/example/shop/pull/4"][target="_blank"]|,
-               "the draft in example/shop"
+               "the pull request in example/shop"
              )
     end
 
@@ -2902,7 +2902,11 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       send(view.pid, {:artifact_pushed, work_item.id, submission.public_id})
 
-      assert has_element?(view, "#work-item-stage-gate-draft-0", "the draft in example/kept")
+      assert has_element?(
+               view,
+               "#work-item-stage-gate-draft-0",
+               "the pull request in example/kept"
+             )
     end
 
     test "each output with its version and its check", %{conn: conn, scope: scope} do
@@ -6119,7 +6123,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
                  "Use it when the session changed more than the ticket asks."
 
       assert line(view, "#work-item-stage-escalation-close-line") ==
-               "Ends the work item. No draft is sent."
+               "Ends the work item. No pull request is opened or updated."
     end
 
     test "one later stage reads \"runs\"", %{conn: conn, scope: scope} do

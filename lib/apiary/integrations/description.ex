@@ -20,6 +20,8 @@ defmodule Apiary.Integrations.Description do
     * every secret, a top-level property marked `writeOnly`, has a `<name>_file` beside
       it, and no secret is nested in another setting;
     * the credential role's `argument` compiles;
+    * no two items of the source role's `event_kinds` have the same kind, and each key
+      of its `change_nouns` is a kind that its `change_kinds` lists;
     * each host of the source role's `apply` items has an equal entry in
       `egress_hosts`, and each path template of them stays in Forager's path grammar
       whatever target path fills it;
@@ -146,9 +148,9 @@ defmodule Apiary.Integrations.Description do
   # refer to; not the top level's `type`, `required` or any rule across settings. The
   # pointers the schema allows and Qory Apiary does not read: `/links` and below it,
   # `/roles/model_provider/key_lifetime_days`,
-  # `/roles/model_provider/apis/#/oauth_refresh/scope`, and of the source role `connect`,
-  # `credential_scope`, `description`, `disconnect`, `program`, `setup` and below it, and
-  # `start`.
+  # `/roles/model_provider/apis/#/oauth_refresh/scope`, and of the source role
+  # `change_nouns` and below it, `connect`, `credential_scope`, `description`,
+  # `disconnect`, `event_kinds` and below it, `program`, `setup` and below it, and `start`.
   @schema_file Path.expand("../../../priv/contract/integration/description.schema.json", __DIR__)
   @external_resource @schema_file
   @pointer @schema_file
@@ -361,7 +363,58 @@ defmodule Apiary.Integrations.Description do
           not reads?(pointer),
           do: {:must_understand, pointer}
 
-    without_file ++ nested ++ argument ++ apply ++ not_read
+    kinds = event_kind_repeated(document) ++ change_noun_not_listed(document)
+
+    without_file ++ nested ++ argument ++ apply ++ kinds ++ not_read
+  end
+
+  # The first key of the source role's `change_nouns`, in the order of the keys, that its
+  # `change_kinds` does not list, which the schema cannot compare, as the contract's reader
+  # refuses it (integrations `contracts.CheckDescription`), with the contract's message.
+  # The schema refuses `change_nouns` without `change_kinds`.
+  defp change_noun_not_listed(document) do
+    source = get_in(document, ["roles", "source"]) || %{}
+    nouns = source |> Map.get("change_nouns", %{}) |> Map.keys() |> Enum.sort()
+
+    case nouns -- List.wrap(source["change_kinds"]) do
+      [kind | _rest] ->
+        [
+          {:change_noun_not_listed,
+           "List the kind #{inspect(kind)} in change_kinds of the source role, or remove it " <>
+             "from change_nouns: change_nouns has nouns only for kinds that change_kinds lists."}
+        ]
+
+      [] ->
+        []
+    end
+  end
+
+  # The first item of the source role's `event_kinds` whose kind an earlier item has, which
+  # the schema cannot count, as the contract's reader refuses it (integrations
+  # `contracts.CheckDescription`), with the contract's message.
+  defp event_kind_repeated(document) do
+    document
+    |> get_in(["roles", "source", "event_kinds"])
+    |> List.wrap()
+    |> Enum.with_index()
+    |> Enum.reduce_while(%{}, fn {%{"kind" => kind}, index}, first ->
+      case first do
+        %{^kind => earlier} ->
+          {:halt,
+           [
+             {:event_kind_repeated,
+              "Remove event_kinds[#{index}] of the source role: its kind #{inspect(kind)} " <>
+                "is also that of event_kinds[#{earlier}], and each kind is in one item only."}
+           ]}
+
+        _new ->
+          {:cont, Map.put(first, kind, index)}
+      end
+    end)
+    |> case do
+      problems when is_list(problems) -> problems
+      _kinds -> []
+    end
   end
 
   @doc """
@@ -502,6 +555,14 @@ defmodule Apiary.Integrations.Description do
   @spec change_kinds(t) :: [String.t()] | nil
   def change_kinds(%__MODULE__{document: document}),
     do: get_in(document, ["roles", "source", "change_kinds"])
+
+  @doc false
+  # event_kinds/1 is the source role's `event_kinds`, the kinds of work item event that the
+  # adapter sends, each `%{"kind" => kind, "label" => label}` as the description lists
+  # them, or nil for a description with none and for one with no source role.
+  @spec event_kinds(t) :: [%{String.t() => String.t()}] | nil
+  def event_kinds(%__MODULE__{document: document}),
+    do: get_in(document, ["roles", "source", "event_kinds"])
 
   @doc false
   # applied_titles/1 is the source role's `applied_titles`, a map from a kind of change

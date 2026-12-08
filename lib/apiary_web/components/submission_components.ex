@@ -114,8 +114,8 @@ defmodule ApiaryWeb.SubmissionComponents do
   slot :head, required: true
 
   # One submission: its first line, then for each repository the branch, the commits and
-  # the draft, with a sentence where the run sent no draft. A repository's path comes first
-  # when the submission has more than one.
+  # the change request, with a sentence where the run opened none. A repository's path comes
+  # first when the submission has more than one.
   defp submission(assigns) do
     ~H"""
     <li id={@id} class="grid gap-0.5 border-b border-base-300 pb-2 last:border-b-0">
@@ -200,13 +200,13 @@ defmodule ApiaryWeb.SubmissionComponents do
           </ol>
         </details>
       </dd>
-      <dt :if={match?({:draft, _draft}, @repository.draft)}>{gettext("Draft")}</dt>
+      <dt :if={match?({:draft, _draft}, @repository.draft)}>{gettext("Change request")}</dt>
       <dd :if={match?({:draft, _draft}, @repository.draft)} id={"#{@id}-draft"}>
         <.draft draft={elem(@repository.draft, 1)} mark={mark(@repository, @names)} />
       </dd>
     </dl>
     <p :if={@repository.draft == :none} id={"#{@id}-no-draft"} class="text-[12.5px]/5 text-muted">
-      {gettext("The run sent no draft to the destination.")}
+      {gettext("The run opened no change request.")}
     </p>
     """
   end

@@ -25,6 +25,12 @@
       ],
       "applied_titles": {
         "reply": "Case"
+      },
+      "change_nouns": {
+        "pull-request": {
+          "one": "pull request",
+          "other": "pull requests"
+        }
       }
     }
   }

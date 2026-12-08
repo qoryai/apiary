@@ -7252,6 +7252,11 @@ msgstr ""
 msgid "Change paths"
 msgstr ""
 
+#: lib/apiary_web/components/submission_components.ex
+#, elixir-autogen, elixir-format
+msgid "Change request"
+msgstr "Pull request"
+
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgctxt "plain"
@@ -9972,11 +9977,6 @@ msgstr ""
 msgid "Download the raw bytes"
 msgstr ""
 
-#: lib/apiary_web/components/submission_components.ex
-#, elixir-autogen, elixir-format
-msgid "Draft"
-msgstr ""
-
 #: lib/apiary_web/live/stages_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Drop trial"
@@ -10258,8 +10258,8 @@ msgstr ""
 
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
-msgid "Ends the work item. No draft is sent."
-msgstr ""
+msgid "Ends the work item. No change request is opened or updated."
+msgstr "Ends the work item. No pull request is opened or updated."
 
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
@@ -23585,6 +23585,11 @@ msgid_plural "All %{count} runs on the runs list"
 msgstr[0] ""
 msgstr[1] ""
 
+#: lib/apiary_web/components/submission_components.ex
+#, elixir-autogen, elixir-format
+msgid "The run opened no change request."
+msgstr "The run opened no pull request."
+
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "The run reached its time limit."
@@ -23608,11 +23613,6 @@ msgstr ""
 #: lib/apiary/stages/stop_cause.ex
 #, elixir-autogen, elixir-format
 msgid "The run sent its work to %{target}, but the sending was not recorded."
-msgstr ""
-
-#: lib/apiary_web/components/submission_components.ex
-#, elixir-autogen, elixir-format
-msgid "The run sent no draft to the destination."
 msgstr ""
 
 #: lib/apiary/stages/points.ex
@@ -29103,6 +29103,11 @@ msgstr ""
 msgid "the call to the adapter timed out"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "the change request in %{repository}"
+msgstr "the pull request in %{repository}"
+
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "the connection is not connected, or does not match the run's organisation and adapter"
@@ -29146,11 +29151,6 @@ msgstr ""
 #: lib/apiary/artifacts/template_types.ex
 #, elixir-autogen, elixir-format
 msgid "the custom type %{type} is not valid: %{error}"
-msgstr ""
-
-#: lib/apiary_web/live/work_item_live/stage_components.ex
-#, elixir-autogen, elixir-format
-msgid "the draft in %{repository}"
 msgstr ""
 
 #: lib/apiary/artifacts/template_types.ex

@@ -51,6 +51,9 @@ defmodule Apiary.Adapters.FeedTest do
   # The contract's fixtures of change_request entries.
   @change_requests ~w(changes/change-request-bid-changes.json
                       changes/change-request-empty-data.json
+                      changes/change-request-handed-over-written-again.json
+                      changes/change-request-handed-over.json
+                      changes/change-request-must-understand-handed-over.json
                       changes/change-request-pull-request-another-host.json
                       changes/change-request-pull-request-earlier-commits.json
                       changes/change-request-pull-request-one-commit.json
@@ -114,18 +117,18 @@ defmodule Apiary.Adapters.FeedTest do
     test "the entries of the refused fixtures are refused, and nothing is written", %{
       adapter: adapter
     } do
-      # 31 of these 50 fixtures have change_request entries: the 28 under invalid/ fail
-      # the contract's check, and the 3 under closed/ pass it with a member the contract
+      # 36 of these 55 fixtures have change_request entries: the 32 under invalid/ fail
+      # the contract's check, and the 4 under closed/ pass it with a member the contract
       # does not define.
       paths = refused_entries()
-      assert length(paths) == 50
+      assert length(paths) == 55
       assert "invalid/changes-comment-author-name-unicode-spaces.json" in paths
       assert "invalid/changes-watch-work-item-id-wrong-prefix.json" in paths
 
       requests =
         for path <- paths, String.contains?(path, "change-request"), do: path
 
-      assert length(requests) == 31
+      assert length(requests) == 36
 
       for path <- paths do
         assert [_ | _] = fixture(path)["changes"], path

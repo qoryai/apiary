@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "name": "example-desk",
+  "title": "Example Desk",
+  "program_version": "0.1.0",
+  "settings": {
+    "type": "object"
+  },
+  "roles": {
+    "source": {
+      "description": "Reads the open cases of Example Desk into the control plane and reports replies and failing change requests.",
+      "program": "qory-example-desk",
+      "setup": {
+        "command": "qory-example-desk setup",
+        "help": "Asks for the address of the Example Desk site and registers the adapter with it."
+      },
+      "start": "qory-example-desk serve --secret-file /etc/qory-example-desk/secret",
+      "connect": "Example Desk asks you to sign in and to choose the queues the adapter may read.",
+      "access": "In Example Desk, open Settings, then Connected adapters, to change which queues the adapter reads.",
+      "disconnect": "In Example Desk, open Settings, then Connected adapters, and remove the adapter.",
+      "event_kinds": [
+        {
+          "kind": "case.kind_0",
+          "label": "When kind 0 happens"
+        },
+        {
+          "kind": "case.kind_1",
+          "label": "When kind 1 happens"
+        },
+        {
+          "kind": "case.kind_2",
+          "label": "When kind 2 happens"
+        },
+        {
+          "kind": "case.kind_3",
+          "label": "When kind 3 happens"
+        },
+        {
+          "kind": "case.kind_4",
+          "label": "When kind 4 happens"
+        },
+        {
+          "kind": "case.kind_5",
+          "label": "When kind 5 happens"
+        },
+        {
+          "kind": "case.kind_6",
+          "label": "When kind 6 happens"
+        },
+        {
+          "kind": "case.kind_7",
+          "label": "When kind 7 happens"
+        },
+        {
+          "kind": "case.kind_8",
+          "label": "When kind 8 happens"
+        },
+        {
+          "kind": "case.kind_9",
+          "label": "When kind 9 happens"
+        },
+        {
+          "kind": "case.kind_10",
+          "label": "When kind 10 happens"
+        },
+        {
+          "kind": "case.kind_11",
+          "label": "When kind 11 happens"
+        },
+        {
+          "kind": "case.kind_12",
+          "label": "When kind 12 happens"
+        },
+        {
+          "kind": "case.kind_13",
+          "label": "When kind 13 happens"
+        },
+        {
+          "kind": "case.kind_14",
+          "label": "When kind 14 happens"
+        },
+        {
+          "kind": "case.kind_15",
+          "label": "When kind 15 happens"
+        },
+        {
+          "kind": "case.kind_16",
+          "label": "When kind 16 happens"
+        },
+        {
+          "kind": "case.kind_17",
+          "label": "When kind 17 happens"
+        },
+        {
+          "kind": "case.kind_18",
+          "label": "When kind 18 happens"
+        },
+        {
+          "kind": "case.kind_19",
+          "label": "When kind 19 happens"
+        },
+        {
+          "kind": "case.kind_20",
+          "label": "When kind 20 happens"
+        },
+        {
+          "kind": "case.kind_21",
+          "label": "When kind 21 happens"
+        },
+        {
+          "kind": "case.kind_22",
+          "label": "When kind 22 happens"
+        },
+        {
+          "kind": "case.kind_23",
+          "label": "When kind 23 happens"
+        },
+        {
+          "kind": "case.kind_24",
+          "label": "When kind 24 happens"
+        },
+        {
+          "kind": "case.kind_25",
+          "label": "When kind 25 happens"
+        },
+        {
+          "kind": "case.kind_26",
+          "label": "When kind 26 happens"
+        },
+        {
+          "kind": "case.kind_27",
+          "label": "When kind 27 happens"
+        },
+        {
+          "kind": "case.kind_28",
+          "label": "When kind 28 happens"
+        },
+        {
+          "kind": "case.kind_29",
+          "label": "When kind 29 happens"
+        },
+        {
+          "kind": "case.kind_30",
+          "label": "When kind 30 happens"
+        },
+        {
+          "kind": "case.kind_31",
+          "label": "When kind 31 happens"
+        },
+        {
+          "kind": "case.kind_32",
+          "label": "When kind 32 happens"
+        }
+      ]
+    }
+  }
+}

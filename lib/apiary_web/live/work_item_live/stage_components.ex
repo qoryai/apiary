@@ -476,7 +476,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       <p :for={{draft, i} <- Enum.with_index(@drafts)} id={"#{@id}-draft-#{i}"}>
         {gettext("Submission:")}
         <.external_link href={draft.url}>
-          {gettext("the draft in %{repository}", repository: draft.path)}
+          {gettext("the change request in %{repository}", repository: draft.path)}
         </.external_link>
       </p>
       <div :if={@page.track && @page.offers == []} id={"#{@id}-track"} class="flex flex-col gap-1">
@@ -972,7 +972,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
             {gettext("Close")}
           </.button>
           <p :if={@switch != []} id={"#{@id}-close-line"} class="basis-full text-xs opacity-70">
-            {gettext("Ends the work item. No draft is sent.")}
+            {gettext("Ends the work item. No change request is opened or updated.")}
           </p>
         </div>
       </form>

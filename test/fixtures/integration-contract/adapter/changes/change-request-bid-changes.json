@@ -12,6 +12,7 @@
       },
       "title": "Lower the spring sale bids",
       "text": "Two bids go down, because their cost for each click is above the goal.",
+      "handed_over": false,
       "data": {
         "bids": [
           {

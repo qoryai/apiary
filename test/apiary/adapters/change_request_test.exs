@@ -16,6 +16,7 @@ defmodule Apiary.Adapters.ChangeRequestTest do
         "target" => %{"collection" => "SUPPORT"},
         "title" => "Delivery dates in the checkout",
         "text" => "The checkout page shows the delivery date of each order line.",
+        "handed_over" => false,
         "data" => %{"conversation" => "cv_1042", "text" => "Your order line dates are shown."}
       },
       changes
