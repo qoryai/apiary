@@ -21,7 +21,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   of the change request again with the new value, once the adapter has replied to the
   entry before it, and the work item's Activity gets "The change request is handed over
   for review" or "The change request is no longer handed over for review". The Activity
-  filter has **Change request handover**.
+  filter has **Change request handover**. The process schema copy moves to qory
+  `bedd06bccf`, which adds `hands_over` to a stage of a harness's process.
 <!-- /feature -->
 <!-- feature: factory, secrets -->
 - A model provider key can have a name. **New model provider key**, **Edit key** and
