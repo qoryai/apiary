@@ -1,8 +1,9 @@
 defmodule Apiary.Runs.WaitingTest do
   # Why a queued run waits (`Apiary.Runs.Waiting.reason/2`), the first reason that applies: its
-  # harness walk, no pool ready, no pool for its machine type, its target's environment
-  # image, every pool at its limit, runs queued before it, else the pool that has not
-  # taken it yet. Not async: a machine type and the instance's pool are the instance's.
+  # harness walk, no pool ready, no pool for its machine type, another run of its work item
+  # claimed or handed over, its target's environment image, every pool at its limit, runs
+  # queued before it, else the pool that has not taken it yet. Not async: a machine type
+  # and the instance's pool are the instance's.
   use Apiary.DataCase, async: false
 
   import Ecto.Query, only: [from: 2]
@@ -43,6 +44,20 @@ defmodule Apiary.Runs.WaitingTest do
   end
 
   defp reason(%DispatchRun{id: id}), do: Waiting.reason(Repo.get!(DispatchRun, id))
+
+  # A work item whose first take in has a run claimed under `key`, and whose second take in
+  # has a run waiting: `{active, waiting}`.
+  defp active_run!(scope, key) do
+    work_item = work_item_fixture(scope)
+    {:ok, active} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
+    :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+    assert {:ok, %{run: %DispatchRun{id: id}}} = walked_claim(key, Dispatches.now())
+    assert id == active.id
+
+    {:ok, waiting} = Repo.transact(fn -> Dispatches.queue(work_item, 2) end)
+    :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+    {active, waiting}
+  end
 
   # A run queued on the type `large`, whose spec no offer of `pool` fits.
   defp no_fit!(scope, pool) do
@@ -153,6 +168,73 @@ defmodule Apiary.Runs.WaitingTest do
              reason(second)
 
     assert path == collection.target_path
+  end
+
+  test "while another run of its work item is claimed, that run by its number; once it ends, not",
+       %{scope: scope} do
+    {pool, key} = ready_pool!(scope)
+    {active, waiting} = active_run!(scope, key)
+    assert reason(waiting) == {:work_item_run, registered(active)}
+
+    {1, _rows} =
+      Repo.update_all(from(r in DispatchRun, where: r.id == ^active.id),
+        set: [state: :ended, end_cause: :run_ended]
+      )
+
+    assert reason(waiting) == {:pool, pool.name}
+  end
+
+  # The claimed run uses the pool's one machine: a free machine does not start the run
+  # while that run is active, so that run comes before the pool's limit.
+  test "while another run of its work item is active, that run before every pool at its limit",
+       %{scope: scope} do
+    {_pool, key} = ready_pool!(scope, %{instance_limit: 1})
+    {active, waiting} = active_run!(scope, key)
+    assert reason(waiting) == {:work_item_run, registered(active)}
+  end
+
+  # The work item's claimed run builds its target's environment image: the waiting run of
+  # the work item waits for that run, not for the image.
+  @tag needs: [:factory, :registry]
+  test "while another run of its work item builds the image, that run before the image",
+       %{scope: scope} do
+    {_pool, key} = ready_pool!(scope)
+    collection = collection_fixture(scope)
+
+    work_item =
+      work_item_fixture(scope, %{
+        target_system: collection.target_system,
+        target_path: collection.target_path
+      })
+
+    {:ok, active} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
+    :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+    assert {:ok, %{run: %DispatchRun{id: id}}} = walked_claim(key, Dispatches.now())
+    assert id == active.id
+    assert DispatchRun.builds?(Repo.get!(DispatchRun, id))
+
+    {:ok, waiting} = Repo.transact(fn -> Dispatches.queue(work_item, 2) end)
+    :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+    assert reason(waiting) == {:work_item_run, registered(active)}
+  end
+
+  # A run of another work item queued after a run that waits for its own work item's run:
+  # that run is not one the pool would take first, so it is not counted before it.
+  test "runs that wait for their work item's other run are not counted as queued before it",
+       %{scope: scope} do
+    {pool, key} = ready_pool!(scope)
+    {_active, _waiting} = active_run!(scope, key)
+    later = queue!(scope)
+    assert reason(later) == {:pool, pool.name}
+  end
+
+  # The number and public id of the run registered for the run of the queue `dispatch_run`.
+  defp registered(%DispatchRun{id: id}) do
+    %Apiary.Runs.Run{number: number, public_id: public_id} =
+      Repo.get_by!(Apiary.Runs.Run, dispatch_run_id: id)
+
+    assert is_integer(number)
+    %{number: number, public_id: public_id}
   end
 
   test "with every pool at its limit, the pool, its machines in use and its limit",

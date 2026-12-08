@@ -1,10 +1,12 @@
 defmodule Apiary.Artifacts.TemplateTypes do
   # TemplateTypes reads the `artifact_types` list of a factory's `process.yaml`, as
   # `Apiary.Harnesses.Reader.template/1` returns it. An entry with a name alone, or with a
-  # name and `withdrawable` alone, is a standard type (`Apiary.Artifacts.Type`), and any
-  # other entry is a custom type's definition. An entry may have `withdrawable`, a boolean,
-  # true when it has none: with false, a run cannot withdraw a name of the type
-  # (`Apiary.Artifacts.withdraw/4`).
+  # name and only `withdrawable` or `audience` beside it, is a standard type
+  # (`Apiary.Artifacts.Type`), and any other entry is a custom type's definition. An entry
+  # may have `withdrawable`, a boolean, true when it has none: with false, a run cannot
+  # withdraw a name of the type (`Apiary.Artifacts.withdraw/4`). An entry may have
+  # `audience`, which the schema of `process.yaml` checks and the version's record keeps
+  # (`Apiary.Processes.agent_types/1`); no row of a type has it.
   #
   # `check/1` is `:ok`, or `{:error, refusals}` with a list of these, in this order:
   #
@@ -147,8 +149,10 @@ defmodule Apiary.Artifacts.TemplateTypes do
   def total(left),
     do: [reductions: @total[:reductions], ms: left |> min(@total[:ms]) |> max(0)]
 
-  # A standard entry: a name alone, or a name and `withdrawable` alone.
-  defp alone?(entry), do: (Map.keys(entry) -- ["name"]) in [[], ["withdrawable"]]
+  # A standard entry: a name alone, or a name with only `withdrawable` or `audience`, or
+  # both, beside it.
+  defp alone?(entry),
+    do: Enum.all?(Map.keys(entry), &(&1 in ["name", "withdrawable", "audience"]))
 
   # One refusal per standard entry of a standard name whose `withdrawable` is not a boolean.
   defp standard_withdrawable(alone) do

@@ -1173,6 +1173,28 @@ defmodule Apiary.Stages.RunnerTest do
              ) == {"implement", 0, nil, 1}
     end
 
+    # A paused stage (`facts.paused`): the run stopped on a fault in Qory, so another round
+    # runs the same round again and uses up none of the loop's rounds.
+    test "another round of a paused stage in a shared run's loop starts its first workflow, same round" do
+      shared = Map.put(build(), "shared_run", true)
+
+      assert queued(
+               Runner.step(shared, pos(1, 1, 2), {:another_round, :run_stopped}, %{
+                 paused: true,
+                 shared_run: true
+               })
+             ) == {"capture-demo", 1, 0, 2}
+    end
+
+    test "another round of a paused stage in a loop reruns the stopped workflow, same round" do
+      assert queued(
+               Runner.step(build(), pos(1, 1, 2), {:another_round, :run_stopped}, %{
+                 paused: true,
+                 shared_run: false
+               })
+             ) == {"fix-demo-findings", 1, 1, 2}
+    end
+
     test "another round after the limit or an escalate starts the loop's first workflow" do
       assert queued(Runner.step(build(), pos(1, 1, 3), {:another_round, :round_limit})) ==
                {"capture-demo", 1, 0, 4}

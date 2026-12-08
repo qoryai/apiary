@@ -1388,13 +1388,15 @@ defmodule Apiary.Processes do
 
   @doc false
   # with_type_entries/2 is `record`, the `template` a version keeps, with `artifact_types`:
-  # the entries of the template's `artifact_types` that have `deliver`, or that define a
-  # structured type with a JSON Schema (`schema_entries/1`), as the file has them, where
-  # it has any (`Apiary.Processes.Version`). `template` is a template as
+  # the entries of the template's `artifact_types` that have `deliver` or `audience`, or
+  # that define a structured type with a JSON Schema (`schema_entries/1`), as the file has
+  # them, where it has any (`Apiary.Processes.Version`). `template` is a template as
   # `Apiary.Harnesses.Reader.template/1` reads it.
   @spec with_type_entries(map, map) :: map
   def with_type_entries(record, %{artifact_types: listed}) when is_list(listed) do
-    case Enum.filter(listed, &(is_map(&1["deliver"]) or schema_entry?(&1))) do
+    keep? = &(is_map(&1["deliver"]) or Map.has_key?(&1, "audience") or schema_entry?(&1))
+
+    case Enum.filter(listed, keep?) do
       [] -> record
       kept -> Map.put(record, "artifact_types", kept)
     end
@@ -1494,6 +1496,19 @@ defmodule Apiary.Processes do
     do: Enum.filter(listed, &schema_entry?/1)
 
   def schema_entries(_record), do: []
+
+  @doc """
+  agent_types/1 is the names of the artifact types whose entry in `artifact_types` of
+  `record`, the record of a harness commit (`harness_template/1`), has `audience: agents`:
+  their versions are written for the agents' work, and the work item page shows them
+  apart from the outputs for people. An entry with `audience: people`, or with none, is
+  for people. Empty for a record with no such entry, and for nil. It reads no type's name.
+  """
+  @spec agent_types(map | nil) :: MapSet.t(String.t())
+  def agent_types(%{"artifact_types" => listed}) when is_list(listed),
+    do: for(%{"name" => name, "audience" => "agents"} <- listed, into: MapSet.new(), do: name)
+
+  def agent_types(_record), do: MapSet.new()
 
   defp schema_entry?(%{"name" => name, "base_view" => "structured", "json_schema" => %{}})
        when is_binary(name),

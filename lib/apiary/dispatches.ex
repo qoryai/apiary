@@ -139,7 +139,9 @@ defmodule Apiary.Dispatches do
   #      (`Apiary.Environments.claim_image/3`): it
   #      waits, and so does a run whose harness walk is pending
   #      (`Apiary.Harnesses.WalkJob`), whose harness the claim reads again later
-  #      (`Apiary.Dispatches.HarnessReads`). A run is given the image its target's build
+  #      (`Apiary.Dispatches.HarnessReads`). A run whose work item has a run claimed or
+  #      handed over waits too: one work item has one active run at a time, as the claim
+  #      takes the work item (`take_work_item/1`). A run is given the image its target's build
   #      made for that architecture, by a claim of any pool, nil for the pool's default;
   #      the first run of that architecture a claim takes while no image and no building
   #      run serve its target is given the build of that image instead, with no image,
@@ -1260,7 +1262,45 @@ defmodule Apiary.Dispatches do
         )
   end
 
-  defp pick_run(key, pool, through, now, {run, default, max, ended, skipped}) do
+  defp pick_run(key, pool, through, now, {run, default, max, ended, skipped} = picked) do
+    case take_work_item(run) do
+      :ok -> pick_taken(key, pool, through, now, picked)
+      :busy -> pick(key, pool, through, now, default, max - 1, ended, [run.id | skipped])
+    end
+  end
+
+  # take_work_item/1 takes the run's work item for the claim's transaction, so that a work
+  # item has one active run at a time: a transaction-level advisory lock on the work item,
+  # taken without waiting, then the check that no other run of it is claimed or handed
+  # over (`work_item_active/0`), made after every claim that took the lock before has
+  # ended. `:busy` when another claim has the lock or another run of the work item is
+  # active: the run stays waiting and the claim passes it. Two claims of different pools
+  # may pick runs of one work item at once, as `waiting_query/5` does not see a claim that
+  # has not committed; the lock keeps the second from taking its run, so two runs never
+  # work on one work item at once. A claim releases the lock when it ends; from then on
+  # the claimed run's state, `claimed` and then `handed_over` until the run ends, keeps the
+  # work item's other runs waiting.
+  @doc false
+  @spec take_work_item(DispatchRun.t()) :: :ok | :busy
+  def take_work_item(%DispatchRun{id: id, work_item_id: work_item_id}) do
+    {:ok, uuid} = Ecto.UUID.dump(work_item_id)
+
+    %{rows: [[locked]]} =
+      Repo.query!(
+        "SELECT pg_try_advisory_xact_lock(hashtextextended('apiary:work-item-run:' || $1::uuid::text, 0))",
+        [uuid]
+      )
+
+    active =
+      locked and
+        Repo.exists?(
+          from r in DispatchRun, as: :run, where: r.id == ^id, where: exists(work_item_active())
+        )
+
+    if locked and not active, do: :ok, else: :busy
+  end
+
+  defp pick_taken(key, pool, through, now, {run, default, max, ended, skipped}) do
     case for_run(run, default, Map.get(through, :holds_record, false)) do
       :held ->
         pick(key, pool, through, now, default, max - 1, ended, skipped)
@@ -1560,7 +1600,8 @@ defmodule Apiary.Dispatches do
   # architecture of its machine, with `default` the default machine type, read when not
   # given (`Apiary.Environments.held/1`), is left waiting, and so is a run while every key
   # of each of its model providers is in cooldown at `now`, the providers `except` counted
-  # as cooling (`keys_free/2`).
+  # as cooling (`keys_free/2`), and so is a run whose work item has a run claimed or handed
+  # over (`work_item_active/0`).
   @doc false
   @spec waiting_query(
           AccessKey.t(),
@@ -1593,6 +1634,7 @@ defmodule Apiary.Dispatches do
         where: ^fitting(fit),
         where: ^keys_free(now, except),
         where: not exists(walk_unresolved()),
+        where: not exists(work_item_active()),
         order_by: [asc: r.queued_at, asc: r.id],
         limit: 1,
         lock: "FOR UPDATE SKIP LOCKED"
@@ -1620,6 +1662,7 @@ defmodule Apiary.Dispatches do
       where: ^keys_free(now, except),
       where: ^in_use_place(),
       where: not exists(walk_unresolved()),
+      where: not exists(work_item_active()),
       order_by: [asc: r.queued_at, asc: r.id],
       limit: 1,
       lock: "FOR UPDATE SKIP LOCKED"
@@ -1686,6 +1729,17 @@ defmodule Apiary.Dispatches do
   defp walk_unresolved do
     from h in RunHarness,
       where: h.dispatch_run_id == parent_as(:run).id and h.state != :resolved,
+      select: 1
+  end
+
+  # work_item_active/0 is another run of the work item of a run bound `:run` that is
+  # claimed or handed over: while one is, the run waits (`take_work_item/1`).
+  @doc false
+  @spec work_item_active() :: Ecto.Query.t()
+  def work_item_active do
+    from o in DispatchRun,
+      where: o.work_item_id == parent_as(:run).work_item_id and o.id != parent_as(:run).id,
+      where: fragment("? IN ('claimed', 'handed_over')", o.state),
       select: 1
   end
 

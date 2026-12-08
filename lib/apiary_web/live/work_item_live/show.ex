@@ -760,6 +760,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            artifacts: [],
            view: nil,
            frames: [],
+           harness: {nil, nil},
            output_frames: false,
            findings: [],
            suite: nil,
@@ -1325,18 +1326,30 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
+  # A paused escalation's Run another round carries no note (`paused?/1`): its dialog has
+  # no note field and no boxes.
   defp stage_spend("stage_resolve", %{"how" => "another_round"} = params, socket) do
     run = Stages.starts_in(socket.assigns.row, :another_round, note(params) != nil)
 
-    SpendDialog.ask("stage_resolve", params,
-      title: gettext("Run another round?"),
-      action: gettext("Run another round"),
-      line: run_line(socket, :another_round),
-      noted_line: run_line(socket, :another_round, true),
-      return_to: "work-item-stage-escalation-another",
-      note: escalation_note(),
-      criteria: socket.assigns.note_criteria,
-      locked_from: run_locked_from(socket.assigns.flow, run)
+    noted =
+      if paused?(socket.assigns.flow),
+        do: [],
+        else: [
+          noted_line: run_line(socket, :another_round, true),
+          note: escalation_note(),
+          criteria: socket.assigns.note_criteria,
+          locked_from: run_locked_from(socket.assigns.flow, run)
+        ]
+
+    SpendDialog.ask(
+      "stage_resolve",
+      params,
+      [
+        title: gettext("Run another round?"),
+        action: gettext("Run another round"),
+        line: run_line(socket, :another_round),
+        return_to: "work-item-stage-escalation-another"
+      ] ++ noted
     )
   end
 
@@ -1734,10 +1747,16 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     )
   end
 
+  # Run another round on a paused escalation carries no note and no ticks (`paused?/1`),
+  # whatever the request sent.
   defp stage_act("stage_resolve", params, socket) do
     case Map.fetch(@resolutions, params["how"]) do
       {:ok, how} ->
-        fresh(socket, params, &decided(&1, &2, {:resolve, how, note(params)}, criteria(params)))
+        fresh(socket, params, fn socket, seen ->
+          if how == :another_round and paused?(socket.assigns.flow),
+            do: decided(socket, seen, {:resolve, how, nil}),
+            else: decided(socket, seen, {:resolve, how, note(params)}, criteria(params))
+        end)
 
       :error ->
         {:noreply, socket}
@@ -2744,6 +2763,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
       assign(socket,
         row: row,
+        harness: harness(socket.assigns.harness, row.process_version),
         home: home(row, explore.status, flow, page.questions),
         now: now,
         page_title: gettext("Work item #%{number}", number: row.number),
@@ -2805,6 +2825,16 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       _gone -> gone(socket)
     end
   end
+
+  # The harness record of the work item's process version, `{version_id, record}`
+  # (`Processes.harness_template/1`): read once for each version, as a version that a
+  # person saved reads it from the version it was based on.
+  defp harness({id, _record} = kept, %Processes.Version{id: id}), do: kept
+
+  defp harness(_kept, %Processes.Version{id: id} = version),
+    do: {id, Processes.harness_template(version)}
+
+  defp harness(_kept, _no_version), do: {nil, nil}
 
   # The tab of the address, by its key: `/explore` under the workflow model is the tab of the
   # first stage with a `proposal` output; the id of the stage that runs Explore's workflow is
@@ -2902,13 +2932,14 @@ defmodule ApiaryWeb.WorkItemLive.Show do
        when is_binary(tab) do
     outputs = output_frames(assigns, stage)
 
+    {_version_id, record} = assigns.harness
+    inputs = StageTab.input_frames(assigns.flow, stage, assigns.artifacts, record)
+
     # A link to a place in a frame, such as an About line's link to a criterion's row,
     # opens the frame of its type (`?open=<type>`), so the row is read and shown.
     frames =
       outputs
-      |> StageTab.with_inputs(
-        StageTab.input_frames(assigns.flow, stage, assigns.artifacts, assigns.row.process_version)
-      )
+      |> StageTab.with_inputs(inputs, Processes.agent_types(record))
       |> StageTab.approved(stage, assigns.flow.index)
       |> Enum.map(&approver(socket, &1))
       |> Enum.map(&if(&1.type == assigns.linked_frame, do: %{&1 | open: true}, else: &1))
@@ -3896,6 +3927,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp step_card?(nil, _item), do: true
   defp step_card?(%{explore: false}, _item), do: false
   defp step_card?(flow, item), do: not escalated?(flow, status(item))
+
+  # Whether the stage is escalated after a run that stopped on a fault in Qory
+  # (`Apiary.Stages.StopCause.paused?/1`): the block "What the run needs from you" shows a
+  # pause line and Run another round, with no note.
+  defp paused?(%{state: :escalated, escalation: %{paused: true}}), do: true
+  defp paused?(_flow), do: false
 
   # Whether the page shows the block "What the run needs from you": while the live work
   # item's stage is escalated, with an escalation row or none, and while it waits for

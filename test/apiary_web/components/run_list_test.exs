@@ -1325,6 +1325,10 @@ defmodule ApiaryWeb.RunListTest do
             {:harness, "Waiting until Qory Apiary reads the harness."},
             {:no_pool, "Waiting: no pool can take the run"},
             {{:no_fit, "large", "build-pool"}, "Waiting: no pool can start machine type large"},
+            {{:work_item_run, %{number: 14, public_id: "rn_0123456789abcdef"}},
+             "Waiting for run #14 of this work item to end."},
+            {{:work_item_run, %{number: nil, public_id: nil}},
+             "Waiting for another run of this work item to end."},
             {{:image, "acme/shop", {:running, %{number: 12, public_id: "rn_0123456789abcdef"}}},
              "Waiting for the environment image: run #12 is building it."},
             {{:image, "acme/shop", {:running, %{number: nil, public_id: nil}}},
@@ -1359,6 +1363,21 @@ defmodule ApiaryWeb.RunListTest do
       link = LazyHTML.query(html, "a")
       assert text(link) == "#12"
       assert LazyHTML.attribute(link, "href") == ["/acme/main/runs/12"]
+    end
+
+    test "names the other run of the work item by its number, a link to its page" do
+      html =
+        {:work_item_run, %{number: 14, public_id: "rn_0123456789abcdef"}}
+        |> queued()
+        |> put_in([:queued, :organisation], %Apiary.Organisations.Organisation{slug: "acme"})
+        |> put_in([:queued, :workspace], %Apiary.Organisations.Workspace{slug: "main"})
+        |> list(alive: true, run_state: "queued")
+        |> LazyHTML.query("#prepare-machine-why")
+
+      assert text(html) == "Waiting for run #14 of this work item to end."
+      link = LazyHTML.query(html, "a")
+      assert text(link) == "#14"
+      assert LazyHTML.attribute(link, "href") == ["/acme/main/runs/14"]
     end
   end
 

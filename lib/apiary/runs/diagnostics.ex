@@ -63,7 +63,7 @@ defmodule Apiary.Runs.Diagnostics do
 
   @max_bytes 8 * 1024 * 1024
   @max_events 5_000
-  @max_log_bytes 1024 * 1024
+  @max_log_bytes 4 * 1024 * 1024
   # The log is read from its end in pages of this many chunks.
   @log_page 500
   # The events' sizes are read in pages of this many.
@@ -107,7 +107,7 @@ defmodule Apiary.Runs.Diagnostics do
   @spec max_events() :: pos_integer
   def max_events, do: @max_events
 
-  @doc "max_log_bytes/0 is the most bytes of the log the document holds: 1 MiB."
+  @doc "max_log_bytes/0 is the most bytes of the log the document holds: 4 MiB."
   @spec max_log_bytes() :: pos_integer
   def max_log_bytes, do: @max_log_bytes
 

@@ -544,7 +544,12 @@ defmodule Apiary.Runs.Record do
       CASE WHEN jsonb_typeof(w.body) = 'string' THEN w.body #>> '{}' END AS text,
       CASE WHEN jsonb_typeof(e.data -> 'error') = 'string' THEN e.data ->> 'error' END AS error,
       CASE WHEN jsonb_typeof(e.data -> 'details') = 'string' THEN e.data ->> 'details' END AS details,
-      CASE WHEN jsonb_typeof(x.i) = 'object' AND x.i <> '{}'::jsonb THEN jsonb_pretty(x.i) END AS input,
+      -- Without a `content` that is a cut copy of `message` (`Timeline.slim/2`).
+      CASE WHEN jsonb_typeof(x.i) = 'object' AND x.i <> '{}'::jsonb THEN jsonb_pretty(
+        CASE WHEN jsonb_typeof(x.i -> 'content') = 'string' AND jsonb_typeof(x.i -> 'message') = 'string'
+                  AND right(x.i ->> 'content', 1) = '…'
+                  AND starts_with(x.i ->> 'message', left(x.i ->> 'content', -1))
+             THEN x.i - 'content' ELSE x.i END) END AS input,
       w.plain AS response, w.out AS stdout, w.err AS stderr,
       CASE WHEN x.r IS NOT NULL AND jsonb_typeof(x.r) NOT IN ('string', 'null') AND x.r <> '{}'::jsonb
                 AND coalesce(w.plain, '') = '' AND coalesce(w.out, '') = '' AND coalesce(w.err, '') = ''

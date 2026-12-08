@@ -2753,7 +2753,10 @@ defmodule ApiaryWeb.WorkItemComponents do
     doc:
       "the work item's track and the gate that chose it (`ApiaryWeb.WorkItemLive.StageTab.track_line/1`); nil for none"
 
-  attr :outputs, :list, default: []
+  attr :outputs, :list,
+    default: [],
+    doc:
+      "the tab's frames; those with `agents: true` are in the folded section Agents' working documents (`ApiaryWeb.WorkItemLive.StageTab.with_inputs/3`)"
 
   attr :has_outputs, :boolean,
     default: true,
@@ -2908,7 +2911,11 @@ defmodule ApiaryWeb.WorkItemComponents do
         groups: Enum.filter(assigns.runs, &(&1[:answered_by] != nil)),
         # The stage with a proposal output has Confirm: a proposal waits for it.
         confirm: assigns.current and assigns.work_item.status == :confirm and "proposal" in types,
-        pieces: StageComponents.output_versions(%{outputs: assigns.wrote})
+        pieces: StageComponents.output_versions(%{outputs: assigns.wrote}),
+        # The frames of the types for agents (`StageTab.with_inputs/3`) are in the
+        # folded section Agents' working documents, after the outputs for people.
+        agent_outputs: Enum.filter(assigns.outputs, & &1[:agents]),
+        people_outputs: Enum.reject(assigns.outputs, & &1[:agents])
       )
 
     ~H"""
@@ -2963,32 +2970,60 @@ defmodule ApiaryWeb.WorkItemComponents do
           question_numbers={@question_numbers}
         />
       </div>
-      <%= for output <- @outputs do %>
-        <SubmissionComponents.frame
-          :if={submissions_frame?(@submissions, output)}
-          id={"#{@id}-output-#{StageComponents.frame_key(output)}"}
-          rows={@submissions.rows}
-          open={output.open}
-          names={@submissions.names}
-          stage_names={@stage_names}
-          now={@now}
-        />
-        <.output_frame
-          :if={!submissions_frame?(@submissions, output)}
-          id={"#{@id}-output-#{StageComponents.frame_key(output)}"}
-          number={@work_item.number}
-          output={output}
+      <.tab_outputs
+        id={@id}
+        outputs={@people_outputs}
+        submissions={@submissions}
+        work_item={@work_item}
+        suite={@suite}
+        stage_names={@stage_names}
+        now={@now}
+        row={@row}
+      />
+      <section
+        :if={@agent_outputs != []}
+        id={"#{@id}-agents"}
+        class="q-xp-frame"
+        aria-labelledby={"#{@id}-agents-h"}
+      >
+        <details
+          id={"#{@id}-agents-fold"}
+          class="q-xp-frame-fold"
+          open={Enum.any?(@agent_outputs, & &1.open)}
+          phx-mounted={JS.ignore_attributes(["open"])}
         >
-          {render_slot(@row, output)}
-        </.output_frame>
-        <p
-          :if={@suite && output.type == "build-report" && main_frame?(output)}
-          id="work-item-suite-line"
-          class="mt-3 text-sm"
-        >
-          {suite_words(@suite)}
-        </p>
-      <% end %>
+          <summary id={"#{@id}-agents-s"}>
+            <div class="q-xp-frame-h">
+              <.icon name="hero-chevron-right-micro" class="q-xp-chev q-xp-frame-i size-4" />
+              <h2 id={"#{@id}-agents-h"} class="q-xp-frame-t">
+                {gettext("Agents' working documents (%{count})",
+                  count: Format.number(length(@agent_outputs))
+                )}
+              </h2>
+            </div>
+            <p id={"#{@id}-agents-line"} class="q-xp-cap">
+              <.icon name="hero-information-circle-micro" class="q-xp-cap-i size-3.5" />
+              <span>
+                {gettext(
+                  "What the agents wrote for their work. You can read it here; nothing in it needs you."
+                )}
+              </span>
+            </p>
+          </summary>
+          <div class="q-xp-body grid gap-5">
+            <.tab_outputs
+              id={@id}
+              outputs={@agent_outputs}
+              submissions={@submissions}
+              work_item={@work_item}
+              suite={@suite}
+              stage_names={@stage_names}
+              now={@now}
+              row={@row}
+            />
+          </div>
+        </details>
+      </section>
       <.accepted_findings_frame
         :if={@findings != []}
         id={"#{@id}-accepted-findings"}
@@ -3056,6 +3091,49 @@ defmodule ApiaryWeb.WorkItemComponents do
         now={@now}
       />
     </div>
+    """
+  end
+
+  # The frames of `outputs`, each as the tab draws an output: the Submissions list in place
+  # of the frame of the submission type, and the full test suite line under the build
+  # report's frame. `row` is the stage tab's slot of an output's body.
+  attr :id, :string, required: true
+  attr :outputs, :list, required: true
+  attr :submissions, :map, default: nil
+  attr :work_item, :map, required: true
+  attr :suite, :map, default: nil
+  attr :stage_names, :map, default: %{}
+  attr :now, :any, default: nil
+  attr :row, :list, default: []
+
+  defp tab_outputs(assigns) do
+    ~H"""
+    <%= for output <- @outputs do %>
+      <SubmissionComponents.frame
+        :if={submissions_frame?(@submissions, output)}
+        id={"#{@id}-output-#{StageComponents.frame_key(output)}"}
+        rows={@submissions.rows}
+        open={output.open}
+        names={@submissions.names}
+        stage_names={@stage_names}
+        now={@now}
+      />
+      <.output_frame
+        :if={!submissions_frame?(@submissions, output)}
+        id={"#{@id}-output-#{StageComponents.frame_key(output)}"}
+        number={@work_item.number}
+        output={output}
+      >
+        {render_slot(@row, output)}
+      </.output_frame>
+      <p
+        :if={@suite && output.type == "build-report" && main_frame?(output)}
+        id="work-item-suite-line"
+        class="mt-3 text-sm"
+      >
+        {suite_words(@suite)}
+      </p>
+    <% end %>
     """
   end
 
@@ -6742,10 +6820,16 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   # A run of a stage with `shared_run: true`: a fold whose line is `shared_parts/5`, with a
   # row for each session (`session_parts/4`) and each workflow passed over in the run, in
-  # the order they ran.
+  # the order they ran. Where the stage run stopped on a fault in Qory (`qory_paused?/1`),
+  # the session rows read the run as paused, as its line does.
   defp shared_run(assigns) do
     assigns =
       assign(assigns,
+        session_run:
+          if(qory_paused?(assigns.stage_run),
+            do: Map.put(assigns.run, :state, :paused),
+            else: assigns.run
+          ),
         parts:
           shared_parts(
             assigns.run,
@@ -6776,7 +6860,7 @@ defmodule ApiaryWeb.WorkItemComponents do
           />
           <div :if={kind == :session} id={"#{@id}-session-#{row.sequence}"} class="q-xp-runrow">
             <span class="q-xp-parts">
-              <%= for part <- session_parts(row, @run, @recorded, @now) do %>
+              <%= for part <- session_parts(row, @session_run, @recorded, @now) do %>
                 <span class="q-xp-it"><.rich text={part} /></span>
               <% end %>
             </span>
@@ -6815,13 +6899,14 @@ defmodule ApiaryWeb.WorkItemComponents do
 
     # While no report ended the newest session, the run reads running, the run's state
     # once it stopped (`run_parts/4`), else that session's verdict; else the run's verdict.
+    # A run that stopped on a fault in Qory reads paused (`qory_paused?/1`).
     stage_run = stage_run && %{stage_run | workflow: nil, round: nil}
     newest = List.last(sessions)
 
     stage_run =
       cond do
-        is_nil(stage_run) ->
-          nil
+        is_nil(stage_run) or qory_paused?(stage_run) ->
+          stage_run
 
         newest.state == nil and run[:state] == :running ->
           %{stage_run | shows: :running}
@@ -6839,6 +6924,11 @@ defmodule ApiaryWeb.WorkItemComponents do
     [attempt | rest] = run_parts(attempt_words(run), run, stage_run, now, &stopped_word/1)
     [attempt, count | List.wrap(round)] ++ rest
   end
+
+  # Whether a stage run stopped on a fault in Qory: paused with no pause record
+  # (`ApiaryWeb.WorkItemLive.Workflow`, `Apiary.Stages.StopCause.paused?/1`).
+  defp qory_paused?(%{shows: :paused} = stage_run), do: is_nil(stage_run[:paused])
+  defp qory_paused?(_stage_run), do: false
 
   # Run another round at the limit runs one round more, so the limit shown is never under
   # the round, as the stage card counts it.

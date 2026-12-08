@@ -2276,4 +2276,28 @@ defmodule Apiary.ProcessesTest do
                Processes.save(scope, scope.workspace, rename(@shape, "Plan"))
     end
   end
+
+  describe "the types for agents in a version's harness record" do
+    test "the record keeps an entry with audience alone, and agent_types/1 reads only agents" do
+      listed = [
+        %{"name" => "mockup"},
+        %{"name" => "screenshot", "audience" => "people"},
+        %{"name" => "build-plan", "audience" => "agents"},
+        %{"name" => "reply-draft", "base_view" => "document", "audience" => "agents"}
+      ]
+
+      record = Processes.with_type_entries(%{"commit" => "c"}, %{artifact_types: listed})
+
+      assert record["artifact_types"] == tl(listed)
+      assert Processes.agent_types(record) == MapSet.new(["build-plan", "reply-draft"])
+    end
+
+    test "agent_types/1 is empty for a record with no audience, with no entries, and for nil" do
+      no_audience = %{"artifact_types" => [%{"name" => "mockup", "base_view" => "structured"}]}
+
+      for record <- [no_audience, %{"commit" => "c"}, nil] do
+        assert Processes.agent_types(record) == MapSet.new()
+      end
+    end
+  end
 end

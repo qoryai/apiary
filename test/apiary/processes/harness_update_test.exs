@@ -644,6 +644,24 @@ defmodule Apiary.Processes.HarnessUpdateTest do
              ]
     end
 
+    test "shows a hidden standard type listed with audience, and keeps audience in the record",
+         ctx do
+      {:ok, _type} = Artifacts.switch_type(ctx.scope, ctx.workspace, "mockup", false)
+
+      main_at!(
+        files(
+          &String.replace(&1, "  - name: mockup\n", "  - name: mockup\n    audience: agents\n")
+        )
+      )
+
+      {:ok, update} = HarnessUpdate.read(ctx.scope, ctx.workspace)
+      assert %{"name" => "mockup", "audience" => "agents"} in update.added_types
+
+      assert {:ok, version} = HarnessUpdate.save(ctx.scope, ctx.workspace, update)
+      assert "mockup" in Repo.reload!(ctx.workspace).shown_standard_types
+      assert Processes.agent_types(version.template) == MapSet.new(["mockup"])
+    end
+
     test "drops the edits saved on the Workflows page, and turns the switch on again", ctx do
       edit!(ctx.scope, ctx.workspace)
       assert keep(ctx.workspace) == false

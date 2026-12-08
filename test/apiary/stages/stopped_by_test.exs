@@ -349,6 +349,34 @@ defmodule Apiary.Stages.StoppedByTest do
                point(dispatch_run, work_item)
     end
 
+    test "a harness shared with every workspace that could not be used pauses the stage",
+         ctx do
+      shared = fn dispatch_run ->
+        {1, _rows} =
+          Repo.update_all(
+            from(h in Apiary.Harnesses.RunHarness, where: h.dispatch_run_id == ^dispatch_run.id),
+            set: [origin: :setting, stack_id: nil, document: %{"extends" => %{"stack" => "core"}}]
+          )
+
+        dispatch_run
+      end
+
+      {_run, dispatch_run, _work_item} = ended!(ctx, :instance, "harness_invalid")
+      refute StopCause.paused?(dispatch_run)
+
+      {run, dispatch_run, _work_item} = ended!(ctx, :instance, "harness_invalid")
+      assert dispatch_run |> shared.() |> StopCause.paused?()
+      assert StopCause.paused_all([{run, dispatch_run}]) == MapSet.new([dispatch_run.id])
+
+      # A run a member cancelled stopped because they did; another end code does not pause.
+      run |> Ecto.Changeset.change(cancel_requested_at: DateTime.utc_now()) |> Repo.update!()
+      refute StopCause.paused?(dispatch_run)
+
+      {_run, dispatch_run, _work_item} = ended!(ctx, :instance, "push_key_found")
+      refute dispatch_run |> shared.() |> StopCause.paused?()
+      refute StopCause.paused?(nil)
+    end
+
     test "a cause that names the target reads as no result for a work item with no target",
          ctx do
       {_run, dispatch_run, work_item} = ended!(ctx, :instance, "push_refused")

@@ -229,8 +229,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   end
 
   # The state as the card and the head show it: Queued while the stage's run waits for a
-  # machine, as the step card and the run list say.
+  # machine, as the step card and the run list say; Paused while it is escalated after a
+  # run that stopped on a fault in Qory (`Apiary.Stages.StopCause.paused?/1`).
   defp shown_state(%{state: :running, queued: true}), do: :queued
+  defp shown_state(%{state: :escalated, escalation: %{paused: true}}), do: :paused
   defp shown_state(%{state: state}), do: state
 
   defp state_color(:queued), do: "neutral"
@@ -245,6 +247,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   defp state_words(:waiting_answers), do: gettext("Needs answers")
   defp state_words(:waiting_workflow), do: gettext("Waits for a workflow")
   defp state_words(:escalated), do: gettext("Waits for a person")
+  defp state_words(:paused), do: gettext("Paused")
   defp state_words(:at_gate), do: gettext("At the gate")
   defp state_words(:done), do: gettext("Done")
 
@@ -858,7 +861,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :pick, :string, default: nil, doc: "the stage picked in Move back's list, nil for none"
 
   # The escalation in the rail: one line, "Waits for you: N points", which links to the
-  # block "What the run needs from you" (`needs_block/1`), the run it came from, and
+  # block "What the run needs from you" (`needs_block/1`), none for a paused stage, whose
+  # block has a pause line in place of points; the run it came from, and
   # Accept as it is (only where `Workflow.accept?/2` is true: with a result, with no
   # required output missing where the accept takes the stage to its gate, and with no
   # switch), Move back and Close; where the page shows a switch (`page.switch`, one track
@@ -895,7 +899,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     ~H"""
     <div id={@id} class="flex flex-col gap-2">
       <WorkItemComponents.waits_line
-        :if={@escalation.points != []}
+        :if={@escalation.points != [] and @escalation[:paused] != true}
         count={length(@escalation.points)}
         path={@needs_path}
       />
@@ -1052,7 +1056,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   back. While the stage is escalated, a reader who may decide finds the note field and
   Run another round under the points; they belong to the form of the escalation card in
   the rail (`stage_card/1`). While the stage waits for
-  answers, the answers run the next round, so the block has no form.
+  answers, the answers run the next round, so the block has no form. An escalation whose
+  run stopped on a fault in Qory (`paused`, `Apiary.Stages.StopCause.paused?/1`) shows one
+  pause line in place of the points and the run's outputs, and only Run another round
+  under it: no note, no criteria.
   """
   attr :id, :string, default: "work-item-needs"
   attr :page, :map, required: true, doc: "`ApiaryWeb.WorkItemLive.Workflow.page/2`"
@@ -1107,7 +1114,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     assigns =
       assign(assigns,
         switch: Map.get(assigns.page, :switch) || [],
-        entry: assigns.page.escalation && assigns.page.escalation[:entry]
+        entry: assigns.page.escalation && assigns.page.escalation[:entry],
+        paused: (assigns.page.escalation || %{})[:paused] == true
       )
 
     ~H"""
@@ -1120,7 +1128,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         <%!-- Where a switch is offered, the outputs of the run come first, then the points,
         then the note and Run another round. --%>
         <.live_component
-          :if={(@switch != [] and @scope) && @number && @page.escalation && @page.escalation[:run_id]}
+          :if={
+            (@switch != [] and not @paused and @scope) && @number && @page.escalation &&
+              @page.escalation[:run_id]
+          }
           module={ApiaryWeb.RunOutputs}
           id={"#{@id}-outputs"}
           scope={@scope}
@@ -1130,8 +1141,11 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           skip={["verdict"]}
           class="q-xp-needs-outputs"
         />
+        <p :if={@paused} id={"#{@id}-paused"}>
+          {gettext("Paused: a problem in Qory, not in this work item.")}
+        </p>
         <ol
-          :if={@points != []}
+          :if={@points != [] and not @paused}
           id={"#{@id}-points"}
           class={["q-xp-needs-points", @switch != [] && "mt-6"]}
         >
@@ -1155,12 +1169,13 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   # The note and Run another round of the block, which name the escalation card's form in
   # their `form` attribute. Where a switch is offered, a line under the button says what
-  # it runs.
+  # it runs. A paused escalation (`paused`) has the button alone.
   defp needs_form(assigns) do
     ~H"""
     <div class="q-xp-needs-form flex flex-col gap-2">
-      <label for={"#{@field}-note"}>{gettext("Note")}</label>
+      <label :if={not @paused} for={"#{@field}-note"}>{gettext("Note")}</label>
       <textarea
+        :if={not @paused}
         id={"#{@field}-note"}
         name="note"
         rows="2"
@@ -1168,10 +1183,11 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         form={@form_id}
         phx-debounce="blur"
       >{["\n", @note_draft.note || ""]}</textarea>
-      <p class="text-xs opacity-70">
+      <p :if={not @paused} class="text-xs opacity-70">
         {gettext("A note you add goes to the next run as work item data.")}
       </p>
       <.note_criteria
+        :if={not @paused}
         id={"#{@field}-criteria"}
         criteria={@note_criteria}
         ticked={@note_draft.ticked}
@@ -1189,7 +1205,11 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           {gettext("Run another round")}
         </.button>
       </div>
-      <p :if={@switch != [] and @entry} id={"#{@field}-another-line"} class="text-xs opacity-70">
+      <p
+        :if={@switch != [] and not @paused and @entry}
+        id={"#{@field}-another-line"}
+        class="text-xs opacity-70"
+      >
         {gettext(
           "Runs %{entry} again with your note. Use it when the run changed more than the work item asks.",
           entry: @entry
@@ -1449,7 +1469,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # The verdict of a stage run, or what it shows without one. A run a member cancelled
   # that has not ended (`cancelling`, `Apiary.Runs.Cancel.cancelling?/1`) is Cancelling,
   # in the colours of its run's state (`run_state`) as the run's line on the tab: those of
-  # running while it runs, red once it is lost.
+  # running while it runs, red once it is lost. A paused run with a pause record
+  # (`Apiary.Dispatches.Pause`) shows why it paused; one with none stopped on a fault in
+  # Qory, and is Paused.
   defp verdict_word(run, running_class) do
     cond do
       Map.get(run, :cancelling) == true ->
@@ -1458,7 +1480,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       run.shows == :running ->
         word(%{class: running_class, word: shows_words(:running)})
 
-      run.shows == :paused ->
+      run.shows == :paused and run[:paused] != nil ->
         PauseWords.line(run.paused, run.paused_path)
 
       true ->
@@ -1485,6 +1507,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   defp shows_words(:queued), do: gettext("queued")
   defp shows_words(:running), do: gettext("running")
   defp shows_words(:no_verdict), do: gettext("ended without a verdict")
+  defp shows_words(:paused), do: gettext("paused")
   defp shows_words(:undone), do: undone_word()
 
   # The word of a run an undo of its take in ended, after its round. The one place it is

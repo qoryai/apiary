@@ -1472,6 +1472,15 @@ defmodule ApiaryWeb.PreparationComponents do
     {:image, target, {:running, n, path}}
   end
 
+  defp with_run_page({:work_item_run, %{number: n}}, organisation, workspace)
+       when is_integer(n) do
+    path =
+      if is_map(organisation) and is_map(workspace),
+        do: ~p"/#{organisation}/#{workspace}/runs/#{n}"
+
+    {:work_item_run, n, path}
+  end
+
   defp with_run_page(reason, _organisation, _workspace), do: reason
 
   defp pool_words(:instance), do: gettext("Qory Pool")
@@ -1542,6 +1551,17 @@ defmodule ApiaryWeb.PreparationComponents do
         "Waiting for a model key: enter a new value for %{identity}.",
         identity: key_link(path, key)
       )
+
+  # The other run of the work item by its number, "#14", a link to its page where there is
+  # a path; a run its claim has not registered yet has no number.
+  defp waiting_words({:work_item_run, number, path}),
+    do:
+      rich_gettext("Waiting for run %{run} of this work item to end.",
+        run: run_link(path, number)
+      )
+
+  defp waiting_words({:work_item_run, _run}),
+    do: gettext("Waiting for another run of this work item to end.")
 
   # The run's number, "#128", is a link to its page where there is a path.
   defp waiting_words({:image, _target, {:running, number, path}}),

@@ -313,18 +313,19 @@ defmodule Apiary.Runs.DiagnosticsTest do
       assert List.last(document["events"])["sequence"] == max + 7
     end
 
-    test "has the last MiB of the output that belongs to no step, and says it cut it",
+    test "has the last 4 MiB of the output that belongs to no step, and says it cut it",
          %{schema: schema, run: run} do
-      mib = Diagnostics.max_log_bytes()
-      chunk!(run, 1, String.duplicate("a", 600_000))
+      assert Diagnostics.max_log_bytes() == 4 * 1024 * 1024
+      chunk!(run, 1, String.duplicate("a", 2_400_000))
       chunk!(run, 2, "step output\n", 1)
-      chunk!(run, 3, String.duplicate("b", 600_000))
+      chunk!(run, 3, String.duplicate("b", 2_400_000))
       chunk!(run, 4, "é" <> String.duplicate("c", 99_999))
 
       %{"log" => %{"text" => text, "truncated" => true}} =
         valid!(schema, Diagnostics.document(run, :instance))
 
-      assert byte_size(text) == mib
+      # 4,900,013 bytes of output, 12 of them a step's: the last 4,194,304 start in chunk 1.
+      assert byte_size(text) == Diagnostics.max_log_bytes()
       refute text =~ "step output"
       assert String.ends_with?(text, "é" <> String.duplicate("c", 99_999))
       assert String.starts_with?(text, "a")

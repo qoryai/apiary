@@ -318,6 +318,28 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
              end)
     end
 
+    test "says a run waits for the running run of its work item, and updates when it ends",
+         %{conn: conn, scope: scope, key: key} do
+      {work_item, first} = queue!(scope)
+      handed = Apiary.DispatchedRunsFixtures.handed_over(scope, key, first, %{})
+
+      {:ok, second} = Repo.transact(fn -> Dispatches.queue(work_item, 2) end)
+      :ok = Apiary.DispatchedRunsFixtures.walks_resolved!()
+
+      view = open(conn, workspace_path(scope, "/runs/#{record(second).number}"))
+
+      assert text(view, "#prepare-machine-why") ==
+               "Waiting for run ##{record(first).number} of this work item to end."
+
+      # The running run is lost at its backstop: it ends, and the queue tells the page.
+      lost_at = DateTime.add(handed.run.backstop_at, 1, :microsecond)
+      assert [%Run{state: "lost"}] = Apiary.Runs.Liveness.check(lost_at)
+
+      assert eventually(fn ->
+               text(view, "#prepare-machine-why") == "Waiting for build-pool to run it."
+             end)
+    end
+
     @tag needs: [:factory, :secrets]
     test "says a run waits for a model key while every key of its provider is in cooldown",
          %{conn: conn, scope: scope} do

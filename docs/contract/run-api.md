@@ -838,13 +838,14 @@ gate again. A later push of files is a new version, and lists the name again.
 A run cannot withdraw `questions`, `review-comments`, `verdict` or `proposal`: Qory
 Apiary reads them itself, and a run pushes a new version of them instead. It cannot
 withdraw a name of a type whose entry in the template's `artifact_types` sets
-`withdrawable: false`, a standard type with an entry of `name` and `withdrawable` alone or
-a custom type (`withdrawable` is true when the entry has none). It cannot withdraw a name
-of a type that its process version or its work item's process version marks `deliver`
-(the type's entry in the template's `artifact_types` has `deliver: {send: end_of_run}`
-or `deliver: {send: after_gate}`): the process marks the type for delivery of its newest
-version. Versions stored earlier stay listed. It cannot withdraw a name
-with a version that an approval at a gate covers, and pushes a new version instead. Both
+`withdrawable: false`, a standard type with an entry of `name` with only `withdrawable`
+or `audience` beside it, or a custom type (`withdrawable` is true when the entry has
+none). It cannot withdraw a name of a type that its process version or its work item's
+process version marks `deliver` (the type's entry in the template's `artifact_types` has
+`deliver: {send: end_of_run}` or `deliver: {send: after_gate}`): the process marks the
+type for delivery of its newest version. Versions stored earlier stay listed. It cannot
+withdraw a name with a version that an approval at a gate covers, and pushes a new
+version instead. Both
 a member's approval and the approval that the runner records for a gate `none` count, for
 any version of the name. An approval of an earlier take in does not count, and neither
 does one that a later move back withdrew.

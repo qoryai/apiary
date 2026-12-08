@@ -1349,6 +1349,10 @@ defmodule Apiary.Runs.Record.Timeline do
   A whole event (`%{sequence, type, time, data}`) as a slim one: the shape the query of
   `Apiary.Runs.Record` answers, every payload cut at `limit` characters. For events that
   are already in memory, and the statement of what that query must answer.
+
+  The input leaves out a `content` that is a cut copy of the input's `message`: a string
+  that ends in `…` and whose text before the `…` starts `message`. Claude Code adds that
+  copy to the input of a SendMessage call; the whole text is in `message`.
   """
   def slim(%{data: data} = event, limit \\ @well_limit) do
     data = if is_map(data), do: data, else: %{}
@@ -1434,7 +1438,12 @@ defmodule Apiary.Runs.Record.Timeline do
     |> Map.merge(slim_text(:error, data["error"], limit, true))
     |> Map.merge(slim_text(:details, data["details"], limit, true))
     |> Map.merge(
-      slim_text(:input, if(input != %{}, do: Jason.encode!(input, pretty: true)), limit, false)
+      slim_text(
+        :input,
+        if(input != %{}, do: input |> without_preview() |> Jason.encode!(pretty: true)),
+        limit,
+        false
+      )
     )
     |> Map.merge(slim_text(:response, plain, limit, true))
     |> Map.merge(slim_text(:stdout, stdout || nil, limit, true))
@@ -1465,6 +1474,20 @@ defmodule Apiary.Runs.Record.Timeline do
     breaks = text |> :binary.matches("\n") |> length()
     if String.ends_with?(text, "\n"), do: breaks, else: breaks + 1
   end
+
+  # An input without a `content` that is a cut copy of its `message` (`slim/2`). Byte
+  # prefixes, as the query's `starts_with/2` compares them.
+  defp without_preview(%{"content" => content, "message" => message} = input)
+       when is_binary(content) and is_binary(message) do
+    cut = byte_size(content) - byte_size("…")
+
+    if String.ends_with?(content, "…") and
+         String.starts_with?(message, binary_part(content, 0, cut)),
+       do: Map.delete(input, "content"),
+       else: input
+  end
+
+  defp without_preview(input), do: input
 
   @doc """
   The one-line summary of a tool call: the first line of the event's `summary`, the one
