@@ -18,6 +18,8 @@ defmodule Apiary.Artifacts.Handover do
   # (`Apiary.WorkItems.Moves`), and an assign to another version or the drop of a trial
   # (`Apiary.Processes`). So do an adapter's reply and failure report, once stored
   # (`Apiary.Artifacts.Delivery.delivered/2` and `failed/2`).
+  # `Apiary.Processes.rekey_machine/3` does not: it moves work items to a version that
+  # differs from theirs only in its machine keys, so the mark and the fact stay the same.
   #
   # For each artifact of the work item, `sync/1` takes its newest version with an entry
   # (`delivery_seq`). An artifact whose newest version is a withdrawal
@@ -53,7 +55,9 @@ defmodule Apiary.Artifacts.Handover do
   # A version sent before `delivery_seq` existed has none, and is never written again.
   #
   # The lock order is that of a send: the work item, then the feed's counter row
-  # (`Apiary.Adapters.Feed.append/2`).
+  # (`Apiary.Adapters.Feed.append/2`). A work item whose change requests go to several
+  # adapters takes their counter rows in the order of the adapters' ids, so two syncs
+  # never wait for each other's rows.
 
   import Ecto.Query, only: [from: 2]
 
@@ -112,16 +116,23 @@ defmodule Apiary.Artifacts.Handover do
   # The newest version with an entry of each artifact of the work item that is not
   # withdrawn (`Apiary.Artifacts.withdrawn?/1`). A newer version with no entry, such as one
   # that waits for its gate, leaves the older one as the change request's newest entry.
+  # In the order of their adapters' ids, so each sync appends to the feeds' counter rows
+  # in one order and two syncs cannot deadlock (the moduledoc).
   defp written(work_item_id) do
-    Repo.all(
-      from v in Version,
-        join: a in assoc(v, :artifact),
-        as: :artifact,
-        where: a.work_item_id == ^work_item_id and not is_nil(v.delivery_seq),
-        where: ^Apiary.Artifacts.not_withdrawn_name(),
-        distinct: v.artifact_id,
-        order_by: [desc: v.number]
+    from(v in Version,
+      join: a in assoc(v, :artifact),
+      as: :artifact,
+      left_join: t in Target,
+      on: t.id == v.delivery_target_id,
+      where: a.work_item_id == ^work_item_id and not is_nil(v.delivery_seq),
+      where: ^Apiary.Artifacts.not_withdrawn_name(),
+      distinct: v.artifact_id,
+      order_by: [desc: v.number],
+      select: {t.adapter_id, v}
     )
+    |> Repo.all()
+    |> Enum.sort_by(&elem(&1, 0))
+    |> Enum.map(&elem(&1, 1))
   end
 
   defp write_again(version, work_item, fact) do
