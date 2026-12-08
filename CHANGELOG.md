@@ -16,13 +16,18 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A stage of a process can have `hands_over: true`. From the first stage with it on, a
   work item's change request is handed over for people to review. Every `change_request`
   entry of an adapter's change feed has `handed_over`, `true` while the work item is at
-  that stage or a later one, and `must_understand: ["/handed_over"]`. When the value
-  changes, for example after a move back before the stage, Qory Apiary writes the entry
-  of the change request again with the new value, once the adapter has replied to the
+  that stage or a later one, and `must_understand: ["/handed_over"]`. An approval that
+  moves the work item into that stage sends `true`. When the value changes, for example
+  after a move back before the stage, Qory Apiary writes the entry of the change request
+  again with the new value, once the adapter has replied or reported a failure for the
   entry before it, and the work item's Activity gets "The change request is handed over
-  for review" or "The change request is no longer handed over for review". The Activity
-  filter has **Change request handover**. The process schema copy moves to qory
-  `bedd06bccf`, which adds `hands_over` to a stage of a harness's process.
+  for review" or "The change request is no longer handed over for review". A reply with
+  no address keeps the address of the reply before it. Where the adapter or the target
+  is gone when the entry is to be written again, the delivery fails with
+  `target_removed`, and where the entry breaks the contract, with `invalid`; the work
+  item's stage changes all the same. The Activity filter has **Change request
+  handover**. The process schema copy moves to qory `bedd06bccf`, which adds
+  `hands_over` to a stage of a harness's process.
 <!-- /feature -->
 <!-- feature: factory, secrets -->
 - A model provider key can have a name. **New model provider key**, **Edit key** and
