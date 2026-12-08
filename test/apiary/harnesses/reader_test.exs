@@ -957,7 +957,8 @@ defmodule Apiary.Harnesses.ReaderTest do
   @vendored "priv/contract/harness/v1"
   @vendored_sha256 %{
     "process.schema.json" => "1dfdc0b941e8def4ff6777383fe37ac1c0ba5279611bd15c1d56acdba61e5d2a",
-    "primitives.schema.json" => "3afc6bdd78e412b9e6a3fe3d6a0a69a2f3c7032e0236355e17ea7f2f9c2d71ea",
+    "primitives.schema.json" =>
+      "3afc6bdd78e412b9e6a3fe3d6a0a69a2f3c7032e0236355e17ea7f2f9c2d71ea",
     "side-workflows.schema.json" =>
       "5e04d72c33219bbc05dfe2c5676ddfe83796f2f974af0264ac9e01c594511230"
   }
