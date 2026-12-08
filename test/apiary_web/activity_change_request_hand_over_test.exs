@@ -1,8 +1,9 @@
 defmodule ApiaryWeb.ActivityChangeRequestHandOverTest do
   # The Activity line of `change_request.hand_over`: a change request's entry written
   # again because its work item was handed over for review, or moved back before that
-  # (`Apiary.Artifacts.Handover`). Its label is offered in the filter, and its sentence
-  # says which, in the engine's words and in the software domain's.
+  # (`Apiary.Artifacts.Handover`). Its label is offered in the filter, in the same words in
+  # every domain, and its sentence says which, in the engine's words and in the software
+  # domain's.
   use Apiary.DataCase, async: true
 
   import Apiary.OrganisationsFixtures
@@ -48,7 +49,7 @@ defmodule ApiaryWeb.ActivityChangeRequestHandOverTest do
 
   test "the software domain's words" do
     Gettext.with_locale(ApiaryWeb.Gettext, "en@software", fn ->
-      assert Core.label(:"change_request.hand_over") == "Pull request handover"
+      assert Core.label(:"change_request.hand_over") == "Change request handover"
       assert said(true) == "The pull request is handed over for review"
       assert said(false) == "The pull request is no longer handed over for review"
     end)

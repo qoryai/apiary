@@ -7254,6 +7254,7 @@ msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
+msgctxt "plain"
 msgid "Change request handover"
 msgstr ""
 

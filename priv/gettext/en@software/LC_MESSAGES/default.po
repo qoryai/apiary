@@ -7254,8 +7254,9 @@ msgstr ""
 
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
+msgctxt "plain"
 msgid "Change request handover"
-msgstr "Pull request handover"
+msgstr ""
 
 #: lib/apiary_web/components/backlog_components.ex
 #, elixir-autogen, elixir-format

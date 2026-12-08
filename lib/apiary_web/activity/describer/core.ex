@@ -101,7 +101,7 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   def label(:"adapter.end_grant"), do: gettext("Ended a grant")
   def label(:"run_credential.issue"), do: gettext("Run access sent or refused")
   def label(:"gate.approve"), do: gettext("Work item stage decided")
-  def label(:"change_request.hand_over"), do: gettext("Change request handover")
+  def label(:"change_request.hand_over"), do: pgettext("plain", "Change request handover")
   def label(:"process.edit"), do: gettext("Process changed")
   def label(:"workspace_type.edit"), do: gettext("Workspace type changed")
   def label(:"machine_type.rekey"), do: gettext("Machine type key rewritten")
