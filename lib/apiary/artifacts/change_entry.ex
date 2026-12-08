@@ -21,6 +21,8 @@ defmodule Apiary.Artifacts.ChangeEntry do
   #   * `handed_over` comes from the caller, whether the work item is handed over for
   #     review (`Apiary.Processes.handed_over?/2`), and is false where the caller gives
   #     none: the contract requires it on every entry;
+  #   * `must_understand` is `["/handed_over"]` (`must_understand/0`), so an adapter that
+  #     does not know `handed_over` reports the entry failed rather than ignore it;
   #   * `data` is what the run stored, with the commits that qory fills from the run's
   #     pushes (the member marked `x-qory-fill: pushed-commits`) cut to the newest 100.
   #     The member marked `pushed-commits-left-out` then counts the commits left out: the
@@ -32,6 +34,7 @@ defmodule Apiary.Artifacts.ChangeEntry do
   # delivered type has its title or its text inside a nested object.
 
   @primitives "https://qory.dev/contracts/harness/v1/primitives.schema.json#/$defs/"
+  @must_understand ["/handed_over"]
   @max_commits 100
 
   @doc """
@@ -48,6 +51,7 @@ defmodule Apiary.Artifacts.ChangeEntry do
 
     entry =
       %{
+        "must_understand" => @must_understand,
         "kind" => "change_request",
         "change_request_id" => facts.change_request_id,
         "change_kind" => facts.change_kind,
@@ -65,6 +69,13 @@ defmodule Apiary.Artifacts.ChangeEntry do
   end
 
   def build(_content, _schema, _facts), do: :no_target
+
+  @doc """
+  must_understand/0 is the `must_understand` of every entry Qory Apiary writes, a first
+  entry or one written again: `["/handed_over"]`.
+  """
+  @spec must_understand() :: [String.t()]
+  def must_understand, do: @must_understand
 
   @doc """
   title/2 is the title that `content`, stored as a version of the type with the JSON

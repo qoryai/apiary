@@ -10,15 +10,20 @@ defmodule Apiary.Artifacts.ChangeEntryTest do
 
   @fixtures Path.expand("../../fixtures/integration-contract/adapter/changes", __DIR__)
 
-  # A fixture's answer, each entry with `handed_over`, false where the copy of the
-  # contract's fixtures has none.
+  # A fixture's answer, each entry as Qory Apiary writes it: with `handed_over`, false
+  # where the copy of the contract's fixtures has none, and with `must_understand`
+  # `["/handed_over"]`.
   defp fixture(name) do
     @fixtures
     |> Path.join(name)
     |> File.read!()
     |> Jason.decode!()
     |> Map.update!("changes", fn changes ->
-      Enum.map(changes, &Map.put_new(&1, "handed_over", false))
+      Enum.map(changes, fn change ->
+        change
+        |> Map.put_new("handed_over", false)
+        |> Map.put("must_understand", ["/handed_over"])
+      end)
     end)
   end
 

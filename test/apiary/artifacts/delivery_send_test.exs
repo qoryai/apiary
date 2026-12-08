@@ -229,6 +229,7 @@ defmodule Apiary.Artifacts.DeliverySendTest do
                "title" => document["title"],
                "text" => document["text"],
                "handed_over" => false,
+               "must_understand" => ["/handed_over"],
                "data" => document
              }
 

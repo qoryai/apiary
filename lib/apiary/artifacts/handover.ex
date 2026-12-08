@@ -30,11 +30,12 @@ defmodule Apiary.Artifacts.Handover do
   #     stays in Qory Apiary, as for a first entry.
   #
   # Otherwise it reads the entry from the adapter's feed and writes it again, later in the
-  # feed: the same members, with `handed_over` the fact and `previous` the entry's `title`
-  # and the version's address, the `address` of its newest reply that has one. The
-  # version is `sent` again, with the new number and fact; its reply stays, and its
-  # failure is cleared. The work item's trail gets the entry `change_request.hand_over`,
-  # by the instance.
+  # feed: the same members, with `handed_over` the fact, `must_understand`
+  # `["/handed_over"]` (`Apiary.Artifacts.ChangeEntry.must_understand/0`), and `previous`
+  # the entry's `title` and the version's address, the `address` of its newest reply that
+  # has one. The version is `sent` again, with the new number and fact; its reply stays,
+  # and its failure is cleared. The work item's trail gets the entry
+  # `change_request.hand_over`, by the instance.
   #
   # Nothing is written, and the version records a failure, as a first send records one,
   # when:
@@ -58,7 +59,7 @@ defmodule Apiary.Artifacts.Handover do
   alias Apiary.{Audit, Processes, Repo}
   alias Apiary.Accounts.Scope
   alias Apiary.Adapters.Feed
-  alias Apiary.Artifacts.{Delivery, Version}
+  alias Apiary.Artifacts.{ChangeEntry, Delivery, Version}
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.{Organisation, Workspace}
   alias Apiary.Runs.Target
@@ -161,6 +162,7 @@ defmodule Apiary.Artifacts.Handover do
     data
     |> Map.put("kind", "change_request")
     |> Map.put("handed_over", fact)
+    |> Map.put("must_understand", ChangeEntry.must_understand())
     |> Map.delete("previous")
     |> then(&if(previous == %{}, do: &1, else: Map.put(&1, "previous", previous)))
   end

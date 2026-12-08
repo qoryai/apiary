@@ -900,7 +900,9 @@ an artifact that has a version from a run for a target of another adapter is `40
 
 Each entry has `handed_over`: `true` while the work item's stage is the first stage of its
 process version with `hands_over: true`, or a later stage, and `false` otherwise. A work
-item with no stage, or a process version with no stage marked, gives `false`. When the
+item with no stage, or a process version with no stage marked, gives `false`. Each entry
+also has `must_understand: ["/handed_over"]`, its first member, so an adapter that does
+not know `handed_over` reports the entry failed rather than ignore it. When the
 value changes, because the work item enters or passes the marked stage, moves back before
 it, or is assigned to a process version whose mark is elsewhere, Qory Apiary writes the
 entry of the newest sent version of each change again, later in the feed. The entry

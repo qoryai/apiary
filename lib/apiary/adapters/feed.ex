@@ -38,16 +38,17 @@ defmodule Apiary.Adapters.Feed do
   #     writes no `watch` entry; entries written earlier stay in the feed.
   #   * `%{kind: "change_request", change_request_id: id, change_kind: kind, target:
   #     target, title: title, text: text, handed_over: handed_over, data: data}`, with
-  #     `ref: ref` and `previous: previous` where they apply: a change a run stored, for
-  #     the adapter to apply at the target (`Apiary.Artifacts.Delivery`), or the entry of a
-  #     version written again when only `handed_over` changed
-  #     (`Apiary.Artifacts.Handover`). `handed_over` is a boolean. `target`, `previous` and
-  #     `data` are maps with string keys, as the contract writes them. The entry passes
-  #     `Apiary.Adapters.ChangeRequest.validate/1`, and has no member that the contract's
-  #     `$defs.change_request` does not define, at its top, in `target`, `previous` or
-  #     their `address`. An entry stored before `handed_over` existed is read with
+  #     `ref: ref`, `previous: previous` and `must_understand: ["/handed_over"]` where they
+  #     apply: a change a run stored, for the adapter to apply at the target
+  #     (`Apiary.Artifacts.Delivery`), or the entry of a version written again when only
+  #     `handed_over` changed (`Apiary.Artifacts.Handover`). `handed_over` is a boolean.
+  #     `target`, `previous` and `data` are maps with string keys, as the contract writes
+  #     them. The entry passes `Apiary.Adapters.ChangeRequest.validate/1`, and has no
+  #     member that the contract's `$defs.change_request` does not define, at its top, in
+  #     `target`, `previous` or their `address`. An entry stored before `handed_over` existed is read with
   #     `handed_over` false: the contract requires the member, and such a row is never
-  #     pruned.
+  #     pruned. `must_understand` is written first, before `kind`, as the contract orders
+  #     the members; a row stored without it is read without it.
   #   * `%{kind: "collection", collection_ref: ref, status: status}`: one of the adapter's
   #     collections linked (`"linked"`, `Apiary.Adapters.Collection.linked?/1`), or
   #     unlinked (`"unlinked"`). `ref`
@@ -141,6 +142,8 @@ defmodule Apiary.Adapters.Feed do
   # The members a `change_request` entry has, in the contract's order, then those of the
   # objects inside it, as `$defs.change_request` defines them.
   @change_request_members ~w(change_request_id change_kind target ref title text handed_over previous data)a
+  # The one `must_understand` a `change_request` entry may have.
+  @change_request_must_understand ["/handed_over"]
   @change_request_required ~w(kind change_request_id change_kind target title text handed_over data)a
   @change_request_objects [
     {"target", ~w(collection address), ~w(system path)},
@@ -182,7 +185,8 @@ defmodule Apiary.Adapters.Feed do
               required(:handed_over) => boolean,
               required(:data) => map,
               optional(:ref) => String.t(),
-              optional(:previous) => map
+              optional(:previous) => map,
+              optional(:must_understand) => [String.t()]
             }
 
   @doc false
@@ -383,7 +387,12 @@ defmodule Apiary.Adapters.Feed do
           Map.has_key?(data, name),
           do: {name, Map.fetch!(data, name)}
 
-    Jason.OrderedObject.new([{"kind", "change_request"} | members])
+    understood =
+      if Map.has_key?(data, "must_understand"),
+        do: [{"must_understand", data["must_understand"]}],
+        else: []
+
+    Jason.OrderedObject.new(understood ++ [{"kind", "change_request"} | members])
   end
 
   defp ordered(kind, data, members) do
@@ -460,12 +469,17 @@ defmodule Apiary.Adapters.Feed do
 
   defp shape!(%{kind: "change_request"} = entry) do
     unless Enum.all?(@change_request_required, &Map.has_key?(entry, &1)) and
-             Map.keys(entry) -- [:kind | @change_request_members] == [] do
+             Map.keys(entry) -- [:kind, :must_understand | @change_request_members] == [] do
       raise ArgumentError, "a change_request entry has the members the contract defines"
     end
 
     unless is_boolean(entry.handed_over) do
       raise ArgumentError, "a change_request entry's handed_over is true or false"
+    end
+
+    unless Map.get(entry, :must_understand, @change_request_must_understand) ==
+             @change_request_must_understand do
+      raise ArgumentError, ~s(a change_request entry's must_understand is ["/handed_over"])
     end
 
     data = Map.new(Map.delete(entry, :kind), fn {key, value} -> {Atom.to_string(key), value} end)

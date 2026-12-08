@@ -408,20 +408,31 @@ defmodule Apiary.Adapters.FeedTest do
       assert length(Feed.entries(adapter)) == 1
     end
 
-    test "a change_request entry has handed_over, true or false, after text", %{adapter: adapter} do
+    test "a change_request entry has handed_over, true or false, and must_understand, in the contract's order",
+         %{adapter: adapter} do
       %{"changes" => [change]} = fixture("changes/change-request-reply.json")
-      change = Map.put(change, "handed_over", true)
+
+      change =
+        change
+        |> Map.put("handed_over", true)
+        |> Map.put("must_understand", ["/handed_over"])
+        |> Map.put("previous", %{"title" => "Delivery dates"})
 
       assert append!(adapter, entry(change)) == 1
       {:ok, %{changes: [read]}} = Feed.read(adapter, 0, 1)
 
       assert read |> Jason.encode!() |> Jason.decode!() == change
-      keys = Enum.map(read.values, &elem(&1, 0))
-      assert Enum.drop_while(keys, &(&1 != "text")) |> Enum.take(2) == ["text", "handed_over"]
+
+      assert Enum.map(read.values, &elem(&1, 0)) ==
+               ~w(must_understand kind change_request_id change_kind target ref title text
+                  handed_over previous data)
 
       raises(adapter, entry(Map.delete(change, "handed_over")))
       raises(adapter, entry(%{change | "handed_over" => "true"}))
       raises(adapter, entry(%{change | "handed_over" => nil}))
+      raises(adapter, entry(%{change | "must_understand" => []}))
+      raises(adapter, entry(%{change | "must_understand" => ["/handed_over", "/title"]}))
+      raises(adapter, entry(%{change | "must_understand" => "/handed_over"}))
       assert length(Feed.entries(adapter)) == 1
     end
 
@@ -435,13 +446,17 @@ defmodule Apiary.Adapters.FeedTest do
           adapter_id: Ecto.UUID.dump!(adapter.id),
           seq: 1,
           kind: "change_request",
-          data: Map.drop(change, ["kind", "handed_over"]),
+          data: Map.drop(change, ["kind", "handed_over", "must_understand"]),
           inserted_at: DateTime.utc_now()
         }
       ])
 
-      assert read!(adapter, 0).changes == [Map.put(change, "handed_over", false)]
+      # Served with no must_understand, as stored.
+      assert read!(adapter, 0).changes ==
+               [change |> Map.put("handed_over", false) |> Map.delete("must_understand")]
+
       assert ChangeRequest.validate(Map.put(change, "handed_over", false)) == :ok
+      assert ChangeRequest.validate(Map.put(change, "must_understand", ["/handed_over"])) == :ok
     end
 
     test "writes only inside a transaction, and only to an adapter's feed", %{adapter: adapter} do

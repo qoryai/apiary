@@ -293,6 +293,8 @@ defmodule Apiary.Artifacts.HandoverTest do
       assert [%{seq: first_seq, data: first}, %{seq: seq, data: copy}] = changes(ctx)
       assert seq > first_seq
       assert copy["handed_over"] == true
+      assert copy["must_understand"] == ["/handed_over"]
+      assert first["must_understand"] == ["/handed_over"]
 
       assert Map.drop(copy, ["handed_over", "previous"]) ==
                Map.drop(first, ["handed_over", "previous"])
