@@ -14,9 +14,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 <!-- feature: factory -->
 - An integration's description can list `event_kinds` in its source role: the kinds of
-  work item event that its adapter sends, each with the line shown for it. Qory Apiary
-  accepts such a description, and refuses one that lists the same kind in two items. The
-  integration contract copy moves to integrations `25f0a6aed2`.
+  work item event that its adapter sends. Qory Apiary accepts such a description, and
+  refuses one that lists the same kind in two items. It does not show the kinds, so a
+  description whose `must_understand` lists `event_kinds` is refused. The integration
+  contract copy moves to integrations `25f0a6aed2`.
 - An integration's description can have `change_nouns` in its source role: its words for
   a change request of each kind in `change_kinds`. Qory Apiary accepts such a
   description and refuses one with a key that `change_kinds` does not list. It does not

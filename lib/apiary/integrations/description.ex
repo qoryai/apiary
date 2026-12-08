@@ -150,7 +150,7 @@ defmodule Apiary.Integrations.Description do
   # `/roles/model_provider/key_lifetime_days`,
   # `/roles/model_provider/apis/#/oauth_refresh/scope`, and of the source role
   # `change_nouns` and below it, `connect`, `credential_scope`, `description`,
-  # `disconnect`, `program`, `setup` and below it, and `start`.
+  # `disconnect`, `event_kinds` and below it, `program`, `setup` and below it, and `start`.
   @schema_file Path.expand("../../../priv/contract/integration/description.schema.json", __DIR__)
   @external_resource @schema_file
   @pointer @schema_file
@@ -189,9 +189,7 @@ defmodule Apiary.Integrations.Description do
     /roles/source/apply/#/paths /roles/source/apply/#/paths/# /roles/source/apply/#/scheme
     /roles/source/apply/#/username /roles/source/change_kinds /roles/source/change_kinds/#
     /roles/source/collection_noun /roles/source/collection_noun/one
-    /roles/source/collection_noun/other /roles/source/comments /roles/source/event_kinds
-    /roles/source/event_kinds/# /roles/source/event_kinds/#/kind
-    /roles/source/event_kinds/#/label /roles/source/guide
+    /roles/source/collection_noun/other /roles/source/comments /roles/source/guide
     /roles/source/guide/connect /roles/source/guide/connect/after
     /roles/source/guide/connect/before /roles/source/guide/connect/steps
     /roles/source/guide/connect/steps/# /roles/source/guide/setup

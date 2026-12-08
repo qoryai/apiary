@@ -664,7 +664,9 @@ defmodule Apiary.Integrations.DescriptionTest do
       /roles/source/change_nouns /roles/source/change_nouns/* /roles/source/change_nouns/*/one
       /roles/source/change_nouns/*/other
       /roles/source/connect /roles/source/credential_scope /roles/source/description
-      /roles/source/disconnect /roles/source/program /roles/source/setup
+      /roles/source/disconnect /roles/source/event_kinds /roles/source/event_kinds/#
+      /roles/source/event_kinds/#/kind /roles/source/event_kinds/#/label
+      /roles/source/program /roles/source/setup
       /roles/source/setup/command /roles/source/setup/help /roles/source/start
     )
 
