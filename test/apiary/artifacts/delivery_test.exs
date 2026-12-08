@@ -235,6 +235,33 @@ defmodule Apiary.Artifacts.DeliveryTest do
 
       assert Delivery.previous_address(version!(artifact, 3)) == nil
     end
+
+    test "written again, is the newest address of the artifact, the version's own included",
+         %{artifact: artifact} do
+      version!(artifact, 1,
+        delivery: :delivered,
+        delivery_reply: reply("old"),
+        delivery_at: ~U[2026-11-20 10:00:00.000000Z]
+      )
+
+      own =
+        version!(artifact, 2,
+          delivery: :delivered,
+          delivery_reply: %{"data" => %{}},
+          delivery_at: ~U[2026-11-20 11:00:00.000000Z]
+        )
+
+      assert Delivery.previous_address(own, written_again: true) ==
+               %{"url" => "https://x.example/old"}
+
+      {1, _rows} =
+        Repo.update_all(from(v in Version, where: v.id == ^own.id),
+          set: [delivery_reply: reply("own")]
+        )
+
+      assert Delivery.previous_address(own, written_again: true) ==
+               %{"url" => "https://x.example/own"}
+    end
   end
 
   describe "record_invalid/2" do
