@@ -373,17 +373,20 @@ defmodule Apiary.Artifacts.Delivery do
 
   defp ref(_work_item, _adapter_id), do: nil
 
-  # The entry's `previous`: the title of the newest earlier version of the artifact that was
-  # sent to the adapter, from its stored content, and the address of the newest reply
-  # (`previous_address/1`); nil where neither is there. Where the store cannot read that
-  # version's file, the title is left out, with a warning in the log: an adapter keeps the
-  # current title of a change request whose entry has none.
+  # The entry's `previous`: the title of the newest earlier version of the artifact that has
+  # an entry in the adapter's feed, from its stored content, and the address of the newest
+  # reply (`previous_address/1`); nil where neither is there. Where the store cannot read
+  # that version's file, the title is left out, with a warning in the log: an adapter keeps
+  # the current title of a change request whose entry has none.
   defp previous(version, schema) do
     sent =
       Repo.one(
         from(v in Version,
           where: v.artifact_id == ^version.artifact_id and v.number < ^version.number,
-          where: v.delivery in [:sent, :delivered],
+          # A failure leaves the entry in the feed: an adapter's failure report, or a
+          # failed write again (`Apiary.Artifacts.Handover`). A version sent before
+          # `delivery_seq` existed has none.
+          where: not is_nil(v.delivery_seq) or v.delivery in [:sent, :delivered],
           order_by: [desc: v.number],
           limit: 1,
           preload: [files: ^Apiary.Artifacts.files_query()]

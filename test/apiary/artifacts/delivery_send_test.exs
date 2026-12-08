@@ -264,6 +264,26 @@ defmodule Apiary.Artifacts.DeliverySendTest do
              }
     end
 
+    test "takes the previous title from an earlier version whose entry failed", ctx do
+      run = run!(ctx, "end_of_run")
+      assert {:ok, first} = push(ctx, run, pull_request())
+
+      assert {:ok, :stored} =
+               Delivery.failed(ctx.work_item.adapter_id, %{
+                 change_request_id: first.public_id,
+                 collection: "acme/shop",
+                 reason: :unreachable,
+                 detail: "Try again later. The target returned 503."
+               })
+
+      assert %{delivery: :failed, delivery_seq: seq} = stored(first)
+      assert is_integer(seq)
+
+      assert {:ok, _second} = push(ctx, run, pull_request(%{"title" => "Keep the sale price"}))
+      assert [_first, %{data: data}] = entries(ctx)
+      assert data["previous"] == %{"title" => "Keep the sale price in the basket"}
+    end
+
     test "sends the newest 100 commits and counts those left out; the version keeps all",
          ctx do
       run = run!(ctx, "end_of_run")
