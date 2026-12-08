@@ -633,17 +633,42 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
     end)
   end
 
+  # for_people_first/2 is `frames`, output frames or input frames, with those of the types
+  # in `agents` after the others, folded and with `agents: true`. Where the first of
+  # `frames` was open, the first of the others is open.
+  defp for_people_first(frames, agents) do
+    {theirs, people} = Enum.split_with(frames, &MapSet.member?(agents, &1.type))
+
+    people =
+      case {frames, people} do
+        {[%{open: true} | _], [first | rest]} -> [%{first | open: true} | rest]
+        _none -> people
+      end
+
+    people ++ Enum.map(theirs, &Map.merge(&1, %{open: false, agents: true}))
+  end
+
   @doc """
-  with_inputs/2 is `outputs`, the output frames (`frames/1` or `verify_frames/2`), then
+  with_inputs/3 is `outputs`, the output frames (`frames/1` or `verify_frames/2`), then
   `inputs`, the input frames (`input_frames/4`), folded, but for an input of a type that an
   output frame already shows: the Scenarios frame shows both the films and the pictures
   (`ApiaryWeb.WorkItemLive.VerifyTab.media/0`). With no output frame, it is `inputs` as
   they are.
-  """
-  @spec with_inputs([map], [map]) :: [map]
-  def with_inputs([], inputs), do: inputs
 
-  def with_inputs(outputs, inputs) do
+  The frames of the types in `agents` (`Apiary.Processes.agent_types/1`) come after the
+  other outputs, and after the other inputs, folded and with `agents: true`: the tab draws
+  them in its section Agents' working documents. Where the first output was open, the
+  first output for people is open; an input is not opened for an output in the section.
+  With no output frame, the first input for people is open where the first input was.
+  """
+  @spec with_inputs([map], [map], MapSet.t(String.t())) :: [map]
+  def with_inputs(outputs, inputs, agents \\ MapSet.new()) do
+    shown_with(for_people_first(outputs, agents), for_people_first(inputs, agents))
+  end
+
+  defp shown_with([], inputs), do: inputs
+
+  defp shown_with(outputs, inputs) do
     shown = for output <- outputs, type <- shown_types(output), into: MapSet.new(), do: type
     outputs ++ for(input <- inputs, input.type not in shown, do: %{input | open: false})
   end
@@ -666,12 +691,13 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   template (`submit_type/1`), has no frame in this tab; it stays in the stage's artifacts.
   Where it is the only input, it has the frame, open, so the tab is never empty.
   `artifacts` are the work item's artifacts, as `Apiary.Artifacts.list/1` reads them, and
-  `version` is the work item's process version.
+  `record` is the harness record of the work item's process version
+  (`Apiary.Processes.harness_template/1`), nil for none.
   """
-  @spec input_frames(map, map, [map], Apiary.Processes.Version.t() | nil) :: [map]
-  def input_frames(flow, stage, artifacts, version) do
+  @spec input_frames(map, map, [map], map | nil) :: [map]
+  def input_frames(flow, stage, artifacts, record) do
     if stage.id == flow.stage.id and StageComponents.started_no_run?(flow) do
-      submit = submit_type(version)
+      submit = submit_type(record)
       names = Map.new(flow.stages, &{&1.id, &1.name})
 
       read = Enum.filter(flow.inputs, &(is_integer(&1.version) and &1.type != "review-comments"))
@@ -701,9 +727,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
     end
   end
 
-  # The type in `submit.type` of the harness template of `version`, nil for none.
-  defp submit_type(version) do
-    case Apiary.Processes.harness_template(version) do
+  # The type in `submit.type` of the harness record `record`, nil for none.
+  defp submit_type(record) do
+    case record do
       %{"submit" => %{"type" => type}} when is_binary(type) -> type
       _none -> nil
     end

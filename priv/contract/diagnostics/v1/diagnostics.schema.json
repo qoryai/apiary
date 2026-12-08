@@ -281,9 +281,9 @@
       ],
       "properties": {
         "text": {
-          "description": "The run's terminal output that belongs to no step, or its last part when Qory Apiary cut it, at most 1 MiB as UTF-8, with each byte that is not part of valid UTF-8 replaced with U+FFFD. This schema checks the bound in characters, at most 1048576.",
+          "description": "The run's terminal output that belongs to no step, or its last part when Qory Apiary cut it, at most 4 MiB as UTF-8, with each byte that is not part of valid UTF-8 replaced with U+FFFD. This schema checks the bound in characters, at most 4194304.",
           "type": "string",
-          "maxLength": 1048576,
+          "maxLength": 4194304,
           "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/text"
         },
         "truncated": {

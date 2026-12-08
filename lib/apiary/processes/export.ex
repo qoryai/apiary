@@ -31,7 +31,10 @@ defmodule Apiary.Processes.Export do
       listed: qory refuses a file with a stage output of a type that `artifact_types` does
       not list. A custom type whose name starts with a digit, such as `3d-model`, is
       written as it is, and `Apiary.Harnesses.Reader.template/1` refuses the file
-      (`{:invalid_artifact_type, "3d-model"}`).
+      (`{:invalid_artifact_type, "3d-model"}`). An entry of a type whose entry in the
+      current version's harness record has `audience: agents`
+      (`Apiary.Processes.agent_types/1`) ends with `audience: agents`; every other entry
+      has no `audience`, which is read as `people`.
 
   ## The YAML
 
@@ -76,8 +79,9 @@ defmodule Apiary.Processes.Export do
   """
   @spec file(%Workspace{}) :: binary
   def file(%Workspace{} = workspace) do
-    %Version{document: document} = Processes.current(workspace)
+    %Version{document: document} = version = Processes.current(workspace)
     {summary, description} = texts(workspace)
+    agents = version |> Processes.harness_template() |> Processes.agent_types()
 
     IO.iodata_to_binary(
       entries(
@@ -89,7 +93,7 @@ defmodule Apiary.Processes.Export do
           {"type", workspace.type},
           {"stack", stack(workspace)},
           {"process", without_people(document)},
-          {"artifact_types", artifact_types(workspace)}
+          {"artifact_types", artifact_types(workspace, agents)}
         ],
         0,
         ""
@@ -175,13 +179,20 @@ defmodule Apiary.Processes.Export do
 
   defp stage_without_people(stage), do: stage
 
-  defp artifact_types(%Workspace{} = workspace) do
+  defp artifact_types(%Workspace{} = workspace, agents) do
     {standard, custom} = workspace |> Artifacts.all_types() |> Enum.split_with(& &1.standard)
 
     names =
       for %Type{shown: true, name: name} <- standard, do: {:ordered, [{"name", name}]}
 
-    names ++ Enum.map(custom, &custom_type/1)
+    Enum.map(names ++ Enum.map(custom, &custom_type/1), fn entry ->
+      case entry do
+        {:ordered, [{"name", name} | _rest] = fields} ->
+          if MapSet.member?(agents, name),
+            do: {:ordered, fields ++ [{"audience", "agents"}]},
+            else: entry
+      end
+    end)
   end
 
   defp custom_type(%Type{} = type) do

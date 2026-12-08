@@ -681,6 +681,35 @@ defmodule Apiary.Harnesses.ReaderTest do
              ] = template.artifact_types
     end
 
+    test "takes audience people or agents beside a standard name or a definition, no other value" do
+      text = """
+      artifact_types:
+        - name: mockup
+          audience: agents
+        - name: screenshot
+          audience: people
+          withdrawable: false
+        - name: reply-draft
+          base_view: document
+          size_limit: 65536
+          max_files: 1
+          audience: agents
+      """
+
+      assert {:ok, template} = Reader.template(source(@template) <> text)
+
+      assert [
+               %{"name" => "mockup", "audience" => "agents"},
+               %{"name" => "screenshot", "audience" => "people", "withdrawable" => false},
+               %{"name" => "reply-draft", "audience" => "agents"}
+             ] = template.artifact_types
+
+      for value <- ["machines", "Agents", "true", "''"] do
+        assert {:error, {:invalid_artifact_type, "mockup"}} =
+                 "{name: mockup, audience: #{value}}" |> with_types() |> read()
+      end
+    end
+
     test "refuses withdrawable that is not a boolean, and a standard name with another key" do
       for entry <- [
             "{name: mockup, withdrawable: no-thanks}",
@@ -923,10 +952,10 @@ defmodule Apiary.Harnesses.ReaderTest do
 
   # qory's process.schema.json and primitives.schema.json, vendored from the qory commit
   # in the `.contract-ref` file beside them, by their SHA-256 there.
-  @qory_ref "b49421da6612d727ef4a733e512a1cf92d4cbdb3"
+  @qory_ref "a69c8828dcaf40a6d4a051c531970e0157b8b2f1"
   @vendored "priv/contract/harness/v1"
   @vendored_sha256 %{
-    "process.schema.json" => "ac66742495c7c48747a101e8fc459138102f71db3b0a243d2e67ee6c79f763eb",
+    "process.schema.json" => "03923552e0c3779d01428a2bad3408595fcf46ffe788c6fb967cef6c3f2780b4",
     "primitives.schema.json" => "3afc6bdd78e412b9e6a3fe3d6a0a69a2f3c7032e0236355e17ea7f2f9c2d71ea"
   }
 

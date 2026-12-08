@@ -4,7 +4,9 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
   # work item's newest acceptance criteria, none without criteria. The spend dialog shows
   # the boxes again, ticked as on the page, and the act keeps the dialog's ticks
   # (`Apiary.Stages.NoteCriteria`). The group shows only where the criteria are locked:
-  # after Shape, the last stage whose outputs list them. Every state comes from real runs.
+  # after Shape, the last stage whose outputs list them. An escalation whose run stopped on
+  # a fault in Qory pauses the stage: no note and no group, only a pause line and Run
+  # another round (`Apiary.Stages.StopCause.paused?/1`). Every state comes from real runs.
   #
   # The fake changes the whole node (`ApiaryWeb.WorkflowFake.install/0`), so the module is
   # not async.
@@ -16,6 +18,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
   import Apiary.WorkItemsFixtures, only: [understood_result: 0]
 
   alias Apiary.{Artifacts, Processes, Repo, Stages, WorkItems}
+  alias Apiary.Harnesses.RunHarness
   alias Apiary.Stages.{Escalation, GateDecision}
   alias Apiary.WorkItems.WorkItem
   alias ApiaryWeb.WorkflowFake
@@ -1338,5 +1341,587 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       escalation = Repo.get!(Escalation, escalation_id)
       refute Enum.any?(Stages.notes(work_item), &(&1.id == escalation.public_id))
     end
+  end
+
+  describe "a run that stopped on a fault in Qory" do
+    @pause_line "Paused: a problem in Qory, not in this work item."
+
+    # The registered run's end of a run whose harness could not be used on the machine.
+    @harness_invalid %{
+      state: "failed",
+      exit_state: "failed",
+      exit_reason: "harness_invalid",
+      reason: "harness_invalid",
+      outcome_state: "failed"
+    }
+
+    # Sets the harness of the work item's newest run: the Qory harness of the workspace's
+    # type (`:qory`), shared with every workspace, or a harness file in the target
+    # (`:workspace`), which the workspace's maintainer can fix.
+    defp harness!(work_item, place) do
+      run = newest_run(work_item)
+      Repo.delete_all(from h in RunHarness, where: h.dispatch_run_id == ^run.id)
+
+      walk =
+        case place do
+          :qory -> [origin: :setting, document: %{"extends" => %{"stack" => "software"}}]
+          :workspace -> [origin: :file]
+        end
+
+      Repo.insert!(
+        struct!(
+          RunHarness,
+          [dispatch_run_id: run.id, state: :resolved, workflow: run.workflow] ++ walk
+        )
+      )
+
+      work_item
+    end
+
+    # A work item at Build, with the acceptance criteria locked there, whose run ended
+    # `harness_invalid` on the harness at `place`.
+    defp harness_stopped!(scope, place) do
+      work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
+      {:ok, _confirmed} = WorkItems.confirm(scope, work_item, 1)
+
+      work_item =
+        end_run(work_item, fn run, _registered ->
+          json!(run, "acceptance-criteria", criteria_document())
+          json!(run, "verdict", %{"verdict" => "passed"})
+        end)
+
+      {:ok, _at_build} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
+      work_item = work_item |> reload() |> harness!(place) |> end_run!(nil, @harness_invalid)
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+      work_item
+    end
+
+    defp escalation!(work_item),
+      do:
+        Repo.one!(
+          from e in Escalation, where: e.work_item_id == ^work_item.id and is_nil(e.resolved_at)
+        )
+
+    test "on Qory's harness: a pause line and Run another round, which sends no note",
+         %{conn: conn, scope: scope} do
+      work_item = harness_stopped!(scope, :qory)
+      assert %Escalation{cause: :run_stopped} = escalation!(work_item)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert has_element?(view, "#work-item-needs-paused", @pause_line)
+      refute has_element?(view, "#work-item-needs-points")
+      refute has_element?(view, "#work-item-stage-escalation-note")
+      refute has_element?(view, "#work-item-stage-escalation-criteria")
+      refute render(view) =~ "A note you add goes to the next run as work item data."
+      assert has_element?(view, "#work-item-stage-escalation-another", "Run another round")
+
+      # The rail card stays as it is, but for the stage's label; the head says it too.
+      assert has_element?(view, "#work-item-stage-state", "Paused")
+      refute has_element?(view, "#work-item-stage-state", "Waits for a person")
+      assert has_element?(view, "#work-item-head-stage-status", "Build · Paused")
+      # The member has no point, so the card has no "Waits for you" line.
+      refute has_element?(view, "#work-item-stage-waits")
+      assert has_element?(view, "#work-item-stage-escalation-run")
+      assert has_element?(view, "#work-item-stage-escalation-move")
+      assert has_element?(view, "#work-item-stage-escalation-close")
+
+      # The run's row in Build's runs, in lower case as the fold's other words.
+      assert [row] = fold_rows(view)
+      assert row =~ "plan-the-build · round 1 · paused"
+
+      # A note and ticks sent by hand go nowhere: the dialog has neither, and the round
+      # carries no note.
+      view
+      |> element("#work-item-stage-escalation-form")
+      |> render_submit(%{
+        "how" => "another_round",
+        "note" => "Use the sale price.",
+        "criteria" => ["ac-1"]
+      })
+
+      assert has_element?(view, "#spend-dialog")
+      refute has_element?(view, "#spend-dialog-note")
+      refute has_element?(view, "#spend-dialog-criteria")
+      view |> form("#spend-dialog-form") |> render_submit()
+
+      assert %Escalation{resolution: :another_round, note: nil, criteria: []} =
+               Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
+
+      assert %WorkItem{stage_id: @build, stage_state: :running} = reload(work_item)
+    end
+
+    test "Stages.resolve_escalation/5 keeps no note and no ticks for another round",
+         %{scope: scope} do
+      work_item = harness_stopped!(scope, :qory)
+
+      assert {:ok, _running} =
+               Stages.resolve_escalation(
+                 scope,
+                 work_item,
+                 :another_round,
+                 "Use the sale price.",
+                 expect_stage: @build,
+                 criteria: ["ac-1"]
+               )
+
+      assert %Escalation{resolution: :another_round, note: nil, criteria: []} =
+               Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
+
+      refute Enum.any?(Stages.notes(reload(work_item)), &(&1.kind == :escalation))
+
+      # On the workspace's harness the note and the ticks stay, as before.
+      work_item = harness_stopped!(scope, :workspace)
+
+      assert {:ok, _running} =
+               Stages.resolve_escalation(
+                 scope,
+                 work_item,
+                 :another_round,
+                 "Use the sale price.",
+                 expect_stage: @build,
+                 criteria: ["ac-1"]
+               )
+
+      assert %Escalation{note: "Use the sale price.", criteria: ["ac-1"]} =
+               Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
+    end
+
+    test "on Qory's harness after the run pushed a verdict: paused all the same",
+         %{conn: conn, scope: scope} do
+      work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
+      {:ok, _confirmed} = WorkItems.confirm(scope, work_item, 1)
+
+      work_item =
+        end_run(work_item, fn run, _registered ->
+          json!(run, "acceptance-criteria", criteria_document())
+          json!(run, "verdict", %{"verdict" => "passed"})
+        end)
+
+      {:ok, _at_build} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
+
+      work_item =
+        work_item
+        |> reload()
+        |> harness!(:qory)
+        |> end_run!(
+          fn run, _registered -> json!(run, "verdict", %{"verdict" => "passed"}) end,
+          @harness_invalid
+        )
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+      assert %Escalation{cause: :run_stopped} = escalation!(work_item)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert has_element?(view, "#work-item-needs-paused", @pause_line)
+      refute has_element?(view, "#work-item-stage-escalation-note")
+      assert has_element?(view, "#work-item-stage-state", "Paused")
+      assert has_element?(view, "#work-item-record-fold", "paused")
+    end
+
+    test "on the workspace's harness: the stop as before", %{conn: conn, scope: scope} do
+      work_item = harness_stopped!(scope, :workspace)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      refute has_element?(view, "#work-item-needs-paused")
+
+      assert has_element?(
+               view,
+               "#work-item-needs-points",
+               "The run stopped: the harness of #{scope.workspace.name} could not be used on the machine."
+             )
+
+      assert has_element?(view, "#work-item-stage-waits", "Waits for you: 1 point")
+      assert has_element?(view, "#work-item-stage-escalation-note")
+      assert_group(view, "work-item-stage-escalation-criteria", @from_build)
+      assert has_element?(view, "#work-item-stage-state", "Waits for a person")
+      assert has_element?(view, "#work-item-record-fold", "plan-the-build")
+      refute has_element?(view, "#work-item-record-fold", "paused")
+    end
+
+    test "the round limit after a paused round: the escalation as before",
+         %{conn: conn, scope: scope} do
+      process!(scope, %{
+        "sequence" => [
+          %{"loop" => %{"rounds" => 1, "body" => [%{"workflow" => "plan-the-build"}]}}
+        ]
+      })
+
+      work_item = harness_stopped!(scope, :qory)
+
+      {:ok, _running} =
+        Stages.resolve_escalation(scope, work_item, :another_round, nil, expect_stage: @build)
+
+      work_item =
+        end_run(work_item, fn run, _registered ->
+          json!(run, "verdict", %{
+            "verdict" => "changes-requested",
+            "points" => [%{"text" => "The ticket names two prices.", "action" => "run_again"}]
+          })
+        end)
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+      assert %Escalation{cause: :round_limit} = escalation!(work_item)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      refute has_element?(view, "#work-item-needs-paused")
+      assert has_element?(view, "#work-item-needs-points")
+      assert has_element?(view, "#work-item-stage-escalation-note")
+      assert_group(view, "work-item-stage-escalation-criteria", @from_build)
+      assert has_element?(view, "#work-item-stage-state", "Waits for a person")
+
+      # The paused round's run keeps its row, beside the newer run of the same round, which
+      # did not pass.
+      rows = fold_rows(view)
+      assert length(rows) == 2
+      assert Enum.any?(rows, &(&1 =~ "plan-the-build · round 1 · did not pass"))
+      assert Enum.any?(rows, &(&1 =~ "plan-the-build · round 1 · paused"))
+    end
+
+    # Build loops plan-the-build for 2 rounds. Round 1 stops on the harness at `place`,
+    # then Another round, whose run asks for changes.
+    defp looped_round!(scope, place) do
+      process!(scope, %{
+        "sequence" => [
+          %{"loop" => %{"rounds" => 2, "body" => [%{"workflow" => "plan-the-build"}]}}
+        ]
+      })
+
+      work_item = harness_stopped!(scope, place)
+
+      {:ok, _running} =
+        Stages.resolve_escalation(scope, work_item, :another_round, nil, expect_stage: @build)
+
+      end_run(work_item, fn run, _registered ->
+        json!(run, "verdict", %{
+          "verdict" => "changes-requested",
+          "points" => [%{"text" => "The ticket names two prices.", "action" => "run_again"}]
+        })
+      end)
+    end
+
+    test "a paused round uses up none of the loop's rounds", %{scope: scope} do
+      work_item = looped_round!(scope, :qory)
+
+      # Round 1 ran again and asked for changes, so round 2 runs: no round limit.
+      assert %WorkItem{stage_id: @build, stage_state: :running} = work_item
+      assert %{round: 2} = newest_run(work_item)
+
+      refute Repo.exists?(
+               from e in Escalation,
+                 where: e.work_item_id == ^work_item.id and e.cause == :round_limit
+             )
+    end
+
+    test "a stop on the workspace's harness counts its round, as before", %{scope: scope} do
+      work_item = looped_round!(scope, :workspace)
+
+      # Round 2 asked for changes: the loop's 2 rounds are used up.
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+      assert %Escalation{cause: :round_limit} = escalation!(work_item)
+    end
+
+    test "the Work items list reads Paused for a paused stage", %{conn: conn, scope: scope} do
+      paused = harness_stopped!(scope, :qory)
+      stopped = harness_stopped!(scope, :workspace)
+
+      explored =
+        scope |> taken_in_fixture() |> harness!(:qory) |> end_run!(nil, @harness_invalid)
+
+      list = ~p"/#{scope.organisation}/#{scope.workspace}/work"
+      {:ok, view, _html} = live(conn, list)
+
+      # Under their stage's group, each row shows its state alone.
+      row = &"#work-items-groups #work-item-#{&1.public_id} .q-wl-nx"
+      assert texts(view, row.(paused)) == ["Paused"]
+      assert texts(view, row.(stopped)) == ["Waits for a person"]
+      assert texts(view, row.(explored)) == ["Paused"]
+
+      # With no group above it, a row keeps its stage's name.
+      {:ok, view, _html} = live(conn, list <> "?view=you")
+      row = &"#work-items-rows #work-item-#{&1.public_id} .q-wl-nx"
+      assert texts(view, row.(paused)) == ["Build · Paused"]
+      assert texts(view, row.(stopped)) == ["Build · Waits for a person"]
+      assert texts(view, row.(explored)) == ["Explore · Paused"]
+    end
+
+    # A Build run of one shared run of plan-the-build then verify-a-ticket: plan-the-build
+    # reports its end, then the run ends with `harness_invalid` on Qory's harness while
+    # verify-a-ticket runs, so that session has no report.
+    test "in a shared run: the run's line and its unreported session read paused",
+         %{conn: conn, scope: scope} do
+      process!(scope, %{
+        "sequence" => [%{"workflow" => "plan-the-build"}, %{"workflow" => "verify-a-ticket"}],
+        "shared_run" => true
+      })
+
+      work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
+      {:ok, _confirmed} = WorkItems.confirm(scope, work_item, 1)
+
+      work_item =
+        end_run(work_item, fn run, _registered ->
+          json!(run, "acceptance-criteria", criteria_document())
+          json!(run, "verdict", %{"verdict" => "passed"})
+        end)
+
+      {:ok, _at_build} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
+      work_item = work_item |> reload() |> harness!(:qory)
+      run = newest_run(work_item)
+      registered = claimed!(run)
+      json!(run, "verdict", %{"verdict" => "passed"})
+      {:session, %{workflow: "verify-a-ticket"}} = report!(run, 1)
+      failed_exit!(run, registered)
+
+      work_item = reload(work_item)
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert has_element?(view, "#work-item-needs-paused", @pause_line)
+      line = "#work-item-record-#{registered.number}-s"
+      assert has_element?(view, line, "2 workflows")
+      assert has_element?(view, line, "paused")
+      refute has_element?(view, line, "failed")
+
+      assert [plan, verify] = session_rows(view, registered.number)
+      assert plan =~ "plan-the-build"
+      assert verify =~ "verify-a-ticket · paused"
+    end
+
+    # Build loops plan-the-build then verify-a-ticket for 2 rounds, as one shared run. The
+    # run stops on Qory's harness in round 1, while verify-a-ticket runs.
+    test "in a shared run in a loop: Another round runs the round again from its first entry",
+         %{scope: scope} do
+      process!(scope, %{
+        "sequence" => [
+          %{
+            "loop" => %{
+              "rounds" => 2,
+              "body" => [%{"workflow" => "plan-the-build"}, %{"workflow" => "verify-a-ticket"}]
+            }
+          }
+        ],
+        "shared_run" => true
+      })
+
+      work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
+      {:ok, _confirmed} = WorkItems.confirm(scope, work_item, 1)
+
+      work_item =
+        end_run(work_item, fn run, _registered ->
+          json!(run, "acceptance-criteria", criteria_document())
+          json!(run, "verdict", %{"verdict" => "passed"})
+        end)
+
+      {:ok, _at_build} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
+      work_item = work_item |> reload() |> harness!(:qory)
+      stopped = newest_run(work_item)
+      registered = claimed!(stopped)
+      {:session, %{workflow: "verify-a-ticket"}} = report!(stopped, 1)
+      failed_exit!(stopped, registered)
+
+      work_item = reload(work_item)
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+      assert %Escalation{cause: :run_stopped} = escalation!(work_item)
+
+      {:ok, _running} =
+        Stages.resolve_escalation(scope, work_item, :another_round, nil, expect_stage: @build)
+
+      # The rerun starts at the loop's first entry, in the same round.
+      rerun = newest_run(work_item)
+      assert rerun.id != stopped.id
+      assert %{workflow: "plan-the-build", loop_entry: 0, round: 1} = rerun
+
+      # Round 1 asks for changes, so round 2 runs in the same run: no round limit.
+      _registered = claimed!(rerun)
+      {:session, %{workflow: "verify-a-ticket"}} = report!(rerun, 1)
+
+      json!(rerun, "verdict", %{
+        "verdict" => "changes-requested",
+        "points" => [%{"text" => "The ticket names two prices.", "action" => "run_again"}]
+      })
+
+      assert {:session, %{workflow: "plan-the-build"}} = report!(rerun, 2)
+      assert %WorkItem{stage_state: :running, stage_round: 2, loop_entry: 0} = reload(work_item)
+
+      refute Repo.exists?(
+               from e in Escalation,
+                 where: e.work_item_id == ^work_item.id and e.cause == :round_limit
+             )
+    end
+
+    # The Workflows table shows where the work item is on a track and the runner passed an
+    # entry over: Fast track skips Shape, and Build's first entry runs on Standard only.
+    test "the Workflows table reads Paused for the run's entry", %{conn: conn, scope: scope} do
+      tracked!(scope)
+      work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
+      {:ok, _confirmed} = WorkItems.confirm(scope, work_item, 1, track: "fast-track")
+      work_item = reload(work_item)
+      assert %WorkItem{stage_id: @build} = work_item
+
+      work_item = work_item |> harness!(:qory) |> end_run!(nil, @harness_invalid)
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+
+      {:ok, view, _html} =
+        live(
+          conn,
+          ~p"/#{scope.organisation}/#{scope.workspace}/work/#{work_item.number}/stages/#{@build}"
+        )
+
+      assert has_element?(view, "#work-item-tab-entries-row-0", "shape-a-ticket")
+      assert has_element?(view, "#work-item-tab-entries-row-0", "Not run")
+      assert has_element?(view, "#work-item-tab-entries-row-1", "plan-the-build")
+      assert has_element?(view, "#work-item-tab-entries-row-1", "Paused")
+    end
+
+    # At Explore, the stage card and the block "What the run needs from you" are the same
+    # as at a later stage, on the Explore tab: the same rule pauses it.
+    test "at Explore, on Qory's harness: a pause line and Run another round",
+         %{conn: conn, scope: scope} do
+      work_item =
+        scope |> taken_in_fixture() |> harness!(:qory) |> end_run!(nil, @harness_invalid)
+
+      assert %WorkItem{stage_id: @explore, stage_state: :escalated} = work_item
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert has_element?(view, "#work-item-needs-paused", @pause_line)
+      refute has_element?(view, "#work-item-needs-points")
+      refute has_element?(view, "#work-item-stage-escalation-note")
+      assert has_element?(view, "#work-item-stage-escalation-another", "Run another round")
+      assert has_element?(view, "#work-item-head-stage-status", "Explore · Paused")
+
+      # Explore's run row reads paused, as a later stage's.
+      assert [row] = fold_rows(view)
+      assert row =~ "explore-a-ticket · round 1 · paused"
+    end
+  end
+
+  # The texts of the elements `selector` names, each with its spaces made one.
+  defp texts(view, selector) do
+    view
+    |> render()
+    |> LazyHTML.from_document()
+    |> LazyHTML.query(selector)
+    |> Enum.map(&(&1 |> LazyHTML.text() |> String.split() |> Enum.join(" ")))
+  end
+
+  # The rows of the fold of runs, newest first, each its parts joined by " · ".
+  defp fold_rows(view) do
+    view
+    |> render()
+    |> LazyHTML.from_document()
+    |> LazyHTML.query("#work-item-record-fold > .q-xp-inner > .q-xp-runrow")
+    |> Enum.map(fn row ->
+      row
+      |> LazyHTML.query(".q-xp-it")
+      |> Enum.map_join(" · ", &(&1 |> LazyHTML.text() |> String.split() |> Enum.join(" ")))
+    end)
+  end
+
+  # The session rows of the fold of the shared run `number`, each its parts joined by " · ".
+  defp session_rows(view, number) do
+    view
+    |> render()
+    |> LazyHTML.from_document()
+    |> LazyHTML.query("#work-item-record-#{number} > .q-xp-inner > .q-xp-runrow")
+    |> Enum.map(fn row ->
+      row
+      |> LazyHTML.query(".q-xp-it")
+      |> Enum.map_join(" · ", &(&1 |> LazyHTML.text() |> String.split() |> Enum.join(" ")))
+    end)
+  end
+
+  # The run of the queue `run` claimed as a run of a shared stage: its registered run
+  # running, its dispatch handed over and its first session kept
+  # (`Apiary.Stages.claim_sessions!/2`). The registered run.
+  defp claimed!(run) do
+    now = DateTime.utc_now()
+
+    registered =
+      %Apiary.Runs.Run{
+        number: Apiary.RunEventsFixtures.next_run_number(run.organisation_id, run.workspace_id),
+        organisation_id: run.organisation_id,
+        workspace_id: run.workspace_id,
+        node_run_id: run.run_id,
+        dispatch_run_id: run.id
+      }
+      |> Ecto.Changeset.change(%{state: "running", started_at: now, last_heartbeat_at: now})
+      |> Apiary.RunEventsFixtures.insert_run!()
+
+    run = run |> Ecto.Changeset.change(state: :handed_over) |> Repo.update!()
+    {:ok, :ok} = Repo.transact(fn -> {:ok, Stages.claim_sessions!(run, %{})} end)
+    registered
+  end
+
+  # The end of the session `session` of `run`, as the run reports it.
+  defp report!(run, session),
+    do: Stages.next_session(run, %{session: session, state: "succeeded", reason: nil})
+
+  # qory closes the shared run with `harness_invalid`, settled as the projection settles it.
+  defp failed_exit!(run, registered) do
+    now = DateTime.utc_now()
+
+    registered
+    |> Ecto.Changeset.change(
+      state: "failed",
+      exit_state: "failed",
+      exit_reason: "harness_invalid",
+      reason: "harness_invalid",
+      exited_at: now,
+      outcome_state: "failed",
+      outcome_time: now,
+      outcome_received_at: now,
+      outcome_digest: :crypto.strong_rand_bytes(32)
+    )
+    |> Repo.update!()
+
+    run
+    |> Repo.reload!()
+    |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+    |> Repo.update!()
+
+    run.id |> Apiary.Dispatches.Settle.settle() |> Apiary.Dispatches.broadcast()
+    :ok
+  end
+
+  # Explore's gate offers Standard and Fast track; Shape runs on Standard only, and Build's
+  # first entry, shape-a-ticket, too.
+  defp tracked!(scope) do
+    document = Processes.default_document("software")
+    gate = %{"kind" => "person", "approvers" => "members"}
+
+    stages =
+      Enum.map(document["stages"], fn
+        %{"id" => @explore, "gate" => explore_gate} = stage ->
+          %{stage | "gate" => Map.put(explore_gate, "tracks", ["standard", "fast-track"])}
+
+        %{"id" => @shape} = stage ->
+          Map.merge(stage, %{
+            "sequence" => [%{"workflow" => "shape-a-ticket"}],
+            "when" => %{"track" => "standard"}
+          })
+
+        %{"id" => @build} = stage ->
+          Map.merge(stage, %{
+            "inputs" => [],
+            "sequence" => [
+              %{"workflow" => "shape-a-ticket", "unless" => %{"track" => "fast-track"}},
+              %{"workflow" => "plan-the-build"}
+            ],
+            "outputs" => [%{"type" => "build-report", "required" => false}],
+            "gate" => gate
+          })
+
+        stage ->
+          stage
+      end)
+
+    document =
+      document
+      |> Map.put("stages", stages)
+      |> Map.put("tracks", [
+        %{"id" => "standard", "name" => "Standard"},
+        %{"id" => "fast-track", "name" => "Fast track"}
+      ])
+
+    {:ok, _version} = Processes.save(scope, scope.workspace, document)
   end
 end

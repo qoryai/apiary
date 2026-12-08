@@ -117,11 +117,12 @@ defmodule Apiary.Dispatches.WireTest do
     "time" => "2026-10-15T12:02:00Z",
     "reason" => "The job could not start."
   }
-  # The vendored contracts are at three integrations commits. The explore contract is at
+  # The vendored contracts are at four integrations commits. The explore contract is at
   # 4ad23d9c, which gives a run of the step workflow a subject, in place of the work
-  # item, and a trigger. The provisioner contract is at f00e38ad. The run, diagnostics and
+  # item, and a trigger. The provisioner contract is at f00e38ad. The run and
   # integration contracts are at 4878906e, and so is the run contract's
-  # documents.schema.json in lib/apiary/stacks/, which the harness save reads.
+  # documents.schema.json in lib/apiary/stacks/, which the harness save reads. The
+  # diagnostics contract is at 50f713b5.
   # shortcut: the explore copy stays at 4ad23d9c, because the explore inputs at f00e38ad
   # require `destinations`, which the claim does not write; copy the explore contract at
   # the run contract's commit when the claim writes the destinations of a run.
@@ -170,12 +171,14 @@ defmodule Apiary.Dispatches.WireTest do
   # - Text only. environment_destination and environment_image both say when the build
   #   uses neither: the environment definition alone does not determine the environment
   #   image, or the definition at the fetched commit is not the one environment_ref names.
+  # At 50f713b5:
+  # - In the diagnostics contract, the log's text is at most 4 MiB, where it was 1 MiB.
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", "f00e38ad03578241f5b177c817866761c00d9930"},
           {"run/v1", "4878906e9f0d1c84a1d94db5c72e90a00327c5ba"},
           {"explore/v1", "4ad23d9c3dac160af283e95c184a1b11db293074"},
-          {"diagnostics/v1", "4878906e9f0d1c84a1d94db5c72e90a00327c5ba"},
+          {"diagnostics/v1", "50f713b53be4082dc102e8d684856b0ba51dae71"},
           {"integration/v1", "4878906e9f0d1c84a1d94db5c72e90a00327c5ba"}
         ] do
       assert File.read!(Path.join([@vendored, dir, ".contract-ref"])) == ref <> "\n", dir

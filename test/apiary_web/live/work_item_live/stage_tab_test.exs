@@ -6914,6 +6914,199 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     end
   end
 
+  describe "the section Agents' working documents" do
+    # The current version's harness record with the `artifact_types` entries `listed`.
+    defp audiences!(scope, listed) do
+      version = Processes.current(scope.workspace)
+      record = %{"commit" => String.duplicate("a", 40), "artifact_types" => listed}
+
+      {1, _rows} =
+        Repo.update_all(from(v in Processes.Version, where: v.id == ^version.id),
+          set: [template: record]
+        )
+
+      :ok
+    end
+
+    # The page's HTML before and after the section's start.
+    defp around_section(html) do
+      [before, section] = String.split(html, ~s(id="work-item-tab-agents"), parts: 2)
+      {before, section}
+    end
+
+    test "holds the types for agents, folded, after the outputs for people, each still opening",
+         %{conn: conn, scope: scope} do
+      # spec, the stage's first output, is for agents; test-features has no audience.
+      audiences!(scope, [%{"name" => "spec", "audience" => "agents"}])
+      work_item = at_gate!(scope)
+
+      {:ok, view, html} = live(conn, stage(scope, work_item.number))
+
+      assert has_element?(view, "#work-item-tab-agents-h", "Agents' working documents (1)")
+
+      assert has_element?(
+               view,
+               "#work-item-tab-agents-line",
+               "What the agents wrote for their work. You can read it here; nothing in it needs you."
+             )
+
+      refute has_element?(view, "#work-item-tab-agents-fold[open]")
+      assert has_element?(view, "#work-item-tab-agents #work-item-tab-output-spec")
+      refute has_element?(view, "#work-item-tab-output-spec-fold[open]")
+      refute html =~ "The spec text"
+
+      # The type with no audience stays with people, and the first of those opens.
+      refute has_element?(view, "#work-item-tab-agents #work-item-tab-output-test-features")
+      assert has_element?(view, "#work-item-tab-output-test-features-fold[open]")
+      assert html =~ "The features text"
+
+      {before, section} = around_section(html)
+      assert before =~ ~s(id="work-item-tab-output-test-features")
+      refute before =~ ~s(id="work-item-tab-output-spec")
+      assert section =~ ~s(id="work-item-tab-output-spec")
+
+      view |> element("#work-item-tab-output-spec-s") |> render_click()
+      assert render(view) =~ "The spec text"
+    end
+
+    test "a type with audience people stays with people", %{conn: conn, scope: scope} do
+      audiences!(scope, [
+        %{"name" => "spec", "audience" => "people"},
+        %{"name" => "test-features", "audience" => "agents"}
+      ])
+
+      work_item = at_gate!(scope)
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
+
+      assert has_element?(view, "#work-item-tab-output-spec-fold[open]")
+      refute has_element?(view, "#work-item-tab-agents #work-item-tab-output-spec")
+      assert has_element?(view, "#work-item-tab-agents #work-item-tab-output-test-features")
+      assert has_element?(view, "#work-item-tab-agents-h", "Agents' working documents (1)")
+    end
+
+    test "with no audience in the process, the tab is as before; with one, it has the section",
+         %{conn: conn, scope: scope} do
+      audiences!(scope, [%{"name" => "spec", "base_view" => "document"}])
+      work_item = at_gate!(scope)
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
+      refute has_element?(view, "#work-item-tab-agents")
+      assert has_element?(view, "#work-item-tab-output-spec-fold[open]")
+      refute has_element?(view, "#work-item-tab-output-test-features-fold[open]")
+
+      audiences!(scope, [%{"name" => "test-features", "audience" => "agents"}])
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
+      assert has_element?(view, "#work-item-tab-agents #work-item-tab-output-test-features")
+      assert has_element?(view, "#work-item-tab-output-spec-fold[open]")
+    end
+
+    test "while the run has stored only types for agents: the run line and the folded section",
+         %{conn: conn, scope: scope} do
+      audiences!(scope, [
+        %{"name" => "spec", "audience" => "agents"},
+        %{"name" => "test-features", "audience" => "agents"}
+      ])
+
+      work_item = scope |> at_shape!() |> running!()
+      run = newest_run(work_item)
+      push!(run, work_item, "spec", "## The spec text")
+      push!(run, work_item, "test-features", "## The features text")
+
+      {:ok, view, html} = live(conn, stage(scope, work_item.number))
+
+      assert has_element?(view, "#work-item-tab-run")
+      assert has_element?(view, "#work-item-tab-agents-h", "Agents' working documents (2)")
+      refute has_element?(view, "#work-item-tab-agents-fold[open]")
+      refute has_element?(view, "#work-item-tab-output-spec-fold[open]")
+      refute has_element?(view, "#work-item-tab-output-test-features-fold[open]")
+
+      {before, _section} = around_section(html)
+      refute before =~ ~s(id="work-item-tab-output-)
+      assert before =~ ~s(id="work-item-tab-run")
+    end
+
+    test "an input stays folded when the stage's first output is in the section" do
+      frame = &%{type: &1, name: "main", version: 1, open: &2, kind: :output}
+      agents = MapSet.new(["build-plan", "demo-script"])
+
+      outputs = [frame.("build-plan", true), frame.("build-report", false)]
+      inputs = [frame.("spec", true), frame.("demo-script", false)]
+
+      # The first output for people opens; the inputs stay folded.
+      assert [
+               %{type: "build-report", open: true},
+               %{type: "build-plan", open: false, agents: true},
+               %{type: "spec", open: false},
+               %{type: "demo-script", open: false, agents: true}
+             ] = StageTab.with_inputs(outputs, inputs, agents)
+
+      # With only outputs for agents, no input opens.
+      assert [
+               %{type: "build-plan", open: false, agents: true},
+               %{type: "spec", open: false},
+               %{type: "demo-script", open: false, agents: true}
+             ] = StageTab.with_inputs([frame.("build-plan", true)], inputs, agents)
+
+      # With no output, the first input for people opens where the first input was open.
+      inputs = [frame.("demo-script", true), frame.("spec", false)]
+
+      assert [
+               %{type: "spec", open: true},
+               %{type: "demo-script", open: false, agents: true}
+             ] = StageTab.with_inputs([], inputs, agents)
+    end
+
+    test "a link that opens a type for agents opens the section and its frame", %{
+      conn: conn,
+      scope: scope
+    } do
+      audiences!(scope, [%{"name" => "test-features", "audience" => "agents"}])
+      work_item = at_gate!(scope)
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number) <> "?open=test-features")
+
+      assert has_element?(view, "#work-item-tab-agents-fold[open]")
+      assert has_element?(view, "#work-item-tab-output-test-features-fold[open]")
+      assert render(view) =~ "The features text"
+    end
+
+    test "draws each frame in the section as the tab draws it, with its body" do
+      assigns = %{}
+
+      html =
+        rendered_to_string(~H"""
+        <ApiaryWeb.WorkItemComponents.stage_tab
+          stage={%{name: "Verify", outputs: ["verification", "demo-evidence"]}}
+          work_item={%{number: 1, status: :running, run: nil}}
+          outputs={[
+            %{type: "verification", name: "main", version: 1, open: true, read: nil},
+            %{
+              type: "demo-evidence",
+              name: "main",
+              version: 2,
+              open: false,
+              read: nil,
+              kind: :row,
+              agents: true
+            }
+          ]}
+        >
+          <:row :let={output}>
+            <p id={"body-#{output.type}"}>Rows of {output.type}</p>
+          </:row>
+        </ApiaryWeb.WorkItemComponents.stage_tab>
+        """)
+
+      {before, section} = around_section(html)
+      assert before =~ ~s(id="work-item-tab-output-verification")
+      assert before =~ "Rows of verification"
+      assert section =~ ~s(id="work-item-tab-output-demo-evidence")
+      assert section =~ "Rows of demo-evidence"
+      assert section =~ "Agents&#39; working documents (1)"
+    end
+  end
+
   describe "the order of a stage tab's frames" do
     test "Build's and Verify's tabs: Open questions after the outputs, decisions and gate" do
       decision = %{

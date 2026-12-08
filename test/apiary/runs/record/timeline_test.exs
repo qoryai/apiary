@@ -951,6 +951,29 @@ defmodule Apiary.Runs.Record.TimelineTest do
       assert summary.([long]) == String.duplicate("a", 400) <> "…"
     end
 
+    test "the input well leaves out a content that is a cut copy of the message" do
+      input = fn input ->
+        [item] = build([tool(1, "started", "x", %{"tool" => "SendMessage", "input" => input})])
+        [%{label: "input", format: :json, text: text}] = item.wells
+        Jason.decode!(text)
+      end
+
+      message = "Your report at /workspace/.reports/explorer-1.md failed the report check."
+      preview = String.slice(message, 0, 49) <> "…"
+      base = %{"message" => message, "to" => "agent-1", "summary" => "Shorten the report"}
+
+      assert input.(Map.put(base, "content", preview)) == base
+      assert input.(Map.put(base, "content", "…")) == base
+
+      # A content that is not a cut copy of the message stays, as does one with no message.
+      for content <- [message, "Other text…", String.slice(message, 0, 49), 42] do
+        assert input.(Map.put(base, "content", content))["content"] == content
+      end
+
+      write = %{"file_path" => "/work/a.md", "content" => "Draft…"}
+      assert input.(write) == write
+    end
+
     test "a failed tool carries the error and whether it was interrupted" do
       [item] =
         build([

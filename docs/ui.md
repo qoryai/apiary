@@ -2406,18 +2406,23 @@ Forager claimed for the run, when it claimed one, under "Machine id".
      key (a new value, or a new sign-in), as before. Nothing runs when the cooldown ends:
      the first claim
      after that time takes the run.
-  5. "Waiting for the environment image: run #128 is building it." while it is held on
+  5. "Waiting for run #14 of this work item to end." while another run of its work item
+     is claimed or running: a work item has one active run at a time. "#14" is that
+     run's number, a link to its page; "Waiting for another run of this work item to
+     end." before that run's claim registered it.
+  6. "Waiting for the environment image: run #128 is building it." while it is held on
      a run that builds its target's environment image for the CPU architecture of its
      machine, on any pool, and is claimed or handed over, until
      that run's build is over (once its report is recorded, at its first session's
      start when no report has arrived, or at its end when its report has arrived),
      "#128" that run's number, a link to its page; or "Waiting for the environment image
      of northwind/storefront." with no such run, or before that run's claim registered it.
-  6. "Waiting for a machine: build-pool runs 3 of its 3 machines." while every pool runs
+  7. "Waiting for a machine: build-pool runs 3 of its 3 machines." while every pool runs
      as many machines as its limit allows; "Waiting for a machine: Qory Pool runs all of
      its machines." on the Qory Pool, whose count covers other organisations' runs.
-  7. "Waiting for a machine: 2 runs were queued before this one."
-  8. "Waiting for build-pool to run it." otherwise.
+  8. "Waiting for a machine: 2 runs were queued before this one." A run that waits for
+     another run of its work item (5) is not counted.
+  9. "Waiting for build-pool to run it." otherwise.
 
   The page of a queued run has no duration in its header. Details has a Workflow row,
   for a queued run alone, Arguments and Run id on the machine read n/a, and the Steps
@@ -2943,6 +2948,24 @@ Forager claimed for the run, when it claimed one, under "Machine id".
     "the harness could not be used on the machine. Nothing in acme/shop needs to
     change.".
 
+  A run that stopped with `harness_invalid` on a harness shared with every workspace
+  pauses its stage: the fault is in Qory, not in the work item
+  (`Apiary.Stages.StopCause.paused?/1`). A run a member cancelled does not pause it. "What
+  the run needs from you" then shows one line in place of the numbered point, "Paused: a
+  problem in Qory, not in this work item.", in every kind of workspace, and under it only
+  **Run another round**: no note, no hint and no criteria. Its spend dialog has no note
+  either, and the round carries none, even where a request sends one
+  (`Apiary.Stages.resolve_escalation/5`). That round runs the same round of a loop again,
+  so the fault uses up none of the loop's rounds and leads to no round limit. The stage's
+  label on its card, in the page's head and in the Work items list reads Paused in place
+  of "Waits for a person". The run's row reads Paused in the table of the stage's
+  workflows, and paused in the list of its runs, as do a shared run's line and its newest
+  session with no report. The card has no "Waits for you" line, as the member has no
+  point; the rest of the card stays: the run it came from, Move back and Close. The run
+  page keeps its cause line. Explore pauses by the same rule. `harness_invalid` on the
+  workspace's harness, and every other escalation, the round limit included, stay as
+  above.
+
   A cause that names the target reads "it ended without a result." for a work item with
   no target.
 
@@ -3172,11 +3195,33 @@ Workflows, Instance settings › Workspace types and a workspace type's page use
   lists with no access level that Qory Apiary knows has no Access line either. The form
   writes no `access`, and a save keeps the entry's. Workspace types has no Access line.
 
+## A stage's tab
+
+A stage's tab on the work item's page shows the stage's outputs for people first, each in
+a frame, the first one open (`ApiaryWeb.WorkItemComponents.stage_tab/1`). After them comes
+one folded section, "Agents' working documents (2)", with the number of frames in it and
+the line "What the agents wrote for their work. You can read it here; nothing in it needs
+you." It contains the frames of the types whose entry in `artifact_types` of the work item's
+process version has `audience: agents` (`Apiary.Processes.agent_types/1`, from the
+version's harness record). Each frame inside is folded and opens as it does outside the
+section, and its version is read only when it opens.
+
+- `audience` is `people` or `agents`. An entry with no `audience` is for people, so a
+  process that never sets the key has no section, and a type such as `feedback` stays with
+  people unless its entry has `audience: agents`. The rule reads only the key, never a
+  type's name, so it works the same in any kind of workspace.
+- The section is the same for every reader who can open the tab, a viewer included. The
+  frames keep their ids, so a link with `?open=<type>` to a type in the section opens the
+  section and the frame.
+- Where the stage has no output for people yet, such as a running Build that has stored
+  only its plan, the tab shows the run line and the folded section.
+
 ## Notes to a stage's next run
 
 A note that goes to a stage's next run is written in **Request changes** at the gate, in
 **Move back** while a stage waits for inputs, and under the points of "What the run needs
-from you" while a stage waits for a person. Under **Note**, each of these forms has the
+from you" while a stage waits for a person, but for a paused stage, which has no note (a
+run that stopped on a fault in Qory, above). Under **Note**, each of these forms has the
 group "Criteria this note changes" where the criteria are locked and the work item has
 acceptance criteria. The criteria are locked at a stage after the last stage, in the order
 of the work item's process version, whose outputs list `acceptance-criteria`

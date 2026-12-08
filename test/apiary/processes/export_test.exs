@@ -163,6 +163,46 @@ defmodule Apiary.Processes.ExportTest do
                  ]
     end
 
+    test "writes audience agents for the types the version's harness record has for agents", %{
+      scope: scope,
+      workspace: workspace
+    } do
+      custom!(scope, %{"name" => "report", "base_view" => "document"})
+      version = Processes.current(workspace)
+
+      record = %{
+        "commit" => String.duplicate("a", 40),
+        "artifact_types" => [
+          %{"name" => "mockup", "audience" => "agents"},
+          %{"name" => "screenshot", "audience" => "people"},
+          %{"name" => "report", "audience" => "agents"}
+        ]
+      }
+
+      {1, _rows} =
+        Repo.update_all(from(v in Processes.Version, where: v.id == ^version.id),
+          set: [template: record]
+        )
+
+      template = exported(workspace)
+      by_name = Map.new(template.artifact_types, &{&1["name"], &1})
+
+      assert by_name["mockup"] == %{"name" => "mockup", "audience" => "agents"}
+      assert by_name["screenshot"] == %{"name" => "screenshot"}
+
+      assert by_name["report"] == %{
+               "name" => "report",
+               "base_view" => "document",
+               "size_limit" => 1_048_576,
+               "max_files" => 1,
+               "audience" => "agents"
+             }
+
+      # Read back, the file gives a version's record the same types for agents.
+      assert %{} |> Processes.with_type_entries(template) |> Processes.agent_types() ==
+               MapSet.new(["mockup", "report"])
+    end
+
     test "reads the shown types from the database, not from a stale struct", %{
       scope: scope,
       workspace: workspace

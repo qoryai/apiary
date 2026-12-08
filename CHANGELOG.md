@@ -27,6 +27,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - **Edit key** shows the day the key was added under its title, such as “Added 4 Dec
   2026”. A move to other workspaces keeps the day.
 <!-- /feature -->
+<!-- feature: factory, workflow_model -->
+- An artifact type in a harness's `artifact_types` can set `audience: agents` (or
+  `people`, the default). A stage's tab on the work item page shows the outputs of such
+  types after the outputs for people, in one folded section, "Agents' working documents",
+  that every reader can open. The process schema copy moves to qory `a69c8828dc`, which
+  adds the key; a version's harness record keeps it, and Export writes it.
+<!-- /feature -->
 <!-- feature: workflow_model -->
 - A finding can have the severity `needs-approval`. It never refuses a run's `passed`
   verdict; the gate card lists the open ones above Approve, and Approve, Confirm or Accept
@@ -1086,7 +1093,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   JSON, for owners, admins and members who may read the run's log. The diagnostics
   contain the run with its machine type and that type's name, its queue entry and
   claim, how its machine was prepared, its latest 5,000 events at most, the output that
-  belongs to no step, its last 1 MiB, the output of each step, and the secrets found
+  belongs to no step, its last 4 MiB, the output of each step, and the secrets found
   printed in the run, at most 8 MiB in all. Only an instance admin's copy contains the
   machine logs. A copy contains no key, no run code and no variable value, only the
   variables' names. Text is copied as Qory Apiary stored it, so a secret a run printed is
@@ -2265,7 +2272,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+- Run diagnostics keep the last 4 MiB of the run log, where they kept 1 MiB.
 <!-- feature: workflow_model -->
+- A run that stopped because Qory's harness could not be used on the machine pauses its
+  stage: the work item page shows “Paused: a problem in Qory, not in this work item.” and
+  Run another round, with no note and no criteria, and the stage, the run and the Work
+  items list read Paused. That round runs the same round of a loop again, so it uses up
+  none of the loop's rounds. Before, it asked for a note, as for a stop the work item can
+  fix, and counted a round.
 - The dialog before an act that starts a run names the stage the run is in first: “Starts
   Build: a run of plan-the-build on a machine of build-eu. The run uses model tokens.” For
   Approve and Confirm that is the stage they enter, or a later one where that stage passes
@@ -3721,6 +3735,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Fixed
 
 <!-- feature: factory -->
+- A work item has one active run at a time. A node pool's claim took the oldest waiting run
+  of the workspace without looking at its work item, so moving a work item, acting on an
+  escalation or taking a work item in again could start a second run beside a running
+  one, and both runs worked on the work item at once (in a software factory, both pushed
+  to the same branch). Now a run whose work item already has a run claimed or running
+  stays queued, and a claim takes it once that run ends. Nothing is refused or lost, and
+  the queue's other runs go ahead. The waiting run's page shows "Waiting for run #14 of this
+  work item to end.", with the number of the run it waits for.
 - A run that builds its target's environment image gets one registry address for each
   image. The claim computes the addresses once and sends them in the run's documents;
   the run's registry tokens, its path rules and the check of its report read them from
@@ -3739,6 +3761,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   window: only the Transcript scrolls. Before, the window scrolled the page up and showed an
   empty area below.
 <!-- /feature -->
+- On the run page, the input of an agent's SendMessage call no longer shows `content`, a
+  50-character copy of `message` that ends in “…”. Claude Code adds that copy to the
+  call's input; the whole text is in `message`, as before.
 <!-- feature: workflow_model -->
 - The dialog of Approve and Confirm, and of Accept as it is where the stage passes on,
   names the workflow that the next stage starts. Before, a note given at the stage, such as the

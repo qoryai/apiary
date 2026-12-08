@@ -32,11 +32,11 @@
 # model providers, descriptions/*.json at the repository's root, to
 # priv/contract/integration/descriptions/.
 #
-# priv/contract/integration/ has no `.contract-ref`: this file covers it. The run and
-# diagnostics contracts and the run contract's documents.schema.json in lib/apiary/stacks/
-# are copied from this commit too. The provisioner contract is copied from f00e38ad, whose
-# files are the same as at this commit. The explore contract is copied from another
-# integrations commit. See `.contract-ref` in test/fixtures/contract/<contract>/v1/ and
+# priv/contract/integration/ has no `.contract-ref`: this file covers it. The run
+# contract and the run contract's documents.schema.json in lib/apiary/stacks/ are copied
+# from this commit too. The provisioner contract is copied from f00e38ad, whose files are
+# the same as at this commit. The explore and diagnostics contracts are copied from other
+# integrations commits. See `.contract-ref` in test/fixtures/contract/<contract>/v1/ and
 # lib/apiary/stacks/.
 #
 # Qory Apiary checks the bounds of a description: the 256 KiB of a fetched

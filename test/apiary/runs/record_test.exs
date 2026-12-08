@@ -652,6 +652,79 @@ defmodule Apiary.Runs.RecordTest do
                [{"Skill", :finished}, {"Bash", :denied}]
     end
 
+    test "a call's input leaves out a content that is a cut copy of its message, as slim/2 does",
+         %{scope: scope} do
+      message = "Your report at /workspace/.reports/explorer-1.md failed the report check."
+      preview = String.slice(message, 0, 49) <> "…"
+
+      call = fn sequence, id, input ->
+        {sequence, "runtime.tool_started",
+         %{
+           "session_id" => "session-1",
+           "session" => 1,
+           "tool" => "SendMessage",
+           "tool_use_id" => id,
+           "input" => input
+         }}
+      end
+
+      # Each input, and whether its content is left out.
+      cases = [
+        {%{"to" => "agent-1", "content" => preview, "message" => message}, :removed},
+        {%{"to" => "agent-1", "content" => "Other text…", "message" => message}, :kept},
+        {%{"content" => "é…", "message" => "éa"}, :removed},
+        {%{"content" => "…", "message" => ""}, :removed},
+        # The message is shorter than the content's text before the "…".
+        {%{"content" => "abc…", "message" => "ab"}, :kept},
+        {%{"content" => "é…", "message" => "ea"}, :kept},
+        {%{"content" => 42, "message" => "x"}, :kept}
+      ]
+
+      calls =
+        for {{input, _}, n} <- Enum.with_index(cases, 4), do: call.(n, "toolu_#{n}", input)
+
+      run =
+        projected(
+          scope,
+          [
+            {1, "run.started", started_data()},
+            {2, "session.started", session_started_data()},
+            {3, "runtime.started", %{"session_id" => "session-1", "session" => 1}}
+          ] ++ calls
+        )
+
+      index = Record.timeline(scope, run)
+      rows = Record.items(scope, run, index.items)
+
+      inputs =
+        for %{kind: :tool, wells: [%{label: "input", text: text}]} <- rows,
+            do: Jason.decode!(text)
+
+      assert length(inputs) == length(cases)
+
+      for {shown, {input, result}} <- Enum.zip(inputs, cases) do
+        case result do
+          :removed -> assert shown == Map.delete(input, "content")
+          :kept -> assert shown == input
+        end
+      end
+
+      whole =
+        Repo.all(
+          from e in Apiary.Runs.Event,
+            where: e.run_id == ^run.id,
+            select: %{sequence: e.sequence, type: e.type, time: e.time, data: e.data}
+        )
+        |> Map.new(&{&1.sequence, Timeline.slim(&1)})
+
+      # jsonb_pretty and Jason indent differently: the wells of JSON are compared parsed.
+      slim_inputs =
+        for %{kind: :tool, wells: [%{text: text}]} <- Timeline.build(index.items, whole),
+            do: Jason.decode!(text)
+
+      assert slim_inputs == inputs
+    end
+
     test "a line of the runtime's stdout is found in the log, the setup's lines not counted",
          %{scope: scope} do
       run = projected(scope, runtime_record())

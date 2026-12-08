@@ -519,12 +519,15 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   end
 
   # What a run shows: its verdict, queued or running, its questions; a run an undo of its
-  # take in ended, undone; an ended run with neither ended without a verdict. The page
-  # does not tell a run that ended with a result from one that stopped.
+  # take in ended, undone; a run that stopped on a fault in Qory, paused
+  # (`Apiary.Stages.StopCause.paused?/1`), with no pause record (`paused` nil); an ended
+  # run with neither ended without a verdict. The page does not tell a run that ended with
+  # a result from one that stopped otherwise.
   defp shows(%{verdict: verdict}, _asked) when verdict in [:passed, :failed], do: verdict
   defp shows(%{status: :ended, end_cause: :undone}, _asked), do: :undone
   defp shows(%{status: status}, _asked) when status in [:waiting, :claimed], do: :queued
   defp shows(%{status: :handed_over}, _asked), do: :running
+  defp shows(%{paused: true}, _asked), do: :paused
 
   defp shows(%{id: id}, asked) when is_binary(id) do
     if MapSet.member?(asked, id), do: :questions, else: :no_verdict
@@ -644,6 +647,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
     %{
       cause: cause,
+      # A `run_stopped` whose run stopped on a fault in Qory: the card shows a pause line
+      # and Run another round, with no note (`Apiary.Stages.StopCause.paused?/1`).
+      paused: get(escalation, :paused) == true,
       accept: accept,
       start: start,
       points: points,
@@ -971,7 +977,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # (`ApiaryWeb.WorkItemLive.StageComponents.group_status/1`). A row is left out, and keeps
   # Explore's words, where it is not placed, or is at Explore while a run, its questions
   # or its gate are what the stage is at. A row that ended keeps its words, and has a mark
-  # alone: `:done` where every stage is done, else `:stopped`.
+  # alone: `:done` where every stage is done, else `:stopped`. A row whose stage paused
+  # reads Paused, as on its page (`Apiary.Stages.paused_work_items/1`, read for all the
+  # rows at once).
   @spec row_statuses(Scope.t(), [map], boolean) :: %{String.t() => map}
   def row_statuses(scope, rows, grouped \\ false)
 
@@ -980,11 +988,14 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   def row_statuses(%Scope{workspace: workspace} = scope, rows, grouped) do
     placed = placed(workspace, for(%{id: id, state: :exploring} <- rows, do: id))
 
+    paused =
+      Stages.paused_work_items(for {_id, %{stage_state: :escalated} = w} <- placed, do: w.id)
+
     status =
       if grouped, do: &StageComponents.group_status/1, else: &StageComponents.head_status/1
 
     for %{id: id} = row <- rows, work_item = placed[id], into: %{} do
-      {id, row_status(scope, row, work_item, status)}
+      {id, row_status(scope, row, work_item, status, MapSet.member?(paused, work_item.id))}
     end
     |> Enum.reject(fn {_id, status} -> is_nil(status) end)
     |> Map.new()
@@ -997,7 +1008,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     end
   end
 
-  defp row_status(scope, row, work_item, status) do
+  defp row_status(scope, row, work_item, status, paused) do
     raw = placed_stage(work_item)
     state = state(work_item.stage_state)
 
@@ -1016,6 +1027,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
           stage: stage,
           state: state,
           queued: state == :running and row.status == :queued,
+          escalation: %{paused: paused},
           can_decide: Access.can?(scope, :"gate.approve", work_item)
         })
     end

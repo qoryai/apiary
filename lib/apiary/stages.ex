@@ -290,9 +290,13 @@ defmodule Apiary.Stages do
 
     with {:ok, version, stage} <- placed(work_item) do
       {event, escalation} = next_event(work_item)
+      paused = match?({:another_round, _cause}, event) and paused_escalation?(escalation)
       if escalation, do: :ok = resolve!(escalation, :another_round, nil, nil)
       answer = %{escalation_answer: event == :answered and not is_nil(escalation)}
-      {work_item, run} = apply_event(work_item, version, stage, event, nil, answer)
+
+      {work_item, run} =
+        apply_event(work_item, version, stage, event, nil, Map.put(answer, :paused, paused))
+
       tell_now(work_item)
 
       cond do
@@ -2236,7 +2240,10 @@ defmodule Apiary.Stages do
   # as the person, every open finding the stage owns (`Apiary.Findings.accept_open/3`), in
   # the same transaction, before the gate reads them. `criteria` in `opts` is the ids of
   # the acceptance criteria the note changes (`note_criteria/5`), which the escalation
-  # keeps; none for an accept that approves the stage (`escalation_criteria/7`).
+  # keeps; none for an accept that approves the stage (`escalation_criteria/7`). Another
+  # round of a paused escalation, a `run_stopped` whose run stopped on a fault in Qory
+  # (`Apiary.Stages.StopCause.paused?/1`), keeps no note and no criteria, whatever the
+  # request sends (`paused_round/4`).
   @doc false
   @spec resolve_escalation(Scope.t(), WorkItem.t(), resolution, String.t() | nil, expect) ::
           {:ok, WorkItem.t()} | {:error, refusal}
@@ -2245,6 +2252,7 @@ defmodule Apiary.Stages do
       with {:ok, note} <- note(note),
            {:ok, work_item, version, stage} <- hold(scope, work_item, opts),
            %Escalation{} = escalation <- escalation!(work_item, version, stage),
+           {note, opts} = paused_round(escalation, resolution, note, opts),
            {:ok, criteria} <-
              escalation_criteria(work_item, note, opts, version, stage, escalation, resolution),
            escalation = %{escalation | criteria: criteria},
@@ -2266,6 +2274,47 @@ defmodule Apiary.Stages do
       end
     end)
   end
+
+  @doc false
+  # paused_work_items/1 is the ids of the work items of `ids` whose open escalation paused
+  # their stage (`paused_escalation?/1`), read in one query and those of
+  # `Apiary.Stages.StopCause.paused_all/1`, for a list that shows many work items.
+  @spec paused_work_items([Ecto.UUID.t()]) :: MapSet.t(Ecto.UUID.t())
+  def paused_work_items([]), do: MapSet.new()
+
+  def paused_work_items(ids) do
+    rows =
+      Repo.all(
+        from e in Escalation,
+          join: d in DispatchRun,
+          on: d.id == e.run_id,
+          left_join: r in subquery(Run.registered()),
+          on: r.dispatch_run_id == d.id,
+          where: e.work_item_id in ^ids and is_nil(e.resolved_at) and e.cause == :run_stopped,
+          select: {e.work_item_id, d, r}
+      )
+
+    paused = StopCause.paused_all(for {_id, run, registered} <- rows, do: {registered, run})
+    for {id, run, _registered} <- rows, MapSet.member?(paused, run.id), into: MapSet.new(), do: id
+  end
+
+  # The note and `opts` that another round of `escalation` keeps: none of either for a
+  # paused escalation (`paused_escalation?/1`), where the round carries no note.
+  defp paused_round(escalation, :another_round, note, opts) do
+    if paused_escalation?(escalation),
+      do: {nil, Keyword.delete(opts, :criteria)},
+      else: {note, opts}
+  end
+
+  defp paused_round(_escalation, _resolution, note, opts), do: {note, opts}
+
+  # Whether `escalation` paused its stage: a `run_stopped` whose run stopped on a fault in
+  # Qory (`Apiary.Stages.StopCause.paused?/1`). Another round of it carries no note and
+  # counts the round once (`Runner.step/4` with `facts.paused`).
+  defp paused_escalation?(%Escalation{cause: :run_stopped, run_id: id}) when is_binary(id),
+    do: StopCause.paused?(Repo.get(DispatchRun, id))
+
+  defp paused_escalation?(_escalation), do: false
 
   # The ticks the escalation keeps (`note_criteria/5`), checked first, so an id that is not
   # a live criterion is refused for every act. An accept that approves the stage, at a gate
@@ -2306,10 +2355,14 @@ defmodule Apiary.Stages do
   defp resolve(scope, work_item, version, stage, escalation, resolution, note)
        when resolution in [:accept, :another_round] do
     with :ok <- if(resolution == :accept, do: Findings.gate(work_item, stage), else: :ok) do
+      paused = resolution == :another_round and paused_escalation?(escalation)
       :ok = resolve!(escalation, resolution, scope, note)
       event = {resolution, escalation.cause}
       by = if resolution == :accept, do: scope && scope.user && scope.user.id
-      {work_item, _run} = apply_event(work_item, version, stage, event, nil, %{}, by)
+
+      {work_item, _run} =
+        apply_event(work_item, version, stage, event, nil, %{paused: paused}, by)
+
       {:ok, work_item}
     end
   end
@@ -2990,9 +3043,10 @@ defmodule Apiary.Stages do
   # the stage to its gate (`accept_entry/5`), else nil. `loop` is whether the work item is
   # in a loop of its stage: `rounds` is that loop's limit, or, past the last loop, the
   # limit of the loop it left, which a later entry's runs do not count by.
-  # `escalation` is the open escalation with its `points` (`shown_points/5`), also while
-  # the stage waits for answers; `gaps` is why a stage waits for a workflow, else the
-  # failed checks that started its round, nil with an escalation.
+  # `escalation` is the open escalation, also while the stage waits for answers, with its
+  # `points` (`shown_points/5`) and `paused`, true for a `run_stopped` whose run stopped on
+  # a fault in Qory (`Apiary.Stages.StopCause.paused?/1`); `gaps` is why a stage waits for
+  # a workflow, else the failed checks that started its round, nil with an escalation.
   @doc false
   @spec status(WorkItem.t(), Scope.t() | nil) :: map | nil
   def status(%WorkItem{} = work_item, scope \\ nil) do
@@ -3343,7 +3397,8 @@ defmodule Apiary.Stages do
   # that ended for a cause the stage runner ignores, which shows as `:failed`. Nor does a
   # run that stopped (`run_stop/2`) with a verdict other than escalate
   # (`shown_verdict/3`): such a verdict does not count, and one run never reads as passed
-  # and stopped.
+  # and stopped. `paused` is true for a run that an escalation `run_stopped` came from and
+  # that stopped on a fault in Qory (`Apiary.Stages.StopCause.paused?/1`).
   @doc false
   @spec runs(WorkItem.t()) :: [map]
   def runs(%WorkItem{id: id} = work_item) do
@@ -3361,6 +3416,13 @@ defmodule Apiary.Stages do
       )
 
     states = reported_states(Enum.map(rows, fn {dispatch_run, _run} -> dispatch_run.id end))
+
+    paused =
+      StopCause.paused_all(
+        for {dispatch_run, run} <- rows,
+            MapSet.member?(stopped, dispatch_run.id),
+            do: {run, dispatch_run}
+      )
 
     Enum.map(rows, fn {dispatch_run, run} ->
       %{
@@ -3385,6 +3447,7 @@ defmodule Apiary.Stages do
               }
             )
           end,
+        paused: MapSet.member?(paused, dispatch_run.id),
         started_at: run && run.started_at,
         ended_at: ended_at(dispatch_run, run)
       }
@@ -6033,6 +6096,7 @@ defmodule Apiary.Stages do
       cause: escalation.cause,
       points: shown_points(escalation, run, stopped, work_item, stage, outputs),
       no_verdict: escalation.cause == :run_stopped and is_struct(run) and not stopped,
+      paused: escalation.cause == :run_stopped and StopCause.paused?(run),
       round: escalation.round,
       run: run && %{id: run.id, attempt: run.attempt, workflow: run.workflow},
       build_run: build_run(run, escalation),

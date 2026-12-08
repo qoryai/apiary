@@ -100,7 +100,9 @@ defmodule Apiary.Stages.Runner do
   #     for a stopped run in a loop that ran the stage's workflows as sessions of one run
   #     (`facts.shared_run`) and after any other escalation in a loop, the last loop for
   #     an escalation at the end, or the sequence from its start for a stage with no
-  #     loop. Each reads the condition of the entry it starts again.
+  #     loop. Each reads the condition of the entry it starts again. Another round of a
+  #     stage paused by a run that stopped on a fault in Qory (`facts.paused`) runs the
+  #     same round again, so the fault uses up none of the loop's rounds.
   #   * Feedback starts the stage again at its first entry, round 1, with no check of its
   #     inputs or workflows first, as Request changes does, in a stage with a workflow
   #     entry whose condition is `{feedback: new}` (`feedback_stage?/1`), while
@@ -216,7 +218,9 @@ defmodule Apiary.Stages.Runner do
   findings that need approval (`open_approval`), the text of each of its open findings
   (`open_findings`) and the same texts each followed by the finding's fix where it has
   one, for a round limit (`limit_findings`, else `open_findings`), whether the stage's
-  newest run ran its workflows as sessions of one run (`shared_run`), and the input types
+  newest run ran its workflows as sessions of one run (`shared_run`), whether Another round
+  resolves an escalation of a run that stopped on a fault in Qory (`paused`,
+  `Apiary.Stages.StopCause.paused?/1`), and the input types
   of the stage's conditions that count, each whose version the stage reads has a file of
   more than 0 bytes (`counted`); the id of the track the work item is on (`track`, nil for
   none); and, for an entry of a stage that a person moved the work item into, `forced`,
@@ -262,7 +266,8 @@ defmodule Apiary.Stages.Runner do
           optional(:open_approval) => [pos_integer],
           optional(:open_findings) => [String.t()],
           optional(:limit_findings) => [String.t()],
-          optional(:shared_run) => boolean
+          optional(:shared_run) => boolean,
+          optional(:paused) => boolean
         }
 
   @typedoc "A version of an input type, for `{input: T, changed: true}`."
@@ -414,6 +419,9 @@ defmodule Apiary.Stages.Runner do
             start(stage, restarted(position, index, loop_round(position, index) + 1), facts)
         end
 
+      in_loop?(position) and cause == :run_stopped and Map.get(facts, :paused, false) ->
+        start(stage, paused_round(position, facts), facts)
+
       in_loop?(position) and cause == :run_stopped and not Map.get(facts, :shared_run, false) ->
         start(stage, %{position | round: position.round + 1}, facts)
 
@@ -423,6 +431,12 @@ defmodule Apiary.Stages.Runner do
       true ->
         start(stage, position, facts)
     end
+  end
+
+  # Another round of a paused stage (`facts.paused`) runs the round again, which counts
+  # once toward the loop's rounds: the same workflow, or the loop's first for a shared run.
+  defp paused_round(position, facts) do
+    if Map.get(facts, :shared_run, false), do: %{position | loop_entry: 0}, else: position
   end
 
   # feedback_entry?/3 is whether `event` starts `stage` again at its first entry, round 1:

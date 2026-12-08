@@ -588,7 +588,7 @@ defmodule Apiary.Processes.HarnessUpdate do
     standard = Type.standard_names()
 
     Enum.filter(listed, fn %{"name" => name} = entry ->
-      if map_size(entry) == 1 and name in standard,
+      if name_alone?(entry) and name in standard,
         do: name not in shown,
         else: name not in standard and name not in custom
     end)
@@ -678,13 +678,18 @@ defmodule Apiary.Processes.HarnessUpdate do
     end
   end
 
+  # Whether `entry` is a name alone, or a name with only `audience` beside it, as no row of
+  # a type has `audience` (`Apiary.Processes.agent_types/1`). An entry with `withdrawable`
+  # beside the name is not, though it has no definition either, as before `audience`.
+  defp name_alone?(entry), do: map_size(Map.delete(entry, "audience")) == 1
+
   defp add_types(scope, workspace, listed) do
     case added_types(workspace, listed) do
       [] ->
         :ok
 
       added ->
-        {standard, custom} = Enum.split_with(added, &(map_size(&1) == 1))
+        {standard, custom} = Enum.split_with(added, &name_alone?/1)
 
         with :ok <-
                Artifacts.show_template_types(scope, workspace, Enum.map(standard, & &1["name"])) do

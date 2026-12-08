@@ -219,6 +219,47 @@ defmodule Apiary.Stages.StopCause do
     Map.new(pairs, fn {registered, run} -> {run.id, stopped_by(registered, run, facts)} end)
   end
 
+  @doc false
+  # paused?/1 is whether the run of the queue `run` paused its stage: it stopped on a fault
+  # in Qory, not in the work item, so the work item page shows a pause line and Run another
+  # round, with no note. That is a run that ended by its exit, sent no result with an
+  # error and was not cancelled by a member, whose exit is the end code `harness_invalid`
+  # on a harness shared with every workspace (`stopped_by/2`, place `:instance`): the run
+  # whose stop cause is "The harness could not be used on the machine." A
+  # `harness_invalid` on the workspace's harness, which its maintainer can fix, does not
+  # pause. paused?/2 is the same for `run` with its registered run `registered`, as
+  # `stopped_by/2` takes it with `cancel_requested_at`; paused_all/1 is the ids of the runs
+  # of the queue of `pairs` that paused, read as `stopped_by_all/1` reads them.
+  @spec paused?(DispatchRun.t() | nil) :: boolean
+  def paused?(%DispatchRun{} = run), do: paused?(registered_run(run), run)
+  def paused?(nil), do: false
+
+  @doc false
+  @spec paused?(map | nil, DispatchRun.t()) :: boolean
+  def paused?(registered, %DispatchRun{} = run),
+    do: paused?(registered, run, stopped_by(registered, run))
+
+  @doc false
+  @spec paused_all([{map | nil, DispatchRun.t()}]) :: MapSet.t(Ecto.UUID.t())
+  def paused_all(pairs) do
+    by = stopped_by_all(pairs)
+
+    for {registered, run} <- pairs,
+        paused?(registered, run, by[run.id]),
+        into: MapSet.new(),
+        do: run.id
+  end
+
+  defp paused?(
+         registered,
+         %DispatchRun{end_cause: :run_ended, result_outcome: outcome},
+         {:end_code, "harness_invalid", :instance}
+       )
+       when outcome != :error,
+       do: not Run.cancel_requested?(registered)
+
+  defp paused?(_registered, _run, _by), do: false
+
   defp stopped_by(nil, _run, _facts), do: nil
 
   defp stopped_by(%{state: "lost", exit_reason: "session_lost"}, _run, _facts),
@@ -493,7 +534,7 @@ defmodule Apiary.Stages.StopCause do
   end
 
   # The reason and the node of the dispatch run's registered run, with what
-  # `stopped_by/2` reads; nil for none.
+  # `stopped_by/2` and `paused?/2` read; nil for none.
   defp registered_run(%DispatchRun{id: id}) do
     Repo.one(
       from r in Run.registered(),
@@ -508,7 +549,8 @@ defmodule Apiary.Stages.StopCause do
             :exit_state,
             :exit_reason,
             :silenced_at,
-            :dispatch_id
+            :dispatch_id,
+            :cancel_requested_at
           ])
     )
   end

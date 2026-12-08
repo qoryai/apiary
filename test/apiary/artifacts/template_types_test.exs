@@ -162,6 +162,15 @@ defmodule Apiary.Artifacts.TemplateTypesTest do
       end
     end
 
+    test "takes a standard type with audience beside its name, with or without withdrawable" do
+      for extra <- [%{"audience" => "agents"}, %{"audience" => "people", "withdrawable" => false}] do
+        entry = Map.merge(%{"name" => "mockup"}, extra)
+
+        assert :ok =
+                 TemplateTypes.check(template([entry, Map.put(@document, "audience", "agents")]))
+      end
+    end
+
     test "refuses a standard entry whose withdrawable is not a boolean, once per entry" do
       for value <- ["false", 0, nil, []] do
         entry = %{"name" => "mockup", "withdrawable" => value}
@@ -618,6 +627,22 @@ defmodule Apiary.Artifacts.TemplateTypesTest do
 
       assert %Type{withdrawable: false} = Artifacts.type(workspace, "mockup")
       assert %Type{withdrawable: true} = Artifacts.type(workspace, "screenshot")
+    end
+
+    test "shows a standard type with audience beside its name, and writes a definition with it",
+         ctx do
+      listed = [
+        %{"name" => "mockup", "audience" => "agents", "withdrawable" => false},
+        Map.put(@document, "audience", "agents")
+      ]
+
+      assert {:ok, workspace} = applied(ctx.workspace, template(listed), ctx.scope)
+      assert shown_list(workspace) == ["mockup"]
+      assert Repo.get!(Workspace, workspace.id).locked_standard_types == ["mockup"]
+      assert %Type{standard: true, shown: true} = Artifacts.type(workspace, "mockup")
+
+      assert %Type{standard: false, base_view: :document} =
+               Artifacts.type(workspace, "reply-draft")
     end
 
     test "a template with no withdrawable locks no standard type", ctx do
