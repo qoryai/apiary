@@ -715,6 +715,7 @@ defmodule Apiary.WorkItems.Moves do
 
     with {:ok, changeset} <- valid(changeset),
          {:ok, work_item} <- changeset |> move(ended, workspace) |> Repo.update(),
+         :ok <- Apiary.Artifacts.Handover.sync(work_item),
          :ok <-
            event(work_item, :taken_in, scope, now, %{
              "take_in" => take_in,
@@ -846,6 +847,7 @@ defmodule Apiary.WorkItems.Moves do
     tell_undone? = not held.test and (is_nil(before) or before.state == :undone)
 
     with {:ok, work_item} <- held |> Ecto.Changeset.change(changes) |> Repo.update(),
+         :ok <- Apiary.Artifacts.Handover.sync(work_item),
          :ok <- event(work_item, :undone, scope, now, %{"take_in" => work_item.take_in}),
          {:ok, _seq} <- feed_if(tell_undone?, work_item, "undone"),
          :ok <- WorkItems.delete_leftovers_later([held, work_item]),

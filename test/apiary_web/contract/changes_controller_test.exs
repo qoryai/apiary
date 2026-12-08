@@ -65,6 +65,13 @@ defmodule ApiaryWeb.Contract.ChangesControllerTest do
     body
   end
 
+  # A change of a fixture as the feed writes it: a change_request entry with
+  # `handed_over`, false where the copy of the contract's fixtures has none.
+  defp handed_over(%{"kind" => "change_request"} = change),
+    do: Map.put_new(change, "handed_over", false)
+
+  defp handed_over(change), do: change
+
   setup do
     %{adapter: adapter, access_key: key, pair: pair} = connectable_adapter_fixture()
     %{adapter: adapter, key: key, seed: pair.secret}
@@ -81,7 +88,7 @@ defmodule ApiaryWeb.Contract.ChangesControllerTest do
               {"changes/empty.json", fresh()},
               {"changes/watch.json", fresh()}
             ] ++ for(path <- fixtures("changes/change-request-*.json"), do: {path, fresh()}) do
-        %{"changes" => written} = fixture(path)
+        written = Enum.map(fixture(path)["changes"], &handed_over/1)
         append!(adapter_ctx.adapter, Enum.map(written, &entry/1))
 
         body = adapter_ctx |> changes() |> page!()

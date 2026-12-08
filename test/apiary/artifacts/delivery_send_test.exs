@@ -228,6 +228,7 @@ defmodule Apiary.Artifacts.DeliverySendTest do
                "ref" => ctx.work_item.external_ref,
                "title" => document["title"],
                "text" => document["text"],
+               "handed_over" => false,
                "data" => document
              }
 

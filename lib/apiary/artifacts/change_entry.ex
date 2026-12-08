@@ -18,6 +18,9 @@ defmodule Apiary.Artifacts.ChangeEntry do
   #     `text`, else the empty text;
   #   * `ref` and `previous` come from the caller, and are left out when nil; `previous`
   #     keeps its `title` and its `address` (`url` and `ref`) alone;
+  #   * `handed_over` comes from the caller, whether the work item is handed over for
+  #     review (`Apiary.Processes.handed_over?/2`), and is false where the caller gives
+  #     none: the contract requires it on every entry;
   #   * `data` is what the run stored, with the commits that qory fills from the run's
   #     pushes (the member marked `x-qory-fill: pushed-commits`) cut to the newest 100.
   #     The member marked `pushed-commits-left-out` then counts the commits left out: the
@@ -34,8 +37,8 @@ defmodule Apiary.Artifacts.ChangeEntry do
   @doc """
   build/3 is `{:ok, entry}`, the entry as a map with string keys, for the stored
   `content` of a version, the delivered type's JSON Schema `schema` and `facts`:
-  `change_request_id`, `change_kind`, `work_item_title`, and `target`, `ref` and
-  `previous`, each nil or left out for none. `:no_target` when `content` has no `target`
+  `change_request_id`, `change_kind`, `work_item_title`, and `target`, `ref`,
+  `previous` and `handed_over`, each nil or left out for none. `:no_target` when `content` has no `target`
   object: such a version gets no entry. The entry is not checked here
   (`Apiary.Adapters.ChangeRequest.validate/1`).
   """
@@ -52,7 +55,8 @@ defmodule Apiary.Artifacts.ChangeEntry do
           Map.get(facts, :target) || closed(target, ["collection", "address"], ["system", "path"]),
         "title" => primitive(content, members, schema, "title") || facts.work_item_title,
         "text" => primitive(content, members, schema, "text") || "",
-        "data" => cut_commits(content, members)
+        "data" => cut_commits(content, members),
+        "handed_over" => Map.get(facts, :handed_over) == true
       }
       |> put_given("ref", Map.get(facts, :ref))
       |> put_given("previous", previous(Map.get(facts, :previous)))

@@ -12,6 +12,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Added
 
+<!-- feature: factory -->
+- A stage of a process can have `hands_over: true`. From the first stage with it on, a
+  work item's change request is handed over for people to review. Every `change_request`
+  entry of an adapter's change feed has `handed_over`, `true` while the work item is at
+  that stage or a later one. When the value changes, for example after a move back before
+  the stage, Qory Apiary writes the entry of the change request again with the new value,
+  once the adapter has replied to the entry before it, and the work item's Activity gets
+  "The change request is handed over for review" or "The change request is no longer
+  handed over for review". The Activity filter has **Change request handover**.
+<!-- /feature -->
 <!-- feature: factory, secrets -->
 - A model provider key can have a name. **New model provider key**, **Edit key** and
   **Add a key** on the set-up's **Model** step have **Name (optional)**, with the hint
@@ -4208,6 +4218,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+<!-- feature: factory -->
+- `artifact_versions` (20261208200000): a nullable column `delivery_seq`, the number of
+  the newest `change_request` entry written for the version, and a column
+  `delivery_handed_over`, `NOT NULL` with the default false, the `handed_over` that entry
+  carries. A version sent before the migration has no number, and its entry is never
+  written again.
+<!-- /feature -->
 - `machine_types` (20261120095000): in each machine type name with an invisible or
   control character, removes those characters, folds each run of white space to one
   space and trims the ends, so that the check of 20261120100000 holds. A name left blank

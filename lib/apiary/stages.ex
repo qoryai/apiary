@@ -5068,6 +5068,7 @@ defmodule Apiary.Stages do
     ]
 
     {1, _rows} = Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id), set: fields)
+    :ok = Apiary.Artifacts.Handover.sync(work_item.id)
     struct!(work_item, fields)
   end
 

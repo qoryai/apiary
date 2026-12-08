@@ -25,7 +25,11 @@ defmodule Apiary.Artifacts.Version do
   # in `delivery_failures/0`, nil until a failure is stored; `delivery_detail`
   # is what failed, 1 to 1000 characters on one line, nil for none; `delivery_at` is when the
   # last of them was stored, nil until one is; `delivery_target_id` is the workspace's
-  # target the entry went to, nil until it is sent and once the target is gone.
+  # target the entry went to, nil until it is sent and once the target is gone;
+  # `delivery_seq` is the number in the adapter's change feed of the newest entry written
+  # for the version, nil until one is and for a version sent before the column;
+  # `delivery_handed_over` is the `handed_over` that entry carries, false until one is
+  # written (`Apiary.Artifacts.Handover`).
   #
   # Left out of the documentation at `/docs` (`@moduledoc false`), as the work items are.
   @moduledoc false
@@ -70,6 +74,8 @@ defmodule Apiary.Artifacts.Version do
     field :delivery_failure, Ecto.Enum, values: @delivery_failures
     field :delivery_detail, :string
     field :delivery_at, :utc_datetime_usec
+    field :delivery_seq, :integer
+    field :delivery_handed_over, :boolean, default: false
     field :inserted_at, :utc_datetime_usec
 
     belongs_to :organisation, Apiary.Organisations.Organisation

@@ -10,7 +10,17 @@ defmodule Apiary.Artifacts.ChangeEntryTest do
 
   @fixtures Path.expand("../../fixtures/integration-contract/adapter/changes", __DIR__)
 
-  defp fixture(name), do: @fixtures |> Path.join(name) |> File.read!() |> Jason.decode!()
+  # A fixture's answer, each entry with `handed_over`, false where the copy of the
+  # contract's fixtures has none.
+  defp fixture(name) do
+    @fixtures
+    |> Path.join(name)
+    |> File.read!()
+    |> Jason.decode!()
+    |> Map.update!("changes", fn changes ->
+      Enum.map(changes, &Map.put_new(&1, "handed_over", false))
+    end)
+  end
 
   # The facts of `entry`, a contract fixture's entry, as the writer passes them.
   defp facts(entry, overrides \\ %{}) do
@@ -20,7 +30,8 @@ defmodule Apiary.Artifacts.ChangeEntryTest do
         change_kind: entry["change_kind"],
         work_item_title: "The checkout keeps the old price",
         ref: entry["ref"],
-        previous: entry["previous"]
+        previous: entry["previous"],
+        handed_over: entry["handed_over"]
       },
       overrides
     )

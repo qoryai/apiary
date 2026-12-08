@@ -898,6 +898,27 @@ connected and assigned to the workspace, the version's delivery fails with
 an artifact that has a version from a run for a target of another adapter is `409`
 `collection_clash`, and no version is stored.
 
+Each entry has `handed_over`: `true` while the work item's stage is the first stage of its
+process version with `hands_over: true`, or a later stage, and `false` otherwise. A work
+item with no stage, or a process version with no stage marked, gives `false`. When the
+value changes, because the work item enters or passes the marked stage, moves back before
+it, or is assigned to a process version whose mark is elsewhere, Qory Apiary writes the
+entry of the newest sent version of each change again, later in the feed. The entry
+written again has the same members, with the new `handed_over`, and its `previous` has
+the entry's `title` and the newest `address` that the adapter reported for the version.
+Qory Apiary writes it only after it has the adapter's reply or failure report for the
+entry before it. A value that changes more than once while it waits is written once, with
+its newest value, and not at all when that value equals the value last written. The
+work item's Activity gets the line "The change request is handed over for review", or
+"The change request is no longer handed over for review", for each entry written again.
+A version sent before Qory Apiary kept the number of its entry is never written again.
+
+A reply or failure report is stored for the newest entry of the version, and the first
+one for that entry is kept. A reply with no `address` keeps the address of the reply
+before it. Where the adapter or the target is gone when the entry is to be written again,
+the version's delivery fails with `target_removed`, and where the entry breaks the
+contract, with `invalid`. The work item's stage changes all the same.
+
 The schema may refer to the primitives of the harness, such as
 `https://qory.dev/contracts/harness/v1/primitives.schema.json#/$defs/reference`. Qory
 Apiary resolves that address from the copy of `primitives.schema.json` that it keeps, at

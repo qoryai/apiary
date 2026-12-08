@@ -1,0 +1,227 @@
+defmodule Apiary.Artifacts.Handover do
+  @moduledoc false
+
+  # Whether a work item's change is handed over for people to review, and the entry of a
+  # change request written again when that changes.
+  #
+  # A work item is handed over while its stage is at or past the first stage with
+  # `hands_over: true` of its process version (`Apiary.Processes.handed_over?/2`). Each
+  # `change_request` entry carries the fact as `handed_over` (`Apiary.Artifacts.Delivery`),
+  # and the version keeps the number of its newest entry in the adapter's change feed
+  # (`delivery_seq`) and the fact that entry carries (`delivery_handed_over`).
+  #
+  # ## Writing the entry again: `sync/1`
+  #
+  # Each writer of a work item's `stage_id` or `process_version_id` calls `sync/1` after
+  # the write, in its transaction, with the work item held `FOR UPDATE`: a stage placement
+  # (`Apiary.Stages`), a take in again into another workspace and an undo
+  # (`Apiary.WorkItems.Moves`), and an assign to another version or the drop of a trial
+  # (`Apiary.Processes`). So do an adapter's reply and failure report, once stored
+  # (`Apiary.Artifacts.Delivery.delivered/2` and `failed/2`).
+  #
+  # For each artifact of the work item, `sync/1` takes its newest version with an entry
+  # (`delivery_seq`), withdrawals left out. It leaves that version as it is:
+  #
+  #   * while its entry waits for the adapter's reply or failure report (`delivery`
+  #     `sent`): the reply's `sync/1` writes the newest fact then, once, and nothing when
+  #     the fact is back to what the entry said, as the contract has it;
+  #   * when its entry already says the work item's fact;
+  #   * when the adapter no longer lists the version's kind in `change_kinds`: the change
+  #     stays in Qory Apiary, as for a first entry.
+  #
+  # Otherwise it reads the entry from the adapter's feed and writes it again, later in the
+  # feed: the same members, with `handed_over` the fact and `previous` the entry's `title`
+  # and the version's address, the `address` of its newest reply that has one. The
+  # version is `sent` again, with the new number and fact; its reply stays, and its
+  # failure is cleared. The work item's trail gets the entry `change_request.hand_over`,
+  # by the instance.
+  #
+  # Nothing is written, and the version records a failure, as a first send records one,
+  # when:
+  #
+  #   * the adapter or the version's target is gone, or no collection of the adapter with
+  #     the target is live, on a connected connection and assigned to the version's
+  #     workspace: `failed`, `target_removed`;
+  #   * the entry fails the contract's check (`Apiary.Artifacts.Delivery.check/1`):
+  #     `failed`, `invalid`, with the place that failed.
+  #
+  # A failure never raises, so a stage move is never rolled back by it. The next change
+  # of the work item's stage or version tries again.
+  #
+  # A version sent before `delivery_seq` existed has none, and is never written again.
+  #
+  # The lock order is that of a send: the work item, then the feed's counter row
+  # (`Apiary.Adapters.Feed.append/2`).
+
+  import Ecto.Query, only: [from: 2]
+
+  alias Apiary.{Audit, Processes, Repo}
+  alias Apiary.Accounts.Scope
+  alias Apiary.Adapters.Feed
+  alias Apiary.Artifacts.{Delivery, Version}
+  alias Apiary.Nodes.Node
+  alias Apiary.Organisations.{Organisation, Workspace}
+  alias Apiary.Runs.Target
+  alias Apiary.WorkItems.WorkItem
+
+  @doc """
+  handed_over?/1 is whether the work item `work_item_id` is handed over for review, read
+  from its row: its stage is at or past the first stage with `hands_over: true` of its
+  process version (`Apiary.Processes.handed_over?/2`). False for a work item with no
+  stage.
+  """
+  @spec handed_over?(Ecto.UUID.t()) :: boolean
+  def handed_over?(work_item_id) when is_binary(work_item_id),
+    do: fact(Repo.get!(WorkItem, work_item_id))
+
+  @doc """
+  sync/1 writes again the entry of each change request of the work item, given or by id,
+  whose entry says another `handed_over` than the work item's (the moduledoc). The caller
+  holds the work item `FOR UPDATE`, in its transaction. `:ok`, also when nothing is
+  written or a failure is recorded.
+  """
+  @spec sync(WorkItem.t() | Ecto.UUID.t()) :: :ok
+  def sync(%WorkItem{id: id}), do: sync(id)
+
+  def sync(work_item_id) when is_binary(work_item_id) do
+    case written(work_item_id) do
+      [] ->
+        :ok
+
+      versions ->
+        # The caller may hold a struct from before its write: `Apiary.Stages` places a
+        # work item with `update_all`.
+        work_item = Repo.get!(WorkItem, work_item_id)
+        fact = fact(work_item)
+
+        for %Version{delivery: delivery, delivery_handed_over: said} = version <- versions,
+            delivery != :sent and said != fact,
+            do: write_again(version, work_item, fact)
+
+        :ok
+    end
+  end
+
+  defp fact(%WorkItem{stage_id: nil}), do: false
+
+  defp fact(%WorkItem{stage_id: stage_id} = work_item),
+    do: Processes.handed_over?(Processes.version_for(work_item), stage_id)
+
+  # The newest version of each artifact of the work item that has an entry.
+  defp written(work_item_id) do
+    Repo.all(
+      from v in Version,
+        join: a in assoc(v, :artifact),
+        where: a.work_item_id == ^work_item_id,
+        where: not is_nil(v.delivery_seq) and not v.withdrawn,
+        distinct: v.artifact_id,
+        order_by: [desc: v.number]
+    )
+  end
+
+  defp write_again(version, work_item, fact) do
+    with %Target{} = target <-
+           version.delivery_target_id && Repo.get(Target, version.delivery_target_id),
+         %Node{kind: :adapter} = adapter <- Repo.get(Node, target.adapter_id),
+         %{} = data <- entry(adapter, version) do
+      cond do
+        data["change_kind"] not in List.wrap(adapter.change_kinds) ->
+          :ok
+
+        not Delivery.reached?(version, adapter.id, data) or
+            is_nil(Delivery.target_row(version, adapter.id, data)) ->
+          failed(version, :target_removed, nil)
+
+        true ->
+          append(adapter, version, work_item, copy(data, version, fact))
+      end
+    else
+      _gone -> failed(version, :target_removed, nil)
+    end
+  end
+
+  # The version's newest entry in the feed of `adapter`, its members with string keys.
+  defp entry(adapter, version) do
+    Repo.one(
+      from f in "adapter_feed",
+        where: f.adapter_id == type(^adapter.id, :binary_id) and f.seq == ^version.delivery_seq,
+        where: f.kind == "change_request",
+        select: f.data
+    )
+  end
+
+  # The entry written again: the same members, with `handed_over` the fact and `previous`
+  # the title of the entry it repeats and the version's address, each where there is one.
+  defp copy(data, version, fact) do
+    previous =
+      %{}
+      |> put_given("title", data["title"])
+      |> put_given("address", address(version.delivery_reply))
+
+    data
+    |> Map.put("kind", "change_request")
+    |> Map.put("handed_over", fact)
+    |> Map.delete("previous")
+    |> then(&if(previous == %{}, do: &1, else: Map.put(&1, "previous", previous)))
+  end
+
+  defp address(%{"address" => %{} = address}) do
+    case Map.take(address, ["url", "ref"]) do
+      taken when taken == %{} -> nil
+      taken -> taken
+    end
+  end
+
+  defp address(_reply), do: nil
+
+  defp put_given(map, _key, nil), do: map
+  defp put_given(map, key, value), do: Map.put(map, key, value)
+
+  defp append(adapter, version, work_item, entry) do
+    case Delivery.check(entry) do
+      :ok ->
+        {:ok, seq} = Feed.append(adapter, Delivery.feed_entry(entry))
+
+        set(version,
+          delivery: :sent,
+          delivery_seq: seq,
+          delivery_handed_over: entry["handed_over"],
+          delivery_failure: nil,
+          delivery_detail: nil
+        )
+
+        {:ok, _entry} =
+          Audit.record(Repo, scope(work_item), :"change_request.hand_over", work_item, %{
+            details: %{
+              "handed_over" => entry["handed_over"],
+              "change_request_id" => version.public_id
+            }
+          })
+
+        :ok
+
+      {:error, %{errors: errors}} ->
+        failed(version, :invalid, Delivery.detail(errors))
+    end
+  end
+
+  defp failed(version, reason, detail),
+    do: set(version, delivery: :failed, delivery_failure: reason, delivery_detail: detail)
+
+  defp set(%Version{id: id}, set) do
+    {1, _rows} =
+      Repo.update_all(from(v in Version, where: v.id == ^id),
+        set: [delivery_at: DateTime.utc_now()] ++ set
+      )
+
+    :ok
+  end
+
+  # The instance, acting by itself in the work item's workspace.
+  defp scope(%WorkItem{organisation_id: organisation_id, workspace_id: workspace_id}) do
+    Scope.for_instance(
+      %Organisation{id: organisation_id},
+      %Workspace{id: workspace_id, organisation_id: organisation_id}
+    )
+  end
+end

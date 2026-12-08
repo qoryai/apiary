@@ -514,6 +514,7 @@ defmodule ApiaryWeb.RefusalsRows do
         :"adapter.install",
         :"node.install",
         :"collection.move",
+        :"change_request.hand_over",
         :"model_key.refresh"
       ],
       contract: [

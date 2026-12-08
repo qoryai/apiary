@@ -122,6 +122,17 @@ defmodule Apiary.Processes do
   its provider has no model key, or its runtime uses another API of a provider that an
   earlier workflow uses (`:session_key_missing`), as `shared_models/3` checks.
 
+  ## The handover for review
+
+  A stage takes `hands_over: true` (default false, `hands_over?/1`): from the first stage
+  with it on, in the order of the document's stages, a work item's change is handed over
+  for people to review. A work item is handed over while its stage is that stage or a
+  later one (`handed_over?/2`), and no longer when it moves back before it. A work item
+  with no stage, a stage the document does not have, or a document with no stage marked
+  is not handed over. Each `change_request` entry carries the fact as `handed_over`, and
+  a change of it writes the entry again (`Apiary.Artifacts.Handover`). A save accepts
+  the mark on any stage, and on more than one.
+
   ## Export
 
   `export/1` writes the current version, with the workspace type's texts and the
@@ -1047,6 +1058,33 @@ defmodule Apiary.Processes do
   def shared_run?(_stage), do: false
 
   @doc """
+  hands_over?/1 is whether `stage`, a stage of a process document, hands a work item's
+  change over for people to review: its `hands_over`, false where the stage has none.
+  """
+  @spec hands_over?(term) :: boolean
+  def hands_over?(%{"hands_over" => true}), do: true
+  def hands_over?(_stage), do: false
+
+  @doc """
+  handed_over?/2 is whether a work item in the stage `stage_id` of `version`, a process
+  version or its document, is handed over for review: true when the stage is the first
+  stage with `hands_over: true` (`hands_over?/1`) or comes after it in the document's
+  stages. False for a nil `stage_id`, a stage the document does not have, and a document
+  with no stage marked.
+  """
+  @spec handed_over?(Version.t() | map, String.t() | nil) :: boolean
+  def handed_over?(%Version{document: document}, stage_id), do: handed_over?(document, stage_id)
+
+  def handed_over?(%{"stages" => stages}, stage_id)
+      when is_list(stages) and is_binary(stage_id) do
+    at = Enum.find_index(stages, &match?(%{"id" => ^stage_id}, &1))
+    mark = Enum.find_index(stages, &hands_over?/1)
+    is_integer(at) and is_integer(mark) and at >= mark
+  end
+
+  def handed_over?(_document, _stage_id), do: false
+
+  @doc """
   new_stage_id/0 is a fresh stage id: `st_` and 10 random Crockford base32 characters,
   50 random bits. A stage keeps its id for good.
   """
@@ -1914,6 +1952,7 @@ defmodule Apiary.Processes do
                from(w in WorkItem, where: w.id in ^Enum.map(items, & &1.id)),
                set: [process_version_id: current.id, updated_at: DateTime.utc_now()]
              ),
+           :ok <- Enum.each(items, &Apiary.Artifacts.Handover.sync/1),
            {:ok, version} <- trial |> Ecto.Changeset.change(status: :dropped) |> Repo.update(),
            {:ok, _entry} <- record(scope, workspace, version, "drop_trial", %{moved: moved}),
            :ok <- delete_leftovers(scope, workspace) do
@@ -1979,6 +2018,7 @@ defmodule Apiary.Processes do
                    work_item
                    |> Ecto.Changeset.change(process_version_id: version.id)
                    |> Repo.update(),
+                 :ok <- Apiary.Artifacts.Handover.sync(assigned),
                  {_runs, _} <-
                    Repo.update_all(
                      from(r in DispatchRun,

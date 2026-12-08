@@ -72,6 +72,13 @@ defmodule Apiary.Adapters.FeedTest do
     %{page | changes: Enum.map(page.changes, &(&1 |> Jason.encode!() |> Jason.decode!()))}
   end
 
+  # A change of a fixture as this writer writes it: a change_request entry with
+  # `handed_over`, false where the copy of the contract's fixtures has none.
+  defp handed_over(%{"kind" => "change_request"} = change),
+    do: Map.put_new(change, "handed_over", false)
+
+  defp handed_over(change), do: change
+
   defp raises(adapter, entry) do
     assert_raise ArgumentError, fn -> Repo.transaction(fn -> Feed.append(adapter, entry) end) end
   end
@@ -93,7 +100,7 @@ defmodule Apiary.Adapters.FeedTest do
 
       for path <- paths do
         adapter = if path == "changes/feed.json", do: adapter, else: adapter_fixture()
-        %{"changes" => changes} = fixture(path)
+        changes = Enum.map(fixture(path)["changes"], &handed_over/1)
 
         seqs = Enum.map(changes, &append!(adapter, entry(&1)))
         assert seqs == Enum.to_list(1..length(changes)//1), path
@@ -367,6 +374,7 @@ defmodule Apiary.Adapters.FeedTest do
     test "takes a change_request entry with data at the contract's bound, and reads it back",
          %{adapter: adapter} do
       %{"changes" => [change]} = fixture("changes/change-request-reply.json")
+      change = handed_over(change)
 
       # A string inside a part has at most 20,000 characters: 39 of them, and a last member
       # `"k49":"…"`, 9 bytes with its comma, whose value makes up the rest.
@@ -398,6 +406,42 @@ defmodule Apiary.Adapters.FeedTest do
 
       raises(adapter, entry(over))
       assert length(Feed.entries(adapter)) == 1
+    end
+
+    test "a change_request entry has handed_over, true or false, after text", %{adapter: adapter} do
+      %{"changes" => [change]} = fixture("changes/change-request-reply.json")
+      change = Map.put(change, "handed_over", true)
+
+      assert append!(adapter, entry(change)) == 1
+      {:ok, %{changes: [read]}} = Feed.read(adapter, 0, 1)
+
+      assert read |> Jason.encode!() |> Jason.decode!() == change
+      keys = Enum.map(read.values, &elem(&1, 0))
+      assert Enum.drop_while(keys, &(&1 != "text")) |> Enum.take(2) == ["text", "handed_over"]
+
+      raises(adapter, entry(Map.delete(change, "handed_over")))
+      raises(adapter, entry(%{change | "handed_over" => "true"}))
+      raises(adapter, entry(%{change | "handed_over" => nil}))
+      assert length(Feed.entries(adapter)) == 1
+    end
+
+    test "a change_request entry stored before handed_over is read with handed_over false",
+         %{adapter: adapter} do
+      %{"changes" => [change]} = fixture("changes/change-request-reply.json")
+
+      Repo.insert_all("adapter_feed", [
+        %{
+          id: Ecto.UUID.bingenerate(),
+          adapter_id: Ecto.UUID.dump!(adapter.id),
+          seq: 1,
+          kind: "change_request",
+          data: Map.drop(change, ["kind", "handed_over"]),
+          inserted_at: DateTime.utc_now()
+        }
+      ])
+
+      assert read!(adapter, 0).changes == [Map.put(change, "handed_over", false)]
+      assert ChangeRequest.validate(Map.put(change, "handed_over", false)) == :ok
     end
 
     test "writes only inside a transaction, and only to an adapter's feed", %{adapter: adapter} do

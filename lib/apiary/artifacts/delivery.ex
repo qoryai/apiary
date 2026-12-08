@@ -4,7 +4,8 @@ defmodule Apiary.Artifacts.Delivery do
   # Where the delivery of a version to an adapter stands, stored on the version
   # (`Apiary.Artifacts.Version`: `delivery`, `delivery_reply`, `delivery_failure` and
   # `delivery_at`). A delivery is one `change_request` entry of the adapter's change feed,
-  # for the version's target.
+  # for the version's target, and the entries that write it again when only `handed_over`
+  # changes (`Apiary.Artifacts.Handover`).
   #
   # A version's target and type are those of its artifact: an artifact is unique per work
   # item, type and name, and a delivered output's name is the target's, so the
@@ -43,18 +44,30 @@ defmodule Apiary.Artifacts.Delivery do
   #     `target_access_gone` (`Apiary.Runs.RunCredentials`), or no row of the target in the
   #     workspace: `delivery` `failed`, `delivery_failure` `target_removed`, no entry;
   #   * else `delivery` `sent`, `delivery_target_id` the row, `delivery_at` the time, and
-  #     the entry appended to the adapter's change feed (`Apiary.Adapters.Feed.append/2`).
+  #     the entry appended to the adapter's change feed (`Apiary.Adapters.Feed.append/2`),
+  #     with the entry's number as `delivery_seq` and its `handed_over` as
+  #     `delivery_handed_over`.
+  #
+  # The entry's `handed_over` is whether the work item is handed over for review when the
+  # entry is built (`Apiary.Artifacts.Handover.handed_over?/1`).
   #
   # Each write sets a version only while its `delivery` is nil, so a version is sent once.
   # The callers hold the work item `FOR UPDATE`, and the feed's counter row comes after it,
   # as the lock order has it (`Apiary.Adapters.Collections`).
+  #
+  # ## Replies: `delivered/2` and `failed/2`
+  #
+  # An adapter's reply or failure report is stored on the version while its `delivery` is
+  # `sent`: the first one for the newest entry is kept. Both hold the version's work item
+  # `FOR UPDATE` first, and then write the entry again where the work item's handover
+  # changed while the entry waited for its reply (`Apiary.Artifacts.Handover.sync/1`).
 
   import Ecto.Query, only: [from: 2]
 
   require Logger
 
   alias Apiary.Adapters.{ChangeRequest, Collection, Connection, Feed}
-  alias Apiary.Artifacts.{ChangeEntry, Version}
+  alias Apiary.Artifacts.{ChangeEntry, Handover, Version}
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Nodes.Node
   alias Apiary.Processes
@@ -193,7 +206,8 @@ defmodule Apiary.Artifacts.Delivery do
           work_item_title: work_item.title,
           target: target && document(version, target),
           ref: ref(work_item, adapter_id),
-          previous: previous(version, schema)
+          previous: previous(version, schema),
+          handed_over: Handover.handed_over?(work_item.id)
         }
 
         {:ok, entry} = ChangeEntry.build(content, schema, facts)
@@ -220,12 +234,20 @@ defmodule Apiary.Artifacts.Delivery do
       )
 
   defp checked(version, {entry, adapter_id}, send?) do
-    case with(:ok <- ChangeRequest.validate(entry), do: stored_size(entry)) do
+    case check(entry) do
       :ok when send? -> send(version, entry, adapter_id)
       :ok -> {:ok, version}
       {:error, _summary} = refused -> invalid(version, refused)
     end
   end
+
+  @doc """
+  check/1 is `:ok` for an entry that `Apiary.Adapters.ChangeRequest.validate/1` accepts and
+  whose members fit the feed's check as jsonb text, or `{:error, summary}` for the first
+  of the two that refuses it.
+  """
+  @spec check(map) :: :ok | {:error, map}
+  def check(entry), do: with(:ok <- ChangeRequest.validate(entry), do: stored_size(entry))
 
   # The most bytes an entry's members other than `kind` take as jsonb text, as the feed's
   # check `adapter_feed_data_check` bounds a `change_request` entry.
@@ -270,8 +292,13 @@ defmodule Apiary.Artifacts.Delivery do
       row = target_row(version, adapter_id, entry) ->
         case set_once(version, delivery: :sent, delivery_target_id: row) do
           {:set, version} ->
-            {:ok, _seq} = Feed.append(adapter, feed_entry(entry))
-            {:ok, version}
+            {:ok, seq} = Feed.append(adapter, feed_entry(entry))
+            sent = [delivery_seq: seq, delivery_handed_over: entry["handed_over"]]
+
+            {1, _rows} =
+              Repo.update_all(from(v in Version, where: v.id == ^version.id), set: sent)
+
+            {:ok, struct(version, sent)}
 
           {:unchanged, version} ->
             {:ok, version}
@@ -287,9 +314,12 @@ defmodule Apiary.Artifacts.Delivery do
     {:ok, version}
   end
 
-  # Whether a collection of the adapter `adapter_id` with the entry's target is live, on a
-  # connected connection, and assigned to the version's workspace.
-  defp reached?(version, adapter_id, entry) do
+  @doc """
+  reached?/3 is whether a collection of the adapter `adapter_id` with the target of
+  `entry` is live, on a connected connection, and assigned to the workspace of `version`.
+  """
+  @spec reached?(Version.t(), Ecto.UUID.t(), map) :: boolean
+  def reached?(version, adapter_id, entry) do
     Repo.exists?(
       from c in Collection,
         join: n in Connection,
@@ -300,9 +330,12 @@ defmodule Apiary.Artifacts.Delivery do
     )
   end
 
-  # The id of the workspace's target of the adapter `adapter_id` and the entry's
-  # `target.collection`; nil for none.
-  defp target_row(version, adapter_id, entry) do
+  @doc """
+  target_row/3 is the id of the target of the workspace of `version` with the adapter
+  `adapter_id` and the `target.collection` of `entry`; nil for none.
+  """
+  @spec target_row(Version.t(), Ecto.UUID.t(), map) :: Ecto.UUID.t() | nil
+  def target_row(version, adapter_id, entry) do
     Repo.one(
       from(
         t in Target.by_key(version.workspace_id, %{
@@ -326,8 +359,9 @@ defmodule Apiary.Artifacts.Delivery do
     end
   end
 
-  # The entry as `Apiary.Adapters.Feed.append/2` takes it: its members as atoms.
-  defp feed_entry(entry) do
+  @doc "feed_entry/1 is `entry` as `Apiary.Adapters.Feed.append/2` takes it: its members as atoms."
+  @spec feed_entry(map) :: map
+  def feed_entry(entry) do
     Map.new(entry, fn {member, value} -> {String.to_existing_atom(member), value} end)
   end
 
@@ -436,9 +470,14 @@ defmodule Apiary.Artifacts.Delivery do
     end
   end
 
-  # The first place of the errors that is not the entry, as `delivery_detail` has it. The
-  # check counts code points, not graphemes, so the cut counts them too.
-  defp detail(errors) do
+  @doc """
+  detail/1 is the first place of `errors`, those of a summary of
+  `Apiary.Adapters.ChangeRequest.validate/1`, that is not the entry, as `delivery_detail`
+  has it (`record_invalid/2`). The check counts code points, not graphemes, so the cut
+  counts them too.
+  """
+  @spec detail([map]) :: String.t()
+  def detail(errors) do
     errors
     |> Enum.map(& &1.instanceLocation)
     |> Enum.find("#", &(&1 != "#"))
@@ -465,19 +504,33 @@ defmodule Apiary.Artifacts.Delivery do
   delivered/2 stores the reply `report` of the adapter `adapter_id`
   (`Apiary.Adapters.ChangeReport.submitted/1`) on the version it is about: `delivery` is
   `:delivered`, `delivery_reply` is the report's reply (its `action`, `address`, `data` and
-  `applied`, those the adapter sent, as sent), and `delivery_at` the time. Nothing shows
-  `applied` yet. It writes only while the version is `:sent` (`find_sent/3`), in one
-  statement, so the first stored result wins. `{:ok, :stored}`, or `{:ok, :ignored}` and no change for any other
-  case: a report sent again, or late, is never an error.
+  `applied`, those the adapter sent, as sent), and `delivery_at` the time. A reply with no
+  `address` keeps the `address` of the reply stored before it, so the version keeps the
+  address of the newest reply that has one. Nothing shows `applied` yet. It writes only
+  while the version is `:sent` (`find_sent/3`), under its work item's lock, so the first
+  stored result for an entry wins; then it writes the entry again where the work item's
+  handover changed meanwhile (`Apiary.Artifacts.Handover.sync/1`). `{:ok, :stored}`, or
+  `{:ok, :ignored}` and no change for any other case: a report sent again, or late, is
+  never an error.
   """
   @spec delivered(Ecto.UUID.t(), map) :: {:ok, :stored | :ignored}
   def delivered(adapter_id, %{change_request_id: id, collection: collection, reply: reply}) do
-    store(adapter_id, id, collection,
-      delivery: :delivered,
-      delivery_reply: reply,
-      delivery_at: DateTime.utc_now()
-    )
+    store(adapter_id, id, collection, fn version ->
+      [
+        delivery: :delivered,
+        delivery_reply: kept_address(reply, version.delivery_reply),
+        delivery_at: DateTime.utc_now()
+      ]
+    end)
   end
+
+  # The reply, with the stored reply's `address` where the reply has none.
+  defp kept_address(%{"address" => _address} = reply, _stored), do: reply
+
+  defp kept_address(reply, %{"address" => address}) when is_map(address),
+    do: Map.put(reply, "address", address)
+
+  defp kept_address(reply, _stored), do: reply
 
   @doc """
   failed/2 stores the failure `report` of the adapter `adapter_id`
@@ -487,19 +540,46 @@ defmodule Apiary.Artifacts.Delivery do
   """
   @spec failed(Ecto.UUID.t(), map) :: {:ok, :stored | :ignored}
   def failed(adapter_id, %{change_request_id: id, collection: collection} = report) do
-    store(adapter_id, id, collection,
-      delivery: :failed,
-      delivery_failure: report.reason,
-      delivery_detail: report.detail,
-      delivery_at: DateTime.utc_now()
-    )
+    store(adapter_id, id, collection, fn _version ->
+      [
+        delivery: :failed,
+        delivery_failure: report.reason,
+        delivery_detail: report.detail,
+        delivery_at: DateTime.utc_now()
+      ]
+    end)
   end
 
+  # The version is found, its work item held `FOR UPDATE`, and the version read again
+  # under that lock, so a reply and an entry written again for it never cross.
   defp store(adapter_id, id, collection, set) do
-    case Repo.update_all(sent(adapter_id, id, collection), set: set) do
-      {1, _rows} -> {:ok, :stored}
-      {0, _rows} -> {:ok, :ignored}
-    end
+    Repo.transact(fn ->
+      with %Version{} = found <- find_sent(adapter_id, id, collection),
+           work_item_id when is_binary(work_item_id) <- hold_work_item(found),
+           %Version{} = version <- find_sent(adapter_id, id, collection),
+           {1, _rows} <-
+             Repo.update_all(
+               from(v in Version, where: v.id == ^version.id and v.delivery == :sent),
+               set: set.(version)
+             ) do
+        :ok = Handover.sync(work_item_id)
+        {:ok, :stored}
+      else
+        _ignored -> {:ok, :ignored}
+      end
+    end)
+  end
+
+  # The id of the work item of `version`'s artifact, held `FOR UPDATE`.
+  defp hold_work_item(%Version{artifact_id: artifact_id}) do
+    Repo.one(
+      from w in WorkItem,
+        join: a in Apiary.Artifacts.Artifact,
+        on: a.work_item_id == w.id,
+        where: a.id == ^artifact_id,
+        lock: fragment("FOR UPDATE OF ?", w),
+        select: w.id
+    )
   end
 
   defp sent(adapter_id, change_request_id, collection) do

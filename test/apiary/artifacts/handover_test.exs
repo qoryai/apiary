@@ -1,0 +1,451 @@
+defmodule Apiary.Artifacts.HandoverTest do
+  # Whether a work item is handed over for review (`Apiary.Processes.handed_over?/2`), the
+  # `handed_over` of its change request's entry, and the entry written again when that
+  # changes (`Apiary.Artifacts.Handover`), through the writers of a work item's stage and
+  # process version and through the adapter's replies.
+  # Not async: the store's root is the application's setting.
+  use Apiary.DataCase, async: false
+
+  import Apiary.OrganisationsFixtures
+  import Apiary.StagesFixtures
+  import Apiary.WorkItemsFixtures
+
+  alias Apiary.{Artifacts, Processes, Stages}
+  alias Apiary.Adapters.{Collection, Feed}
+  alias Apiary.Artifacts.{Delivery, Handover, Version}
+  alias Apiary.Audit.Entry
+  alias Apiary.Dispatches.DispatchRun
+  alias Apiary.Nodes.Node
+  alias Apiary.Runs.{Run, Target}
+  alias Apiary.WorkItems.WorkItem
+
+  @moduletag :tmp_dir
+  @moduletag needs: [:workflow_model, :factory]
+
+  @explore "st_r79kph11eg"
+  @review "st_r4hand0ve1"
+  @ship "st_r4sh1p0000"
+
+  @created %{"action" => "created", "address" => %{"url" => "https://forge.example.com/p/7"}}
+
+  setup %{tmp_dir: tmp_dir} do
+    previous = Application.get_env(:apiary, :artifacts_dir)
+    Application.put_env(:apiary, :artifacts_dir, Path.join(tmp_dir, "store"))
+    on_exit(fn -> Application.put_env(:apiary, :artifacts_dir, previous) end)
+
+    %{scope: scope} = sign_up_fixture()
+
+    {:ok, _type} =
+      Artifacts.create_type(scope, scope.workspace, %{
+        "name" => "pull-request",
+        "base_view" => "structured",
+        "json_schema" => %{"type" => "object"}
+      })
+
+    version = save!(scope, document(@review))
+    deliver!(version, "after_gate")
+
+    work_item = taken_in_fixture(scope)
+    %{adapter_id: adapter_id} = target = WorkItem.target(work_item)
+    target_id = Target.id_of(work_item.organisation_id, work_item.workspace_id, target)
+    collection = target_candidate!(work_item)
+
+    {1, _rows} =
+      Repo.update_all(from(n in Node, where: n.id == ^adapter_id),
+        set: [change_kinds: ["pull-request"]]
+      )
+
+    %{
+      scope: scope,
+      version: version,
+      work_item: work_item,
+      adapter: Repo.get!(Node, adapter_id),
+      collection: collection,
+      target_id: target_id,
+      content: %{
+        "target" => %{"collection" => target.collection_external_ref},
+        "title" => "Keep the sale price in the basket"
+      }
+    }
+  end
+
+  # A process of Explore, which may deliver `pull-request`, then Review and Ship, two
+  # stages with no workflow, with `hands_over: true` on the stage `mark` (nil for none).
+  defp document(mark) do
+    %{
+      "schema" => "qory.process/v1",
+      "machine" => "default",
+      "stages" => [
+        stage(@explore, "Explore", [%{"workflow" => "explore-a-ticket"}], mark, %{
+          "outputs" => [
+            %{"type" => "proposal", "required" => true},
+            %{"type" => "pull-request", "required" => false}
+          ]
+        }),
+        stage(@review, "Review", [], mark),
+        stage(@ship, "Ship", [], mark)
+      ]
+    }
+  end
+
+  defp stage(id, name, sequence, mark, extra \\ %{}) do
+    Map.merge(
+      %{
+        "id" => id,
+        "name" => name,
+        "inputs" => [],
+        "sequence" => sequence,
+        "outputs" => [],
+        "gate" => %{"kind" => "person", "approvers" => "members"}
+      },
+      if(id == mark, do: Map.put(extra, "hands_over", true), else: extra)
+    )
+  end
+
+  defp save!(scope, document, opts \\ []) do
+    {:ok, version} = Processes.save(scope, scope.workspace, document, opts)
+    version
+  end
+
+  # The process version's record delivers `pull-request` with `send`.
+  defp deliver!(version, send) do
+    delivered = %{
+      "name" => "pull-request",
+      "base_view" => "structured",
+      "deliver" => %{"send" => send},
+      "json_schema" => %{"type" => "object"}
+    }
+
+    {1, _rows} =
+      Repo.update_all(from(v in Processes.Version, where: v.id == ^version.id),
+        set: [template: %{"commit" => String.duplicate("a", 40), "artifact_types" => [delivered]}]
+      )
+  end
+
+  # The registered run with the access level `write` in its documents.
+  @write %{run_documents: ~s({"access":"write"})}
+
+  # The end of Explore's run, which pushes its proposal and `content` as a `pull-request`.
+  defp push_change(content) do
+    fn run, registered ->
+      push_result!(run, registered, understood_result())
+
+      {:ok, _version} =
+        Stages.Artifacts.push(
+          {:run, run},
+          Repo.get!(WorkItem, run.work_item_id),
+          "pull-request",
+          [pull_request_file(content)],
+          stage_id: @explore
+        )
+    end
+  end
+
+  defp pull_request_file(content),
+    do: %{
+      filename: "pull-request.json",
+      content_type: "application/json",
+      binary: Jason.encode!(content)
+    }
+
+  # Explore's run ends with `content` pushed, and a member approves Explore's gate: the
+  # version is sent and the work item enters Review.
+  defp approved!(ctx) do
+    work_item = end_run!(ctx.work_item, push_change(ctx.content), @write)
+    {:ok, _work_item} = Stages.approve(ctx.scope, work_item, nil, expect_stage: @explore)
+    [version] = versions(work_item)
+    {reload(work_item), version}
+  end
+
+  # A version that a run with the access level `write` at the work item's stage pushes,
+  # where the run's process version sends `pull-request` at the end of the run.
+  defp pushed_at_stage!(ctx, work_item) do
+    deliver!(ctx.version, "end_of_run")
+    run = live_stage_run!(work_item)
+
+    {1, _rows} =
+      Repo.update_all(from(d in DispatchRun, where: d.id == ^run.id),
+        set: [process_version_id: ctx.version.id]
+      )
+
+    {1, _rows} =
+      Repo.update_all(from(r in Run, where: r.dispatch_run_id == ^run.id),
+        set: Map.to_list(@write)
+      )
+
+    {:ok, version} =
+      Artifacts.push({:run, Repo.get!(DispatchRun, run.id)}, reload(work_item), "pull-request", [
+        pull_request_file(ctx.content)
+      ])
+
+    version
+  end
+
+  defp move!(ctx, work_item, stage_id) do
+    {:ok, _work_item} =
+      Stages.move(ctx.scope, work_item, stage_id, nil, expect_stage: reload(work_item).stage_id)
+
+    reload(work_item)
+  end
+
+  defp reload(work_item), do: Repo.get!(WorkItem, work_item.id)
+  defp stored(version), do: Repo.get!(Version, version.id)
+
+  defp versions(work_item) do
+    for a <- Artifacts.list(work_item), a.type == "pull-request", v <- a.versions, do: v
+  end
+
+  # The change request entries of the adapter's feed, in order.
+  defp changes(ctx),
+    do: for(%{kind: "change_request"} = entry <- Feed.entries(ctx.adapter), do: entry)
+
+  defp reply!(ctx, version, reply \\ @created) do
+    Delivery.delivered(ctx.adapter.id, %{
+      change_request_id: version.public_id,
+      collection: ctx.content["target"]["collection"],
+      reply: reply
+    })
+  end
+
+  defp failure!(ctx, version) do
+    Delivery.failed(ctx.adapter.id, %{
+      change_request_id: version.public_id,
+      collection: ctx.content["target"]["collection"],
+      reason: :unreachable,
+      detail: "Try again later. The target returned 503."
+    })
+  end
+
+  # The details of the work item's `change_request.hand_over` entries, in order.
+  defp handovers(work_item) do
+    Repo.all(
+      from e in Entry,
+        where: e.action == "change_request.hand_over" and e.subject_id == ^work_item.id,
+        order_by: e.inserted_at,
+        select: {e.actor_kind, e.details}
+    )
+  end
+
+  describe "handed_over?/2" do
+    test "is true at the first marked stage and after it, and false before it" do
+      document = document(@review)
+
+      assert Processes.handed_over?(document, @explore) == false
+      assert Processes.handed_over?(document, @review) == true
+      assert Processes.handed_over?(document, @ship) == true
+    end
+
+    test "counts the first marked stage, so a later mark changes nothing" do
+      document =
+        update_in(document(@review), ["stages", Access.at(2)], &Map.put(&1, "hands_over", true))
+
+      assert Processes.handed_over?(document, @review) == true
+      assert Processes.handed_over?(document, @explore) == false
+    end
+
+    test "is false with no stage, an unknown stage, or no stage marked" do
+      assert Processes.handed_over?(document(@review), nil) == false
+      assert Processes.handed_over?(document(@review), "st_zzzzzzzzzz") == false
+      assert Processes.handed_over?(document(nil), @ship) == false
+      assert Processes.hands_over?(%{"hands_over" => "yes"}) == false
+    end
+
+    test "is false for a work item with no stage", ctx do
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
+          set: [stage_id: nil, stage_state: nil]
+        )
+
+      assert Handover.handed_over?(ctx.work_item.id) == false
+    end
+  end
+
+  describe "the first entry" do
+    test "carries false when an approval sends it before the marked stage", ctx do
+      {work_item, version} = approved!(ctx)
+
+      assert work_item.stage_id == @review
+      assert [%{data: %{"handed_over" => false} = data}] = changes(ctx)
+      assert data["change_request_id"] == version.public_id
+
+      assert %{delivery: :sent, delivery_seq: seq, delivery_handed_over: false} = stored(version)
+      assert [%{seq: ^seq}] = changes(ctx)
+    end
+
+    test "carries true for a change stored at the marked stage", ctx do
+      {work_item, _version} = approved!(ctx)
+      version = pushed_at_stage!(ctx, work_item)
+
+      assert [_approved, %{data: %{"handed_over" => true} = data}] = changes(ctx)
+      assert data["change_request_id"] == version.public_id
+      assert %{delivery: :sent, delivery_handed_over: true} = stored(version)
+    end
+  end
+
+  describe "the entry written again" do
+    test "follows the reply when the work item entered the marked stage while it waited",
+         ctx do
+      {work_item, version} = approved!(ctx)
+      assert [_first] = changes(ctx)
+
+      assert reply!(ctx, version) == {:ok, :stored}
+
+      assert [%{seq: first_seq, data: first}, %{seq: seq, data: copy}] = changes(ctx)
+      assert seq > first_seq
+      assert copy["handed_over"] == true
+
+      assert Map.drop(copy, ["handed_over", "previous"]) ==
+               Map.drop(first, ["handed_over", "previous"])
+
+      assert copy["previous"] == %{"title" => first["title"], "address" => @created["address"]}
+
+      assert %{
+               delivery: :sent,
+               delivery_seq: ^seq,
+               delivery_handed_over: true,
+               delivery_reply: @created
+             } = stored(version)
+
+      assert handovers(work_item) == [
+               {:instance, %{"handed_over" => true, "change_request_id" => version.public_id}}
+             ]
+    end
+
+    test "is written false after a move back, and true is kept past the marked stage", ctx do
+      {work_item, version} = approved!(ctx)
+      {:ok, :stored} = reply!(ctx, version)
+      {:ok, :stored} = reply!(ctx, version, %{"action" => "updated"})
+
+      # Past the marked stage the work item is still handed over: nothing is written.
+      work_item = move!(ctx, work_item, @ship)
+      assert length(changes(ctx)) == 2
+
+      _work_item = move!(ctx, work_item, @explore)
+      assert [_first, _true, %{data: %{"handed_over" => false} = copy}] = changes(ctx)
+
+      # A reply with no address kept the address of the reply before it.
+      assert copy["previous"]["address"] == @created["address"]
+      assert stored(version).delivery_reply["address"] == @created["address"]
+
+      assert [{:instance, %{"handed_over" => true}}, {:instance, %{"handed_over" => false}}] =
+               handovers(work_item)
+    end
+
+    test "is not written when the fact is back to what the entry said before the reply",
+         ctx do
+      {work_item, version} = approved!(ctx)
+      _work_item = move!(ctx, work_item, @explore)
+
+      assert {:ok, :stored} = reply!(ctx, version)
+      assert [_first] = changes(ctx)
+      assert stored(version).delivery == :delivered
+      assert handovers(work_item) == []
+    end
+
+    test "is written once, with the newest fact, when the fact changes twice while it waits",
+         ctx do
+      {work_item, version} = approved!(ctx)
+      work_item = move!(ctx, work_item, @explore)
+      _work_item = move!(ctx, work_item, @ship)
+
+      assert {:ok, :stored} = failure!(ctx, version)
+      assert [_first, %{data: %{"handed_over" => true} = copy}] = changes(ctx)
+      refute Map.has_key?(copy["previous"], "address")
+
+      assert %{delivery: :sent, delivery_failure: nil, delivery_detail: nil} = stored(version)
+    end
+
+    test "takes the reply or the failure report of the entry written again", ctx do
+      {_work_item, version} = approved!(ctx)
+      {:ok, :stored} = reply!(ctx, version)
+
+      assert {:ok, :stored} = failure!(ctx, version)
+      assert %{delivery: :failed, delivery_failure: :unreachable} = row = stored(version)
+      assert row.delivery_reply == @created
+
+      # A reply for an entry that already has its failure report changes nothing.
+      assert reply!(ctx, version) == {:ok, :ignored}
+    end
+
+    test "is written when an assign or a dropped trial moves the mark", ctx do
+      {work_item, version} = approved!(ctx)
+      {:ok, :stored} = reply!(ctx, version)
+      {:ok, :stored} = reply!(ctx, version)
+      assert [_first, %{data: %{"handed_over" => true}}] = changes(ctx)
+
+      trial = save!(ctx.scope, document(@ship), trial: true)
+      {:ok, _work_item} = Processes.assign(ctx.scope, reload(work_item), trial)
+      assert [_first, _true, %{data: %{"handed_over" => false}}] = changes(ctx)
+
+      {:ok, :stored} = reply!(ctx, version)
+      {:ok, _trial} = Processes.drop_trial(ctx.scope, Repo.get!(Processes.Version, trial.id))
+      assert [_first, _true, _false, %{data: %{"handed_over" => true}}] = changes(ctx)
+    end
+
+    test "is not written for a change that was never sent, or a fact that did not change",
+         ctx do
+      work_item = end_run!(ctx.work_item, push_change(ctx.content), @write)
+      [version] = versions(work_item)
+      assert stored(version).delivery == nil
+
+      {:ok, _work_item} = Stages.move(ctx.scope, work_item, @review, nil, expect_stage: @explore)
+      assert changes(ctx) == []
+      assert handovers(work_item) == []
+    end
+
+    test "records target_removed and keeps the move when the adapter's collection ended",
+         ctx do
+      {work_item, version} = approved!(ctx)
+      {:ok, :stored} = reply!(ctx, version)
+      before = changes(ctx)
+
+      {1, _rows} =
+        Repo.update_all(from(c in Collection, where: c.id == ^ctx.collection.id),
+          set: [ended_at: DateTime.utc_now(), ended_reason: :not_listed]
+        )
+
+      # The reply's copy waits; a reply to it, then a move back, finds the target removed.
+      {:ok, :stored} = reply!(ctx, version)
+      work_item = move!(ctx, work_item, @explore)
+
+      assert work_item.stage_id == @explore
+      assert changes(ctx) == before ++ []
+      assert %{delivery: :failed, delivery_failure: :target_removed} = stored(version)
+      assert length(handovers(work_item)) == 1
+    end
+
+    test "records invalid and keeps the move when the entry fails the contract's check", ctx do
+      {work_item, version} = approved!(ctx)
+      {:ok, :stored} = reply!(ctx, version)
+      {:ok, :stored} = reply!(ctx, version)
+
+      # A stored address that the contract's check refuses, as `previous.address`.
+      {1, _rows} =
+        Repo.update_all(from(v in Version, where: v.id == ^version.id),
+          set: [delivery_reply: %{"address" => %{"url" => 7}}]
+        )
+
+      work_item = move!(ctx, work_item, @explore)
+
+      assert work_item.stage_id == @explore
+      assert length(changes(ctx)) == 2
+
+      assert %{delivery: :failed, delivery_failure: :invalid, delivery_detail: detail} =
+               stored(version)
+
+      assert detail =~ "#/previous"
+    end
+
+    test "leaves a version sent before the entry's number was kept", ctx do
+      {work_item, version} = approved!(ctx)
+
+      {1, _rows} =
+        Repo.update_all(from(v in Version, where: v.id == ^version.id),
+          set: [delivery: :delivered, delivery_seq: nil]
+        )
+
+      _work_item = move!(ctx, work_item, @explore)
+      assert length(changes(ctx)) == 1
+    end
+  end
+end
