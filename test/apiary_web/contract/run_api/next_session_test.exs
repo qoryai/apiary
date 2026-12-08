@@ -538,7 +538,7 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
             {"not json", "body"},
             {"[]", "body"},
             {%{"state" => "succeeded", "reason" => nil}, "session"},
-            {ended(0), "session"},
+            {ended(0), "state"},
             {ended(1.0), "session"},
             {ended(1, "paused"), "state"},
             {%{"session" => 1, "state" => "succeeded"}, "reason"},
@@ -567,9 +567,9 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
       valid = Path.wildcard(Path.join(@run_fixtures, "next-session-request/*.json"))
       invalid = Path.wildcard(Path.join(@run_fixtures, "invalid/next-session-request-*.json"))
       closed = Path.wildcard(Path.join(@run_fixtures, "closed/next-session-request-*.json"))
-      assert length(valid) == 6
-      assert length(invalid) == 11
-      assert length(closed) == 2
+      assert length(valid) == 13
+      assert length(invalid) == 20
+      assert length(closed) == 3
 
       for file <- valid ++ closed do
         assert {:ok, _report} = ApiaryWeb.Contract.RunApi.Body.next_session(File.read!(file)),
@@ -587,9 +587,108 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
 
         assert ApiaryWeb.Contract.RunApi.Body.next_session(File.read!(file)) ==
                  ApiaryWeb.Contract.RunApi.Body.next_session(
-                   Jason.encode!(Map.take(document, ~w(session state reason)))
+                   Jason.encode!(
+                     Map.take(document, ~w(session state reason draft_version base base_version))
+                   )
                  ),
                file
+      end
+    end
+
+    test "the body reader refuses each vendored invalid request on its member" do
+      members = %{
+        "base-rebased" => "base",
+        "base-version-empty" => "base_version",
+        "cancelled-without-reason" => "reason",
+        "draft-version-257-characters" => "draft_version",
+        "draft-version-empty" => "draft_version",
+        "draft-version-line-feed" => "draft_version",
+        "must-understand-draft" => "must_understand",
+        "reason-gateway-lost-state-cancelled" => "reason",
+        "reason-interrupted-state-succeeded" => "reason",
+        "reason-timeout-state-failed" => "reason",
+        "reason-upper-case" => "reason",
+        "session-0-with-reason" => "reason",
+        "session-0-with-state" => "state",
+        "session-1-without-state" => "state",
+        "session-minus-1" => "session",
+        "session-string" => "session",
+        "state-paused" => "state",
+        "state-unknown" => "state",
+        "without-reason" => "reason",
+        "without-session" => "session"
+      }
+
+      read =
+        for path <- Path.wildcard(Path.join(@run_fixtures, "invalid/next-session-request-*.json")),
+            into: %{} do
+          name =
+            Path.basename(path, ".json") |> String.replace_prefix("next-session-request-", "")
+
+          {name, ApiaryWeb.Contract.RunApi.Body.next_session(File.read!(path))}
+        end
+
+      assert read ==
+               Map.new(members, fn {name, member} ->
+                 {name, {:error, :invalid_request, member}}
+               end)
+    end
+
+    test "the body reader reads session 0 and the versions of the change request and its base" do
+      read =
+        &ApiaryWeb.Contract.RunApi.Body.next_session(File.read!(Path.join(@run_fixtures, &1)))
+
+      assert read.("next-session-request/before-first-session.json") ==
+               {:ok,
+                %{
+                  session: 0,
+                  state: nil,
+                  reason: nil,
+                  draft_version: nil,
+                  base: nil,
+                  base_version: nil
+                }}
+
+      assert read.("next-session-request/before-first-session-merged.json") ==
+               {:ok,
+                %{
+                  session: 0,
+                  state: nil,
+                  reason: nil,
+                  draft_version: nil,
+                  base: "merged",
+                  base_version: "89abcdef0123456789abcdef0123456789abcdef"
+                }}
+
+      assert read.("next-session-request/succeeded-conflicted.json") ==
+               {:ok,
+                %{
+                  session: 2,
+                  state: "succeeded",
+                  reason: nil,
+                  draft_version: "0123456789abcdef0123456789abcdef01234567",
+                  base: "conflicted",
+                  base_version: "89abcdef0123456789abcdef0123456789abcdef"
+                }}
+
+      # Present, each is checked: null is not absent. 256 characters is the most, counted
+      # as code points.
+      for {member, value, valid} <- [
+            {"draft_version", nil, false},
+            {"base", nil, false},
+            {"base_version", nil, false},
+            {"base", "Merged", false},
+            {"base_version", 1, false},
+            {"draft_version", String.duplicate("é", 256), true},
+            {"draft_version", String.duplicate("é", 257), false},
+            {"base_version", "a\rb", true}
+          ] do
+        body = Jason.encode!(Map.put(ended(2), member, value))
+        read = ApiaryWeb.Contract.RunApi.Body.next_session(body)
+
+        if valid,
+          do: assert(match?({:ok, _}, read), member),
+          else: assert(read == {:error, :invalid_request, member}, inspect({member, value}))
       end
     end
 
