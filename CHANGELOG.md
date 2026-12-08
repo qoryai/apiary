@@ -12,6 +12,17 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Added
 
+<!-- feature: factory -->
+- An integration's description can list `event_kinds` in its source role: the kinds of
+  work item event that its adapter sends, each with the line shown for it. Qory Apiary
+  accepts such a description, and refuses one that lists the same kind in two items. The
+  integration contract copy moves to integrations `25f0a6aed2`.
+- An integration's description can have `change_nouns` in its source role: its words for
+  a change request of each kind in `change_kinds`. Qory Apiary accepts such a
+  description and refuses one with a key that `change_kinds` does not list. It does not
+  show the nouns, so a description whose `must_understand` lists `change_nouns` is
+  refused.
+<!-- /feature -->
 <!-- feature: factory, secrets -->
 - A model provider key can have a name. **New model provider key**, **Edit key** and
   **Add a key** on the set-up's **Model** step have **Name (optional)**, with the hint
