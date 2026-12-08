@@ -2696,6 +2696,32 @@ defmodule Apiary.Stages do
 
   def at_stage?(%WorkItem{}, nil), do: false
 
+  # rests_after_gate/1 is the id of the stage that the approval at the gate of the work
+  # item's stage, already written, moves it to: the next stage, or the first after it
+  # that the runner does not pass over when it is entered (`{:skip_stage, spec}`); the
+  # last stage where the runner passes over every later one. It steps each stage on the
+  # facts that the advance reads (`advance/3`). Nil for a work item not placed.
+  @doc false
+  @spec rests_after_gate(WorkItem.t()) :: String.t() | nil
+  def rests_after_gate(%WorkItem{} = work_item) do
+    case placed(work_item) do
+      {:ok, version, stage} -> rests_in(work_item, version, next_stage(version, stage), stage)
+      :not_placed -> nil
+    end
+  end
+
+  defp rests_in(_work_item, _version, nil, last), do: last["id"]
+
+  defp rests_in(work_item, version, stage, _last) do
+    case Runner.step(stage, nil, :enter, facts(work_item, version, stage)) do
+      %{actions: [{:skip_stage, _spec} | _rest]} ->
+        rests_in(work_item, version, next_stage(version, stage), stage)
+
+      _rests ->
+        stage["id"]
+    end
+  end
+
   # The approval covers the versions the stage's gate shows (`approve_locked/7`), which
   # each later stage then reads as its inputs of those types: the next stage, and each
   # stage that a stage passing on enters. Each of them reads the track the approval

@@ -306,6 +306,29 @@ defmodule Apiary.Artifacts.HandoverTest do
       assert handovers(work_item) == []
     end
 
+    test "carries true, once, when the approval passes over the next stage into the marked one",
+         ctx do
+      # Review waits for a type that no run stores, so the runner passes it over.
+      document =
+        update_in(
+          document(@ship),
+          ["stages", Access.at(1)],
+          &Map.put(&1, "when", %{"input" => "release-notes"})
+        )
+
+      {1, _rows} =
+        Repo.update_all(from(v in Processes.Version, where: v.id == ^ctx.version.id),
+          set: [document: document]
+        )
+
+      {work_item, version} = approved!(ctx)
+
+      assert work_item.stage_id == @ship
+      assert [%{data: %{"handed_over" => true}}] = changes(ctx)
+      assert %{delivery: :sent, delivery_handed_over: true} = stored(version)
+      assert handovers(work_item) == []
+    end
+
     test "carries false when an approval moves the work item to a stage before the mark",
          ctx do
       {1, _rows} =

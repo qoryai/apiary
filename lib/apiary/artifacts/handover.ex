@@ -82,31 +82,20 @@ defmodule Apiary.Artifacts.Handover do
     do: fact(Repo.get!(WorkItem, work_item_id))
 
   @doc """
-  handed_over_after_gate?/1 is whether the work item `work_item_id` is handed over once an
-  approval at the gate of its stage takes effect: `handed_over?/1` at the next stage of
-  its process version, or at its stage when that is the last. An approval sends its
-  versions before it moves the work item on (`Apiary.Artifacts.Delivery.approved/2`), so
-  their first entries say where the approval takes the work item.
+  handed_over_after_gate?/1 is whether the work item `work_item_id` is handed over once the
+  approval at the gate of its stage, already written, takes effect: `handed_over?/1` at
+  the stage the approval moves it to, past the stages that the runner passes over at once
+  (`Apiary.Stages.rests_after_gate/1`). An approval sends its versions before it moves the
+  work item on (`Apiary.Artifacts.Delivery.approved/2`), so their first entries say where
+  the approval takes the work item.
   """
-  # shortcut: the stage after the gate stands for where the move ends. Where that stage
-  # is passed over at once and a later one has the mark, the first entry says false, and
-  # the adapter's reply writes it again with true. Replace it if the approval comes to
-  # send after its move.
   @spec handed_over_after_gate?(Ecto.UUID.t()) :: boolean
   def handed_over_after_gate?(work_item_id) when is_binary(work_item_id) do
-    case Repo.get!(WorkItem, work_item_id) do
-      %WorkItem{stage_id: nil} ->
-        false
+    work_item = Repo.get!(WorkItem, work_item_id)
 
-      %WorkItem{stage_id: stage_id} = work_item ->
-        version = Processes.version_for(work_item)
-
-        next =
-          version.document["stages"]
-          |> Enum.drop_while(&(&1["id"] != stage_id))
-          |> Enum.at(1, %{"id" => stage_id})
-
-        Processes.handed_over?(version, next["id"])
+    case Apiary.Stages.rests_after_gate(work_item) do
+      nil -> false
+      stage_id -> Processes.handed_over?(Processes.version_for(work_item), stage_id)
     end
   end
 
