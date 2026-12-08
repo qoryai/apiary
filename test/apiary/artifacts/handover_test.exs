@@ -412,8 +412,7 @@ defmodule Apiary.Artifacts.HandoverTest do
       assert [_first, _true, _false, %{data: %{"handed_over" => true}}] = changes(ctx)
     end
 
-    test "is not written for a change that was never sent, or a fact that did not change",
-         ctx do
+    test "is not written for a change that was never sent", ctx do
       work_item = end_run!(ctx.work_item, push_change(ctx.content), @write)
       [version] = versions(work_item)
       assert stored(version).delivery == nil
@@ -439,7 +438,7 @@ defmodule Apiary.Artifacts.HandoverTest do
       work_item = move!(ctx, work_item, @explore)
 
       assert work_item.stage_id == @explore
-      assert changes(ctx) == before ++ []
+      assert changes(ctx) == before
       assert %{delivery: :failed, delivery_failure: :target_removed} = stored(version)
       assert length(handovers(work_item)) == 1
     end
@@ -455,15 +454,34 @@ defmodule Apiary.Artifacts.HandoverTest do
           set: [delivery_reply: %{"address" => %{"url" => 7}}]
         )
 
+      before = handovers(work_item)
       work_item = move!(ctx, work_item, @explore)
 
       assert work_item.stage_id == @explore
       assert length(changes(ctx)) == 2
+      assert handovers(work_item) == before
 
       assert %{delivery: :failed, delivery_failure: :invalid, delivery_detail: detail} =
                stored(version)
 
       assert detail =~ "#/previous"
+    end
+
+    test "is not written, and nothing fails, when the adapter no longer lists the kind", ctx do
+      {work_item, version} = approved!(ctx)
+      row = settle!(ctx, version)
+      before = {changes(ctx), handovers(work_item)}
+
+      {1, _rows} =
+        Repo.update_all(from(n in Node, where: n.id == ^ctx.adapter.id),
+          set: [change_kinds: ["issue"]]
+        )
+
+      work_item = move!(ctx, work_item, @explore)
+
+      assert work_item.stage_id == @explore
+      assert {changes(ctx), handovers(work_item)} == before
+      assert stored(version) == row
     end
 
     test "leaves a version sent before the entry's number was kept", ctx do
