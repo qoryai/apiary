@@ -715,7 +715,6 @@ defmodule Apiary.WorkItems.Moves do
 
     with {:ok, changeset} <- valid(changeset),
          {:ok, work_item} <- changeset |> move(ended, workspace) |> Repo.update(),
-         :ok <- Apiary.Artifacts.Handover.sync(work_item),
          :ok <-
            event(work_item, :taken_in, scope, now, %{
              "take_in" => take_in,

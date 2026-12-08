@@ -14,7 +14,7 @@ defmodule Apiary.Artifacts.Handover do
   #
   # Each writer of a work item's `stage_id` or `process_version_id` calls `sync/1` after
   # the write, in its transaction, with the work item held `FOR UPDATE`: a stage placement
-  # (`Apiary.Stages`), a take in again into another workspace and an undo
+  # (`Apiary.Stages`, which places the work item of a take in again too), an undo
   # (`Apiary.WorkItems.Moves`), and an assign to another version or the drop of a trial
   # (`Apiary.Processes`). So do an adapter's reply and failure report, once stored
   # (`Apiary.Artifacts.Delivery.delivered/2` and `failed/2`).
