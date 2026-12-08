@@ -135,8 +135,10 @@ defmodule Apiary.Adapters.Feed do
   @bare_percent ~r/%(?![0-9A-Fa-f]{2})/
   @max_url 2048
   # The members a `change_request` entry has, in the contract's order, then those of the
-  # objects inside it, as `$defs.change_request` defines them.
-  @change_request_members ~w(change_request_id change_kind target ref title text previous data)a
+  # objects inside it, as `$defs.change_request` defines them. `handed_over` is taken as the
+  # entry has it: the schema that `ChangeRequest.validate/1` applies requires it.
+  @change_request_members ~w(change_request_id change_kind target ref title text handed_over
+                             previous data)a
   @change_request_required ~w(kind change_request_id change_kind target title text data)a
   @change_request_objects [
     {"target", ~w(collection address), ~w(system path)},
