@@ -20,7 +20,8 @@ defmodule Apiary.Artifacts.Handover do
   # (`Apiary.Artifacts.Delivery.delivered/2` and `failed/2`).
   #
   # For each artifact of the work item, `sync/1` takes its newest version with an entry
-  # (`delivery_seq`), withdrawals left out. It leaves that version as it is:
+  # (`delivery_seq`). An artifact whose newest version is a withdrawal
+  # (`Apiary.Artifacts.withdrawn?/1`) is left out. It leaves that version as it is:
   #
   #   * while its entry waits for the adapter's reply or failure report (`delivery`
   #     `sent`): the reply's `sync/1` writes the newest fact then, once, and nothing when
@@ -108,13 +109,16 @@ defmodule Apiary.Artifacts.Handover do
   defp fact(%WorkItem{stage_id: stage_id} = work_item),
     do: Processes.handed_over?(Processes.version_for(work_item), stage_id)
 
-  # The newest version of each artifact of the work item that has an entry.
+  # The newest version with an entry of each artifact of the work item that is not
+  # withdrawn (`Apiary.Artifacts.withdrawn?/1`). A newer version with no entry, such as one
+  # that waits for its gate, leaves the older one as the change request's newest entry.
   defp written(work_item_id) do
     Repo.all(
       from v in Version,
         join: a in assoc(v, :artifact),
-        where: a.work_item_id == ^work_item_id,
-        where: not is_nil(v.delivery_seq) and not v.withdrawn,
+        as: :artifact,
+        where: a.work_item_id == ^work_item_id and not is_nil(v.delivery_seq),
+        where: ^Apiary.Artifacts.not_withdrawn_name(),
         distinct: v.artifact_id,
         order_by: [desc: v.number]
     )

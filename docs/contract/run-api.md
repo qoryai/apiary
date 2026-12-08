@@ -913,7 +913,8 @@ entry before it. A value that changes more than once while it waits is written o
 its newest value, and not at all when that value equals the value last written. The
 work item's Activity gets the line "The change request is handed over for review", or
 "The change request is no longer handed over for review", for each entry written again.
-A version sent before Qory Apiary kept the number of its entry is never written again.
+A version sent before Qory Apiary kept the number of its entry is never written again,
+and neither is a change whose newest version is a withdrawal.
 
 A reply or failure report is stored for the newest entry of the version, and the first
 one for that entry is kept. A reply with no `address` keeps the address of the reply

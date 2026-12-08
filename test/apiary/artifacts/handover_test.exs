@@ -216,6 +216,34 @@ defmodule Apiary.Artifacts.HandoverTest do
     })
   end
 
+  # The adapter replies to each entry of the version until none waits for a reply.
+  defp settle!(ctx, version) do
+    if stored(version).delivery == :sent do
+      {:ok, :stored} = reply!(ctx, version)
+      settle!(ctx, version)
+    else
+      stored(version)
+    end
+  end
+
+  # A withdrawal of the version's artifact, its newest version.
+  defp withdrawal!(version) do
+    row = stored(version)
+
+    Repo.insert!(%Version{
+      public_id: Apiary.PublicId.generate(Version.prefix()),
+      organisation_id: row.organisation_id,
+      workspace_id: row.workspace_id,
+      artifact_id: row.artifact_id,
+      number: row.number + 1,
+      writer: row.writer,
+      run_id: row.run_id,
+      stage_id: row.stage_id,
+      withdrawn: true,
+      inserted_at: DateTime.utc_now()
+    })
+  end
+
   # The details of the work item's `change_request.hand_over` entries, in order.
   defp handovers(work_item) do
     Repo.all(
@@ -451,6 +479,19 @@ defmodule Apiary.Artifacts.HandoverTest do
       _work_item = move!(ctx, work_item, @review)
       assert length(changes(ctx)) == 1
       assert handovers(work_item) == []
+    end
+  end
+
+  describe "the entry not written again" do
+    test "for an artifact whose newest version is a withdrawal", ctx do
+      {work_item, version} = approved!(ctx)
+      assert %{delivery: :delivered, delivery_handed_over: true} = settle!(ctx, version)
+      before = changes(ctx)
+      withdrawal!(version)
+
+      _work_item = move!(ctx, work_item, @explore)
+      assert changes(ctx) == before
+      assert %{delivery: :delivered, delivery_handed_over: true} = stored(version)
     end
   end
 
