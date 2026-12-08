@@ -275,6 +275,7 @@ defmodule Apiary.Artifacts.DeliveryTest do
             "target" => %{"collection" => "SUPPORT"},
             "title" => "Delivery dates",
             "text" => "",
+            "handed_over" => false,
             "data" => %{}
           },
           changes
