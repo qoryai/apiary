@@ -289,15 +289,35 @@ defmodule Apiary.Artifacts.HandoverTest do
   end
 
   describe "the first entry" do
-    test "carries false when an approval sends it before the marked stage", ctx do
+    test "carries true, once, when an approval moves the work item into the marked stage",
+         ctx do
       {work_item, version} = approved!(ctx)
 
       assert work_item.stage_id == @review
-      assert [%{data: %{"handed_over" => false} = data}] = changes(ctx)
+      assert [%{data: %{"handed_over" => true} = data}] = changes(ctx)
       assert data["change_request_id"] == version.public_id
 
-      assert %{delivery: :sent, delivery_seq: seq, delivery_handed_over: false} = stored(version)
+      assert %{delivery: :sent, delivery_seq: seq, delivery_handed_over: true} = stored(version)
       assert [%{seq: ^seq}] = changes(ctx)
+      assert handovers(work_item) == []
+
+      assert {:ok, :stored} = reply!(ctx, version)
+      assert [_first] = changes(ctx)
+      assert handovers(work_item) == []
+    end
+
+    test "carries false when an approval moves the work item to a stage before the mark",
+         ctx do
+      {1, _rows} =
+        Repo.update_all(from(v in Processes.Version, where: v.id == ^ctx.version.id),
+          set: [document: document(@ship)]
+        )
+
+      {work_item, version} = approved!(ctx)
+
+      assert work_item.stage_id == @review
+      assert [%{data: %{"handed_over" => false}}] = changes(ctx)
+      assert %{delivery: :sent, delivery_handed_over: false} = stored(version)
     end
 
     test "carries true for a change stored at the marked stage", ctx do
@@ -311,16 +331,16 @@ defmodule Apiary.Artifacts.HandoverTest do
   end
 
   describe "the entry written again" do
-    test "follows the reply when the work item entered the marked stage while it waited",
-         ctx do
+    test "follows the reply when the work item moved back while it waited", ctx do
       {work_item, version} = approved!(ctx)
+      work_item = move!(ctx, work_item, @explore)
       assert [_first] = changes(ctx)
 
       assert reply!(ctx, version) == {:ok, :stored}
 
       assert [%{seq: first_seq, data: first}, %{seq: seq, data: copy}] = changes(ctx)
       assert seq > first_seq
-      assert copy["handed_over"] == true
+      assert copy["handed_over"] == false
       assert copy["must_understand"] == ["/handed_over"]
       assert first["must_understand"] == ["/handed_over"]
 
@@ -332,39 +352,44 @@ defmodule Apiary.Artifacts.HandoverTest do
       assert %{
                delivery: :sent,
                delivery_seq: ^seq,
-               delivery_handed_over: true,
+               delivery_handed_over: false,
                delivery_reply: @created
              } = stored(version)
 
       assert handovers(work_item) == [
-               {:instance, %{"handed_over" => true, "change_request_id" => version.public_id}}
+               {:instance, %{"handed_over" => false, "change_request_id" => version.public_id}}
              ]
     end
 
     test "is written false after a move back, and true is kept past the marked stage", ctx do
       {work_item, version} = approved!(ctx)
       {:ok, :stored} = reply!(ctx, version)
-      {:ok, :stored} = reply!(ctx, version, %{"action" => "updated"})
 
       # Past the marked stage the work item is still handed over: nothing is written.
       work_item = move!(ctx, work_item, @ship)
-      assert length(changes(ctx)) == 2
+      assert length(changes(ctx)) == 1
 
-      _work_item = move!(ctx, work_item, @explore)
-      assert [_first, _true, %{data: %{"handed_over" => false} = copy}] = changes(ctx)
+      work_item = move!(ctx, work_item, @explore)
+      assert [_first, %{data: %{"handed_over" => false}}] = changes(ctx)
 
-      # A reply with no address kept the address of the reply before it.
-      assert copy["previous"]["address"] == @created["address"]
+      # A reply with no address keeps the address of the reply before it, and the next
+      # entry written again names it.
+      {:ok, :stored} = reply!(ctx, version, %{"action" => "updated"})
       assert stored(version).delivery_reply["address"] == @created["address"]
 
-      assert [{:instance, %{"handed_over" => true}}, {:instance, %{"handed_over" => false}}] =
+      _work_item = move!(ctx, work_item, @review)
+      assert [_first, _false, %{data: %{"handed_over" => true} = copy}] = changes(ctx)
+      assert copy["previous"]["address"] == @created["address"]
+
+      assert [{:instance, %{"handed_over" => false}}, {:instance, %{"handed_over" => true}}] =
                handovers(work_item)
     end
 
     test "is not written when the fact is back to what the entry said before the reply",
          ctx do
       {work_item, version} = approved!(ctx)
-      _work_item = move!(ctx, work_item, @explore)
+      work_item = move!(ctx, work_item, @explore)
+      _work_item = move!(ctx, work_item, @ship)
 
       assert {:ok, :stored} = reply!(ctx, version)
       assert [_first] = changes(ctx)
@@ -376,10 +401,11 @@ defmodule Apiary.Artifacts.HandoverTest do
          ctx do
       {work_item, version} = approved!(ctx)
       work_item = move!(ctx, work_item, @explore)
-      _work_item = move!(ctx, work_item, @ship)
+      work_item = move!(ctx, work_item, @ship)
+      _work_item = move!(ctx, work_item, @explore)
 
       assert {:ok, :stored} = failure!(ctx, version)
-      assert [_first, %{data: %{"handed_over" => true} = copy}] = changes(ctx)
+      assert [_first, %{data: %{"handed_over" => false} = copy}] = changes(ctx)
       refute Map.has_key?(copy["previous"], "address")
 
       assert %{delivery: :sent, delivery_failure: nil, delivery_detail: nil} = stored(version)
@@ -405,8 +431,10 @@ defmodule Apiary.Artifacts.HandoverTest do
     end
 
     test "takes the reply or the failure report of the entry written again", ctx do
-      {_work_item, version} = approved!(ctx)
+      {work_item, version} = approved!(ctx)
+      _work_item = move!(ctx, work_item, @explore)
       {:ok, :stored} = reply!(ctx, version)
+      assert [_first, _false] = changes(ctx)
 
       assert {:ok, :stored} = failure!(ctx, version)
       assert %{delivery: :failed, delivery_failure: :unreachable} = row = stored(version)
@@ -419,16 +447,15 @@ defmodule Apiary.Artifacts.HandoverTest do
     test "is written when an assign or a dropped trial moves the mark", ctx do
       {work_item, version} = approved!(ctx)
       {:ok, :stored} = reply!(ctx, version)
-      {:ok, :stored} = reply!(ctx, version)
-      assert [_first, %{data: %{"handed_over" => true}}] = changes(ctx)
+      assert [%{data: %{"handed_over" => true}}] = changes(ctx)
 
       trial = save!(ctx.scope, document(@ship), trial: true)
       {:ok, _work_item} = Processes.assign(ctx.scope, reload(work_item), trial)
-      assert [_first, _true, %{data: %{"handed_over" => false}}] = changes(ctx)
+      assert [_first, %{data: %{"handed_over" => false}}] = changes(ctx)
 
       {:ok, :stored} = reply!(ctx, version)
       {:ok, _trial} = Processes.drop_trial(ctx.scope, Repo.get!(Processes.Version, trial.id))
-      assert [_first, _true, _false, %{data: %{"handed_over" => true}}] = changes(ctx)
+      assert [_first, _false, %{data: %{"handed_over" => true}}] = changes(ctx)
     end
 
     test "is not written for a change that was never sent", ctx do
@@ -452,19 +479,16 @@ defmodule Apiary.Artifacts.HandoverTest do
           set: [ended_at: DateTime.utc_now(), ended_reason: :not_listed]
         )
 
-      # The reply's copy waits; a reply to it, then a move back, finds the target removed.
-      {:ok, :stored} = reply!(ctx, version)
       work_item = move!(ctx, work_item, @explore)
 
       assert work_item.stage_id == @explore
       assert changes(ctx) == before
       assert %{delivery: :failed, delivery_failure: :target_removed} = stored(version)
-      assert length(handovers(work_item)) == 1
+      assert handovers(work_item) == []
     end
 
     test "records invalid and keeps the move when the entry fails the contract's check", ctx do
       {work_item, version} = approved!(ctx)
-      {:ok, :stored} = reply!(ctx, version)
       {:ok, :stored} = reply!(ctx, version)
 
       # A stored address that the contract's check refuses, as `previous.address`.
@@ -477,7 +501,7 @@ defmodule Apiary.Artifacts.HandoverTest do
       work_item = move!(ctx, work_item, @explore)
 
       assert work_item.stage_id == @explore
-      assert length(changes(ctx)) == 2
+      assert length(changes(ctx)) == 1
       assert handovers(work_item) == before
 
       assert %{delivery: :failed, delivery_failure: :invalid, delivery_detail: detail} =
@@ -566,44 +590,41 @@ defmodule Apiary.Artifacts.HandoverTest do
          ctx do
       {work_item, version} = approved!(ctx)
       {:ok, :stored} = reply!(ctx, version)
-      {:ok, :stored} = reply!(ctx, version)
 
       {1, _rows} = Repo.delete_all(from(t in Target, where: t.id == ^ctx.target_id))
 
       moved = moved!(ctx, work_item)
 
       assert moved.state == :exploring
-      assert length(changes(ctx)) == 2
+      assert length(changes(ctx)) == 1
 
       assert %{delivery: :failed, delivery_failure: :target_removed, delivery_handed_over: true} =
                stored(version)
 
-      assert [{:instance, %{"handed_over" => true}}] = handovers(moved)
+      assert handovers(moved) == []
     end
 
     test "in the same workspace says false at Explore, and an undo puts back true", ctx do
       {work_item, version} = approved!(ctx)
       {:ok, :stored} = reply!(ctx, version)
-      {:ok, :stored} = reply!(ctx, version)
 
       again = taken_in_again!(ctx, work_item)
 
-      assert [_first, _true, %{data: %{"handed_over" => false}}] = changes(ctx)
+      assert [_first, %{data: %{"handed_over" => false}}] = changes(ctx)
       assert %{delivery: :sent, delivery_handed_over: false} = stored(version)
 
       # The reply to the false entry writes nothing: the fact is still false.
       {:ok, :stored} = reply!(ctx, version)
-      assert length(changes(ctx)) == 3
+      assert length(changes(ctx)) == 2
 
       {:ok, back} = Apiary.WorkItems.undo(ctx.scope, again)
       assert reload(back).stage_id == @review
 
-      assert [_first, _true, _false, %{data: %{"handed_over" => true} = copy}] = changes(ctx)
+      assert [_first, _false, %{data: %{"handed_over" => true} = copy}] = changes(ctx)
       assert copy["previous"]["address"] == @created["address"]
       assert %{delivery: :sent, delivery_handed_over: true} = stored(version)
 
       assert [
-               {:instance, %{"handed_over" => true}},
                {:instance, %{"handed_over" => false}},
                {:instance, %{"handed_over" => true}}
              ] = handovers(back)
@@ -613,20 +634,19 @@ defmodule Apiary.Artifacts.HandoverTest do
          ctx do
       {work_item, version} = approved!(ctx)
       work_item = move!(ctx, work_item, @explore)
-      {:ok, :stored} = reply!(ctx, version)
+      assert %{delivery: :delivered, delivery_handed_over: false} = settle!(ctx, version)
+      before = {changes(ctx), handovers(work_item)}
 
       again = taken_in_again!(ctx, work_item)
       {:ok, back} = Apiary.WorkItems.undo(ctx.scope, again)
 
       assert reload(back).stage_id == @explore
-      assert [_first] = changes(ctx)
+      assert {changes(ctx), handovers(back)} == before
       assert %{delivery: :delivered, delivery_handed_over: false} = stored(version)
-      assert handovers(back) == []
     end
 
     test "an undo records target_removed when the collection ended, and the undo stands", ctx do
       {work_item, version} = approved!(ctx)
-      {:ok, :stored} = reply!(ctx, version)
       {:ok, :stored} = reply!(ctx, version)
       again = taken_in_again!(ctx, work_item)
       {:ok, :stored} = reply!(ctx, version)
@@ -639,7 +659,7 @@ defmodule Apiary.Artifacts.HandoverTest do
       {:ok, back} = Apiary.WorkItems.undo(ctx.scope, again)
 
       assert reload(back).stage_id == @review
-      assert length(changes(ctx)) == 3
+      assert length(changes(ctx)) == 2
       assert %{delivery: :failed, delivery_failure: :target_removed} = stored(version)
     end
   end

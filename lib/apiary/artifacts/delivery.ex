@@ -49,7 +49,10 @@ defmodule Apiary.Artifacts.Delivery do
   #     `delivery_handed_over`.
   #
   # The entry's `handed_over` is whether the work item is handed over for review when the
-  # entry is built (`Apiary.Artifacts.Handover.handed_over?/1`).
+  # entry is built (`Apiary.Artifacts.Handover.handed_over?/1`). For a version an approval
+  # sends, it is whether the work item is handed over once the approval moves it on
+  # (`Apiary.Artifacts.Handover.handed_over_after_gate?/1`), so an approval into the
+  # marked stage sends one entry, with `true`.
   #
   # Each write sets a version only while its `delivery` is nil, so a version is sent once.
   # The callers hold the work item `FOR UPDATE`, and the feed's counter row comes after it,
@@ -128,7 +131,8 @@ defmodule Apiary.Artifacts.Delivery do
     with %{"deliver" => %{"send" => send}} = delivered when is_map(content) <-
            delivered_entry(dispatch_run.process_version_id, type),
          true <- write_run?(dispatch_run) do
-      built = built(version, delivered, content, work_item, dispatch_run.id)
+      fact = Handover.handed_over?(work_item.id)
+      built = built(version, delivered, content, work_item, dispatch_run.id, fact)
       checked(version, built, send == "end_of_run")
     else
       _not_sent -> {:ok, version}
@@ -171,7 +175,8 @@ defmodule Apiary.Artifacts.Delivery do
          true <- write_run?(dispatch_run),
          version = Repo.preload(version, files: Apiary.Artifacts.files_query()),
          {:ok, %{} = content} <- Apiary.Stages.Artifacts.stored_json(version) do
-      checked(version, built(version, delivered, content, work_item, dispatch_run.id), true)
+      fact = Handover.handed_over_after_gate?(work_item.id)
+      checked(version, built(version, delivered, content, work_item, dispatch_run.id, fact), true)
     else
       {:error, :store_unavailable} = error -> error
       _not_sent -> {:ok, version}
@@ -196,8 +201,9 @@ defmodule Apiary.Artifacts.Delivery do
   end
 
   # The entry and where it goes: `{entry, adapter_id}`, `:no_target` for content with no
-  # `target`, `:other_target` for content whose `target.collection` is not the run's.
-  defp built(version, delivered, content, work_item, dispatch_run_id) do
+  # `target`, `:other_target` for content whose `target.collection` is not the run's. Its
+  # `handed_over` is `fact`.
+  defp built(version, delivered, content, work_item, dispatch_run_id, fact) do
     target = Target.dispatched(dispatch_run_id)
     schema = delivered["json_schema"] || %{}
 
@@ -218,7 +224,7 @@ defmodule Apiary.Artifacts.Delivery do
           target: target && document(version, target),
           ref: ref(work_item, adapter_id),
           previous: previous(version, schema),
-          handed_over: Handover.handed_over?(work_item.id)
+          handed_over: fact
         }
 
         {:ok, entry} = ChangeEntry.build(content, schema, facts)

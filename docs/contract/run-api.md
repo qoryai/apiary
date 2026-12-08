@@ -900,7 +900,9 @@ an artifact that has a version from a run for a target of another adapter is `40
 
 Each entry has `handed_over`: `true` while the work item's stage is the first stage of its
 process version with `hands_over: true`, or a later stage, and `false` otherwise. A work
-item with no stage, or a process version with no stage marked, gives `false`. Each entry
+item with no stage, or a process version with no stage marked, gives `false`. An entry
+sent by an approval at a gate has the value of the stage that the approval moves the
+work item to, so an approval into the marked stage sends one entry, with `true`. Each entry
 also has `must_understand: ["/handed_over"]`, its first member, so an adapter that does
 not know `handed_over` reports the entry failed rather than ignore it. When the
 value changes, because the work item enters or passes the marked stage, moves back before
