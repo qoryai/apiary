@@ -440,14 +440,17 @@ defmodule Apiary.Artifacts.HandoverTest do
 
     test "leaves a version sent before the entry's number was kept", ctx do
       {work_item, version} = approved!(ctx)
+      work_item = move!(ctx, work_item, @explore)
 
+      # Its entry said false, and the marked stage makes the fact true.
       {1, _rows} =
         Repo.update_all(from(v in Version, where: v.id == ^version.id),
-          set: [delivery: :delivered, delivery_seq: nil]
+          set: [delivery: :delivered, delivery_seq: nil, delivery_handed_over: false]
         )
 
-      _work_item = move!(ctx, work_item, @explore)
+      _work_item = move!(ctx, work_item, @review)
       assert length(changes(ctx)) == 1
+      assert handovers(work_item) == []
     end
   end
 
