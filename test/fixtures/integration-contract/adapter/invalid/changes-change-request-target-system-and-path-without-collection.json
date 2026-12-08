@@ -14,6 +14,7 @@
       "ref": "acme/shop#12",
       "title": "Show delivery dates at checkout",
       "text": "The checkout page shows the delivery date of each order line.\n\nTested with the orders fixture.",
+      "handed_over": false,
       "data": {
         "target": {
           "collection": "R_1001",

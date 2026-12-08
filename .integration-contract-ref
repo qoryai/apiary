@@ -28,7 +28,8 @@
 # description.schema.json, definitions.schema.json, changes.schema.json (which
 # Apiary.Adapters.ChangeRequest checks an entry against), changes-submitted.schema.json
 # and changes-failed.schema.json (which Apiary.Adapters.ChangeReport checks a report
-# against) are copied to priv/contract/integration/ too, and the data descriptions of
+# against) and work-item-events.schema.json (the body of an adapter's work item events)
+# are copied to priv/contract/integration/ too, and the data descriptions of
 # model providers, descriptions/*.json at the repository's root, to
 # priv/contract/integration/descriptions/.
 #
@@ -45,4 +46,4 @@
 # description's value from the body of the start-up. The schema checks the shape of each
 # `links` entry. Qory Apiary does not check that each system is listed once or that the
 # host of a template is its system, which integrations' `contracts.CheckLinks` checks.
-4878906e9f0d1c84a1d94db5c72e90a00327c5ba
+e8ec3bd994d72d5e715a225c0622b485b22c12d2

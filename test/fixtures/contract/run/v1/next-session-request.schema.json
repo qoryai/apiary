@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://qory.dev/contracts/run/v1/next-session-request.schema.json",
   "title": "Next-session request",
-  "description": "The body of the next-session request: the request that qory sends to the control plane after a session of the run ended, to ask for the next session. It is an object of session, state and reason, with no verdict. The control plane ignores a member that this schema does not define, such as verdict, unless the must_understand of the request lists it. The control plane reads the newest verdict that the run stored after the previous step, and the rules by which it picks the next session from that verdict are the control plane's, not this schema's. When the session's type_settings turn on a check that runs after the session, and it fails, qory stores that check's result before it sends this request. So the control plane reads the newest verdict after that result. State and reason follow the rules of dev.qory.session.exited that do not depend on its exit_code: a cancelled session has a reason; the reasons timeout and interrupted are for a cancelled session only; and the reason gateway_lost is for a failed session only. qory sends the request after each workflow session that did not pause, and only for a run whose run documents have shared_run true. The answer is next-session-answer.schema.json. qory sends the request through Forager's link, and the gateway forwards it to the control plane. A container cannot send it.",
+  "description": "The body of the next-session request: the request that qory sends to the control plane to ask which session runs next. It is an object of session, state and reason, optionally with draft_version, base and base_version, and with no verdict. qory sends the request with session 0 first, before session 1, for every run of a work item that has a change request: it asks which session runs first, and no session has ended yet. After that, qory sends the request after each workflow session that did not pause, with the number of the session that ended. It sends the request only for a run whose run documents have shared_run true. For a target that is not a repository, qory leaves out draft_version, base and base_version. The answer is next-session-answer.schema.json for both, and the answer schema does not change for session 0. The control plane ignores a member that this schema does not define, such as verdict, unless the must_understand of the request lists it. The control plane reads the newest verdict that the run stored after the previous step, and the rules by which it picks the next session from that verdict are the control plane's, not this schema's. When the session's type_settings turn on a check that runs after the session, and it fails, qory stores that check's result before it sends this request. So the control plane reads the newest verdict after that result. When session is 0, state and reason are null. When a session ended, state and reason follow the rules of dev.qory.session.exited that do not depend on its exit_code: a cancelled session has a reason; the reasons timeout and interrupted are for a cancelled session only; and the reason gateway_lost is for a failed session only. qory sends the request through Forager's link, and the gateway forwards it to the control plane. A container cannot send it.",
   "type": "object",
   "required": [
     "session",
@@ -10,6 +10,35 @@
     "reason"
   ],
   "allOf": [
+    {
+      "if": {
+        "properties": {
+          "session": {
+            "const": 0
+          }
+        },
+        "required": [
+          "session"
+        ]
+      },
+      "then": {
+        "properties": {
+          "state": {
+            "type": "null"
+          },
+          "reason": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "state": {
+            "type": "string"
+          }
+        }
+      }
+    },
     {
       "if": {
         "properties": {
@@ -71,23 +100,35 @@
       }
     }
   ],
+  "$defs": {
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "not": {"pattern": "\\n"}
+    }
+  },
   "properties": {
     "session": {
-      "description": "Forager's number of the session that ended, from 1: the session of its dev.qory.session.exited, https://qory.dev/contracts/forager/v1/events/session.exited.schema.json. qory runs an agent hook as a session between two workflow sessions. The hook session takes the next Forager session number, and qory sends no next-session request for it, so the `session` numbers in the requests can have gaps.",
+      "description": "Forager's number of the session that ended, from 1: the session of its dev.qory.session.exited, https://qory.dev/contracts/forager/v1/events/session.exited.schema.json. 0 means before the first session: no session has ended, and state and reason are null. qory runs an agent hook as a session between two workflow sessions. The hook session takes the next Forager session number, and qory sends no next-session request for it, so the `session` numbers in the requests from 1 up can have gaps.",
       "type": "integer",
-      "minimum": 1
+      "minimum": 0
     },
     "state": {
-      "description": "How the session ended, the state of its dev.qory.session.exited: succeeded, failed or cancelled. A session that paused has no request: qory closes the run as paused.",
-      "type": "string",
+      "description": "How the session ended, the state of its dev.qory.session.exited: succeeded, failed or cancelled. It is null when session is 0, and only then. A session that paused has no request: qory closes the run as paused.",
+      "type": [
+        "string",
+        "null"
+      ],
       "enum": [
         "succeeded",
         "failed",
-        "cancelled"
+        "cancelled",
+        null
       ]
     },
     "reason": {
-      "description": "Why the session ended, the reason of its dev.qory.session.exited, or null when that event has none.",
+      "description": "Why the session ended, the reason of its dev.qory.session.exited, or null when that event has none. It is null when session is 0.",
       "anyOf": [
         {
           "type": "null"
@@ -96,6 +137,23 @@
           "$ref": "https://qory.dev/contracts/forager/v1/events/session.exited.schema.json#/properties/reason"
         }
       ]
+    },
+    "draft_version": {
+      "description": "The version of the change request that the session that ended worked on, 1 to 256 characters with no line feed. For a repository, it is the head commit at the end of the session, before qory merges the base. The control plane stores it with the session's record and with the stage result. The verdict's file does not change. A request with session 0 has no draft_version, because no session ended.",
+      "$ref": "#/$defs/version"
+    },
+    "base": {
+      "description": "The result of the merge that qory made after the session that ended, or before the first session when session is 0. current: the change request already has the base, and qory merged nothing. merged: qory merged the base into the change request. conflicted: the merge stopped on a conflict, and qory leaves the merge in progress.",
+      "type": "string",
+      "enum": [
+        "current",
+        "merged",
+        "conflicted"
+      ]
+    },
+    "base_version": {
+      "description": "The version of the base that qory merged, or tried to merge, 1 to 256 characters with no line feed. When base is merged, the control plane replaces the stored base of the findings (base in bases of findings.schema.json) with base_version, so that checks of scope and freeze measure from the new merge base, and a request to write findings no longer gets the refusal base_changed. When base is merged and base_version is absent, the control plane replaces nothing. The control plane refuses a base_version that does not fit the stored base of the target's kind with 400 invalid_request: for a repository, the base follows the grammar of target_version in documents.schema.json.",
+      "$ref": "#/$defs/version"
     },
     "must_understand": {
       "description": "The members of the document that the reader must understand, each as a JSON Pointer (RFC 6901) counted from the document, such as /state. List each once, at most 32. A pointer has no line feed, and writes ~ only as ~0 or ~1. Each pointer is to a member that this schema defines. The control plane ignores a member that this schema does not define, unless must_understand lists it. It refuses a request whose must_understand lists a pointer that it does not define, 400 invalid_request.",
@@ -106,7 +164,7 @@
         "type": "string",
         "maxLength": 256,
         "not": {"pattern": "\\n"},
-        "pattern": "^(?:/reason|/session|/state)$"
+        "pattern": "^(?:/base|/base_version|/draft_version|/reason|/session|/state)$"
       }
     }
   }
