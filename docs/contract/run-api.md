@@ -1245,7 +1245,8 @@ run contract:
   stores none of them.
 
 The contract's request with `session` 0, which has `state` and `reason` null, is read, and
-Qory Apiary refuses it with `400` `invalid_request` and `names` `["body"]`.
+Qory Apiary refuses it with `400` `invalid_request` and `names` `["body"]`. This refusal is
+for now: it ends when Qory Apiary acts on session 0.
 
 Qory Apiary steps the stage on the session's end as on the end of a run of a stage that
 does not share its run: the open questions of the run's take in, else the newest

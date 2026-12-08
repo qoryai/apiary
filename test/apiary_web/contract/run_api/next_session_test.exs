@@ -463,6 +463,26 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
                Repo.get!(DispatchRun, ctx.dispatch_run.id)
     end
 
+    test "the contract's request before the first session is 400 on the body, and writes nothing",
+         ctx do
+      stored = sessions(ctx)
+      run = Repo.get!(DispatchRun, ctx.dispatch_run.id)
+      stage_state = reload(ctx.work_item).stage_state
+
+      body =
+        File.read!(Path.join(@run_fixtures, "next-session-request/before-first-session.json"))
+
+      assert %{"session" => 0, "state" => nil, "reason" => nil} = Jason.decode!(body)
+
+      conn = request(ctx, body)
+      assert signed_answer?(conn)
+      assert %{"error" => "invalid_request", "names" => ["body"]} = json_response(conn, 400)
+
+      assert Repo.get!(DispatchRun, ctx.dispatch_run.id) == run
+      assert sessions(ctx) == stored
+      assert reload(ctx.work_item).stage_state == stage_state
+    end
+
     test "after the end, a repeat of the final session gets its stored end; any other request is 409",
          ctx do
       :ok = verdict!(ctx, "passed")
