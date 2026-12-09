@@ -509,13 +509,23 @@ defmodule Apiary.ModelKeys.IdentityTest do
   end
 
   describe "the entry of a key's change" do
+    # The entries of the provider's organisation, in no order: the entries a test writes
+    # share the transaction's start as `inserted_at`, so each is found by what it says.
     defp entries(provider),
-      do:
-        Repo.all(
-          from e in Entry,
-            where: e.organisation_id == ^provider.organisation_id,
-            order_by: e.inserted_at
-        )
+      do: Repo.all(from e in Entry, where: e.organisation_id == ^provider.organisation_id)
+
+    # The entry of a change of the provider's keys: an add has the key after it alone, a
+    # change of its value says `value_set`, a delete has the key before it alone.
+    defp key_change(entries, change) do
+      for %Entry{details: %{"change" => "provider_keys_changed"} = details} = entry <- entries,
+          change_of(entry) == change,
+          do: details["identity"]
+    end
+
+    defp change_of(%Entry{details: %{"value_set" => true}}), do: :set
+    defp change_of(%Entry{before: nil, after: %{"value_id" => _}}), do: :add
+    defp change_of(%Entry{before: %{"value_id" => _}, after: nil}), do: :delete
+    defp change_of(_entry), do: nil
 
     test "has the identity line of the key as it was written", %{scope: scope} do
       provider = anthropic!(scope)
@@ -528,15 +538,10 @@ defmodule Apiary.ModelKeys.IdentityTest do
 
       {:ok, provider} = Connections.delete_provider_key(scope, provider, "key-2")
 
-      identities =
-        for %Entry{details: %{"change" => "provider_keys_changed"} = details} <- entries(provider),
-            do: details["identity"]
-
-      assert identities == [
-               "#{provider.name} · …Rm52",
-               "#{provider.name} · …Qx81",
-               "#{provider.name} · …Qx81"
-             ]
+      entries = entries(provider)
+      assert key_change(entries, :add) == ["#{provider.name} · …Rm52"]
+      assert key_change(entries, :set) == ["#{provider.name} · …Qx81"]
+      assert key_change(entries, :delete) == ["#{provider.name} · …Qx81"]
     end
 
     test "has the line of a key deleted without a hint", %{scope: scope} do
@@ -547,10 +552,7 @@ defmodule Apiary.ModelKeys.IdentityTest do
 
       {:ok, provider} = Connections.delete_provider_key(scope, provider, "key-2")
 
-      assert %Entry{details: %{"identity" => identity}} =
-               entries(provider) |> List.last()
-
-      assert identity == provider.name
+      assert key_change(entries(provider), :delete) == [provider.name]
     end
   end
 end

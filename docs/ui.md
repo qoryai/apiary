@@ -2744,6 +2744,10 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   as qory's `prepare`, have no parentheses: "Set up the dev container failed with exit
   code 1." For an image step named by its image reference alone, the parentheses contain
   that reference: "Pull the images failed (registry.example.com/acme/storefront-dev:1)."
+  An image step's reference pinned by its digest has the digest cut to its first 12
+  digits: "Pull the images failed (registry.example.com/acme/app@sha256:0f1e2d3c0f1e…)."
+  The diagnostics document names an image step by that short reference, as sent, with no
+  upper-case first letter, and leaves out the exit code -1 of every step and of the run.
   The environment image Qory Apiary built and stores for the workspace
   (`Apiary.Environments.own_image/2`) has no parentheses: "Pull the images failed with
   exit code 1." The fix after the cause line, in the set-up's Test run and in the

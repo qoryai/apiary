@@ -70,7 +70,7 @@ defmodule ApiaryWeb.TargetLive.Show do
   alias Apiary.{Access, Environments, Runs, Targets}
   alias Apiary.Adapters.Collections
   alias Apiary.Lingo.Domain
-  alias Apiary.Runs.{Filters, Target}
+  alias Apiary.Runs.{Filters, Preparation, Target}
   alias ApiaryWeb.{PolicyLive, SourceComponents, SpendDialog}
 
   @recent 5
@@ -897,7 +897,7 @@ defmodule ApiaryWeb.TargetLive.Show do
   defp environment_image(%{line: %{serves: :image}} = assigns) do
     ~H"""
     <span id={"#{@id}-image"} class="q-tgt-env-image" title={@line.image}>
-      {short_image(@line.image)}
+      {Preparation.short_image(@line.image)}
     </span>
     <span id={"#{@id}-built"}>
       <.rich text={rich_gettext("built %{time}", time: {:part, :time})}>
@@ -1022,18 +1022,6 @@ defmodule ApiaryWeb.TargetLive.Show do
         |> Enum.map(&URI.encode(&1, fn c -> URI.char_unreserved?(c) end))
 
       "https://#{system}/" <> Enum.join(segments, "/")
-    end
-  end
-
-  # An image pinned by its digest, its digest cut to the twelve characters every page
-  # shows of one; a reference without a digest as it is.
-  defp short_image(reference) do
-    case String.split(reference, "@sha256:", parts: 2) do
-      [name, hex] when byte_size(hex) > 12 ->
-        name <> "@sha256:" <> String.slice(hex, 0, 12) <> "…"
-
-      _whole ->
-        reference
     end
   end
 

@@ -12,6 +12,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Added
 
+- Qory Apiary keeps each `dev.qory.run.egress_ended` a run's gateway sends, the bytes
+  each way and the time of one connection, and a run's diagnostics list it among the
+  events. A connection with no end has unknown bytes, never zero. Each run keeps the
+  version of qory that opened it, `qory_version` of its `dev.qory.run.started`. A step
+  that began before its event was written, such as the start of the machine, keeps the
+  start Forager gives it in `started_at`, on the run page and in the diagnostics.
 <!-- feature: factory -->
 - A stage of a process can have `hands_over: true`. From the first stage with it on, a
   work item's change request is handed over for people to review. Every `change_request`
@@ -2301,7 +2307,23 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+<!-- feature: factory -->
+- Close work item's question has one line under it, "To bring it back, use Take in again
+  in the Backlog.", where it said what happens to the ticket on its integration and then
+  that line; for a test work item, after the integration's uninstall, or while the
+  Backlog leaves the ticket out, it has no line, where it had one.
+<!-- /feature -->
+- A run's diagnostics name an image step by its reference as Forager sent it, with the
+  digest cut to 12 digits, where they gave the whole reference with an upper-case first
+  letter. They give no exit code for a step that ran no process, or for a run with no
+  exit status, such as one with no session, where they gave -1. A failed image step's
+  cause line on the run page has the short reference too.
 - Run diagnostics keep the last 4 MiB of the run log, where they kept 1 MiB.
+<!-- feature: secrets -->
+- The Forager contract is vendored at a later commit. `CLAUDE_CODE_BUBBLEWRAP` and
+  `IS_SANDBOX` are on Forager's deny list of variables: a run receives no variable of
+  either name, and the form and the list say so.
+<!-- /feature -->
 <!-- feature: workflow_model -->
 - When a stage offers only another round, after the run's verdict, a stopped run or a
   failed check, **Run another round** under “What the run needs from you” is the filled
@@ -4251,6 +4273,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+- `runs` (20261209130000): a nullable column `qory_version`, the version of qory that
+  opened the run. It changes no row, and holds `runs` locked only for the moment it
+  takes to add the column.
 <!-- feature: factory -->
 - `artifact_versions` (20261208200000): a nullable column `delivery_seq`, the number of
   the newest `change_request` entry written for the version, and a column

@@ -184,8 +184,8 @@ defmodule ApiaryWeb.WorkItemLive.TestWorkItemTest do
       {:ok, view, _html} = live(conn, page(scope, test_item.number, "/explore"))
 
       view |> element("#work-item-head-close") |> render_click()
-      assert has_element?(view, "#work-item-close", "The work item stays in Qory Apiary, closed.")
-      refute has_element?(view, "#work-item-close", "label")
+      assert has_element?(view, "#work-item-close-question", "Close work item #")
+      refute has_element?(view, "#work-item-close-sub", ~r/\S/)
 
       view |> element("#work-item-close-go") |> render_click()
 

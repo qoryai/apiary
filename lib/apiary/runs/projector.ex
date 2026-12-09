@@ -76,7 +76,7 @@ defmodule Apiary.Runs.Projector do
   # What the fold may change on the run's row. The registration's fields
   # (`Apiary.Runs.Registration`) are not among them, so a rebuild keeps them.
   @folded_fields ~w(
-    state forager_version contract_version runtime runtime_version command args
+    state forager_version qory_version contract_version runtime runtime_version command args
     dir interactive terminal_cols terminal_rows host wall image labels
     about_kind about_title about_subjects about_details
     target_system target_path started_at exited_at exit_code exit_state exit_reason refused_at

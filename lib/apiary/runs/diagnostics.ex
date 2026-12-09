@@ -217,7 +217,7 @@ defmodule Apiary.Runs.Diagnostics do
     |> put("reason", code(run.reason))
     |> put("exit_state", if(run.exit_state in Run.states(), do: run.exit_state))
     |> put("exit_reason", code(run.exit_reason))
-    |> put("exit_code", if(run.exit_code in @int32, do: run.exit_code))
+    |> put("exit_code", exit_code(run.exit_code))
     |> put("started_at", time(run.started_at))
     |> put("exited_at", time(run.exited_at))
     |> put("step", run.dispatch_run && matching(run.dispatch_run.step, @step))
@@ -367,7 +367,7 @@ defmodule Apiary.Runs.Diagnostics do
     }
     |> put("name", nonempty(step.name))
     |> put("kind", step.kind && code(step.kind))
-    |> put("exit_code", if(step.exit_code in @int32, do: step.exit_code))
+    |> put("exit_code", exit_code(step.exit_code))
     |> put("started_at", time(step.started_at))
     |> put("exited_at", time(step.exited_at))
     |> put(
@@ -375,6 +375,13 @@ defmodule Apiary.Runs.Diagnostics do
       if(is_integer(step.duration_ms) and step.duration_ms >= 0, do: step.duration_ms)
     )
   end
+
+  # -1 is no exit status (the Forager contract's `dev.qory.run.exited` and
+  # `dev.qory.run.step_exited`), as for a run with no session or a step that runs no
+  # process: the run or the step has no exit code.
+  defp exit_code(-1), do: nil
+  defp exit_code(code) when code in @int32, do: code
+  defp exit_code(_code), do: nil
 
   defp output_member(%{truncated: truncated} = output),
     do: %{"text" => text(Preparation.output_text(output)), "truncated" => truncated}

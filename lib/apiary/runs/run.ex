@@ -72,6 +72,9 @@ defmodule Apiary.Runs.Run do
     field :runtime, :string
     field :runtime_version, :string
     field :forager_version, :string
+    # The version of qory that opened the run, `qory_version` of its `dev.qory.run.started`,
+    # folded; null when the start names none.
+    field :qory_version, :string
     field :contract_version, :integer
     field :command, :string
     field :args, {:array, :string}, default: []

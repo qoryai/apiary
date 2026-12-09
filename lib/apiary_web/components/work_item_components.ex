@@ -1841,15 +1841,14 @@ defmodule ApiaryWeb.WorkItemComponents do
   end
 
   @doc """
-  The question before Close, in place under the header: what closing does to the ticket,
-  or, after the integration's uninstall (`uninstalled`), that nothing changes there; for a
-  test work item (`test`), what closing does in Qory Apiary alone; Close work item
-  (`"close"`) and Cancel.
+  The question before Close, in place under the header, with Close work item (`"close"`)
+  and Cancel. Under it, where Take in again can bring the work item back, the line that
+  says so; none for a test work item (`test`), after the integration's uninstall
+  (`uninstalled`), or while the Backlog leaves its ticket out (`backlog_off`).
   """
   attr :id, :string, default: "work-item-close"
   attr :number, :integer, required: true, doc: "the work item's number"
   attr :test, :boolean, default: false, doc: "whether it is a test work item"
-  attr :integration, :string, required: true, doc: "the integration's name; nil for a test"
   attr :uninstalled, :boolean, default: false, doc: "whether the integration was uninstalled"
 
   attr :backlog_off, :boolean,
@@ -1859,13 +1858,11 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   attr :cancel, :any, default: nil, doc: "what Cancel does"
 
-  attr :item_noun, :map,
-    default: nil,
-    doc:
-      "what its ticket's source calls its items, `%{one:, other:}` (`Apiary.Adapters.item_noun/1`); nil for ticket and tickets"
-
   def close_question(assigns) do
-    assigns = assign(assigns, :cancel, assigns.cancel || JS.push("cancel_question"))
+    assigns =
+      assigns
+      |> assign(:cancel, assigns.cancel || JS.push("cancel_question"))
+      |> assign(:again?, not (assigns.test or assigns.uninstalled or assigns.backlog_off))
 
     ~H"""
     <div class="q-wi-note q-wi-note-ask">
@@ -1876,28 +1873,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         question={gettext("Close work item #%{number}?", number: @number)}
         cancel={@cancel}
       >
-        <%= cond do %>
-          <% @test -> %>
-            {gettext("The work item stays in Qory Apiary, closed.")}
-          <% @uninstalled -> %>
-            {gettext(
-              "%{integration} is no longer connected, so nothing changes on the %{item}. The work item stays in Qory Apiary, closed.",
-              integration: @integration,
-              item: SourceComponents.item(@item_noun)
-            )}
-          <% @backlog_off -> %>
-            {gettext(
-              "The %{item} stays open on %{integration} with the label that Qory Apiary added, and Qory Apiary posts nothing more there.",
-              integration: @integration,
-              item: SourceComponents.item(@item_noun)
-            )}
-          <% true -> %>
-            {gettext(
-              "The %{item} stays open on %{integration} with the label that Qory Apiary added, and Qory Apiary posts nothing more there. To bring the work item back, use Take in again in the Backlog.",
-              integration: @integration,
-              item: SourceComponents.item(@item_noun)
-            )}
-        <% end %>
+        {if @again?, do: gettext("To bring it back, use Take in again in the Backlog.")}
         <:action>
           <.button
             id={"#{@id}-go"}

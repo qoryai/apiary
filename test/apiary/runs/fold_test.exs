@@ -194,11 +194,22 @@ defmodule Apiary.Runs.FoldTest do
       assert run.state == "running"
       assert run.started_at == at(2)
       assert run.forager_version == "v0.4.0"
+      assert run.qory_version == nil
       assert run.host == "dev-laptop"
       assert run.wall == "docker"
       assert run.target_system == "git.example.com"
       assert run.target_path == "acme/shop"
       assert run.labels["task"] == "issue-12"
+    end
+
+    test "keeps qory's version beside Forager's, cut to 255 bytes" do
+      assert Fold.fold(@run, [started(2, %{"qory_version" => "v0.9.0"})]).run.qory_version ==
+               "v0.9.0"
+
+      long = String.duplicate("é", 200)
+      version = Fold.fold(@run, [started(2, %{"qory_version" => long})]).run.qory_version
+      assert version == String.duplicate("é", 127)
+      assert Fold.fold(@run, [started(2, %{"qory_version" => 9})]).run.qory_version == nil
     end
 
     test "says nothing of what the run runs: that is a session's start" do
@@ -1477,6 +1488,30 @@ defmodule Apiary.Runs.FoldTest do
              }
 
       assert Enum.map(chunks, &{&1.sequence, &1.step}) == [{4, 1}, {6, nil}]
+    end
+
+    test "a start's started_at is the step's start; without a valid one, the event's time" do
+      machine = %{"name" => "start machine", "kind" => "machine"}
+
+      steps =
+        Fold.fold(@run, [
+          step_started(3, 1, Map.put(machine, "started_at", "2026-10-01T09:58:41.600Z")),
+          step_started(4, 2, %{"started_at" => "yesterday"}),
+          step_started(5, 3, %{"started_at" => 1_700_000_000}),
+          step_started(6, 4),
+          step_started(7, 5, %{"started_at" => "2026-10-01T11:58:41.600+02:00"}),
+          step_started(8, 6, %{"started_at" => "0999-10-01T09:58:41Z"})
+        ]).steps
+
+      assert steps[1].started_at == ~U[2026-10-01 09:58:41.600000Z]
+      assert steps[1].started_sequence == 3
+      assert steps[2].started_at == at(4)
+      assert steps[3].started_at == at(5)
+      assert steps[4].started_at == at(6)
+      # Another offset is the same moment, kept in UTC.
+      assert steps[5].started_at == ~U[2026-10-01 09:58:41.600000Z]
+      # A year outside 1970 to 9999 is no start.
+      assert steps[6].started_at == at(8)
     end
 
     test "a step without an exit has no state, which the projector writes as running" do

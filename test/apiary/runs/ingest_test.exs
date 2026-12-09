@@ -205,4 +205,74 @@ defmodule Apiary.Runs.IngestTest do
                  select: {c.channel, c.path}
              )
   end
+
+  # The run 25 members of the contract: qory's version on the run's start, a step's
+  # started_at, a CONNECT's request id and the end of its connection, each stored as
+  # received and read by the projection; an end with a state outside the contract or no
+  # request id is stored as received too, and folds into nothing.
+  test "qory's version, a step's start, and the end of a connection", %{key: key} do
+    subject = Ecto.UUID.generate()
+    request_id = "0123456789abcdef0123456789abc0c1"
+
+    started =
+      wire_event(subject, 2, "run.started", %{
+        "opened_by" => "run",
+        "forager_version" => "0.7.0",
+        "qory_version" => "0.9.0"
+      })
+
+    step =
+      wire_event(subject, 3, "run.step_started", %{
+        "step" => 1,
+        "name" => "start machine",
+        "kind" => "machine",
+        "started_at" => "2026-09-16T11:58:41.600Z"
+      })
+
+    connect =
+      wire_event(subject, 4, "run.egress", %{
+        "host" => "api.example",
+        "port" => 443,
+        "method" => "CONNECT",
+        "request_id" => request_id,
+        "decision" => "allowed",
+        "outcome" => "connected",
+        "mode" => "enforce",
+        "rule" => "api.example"
+      })
+
+    ended = %{
+      "request_id" => request_id,
+      "sent_bytes" => 1830,
+      "received_bytes" => 5214,
+      "duration_ms" => 1050,
+      "state" => "closed"
+    }
+
+    malformed = [Map.put(ended, "state", "open"), Map.delete(ended, "request_id")]
+
+    ends =
+      for {data, sequence} <- Enum.with_index([ended | malformed], 5),
+          do: wire_event(subject, sequence, "run.egress_ended", data)
+
+    assert {:ok, %{status: 202, inserted: 6, run: run}} =
+             Ingest.ingest(key, batch!([started, step, connect | ends]), @meta)
+
+    assert Repo.get_by!(Event, run_id: run.id, sequence: 4).data["request_id"] == request_id
+
+    assert for(sequence <- 5..7, do: Repo.get_by!(Event, run_id: run.id, sequence: sequence).data) ==
+             [ended | malformed]
+
+    {:ok, run} = Apiary.Runs.Projector.project(Repo.get!(Run, run.id))
+    assert run.qory_version == "0.9.0" and run.forager_version == "0.7.0"
+
+    assert [~U[2026-09-16 11:58:41.600000Z]] =
+             Repo.all(
+               from s in Apiary.Runs.Step, where: s.run_id == ^run.id, select: s.started_at
+             )
+
+    # One connection with its attempt; no end is folded into it.
+    assert [%{attempts: 1, allowed: 1}] =
+             Repo.all(from c in Apiary.Runs.Connection, where: c.run_id == ^run.id)
+  end
 end
