@@ -318,6 +318,10 @@ defmodule Apiary.ModelKeys.IdentityTest do
     end
 
     test "is not written for an ordinary secret", %{scope: scope} do
+      # An organisation's secret needs an edition that grants it; the suite's edition does
+      # only with the feature organisation_variables, which a narrower feature list leaves out.
+      Apiary.Edition.put_test_stub(Apiary.EditionStubs.GrantsOrganisationSecrets)
+
       {:ok, secret} =
         Secrets.create_organisation_secret(scope, %{
           name: "ORDINARY",
