@@ -22,12 +22,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   again with the new value, once the adapter has replied or reported a failure for the
   entry before it, and the work item's Activity gets "The change request is handed over
   for review" or "The change request is no longer handed over for review". A reply with
-  no address keeps the address of the reply before it. Where the adapter or the target
-  is gone when the entry is to be written again, the delivery fails with
-  `target_removed`, and where the entry breaks the contract, with `invalid`; the work
-  item's stage changes all the same. The Activity filter has **Change request
-  handover**. The process schema copy moves to qory `bedd06bccf`, which adds
-  `hands_over` to a stage of a harness's process.
+  no address keeps the address of the reply before it. When the entry is to be written
+  again, the delivery fails with `target_removed` where the adapter is gone, or the work
+  item's workspace has no live, connected collection of the adapter with the change
+  request's target, for example after a take in again into another workspace; it fails
+  with `invalid` where the entry breaks the contract. The adapter's failure report stays
+  when the same update finds the target gone. The work item's stage changes all the
+  same. The Activity filter has **Change request handover**. The process schema copy
+  moves to qory `bedd06bccf`, which adds `hands_over` to a stage of a harness's process.
 - An integration's description can list `event_kinds` in its source role: the kinds of
   work item event that its adapter sends. Qory Apiary accepts such a description, and
   refuses one that lists the same kind in two items. It does not show the kinds, so a
@@ -3772,6 +3774,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Fixed
 
 <!-- feature: factory -->
+- A work item whose change request was sent can be taken in again into another workspace
+  of the organisation. Before, the take in again failed with a server error. A reply or
+  failure report from the adapter is now stored on the version wherever the work item is,
+  also after the target is removed from the workspace; before, it was dropped.
 - A work item has one active run at a time. A node pool's claim took the oldest waiting run
   of the workspace without looking at its work item, so moving a work item, acting on an
   escalation or taking a work item in again could start a second run beside a running
@@ -4937,7 +4943,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `delivery`, `delivery_reply`, `delivery_failure`, `delivery_detail`,
   `delivery_target_id` and `delivery_at`. They have no default, rewrite no row and are
   empty on every stored version. `delivery_target_id` is a foreign key to `targets` of the
-  same workspace, set to NULL when the target is deleted. Four checks keep their values.
+  same workspace, set to NULL when the target is deleted; 20261208210000 replaces
+  it with the adapter and the collection. Four checks keep their values.
   The first migration adds them without a scan. The second validates them with a scan that
   does not block writes. Rolling back drops the columns and what they stored.
 - `artifact_versions` (20261122120000 and 20261122120100): the check of
@@ -5009,6 +5016,21 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the rows the merge deleted do not come back.
 - `environments` (20261206100100): a nullable column `environment_image`, the environment
   image a build reported, with the image check. Rolling back drops the column.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- `artifact_versions` (20261208210000): two nullable columns, `delivery_adapter_id`, a
+  foreign key to the adapter in `nodes`, set to NULL when the adapter is deleted, and
+  `delivery_collection_ref`, and a partial index on `delivery_adapter_id` where it is
+  set, which serves the deletion of a node. Each version with `delivery_target_id` gets
+  both from that target, then `delivery_target_id` is dropped. The migration locks
+  `artifact_versions` and `nodes` until it commits, so writes to `nodes` wait. From the
+  drop of `delivery_target_id` to the commit, reads and writes of `targets` wait too.
+  Rolling back locks `artifact_versions` and `targets`, and from the drop of
+  `delivery_adapter_id` to the commit, reads and writes of `nodes` wait. It sets
+  `delivery_target_id` again from the target of the version's workspace with the same
+  adapter and collection, and drops the columns and the index. A version whose workspace
+  has no such target, such as one moved by a take in again, gets none. A migration up
+  again then leaves it with no adapter or collection.
 <!-- /feature -->
 
 ## [0.1.0] - 2026-10-13

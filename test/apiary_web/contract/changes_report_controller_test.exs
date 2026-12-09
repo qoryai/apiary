@@ -4,7 +4,7 @@ defmodule ApiaryWeb.Contract.ChangesReportControllerTest do
   # one failed, through `ApiaryWeb.Contract.AdapterRequest`: the contract's bodies, each a
   # signed 204 that stores the result with the version; the contract's invalid bodies and
   # the time's window; 403 forbidden first; a signed 204 that changes nothing for an id of no
-  # sent version of the adapter's target, and for a version with a result already.
+  # version sent to the adapter and collection, and for a version with a result already.
   #
   # The window's edge is tested at 301 seconds, under the contract's clock pinned to one
   # second (`pin_clock/0`), so a second ticking over between the test and the server
@@ -78,12 +78,20 @@ defmodule ApiaryWeb.Contract.ChangesReportControllerTest do
   defp now_time(offset \\ 0),
     do: (SignedRequest.now() + offset) |> DateTime.from_unix!() |> DateTime.to_iso8601()
 
-  # A version, number `number` of the artifact, sent to the target: the entry's version.
+  # A version, number `number` of the artifact, sent to the target's adapter and
+  # collection: the entry's version.
   defp sent!(ctx, number \\ System.unique_integer([:positive]), attrs \\ []) do
     version_fixture(
       ctx.artifact,
       number,
-      Keyword.merge([delivery: :sent, delivery_target_id: ctx.target.id], attrs)
+      Keyword.merge(
+        [
+          delivery: :sent,
+          delivery_adapter_id: ctx.target.adapter_id,
+          delivery_collection_ref: ctx.target.collection_external_ref
+        ],
+        attrs
+      )
     )
   end
 
@@ -227,8 +235,8 @@ defmodule ApiaryWeb.Contract.ChangesReportControllerTest do
         )
 
       unsent = sent!(ctx, System.unique_integer([:positive]), delivery: nil)
-      gone = sent!(ctx)
-      Repo.delete!(Repo.get!(Apiary.Runs.Target, ctx.target.id))
+      # As a version is once its adapter's row is gone.
+      gone = sent!(ctx, System.unique_integer([:positive]), delivery_adapter_id: nil)
       before = Enum.map([version, done, unsent, gone], &row/1)
 
       written = body("changes-submitted/reply.json", version)

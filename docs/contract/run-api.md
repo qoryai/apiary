@@ -921,9 +921,12 @@ and neither is a change whose newest version is a withdrawal.
 
 A reply or failure report is stored for the newest entry of the version, and the first
 one for that entry is kept. A reply with no `address` keeps the address of the reply
-before it. Where the adapter or the target is gone when the entry is to be written again,
-the version's delivery fails with `target_removed`, and where the entry breaks the
-contract, with `invalid`. The work item's stage changes all the same.
+before it. When the entry is to be written again, the version's delivery fails with
+`target_removed` where the adapter is gone, or the work item's workspace has no live,
+connected collection of the adapter with the change request's target, for example after
+a take in again into another workspace. Where the entry breaks the contract, it fails with
+`invalid`. The adapter's failure report stays when the same update finds the target gone.
+The work item's stage changes all the same.
 
 The schema may refer to the primitives of the harness, such as
 `https://qory.dev/contracts/harness/v1/primitives.schema.json#/$defs/reference`. Qory

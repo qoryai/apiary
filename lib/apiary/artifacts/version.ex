@@ -24,8 +24,10 @@ defmodule Apiary.Artifacts.Version do
   # those the reply has, as sent, nil until one is stored; `delivery_failure` is a reason
   # in `delivery_failures/0`, nil until a failure is stored; `delivery_detail`
   # is what failed, 1 to 1000 characters on one line, nil for none; `delivery_at` is when the
-  # last of them was stored, nil until one is; `delivery_target_id` is the workspace's
-  # target the entry went to, nil until it is sent and once the target is gone;
+  # last of them was stored, nil until one is; `delivery_adapter_id` and
+  # `delivery_collection_ref` are the adapter and the adapter's ref of the collection the
+  # entry went to, nil until it is sent; `delivery_adapter_id` is nil once the adapter's
+  # row is gone. A move of the work item to another workspace keeps both.
   # `delivery_seq` is the number in the adapter's change feed of the newest entry written
   # for the version, nil until one is and for a version sent before the column;
   # `delivery_handed_over` is the `handed_over` that entry carries, false until one is
@@ -74,6 +76,7 @@ defmodule Apiary.Artifacts.Version do
     field :delivery_failure, Ecto.Enum, values: @delivery_failures
     field :delivery_detail, :string
     field :delivery_at, :utc_datetime_usec
+    field :delivery_collection_ref, :string
     field :delivery_seq, :integer
     field :delivery_handed_over, :boolean, default: false
     field :inserted_at, :utc_datetime_usec
@@ -83,7 +86,7 @@ defmodule Apiary.Artifacts.Version do
     belongs_to :artifact, Apiary.Artifacts.Artifact
     belongs_to :run, Apiary.Dispatches.DispatchRun
     belongs_to :user, Apiary.Accounts.User
-    belongs_to :delivery_target, Apiary.Runs.Target
+    belongs_to :delivery_adapter, Apiary.Nodes.Node
     has_many :files, Apiary.Artifacts.ArtifactFile, foreign_key: :version_id
   end
 

@@ -80,41 +80,26 @@ defmodule Apiary.Artifacts.DeliveryTest do
       end
     end
 
-    test "keep the target they went to, and lose it with the target's row", %{
-      work_item: work_item,
-      artifact: artifact
-    } do
-      target =
-        target_fixture(%{
-          organisation_id: work_item.organisation_id,
-          workspace_id: work_item.workspace_id
-        })
+    test "keep the adapter and the collection they went to, and lose the adapter with its row",
+         %{artifact: artifact} do
+      adapter = bare_adapter_fixture()
 
-      version = version!(artifact, 1, delivery: :sent, delivery_target_id: target.id)
-      assert Repo.get!(Version, version.id).delivery_target_id == target.id
+      version =
+        version!(artifact, 1,
+          delivery: :sent,
+          delivery_adapter_id: adapter.id,
+          delivery_collection_ref: "R_1001"
+        )
 
-      Repo.delete!(target)
-
-      assert %{delivery: :sent, delivery_target_id: nil, workspace_id: workspace_id} =
+      assert %{delivery_adapter_id: adapter_id, delivery_collection_ref: "R_1001"} =
                Repo.get!(Version, version.id)
 
-      assert workspace_id == work_item.workspace_id
-    end
+      assert adapter_id == adapter.id
 
-    test "refuse a target of another workspace", %{work_item: work_item, artifact: artifact} do
-      other = work_item_fixture(scope_fixture())
+      Repo.delete!(adapter)
 
-      target =
-        target_fixture(%{
-          organisation_id: other.organisation_id,
-          workspace_id: other.workspace_id
-        })
-
-      assert_raise Ecto.ConstraintError, ~r/delivery_target_id_fkey/, fn ->
-        version!(artifact, 1, delivery: :sent, delivery_target_id: target.id)
-      end
-
-      assert work_item.workspace_id != other.workspace_id
+      assert %{delivery: :sent, delivery_adapter_id: nil, delivery_collection_ref: "R_1001"} =
+               Repo.get!(Version, version.id)
     end
 
     test "list the failure reasons of a change request in changes-failed.schema.json, invalid and target_removed" do
@@ -385,8 +370,17 @@ defmodule Apiary.Artifacts.DeliveryTest do
           collection_external_ref: "R_1001"
         })
 
-      sent = version!(artifact, 1, delivery: :sent, delivery_target_id: target.id)
+      sent = version!(artifact, 1, sent_to(target))
       %{target: target, sent: sent}
+    end
+
+    # Where a version sent to `target` went, as `Apiary.Artifacts.Delivery` stores it.
+    defp sent_to(target, attrs \\ [delivery: :sent]) do
+      attrs ++
+        [
+          delivery_adapter_id: target.adapter_id,
+          delivery_collection_ref: target.collection_external_ref
+        ]
     end
 
     defp submitted(version, extra \\ %{}) do
@@ -429,18 +423,24 @@ defmodule Apiary.Artifacts.DeliveryTest do
 
       for state <- [nil, :delivered, :failed] do
         version =
-          version!(ctx.artifact, System.unique_integer([:positive]),
-            delivery: state,
-            delivery_target_id: ctx.target.id
+          version!(
+            ctx.artifact,
+            System.unique_integer([:positive]),
+            sent_to(ctx.target, delivery: state)
           )
 
         assert Delivery.find_sent(adapter_id, version.public_id, "R_1001") == nil
       end
 
-      no_target = version!(ctx.artifact, System.unique_integer([:positive]), delivery: :sent)
-      assert Delivery.find_sent(adapter_id, no_target.public_id, "R_1001") == nil
+      no_place = version!(ctx.artifact, System.unique_integer([:positive]), delivery: :sent)
+      assert Delivery.find_sent(adapter_id, no_place.public_id, "R_1001") == nil
 
+      # The target's row is not where the version went: it is found without it, and not
+      # once the adapter's row is gone.
       Repo.delete!(ctx.target)
+      assert %Version{} = Delivery.find_sent(adapter_id, ctx.sent.public_id, "R_1001")
+
+      Repo.delete!(Repo.get!(Apiary.Nodes.Node, adapter_id))
       assert Delivery.find_sent(adapter_id, ctx.sent.public_id, "R_1001") == nil
     end
 
@@ -483,7 +483,7 @@ defmodule Apiary.Artifacts.DeliveryTest do
       assert Delivery.failed(adapter_id, refused(ctx.sent)) == {:ok, :ignored}
       assert Repo.get!(Version, ctx.sent.id) == first
 
-      failed = version!(ctx.artifact, 2, delivery: :sent, delivery_target_id: ctx.target.id)
+      failed = version!(ctx.artifact, 2, sent_to(ctx.target))
       assert Delivery.failed(adapter_id, refused(failed)) == {:ok, :stored}
       failed_row = Repo.get!(Version, failed.id)
       assert Delivery.delivered(adapter_id, submitted(failed)) == {:ok, :ignored}
@@ -496,10 +496,10 @@ defmodule Apiary.Artifacts.DeliveryTest do
       other = bare_adapter_fixture()
 
       done =
-        version!(ctx.artifact, 2,
-          delivery: :failed,
-          delivery_failure: :refused,
-          delivery_target_id: ctx.target.id
+        version!(
+          ctx.artifact,
+          2,
+          sent_to(ctx.target, delivery: :failed, delivery_failure: :refused)
         )
 
       assert Delivery.delivered(other.id, submitted(ctx.sent)) == {:ok, :ignored}

@@ -14,8 +14,8 @@ defmodule ApiaryWeb.Contract.ChangesSubmittedController do
   # (`ApiaryWeb.Contract.AdapterRequest.accept/2`); then `403` `forbidden` for a key that may
   # not report on a change request (`change_request.report`), before any version is looked up;
   # else `204`, signed, with no body. The `204` stores the reply with the version
-  # (`Apiary.Artifacts.Delivery.delivered/2`), only while its delivery is `sent` and its target
-  # is a target of the key's adapter with the body's collection. For an id of no such version,
+  # (`Apiary.Artifacts.Delivery.delivered/2`), only while its delivery is `sent` and it was
+  # sent to the key's adapter and the body's collection. For an id of no such version,
   # another adapter's version, a version not sent, or one with a result already, the `204`
   # changes nothing: the first result is kept. The body has no connection and no collection
   # ref, so no other refusal applies. When the reply cannot be stored, the answer is `503`
