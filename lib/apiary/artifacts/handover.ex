@@ -19,7 +19,8 @@ defmodule Apiary.Artifacts.Handover do
   # (`Apiary.Processes`). So do an adapter's reply and failure report, once stored
   # (`Apiary.Artifacts.Delivery.delivered/2` and `failed/2`).
   # `Apiary.Processes.rekey_machine/3` does not: it moves work items to a version that
-  # differs from theirs only in its machine keys, so the mark and the fact stay the same.
+  # differs from theirs only in a machine type's key, so the mark and the fact stay the
+  # same.
   #
   # For each artifact of the work item, `sync/1` takes its newest version with an entry
   # (`delivery_seq`). An artifact whose newest version is a withdrawal

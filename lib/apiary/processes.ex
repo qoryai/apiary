@@ -130,8 +130,8 @@ defmodule Apiary.Processes do
   later one (`handed_over?/2`), and no longer when it moves back before it. A work item
   with no stage, a stage the document does not have, or a document with no stage marked
   is not handed over. Each `change_request` entry carries the fact as `handed_over`, and
-  a change of it writes the entry again (`Apiary.Artifacts.Handover`). A save accepts
-  the mark on any stage, and on more than one.
+  a change of it writes the entry again. A save accepts the mark on any stage, and on
+  more than one.
 
   ## Export
 
