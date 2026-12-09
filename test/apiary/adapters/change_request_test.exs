@@ -1,8 +1,8 @@
 defmodule Apiary.Adapters.ChangeRequestTest do
   # A `change_request` entry against the integrations contract's `changes.schema.json`,
   # vendored under `priv/contract/integration/`: its title, text and data, its id and kind,
-  # `previous`, `handed_over` and `must_understand`. A refusal is asserted by where in the entry the schema refuses it, so
-  # an entry refused for another reason fails the test.
+  # `previous`, `handed_over` and `must_understand`. A refusal is asserted by where in the
+  # entry the schema refuses it, so an entry refused for another reason fails the test.
   use ExUnit.Case, async: true
 
   alias Apiary.Adapters.ChangeRequest
