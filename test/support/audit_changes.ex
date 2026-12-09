@@ -151,6 +151,7 @@ defmodule Apiary.AuditChanges do
       :"collection.assign",
       :"collection.set_backlog",
       :"collection.move",
+      :"change_request.hand_over",
       :"model_key.refresh",
       :"dispatch.release",
       :"dispatch.machine_end",
@@ -673,6 +674,23 @@ defmodule Apiary.AuditChanges do
       actor: :instance,
       subject: {"collection", collection.id},
       before: before
+    }
+  end
+
+  # An owner assigns a work item to a trial whose mark puts its stage at the handover: the
+  # instance writes the entry of its change request again, about the work item, beside the
+  # owner's `process.edit` entry of the assign.
+  def make(:"change_request.hand_over", %{scope: scope}) do
+    %{work_item: work_item, trial: trial} = handing_over(scope)
+    before = entries()
+    {:ok, _work_item} = Apiary.Processes.assign(scope, work_item, trial)
+    assigned = Enum.filter(entries() -- before, &(&1.action == "process.edit"))
+
+    %{
+      scope: scope,
+      actor: :instance,
+      subject: subject_of(work_item),
+      before: before ++ assigned
     }
   end
 
@@ -1394,6 +1412,15 @@ defmodule Apiary.AuditChanges do
     declare_pool()
     before = entries()
     {before, Apiary.Nodes.Installed.install(scope, :pool)}
+  end
+
+  # A member, who may not edit the process, assigns the work item to the trial: refused, so
+  # its stage's version stays and nothing is written again.
+  def refuse(:"change_request.hand_over", %{scope: scope}) do
+    %{work_item: work_item, trial: trial} = handing_over(scope)
+    %{scope: member} = member_fixture(scope)
+    before = entries()
+    {before, Apiary.Processes.assign(member, work_item, trial)}
   end
 
   # A listing's part of an ended connection names the ref live under the organisation's
@@ -2210,6 +2237,75 @@ defmodule Apiary.AuditChanges do
 
     refute_personal(version, secret)
     version
+  end
+
+  # A work item at the first stage of the workspace's current process, whose change request
+  # the adapter has replied to with `handed_over` false, and a trial of the process that
+  # marks that stage `hands_over: true`.
+  defp handing_over(scope) do
+    work_item = work_item_fixture(scope)
+    current = Apiary.Processes.current(scope.workspace)
+    [%{"id" => first} | _rest] = current.document["stages"]
+
+    {1, _rows} =
+      Repo.update_all(from(w in Apiary.WorkItems.WorkItem, where: w.id == ^work_item.id),
+        set: [process_version_id: current.id, stage_id: first, stage_state: :at_gate]
+      )
+
+    work_item = Repo.get!(Apiary.WorkItems.WorkItem, work_item.id)
+    _collection = Apiary.WorkItemsFixtures.target_candidate!(work_item)
+    target = Apiary.WorkItems.WorkItem.target(work_item)
+
+    target_id =
+      Apiary.Runs.Target.id_of(work_item.organisation_id, work_item.workspace_id, target)
+
+    {1, _rows} =
+      Repo.update_all(from(n in Nodes.Node, where: n.id == ^work_item.adapter_id),
+        set: [change_kinds: ["pull-request"]]
+      )
+
+    artifact = Apiary.DeliveryFixtures.artifact_fixture(work_item, "pull-request", "main")
+    version = Apiary.DeliveryFixtures.version_fixture(artifact, 1)
+
+    {:ok, seq} =
+      Repo.transaction(fn ->
+        {:ok, seq} =
+          Adapters.Feed.append(Repo.get!(Nodes.Node, work_item.adapter_id), %{
+            kind: "change_request",
+            change_request_id: version.public_id,
+            change_kind: "pull-request",
+            target: %{"collection" => target.collection_external_ref},
+            title: "Keep the sale price in the basket",
+            text: "",
+            handed_over: false,
+            data: %{}
+          })
+
+        seq
+      end)
+
+    {1, _rows} =
+      Repo.update_all(from(v in Apiary.Artifacts.Version, where: v.id == ^version.id),
+        set: [
+          delivery: :delivered,
+          delivery_target_id: target_id,
+          delivery_seq: seq,
+          delivery_handed_over: false
+        ]
+      )
+
+    stages =
+      Enum.map(current.document["stages"], fn
+        %{"id" => ^first} = stage -> Map.put(stage, "hands_over", true)
+        stage -> stage
+      end)
+
+    {:ok, trial} =
+      Apiary.Processes.save(scope, scope.workspace, %{current.document | "stages" => stages},
+        trial: true
+      )
+
+    %{work_item: work_item, trial: trial}
   end
 
   defp subject_of(%Apiary.WorkItems.WorkItem{id: id}), do: {"work_item", id}

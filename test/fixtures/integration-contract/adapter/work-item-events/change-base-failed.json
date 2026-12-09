@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "time": "2026-12-01T09:30:00Z",
+  "kind": "change.base_failed",
+  "key": "9a8b7c6d5e4f",
+  "state": "open",
+  "summary": "The checks of the base fail.",
+  "collection_ref": "R_1001"
+}

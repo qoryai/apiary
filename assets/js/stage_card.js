@@ -152,6 +152,8 @@ export const stageCard = (h, {data, selected, words, handle}) =>
     line(h, data.name, "name", "truncate text-[18px]/[26px] font-semibold text-base-content"),
     // The line of the tracks that skip the stage, if any, under the name.
     ...(data.condition ? [line(h, data.condition, "condition", "text-[14px]/5 font-medium text-muted")] : []),
+    // The line of a stage that hands the change over for review, if it does.
+    ...(data.hands_over ? [line(h, data.hands_over, "hands_over", "text-[14px]/5 font-medium text-muted")] : []),
     // The description, if any: plain text with its line breaks, wrapped, at most three
     // lines; in full in its title.
     data.description

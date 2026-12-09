@@ -1,8 +1,8 @@
 defmodule Apiary.Adapters.ChangeRequestTest do
   # A `change_request` entry against the integrations contract's `changes.schema.json`,
   # vendored under `priv/contract/integration/`: its title, text and data, its id and kind,
-  # and `previous`. A refusal is asserted by where in the entry the schema refuses it, so
-  # an entry refused for another reason fails the test.
+  # `previous`, `handed_over` and `must_understand`. A refusal is asserted by where in the
+  # entry the schema refuses it, so an entry refused for another reason fails the test.
   use ExUnit.Case, async: true
 
   alias Apiary.Adapters.ChangeRequest
@@ -16,6 +16,7 @@ defmodule Apiary.Adapters.ChangeRequestTest do
         "target" => %{"collection" => "SUPPORT"},
         "title" => "Delivery dates in the checkout",
         "text" => "The checkout page shows the delivery date of each order line.",
+        "handed_over" => false,
         "data" => %{"conversation" => "cv_1042", "text" => "Your order line dates are shown."}
       },
       changes
@@ -109,8 +110,17 @@ defmodule Apiary.Adapters.ChangeRequestTest do
   end
 
   test "a member that the schema requires is missing" do
-    for key <- ~w(kind change_request_id change_kind target title text data) do
+    for key <- ~w(kind change_request_id change_kind target title text handed_over data) do
       assert "#" in locations(Map.delete(entry(), key)), key
+    end
+  end
+
+  test "must_understand lists only pointers to members the contract defines" do
+    assert ChangeRequest.validate(entry(%{"must_understand" => ["/handed_over"]})) == :ok
+
+    for pointer <- ["/handed", "/zz"] do
+      assert "#/must_understand/0" in locations(entry(%{"must_understand" => [pointer]})),
+             pointer
     end
   end
 

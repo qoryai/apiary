@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "name": "example-desk",
+  "title": "Example Desk",
+  "program_version": "0.1.0",
+  "settings": {
+    "type": "object"
+  },
+  "roles": {
+    "source": {
+      "description": "Reads the open cases of Example Desk into the control plane and reports replies and failing change requests.",
+      "program": "qory-example-desk",
+      "setup": {
+        "command": "qory-example-desk setup",
+        "help": "Asks for the address of the Example Desk site and registers the adapter with it."
+      },
+      "start": "qory-example-desk serve --secret-file /etc/qory-example-desk/secret",
+      "connect": "Example Desk asks you to sign in and to choose the queues the adapter may read.",
+      "access": "In Example Desk, open Settings, then Connected adapters, to change which queues the adapter reads.",
+      "disconnect": "In Example Desk, open Settings, then Connected adapters, and remove the adapter.",
+      "event_kinds": [
+        {
+          "kind": "case.replied",
+          "label": "When a customer ‮replies"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "time": "2026-12-01T09:30:00Z",
+  "kind": "change.conflicted",
+  "key": "3e2d1c0b9a8f/4c3b2a190807",
+  "state": "open",
+  "summary": "The change request conflicts with its base.",
+  "change_request_id": "av_7k2m9q4v1x8z3c5d",
+  "target": {
+    "collection": "R_1001",
+    "address": {
+      "system": "code.example.com",
+      "path": "acme/shop"
+    }
+  },
+  "comment": {
+    "author_name": "Dana Example",
+    "text": "Please keep the old name for the price field.\n\nIt is still read by the export.",
+    "url": "https://code.example.com/acme/shop/pull/34#comment-4821"
+  }
+}

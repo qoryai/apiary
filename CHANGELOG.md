@@ -12,6 +12,33 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Added
 
+<!-- feature: factory -->
+- A stage of a process can have `hands_over: true`. From the first stage with it on, a
+  work item's change request is handed over for people to review. Every `change_request`
+  entry of an adapter's change feed has `handed_over`, `true` while the work item is at
+  that stage or a later one, and `must_understand: ["/handed_over"]`. An approval that
+  moves the work item into that stage sends `true`. When the value changes, for example
+  after a move back before the stage, Qory Apiary writes the entry of the change request
+  again with the new value, once the adapter has replied or reported a failure for the
+  entry before it, and the work item's Activity gets "The change request is handed over
+  for review" or "The change request is no longer handed over for review". A reply with
+  no address keeps the address of the reply before it. Where the adapter or the target
+  is gone when the entry is to be written again, the delivery fails with
+  `target_removed`, and where the entry breaks the contract, with `invalid`; the work
+  item's stage changes all the same. The Activity filter has **Change request
+  handover**. The process schema copy moves to qory `bedd06bccf`, which adds
+  `hands_over` to a stage of a harness's process.
+- An integration's description can list `event_kinds` in its source role: the kinds of
+  work item event that its adapter sends. Qory Apiary accepts such a description, and
+  refuses one that lists the same kind in two items. It does not show the kinds, so a
+  description whose `must_understand` lists `event_kinds` is refused. The integration
+  contract copy moves to integrations `25f0a6aed2`.
+- An integration's description can have `change_nouns` in its source role: its words for
+  a change request of each kind in `change_kinds`. Qory Apiary accepts such a
+  description and refuses one with a key that `change_kinds` does not list. It does not
+  show the nouns, so a description whose `must_understand` lists `change_nouns` is
+  refused.
+<!-- /feature -->
 <!-- feature: factory, secrets -->
 - A model provider key can have a name. **New model provider key**, **Edit key** and
   **Add a key** on the set-up's **Model** step have **Name (optional)**, with the hint
@@ -4218,6 +4245,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+<!-- feature: factory -->
+- `artifact_versions` (20261208200000): a nullable column `delivery_seq`, the number of
+  the newest `change_request` entry written for the version, and a column
+  `delivery_handed_over`, `NOT NULL` with the default false, the `handed_over` that entry
+  carries. A version sent before the migration has no number, and its entry is never
+  written again.
+<!-- /feature -->
 - `machine_types` (20261120095000): in each machine type name with an invisible or
   control character, removes those characters, folds each run of white space to one
   space and trims the ends, so that the check of 20261120100000 holds. A name left blank

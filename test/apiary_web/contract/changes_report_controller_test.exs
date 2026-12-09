@@ -125,7 +125,7 @@ defmodule ApiaryWeb.Contract.ChangesReportControllerTest do
   describe "a reply" do
     test "each of the contract's replies is a signed 204 that stores it as delivered", ctx do
       paths = fixtures("changes-submitted/*.json")
-      assert length(paths) == 6
+      assert length(paths) == 8
 
       for path <- paths do
         version = sent!(ctx)

@@ -463,6 +463,7 @@ defmodule ApiaryWeb.FactoryShellTest do
       assert {"run_credential.issue", "Run access sent or refused"} in options
       assert {"model_choice.write", "Model choice changed"} in options
       assert {"time_limit.edit", "Time limit changed"} in options
+      assert {"change_request.hand_over", "Change request handover"} in options
 
       offered = for {value, _words} <- options, do: String.to_existing_atom(value)
 
@@ -489,7 +490,8 @@ defmodule ApiaryWeb.FactoryShellTest do
             :"adapter.end_grant",
             :"run_credential.issue",
             :"model_choice.write",
-            :"time_limit.edit"
+            :"time_limit.edit",
+            :"change_request.hand_over"
           ],
           do: refute(action in offered, "#{action}")
     end
