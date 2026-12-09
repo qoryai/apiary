@@ -120,7 +120,7 @@ defmodule Apiary.Dispatches.WireTest do
   # The vendored contracts are at four integrations commits. The explore contract is at
   # 4ad23d9c, which gives a run of the step workflow a subject, in place of the work
   # item, and a trigger. The provisioner contract is at f00e38ad. The run and
-  # integration contracts are at 4878906e, and so is the run contract's
+  # integration contracts are at 25f0a6ae, and so is the run contract's
   # documents.schema.json in lib/apiary/stacks/, which the harness save reads. The
   # diagnostics contract is at 50f713b5.
   # shortcut: the explore copy stays at 4ad23d9c, because the explore inputs at f00e38ad
@@ -173,13 +173,26 @@ defmodule Apiary.Dispatches.WireTest do
   #   image, or the definition at the fetched commit is not the one environment_ref names.
   # At 50f713b5:
   # - In the diagnostics contract, the log's text is at most 4 MiB, where it was 1 MiB.
+  # At 25f0a6ae (3beac928, #112, #113 and #114):
+  # - qory sends the next-session request with session 0, state and reason null, before
+  #   session 1 of every run with shared_run, which the control plane sets for every run
+  #   of a work item that has a change request. The request may have draft_version, base
+  #   and base_version; a request that reports base merged with a base_version replaces
+  #   the stored base of the findings.
+  # - The integration contract has the work item events of an adapter
+  #   (work-item-events.schema.json), the source role's event_kinds, and handed_over on a
+  #   change_request entry.
+  # - The run documents and the next-session answer may have base_held, which holds the
+  #   merge of the base into the change request. Qory Apiary does not set it.
+  # - The source role of a description may have change_nouns, the integration's words for
+  #   a change request of each of its change_kinds.
   test "the vendored contracts are the commits their refs name" do
     for {dir, ref} <- [
           {"provisioner/v1", "f00e38ad03578241f5b177c817866761c00d9930"},
-          {"run/v1", "4878906e9f0d1c84a1d94db5c72e90a00327c5ba"},
+          {"run/v1", "25f0a6aed2fa6c9766c1d0c28555bc2ae7e2ab52"},
           {"explore/v1", "4ad23d9c3dac160af283e95c184a1b11db293074"},
           {"diagnostics/v1", "50f713b53be4082dc102e8d684856b0ba51dae71"},
-          {"integration/v1", "4878906e9f0d1c84a1d94db5c72e90a00327c5ba"}
+          {"integration/v1", "25f0a6aed2fa6c9766c1d0c28555bc2ae7e2ab52"}
         ] do
       assert File.read!(Path.join([@vendored, dir, ".contract-ref"])) == ref <> "\n", dir
     end
@@ -208,17 +221,17 @@ defmodule Apiary.Dispatches.WireTest do
     count = &(fixtures |> Path.join(&1) |> Path.wildcard() |> length())
 
     counts = %{
-      "documents" => 46,
-      "next-session-request" => 6,
-      "next-session-answer" => 9,
+      "documents" => 47,
+      "next-session-request" => 13,
+      "next-session-answer" => 10,
       "next-session-refusal" => 9,
       "outcome" => 29,
       "findings" => 5,
       "findings-post" => 12,
       "findings-post-answer" => 2,
       "findings-refusal" => 5,
-      "invalid" => 244,
-      "closed" => 45,
+      "invalid" => 260,
+      "closed" => 48,
       "check" => 11
     }
 
@@ -245,15 +258,15 @@ defmodule Apiary.Dispatches.WireTest do
     end
   end
 
-  test "the run contract that saves a harness document is the copy at 4878906e" do
+  test "the run contract that saves a harness document is the copy at 25f0a6ae" do
     lib = Path.expand("../../../lib/apiary/stacks", __DIR__)
 
     assert File.read!(Path.join(lib, ".contract-ref")) ==
-             "4878906e9f0d1c84a1d94db5c72e90a00327c5ba\n"
+             "25f0a6aed2fa6c9766c1d0c28555bc2ae7e2ab52\n"
 
     assert :crypto.hash(:sha256, File.read!(Path.join(lib, "documents.schema.json")))
            |> Base.encode16(case: :lower) ==
-             "456bf8c204e2f18d6141a0ead820e0e67fac50bf60362a6b8aa5d566b3eeb612"
+             "b93cb528fe8ca2d00996121d7680d3d087a0942d965e0e86990b1093d8657ba4"
   end
 
   @tag :contract

@@ -33,8 +33,9 @@ defmodule Apiary.Integrations.DescriptionTest do
                   example-source-apply-basic.json
                   example-source-apply-bearer.json example-source-apply-header.json
                   example-source-apply-methods.json
-                  example-source-change-kinds.json example-source-comments.json
-                  example-source-guide.json example-source-targets.json example-tracker.json github.json
+                  example-source-change-kinds.json example-source-change-nouns.json
+                  example-source-comments.json
+                  example-source-events.json example-source-guide.json example-source-targets.json example-tracker.json github.json
                   unknown-role.json)
 
       for name <- names, do: assert({:ok, %Description{}} = parse_fixture(name), name)
@@ -42,7 +43,7 @@ defmodule Apiary.Integrations.DescriptionTest do
 
     test "every refused fixture is refused, those a reader refuses included" do
       names = fixture_names("invalid/*.json") ++ fixture_names("refused-by-reader/*.json")
-      assert length(names) == 184
+      assert length(names) == 216
 
       for name <- names do
         assert {:error, {:description_invalid, _}} = parse_fixture(name), name
@@ -53,7 +54,7 @@ defmodule Apiary.Integrations.DescriptionTest do
     # a closed copy of the schema, which the tests of qoryai/integrations use, refuses these.
     test "a fixture that only a closed copy of the schema refuses is read" do
       names = fixture_names("closed/*.json")
-      assert length(names) == 15
+      assert length(names) == 17
 
       for name <- names, do: assert({:ok, %Description{}} = parse_fixture(name), name)
     end
@@ -70,7 +71,7 @@ defmodule Apiary.Integrations.DescriptionTest do
 
     test "a source role is refused where the schema refuses its shape" do
       names = fixture_names("invalid/description-source-*.json")
-      assert length(names) == 66
+      assert length(names) == 94
 
       for {name, kind, location} <- [
             {"arabic-letter-mark", :pattern, "#/roles/source/access"},
@@ -122,7 +123,41 @@ defmodule Apiary.Integrations.DescriptionTest do
             {"apply-methods-duplicate", :uniqueItems, "#/roles/source/apply/0/methods"},
             {"apply-methods-lower-case", :enum, "#/roles/source/apply/0/methods/0"},
             {"apply-methods-unknown", :enum, "#/roles/source/apply/0/methods/0"},
-            {"apply-methods-string", :type, "#/roles/source/apply/0/methods"}
+            {"apply-methods-string", :type, "#/roles/source/apply/0/methods"},
+            {"event-kinds-33-items", :maxItems, "#/roles/source/event_kinds"},
+            {"event-kinds-65-characters", :maxLength, "#/roles/source/event_kinds/0/kind"},
+            {"event-kinds-empty", :minItems, "#/roles/source/event_kinds"},
+            {"event-kinds-item-string", :type, "#/roles/source/event_kinds/0"},
+            {"event-kinds-label-101-characters", :maxLength,
+             "#/roles/source/event_kinds/0/label"},
+            {"event-kinds-label-bidirectional-control", :pattern,
+             "#/roles/source/event_kinds/0/label"},
+            {"event-kinds-label-empty", :minLength, "#/roles/source/event_kinds/0/label"},
+            {"event-kinds-label-line-break", :pattern, "#/roles/source/event_kinds/0/label"},
+            {"event-kinds-label-number", :type, "#/roles/source/event_kinds/0/label"},
+            {"event-kinds-label-spaces", :pattern, "#/roles/source/event_kinds/0/label"},
+            {"event-kinds-string", :type, "#/roles/source/event_kinds"},
+            {"event-kinds-trailing-dot", :pattern, "#/roles/source/event_kinds/0/kind"},
+            {"event-kinds-upper-case", :pattern, "#/roles/source/event_kinds/0/kind"},
+            {"event-kinds-without-kind", :required, "#/roles/source/event_kinds/0"},
+            {"event-kinds-without-label", :required, "#/roles/source/event_kinds/0"},
+            {"change-nouns-17-kinds", :maxProperties, "#/roles/source/change_nouns"},
+            {"change-nouns-33-characters", :maxLength,
+             "#/roles/source/change_nouns/pull-request/one"},
+            {"change-nouns-double-space", :pattern,
+             "#/roles/source/change_nouns/pull-request/one"},
+            {"change-nouns-empty", :minLength, "#/roles/source/change_nouns/pull-request/other"},
+            {"change-nouns-kind-65-characters", :propertyNames, "#/roles/source/change_nouns"},
+            {"change-nouns-kind-upper-case", :propertyNames, "#/roles/source/change_nouns"},
+            {"change-nouns-leading-hyphen", :pattern,
+             "#/roles/source/change_nouns/pull-request/one"},
+            {"change-nouns-no-members", :minProperties, "#/roles/source/change_nouns"},
+            {"change-nouns-no-other", :required, "#/roles/source/change_nouns/pull-request"},
+            {"change-nouns-upper-case", :pattern, "#/roles/source/change_nouns/pull-request/one"},
+            {"change-nouns-without-change-kinds", :dependentRequired, "#/roles/source"},
+            {"change-nouns-work-item", :not, "#/roles/source/change_nouns/pull-request/one"},
+            {"change-nouns-work-items-hyphen", :not,
+             "#/roles/source/change_nouns/pull-request/other"}
           ] do
         name = "invalid/description-source-#{name}.json"
         assert name in names
@@ -134,6 +169,10 @@ defmodule Apiary.Integrations.DescriptionTest do
     test "a fixture a reader refuses is refused for its cause" do
       assert fixture_names("refused-by-reader/*.json") == [
                "refused-by-reader/description-member-repeated.json",
+               "refused-by-reader/description-source-change-nouns-kind-not-listed.json",
+               "refused-by-reader/description-source-change-nouns-second-kind-not-listed.json",
+               "refused-by-reader/description-source-event-kinds-same-item.json",
+               "refused-by-reader/description-source-event-kinds-same-kind.json",
                "refused-by-reader/description-string-invalid-utf-8.json",
                "refused-by-reader/description-string-lone-surrogate.json"
              ]
@@ -144,6 +183,35 @@ defmodule Apiary.Integrations.DescriptionTest do
       for name <- ~w(invalid-utf-8 lone-surrogate) do
         assert parse_fixture("refused-by-reader/description-string-#{name}.json") ==
                  {:error, {:description_invalid, [:not_json]}}
+      end
+
+      # A key of change_nouns that change_kinds does not list: the first, in key order.
+      for {name, kind} <- [
+            {"kind-not-listed", "pull-request"},
+            {"second-kind-not-listed", "price-change"}
+          ] do
+        assert parse_fixture("refused-by-reader/description-source-change-nouns-#{name}.json") ==
+                 {:error,
+                  {:description_invalid,
+                   [
+                     change_noun_not_listed:
+                       "List the kind \"#{kind}\" in change_kinds of the source role, or " <>
+                         "remove it from change_nouns: change_nouns has nouns only for kinds " <>
+                         "that change_kinds lists."
+                   ]}},
+               name
+      end
+
+      # The same kind in two items of event_kinds, whether the labels differ or not.
+      for name <- ~w(same-item same-kind) do
+        assert parse_fixture("refused-by-reader/description-source-event-kinds-#{name}.json") ==
+                 {:error,
+                  {:description_invalid,
+                   [
+                     event_kind_repeated:
+                       "Remove event_kinds[1] of the source role: its kind \"case.replied\" " <>
+                         "is also that of event_kinds[0], and each kind is in one item only."
+                   ]}}
       end
     end
 
@@ -203,6 +271,22 @@ defmodule Apiary.Integrations.DescriptionTest do
                      acme-tracker.json unknown-role.json) do
         assert {:ok, description} = parse_fixture(name)
         assert Description.change_kinds(description) == nil, name
+      end
+    end
+
+    test "the event kinds of a source role: its list, or nil where it lists none" do
+      assert {:ok, sending} = parse_fixture("example-source-events.json")
+
+      assert [
+               %{"kind" => "case.replied", "label" => "When a customer replies"},
+               %{"kind" => "change.conflicted"} | _rest
+             ] = Description.event_kinds(sending)
+
+      assert length(Description.event_kinds(sending)) == 6
+
+      for name <- ~w(example-source-change-kinds.json acme-tracker.json unknown-role.json) do
+        assert {:ok, description} = parse_fixture(name)
+        assert Description.event_kinds(description) == nil, name
       end
     end
 
@@ -577,8 +661,12 @@ defmodule Apiary.Integrations.DescriptionTest do
     @not_read ~w(
       /links /links/# /links/#/system /links/#/template
       /roles/model_provider/key_lifetime_days /roles/model_provider/apis/#/oauth_refresh/scope
+      /roles/source/change_nouns /roles/source/change_nouns/* /roles/source/change_nouns/*/one
+      /roles/source/change_nouns/*/other
       /roles/source/connect /roles/source/credential_scope /roles/source/description
-      /roles/source/disconnect /roles/source/program /roles/source/setup
+      /roles/source/disconnect /roles/source/event_kinds /roles/source/event_kinds/#
+      /roles/source/event_kinds/#/kind /roles/source/event_kinds/#/label
+      /roles/source/program /roles/source/setup
       /roles/source/setup/command /roles/source/setup/help /roles/source/start
     )
 

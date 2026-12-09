@@ -1,0 +1,8 @@
+{
+  "session": 2,
+  "state": "succeeded",
+  "reason": null,
+  "base": "merged",
+  "base_version": "89abcdef0123456789abcdef0123456789abcdef",
+  "must_understand": ["/base_version"]
+}

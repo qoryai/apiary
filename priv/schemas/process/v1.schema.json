@@ -60,6 +60,10 @@
           "description": "Optional, default false. With true, the workflow entries of the stage, those in a loop's body included, run one after the other as sessions of one run, on one machine. Every entry of such a stage has the same machine type, and one access level or `read` beside one other level: a save fails when two entries differ in machine type or the access levels mix in any other way.",
           "type": "boolean"
         },
+        "hands_over": {
+          "description": "The change is handed over for people to review from the first stage with true on. False when left out.",
+          "type": "boolean"
+        },
         "when": {
           "description": "The stage runs only when its condition is met; otherwise the work item passes over it. Not on the first stage: no earlier stage exists to test.",
           "$ref": "#/$defs/condition"

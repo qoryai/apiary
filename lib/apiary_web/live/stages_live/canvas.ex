@@ -92,7 +92,8 @@ defmodule ApiaryWeb.StagesLive.Canvas do
   @doc false
   # view/3 is what the canvas draws for `document` in `mode`: each stage's name, its
   # description (nil for none), its line for a track that skips it (`Words.card_condition/2`,
-  # nil for none), its lanes (`Words.card_lanes/2`), and lines, as text, with `offers`, the
+  # nil for none), its line for the handover for review (`Words.hands_over/1`, nil for
+  # none), its lanes (`Words.card_lanes/2`), and lines, as text, with `offers`, the
   # tracks its gate offers (nil for none). `opts`: `selected`, `people`, `alerts`, `marks`
   # and `selectable`, as the component's attributes.
   def view(document, mode, opts \\ []) when mode in [:edit, :view] do
@@ -124,13 +125,14 @@ defmodule ApiaryWeb.StagesLive.Canvas do
             marks: marks(stage, listed)
           }
           |> put_words(:condition, Words.card_condition(stage, document))
+          |> put_words(:hands_over, Words.hands_over(stage))
           |> put_words(:offers, Words.offers(stage, document))
         end
     }
   end
 
-  # The key of a card's data that a stage with a track or a condition has, and no key for a
-  # stage with none, so that a process with none is drawn as it was.
+  # The key of a card's data that a stage with a track, a condition or the handover mark
+  # has, and no key for a stage with none, so that a process with none is drawn as it was.
   defp put_words(map, _key, nil), do: map
   defp put_words(map, key, text), do: Map.put(map, key, text)
 

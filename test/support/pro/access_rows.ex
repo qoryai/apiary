@@ -183,6 +183,7 @@ defmodule ApiaryPro.AccessRows do
       {:"collection.set_backlog", yes: @owners},
       # The instance's alone, by itself.
       {:"collection.move", yes: []},
+      {:"change_request.hand_over", yes: []},
       {:"model_key.refresh", yes: []},
       {:"workspace_type.edit", yes: [:instance_owner]},
       {:"machine_type.rekey", yes: [:instance_owner]},

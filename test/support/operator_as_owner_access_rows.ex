@@ -237,6 +237,7 @@ defmodule ApiaryPro.OperatorAsOwnerAccessRows do
       {:"adapter.install", yes: []},
       {:"node.install", yes: []},
       {:"collection.move", yes: []},
+      {:"change_request.hand_over", yes: []},
       {:"model_key.refresh", yes: []},
       {:"work_item.read", yes: @all},
       {:"work_item.take_in", yes: @in_operated},

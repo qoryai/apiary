@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://qory.dev/contracts/run/v1/findings.schema.json",
   "title": "Findings",
-  "description": "The body of the 200 answer to GET /v1/runs/<id>/findings: the findings of the run's work item on the run's targets, open ones first, each with its events, and the base of each target. The findings and the bases are those of the current take in of the work item: a take in is one start of the work item in Qory Apiary, and taking the work item in again starts a new take in. A finding is one problem that a reviewer, a check, a criterion, a scenario or a hook raised about a target of the work item. Qory Apiary keeps the findings and mints their ids. An event is one line of a finding's history: the raise, a repeat, a reply, a close, or the action of a person. Events are only added, never changed. A finding that a person closed stays closed: a run that repeats it adds the event repeated_after_person_close. bases has one entry for each target whose base Qory Apiary has stored: the version that the first run of the take in on the target started from. A target with no earlier version has no entry in bases. The schema cannot check that no two findings have the same id, or that no two entries of bases have the same target: Findings.Check in Go does. findings has at most 500 entries, and this contract defines no answer for a work item with more. A reader ignores a member that this schema does not define, unless must_understand lists it. findings-post.schema.json is the body of the request that writes findings, and findings-refusal.schema.json is the body of a refusal.",
+  "description": "The body of the 200 answer to GET /v1/runs/<id>/findings: the findings of the run's work item on the run's targets, open ones first, each with its events, and the base of each target. The findings and the bases are those of the current take in of the work item: a take in is one start of the work item in Qory Apiary, and taking the work item in again starts a new take in. A finding is one problem that a reviewer, a check, a criterion, a scenario or a hook raised about a target of the work item. Qory Apiary keeps the findings and mints their ids. An event is one line of a finding's history: the raise, a repeat, a reply, a close, or the action of a person. Events are only added, never changed. A finding that a person closed stays closed: a run that repeats it adds the event repeated_after_person_close. bases has one entry for each target whose base Qory Apiary has stored: the version that the first run of the take in on the target started from, or the base_version of the newest next-session request that reported base merged. A target with no earlier version has no entry in bases. The schema cannot check that no two findings have the same id, or that no two entries of bases have the same target: Findings.Check in Go does. findings has at most 500 entries, and this contract defines no answer for a work item with more. A reader ignores a member that this schema does not define, unless must_understand lists it. findings-post.schema.json is the body of the request that writes findings, and findings-refusal.schema.json is the body of a refusal.",
   "type": "object",
   "required": [
     "bases",
@@ -10,7 +10,7 @@
   ],
   "properties": {
     "bases": {
-      "description": "The base of each target that has one, at most 20. A target with no earlier version has no entry. A base is written once for each take in of the work item and each target, by the first POST that has it.",
+      "description": "The base of each target that has one, at most 20. A target with no earlier version has no entry. A base is written for each take in of the work item and each target by the first POST that has it. The control plane replaces the stored base when a next-session request reports base merged with a base_version. A POST with any other base that differs from the stored base is refused with 409 base_changed.",
       "type": "array",
       "maxItems": 20,
       "uniqueItems": true,
@@ -80,7 +80,7 @@
           "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/target"
         },
         "base": {
-          "description": "The commit where the work branch of the take in was cut from the target's history. A take in that continues an earlier branch keeps that branch's cut.",
+          "description": "The commit where the work branch of the take in was cut from the target's history, or the base_version of the newest next-session request that reported base merged. A take in that continues an earlier branch keeps that branch's cut.",
           "$ref": "https://qory.dev/contracts/run/v1/documents.schema.json#/$defs/target_version"
         }
       }

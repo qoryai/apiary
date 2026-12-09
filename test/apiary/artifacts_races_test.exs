@@ -339,6 +339,7 @@ defmodule Apiary.ArtifactsRacesTest do
     assert Task.await(withdrawal.task, 15_000) == {:error, {:withdraw, :delivered}}
   end
 
+  @tag needs: :workflow_model
   test "a push and an approval that send a change wait for a collection change's feed counter, each after its work item",
        %{scope: scope, work_item: work_item, run: run} do
     for name <- ~w(pull-request reply) do
