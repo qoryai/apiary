@@ -34,8 +34,8 @@ defmodule Apiary.Adapters.FeedTest do
   # schema accepts, as it ignores a member that it does not define:
   # `changes/unknown-kind.json`, `closed/changes-watch-with-ref.json` and the four
   # `closed/changes-change-request-*.json`. This writer raises on the entries of those
-  # six: it has no entry kind `settings` or `change_request`, and no `ref` on a `watch`
-  # entry.
+  # six: it has no entry kind `settings`, no `ref` on a `watch` entry, and no member on a
+  # `change_request` entry that the contract does not define.
   defp refused_entries do
     Enum.reject(
       fixtures("{closed,invalid}/changes-*.json") ++ ["changes/unknown-kind.json"],
@@ -447,11 +447,8 @@ defmodule Apiary.Adapters.FeedTest do
       ])
 
       # Served with no must_understand, as stored.
-      assert read!(adapter, 0).changes ==
-               [change |> Map.put("handed_over", false) |> Map.delete("must_understand")]
-
-      assert ChangeRequest.validate(Map.put(change, "handed_over", false)) == :ok
-      assert ChangeRequest.validate(Map.put(change, "must_understand", ["/handed_over"])) == :ok
+      assert read!(adapter, 0).changes == [change]
+      assert ChangeRequest.validate(change) == :ok
     end
 
     test "writes only inside a transaction, and only to an adapter's feed", %{adapter: adapter} do

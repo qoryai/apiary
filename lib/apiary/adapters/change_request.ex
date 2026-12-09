@@ -5,12 +5,14 @@ defmodule Apiary.Adapters.ChangeRequest do
   # integrations contract before Qory Apiary writes it.
   #
   # The entry is the `change_request` definition of `changes.schema.json`, vendored under
-  # `priv/contract/integration/`. The schema covers the entry's `change_title` and `text`:
-  # a title of 1 to 256 characters on one line, with no control character, no U+2028 or
+  # `priv/contract/integration/`. The schema covers the entry's `title` and `text`: a
+  # title of 1 to 256 characters on one line, with no control character, no U+2028 or
   # U+2029, no format character other than U+200C and U+200D, and at least one character
-  # that is not a space; a text without U+0000 and of at most 20,000 characters; and a
-  # `data` that is a JSON object. A text with a `<!-- qory:start -->` line is valid: the
-  # kind that needs the marker rule states it, not the envelope.
+  # that is not a space; a text without U+0000 and of at most 20,000 characters; a
+  # `handed_over` that is required, true or false; a `must_understand`, where the entry
+  # has one, of pointers to members that the contract defines; and a `data` that is a
+  # JSON object. A text with a `<!-- qory:start -->` line is valid: the kind that needs
+  # the marker rule states it, not the envelope.
   #
   # The contract also bounds `data` at 786,432 bytes (768 KiB) serialized, which no schema
   # can count: `validate/1` counts it as `Jason.encode!/1` writes it, and returns
