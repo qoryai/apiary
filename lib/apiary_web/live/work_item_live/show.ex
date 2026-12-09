@@ -1020,6 +1020,16 @@ defmodule ApiaryWeb.WorkItemLive.Show do
      )}
   end
 
+  # A comment's delete question, once open, closes Close's question: one red confirmation
+  # at a time (`confirming?/1`).
+  def handle_event("ask_delete_comment" = event, params, socket) do
+    {:noreply, socket} = Comments.handle_event(event, params, socket)
+
+    if socket.assigns.deleting_comment,
+      do: {:noreply, assign(socket, :asking, nil)},
+      else: {:noreply, socket}
+  end
+
   def handle_event(event, params, socket) when event in @comment_events,
     do: Comments.handle_event(event, params, socket)
 
@@ -1549,7 +1559,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       socket.assigns.can.send and
         Enum.any?(socket.assigns.view.review_comments, &(&1.state == :open))
 
-  defp act("ask_close", _params, socket), do: {:noreply, assign(socket, :asking, :close)}
+  # Close's question closes a comment's delete question: one red confirmation at a time.
+  defp act("ask_close", _params, socket),
+    do: {:noreply, assign(socket, asking: :close, deleting_comment: nil)}
 
   defp act("undo", _params, socket),
     do: done(socket, WorkItems.undo(scope(socket), socket.assigns.row))

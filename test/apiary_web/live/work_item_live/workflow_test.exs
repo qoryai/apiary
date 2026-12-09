@@ -6885,6 +6885,34 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       render_click(view, "cancel_question", %{})
       assert filled(view) == ["work-item-composer-0-go"]
     end
+
+    test "opening one closes the other: one red button at a time", %{conn: conn, scope: scope} do
+      work_item = at_build(scope, :running)
+      {:ok, comment} = WorkItems.comment(scope, work_item, "Wrong work item.")
+      line = "#work-item-thread-#{comment.public_id}"
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/thread")
+
+      red = fn ->
+        view
+        |> render()
+        |> LazyHTML.from_document()
+        |> LazyHTML.query(".btn-error")
+        |> Enum.flat_map(&LazyHTML.attribute(&1, "id"))
+      end
+
+      # Delete comment, then Close work item: Close's question alone.
+      view |> element("#{line}-delete") |> render_click()
+      assert red.() == ["#{String.trim_leading(line, "#")}-confirm-go"]
+
+      view |> element("#work-item-head-close") |> render_click()
+      assert red.() == ["work-item-close-go"]
+      assert filled(view) == []
+
+      # Close work item, then Delete comment: the comment's question alone.
+      view |> element("#{line}-delete") |> render_click()
+      assert red.() == ["#{String.trim_leading(line, "#")}-confirm-go"]
+      assert filled(view) == []
+    end
   end
 
   describe "the Explore tab at Confirm" do
