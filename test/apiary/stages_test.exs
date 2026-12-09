@@ -779,7 +779,7 @@ defmodule Apiary.StagesTest do
              ] = Stages.runs(work_item)
 
       assert Map.keys(run) |> Enum.sort() ==
-               ~w(attempt end_cause ended_at id of paused round stage_id started_at status take_in verdict workflow)a
+               ~w(attempt end_cause ended_at id loop_entry of paused process_version_id proposal round stage_entry stage_id started_at status stopped stored_verdict take_in verdict waits workflow)a
 
       public_id = work_item.public_id
       assert_receive {:stage_changed, ^public_id}
@@ -861,7 +861,8 @@ defmodule Apiary.StagesTest do
       points = [stored_no("proposal")]
       assert %Escalation{cause: :check_failed, round: 1, points: ^points} = escalation(work_item)
 
-      assert %{verdict: :passed} = hd(Stages.runs(work_item))
+      # A stored verdict that passed, from a run that ended normally.
+      assert %{verdict: :passed, proposal: false, stopped: false} = hd(Stages.runs(work_item))
     end
 
     test "a run that pushed no proposal and changes-requested escalates check_failed", %{
@@ -885,7 +886,7 @@ defmodule Apiary.StagesTest do
       assert %Escalation{cause: :run_stopped, round: 1, points: [@no_verdict]} =
                escalation(work_item)
 
-      assert %{verdict: nil} = hd(Stages.runs(work_item))
+      assert %{verdict: nil, stopped: true} = hd(Stages.runs(work_item))
     end
 
     test "a proposal with no verdict goes on to the gate, and Confirm moves the work item on",
@@ -897,7 +898,9 @@ defmodule Apiary.StagesTest do
       assert versions(work_item, "verdict") == []
       assert [%{number: 1}] = versions(work_item, "proposal")
       assert %{status: :confirm} = Explore.current(work_item, DateTime.utc_now())
-      assert %{verdict: :passed} = hd(Stages.runs(work_item))
+
+      # The verdict is the proposal: the run stored none, and it ended normally.
+      assert %{verdict: :passed, proposal: true, stopped: false} = hd(Stages.runs(work_item))
 
       assert {:ok, %WorkItem{stage_id: @shape}} = WorkItems.confirm(scope, work_item, 1)
     end
@@ -984,7 +987,7 @@ defmodule Apiary.StagesTest do
                  escalation(work_item)
 
         assert text =~ "The run stopped: "
-        assert %{verdict: nil} = hd(Stages.runs(work_item))
+        assert %{verdict: nil, stopped: true} = hd(Stages.runs(work_item))
       end
     end
 

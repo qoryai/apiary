@@ -61,7 +61,7 @@ import {
   sameOrder,
 } from "./hooks/stages_canvas"
 import {singleKeys} from "./hooks/shortcuts"
-import {stageCard} from "./stage_card"
+import {outsideCard, stageCard} from "./stage_card"
 
 // The class on <html> while a canvas has Focus (app.css).
 const FOCUS_CLASS = "q-canvas-focus"
@@ -106,7 +106,10 @@ const AddNode = memo(({data}) => {
   )
 })
 
-const nodeTypes = {stage: StageCard, add: AddNode}
+// The box of the standalone workflows, on a work item's Executions tab.
+const OutsideNode = memo(({data}) => outsideCard(h, {data}))
+
+const nodeTypes = {stage: StageCard, add: AddNode, outside: OutsideNode}
 
 const theme = () =>
   (document.documentElement.dataset.theme || "").includes("dark") ? "dark" : "light"
@@ -183,13 +186,15 @@ function Flow({initial, words, push, subscribe, el}) {
     [size, length, span, viewport.zoom],
   )
 
-  // Once React Flow measures a card whose height differs from the one used, the cards
-  // under it move to their places.
+  // Once React Flow measures a card, or the box of standalone workflows, whose height
+  // differs from the one used, the nodes under it move to their places and the column's
+  // length follows: a box whose list of runs opens grows the column.
   useEffect(() => {
     const measured = {}
     for (const node of nodes) {
       const height = node.measured?.height
-      if (isStage(node) && height && heights.current[node.id] !== height) measured[node.id] = height
+      const sized = isStage(node) || node.type === "outside"
+      if (sized && height && heights.current[node.id] !== height) measured[node.id] = height
     }
     if (Object.keys(measured).length === 0) return
     heights.current = {...heights.current, ...measured}

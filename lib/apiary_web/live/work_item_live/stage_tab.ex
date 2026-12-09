@@ -65,17 +65,16 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
     end
   end
 
-  # record?/3 is whether a stage's tab has the record block (`foot_record/1`), with the
-  # stage's `runs`, its `artifacts` and the `skips` the block lists (those the table of
-  # entries does not). Every tab has it but during a first run with no output, and but where
-  # the stage has no run, no skip to list and no artifact, which would leave it empty.
-  @spec record?([map], [map], [map]) :: boolean
-  def record?(runs, artifacts, skips \\ [])
-  def record?([], artifacts, skips), do: skips != [] or artifacts != []
+  # record?/2 is whether a stage's tab has the record block (`foot_record/1`), with the
+  # stage's `runs` and its `artifacts`. Every tab has it but during a first run with no
+  # output, and but where the stage has no run and no artifact, which would leave it
+  # empty.
+  @spec record?([map], [map]) :: boolean
+  def record?([], artifacts), do: artifacts != []
 
-  def record?([%{place: place}], [], _skips) when place in [:queued, :running], do: false
+  def record?([%{place: place}], []) when place in [:queued, :running], do: false
 
-  def record?(_runs, _artifacts, _skips), do: true
+  def record?(_runs, _artifacts), do: true
 
   # folded?/4 is whether a tab's runs fold lists every run of `flow` (`flow.runs`, the
   # stage runs of the take in), with `run`, the take in's latest run, and `earlier_runs`
@@ -106,14 +105,11 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   #
   #   * `stage`: the tab's stage, on a stage tab, else nil;
   #   * `runs`: the stage's runs of the take in, oldest first;
-  #   * `skips`: the stage's workflow entries the runner passed over in the take in;
-  #   * `entries`: the rows of the table of the stage's entries, where it has a skip
-  #     (`entries/3`);
   #   * `proposal_version`: on the tab of Shape, passed over whole, the number of the proposal
   #     version that Explore's approval lists (`proposal_version/3`), else nil;
   #   * `passed_over`: the record of the runner passing the stage over whole in the take in
   #     (`Apiary.Stages.stage_skips/1`), nil for none;
-  #   * `take_ins`: the earlier take ins with the stage's runs and skips, each with its
+  #   * `take_ins`: the earlier take ins with the stage's runs, each with its
   #     `place` among all of them, from 1;
   #   * `questions`: the questions that the Questions tab groups under the stage, whether open
   #     or closed (`question_groups/3`); `waiting`, whether the tab is the current stage's
@@ -135,8 +131,6 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
     %{
       stage: nil,
       runs: [],
-      skips: [],
-      entries: [],
       passed_over: nil,
       proposal_version: nil,
       take_ins: read.earlier_take_ins,
@@ -167,15 +161,13 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
     view(flow, read.item.run, stage, read)
   end
 
-  defp view(flow, _run, nil, read) do
+  defp view(_flow, _run, nil, read) do
     %{
       stage: nil,
       runs: read.earlier_runs,
-      skips: Map.get(flow, :skips, []),
-      entries: [],
       passed_over: nil,
       proposal_version: nil,
-      take_ins: Enum.map(read.earlier_take_ins, &with_skips(&1, flow, nil)),
+      take_ins: read.earlier_take_ins,
       questions: read.questions,
       waiting: nil,
       questions_version: read.questions_version,
@@ -199,8 +191,6 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
     %{
       stage: stage,
       runs: runs,
-      skips: Enum.filter(Map.get(flow, :skips, []), &(&1.stage_id == stage.id)),
-      entries: entries(flow, stage, Map.get(flow, :skips, [])),
       passed_over: passed_over,
       proposal_version: proposal_version(flow, stage, passed_over),
       take_ins: take_ins(flow, stage, read.earlier_take_ins),
@@ -289,86 +279,26 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   defp proposal_version(_flow, _stage, _passed_over), do: nil
 
   @doc """
-  entries/3 is the rows of the table of a stage's workflow entries on its tab, in the order
-  of the stage's sequence, for a work item on a track and a stage with at least one entry
-  the runner passed over in the take in (`skips`, `Apiary.Stages.skips/1`); `[]` for any
-  other stage, for Explore's, and for a stage where a workflow occurs twice in the sequence.
-  Each row is `%{item:, kind:, name:, note:, rounds:, attempt:, shows:, skip:}`: `item` the
-  entry as the document has it (a workflow entry, or a loop with its body), `kind` `:entry`
-  or `:loop`, `name` the entry's name, else its workflow, `note` the workflow under a name
-  that differs from it, or a loop's workflows, `rounds` a loop's limit, `attempt` and `shows`
-  those of the newest run of the entry among `flow.runs` (nil for none), and `skip` the
-  record of the runner passing the entry over, nil for none. Every entry of a loop's body
-  that was passed over has a record, so the loop's `skip` is the first of them.
+  gate_passed?/3 is whether the gate of `stage` has passed for the work item `row`: the
+  work item went on past the stage (`flow.stages`, `at: :done`), the stage ran (not
+  passed over whole), and an approval at its gate passed it in the take in
+  (`Apiary.Stages.gate_approved?/2`), not a member's move. Only a gate that needs no
+  member (`kind` `none`) says it approved, so any other reads nothing and is false.
   """
-  @spec entries(map, map, [map]) :: [map]
-  def entries(flow, stage, skips) do
-    skips = Enum.filter(skips, &(&1.stage_id == stage.id))
-    runs = Enum.filter(Map.get(flow, :runs, []), &(&1.stage_id == stage.id))
-
-    # A record of a skipped entry has no position: where a workflow occurs twice in the
-    # sequence, its row cannot tell which entry a run or a record belongs to.
-    if skips == [] or is_nil(Map.get(flow, :track)) or stage.id == flow.explore_id or
-         repeats?(stage.sequence) do
-      []
-    else
-      for {item, index} <- Enum.with_index(stage.sequence),
-          row = entry(item, index, stage, runs, skips) do
-        row
-      end
-    end
+  @spec gate_passed?(map, map, struct) :: boolean
+  def gate_passed?(flow, %{gate: %{"kind" => "none"}} = stage, row) do
+    Enum.any?(
+      Map.get(flow, :stages, []),
+      &(&1.id == stage.id and &1[:at] == :done and &1[:not_run] != true)
+    ) and Apiary.Stages.gate_approved?(row, stage.id)
   end
 
-  defp repeats?(sequence) do
-    names =
-      Enum.flat_map(sequence, fn
-        %{"loop" => %{"body" => body}} -> for %{"workflow" => name} <- body, do: name
-        %{"workflow" => name} -> [name]
-        _item -> []
-      end)
-
-    length(names) != length(Enum.uniq(names))
-  end
-
-  defp entry(%{"loop" => %{"body" => body} = loop} = item, index, stage, runs, skips) do
-    workflows = for %{"workflow" => workflow} <- body, do: workflow
-    newest = newest_run(runs, workflows)
-
-    %{
-      item: item,
-      kind: :loop,
-      name: nil,
-      note: Enum.join(workflows, ", "),
-      rounds: Runner.rounds(%{"sequence" => stage.sequence}, index) || loop["rounds"],
-      attempt: newest && newest.attempt,
-      shows: newest && newest.shows,
-      skip: Enum.find(skips, &(&1.workflow in workflows))
-    }
-  end
-
-  defp entry(%{"workflow" => workflow} = item, _index, _stage, runs, skips) do
-    name = item["name"]
-    newest = newest_run(runs, [workflow])
-
-    %{
-      item: item,
-      kind: :entry,
-      name: if(is_binary(name) and name != "", do: name, else: workflow),
-      note: if(is_binary(name) and name not in ["", workflow], do: workflow),
-      rounds: nil,
-      attempt: newest && newest.attempt,
-      shows: newest && newest.shows,
-      skip: Enum.find(skips, &(&1.workflow == workflow))
-    }
-  end
-
-  defp entry(_item, _index, _stage, _runs, _skips), do: nil
+  def gate_passed?(_flow, _stage, _row), do: false
 
   @doc """
   runs_on_track?/2 is whether `stage` has a workflow entry that runs on the track the work
   item is on (`flow.track`, `Apiary.Stages.track/1`): an entry, in a loop or not, whose
-  conditions on a track are all met, as the Workflows table words it ("Runs on Standard
-  only"). For a work item on a track it is false where every workflow entry of the stage
+  conditions on a track are all met. For a work item on a track it is false where every workflow entry of the stage
   has a condition on the track that is not met, and where the stage has no workflow entry.
   For a work item on no track it is true. Only the conditions on a track count here: the
   page does not read which inputs count, so a condition on an input stops no entry.
@@ -429,10 +359,6 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   def fast_track?(%{track: %{id: "fast-track"}}), do: true
   def fast_track?(_flow), do: false
 
-  # The newest of `runs` (the stage's runs of the take in, `Workflow.page/2`'s `runs`,
-  # newest first) of one of `workflows`; nil for none.
-  defp newest_run(runs, workflows), do: Enum.find(runs, &(&1.workflow in workflows))
-
   # The stage of a run, a question or a version: one with none belongs to Explore.
   defp stage_of(row, flow), do: Map.get(row, :stage_id) || flow.explore_id
 
@@ -442,20 +368,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
     for {take_in, place} <- Enum.with_index(take_ins, 1),
         runs = runs(flow, stage, take_in.runs),
         runs != [] do
-      take_in |> Map.put(:runs, runs) |> Map.put(:place, place) |> with_skips(flow, stage.id)
+      take_in |> Map.put(:runs, runs) |> Map.put(:place, place)
     end
-  end
-
-  # The take in with the workflow entries the runner passed over in it, of the stage
-  # `stage_id`, or of every stage for nil (`Apiary.Stages.earlier_skips/1`).
-  defp with_skips(take_in, flow, stage_id) do
-    skips =
-      for skip <- Map.get(flow, :earlier_skips, []),
-          skip.take_in == take_in[:take_in],
-          stage_id in [nil, skip.stage_id],
-          do: skip
-
-    Map.put(take_in, :skips, skips)
   end
 
   # The questions of `stage`: those that the Questions tab groups under it, in every state

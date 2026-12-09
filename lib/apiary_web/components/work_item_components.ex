@@ -2265,6 +2265,10 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: nil,
     doc: "the Questions tab, `/work/:number/questions`; nil for no Questions tab"
 
+  attr :executions_path, :string,
+    default: nil,
+    doc: "the Executions tab, `/work/:number/executions`; nil for no Executions tab"
+
   attr :open_questions, :integer, default: 0, doc: "the open questions, counted on the tab"
   attr :thread_path, :string, required: true, doc: "the Thread, `/work/:number/thread`"
   attr :comment_count, :integer, default: 0, doc: "people's comments in the Thread"
@@ -2295,6 +2299,14 @@ defmodule ApiaryWeb.WorkItemComponents do
         icon={if stage.key == :explore, do: "hero-light-bulb", else: "hero-clipboard-document-list"}
       >
         {stage.name}
+      </:tab>
+      <:tab
+        :if={@executions_path}
+        key={:executions}
+        patch={@executions_path}
+        icon="hero-rectangle-group"
+      >
+        {gettext("Executions")}
       </:tab>
       <:tab
         :if={@questions_path}
@@ -2704,14 +2716,9 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :work_item, :map, required: true, doc: "the work item, with its latest run as `:run`"
   attr :runs, :list, default: [], doc: "the stage's runs of the take in, oldest first"
 
-  attr :skips, :list,
-    default: [],
-    doc:
-      "the stage's workflow entries the runner passed over in the take in (`Apiary.Stages.skips/1`)"
-
   attr :take_ins, :list,
     default: [],
-    doc: "the earlier take ins with the stage's runs and the entries the runner passed over"
+    doc: "the earlier take ins with the stage's runs"
 
   attr :sessions, :map,
     default: %{},
@@ -2739,14 +2746,10 @@ defmodule ApiaryWeb.WorkItemComponents do
     doc:
       "on the tab of Shape, passed over whole, the number of the proposal version that Explore's approval lists (`ApiaryWeb.WorkItemLive.StageTab.view/3`); nil for none"
 
-  attr :entries, :list,
-    default: [],
+  attr :gate_passed, :boolean,
+    default: false,
     doc:
-      "the rows of the table of the stage's workflow entries (`ApiaryWeb.WorkItemLive.StageTab.entries/3`); [] for no table"
-
-  attr :document, :map,
-    default: %{},
-    doc: "the process version's document, for the words of an entry's condition"
+      "whether the stage's gate has passed (`ApiaryWeb.WorkItemLive.StageTab.gate_passed?/3`): only then does a gate that needs no member say it approved"
 
   attr :track_line, :map,
     default: nil,
@@ -2942,15 +2945,6 @@ defmodule ApiaryWeb.WorkItemComponents do
           )}
         </p>
       </section>
-      <.entries_frame
-        :if={@entries != []}
-        id={"#{@id}-entries"}
-        stage={@stage}
-        entries={@entries}
-        runs={@runs}
-        document={@document}
-        track_line={@track_line}
-      />
       <.run_line :if={@running} id={"#{@id}-run"} run={@run} now={@now} cancel={@cancel} />
       <.stage_wait
         :if={@running}
@@ -2970,6 +2964,12 @@ defmodule ApiaryWeb.WorkItemComponents do
           question_numbers={@question_numbers}
         />
       </div>
+      <.gate_lines
+        id={"#{@id}-entries"}
+        stage={@stage}
+        track_line={@track_line}
+        gate_passed={@gate_passed}
+      />
       <.tab_outputs
         id={@id}
         outputs={@people_outputs}
@@ -3068,8 +3068,6 @@ defmodule ApiaryWeb.WorkItemComponents do
         id="work-item-record"
         number={@work_item.number}
         runs={@runs}
-        skips={@skips}
-        outside={@entries == []}
         sessions={@sessions}
         sequences={@sequences}
         sequence={@stage[:sequence] || []}
@@ -3237,26 +3235,22 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   attr :id, :string, required: true
   attr :stage, :map, required: true
-  attr :entries, :list, required: true, doc: "`ApiaryWeb.WorkItemLive.StageTab.entries/3`"
-  attr :runs, :list, required: true, doc: "the stage's runs of the take in, oldest first"
-  attr :document, :map, required: true
   attr :track_line, :map, default: nil
+  attr :gate_passed, :boolean, default: false
 
-  # The stage's workflow entries in the order of its sequence, each with its state and why:
-  # a run's attempt and the condition of the entry, or the condition or the reason that the
-  # runner passed it over (`Apiary.Stages.skips/1`). Under the table, a gate that needs no
-  # member says so.
-  defp entries_frame(assigns) do
+  # The lines beside the stage's outputs: the track the work item is on, where an approval
+  # at a gate chose it; and once a gate that needs no member has passed, that it approved
+  # with no member.
+  defp gate_lines(assigns) do
     assigns =
-      assign(assigns, rows: Enum.map(assigns.entries, &entry_row(&1, assigns)))
+      assign(assigns,
+        track?: assigns.track_line != nil and assigns.track_line.gate != nil,
+        none?: assigns.gate_passed and assigns.stage.gate["kind"] == "none"
+      )
 
     ~H"""
-    <section id={@id} class="q-xp-frame" aria-labelledby={"#{@id}-h"}>
-      <div class="q-xp-frame-h">
-        <.icon name="hero-bars-3-bottom-left" class="q-xp-frame-i size-4" />
-        <h2 id={"#{@id}-h"} class="q-xp-frame-t">{gettext("Workflows")}</h2>
-      </div>
-      <p :if={@track_line && @track_line.gate} id={"#{@id}-track"} class="q-xp-cap">
+    <div :if={@track? or @none?} id={@id}>
+      <p :if={@track?} id={"#{@id}-track"} class="q-xp-cap">
         <.icon name="hero-information-circle-micro" class="q-xp-cap-i size-3.5" />
         <span>
           {gettext("Track: %{track}, approved at %{gate}'s gate",
@@ -3265,92 +3259,14 @@ defmodule ApiaryWeb.WorkItemComponents do
           )}
         </span>
       </p>
-      <div class="q-xp-body q-xp-entries">
-        <table id={"#{@id}-table"}>
-          <thead>
-            <tr>
-              <th scope="col">{gettext("Workflow")}</th>
-              <th scope="col">{gettext("State")}</th>
-              <th scope="col">{gettext("Why")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr :for={{row, i} <- Enum.with_index(@rows)} id={"#{@id}-row-#{i}"}>
-              <td>
-                <span class="q-xp-entry-name">{row.name}</span>
-                <span :if={row.note} class="q-xp-entry-note">{row.note}</span>
-              </td>
-              <td>
-                <.badge :if={row.state} color={row.state.color}>{row.state.words}</.badge>
-              </td>
-              <td>
-                <span :if={row.why}>{row.why}</span>
-                <.rich :if={row.run} text={attempt_words(row.run)} />
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <p :if={@stage.gate["kind"] == "none"} id={"#{@id}-gate"}>
-          {gettext("Approved without a member: %{stage}'s gate needs no member.",
-            stage: @stage.name
-          )}
-        </p>
-      </div>
-    </section>
+      <p :if={@none?} id={"#{@id}-gate"} class="q-xp-cap">
+        {gettext("Approved without a member: %{stage}'s gate needs no member.",
+          stage: @stage.name
+        )}
+      </p>
+    </div>
     """
   end
-
-  # A row of the table: its name, the workflow under it, its state and why. The run is the
-  # entry's newest, as the fold of runs has it, for the link to its attempt.
-  defp entry_row(entry, %{stage: stage, document: document, runs: runs}) do
-    condition = StagesWords.condition(entry.item, document, stage.id)
-    run = entry.attempt && Enum.find(runs, &(&1[:attempt] == entry.attempt))
-
-    %{
-      name: entry_name(entry),
-      note: entry.note,
-      state: entry_state(entry),
-      why: if(entry.attempt, do: condition, else: why_skipped(entry.skip, condition)),
-      run: run
-    }
-  end
-
-  defp entry_name(%{kind: :loop, rounds: rounds}),
-    do:
-      ngettext("Loop of up to %{rounds} round", "Loop of up to %{rounds} rounds", rounds,
-        rounds: Format.number(rounds)
-      )
-
-  defp entry_name(%{name: name}), do: name
-
-  defp entry_state(%{attempt: attempt, shows: shows}) when is_integer(attempt),
-    do: %{
-      color: if(shows == :passed, do: "success", else: "neutral"),
-      words: entry_state_word(shows)
-    }
-
-  defp entry_state(%{skip: %{}}), do: %{color: "neutral", words: gettext("Not run")}
-  defp entry_state(_entry), do: nil
-
-  # The state words of the table, in sentence case, as the column reads one way. The fold
-  # of runs words the same states in lower case (`StageComponents`).
-  defp entry_state_word(:passed), do: gettext("Passed")
-  defp entry_state_word(:paused), do: gettext("Paused")
-  defp entry_state_word(:failed), do: gettext("Did not pass")
-  defp entry_state_word(:questions), do: gettext("Questions")
-  defp entry_state_word(:queued), do: gettext("Queued")
-  defp entry_state_word(:running), do: gettext("Running")
-  defp entry_state_word(:no_verdict), do: gettext("Ended without a verdict")
-  defp entry_state_word(:undone), do: gettext("Undone")
-
-  # Why an entry did not run: an earlier entry's first attempt that passed, a missing
-  # input, its condition on a track, else what the record of the skip says.
-  defp why_skipped(nil, condition), do: condition
-  defp why_skipped(%{reason: "first_attempt_passed"} = skip, _condition), do: skip_words(skip)
-  defp why_skipped(%{reason: "feedback"} = skip, _condition), do: skip_words(skip)
-  defp why_skipped(%{input: type} = skip, _condition) when is_binary(type), do: skip_words(skip)
-  defp why_skipped(%{track: track} = skip, nil) when is_binary(track), do: skip_words(skip)
-  defp why_skipped(_skip, condition), do: condition
 
   attr :id, :string, required: true
   attr :stage, :map, required: true
@@ -6568,15 +6484,6 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :number, :integer, default: nil, doc: "the work item's number, for `\"open_fold\"`"
   attr :runs, :list, required: true, doc: "the take in's runs, oldest first"
 
-  attr :skips, :list,
-    default: [],
-    doc:
-      "the workflow entries the runner passed over among `runs` (`Apiary.Stages.skips/1`): each a row inside the run of `sessions` it was passed over in, else inside the next run where that run has `sessions`, else before it"
-
-  attr :outside, :boolean,
-    default: true,
-    doc: "whether a skip outside every run of `sessions` has a row; false hides it"
-
   attr :sessions, :map,
     default: %{},
     doc:
@@ -6618,17 +6525,15 @@ defmodule ApiaryWeb.WorkItemComponents do
   # that version, one without a result a fold with what happened; the latest run, a run
   # with nothing to show, and a later stage's run, a row. A run with `sessions` is a fold
   # of them (`shared_run/1`), open for the latest run. A workflow entry the runner passed
-  # over is a row with its workflow and the reason (`skip_row/1`): inside the run of
-  # `sessions` it was passed over in, or in the next run where it has `sessions`
-  # (`record_rows/3`), else before the first run queued after it, where `outside` is
-  # true; the count leaves it out. A proposal the page has
+  # over has no row: the work item's Executions tab shows each stage's workflows. A
+  # proposal the page has
   # not read (`:unread`) is read when its fold opens (`"open_fold"`, with its version). The
   # folds keep the state the reader gave them when the page draws again.
   defp record(assigns) do
     assigns =
       assign(assigns,
         count: length(assigns.runs),
-        rows: record_rows(assigns.runs, assigns.skips, assigns.sessions),
+        rows: record_rows(assigns.runs, assigns.sessions),
         pieces: assigns.pieces || explore_pieces(assigns.proposal),
         verdicts:
           for(%{attempt: n} = run <- assigns.verdicts, is_integer(n), into: %{}, do: {n, run})
@@ -6649,7 +6554,6 @@ defmodule ApiaryWeb.WorkItemComponents do
         </summary>
         <div class="q-xp-inner">
           <%= for {kind, run, i} <- @rows do %>
-            <.skip_row :if={kind == :skip and @outside} id={"#{@id}-skip-#{i}"} skip={run} />
             <.shared_run
               :if={match?({:shared, _rows}, kind)}
               id={"#{@id}-#{run_dom(run)}"}
@@ -6709,109 +6613,20 @@ defmodule ApiaryWeb.WorkItemComponents do
     """
   end
 
-  # The fold's rows, `{kind, row, place}`: each run, one with `sessions` as `{:shared, rows}`
-  # (`shared_rows/2`), and each other skip before the first run whose attempt is after its
-  # `after_attempt`, those after the last run at the end.
-  defp record_rows(runs, skips, sessions) do
-    {inside, skips} = skips_inside(runs, skips, sessions)
-
-    runs =
-      for run <- runs do
-        kind =
-          case Map.get(sessions, run[:id]) do
-            [_ | _] = held -> {:shared, shared_rows(held, Map.get(inside, run[:id], []))}
-            _none -> :run
-          end
-
-        {{run[:attempt] || 0, 1}, kind, run}
+  # The fold's rows, `{kind, run, place}`: each run, one with `sessions` as
+  # `{:shared, rows}`, its sessions in the order they ran, each `{:session, session}`.
+  defp record_rows(runs, sessions) do
+    for {run, i} <- Enum.with_index(runs) do
+      case Map.get(sessions, run[:id]) do
+        [_ | _] = held -> {{:shared, Enum.map(held, &{:session, &1})}, run, i}
+        _none -> {:run, run, i}
       end
-
-    skips = for skip <- skips, do: {{skip.after_attempt, 2}, :skip, skip}
-
-    (runs ++ skips)
-    |> Enum.with_index()
-    |> Enum.sort_by(fn {{key, _kind, _row}, place} -> {key, place} end)
-    |> Enum.with_index()
-    |> Enum.map(fn {{{_key, kind, row}, _place}, i} -> {kind, row, i} end)
-  end
-
-  # The skips inside a run with `sessions`, by its public id: one passed over after the
-  # run's start and before its end, if it ended, else one whose next run it is; and the
-  # other skips, oldest first. Qory Apiary's clock stamps a skip, so the run's window is
-  # that of its sessions' rows (`session_window/2`), not the machine's times.
-  defp skips_inside(runs, skips, sessions) do
-    windows =
-      for %{id: id} = run <- runs,
-          [_ | _] = held <- [Map.get(sessions, id)],
-          do: {id, session_window(run, held)}
-
-    Enum.reduce(Enum.reverse(skips), {%{}, []}, fn skip, {inside, outside} ->
-      held =
-        case Enum.find(windows, &in_window?(skip[:inserted_at], &1)) do
-          {id, _window} -> id
-          nil -> next_shared(runs, skip, sessions)
-        end
-
-      if held,
-        do: {Map.update(inside, held, [skip], &[skip | &1]), outside},
-        else: {inside, [skip | outside]}
-    end)
-  end
-
-  # The window of a run with `held`, its sessions, on Qory Apiary's clock: from when its
-  # first session's row was written to when its last was recorded as ended. For a run
-  # that has not ended, there is no end; for a last session no report ended, the end is
-  # when its row was written. nil where the run has no stamp.
-  defp session_window(run, held) do
-    last = List.last(held)
-
-    case hd(held) do
-      %{stamped_from: %DateTime{} = from} ->
-        {from, if(run[:ended_at], do: last[:stamped_to] || last[:stamped_from])}
-
-      _none ->
-        nil
     end
   end
-
-  # The public id of the first run after the skip's `after_attempt`, where it has
-  # `sessions`; nil for none.
-  defp next_shared(runs, skip, sessions) do
-    case runs
-         |> Enum.filter(&((&1[:attempt] || 0) > skip.after_attempt))
-         |> Enum.min_by(& &1[:attempt], fn -> nil end) do
-      %{id: id} when is_binary(id) -> if match?([_ | _], Map.get(sessions, id)), do: id
-      _none -> nil
-    end
-  end
-
-  defp in_window?(%DateTime{} = at, {_id, {from, to}}),
-    do: DateTime.compare(at, from) != :lt and (is_nil(to) or DateTime.compare(at, to) != :gt)
-
-  defp in_window?(_at, _window), do: false
-
-  # A run's sessions, in the order they ran, with each skip passed over in it before the
-  # first session whose place comes after the skip's (`place/1`): `{:session | :skip, row}`.
-  defp shared_rows(sessions, skips) do
-    {rows, left} =
-      Enum.flat_map_reduce(sessions, skips, fn session, skips ->
-        {before, later} = Enum.split_with(skips, &(place(&1) < place(session)))
-        {Enum.map(before, &{:skip, &1}) ++ [{:session, session}], later}
-      end)
-
-    rows ++ Enum.map(left, &{:skip, &1})
-  end
-
-  # The place of a session or a skip in its stage's sequence: its entry, then, inside a
-  # loop, its round and its entry in the loop's body.
-  defp place(%{stage_entry: entry, loop_entry: loop_entry} = row) when is_integer(loop_entry),
-    do: {entry || 0, row.round || 1, loop_entry}
-
-  defp place(%{stage_entry: entry}), do: {entry || 0, 0, 0}
 
   attr :id, :string, required: true
   attr :run, :map, required: true
-  attr :rows, :list, required: true, doc: "its sessions and skips (`shared_rows/2`)"
+  attr :rows, :list, required: true, doc: "its sessions, each `{:session, session}`"
   attr :open, :boolean, required: true
   attr :stage_run, :map, default: nil
   attr :sequence, :list, required: true
@@ -6819,8 +6634,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :now, :any, required: true
 
   # A run of a stage with `shared_run: true`: a fold whose line is `shared_parts/5`, with a
-  # row for each session (`session_parts/4`) and each workflow passed over in the run, in
-  # the order they ran. Where the stage run stopped on a fault in Qory (`qory_paused?/1`),
+  # row for each session (`session_parts/4`), in the order they ran. Where the stage run stopped on a fault in Qory (`qory_paused?/1`),
   # the session rows read the run as paused, as its line does.
   defp shared_run(assigns) do
     assigns =
@@ -6852,12 +6666,6 @@ defmodule ApiaryWeb.WorkItemComponents do
       </summary>
       <div class="q-xp-inner">
         <%= for {{kind, row}, i} <- Enum.with_index(@rows) do %>
-          <.skip_row
-            :if={kind == :skip}
-            id={"#{@id}-skip-#{i}"}
-            skip={row}
-            round={is_integer(row[:loop_entry]) && row[:round]}
-          />
           <div :if={kind == :session} id={"#{@id}-session-#{row.sequence}"} class="q-xp-runrow">
             <span class="q-xp-parts">
               <%= for part <- session_parts(row, @session_run, @recorded, @now) do %>
@@ -7153,90 +6961,6 @@ defmodule ApiaryWeb.WorkItemComponents do
           type: StageComponents.type_words(type)
         )
   end
-
-  attr :id, :string, required: true
-
-  attr :skip, :map,
-    required: true,
-    doc:
-      "`%{workflow:, input:, track:, negated:}` (and `changed:`, true for a condition on a change), or `%{workflow:, reason:, cause_entry:}`, `reason` `feedback` with `negated` for `{feedback: new}`"
-
-  attr :round, :any, default: nil, doc: "the round of a skip inside a loop, nil for none"
-
-  # A workflow entry the runner passed over: its workflow, with its round inside a loop,
-  # then why it did not run.
-  defp skip_row(assigns) do
-    ~H"""
-    <div id={@id} class="q-xp-runrow">
-      <div class="grid min-w-0 flex-1 gap-0.5">
-        <span class="q-xp-parts">
-          <span class="q-xp-it"><b>{@skip.workflow}</b></span>
-          <span :if={is_integer(@round)} class="q-xp-it">
-            {gettext("round %{round}", round: Format.number(@round))}
-          </span>
-        </span>
-        <span>{skip_words(@skip)}</span>
-      </div>
-    </div>
-    """
-  end
-
-  defp skip_words(%{reason: "first_attempt_passed", cause_entry: entry}),
-    do: gettext("Did not run, because %{entry} passed on its first attempt.", entry: entry)
-
-  defp skip_words(%{reason: "feedback", negated: true} = skip),
-    do:
-      gettext("%{workflow} did not run: a member wrote new feedback.",
-        workflow: skip.workflow
-      )
-
-  defp skip_words(%{reason: "feedback"} = skip),
-    do:
-      gettext("%{workflow} did not run: no member wrote new feedback.",
-        workflow: skip.workflow
-      )
-
-  defp skip_words(%{track: track} = skip) when is_binary(track) do
-    if skip.negated,
-      do:
-        gettext("%{workflow} did not run: it does not run on %{track}.",
-          workflow: skip.workflow,
-          track: skip.track_name
-        ),
-      else:
-        gettext("%{workflow} did not run: it runs on %{track} only.",
-          workflow: skip.workflow,
-          track: skip.track_name
-        )
-  end
-
-  defp skip_words(%{changed: true, negated: true} = skip),
-    do:
-      gettext("%{workflow} did not run: the %{type} changed since it last passed.",
-        workflow: skip.workflow,
-        type: StageComponents.type_words(skip.input)
-      )
-
-  defp skip_words(%{changed: true} = skip),
-    do:
-      gettext("%{workflow} did not run: the %{type} did not change since it last passed.",
-        workflow: skip.workflow,
-        type: StageComponents.type_words(skip.input)
-      )
-
-  defp skip_words(%{negated: true} = skip),
-    do:
-      gettext("%{workflow} did not run: the work item has %{type}.",
-        workflow: skip.workflow,
-        type: StageComponents.type_words(skip.input)
-      )
-
-  defp skip_words(skip),
-    do:
-      gettext("No %{type}: %{workflow} did not run.",
-        type: StageComponents.type_words(skip.input),
-        workflow: skip.workflow
-      )
 
   # The summary's pieces at Explore: the newest proposal's version, where it has a number.
   defp explore_pieces(proposal) do
@@ -8438,9 +8162,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :now, :any, required: true
 
   # The earlier take ins, each folded: who took it in and when, how it ended, how many
-  # runs; inside, its runs, which counted apart from this take in, and the workflow entries
-  # the runner passed over in it (`:skips`), as the record's fold places them
-  # (`record_rows/2`). The proposals of its
+  # runs; inside, its runs, which counted apart from this take in. The proposals of its
   # runs that the page has not read (`:unread`) are read when its fold opens
   # (`"open_fold"`, with its place from 1). The folds keep the state the reader gave them
   # when the page draws again.
@@ -8468,8 +8190,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         </summary>
         <div class="q-xp-inner">
           <p>{gettext("These runs do not count toward the run limit of this take in.")}</p>
-          <%= for {kind, run, k} <- record_rows(take_in.runs, Map.get(take_in, :skips, []), %{}) do %>
-            <.skip_row :if={kind == :skip} id={"#{@id}-#{i}-skip-#{k}"} skip={run} />
+          <%= for {kind, run, _k} <- record_rows(take_in.runs, %{}) do %>
             <%= if kind == :run do %>
               <.run_line id={"#{@id}-#{i}-#{run_dom(run)}"} run={run} now={@now} />
               <.run_body

@@ -8316,26 +8316,16 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       work_item
     end
 
-    test "Verify's tab lists capture-demos with the reason, before verify-a-ticket's run",
+    test "Verify's tab lists verify-a-ticket's run and no row for capture-demos",
          %{conn: conn, scope: scope} do
       work_item = at_verify_gate!(scope, backlog_ticket_fixture(scope))
+      assert [%{workflow: "capture-demos"}] = Stages.skips(work_item)
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/stages/#{@verify}")
 
-      assert has_element?(
-               view,
-               "#work-item-record-skip-0 b",
-               "capture-demos"
-             )
-
-      assert has_element?(
-               view,
-               "#work-item-record-skip-0",
-               "No demo scenarios: capture-demos did not run."
-             )
-
-      assert [skipped, run] = fold_rows(view)
-      assert skipped == "capture-demos"
+      refute view |> element("#work-item-record") |> render() =~ ~r/did not run/i
+      refute render(view) =~ "capture-demos did not run"
+      assert [run] = fold_rows(view)
       assert run =~ ~r/^Attempt 2 \(Run \d+\) · verify-a-ticket · round 1 · passed/
       assert hd(summary(view)) == "1 run"
 
@@ -8343,7 +8333,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#work-item-stage-gate-check-demo-video", "Optional, none")
     end
 
-    test "an earlier take in's fold on Verify's tab lists capture-demos before verify-a-ticket's run",
+    test "an earlier take in's fold on Verify's tab lists its run and no row for capture-demos",
          %{conn: conn, scope: scope} do
       ticket = backlog_ticket_fixture(scope)
       work_item = at_verify_gate!(scope, ticket)
@@ -8353,18 +8343,20 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       work_item = Repo.get!(WorkItem, work_item.id)
       assert work_item.take_in == 2
       assert Stages.skips(work_item) == []
-      assert [%{take_in: 1, workflow: "capture-demos"}] = Stages.earlier_skips(work_item)
+
+      assert [%{take_in: 1, workflow: "capture-demos"}] =
+               Repo.all(
+                 from k in Stages.Skip,
+                   where: k.work_item_id == ^work_item.id and not is_nil(k.workflow)
+               )
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/stages/#{@verify}")
 
       fold = "#work-item-tab-take-ins-1"
-      assert has_element?(view, "#{fold}-skip-0 b", "capture-demos")
-      assert has_element?(view, "#{fold}-skip-0", "No demo scenarios: capture-demos did not run.")
+      refute view |> element("#work-item-tab-take-ins-1") |> render() =~ ~r/did not run/i
       assert has_element?(view, "#{fold}-s", "1 run")
 
-      html = view |> element(fold) |> render()
-      [before_run | _rest] = String.split(html, "verify-a-ticket", parts: 2)
-      assert before_run =~ "did not run."
+      assert has_element?(view, "#{fold} .q-xp-run")
     end
   end
 

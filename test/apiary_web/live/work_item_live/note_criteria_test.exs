@@ -1748,9 +1748,9 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
              )
     end
 
-    # The Workflows table shows where the work item is on a track and the runner passed an
-    # entry over: Fast track skips Shape, and Build's first entry runs on Standard only.
-    test "the Workflows table reads Paused for the run's entry", %{conn: conn, scope: scope} do
+    # On a track, the runs fold reads the paused run as paused: Fast track skips Shape, and
+    # Build's first entry runs on Standard only.
+    test "on a track, the runs fold reads the run paused", %{conn: conn, scope: scope} do
       tracked!(scope)
       work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
       {:ok, _confirmed} = WorkItems.confirm(scope, work_item, 1, track: "fast-track")
@@ -1766,10 +1766,9 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
           ~p"/#{scope.organisation}/#{scope.workspace}/work/#{work_item.number}/stages/#{@build}"
         )
 
-      assert has_element?(view, "#work-item-tab-entries-row-0", "shape-a-ticket")
-      assert has_element?(view, "#work-item-tab-entries-row-0", "Not run")
-      assert has_element?(view, "#work-item-tab-entries-row-1", "plan-the-build")
-      assert has_element?(view, "#work-item-tab-entries-row-1", "Paused")
+      refute view |> element("#work-item-record") |> render() =~ ~r/did not run/i
+      assert [row] = fold_rows(view)
+      assert row =~ "plan-the-build · round 1 · paused"
     end
 
     # At Explore, the stage card and the block "What the run needs from you" are the same

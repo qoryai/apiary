@@ -9,7 +9,7 @@ import assert from "node:assert/strict"
 import {readFileSync} from "node:fs"
 
 import * as canvas from "../hooks/stages_canvas.js"
-import {stageCard} from "../stage_card.js"
+import {outsideCard, stageCard} from "../stage_card.js"
 
 const {
   ADD_SIZE,
@@ -569,4 +569,277 @@ test("there is no \"more\" control and no edge fade: extra stages are reached by
 test("the canvas draws a dotted ground, 20 px apart, 1 px dots", () => {
   const bundle = readFileSync(new URL("../canvas.js", import.meta.url), "utf8")
   assert.match(bundle, /h\(Background, \{variant: "dots", gap: 20, size: 1\}\)/)
+})
+
+// A work item's Executions tab: Build is the current stage, its loop in round 2.
+const ran = {label: "Run 10 · round 1", path: "/o/w/runs/10#prepare-machine-session-3", state: "done", word: "Done"}
+const executions = {
+  editable: false,
+  stages: [
+    {
+      id: "st_b",
+      name: "Build",
+      lanes: [
+        {
+          tracks: null,
+          sequence: [
+            {workflow: "plan-the-build", key: "1"},
+            {
+              loop: "at most 3 rounds",
+              workflows: ["implement-changes", "review-changes"],
+              keys: ["3.0", "3.1"],
+              round: "Round 2 of 3",
+            },
+          ],
+        },
+      ],
+      gate: "No gate",
+      alerts: [],
+      run: {place: "now", word: "Now"},
+      states: {
+        1: {state: "passed", word: "Passed", current: false, runs: []},
+        "3.0": {state: "running", word: "Running", current: true, runs: [ran]},
+        "3.1": {state: "not_reached", word: "Not reached yet", current: false, runs: []},
+      },
+    },
+    {
+      id: "st_c",
+      name: "Release",
+      lanes: [{tracks: null, sequence: []}],
+      gate: "",
+      alerts: [],
+      run: {place: "later", word: "Not reached yet"},
+      states: {},
+    },
+  ],
+  outside: {
+    title: "Standalone workflows",
+    workflows: [
+      {workflow: "triage-review", state: "passed", word: "Passed", current: false, count: "Ran 1 time", runs: [ran]},
+    ],
+  },
+}
+
+const texts = node =>
+  node == null || typeof node !== "object" ? (node == null ? [] : [String(node)]) : node.children.flatMap(texts)
+
+const find = (node, test) => {
+  if (node == null || typeof node !== "object") return null
+  if (test(node)) return node
+  for (const child of node.children) {
+    const found = find(child, test)
+    if (found) return found
+  }
+  return null
+}
+
+const findAll = (node, test) =>
+  node == null || typeof node !== "object"
+    ? []
+    : [...(test(node) ? [node] : []), ...node.children.flatMap(child => findAll(child, test))]
+
+test("on the Executions tab, a stage's place, its workflows' states and a loop's round reach the card as text", () => {
+  const [build, release] = layout(executions).nodes.filter(isStage)
+  assert.deepEqual(build.data.run, {place: "now", word: "Now"})
+  assert.deepEqual(release.data.run, {place: "later", word: "Not reached yet"})
+  assert.deepEqual(build.data.states["3.0"], {
+    state: "running",
+    word: "Running",
+    current: true,
+    runs: [ran],
+  })
+  assert.equal(build.data.lanes[0].sequence[1].round, "Round 2 of 3")
+  // Each step keeps its place in the stage's sequence.
+  assert.equal(build.data.lanes[0].sequence[0].key, "1")
+  assert.deepEqual(build.data.lanes[0].sequence[1].keys, ["3.0", "3.1"])
+  // A click on a workflow reaches the card.
+  assert.deepEqual(build.style, {pointerEvents: "all"})
+  // Elsewhere a card has no place, no states and no round.
+  for (const stage of stages(view)) {
+    assert.equal(stage.data.run, null)
+    assert.equal(stage.data.states, null)
+    assert.equal(stage.style, undefined)
+  }
+  assert.ok(!("round" in stages(view)[0].data.lanes[0].sequence[0]))
+  assert.ok(!("key" in stages(view)[0].data.lanes[0].sequence[0]))
+})
+
+test("the box of the standalone workflows sits under the last stage, centred on the column, and none without it", () => {
+  const {nodes, length} = layout(executions)
+  const box = nodes.find(node => node.type === "outside")
+  const [build, release] = nodes.filter(isStage)
+  const without = layout({...executions, outside: null})
+  // Under Release, the column's gap below it, centred as a card is; the cards do not move.
+  assert.equal(box.position.y, without.length + canvas.GAP.view)
+  assert.equal(box.position.x, CARD_WIDTH / 2)
+  assert.deepEqual(box.origin, [0.5, 0])
+  assert.ok(box.position.y > release.position.y)
+  assert.equal(build.position.x, CARD_WIDTH / 2)
+  assert.deepEqual(
+    without.nodes.filter(isStage).map(node => node.position),
+    [build.position, release.position],
+  )
+  // The column is as long as the cards and the box, so a pan reaches the box.
+  assert.equal(length, box.position.y + canvas.estimateOutside(box.data))
+  assert.deepEqual(box.data.workflows[0], {
+    workflow: "triage-review",
+    count: "Ran 1 time",
+    state: "passed",
+    word: "Passed",
+    current: false,
+    runs: [ran],
+  })
+  assert.equal(box.ariaLabel, "Standalone workflows")
+  assert.equal(layout(executions).edges.length, 1)
+  assert.ok(!without.nodes.some(node => node.type === "outside"))
+})
+
+test("the box's measured height sets the column's length: its list of runs, once open, can be reached", () => {
+  const box = layout(executions).nodes.find(node => node.type === "outside")
+  const open = layout(executions, {outside: 400})
+  assert.equal(open.length, box.position.y + 400)
+  // A narrow canvas pans down to the box's end.
+  const size = {width: 400, height: 300}
+  const [[, top], [, bottom]] = canvas.panExtent(size, open.length, 1)
+  assert.ok(top < 0)
+  assert.ok(bottom >= box.position.y + 400)
+  const end = canvas.fitViewport({x: 0, y: -10000, zoom: 1}, size, open.length)
+  assert.equal(end.y, size.height - canvas.MARGIN_BOTTOM - open.length)
+})
+
+test("on a canvas with cards to edit, no box shows", () => {
+  const editing = layout({...executions, editable: true})
+  assert.ok(!editing.nodes.some(node => node.type === "outside"))
+})
+
+test("a card draws each workflow's state under its name, rings the current one and dashes one not reached yet", () => {
+  const [build] = layout(executions).nodes.filter(isStage)
+  const card = drawn(build.data)
+
+  const box = name =>
+    find(card, node => node.props?.className?.includes("q-step") && texts(node).includes(name))
+  assert.ok(texts(box("plan-the-build")).includes("Passed"))
+  assert.ok(box("implement-changes").props.className.includes("ring-info"))
+  assert.ok(box("review-changes").props.className.includes("border-dashed"))
+  assert.ok(!box("plan-the-build").props.className.includes("border-dashed"))
+
+  // The stage's word beside its name, and the current stage ringed.
+  assert.deepEqual(texts(byKey(card, "name")), ["Build", "Now"])
+  assert.ok(card.props.className.includes("ring-primary"))
+  assert.equal(card.props["data-run"], "now")
+
+  // The loop's round beside its limit; the line is hidden from a screen reader, so the
+  // loop's label has the round.
+  assert.ok(texts(card).includes("· Round 2 of 3"))
+  const group = find(
+    card,
+    node => node.props?.role === "group" && node.props["aria-label"]?.startsWith("at most"),
+  )
+  assert.equal(group.props["aria-label"], "at most 3 rounds · Round 2 of 3")
+
+  // A card elsewhere has no badge.
+  assert.ok(!texts(drawn(stages(view)[1].data)).includes("Now"))
+})
+
+test("a workflow that ran opens the list of its runs, each a link to its place on the run page", () => {
+  const [build] = layout(executions).nodes.filter(isStage)
+  const card = drawn(build.data)
+
+  const details = findAll(card, node => node.type === "details")
+  assert.equal(details.length, 1)
+  assert.ok(texts(details[0]).includes("implement-changes"))
+  const link = find(details[0], node => node.type === "a")
+  assert.equal(link.props.href, "/o/w/runs/10#prepare-machine-session-3")
+  // A LiveView link: the run page opens without reloading the app.
+  assert.equal(link.props["data-phx-link"], "redirect")
+  assert.equal(link.props["data-phx-link-state"], "push")
+  assert.deepEqual(link.children, ["Run 10 · round 1"])
+  assert.ok(texts(details[0]).includes("Done"))
+
+  // A run with no path is its label alone.
+  const plan = {...build.data.states[1], runs: [{...ran, path: ""}]}
+  const plain = drawn({...build.data, states: {...build.data.states, 1: plan}})
+  const first = findAll(plain, node => node.type === "details").find(node => texts(node).includes("plan-the-build"))
+  assert.equal(find(first, node => node.type === "a"), null)
+  assert.ok(texts(first).includes("Run 10 · round 1"))
+})
+
+test("the box of the standalone workflows draws its title, each workflow with its state, its count and its runs", () => {
+  const box = layout(executions).nodes.find(node => node.type === "outside")
+  const card = outsideCard(h, {data: box.data})
+  assert.equal(card.props.style.width, canvas.OUTSIDE_WIDTH)
+  const all = texts(card)
+  for (const word of ["Standalone workflows", "triage-review", "Passed", "Ran 1 time", "Run 10 · round 1"])
+    assert.ok(all.includes(word), word)
+  assert.equal(find(card, node => node.type === "a").props.href, ran.path)
+})
+
+test("each workflow's state line adds to a card's estimated height", () => {
+  const [build] = layout(executions).nodes.filter(isStage)
+  assert.ok(estimateHeight(build.data) > estimateHeight({...build.data, states: null}))
+})
+
+test("a workflow named twice in a stage has a state for each place", () => {
+  const twice = {
+    ...executions.stages[0],
+    lanes: [
+      {
+        tracks: null,
+        sequence: [
+          {workflow: "plan-the-build", key: "0"},
+          {workflow: "plan-the-build", key: "2"},
+        ],
+      },
+    ],
+    states: {
+      0: {state: "passed", word: "Passed", current: false, runs: []},
+      2: {state: "running", word: "Running", current: true, runs: []},
+    },
+  }
+  const [node] = layout({...executions, stages: [twice], outside: null}).nodes.filter(isStage)
+  const steps = findAll(drawn(node.data), n => n.props?.className?.split(" ").includes("q-step"))
+  assert.deepEqual(
+    steps.map(step => texts(step)),
+    [
+      ["plan-the-build", "Passed"],
+      ["plan-the-build", "Running"],
+    ],
+  )
+  // Each state line adds to the height: two lines.
+  assert.equal(estimateHeight(node.data) - estimateHeight({...node.data, states: null}), 2 * 24)
+})
+
+test("a paused workflow and one that waits for a person have their badges", () => {
+  const states = {
+    1: {state: "paused", word: "Paused", current: false, runs: []},
+    "3.0": {state: "waits", word: "Waits for a person", current: false, runs: []},
+  }
+  const [build] = layout(executions).nodes.filter(isStage)
+  const card = drawn({...build.data, states})
+  const badgeOf = word => find(card, node => node.type === "span" && node.children.includes(word))
+  assert.ok(badgeOf("Paused").props.className.includes("bg-primary-soft"))
+  assert.ok(badgeOf("Waits for a person").props.className.includes("bg-primary-soft"))
+})
+
+test("a canvas with data-follow draws each new data-view once; one without ignores it", () => {
+  const drawn = []
+  const hook = (dataset, text) => ({
+    el: {dataset},
+    text,
+    view: JSON.parse(text),
+    canvas: {update: view => drawn.push(view)},
+  })
+
+  const followed = hook({follow: "", view: '{"stages":[1]}'}, '{"stages":[]}')
+  canvas.follow(followed)
+  assert.deepEqual(drawn, [{stages: [1]}])
+  assert.deepEqual(followed.view, {stages: [1]})
+  // The same data-view again, as after a patch that changed something else: nothing.
+  canvas.follow(followed)
+  assert.equal(drawn.length, 1)
+
+  const settings = hook({view: '{"stages":[2]}'}, '{"stages":[]}')
+  canvas.follow(settings)
+  assert.equal(drawn.length, 1)
+  assert.deepEqual(settings.view, {stages: []})
 })

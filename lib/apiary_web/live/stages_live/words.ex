@@ -94,24 +94,38 @@ defmodule ApiaryWeb.StagesLive.Words do
         do: step
   end
 
+  # An entry with a "key", as a work item's Executions tab sets it, keeps it: a step's
+  # `key`, and a loop's `keys`, one for each of its workflows.
   defp step(%{"loop" => %{"rounds" => rounds, "body" => body}}, _stage, _doc, track) do
-    case for(entry <- body, on_track?(entry, track), do: to_string(entry["workflow"])) do
+    case for(entry <- body, on_track?(entry, track), do: entry) do
       [] ->
         nil
 
-      names ->
+      entries ->
         %{
           loop:
             ngettext("at most %{number} round", "at most %{number} rounds", rounds,
               number: rounds
             ),
-          workflows: names
+          workflows: Enum.map(entries, &to_string(&1["workflow"]))
         }
+        |> put_keys(entries)
     end
   end
 
-  defp step(entry, stage, doc, _track),
-    do: put_returns(%{workflow: to_string(entry["workflow"])}, earlier_return(entry, stage, doc))
+  defp step(entry, stage, doc, _track) do
+    %{workflow: to_string(entry["workflow"])}
+    |> put_returns(earlier_return(entry, stage, doc))
+    |> put_key(entry["key"])
+  end
+
+  defp put_key(map, key) when is_binary(key), do: Map.put(map, :key, key)
+  defp put_key(map, _key), do: map
+
+  defp put_keys(map, entries) do
+    keys = Enum.map(entries, & &1["key"])
+    if Enum.all?(keys, &is_binary/1), do: Map.put(map, :keys, keys), else: map
+  end
 
   # Whether `item` runs on the track `track`, nil while none is chosen: a `when` on a track
   # needs that track, and an `unless` on a track needs another one or none.
@@ -202,6 +216,21 @@ defmodule ApiaryWeb.StagesLive.Words do
 
   def condition(_item, _doc, _stage_id, _kind), do: nil
 
+  # The lane of `stage` for a work item on the track `track` (an id), as `card_lanes/2` has
+  # it with `tracks` nil: the steps that run on that track, or for a stage before any gate
+  # that offers tracks, those that run while no track is chosen; nil where the stage's
+  # condition skips the track.
+  @doc false
+  def card_lane(stage, doc, track) do
+    case offered_before(doc, stage["id"]) do
+      [] ->
+        %{tracks: nil, sequence: steps(stage, doc, nil)}
+
+      _offered ->
+        if on_track?(stage, track), do: %{tracks: nil, sequence: steps(stage, doc, track)}
+    end
+  end
+
   # The ids of the tracks that the gates before the stage `stage_id` offer, in the order of
   # the document's `tracks`.
   defp offered_before(doc, stage_id) do
@@ -229,10 +258,11 @@ defmodule ApiaryWeb.StagesLive.Words do
   # The words a screen reader reads for a card, in the card's order: its name, its skip line,
   # its description, each lane with its tracks, workflows, loops and returns, its gate and
   # the tracks it offers, each in full. A card with no workflow on any lane reads "No
-  # workflow" once, as it shows it.
+  # workflow" once, as it shows it. `lanes` are the card's lanes where the page drew others
+  # than `card_lanes/2`'s, such as a work item's track alone; nil for those.
   @doc false
-  def card_label(stage, people, doc \\ nil) do
-    lanes = card_lanes(stage, doc)
+  def card_label(stage, people, doc \\ nil, lanes \\ nil) do
+    lanes = lanes || card_lanes(stage, doc)
 
     sequence =
       if Enum.all?(lanes, &(&1.sequence == [])) do

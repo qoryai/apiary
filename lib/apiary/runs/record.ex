@@ -916,12 +916,38 @@ defmodule Apiary.Runs.Record do
             runtime: String.t() | nil
           }
         ]
-  def session_starts(%Scope{} = scope, %Run{} = run) do
+  def session_starts(%Scope{} = scope, %Run{} = run),
+    do: scope |> session_starts_of([run]) |> Map.get(run.id, [])
+
+  @doc """
+  The `dev.qory.session.started` events of each run of `runs`, as `session_starts/2`
+  gives them, by the run's id, in one query. A run with none has no key.
+  """
+  @spec session_starts_of(Scope.t(), [Run.t()]) :: %{
+          Ecto.UUID.t() => [
+            %{
+              sequence: integer,
+              time: DateTime.t(),
+              session: integer | nil,
+              bare: boolean,
+              runtime: String.t() | nil
+            }
+          ]
+        }
+  def session_starts_of(%Scope{}, []), do: %{}
+
+  def session_starts_of(%Scope{} = scope, runs) do
+    ids = Enum.map(runs, fn %Run{id: id} -> id end)
+
     Repo.all(
-      from e in events(scope, run),
-        where: e.type == ^@session_started,
-        order_by: e.sequence,
+      from e in Event,
+        where:
+          e.organisation_id == ^organisation_id(scope) and
+            e.workspace_id == ^workspace_id(scope),
+        where: e.run_id in ^ids and e.type == ^@session_started,
+        order_by: [e.run_id, e.sequence],
         select: %{
+          run_id: e.run_id,
           sequence: e.sequence,
           time: e.time,
           session: fragment("? -> 'session'", e.data),
@@ -934,7 +960,12 @@ defmodule Apiary.Runs.Record do
             )
         }
     )
-    |> Enum.map(&%{&1 | session: session_number(&1.session)})
+    |> Enum.group_by(
+      & &1.run_id,
+      &(&1
+        |> Map.delete(:run_id)
+        |> Map.update!(:session, fn session -> session_number(session) end))
+    )
   end
 
   @doc """

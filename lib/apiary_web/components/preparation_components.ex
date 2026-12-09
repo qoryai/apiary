@@ -130,6 +130,18 @@ defmodule ApiaryWeb.PreparationComponents do
   def shown?(preparation, clean_up), do: shown?(preparation) or clean_up != nil
 
   @doc """
+  How many agent sessions the list has a place for, each a Run the agent with its Start
+  session (`#prepare-machine-session`, `#prepare-machine-session-2`, …): each session that
+  started, in the order of the starts, and the next one, which has not, while none
+  started or once it has a step, a push or an output. 0 where the preparation has no row
+  to show (`shown?/1`).
+  """
+  @spec session_places(Preparation.t() | nil) :: non_neg_integer
+  def session_places(preparation) do
+    if shown?(preparation), do: length(plan(preparation).sessions), else: 0
+  end
+
+  @doc """
   Whether the list is shown (`shown?/2`) and an agent session started, so that the
   session's events are inside its Run the agent, or the Build the image of a prebuild from
   before.
