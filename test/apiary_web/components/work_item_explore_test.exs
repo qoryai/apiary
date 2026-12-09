@@ -1536,6 +1536,13 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       end
     end
 
+    test "the run line puts its dot between its words, never inside the Cancel run button" do
+      css = app_css()
+      refute css =~ ~r/\.q-xp-run > \* \+ \*::before \{/
+      assert css =~ ~r/\.q-xp-run > \* \+ \*:not\(button\)::before \{\s*content: "·";/
+      assert css =~ ~r/\.q-xp-run > \* \+ button \{\s*margin-left: 8px;/
+    end
+
     test "fold_background/1: the CSS shows Read more closed and Read less open; other renders stay" do
       css = app_css()
       refute css =~ ~r/\.q-xp-more\[open\] > summary \{/

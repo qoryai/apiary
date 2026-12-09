@@ -14295,11 +14295,15 @@
   .q-xp-run > * {
     white-space: nowrap;
   }
-  .q-xp-run > * + *::before {
+  .q-xp-run > * + *:not(button)::before {
     content: "·";
     content: "·" / "";
     margin: 0 8px;
     color: var(--q-faint);
+  }
+  /* A button has no dot inside it, only space before it. */
+  .q-xp-run > * + button {
+    margin-left: 8px;
   }
   .q-xp-run b {
     color: var(--color-base-content);
@@ -15116,34 +15120,6 @@
   .q-xp-reply .q-xp-comment {
     display: grid;
     margin-top: 0;
-  }
-
-  /* The table of a stage's workflow entries: name, state, why. */
-  .q-xp-entries table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 0.875rem;
-  }
-  .q-xp-entries th,
-  .q-xp-entries td {
-    padding: 6px 10px;
-    border: 1px solid var(--q-border-strong);
-    text-align: left;
-    vertical-align: top;
-  }
-  .q-xp-entries th {
-    font-weight: 600;
-  }
-  .q-xp-entry-name,
-  .q-xp-entry-note {
-    display: block;
-  }
-  .q-xp-entry-note {
-    color: var(--q-muted);
-    font-size: 0.75rem;
-  }
-  .q-xp-entries table + p {
-    margin-top: 12px;
   }
 
   /* The tracks that Explore's gate offers: a radio, the name, and the description. */

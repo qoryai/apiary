@@ -13,7 +13,9 @@ defmodule ApiaryWeb.StagesLive.Canvas do
   # page with no "select" to take, such as New workspace's preview. The
   # canvas is drawn by `assets/js/canvas.js` (React Flow) through the colocated hook
   # below; it reads `data-view` once, then each "stages:view" event the page pushes with
-  # `view/3`. Its inputs are plain data: the document, the mode, and optionally the
+  # `view/3`. With a `view` the page formed (the work item's Executions tab), it follows
+  # `data-view` instead (`data-follow`), as the page sends it again when it changed. Its
+  # inputs are plain data: the document, the mode, and optionally the
   # selected stage's id, the names of named approvers, each stage's alert lines and the
   # workflows a stage may run, which mark each workflow on a card with a check or a cross.
   #
@@ -48,6 +50,11 @@ defmodule ApiaryWeb.StagesLive.Canvas do
     default: true,
     doc: "whether a click or Enter on a card sends \"select\"; false sends no event"
 
+  attr :view, :map,
+    default: nil,
+    doc:
+      "a view the page formed from `view/3`, drawn in place of the document's (the work item's Executions tab, `ApiaryWeb.WorkItemLive.Executions.view/4`); nil for none"
+
   def canvas(assigns) do
     ~H"""
     <div
@@ -58,16 +65,18 @@ defmodule ApiaryWeb.StagesLive.Canvas do
       data-stylesheet={~p"/assets/js/canvas.css"}
       data-view={
         Jason.encode!(
-          view(@document, @mode,
-            selected: @selected,
-            people: @people,
-            alerts: @alerts,
-            marks: @marks,
-            selectable: @selectable
-          )
+          @view ||
+            view(@document, @mode,
+              selected: @selected,
+              people: @people,
+              alerts: @alerts,
+              marks: @marks,
+              selectable: @selectable
+            )
         )
       }
       data-words={Jason.encode!(words())}
+      data-follow={@view != nil}
       class="q-canvas"
     >
       <%!-- Outside a `.q-canvas-fill` box the canvas sets its height to its column's. --%>

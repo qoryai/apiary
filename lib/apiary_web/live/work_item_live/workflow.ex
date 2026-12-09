@@ -95,7 +95,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     version = Processes.version_for(row)
     artifacts = Artifacts.list(row)
     index = Stages.artifact_index(row, artifacts)
-    runs = runs(row, index)
+    all_runs = Stages.runs(row)
+    runs = runs(row, all_runs, index)
     document = get(version, :document) || %{}
     all = Enum.map(get(document, :stages) || [], &stage_map/1)
     current_id = id_of(get(status, :stage))
@@ -158,10 +159,15 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       loop: get(status, :loop) == true,
       gaps: lines(get(status, :gaps)),
       runs: runs,
+      # Every run of the work item's stages, in every take in, as `Apiary.Stages.runs/1`
+      # has them, newest first: the Executions tab reads them, not reading them again.
+      all_runs: all_runs,
+      # What the page read that `Apiary.Stages.held_entries/3` takes, so the Executions
+      # tab does not read it again: the artifacts, and the status's approvals and the
+      # stage's condition facts.
+      held_read: Map.put(get(status, :read) || %{}, :artifacts, artifacts),
       # The workflow entries the runner passed over in the take in (`Apiary.Stages.skips/1`).
       skips: records.skips,
-      # Those of the earlier take ins, each with its take in (`Apiary.Stages.earlier_skips/1`).
-      earlier_skips: records.earlier_skips,
       # The stages the runner passed over whole in the take in (`Apiary.Stages.stage_skips/1`).
       stage_skips: records.stage_skips,
       notes: Enum.map(Stages.notes(row), &note(&1, all)),
@@ -373,8 +379,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # in the take in, as the step card and Details count it, with its workflow, its round,
   # and what it gave: its verdict, its questions, or, with neither, its state; and whether
   # a member cancelled its run and the run has not ended (`cancelling`).
-  defp runs(row, index) do
-    all = Stages.runs(row)
+  defp runs(row, all, index) do
     take_in = current_take_in(row, all)
     runs = Enum.filter(all, &(&1.take_in == take_in))
     asked = asked(runs, index)

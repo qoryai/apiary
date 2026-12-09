@@ -4083,41 +4083,6 @@ msgid_plural "%{words} could not be read, so they are not applied."
 msgstr[0] ""
 msgstr[1] ""
 
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{workflow} did not run: a member wrote new feedback."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{workflow} did not run: it does not run on %{track}."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{workflow} did not run: it runs on %{track} only."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{workflow} did not run: no member wrote new feedback."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{workflow} did not run: the %{type} changed since it last passed."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{workflow} did not run: the %{type} did not change since it last passed."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{workflow} did not run: the work item has %{type}."
-msgstr ""
-
 #: lib/apiary_web/live/stages_live/inspector.ex
 #, elixir-autogen, elixir-format
 msgid "%{workflow}, machine type %{machine}"
@@ -9823,14 +9788,9 @@ msgstr ""
 msgid "Dial failed"
 msgstr ""
 
-#: lib/apiary_web/components/work_item_components.ex
+#: lib/apiary_web/live/work_item_live/executions.ex
 #, elixir-autogen, elixir-format
 msgid "Did not pass"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Did not run, because %{entry} passed on its first attempt."
 msgstr ""
 
 #: lib/apiary_web/live/policy_live/views.ex
@@ -9939,6 +9899,7 @@ msgstr ""
 #: lib/apiary_web/live/member_live/index.ex
 #: lib/apiary_web/live/node_live/access_key.ex
 #: lib/apiary_web/live/policy_live/views.ex
+#: lib/apiary_web/live/work_item_live/executions.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Done"
@@ -10248,11 +10209,6 @@ msgstr ""
 #: lib/apiary_web/live/target_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Ended well"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Ended without a verdict"
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/stage_components.ex
@@ -10637,6 +10593,12 @@ msgstr ""
 #: lib/apiary_web/live/work_item_live/verify_tab.ex
 #, elixir-autogen, elixir-format
 msgid "Evidence"
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#: lib/apiary_web/live/work_item_live/executions.ex
+#, elixir-autogen, elixir-format
+msgid "Executions"
 msgstr ""
 
 #: lib/apiary_web/live/run_live/show.ex
@@ -13751,13 +13713,6 @@ msgstr ""
 msgid "Looked up an integration's release"
 msgstr ""
 
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Loop of up to %{rounds} round"
-msgid_plural "Loop of up to %{rounds} rounds"
-msgstr[0] ""
-msgstr[1] ""
-
 #: lib/apiary_web/live/stages_live/inspector.ex
 #, elixir-autogen, elixir-format
 msgid "Loop: at most %{number} round"
@@ -14865,11 +14820,6 @@ msgstr ""
 msgid "No %{items} yet"
 msgstr ""
 
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "No %{type}: %{workflow} did not run."
-msgstr ""
-
 #: lib/apiary_web/live/instance_live/adapters.ex
 #, elixir-autogen, elixir-format
 msgid "No adapter yet"
@@ -15863,6 +15813,11 @@ msgstr ""
 msgid "Not posted to %{source}:"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/executions.ex
+#, elixir-autogen, elixir-format
+msgid "Not reached yet"
+msgstr ""
+
 #: lib/apiary_web/live/workspace_setup_live.ex
 #, elixir-autogen, elixir-format
 msgid "Not ready: no active key"
@@ -15891,11 +15846,6 @@ msgstr ""
 #: lib/apiary_web/live/workspace_setup_live.ex
 #, elixir-autogen, elixir-format
 msgid "Not ready: the pool's runs may not go through the chosen gateway"
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Not run"
 msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex
@@ -16141,6 +16091,11 @@ msgstr ""
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
 msgid "Notification"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/executions.ex
+#, elixir-autogen, elixir-format
+msgid "Now"
 msgstr ""
 
 #: lib/apiary_web/components/source_components.ex
@@ -17212,7 +17167,7 @@ msgstr ""
 msgid "Pages are in English, the one language Qory Apiary offers."
 msgstr ""
 
-#: lib/apiary_web/components/work_item_components.ex
+#: lib/apiary_web/live/work_item_live/executions.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Passed"
@@ -17284,7 +17239,7 @@ msgstr ""
 #: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/preparation_components.ex
 #: lib/apiary_web/components/run_components.ex
-#: lib/apiary_web/components/work_item_components.ex
+#: lib/apiary_web/live/work_item_live/executions.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Paused"
@@ -18213,6 +18168,7 @@ msgstr ""
 #: lib/apiary_web/components/preparation_components.ex
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/components/work_item_components.ex
+#: lib/apiary_web/live/work_item_live/executions.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Queued"
@@ -18227,6 +18183,13 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Quiet"
 msgstr ""
+
+#: lib/apiary_web/live/work_item_live/executions.ex
+#, elixir-autogen, elixir-format
+msgid "Ran %{count} time"
+msgid_plural "Ran %{count} times"
+msgstr[0] ""
+msgstr[1] ""
 
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
@@ -19284,6 +19247,7 @@ msgstr ""
 msgid "Roles"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/executions.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Round %{round} of %{rounds}"
@@ -19366,11 +19330,13 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/controllers/jump_controller.ex
 #: lib/apiary_web/live/run_live/show.ex
+#: lib/apiary_web/live/work_item_live/executions.ex
 #, elixir-autogen, elixir-format
 msgid "Run %{run}"
 msgstr ""
 
 #: lib/apiary_web/components/artifact_components.ex
+#: lib/apiary_web/live/work_item_live/executions.ex
 #, elixir-autogen, elixir-format
 msgid "Run %{run} · round %{round}"
 msgstr ""
@@ -19676,6 +19642,7 @@ msgstr ""
 #: lib/apiary_web/components/run_page_components.ex
 #: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/node_live/index.ex
+#: lib/apiary_web/live/work_item_live/executions.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Running"
@@ -21229,6 +21196,11 @@ msgstr ""
 msgid "Stages, in order"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/executions.ex
+#, elixir-autogen, elixir-format
+msgid "Standalone workflows"
+msgstr ""
+
 #: lib/apiary_web/live/artifact_live/types.ex
 #, elixir-autogen, elixir-format
 msgid "Standard types"
@@ -21353,7 +21325,6 @@ msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/components/target_components.ex
-#: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/instance_live/adapter.ex
 #: lib/apiary_web/live/instance_live/adapters.ex
 #: lib/apiary_web/live/instance_live/nodes.ex
@@ -25822,6 +25793,7 @@ msgstr ""
 msgid "Waiting: no pool can take the run"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/executions.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Waits for a person"
@@ -26192,11 +26164,6 @@ msgstr ""
 msgid "Whoever maintains the harness corrects it, for example a workflow whose agent cannot run unattended."
 msgstr ""
 
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "Why"
-msgstr ""
-
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Why it waits"
@@ -26391,7 +26358,6 @@ msgid "Work sources is set to All for this account. Change it there first."
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
-#: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/harness_live.ex
 #: lib/apiary_web/live/run_live/show.ex
 #: lib/apiary_web/live/stages_live/inspector.ex
@@ -26405,7 +26371,6 @@ msgid "Workflow source"
 msgstr ""
 
 #: lib/apiary_web/components/settings_components.ex
-#: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Workflows"
 msgstr ""

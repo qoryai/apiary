@@ -148,7 +148,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   }
 
   alias ApiaryWeb.UserAuth
-  alias ApiaryWeb.WorkItemLive.{Comments, GateChanges, StageComponents, StageTab, VerifyTab}
+  alias ApiaryWeb.WorkItemLive.{Comments, Executions, GateChanges, StageComponents, StageTab}
+  alias ApiaryWeb.WorkItemLive.VerifyTab
   alias ApiaryWeb.WorkItemLive.{View, Workflow}
 
   @comment_events Comments.events() -- ["cancel_question"]
@@ -390,6 +391,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             ticket_path={tab_path(@current_scope, @number, :ticket)}
             explore_path={tab_path(@current_scope, @number, :explore)}
             stages={stage_tabs(@current_scope, @number, @flow)}
+            executions_path={@flow && tab_path(@current_scope, @number, :executions)}
             questions_path={asked?(@questions) && tab_path(@current_scope, @number, :questions)}
             open_questions={Enum.count(@questions, &(&1.state == :open))}
             thread_path={tab_path(@current_scope, @number, :thread)}
@@ -493,14 +495,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             stage={@view.stage}
             work_item={@item}
             runs={@view.runs}
-            skips={@view.skips}
             sessions={@view.sessions}
             sequences={@view.sequences}
             recorded={@view.recorded}
             passed_over={@view.passed_over}
             proposal_version={@view.proposal_version}
-            entries={@view.entries}
-            document={@flow.document}
+            gate_passed={@view.gate_passed}
             track_line={StageTab.track_line(@flow)}
             stage_names={Map.new(@flow.stages, &{&1.id, &1.name})}
             take_ins={@view.take_ins}
@@ -532,13 +532,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 (&reply_path(@current_scope, @number, @tab, @flow, &1))
             }
             move_error={acts?(@tab, @flow, @item) && @move_error}
-            record={
-              StageTab.record?(
-                @view.runs,
-                @view.artifacts,
-                if(@view.entries == [], do: @view.skips, else: [])
-              )
-            }
+            record={StageTab.record?(@view.runs, @view.artifacts)}
             verdicts={@flow.runs}
             item_noun={@source.item_noun}
             now={@now}
@@ -616,6 +610,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               />
             </:row>
           </.stage_tab>
+          <Executions.executions_tab
+            :if={@tab == :executions and @executions != nil}
+            flow={@flow}
+            view={@executions}
+          />
           <.questions_tab
             :if={@tab == :questions}
             number={@number}
@@ -766,6 +765,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            can_review: false,
            cancel: nil,
            flow: nil,
+           executions: nil,
            gate_recorded: [],
            artifacts: [],
            view: nil,
@@ -859,6 +859,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       do: socket,
       else: push_patch(socket, to: tab_path(scope(socket), socket.assigns.number, :open))
   end
+
+  defp addressed(%{assigns: %{live_action: :executions, flow: nil}} = socket, _params),
+    do: push_patch(socket, to: tab_path(scope(socket), socket.assigns.number, :open))
 
   defp addressed(%{assigns: %{live_action: :stage, flow: flow, tab: tab}} = socket, _params) do
     if flow && StageTab.tab(flow, tab),
@@ -2863,6 +2866,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       )
       |> current_tab()
       |> viewed()
+      |> executions()
       |> form_page()
       |> follow_run()
       |> listen_to_pools()
@@ -2911,15 +2915,41 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
     {sessions, sequences} = sessions_of(view)
 
-    view = %{
-      view
-      | passed_over: passed_over_by(socket, view.passed_over),
-        sessions: sessions,
-        sequences: sequences
-    }
+    view =
+      Map.put(
+        %{
+          view
+          | passed_over: passed_over_by(socket, view.passed_over),
+            sessions: sessions,
+            sequences: sequences
+        },
+        :gate_passed,
+        view.stage != nil and StageTab.gate_passed?(assigns.flow, view.stage, assigns.row)
+      )
 
     socket |> assign(:view, view) |> framed() |> marked()
   end
+
+  # The Executions tab's canvas (`Executions.view/4`), read on each read of the page while
+  # the tab shows; nil on any other tab. The canvas follows the view in its `data-view`,
+  # which the page sends again only when the view changed, also after a reconnect. The
+  # names of the members the gates list are read once, and again only when the gates
+  # list other members (`Executions.people_key/1`).
+  defp executions(%{assigns: %{tab: :executions, flow: %{} = flow} = assigns} = socket) do
+    key = Executions.people_key(flow.document)
+
+    people =
+      case assigns[:executions_people] do
+        {^key, people} -> people
+        _other -> Executions.people(scope(socket), flow.document)
+      end
+
+    socket
+    |> assign(:executions_people, {key, people})
+    |> assign(:executions, Executions.view(scope(socket), assigns.row, flow, people))
+  end
+
+  defp executions(socket), do: assign(socket, :executions, nil)
 
   # The frames, each whose version is a change no person's approval lists yet
   # (`flow.changes`, `Workflow.page/2`) with `changed`, its mark for the reader
@@ -4361,6 +4391,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp tab_path(scope, number, :thread),
     do: ~p"/#{scope.organisation}/#{scope.workspace}/work/#{number}/thread"
+
+  defp tab_path(scope, number, :executions),
+    do: ~p"/#{scope.organisation}/#{scope.workspace}/work/#{number}/executions"
 
   defp stage_path(scope, number, id),
     do: ~p"/#{scope.organisation}/#{scope.workspace}/work/#{number}/stages/#{id}"

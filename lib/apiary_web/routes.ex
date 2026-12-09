@@ -822,12 +822,14 @@ defmodule ApiaryWeb.Routes do
               # The work, with the `factory` feature: the work items, one by its number in
               # the workspace, with its ticket, its Explore and the proposal's edit, its
               # questions and its thread; and the Backlog, the tickets it takes in from, and
-              # one ticket by its public id (`tk_…`).
+              # one ticket by its public id (`tk_…`). Its Executions tab is the stages canvas
+              # for the work item, with the `workflow_model` feature.
               live "/work", WorkItemLive.Index, :index
               live "/work/:number", WorkItemLive.Show, :open
               live "/work/:number/ticket", WorkItemLive.Show, :ticket
               live "/work/:number/explore", WorkItemLive.Show, :explore
               live "/work/:number/stages/:stage_id", WorkItemLive.Show, :stage
+              live "/work/:number/executions", WorkItemLive.Show, :executions
               live "/work/:number/questions", WorkItemLive.Show, :questions
               live "/work/:number/thread", WorkItemLive.Show, :thread
               # One version of a work item's artifact, with the `workflow_model` feature, by

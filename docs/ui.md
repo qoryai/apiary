@@ -2980,13 +2980,12 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   (`Apiary.Stages.resolve_escalation/5`). That round runs the same round of a loop again,
   so the fault uses up none of the loop's rounds and leads to no round limit. The stage's
   label on its card, in the page's head and in the Work items list reads Paused in place
-  of "Waits for a person". The run's row reads Paused in the table of the stage's
-  workflows, and paused in the list of its runs, as do a shared run's line and its newest
-  session with no report. The card has no "Waits for you" line, as the member has no
-  point; the rest of the card stays: the run it came from, Move back and Close. The run
-  page keeps its cause line. Explore pauses by the same rule. `harness_invalid` on the
-  workspace's harness, and every other escalation, the round limit included, stay as
-  above.
+  of "Waits for a person". The run reads paused in the list of its runs, as do a shared
+  run's line and its newest session with no report, and Paused on the work item's
+  Executions tab. The card has no "Waits for you" line, as the member has no point; the
+  rest of the card stays: the run it came from, Move back and Close. The run page keeps
+  its cause line. Explore pauses by the same rule. `harness_invalid` on the workspace's
+  harness, and every other escalation, the round limit included, stay as above.
 
   A cause that names the target reads "it ended without a result." for a work item with
   no target.
@@ -3139,7 +3138,8 @@ start when the run has both.
 
 `<Canvas.canvas>` in `ApiaryWeb.StagesLive.Canvas` draws a process's stages with React
 Flow (`assets/js/canvas.js`, a separate bundle loaded on first mount). Workspace settings ›
-Workflows, Instance settings › Workspace types and a workspace type's page use it.
+Workflows, Instance settings › Workspace types, a workspace type's page and a work item's
+Executions tab use it.
 
 - **The column.** The stages lie top to bottom on a dotted ground (dots 20 px apart, the
   theme's text colour at 22 %), each a 360 px card with its name (18 px), its description
@@ -3237,6 +3237,82 @@ section, and its version is read only when it opens.
   section and the frame.
 - Where the stage has no output for people yet, such as a running Build that has stored
   only its plan, the tab shows the run line and the folded section.
+
+## A work item's Executions tab
+
+The Executions tab, after the stage tabs and before Questions and Thread, at
+`/work/:number/executions`, shows where the work item has been and where it is
+(`ApiaryWeb.WorkItemLive.Executions`). It exists with `workflow_model`; without it the
+address opens the work item. It is the stages canvas in view-only mode, with no card to
+open, for the work item's process version. A gate that lists its approvers names them, as
+Workspace settings › Workflows does.
+
+- **Only the work item's track.** Each card shows the lane of the work item's track, with
+  no track heading and no line of the tracks that skip the stage or that a gate offers. A
+  stage the track skips has no card. A work item on no track yet, such as one in Explore,
+  shows every lane.
+- **The state of each workflow entry**, a badge under its name, read by its place in the
+  stage's sequence, so a workflow named twice has a state for each place: Passed, Done
+  (the run or session ended normally with no verdict), Running, Queued, Paused (its run
+  stopped on a fault in Qory, `Apiary.Stages.StopCause.paused?/1`), Waits for a person
+  (its verdict is escalate and the stage waits on its run: its escalation or its
+  questions are open), Did not pass (its verdict, or it stopped or failed), or Not
+  reached yet (no run yet). A session reads the verdict it stored, not how its run ended
+  after it, and a session that has not reported reads Running or Queued while its run
+  does. The state is read from the stored runs and sessions (`Apiary.Stages.runs/1`,
+  `run_sessions/1`) of the current take in and follows the newest pass; every workflow
+  of a stage after the current one reads Not reached yet, also after a move back, and its
+  list still has its earlier runs. A run that ended before it started (undone,
+  superseded, released or closed) counts for nothing. A loop shows the round of its
+  newest run beside its limit, "at most 3 rounds · Round 2 of 3", and its workflows show
+  that round. A run counts for the place in the sequence it ran at; a run from before
+  runs kept their place, or one that ran under another process version, such as in an
+  earlier take in, counts for the first entry of its workflow.
+- **The newest pass.** Request changes, feedback and another round start a stage again.
+  The new pass is the newest run of a stage that runs its workflows as one run, else the
+  runs from the one whose place and round come before those of the run before it. It
+  starts at the earliest of its first run's place and the places the runner passed over
+  in it, so a pass that feedback or Request changes start begins at the first entry. From
+  the place where the new pass starts, inside a loop and outside one, a workflow reads
+  Not reached yet until the new pass reaches it; an entry before that place, which the
+  new pass does not run again, keeps its state. The old pass's runs stay in each list.
+- **The current position.** The current stage has "Now" beside its name and the ring of a
+  selected card; the workflow that runs or waits for a machine has a blue ring. A work
+  item that ended, finished (its last stage's gate passed) or closed, has no "Now": the
+  stage it ended at keeps its workflows' last states. A later stage with no workflow has
+  "Not reached yet" beside its name. In a stage the work item
+  has left, a workflow with no run in the take in is hidden, and a loop left with none; a
+  stage passed over whole keeps its workflows with no badge. From the current stage on,
+  an entry whose condition is not met today, such as `{input: demo-scenarios}` before
+  the demo scenarios exist or `unless: {feedback: new}` while feedback waits, is hidden
+  while it reads Not reached yet (`Apiary.Stages.held_entries/3`); it shows Not reached
+  yet once its condition is met, and an entry before where the new pass started keeps
+  its state. A condition on a track is left to the lanes. In the current stage, an
+  entry the runner passed over in the newest pass (`Apiary.Stages.skips/1`) and that
+  has no run in it is hidden: one passed over for another reason, such as after a first
+  attempt that passed, and one its condition held back while that condition is still
+  not met. In the stage a work item ended at, every entry the runner passed over in the
+  newest pass is hidden.
+- **Standalone workflows.** The workflows that a fact starts, not the track, sit in a box
+  "Standalone workflows" under the last stage, centred on the column, with no arrow:
+  today the entries with the condition `when: {feedback: new}`, such as triage-review.
+  An entry with `unless: {feedback: new}` stays in its stage, and a run counts here only
+  where it ran at a standalone entry: a stage's other entry of the same workflow keeps
+  its runs. One shows once it has run in the take in,
+  with its state and "Ran 1 time" or "Ran 3 times"; a run that still waits for a machine
+  does not count. The column is as long as the cards and the box, so a pan reaches the
+  box's end, also with its list of runs open.
+- **The runs.** A click on a workflow that ran, in any take in, opens the list of its runs
+  under it: "Run 10 · round 1" and the state, each a LiveView link to its session on the
+  run page, which numbers the run's agent sessions in the order they started
+  (`#prepare-machine-session`, `#prepare-machine-session-2`, …). A session that has not
+  started links to the place the run page draws for it once the machine prepares it
+  (`ApiaryWeb.PreparationComponents.session_places/1`), else to the run page, as does a
+  run with no sessions. A run with no number yet has no entry. Earlier take ins show only
+  here.
+- **Updates.** The page reads the tab's view again on each change of the work item. The
+  canvas has `data-follow` and draws each new `data-view`, which the page sends only
+  when the view changed, also after a reconnect; the page pushes no `"stages:view"`.
 
 ## Notes to a stage's next run
 

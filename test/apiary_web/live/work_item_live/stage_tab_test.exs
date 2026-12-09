@@ -1305,16 +1305,14 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(view, "#work-item-record-fold > summary", "1 run")
     end
 
-    test "record?/3 has a fold for a run, a skip or an artifact, not for none" do
+    test "record?/2 has a fold for a run or an artifact, not for none" do
       alias ApiaryWeb.WorkItemLive.StageTab
 
-      refute StageTab.record?([], [], [])
       refute StageTab.record?([], [])
-      assert StageTab.record?([], [%{type: "spec"}], [])
-      assert StageTab.record?([], [], [%{workflow: "build-it"}])
-      assert StageTab.record?([%{place: :ended}], [], [])
-      refute StageTab.record?([%{place: :running}], [], [])
-      assert StageTab.record?([%{place: :running}], [%{type: "spec"}], [])
+      assert StageTab.record?([], [%{type: "spec"}])
+      assert StageTab.record?([%{place: :ended}], [])
+      refute StageTab.record?([%{place: :running}], [])
+      assert StageTab.record?([%{place: :running}], [%{type: "spec"}])
     end
 
     test "on the Ticket tab and the Thread: kept during a first run", %{
@@ -1477,26 +1475,21 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     end
   end
 
-  describe "a skip inside a shared run" do
-    # The rows of the fold of the shared run `number`, as `fold_rows/1` joins them, each skip
-    # row followed by its reason.
+  describe "an entry the runner passed over in a shared run" do
+    # The rows of the fold of the shared run `number`, as `fold_rows/1` joins them.
     defp run_rows(view, number) do
       view
       |> render()
       |> LazyHTML.from_document()
       |> LazyHTML.query("#work-item-record-#{number} > .q-xp-inner > .q-xp-runrow")
       |> Enum.map(fn row ->
-        parts =
-          row
-          |> LazyHTML.query(".q-xp-it")
-          |> Enum.map_join(" · ", &(&1 |> LazyHTML.text() |> String.split() |> Enum.join(" ")))
-
-        reason = row |> LazyHTML.query(".grid > span:not(.q-xp-parts)") |> LazyHTML.text()
-        if reason == "", do: parts, else: "#{parts} / #{String.trim(reason)}"
+        row
+        |> LazyHTML.query(".q-xp-it")
+        |> Enum.map_join(" · ", &(&1 |> LazyHTML.text() |> String.split() |> Enum.join(" ")))
       end)
     end
 
-    test "an entry passed over during the run is a row in the run, and counts as a workflow",
+    test "passed over during the run, has no row and does not count as a workflow",
          %{conn: conn, scope: scope} do
       {work_item, run, registered} =
         shared_verify!(scope, [
@@ -1507,455 +1500,38 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       :ok = verdict!(run, "passed")
       assert report!(run, 1) == :end
       :ok = exited!(run, registered)
-      assert %WorkItem{stage_id: @verify, stage_state: :at_gate} = reload(work_item)
       assert [%{workflow: "capture-demos", stage_entry: 1}] = Stages.skips(reload(work_item))
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
 
-      assert has_element?(
-               view,
-               "#work-item-record-#{registered.number}-s",
-               "2 workflows"
-             )
-
-      assert [verify, "capture-demos / No demo scenarios: capture-demos did not run."] =
-               run_rows(view, registered.number)
-
-      assert verify =~ ~r/^verify-a-ticket · passed · \S/
-      refute has_element?(view, "#work-item-record-fold > .q-xp-inner > .q-xp-runrow")
-    end
-
-    test "the row is in the run where the table of the stage's entries shows", %{
-      conn: conn,
-      scope: scope
-    } do
-      {work_item, run, registered} =
-        shared_verify!(
-          scope,
-          [
-            %{"workflow" => "verify-a-ticket"},
-            %{"workflow" => "capture-demos", "when" => @demos}
-          ],
-          "standard"
-        )
-
-      :ok = verdict!(run, "passed")
-      assert report!(run, 1) == :end
-      :ok = exited!(run, registered)
-
-      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
-
-      assert has_element?(view, "#work-item-tab-entries-row-1", "capture-demos")
-
-      assert [_verify, "capture-demos / No demo scenarios: capture-demos did not run."] =
-               run_rows(view, registered.number)
-    end
-
-    test "an entry passed over before the run started is a row in the run", %{
-      conn: conn,
-      scope: scope
-    } do
-      {work_item, run, registered} =
-        shared_verify!(scope, [
-          %{"workflow" => "capture-demos", "when" => @demos},
-          %{"workflow" => "verify-a-ticket"}
-        ])
-
-      :ok = verdict!(run, "passed")
-      assert report!(run, 1) == :end
-      :ok = exited!(run, registered)
-
-      # The runner passes capture-demos over at Build's approval, before it queues the run.
-      [skip] = Stages.skips(reload(work_item))
-      assert DateTime.compare(skip.inserted_at, run.inserted_at) == :lt
-      assert DateTime.compare(skip.inserted_at, registered.started_at) == :lt
-
-      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
-
-      refute has_element?(view, "#work-item-record-fold > .q-xp-inner > .q-xp-runrow")
-
-      assert has_element?(
-               view,
-               "#work-item-record-#{registered.number}-s",
-               ~r/(?<!\d)2 workflows/
-             )
-
-      assert [
-               "capture-demos / No demo scenarios: capture-demos did not run.",
-               verify
-             ] = run_rows(view, registered.number)
-
-      assert verify =~ ~r/^verify-a-ticket · passed · \S/
-    end
-
-    test "an entry passed over after the last run has no run after it: a row where it was",
-         %{conn: conn, scope: scope} do
-      {work_item, run, registered} =
-        shared_verify!(scope, [
-          %{"workflow" => "capture-demos", "when" => @demos},
-          %{"workflow" => "verify-a-ticket"}
-        ])
-
-      :ok = verdict!(run, "passed")
-      assert report!(run, 1) == :end
-      :ok = exited!(run, registered)
-
-      # The skip is written after the run's end, with the run's attempt as the newest.
-      after_end = DateTime.add(Repo.reload!(registered).exited_at, 1, :second)
-
-      {1, nil} =
-        Repo.update_all(Stages.Skip,
-          set: [inserted_at: after_end, after_attempt: attempt(work_item)]
-        )
-
-      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
-
-      assert has_element?(
-               view,
-               "#work-item-record-fold > .q-xp-inner > .q-xp-runrow",
-               "No demo scenarios: capture-demos did not run."
-             )
-
       assert has_element?(view, "#work-item-record-#{registered.number}-s", @one_workflow)
       assert [verify] = run_rows(view, registered.number)
       assert verify =~ ~r/^verify-a-ticket · passed · \S/
+      refute has_element?(view, "#work-item-record-fold > .q-xp-inner > .q-xp-runrow")
+      refute render(view) =~ "capture-demos did not run"
     end
 
-    test "an entry passed over between two runs is a row in the second run, by its entry", %{
+    test "passed over before the run started, has no row in the run or before it", %{
       conn: conn,
       scope: scope
     } do
-      {work_item, first, registered} =
+      {work_item, run, registered} =
         shared_verify!(scope, [
           %{"workflow" => "capture-demos", "when" => @demos},
           %{"workflow" => "verify-a-ticket"}
         ])
 
-      assert report!(first, 1, "failed") == :end
-      :ok = exited!(first, registered)
-
-      {:ok, work_item} =
-        Stages.resolve_escalation(scope, reload(work_item), :another_round, nil,
-          expect_stage: @verify
-        )
-
-      second = newest_run(work_item)
-      refute second.id == first.id
-      latest = claimed!(second)
-
-      # The skip is written after the first run's end and before the second run's start.
-      ended = Repo.reload!(registered).exited_at
-
-      between =
-        DateTime.add(
-          ended,
-          div(DateTime.diff(latest.started_at, ended, :microsecond), 2),
-          :microsecond
-        )
-
-      assert DateTime.compare(ended, between) == :lt and
-               DateTime.compare(between, latest.started_at) == :lt
-
-      {_count, nil} =
-        Repo.update_all(Stages.Skip, set: [inserted_at: between, after_attempt: first.attempt])
+      :ok = verdict!(run, "passed")
+      assert report!(run, 1) == :end
+      :ok = exited!(run, registered)
+      assert [_skip] = Stages.skips(reload(work_item))
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
 
-      reason = "No demo scenarios: capture-demos did not run."
-
       refute has_element?(view, "#work-item-record-fold > .q-xp-inner > .q-xp-runrow")
+      assert has_element?(view, "#work-item-record-#{registered.number}-s", @one_workflow)
       assert [_verify] = run_rows(view, registered.number)
-
-      assert [skip, _verify] = run_rows(view, latest.number)
-      assert skip == "capture-demos / " <> reason
-
-      assert has_element?(
-               view,
-               "#work-item-record-#{latest.number}-s",
-               ~r/(?<!\d)2 workflows/
-             )
-    end
-
-    test "an entry passed over while the run still runs is a row in the run", %{
-      conn: conn,
-      scope: scope
-    } do
-      {work_item, first, registered} =
-        shared_verify!(scope, [
-          %{"workflow" => "capture-demos", "when" => @demos},
-          %{"workflow" => "verify-a-ticket"}
-        ])
-
-      assert report!(first, 1, "failed") == :end
-      :ok = exited!(first, registered)
-
-      {:ok, work_item} =
-        Stages.resolve_escalation(scope, reload(work_item), :another_round, nil,
-          expect_stage: @verify
-        )
-
-      latest = claimed!(newest_run(work_item))
-
-      {_count, nil} = Repo.update_all(Stages.Skip, set: [inserted_at: DateTime.utc_now()])
-
-      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
-
-      refute has_element?(view, "#work-item-record-fold > .q-xp-inner > .q-xp-runrow")
-
-      assert ["capture-demos / No demo scenarios: capture-demos did not run.", verify] =
-               run_rows(view, latest.number)
-
-      assert verify =~ ~r/^verify-a-ticket · running · started /
-      assert has_element?(view, "#work-item-record-#{latest.number}-s", ~r/(?<!\d)2 workflows/)
-    end
-
-    test "an entry passed over after a machine's end of the run, on a clock 0.3 s behind, is a row in the run",
-         %{conn: conn, scope: scope} do
-      {work_item, run, registered} =
-        shared_verify!(scope, [
-          %{"workflow" => "verify-a-ticket"},
-          %{"workflow" => "capture-demos", "when" => @demos}
-        ])
-
-      :ok = verdict!(run, "passed")
-      assert report!(run, 1) == :end
-      :ok = exited!(run, registered)
-
-      # The machine's clock runs 0.3 s behind Qory Apiary's: it stamps the run's exit
-      # before the skip, which Qory Apiary stamped while it stepped on session 1's end.
-      [skip] = Stages.skips(reload(work_item))
-      exit_at = DateTime.add(skip.inserted_at, -300, :millisecond)
-
-      {1, nil} =
-        Repo.update_all(from(r in Apiary.Runs.Run, where: r.id == ^registered.id),
-          set: [started_at: DateTime.add(exit_at, -5, :second), exited_at: exit_at]
-        )
-
-      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
-
-      refute has_element?(view, "#work-item-record-fold > .q-xp-inner > .q-xp-runrow")
-
-      assert [verify, "capture-demos / No demo scenarios: capture-demos did not run."] =
-               run_rows(view, registered.number)
-
-      assert untimed(verify) == "verify-a-ticket · passed"
-      assert has_element?(view, "#work-item-record-#{registered.number}-s", "2 workflows")
-    end
-
-    @reason "No demo scenarios: capture-demos did not run."
-
-    # The newest run of the stage, a verify run, claimed again after the first one failed.
-    defp second_run!(scope, work_item, first, registered) do
-      assert report!(first, 1, "failed") == :end
-      :ok = exited!(first, registered)
-
-      {:ok, work_item} =
-        Stages.resolve_escalation(scope, reload(work_item), :another_round, nil,
-          expect_stage: @verify
-        )
-
-      {work_item, claimed!(newest_run(work_item))}
-    end
-
-    test "a run that ended while its last session never reported: a skip up to that session's row is in it",
-         %{conn: conn, scope: scope} do
-      {work_item, run, registered} =
-        shared_verify!(scope, [
-          %{"workflow" => "verify-a-ticket"},
-          %{"workflow" => "capture-demos", "when" => @demos},
-          %{"workflow" => "review-changes"}
-        ])
-
-      :ok = verdict!(run, "passed")
-      {:session, %{workflow: "review-changes"}} = report!(run, 1)
-      :ok = exited!(run, registered)
-
-      id = registered.public_id
-
-      assert %{^id => [_verify, %{state: nil, stamped_to: nil} = review]} =
-               Stages.run_sessions([id])
-
-      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
-
-      refute has_element?(view, "#work-item-record-fold > .q-xp-inner > .q-xp-runrow")
-
-      assert [verify, "capture-demos / " <> @reason, unreported] =
-               run_rows(view, registered.number)
-
-      assert untimed(verify) == "verify-a-ticket · passed"
-      assert untimed(unreported) == "review-changes · ended without a verdict"
-
-      # The run's window ends when its last session's row was written: a skip stamped
-      # after it is no skip of the run.
-      {1, nil} =
-        Repo.update_all(Stages.Skip,
-          set: [
-            inserted_at: DateTime.add(review.stamped_from, 1, :second),
-            after_attempt: attempt(work_item)
-          ]
-        )
-
-      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
-
-      assert has_element?(
-               view,
-               "#work-item-record-fold > .q-xp-inner > .q-xp-runrow",
-               @reason
-             )
-
-      assert [verify, unreported] = run_rows(view, registered.number)
-      assert untimed(verify) == "verify-a-ticket · passed"
-      assert untimed(unreported) == "review-changes · ended without a verdict"
-    end
-
-    test "a run that still runs has no end to its window: a skip stamped an hour ahead is in it",
-         %{conn: conn, scope: scope} do
-      {work_item, first, registered} =
-        shared_verify!(scope, [
-          %{"workflow" => "capture-demos", "when" => @demos},
-          %{"workflow" => "verify-a-ticket"}
-        ])
-
-      {work_item, latest} = second_run!(scope, work_item, first, registered)
-      later = DateTime.add(DateTime.utc_now(), 1, :hour)
-
-      {_count, nil} = Repo.update_all(Stages.Skip, set: [inserted_at: later])
-
-      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
-
-      refute has_element?(view, "#work-item-record-fold > .q-xp-inner > .q-xp-runrow")
-      assert ["capture-demos / " <> @reason, verify] = run_rows(view, latest.number)
-      assert verify =~ ~r/^verify-a-ticket · running · started (just now|\d+ \w+ ago)$/
-      assert [failed] = run_rows(view, registered.number)
-      assert untimed(failed) == "verify-a-ticket · failed"
-    end
-
-    test "two runs back to back: a skip between their windows is in the second run",
-         %{conn: conn, scope: scope} do
-      {work_item, first, registered} =
-        shared_verify!(scope, [
-          %{"workflow" => "capture-demos", "when" => @demos},
-          %{"workflow" => "verify-a-ticket"}
-        ])
-
-      {work_item, latest} = second_run!(scope, work_item, first, registered)
-
-      ids = [registered.public_id, latest.public_id]
-      sessions = Stages.run_sessions(ids)
-      [%{stamped_to: ended}] = sessions[registered.public_id]
-      [%{stamped_from: started}] = sessions[latest.public_id]
-      assert DateTime.compare(ended, started) == :lt
-
-      between =
-        DateTime.add(ended, div(DateTime.diff(started, ended, :microsecond), 2), :microsecond)
-
-      {_count, nil} =
-        Repo.update_all(Stages.Skip, set: [inserted_at: between, after_attempt: first.attempt])
-
-      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
-
-      refute has_element?(view, "#work-item-record-fold > .q-xp-inner > .q-xp-runrow")
-
-      assert [failed] = run_rows(view, registered.number)
-      assert untimed(failed) == "verify-a-ticket · failed"
-
-      assert ["capture-demos / " <> @reason, verify] = run_rows(view, latest.number)
-      assert verify =~ ~r/^verify-a-ticket · running · started (just now|\d+ \w+ ago)$/
-    end
-
-    test "a skip stamped exactly at an edge of the run's window is in it, one microsecond beyond is not",
-         %{conn: conn, scope: scope} do
-      {work_item, run, registered} =
-        shared_verify!(scope, [
-          %{"workflow" => "verify-a-ticket"},
-          %{"workflow" => "capture-demos", "when" => @demos}
-        ])
-
-      :ok = verdict!(run, "passed")
-      assert report!(run, 1) == :end
-      :ok = exited!(run, registered)
-
-      id = registered.public_id
-      assert %{^id => [%{stamped_from: from, stamped_to: to}]} = Stages.run_sessions([id])
-
-      for {at, inside?} <- [
-            {from, true},
-            {DateTime.add(from, -1, :microsecond), false},
-            {to, true},
-            {DateTime.add(to, 1, :microsecond), false}
-          ] do
-        {1, nil} =
-          Repo.update_all(Stages.Skip, set: [inserted_at: at, after_attempt: attempt(work_item)])
-
-        {:ok, view, _html} = live(conn, stage(scope, work_item.number, @verify))
-
-        fold_level = "#work-item-record-fold > .q-xp-inner > .q-xp-runrow"
-
-        if inside? do
-          refute has_element?(view, fold_level)
-          assert [verify, "capture-demos / " <> @reason] = run_rows(view, registered.number)
-          assert untimed(verify) == "verify-a-ticket · passed"
-        else
-          assert has_element?(view, fold_level, @reason)
-          assert [verify] = run_rows(view, registered.number)
-          assert untimed(verify) == "verify-a-ticket · passed"
-        end
-      end
-    end
-
-    test "inside a loop, the row has its round", %{conn: conn, scope: scope} do
-      :ok = scenarios_type!(scope)
-
-      {work_item, run, registered} =
-        shared_build!(scope, [
-          %{"workflow" => "plan-the-build"},
-          %{
-            "loop" => %{
-              "rounds" => 3,
-              "body" => [
-                %{"workflow" => "implement-changes"},
-                %{"workflow" => "capture-demos", "when" => @demos},
-                %{"workflow" => "review-changes"}
-              ]
-            }
-          }
-        ])
-
-      :ok = verdict!(run, "passed")
-      {:session, %{workflow: "implement-changes"}} = report!(run, 1)
-      {:session, %{workflow: "review-changes"}} = report!(run, 2)
-      :ok = verdict!(run, "changes-requested")
-      {:session, %{workflow: "implement-changes"}} = report!(run, 3)
-      {:session, %{workflow: "review-changes"}} = report!(run, 4)
-      :ok = verdict!(run, "passed")
-      assert report!(run, 5) == :end
-      :ok = exited!(run, registered)
-
-      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
-
-      reason = "No demo scenarios: capture-demos did not run."
-
-      assert [
-               plan,
-               implement_1,
-               "capture-demos · round 1 / " <> ^reason,
-               review_1,
-               implement_2,
-               "capture-demos · round 2 / " <> ^reason,
-               review_2
-             ] = run_rows(view, registered.number)
-
-      assert plan =~ ~r/^plan-the-build · passed/
-      assert implement_1 =~ ~r/^implement-changes · round 1 · ended without a verdict/
-      assert review_1 =~ ~r/^review-changes · round 1 · did not pass/
-      assert implement_2 =~ ~r/^implement-changes · round 2 · ended without a verdict/
-      assert review_2 =~ ~r/^review-changes · round 2 · passed/
-
-      assert has_element?(
-               view,
-               "#work-item-record-#{registered.number}-s",
-               "4 workflows"
-             )
+      refute render(view) =~ "capture-demos did not run"
     end
   end
 
@@ -3972,7 +3548,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
                "You approved Fast track at Explore&#39;s gate on 14 Nov 2025. Fast track skips Shape."
     end
 
-    test "the tab of a stage lists an entry the track passed over, with the reason", %{
+    # The Executions tab shows the workflows of each stage; on a track, a stage's tab lists
+    # no entry the runner passed over outside a run.
+    test "on a track, the record of a stage lists no entry the track passed over", %{
       conn: conn,
       scope: scope
     } do
@@ -3985,13 +3563,12 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
 
-      assert has_element?(view, "#work-item-tab-entries-row-1", "shape-a-ticket")
-      assert has_element?(view, "#work-item-tab-entries-row-1", "Not run")
-      assert has_element?(view, "#work-item-tab-entries-row-1", "Runs on Standard only.")
-      refute has_element?(view, "#work-item-record-skip-1")
+      assert has_element?(view, "#work-item-record")
+      refute view |> element("#work-item-record") |> render() =~ ~r/did not run/i
+      refute render(view) =~ "it does not run on Fast track"
     end
 
-    test "the record of a stage lists the entries a passed first attempt passed over, with the reason",
+    test "the record of a stage lists no entry a passed first attempt passed over",
          %{conn: conn, scope: scope} do
       document = Processes.default_document("software")
 
@@ -4037,69 +3614,13 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       work_item = work_item |> reload() |> end_run!(fn run, _registered -> passed!(run) end)
       assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
 
+      # The runner recorded both entries a passed first attempt passed over; the record
+      # lists neither (the Executions tab shows the stage's workflows).
+      assert [_shape, _build] = Stages.skips(reload(work_item))
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
 
-      for {i, workflow} <- [{1, "shape-a-ticket"}, {2, "build-it"}] do
-        assert has_element?(view, "#work-item-record-skip-#{i}", workflow)
-
-        assert has_element?(
-                 view,
-                 "#work-item-record-skip-#{i}",
-                 "Did not run, because Quick fix passed on its first attempt."
-               )
-      end
-
-      # The same two records, now passed over for a condition on a change.
-      for {negated, words} <- [
-            {false, "did not run: the demo scenarios did not change since it last passed."},
-            {true, "did not run: the demo scenarios changed since it last passed."}
-          ] do
-        {2, _rows} =
-          Repo.update_all(
-            from(k in Stages.Skip,
-              where: k.work_item_id == ^work_item.id and not is_nil(k.workflow)
-            ),
-            set: [
-              reason: nil,
-              cause_entry: nil,
-              input: "demo-scenarios",
-              changed: true,
-              negated: negated
-            ]
-          )
-
-        {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
-
-        for {i, workflow} <- [{1, "shape-a-ticket"}, {2, "build-it"}] do
-          assert has_element?(view, "#work-item-record-skip-#{i}", "#{workflow} #{words}")
-        end
-      end
-
-      # The same two records, now passed over for the condition {feedback: new}.
-      for {negated, words} <- [
-            {false, "did not run: no member wrote new feedback."},
-            {true, "did not run: a member wrote new feedback."}
-          ] do
-        {2, _rows} =
-          Repo.update_all(
-            from(k in Stages.Skip,
-              where: k.work_item_id == ^work_item.id and not is_nil(k.workflow)
-            ),
-            set: [
-              reason: "feedback",
-              cause_entry: nil,
-              input: nil,
-              changed: false,
-              negated: negated
-            ]
-          )
-
-        {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
-
-        for {i, workflow} <- [{1, "shape-a-ticket"}, {2, "build-it"}] do
-          assert has_element?(view, "#work-item-record-skip-#{i}", "#{workflow} #{words}")
-        end
-      end
+      refute view |> element("#work-item-record") |> render() =~ ~r/did not run/i
+      refute render(view) =~ "passed on its first attempt"
     end
 
     test "the tab of a stage the work item went through has no such block", %{
@@ -5862,11 +5383,40 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       refute has_element?(view, "#work-item-tab-passed-over-proposal")
     end
 
-    test "Build's tab lists every entry, with the entries that did not run", %{
+    test "Build's tab has no table of workflows: the track and the gate keep their lines, " <>
+           "and the record lists no entry that did not run",
+         %{conn: conn, scope: scope} do
+      work_item = at_verify_gate!(scope)
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
+
+      refute has_element?(view, "#work-item-tab-entries-table")
+      refute render(view) =~ "Loop of up to"
+
+      assert has_element?(
+               view,
+               "#work-item-tab-entries-track",
+               "Track: Fast track, approved at Explore's gate"
+             )
+
+      assert has_element?(
+               view,
+               "#work-item-tab-entries-gate",
+               "Approved without a member: Build's gate needs no member."
+             )
+
+      refute view |> element("#work-item-record") |> render() =~ ~r/did not run/i
+      refute render(view) =~ "passed on its first attempt"
+    end
+
+    test "a gate that needs no member says it approved only once it has passed", %{
       conn: conn,
       scope: scope
     } do
-      work_item = at_verify_gate!(scope)
+      work_item = at_explore_gate!(scope)
+      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "fast-track")
+      work_item = reload(work_item)
+      assert %WorkItem{stage_id: @build, stage_state: :running} = work_item
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
 
@@ -5876,80 +5426,39 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
                "Track: Fast track, approved at Explore's gate"
              )
 
-      assert has_element?(view, "#work-item-tab-entries-row-0", "Fast track implementation")
-      assert has_element?(view, "#work-item-tab-entries-row-0", "build-it")
-      assert has_element?(view, "#work-item-tab-entries-row-0", "Passed")
-      assert has_element?(view, "#work-item-tab-entries-row-0", "Runs on Fast track.")
-      assert has_element?(view, "#work-item-tab-entries-row-0", "Attempt")
-
-      first_attempt =
-        "Did not run, because Fast track implementation passed on its first attempt."
-
-      assert has_element?(view, "#work-item-tab-entries-row-1", "shape-a-ticket")
-      assert has_element?(view, "#work-item-tab-entries-row-1", "Not run")
-      assert has_element?(view, "#work-item-tab-entries-row-1", first_attempt)
-      refute has_element?(view, "#work-item-tab-entries-row-1", "Runs on Standard only.")
-
-      assert has_element?(view, "#work-item-tab-entries-row-2", "Loop of up to 3 rounds")
-      assert has_element?(view, "#work-item-tab-entries-row-2", "Not run")
-      assert has_element?(view, "#work-item-tab-entries-row-2", first_attempt)
-
-      assert has_element?(
-               view,
-               "#work-item-tab-entries-gate",
-               "Approved without a member: Build's gate needs no member."
-             )
+      refute has_element?(view, "#work-item-tab-entries-gate")
+      refute render(view) =~ "Approved without a member"
     end
 
-    test "an entry that a passed first attempt passed over reads the reason where it has no condition",
-         %{conn: conn, scope: scope} do
-      screens!(scope, [
-        %{"workflow" => "build-it", "first_attempt" => true, "name" => "Quick fix"},
-        %{"workflow" => "shape-a-ticket"}
-      ])
-
-      work_item = scope |> taken_in_fixture() |> end_run!(proposing("fast-track"))
-      {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "fast-track")
-      work_item = work_item |> reload() |> end_run!(fn run, _registered -> passed!(run) end)
-
-      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
-
-      assert has_element?(view, "#work-item-tab-entries-row-0", "Quick fix")
-
-      assert has_element?(
-               view,
-               "#work-item-tab-entries-row-1",
-               "Did not run, because Quick fix passed on its first attempt."
-             )
-    end
-
-    test "the reason of a first attempt shows where the entry also has a condition", %{
+    test "a gate that needs no member says nothing on the tab of a stage the track skipped", %{
       conn: conn,
       scope: scope
     } do
-      screens!(scope, [
-        %{"workflow" => "build-it", "first_attempt" => true, "name" => "Quick fix"},
-        %{"workflow" => "shape-a-ticket", "when" => %{"track" => "fast-track"}}
-      ])
+      screens!(scope)
+      document = Processes.current(scope.workspace).document
 
+      stages =
+        Enum.map(document["stages"], fn
+          %{"id" => @shape} = stage -> %{stage | "gate" => %{"kind" => "none"}}
+          stage -> stage
+        end)
+
+      {:ok, _version} = Processes.save(scope, scope.workspace, %{document | "stages" => stages})
       work_item = scope |> taken_in_fixture() |> end_run!(proposing("fast-track"))
       {:ok, _moved} = WorkItems.confirm(scope, work_item, 1, track: "fast-track")
       work_item = work_item |> reload() |> end_run!(fn run, _registered -> passed!(run) end)
+      assert %WorkItem{stage_id: @verify} = reload(work_item)
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @shape))
+
+      assert has_element?(view, "#work-item-tab-passed-over")
+      refute has_element?(view, "#work-item-tab-entries-gate")
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
-
-      assert has_element?(view, "#work-item-tab-entries-row-1", "Not run")
-
-      assert has_element?(
-               view,
-               "#work-item-tab-entries-row-1",
-               "Did not run, because Quick fix passed on its first attempt."
-             )
-
-      refute has_element?(view, "#work-item-tab-entries-row-1", "Runs on Fast track")
+      assert has_element?(view, "#work-item-tab-entries-gate")
     end
 
-    test "a sequence that names one workflow twice keeps the fold's rows and has no table", %{
+    test "a sequence that names one workflow twice lists no entry the track passed over", %{
       conn: conn,
       scope: scope
     } do
@@ -5965,8 +5474,17 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
 
-      refute has_element?(view, "#work-item-tab-entries")
-      assert has_element?(view, "[id^=work-item-record-skip-]", "shape-a-ticket")
+      # The runner recorded the entries of shape-a-ticket it passed over; the record lists
+      # none of them.
+      assert [_, _ | _] =
+               for(
+                 %{workflow: "shape-a-ticket"} = skip <- Stages.skips(reload(work_item)),
+                 do: skip
+               )
+
+      assert has_element?(view, "#work-item-record")
+      refute view |> element("#work-item-record") |> render() =~ ~r/did not run/i
+      refute render(view) =~ "passed on its first attempt"
     end
 
     test "a work item on no track keeps the outputs of a gate where no run started", %{
@@ -6007,54 +5525,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert has_element?(view, "#work-item-stage-gate-none", "This stage has no outputs.")
     end
 
-    test "the table words each state of a run in sentence case" do
-      states = [
-        passed: "Passed",
-        paused: "Paused",
-        failed: "Did not pass",
-        questions: "Questions",
-        queued: "Queued",
-        running: "Running",
-        no_verdict: "Ended without a verdict",
-        undone: "Undone"
-      ]
-
-      entries =
-        for {{shows, _word}, i} <- Enum.with_index(states) do
-          %{
-            item: %{"workflow" => "flow-#{i}"},
-            kind: :entry,
-            name: "flow-#{i}",
-            note: nil,
-            rounds: nil,
-            attempt: i + 1,
-            shows: shows,
-            skip: nil
-          }
-        end
-
-      html =
-        render_component(&ApiaryWeb.WorkItemComponents.stage_tab/1,
-          stage: %{name: "Build", id: @build, outputs: [], gate: %{"kind" => "none"}},
-          work_item: %{number: 1, status: :confirm, run: nil},
-          entries: entries,
-          current: true
-        )
-
-      for {{_shows, word}, i} <- Enum.with_index(states) do
-        row =
-          html |> LazyHTML.from_fragment() |> LazyHTML.query("#work-item-tab-entries-row-#{i}")
-
-        assert row |> LazyHTML.text() |> String.contains?(word)
-      end
-
-      table =
-        html |> LazyHTML.from_fragment() |> LazyHTML.query("#work-item-tab-entries-table th")
-
-      assert table |> LazyHTML.attribute("scope") == ["col", "col", "col"]
-    end
-
-    test "a work item on no track keeps the runs fold's rows and has no table", %{
+    test "a work item on no track lists no entry the runner passed over and has no track line", %{
       conn: conn,
       scope: scope
     } do
@@ -6083,10 +5554,15 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
 
       refute has_element?(view, "#work-item-tab-entries")
-      assert has_element?(view, "[id^=work-item-record-skip-]", "shape-a-ticket")
+      assert [%{workflow: "shape-a-ticket"}] = Stages.skips(reload(work_item))
+      refute view |> element("#work-item-record") |> render() =~ ~r/did not run/i
+      refute render(view) =~ "passed on its first attempt"
     end
 
-    test "a stage with no entry that did not run has no table", %{conn: conn, scope: scope} do
+    test "a stage with no entry that did not run has no track or gate line", %{
+      conn: conn,
+      scope: scope
+    } do
       work_item = at_gate!(scope)
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number))
@@ -6553,7 +6029,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       refute render(view) =~ "Run another round"
       refute render(view) =~ "Comment on the stage&#39;s outputs"
 
-      # No run, no skip and no artifact: the runs fold would be empty, so it is hidden.
+      # No run, no skip to list and no artifact: the runs fold would be empty, so it is hidden.
       refute has_element?(view, "#work-item-record")
     end
 

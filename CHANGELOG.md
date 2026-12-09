@@ -62,6 +62,20 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   types after the outputs for people, in one folded section, "Agents' working documents",
   that every reader can open. The process schema copy moves to qory `86a40e85af`, which
   adds the key; a version's harness record keeps it, and Export writes it.
+- The work item page has an **Executions** tab, after the stage tabs. It shows the stages
+  of the work item's process as on Workspace settings › Workflows, with only the work
+  item's track. Each workflow shows its state: Passed, Done, Running, Queued, Paused,
+  Waits for a person, Did not pass or Not reached yet. After Request changes, feedback or
+  another round, a stage shows its newest pass, and the stages after the current one,
+  also after a move back, read Not reached yet. A loop shows its round, such as “Round 2
+  of 3”. The current stage has “Now”, and the workflow that runs or waits has a ring; a
+  finished or closed work item has no “Now” and keeps its last states. A workflow whose
+  condition is not met yet is hidden until it is, and one the runner passed over, such
+  as after a first attempt that passed, is hidden in the current stage. A workflow that a
+  member's feedback starts, such as triage-review, shows in a box “Standalone workflows”
+  under the last stage once it ran, with “Ran 1 time”. A click on a workflow that ran
+  lists each of its runs, such as “Run 10 · round 1”, with a link to its place on the run
+  page.
 <!-- /feature -->
 <!-- feature: workflow_model -->
 - A finding can have the severity `needs-approval`. It never refuses a run's `passed`
@@ -384,9 +398,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `true`, refuses the type like any input condition (no earlier stage outputs it), and
   refuses `changed: true` on a stage, a loop, an input and an output: "Move `changed: true`
   to a workflow entry: only an entry has runs to compare with." `stage_skips.changed` is true
-  for the record of such an entry. The tab of a stage says why an entry did not run:
-  "<workflow> did not run: the <type> did not change since it last passed." for a `when`, and
-  "<workflow> did not run: the <type> changed since it last passed." for an `unless`.
+  for the record of such an entry.
 - A condition in `when` or `unless` on a workflow entry, in a loop's body too, can be
   `{feedback: new}`. It is met while a member's feedback on the work item is open, or a
   run returned the work item to the stage, and no run handled it. Feedback is the note
@@ -401,10 +413,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   after it and ends with such a verdict. A run that stops, escalates or ends with no
   verdict handles nothing. Saving a process fails with any value but `new`, and with
   `{feedback: new}` on a stage, a loop, an input or an output, where the error is "Move
-  `feedback: new` to a workflow entry: only an entry starts a run." The tab of a stage
-  shows why such an entry did not run: "<workflow> did not run: no member wrote new
-  feedback." for a `when`, and "<workflow> did not run: a member wrote new feedback."
-  for an `unless`.
+  `feedback: new` to a workflow entry: only an entry starts a run."
 - In a stage with an entry that has `{feedback: new}`, feedback starts the stage again
   at its first entry, round 1: Run another round while feedback other than an answer
   given while no escalation is open is unhandled, a comment with Run another round, a
@@ -744,18 +753,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - The stage track under the work item's title marks a stage that a track passed over whole
   with "not run", in place of its number. The card's line "Read the inputs below, then
   approve." (the build report line in a software workspace) is small and muted.
-- The tab of a stage of a work item on a track, where the runner passed over an entry, starts
-  with the table "Workflows": each entry of the stage's sequence in order, with its state
-  (Passed, Not run, Paused, Did not pass, Questions, Queued, Running, Undone or Ended without a
-  verdict) and why. The line above it reads "Track: <track>, approved at <stage>'s gate",
-  where an approval chose the track. An entry that has a name shows it, with its
-  workflow under it; a loop reads "Loop of up to <n> rounds", with its workflows under it. Why
-  is the reason when an earlier entry's first attempt passed over the entry ("Did not run,
-  because <entry> passed on its first attempt."), else the entry's condition ("Runs on
-  <track>.", "Runs on <track> only."), else the reason the record of the skip gives. Under the
-  table, a gate that needs no member reads "Approved without a member: <stage>'s gate needs
-  no member." The runs fold of that tab no longer repeats the entries. A sequence that names
-  one workflow twice keeps the fold's rows and has no table.
+- The tab of a stage of a work item on a track has, with the stage's outputs, the line
+  "Track: <track>, approved at <stage>'s gate", where an approval chose the track, and,
+  once a gate that needs no member has passed, "Approved without a member: <stage>'s gate
+  needs no member." The runs fold of a stage's tab, its shared runs and the folds of earlier
+  take ins list no entry the runner passed over; the work item's Executions tab shows each
+  stage's workflows.
 - The gate of a later stage for a work item on a track shows "Track" and the track's name on
   one row, and offers no choice. For a stage of a work item on a track that started no run,
   the card reads "Read the inputs below, then approve." (in a software workspace, "Read the
@@ -789,8 +792,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   on to its output checks and its gate. Another verdict acts as for any entry. A save is
   refused when a loop's body has the key. Each workflow after the first attempt that passed
   gets a record of being passed over, with the reason `first_attempt_passed` and the name of
-  the first attempt's entry, else its workflow (`stage_skips.reason` and `cause_entry`), and
-  the work item page lists it: "Did not run, because <entry> passed on its first attempt."
+  the first attempt's entry, else its workflow (`stage_skips.reason` and `cause_entry`).
   The records go when the stage is entered again, and when Request changes runs its sequence
   again. Another round after a failed check runs only the last loop, so it deletes the
   records of the entries in that loop and keeps the others.
@@ -811,8 +813,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   name in place of "You". On Shape's tab, where Explore's approval lists a proposal version,
   a second line reads "Proposal v<n>, as approved, is what the next stages work to." (in a
   software workspace, "The exact change in proposal v<n> is the work item's one
-  criterion."); with no version listed, there is no second line. The
-  record of a stage lists an entry that a track or an `unless` passed over, with its reason.
+  criterion."); with no version listed, there is no second line.
 - A verdict can propose a track: `POST verdict` takes `track`, with `id` and `reason`, and
   the verdict's schema checks it. A `track.id` that the gate of the run's stage does not
   offer is `422` `invalid_artifact` with `names` `["track"]`, also for a push of the artifact
@@ -2791,12 +2792,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   run's fold is open, earlier ones closed. The row of capture-demos reads how many demo
   videos and pictures the session wrote, such as "recorded 2 demo videos and 3 pictures":
   a demo video counts once and a picture counts each file. A workflow entry that the runner
-  passed over while the run ran, or before the run's start and after the run before it, is
-  a row in the run, with its round in a loop, also where the table of the stage's entries
-  shows; it counts as one of the run's workflows. A session that reported failed or
-  cancelled reads that state. The run's line and its rows show the state of a run that
-  stopped in lower case, like "passed": failed, lost, cancelled, paused or
-  "time limit reached". The Ticket tab and the Thread show the run as before.
+  passed over has no row and does not count as one of the run's workflows. A
+  session that reported failed or cancelled reads that state. The run's line and its rows
+  show the state of a run that stopped in lower case, like "passed": failed, lost,
+  cancelled, paused or "time limit reached". The Ticket tab and the Thread show the run as
+  before.
 - In the list of a work item's outputs and on an artifact's page, a version that a run of a
   stage with `shared_run: true` wrote shows the round of the session that wrote it, "Run 3 ·
   round 2", and "Run 3 · round 1" for a run of a stage with no loop. In a stage with a

@@ -1,7 +1,8 @@
 // The Stages canvas (ApiaryWeb.StagesLive.Canvas), registered as the component's colocated
 // hook, on Workspace settings › Workflows, Instance settings › Workspace types and a
 // workspace type's page. The page owns the process document: this hook only draws the view the page
-// sends (data-view on mount, then "stages:view" events) and sends back a selection
+// sends (data-view on mount, then "stages:view" events; on a work item's Executions tab,
+// which has data-follow, each new data-view, also after a reconnect) and sends back a selection
 // ("select"), an order of stages ("reorder"), a move by the arrow keys ("move") and a new
 // stage at a place ("add_stage"). The inspector beside the canvas edits the selected stage.
 //
@@ -55,6 +56,8 @@ const LANE_GAP = 8
 const DESCRIPTION_LINE = 20
 const DESCRIPTION_LINES = 3
 const DESCRIPTION_CHARS = 44
+// A workflow's state line on the Executions tab: the gap above it and its badge.
+const STATE_LINE = 24
 
 // The lines a description takes on a card, at most DESCRIPTION_LINES: each line of the
 // text, between its line breaks, wraps at about DESCRIPTION_CHARS characters.
@@ -103,7 +106,19 @@ export const estimateHeight = data => {
     LINE + under(data?.offers),
     ...(data?.alerts || []).map(() => LINE),
   ]
-  return CARD_FRAME + NAME_LINE + rows.reduce((sum, row) => sum + ROW_GAP + row, 0)
+  return CARD_FRAME + NAME_LINE + statesHeight(data) + rows.reduce((sum, row) => sum + ROW_GAP + row, 0)
+}
+
+// The estimated height of the state lines of a card's workflows, 0 with no states. A
+// workflow's state is set by its place (`key`, a loop's `keys`), else by its name.
+const statesHeight = data => {
+  if (!data?.states) return 0
+  const keys = (data.lanes || []).flatMap(item =>
+    item.sequence.flatMap(step =>
+      "loop" in step ? (step.keys ?? step.workflows) : [step.key ?? step.workflow],
+    ),
+  )
+  return keys.filter(key => Object.hasOwn(data.states, key)).length * STATE_LINE
 }
 
 const gapOf = editable => (editable ? GAP.edit : GAP.view)
@@ -175,13 +190,19 @@ export const revealY = (start, end, viewport, size, length, span = CARD_WIDTH) =
 const text = value => String(value ?? "")
 
 // One step of a lane: a workflow, with the line of its return to an earlier stage if it
-// has one, or a loop with its label and workflows.
+// has one, or a loop with its label and workflows. On the Executions tab a step also has
+// its place in the stage's sequence: `key`, and a loop's `keys`, one for each workflow.
 const step = item => {
   if (item && typeof item === "object" && "loop" in item) {
-    return {loop: text(item.loop), workflows: (item.workflows || []).map(text)}
+    const round = item.round ? {round: text(item.round)} : {}
+    const workflows = (item.workflows || []).map(text)
+    const keys =
+      Array.isArray(item.keys) && item.keys.length === workflows.length ? {keys: item.keys.map(text)} : {}
+    return {loop: text(item.loop), workflows, ...round, ...keys}
   }
   const returns = item?.returns ? {returns: text(item.returns)} : {}
-  return {workflow: text(item?.workflow), ...returns}
+  const key = item?.key != null ? {key: text(item.key)} : {}
+  return {workflow: text(item?.workflow), ...returns, ...key}
 }
 
 // A lane: its tracks' names, "" for a lane with no heading, and its steps.
@@ -202,6 +223,56 @@ const marks = value =>
       )
     : {}
 
+// On a work item's Executions tab: a stage's place ({place, word}), and each workflow's
+// state by its place in the sequence ({state, word, current, runs}), each run with its
+// label, the path of its place on the run page ("" for none) and its state. None
+// elsewhere.
+const stageRun = value =>
+  value && typeof value === "object" ? {place: text(value.place), word: text(value.word)} : null
+
+const runs = value =>
+  (Array.isArray(value) ? value : []).map(run => ({
+    label: text(run?.label),
+    path: text(run?.path),
+    state: text(run?.state),
+    word: text(run?.word),
+  }))
+
+const state = value => ({
+  state: text(value?.state),
+  word: text(value?.word),
+  current: value?.current === true,
+  runs: runs(value?.runs),
+})
+
+const states = value =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).map(([name, item]) => [text(name), state(item)]))
+    : null
+
+// The box of the standalone workflows, on a work item's Executions tab: under the last
+// card, the column's gap below it, with no arrow, centred on the column. Each workflow has
+// its state, as on a card, and how many times it ran.
+export const OUTSIDE_WIDTH = 248
+const OUTSIDE_FRAME = 26
+const OUTSIDE_TITLE = 20
+const OUTSIDE_ROW = 8 + 2 + 22 + 4 + 24
+
+// The estimated height of the box of `box` (its parsed data).
+export const estimateOutside = box => OUTSIDE_FRAME + OUTSIDE_TITLE + box.workflows.length * OUTSIDE_ROW
+
+const outside = value =>
+  Array.isArray(value?.workflows) && value.workflows.length > 0
+    ? {
+        title: text(value.title),
+        workflows: value.workflows.map(item => ({
+          workflow: text(item?.workflow),
+          count: text(item?.count),
+          ...state(item),
+        })),
+      }
+    : null
+
 // The nodes and edges React Flow draws for `view`, and the column's length: the stages in
 // a column, top to bottom, each joined to the next by an arrow; where the person may edit,
 // a "+" node before the first card, in each gap and after the last card, which adds a
@@ -221,10 +292,16 @@ export const layout = (view, heights = {}) => {
     gate: text(stage.gate),
     alerts: (stage.alerts || []).map(text),
     marks: marks(stage.marks),
+    run: stageRun(stage.run),
+    states: states(stage.states),
   }))
+  const box = editable ? null : outside(view?.outside)
   const sizes = stages.map((stage, index) => heights[String(stage.id)] || estimateHeight(data[index]))
-  const {tops, length} = column(sizes, editable)
+  const {tops, length: cardsLength} = column(sizes, editable)
   const gap = gapOf(editable)
+  // The box sits under the last card, and the column is as long as both.
+  const boxTop = stages.length > 0 ? cardsLength + gap : 0
+  const length = box ? boxTop + (heights.outside || estimateOutside(box)) : cardsLength
   const cards = stages.map((stage, index) => ({
     id: String(stage.id),
     type: "stage",
@@ -243,6 +320,9 @@ export const layout = (view, heights = {}) => {
     className:
       "rounded-box focus-visible:!outline-2 focus-visible:!outline-offset-2 focus-visible:!outline-primary",
     ariaLabel: text(stage.label || stage.name),
+    // A card with states is not selected and not dragged, so React Flow sets its pointer
+    // events to none; the style sets them to all, so a click reaches a workflow's runs.
+    ...(data[index].states ? {style: {pointerEvents: "all"}} : {}),
     data: data[index],
   }))
   // A "+" at place `at`: in the middle of the gap before the card there, or of the gap
@@ -253,7 +333,7 @@ export const layout = (view, heights = {}) => {
     type: "add",
     position: {
       x: (CARD_WIDTH - ADD_SIZE) / 2,
-      y: (at < cards.length ? tops[at] - gap / 2 : length - gap / 2) - ADD_SIZE / 2,
+      y: (at < cards.length ? tops[at] - gap / 2 : cardsLength - gap / 2) - ADD_SIZE / 2,
     },
     draggable: false,
     selectable: false,
@@ -261,10 +341,28 @@ export const layout = (view, heights = {}) => {
     style: {pointerEvents: "all"},
     data: {at, label: text(at === 0 ? view.first : stages[at - 1].add)},
   })
+  const group = box
+    ? [
+        {
+          id: "outside",
+          type: "outside",
+          // Centred on the column's middle, as a card is.
+          position: {x: CARD_WIDTH / 2, y: boxTop},
+          origin: [0.5, 0],
+          draggable: false,
+          selectable: false,
+          focusable: false,
+          ariaRole: "group",
+          ariaLabel: box.title,
+          style: {pointerEvents: "all"},
+          data: box,
+        },
+      ]
+    : []
   const nodes =
     editable && cards.length > 0
       ? [...cards.flatMap((card, index) => [add(index), card]), add(cards.length)]
-      : cards
+      : [...cards, ...group]
   const edges = cards.slice(1).map((card, index) => ({
     id: `${cards[index].id}->${card.id}`,
     source: cards[index].id,
@@ -342,9 +440,20 @@ const parse = text => {
   }
 }
 
+// On a canvas with data-follow, the view in data-view when the page sent a new one: the
+// hook draws it. A canvas without data-follow takes its views from "stages:view" alone.
+export const follow = hook => {
+  const {view: text} = hook.el.dataset
+  if (!("follow" in hook.el.dataset) || text === hook.text) return
+  hook.text = text
+  hook.view = parse(text)
+  if (hook.canvas) hook.canvas.update(hook.view)
+}
+
 export const StagesCanvas = {
   mounted() {
-    this.view = parse(this.el.dataset.view)
+    this.text = this.el.dataset.view
+    this.view = parse(this.text)
     this.words = parse(this.el.dataset.words)
     this.handleEvent("stages:view", view => {
       this.view = view
@@ -363,6 +472,9 @@ export const StagesCanvas = {
         const note = this.el.querySelector("[data-canvas-failed]")
         if (note) note.hidden = false
       })
+  },
+  updated() {
+    follow(this)
   },
   destroyed() {
     this.gone = true
