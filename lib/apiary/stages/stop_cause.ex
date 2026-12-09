@@ -648,7 +648,7 @@ defmodule Apiary.Stages.StopCause do
   #   * `who` acts: `:nothing` for a cause on our side, so nothing in the target needs to
   #     change; `:admin` for a cause an admin of the workspace reads on the run's page;
   #     nil where the code does not say;
-  #   * `fix`, what the work item says in place of "Run another round.", nil for none;
+  #   * `fix`, what the work item shows after the point, nil for none;
   #   * `explore_fix`, what Explore's tab says before "Run Explore again.", nil for none.
   #
   # `facts` has the work item's `target` and the workspace's name, `workspace`.

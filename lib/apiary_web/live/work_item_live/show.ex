@@ -272,6 +272,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           <StageComponents.stage_card
             :if={@flow && !@flow.ended && !one_card?(@flow, @item)}
             page={@flow}
+            plain={confirming?(assigns)}
             number={@number}
             version_path={&ArtifactComponents.version_path(@current_scope, @number, &1)}
             recorded={@gate_recorded}
@@ -289,6 +290,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           <.step_card
             :if={step_card?(@flow, @item)}
             work_item={@item}
+            plain={confirming?(assigns)}
             integration={@source.integration}
             uninstalled={@source.uninstalled}
             backlog_off={@backlog_off}
@@ -359,6 +361,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             <StageComponents.needs_block
               :if={!@flow.explore and needs?(@flow)}
               page={@flow}
+              plain={confirming?(assigns)}
               scope={@current_scope}
               number={@number}
               questions={@questions}
@@ -418,6 +421,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             review_comments={@view.review_comments}
             can_act={@can.act and acts?(@tab, @flow, @item)}
             approve={!step_card?(@flow, @item)}
+            filled={not tab_filled?(assigns) and not confirming?(assigns)}
             can_send={@can.send and acts?(@tab, @flow, @item)}
             can_change={@can.change and acts?(@tab, @flow, @item)}
             reply_path={
@@ -457,11 +461,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 proposal={@proposal}
                 review_comments={@view.review_comments}
                 now={@now}
+                plain={confirming?(assigns)}
               />
             </:open_questions>
             <:needs :if={@flow && @flow.explore && needs?(@flow)}>
               <StageComponents.needs_block
                 page={@flow}
+                plain={confirming?(assigns)}
                 scope={@current_scope}
                 number={@number}
                 questions={@questions}
@@ -515,6 +521,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             can_change={@can.change and acts?(@tab, @flow, @item)}
             can_send={@can.send and acts?(@tab, @flow, @item)}
             round_gate={later_gate?(@flow)}
+            filled={not tab_filled?(assigns) and not confirming?(assigns)}
             answers={@answers}
             comment={@comment}
             errors={@errors}
@@ -555,6 +562,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
                 proposal={@proposal}
                 review_comments={@view.review_comments}
                 now={@now}
+                plain={confirming?(assigns)}
               />
             </:open_questions>
             <:artifacts :if={!lists_above?(@flow)}>
@@ -617,6 +625,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             stage={stage_now(@flow)}
             stage_id={stage_id_now(@flow)}
             form={answering?(@can, @item)}
+            filled={frame_filled?(@flow, @tab) and not confirming?(assigns)}
             answers={@answers}
             comment={@comment}
             errors={@errors}
@@ -660,6 +669,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             workspace={@current_scope.workspace.name}
             reader={View.person(@people, @current_scope.user.id).name}
             item_noun={@source.item_noun}
+            filled={not stage_filled?(assigns) and not confirming?(assigns)}
           />
           <.foot_record
             :if={@tab in [:ticket, :thread] and foot(@flow, @item, @earlier_runs) != nil}
@@ -1010,6 +1020,16 @@ defmodule ApiaryWeb.WorkItemLive.Show do
      )}
   end
 
+  # A comment's delete question, once open, closes Close's question and Cancel run's: one
+  # red confirmation at a time (`confirming?/1`).
+  def handle_event("ask_delete_comment" = event, params, socket) do
+    {:noreply, socket} = Comments.handle_event(event, params, socket)
+
+    if socket.assigns.deleting_comment,
+      do: {:noreply, socket |> assign(:asking, nil) |> keep_running()},
+      else: {:noreply, socket}
+  end
+
   def handle_event(event, params, socket) when event in @comment_events,
     do: Comments.handle_event(event, params, socket)
 
@@ -1116,15 +1136,19 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     case running_run(scope, id) do
       %Run{} = run ->
         write = Apiary.Runs.Cancel.write_run?(scope.workspace, run)
-        {:noreply, update(socket, :cancel, &%{&1 | confirm: id, write: write})}
+
+        # One red confirmation at a time: Close's question and a comment's delete close.
+        {:noreply,
+         socket
+         |> update(:cancel, &%{&1 | confirm: id, write: write})
+         |> assign(asking: nil, deleting_comment: nil)}
 
       nil ->
         {:noreply, load(socket)}
     end
   end
 
-  def handle_event("keep_running", _params, socket),
-    do: {:noreply, update(socket, :cancel, &%{&1 | confirm: nil, write: false})}
+  def handle_event("keep_running", _params, socket), do: {:noreply, keep_running(socket)}
 
   def handle_event("cancel_run", %{"run" => id}, socket) when is_binary(id) do
     scope = scope(socket)
@@ -1134,6 +1158,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  # Cancel run's inline confirm closed, where the page has one.
+  defp keep_running(%{assigns: %{cancel: %{}}} = socket),
+    do: update(socket, :cancel, &%{&1 | confirm: nil, write: false})
+
+  defp keep_running(socket), do: socket
 
   # The run `public_id` of the reader's workspace.
   defp running_run(scope, public_id) do
@@ -1145,14 +1175,26 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   # The tabs' `cancel` (`ApiaryWeb.WorkItemComponents.explore_tab/1`): whether the reader
-  # may cancel a run, and the confirm open, which a reload keeps.
+  # may cancel a run, and the confirm open, which a reload keeps while its run may still
+  # be cancelled (`Apiary.Runs.Cancel.cancellable?/1`). Once the run ends, its line has no
+  # confirm, so the confirm closes and the page's filled button comes back
+  # (`confirming?/1`).
   defp cancel(scope, open) do
+    confirm = open && open.confirm && still_cancellable(scope, open.confirm)
+
     %{
       can: Access.can?(scope, :"run.cancel", scope.workspace),
       workspace_id: scope.workspace.id,
-      confirm: open && open.confirm,
-      write: (open && open.write) || false
+      confirm: confirm,
+      write: (confirm && open.write) || false
     }
+  end
+
+  defp still_cancellable(scope, id) do
+    case running_run(scope, id) do
+      %Run{} = run -> if Apiary.Runs.Cancel.cancellable?(run), do: id
+      nil -> nil
+    end
   end
 
   # An action of the page, with `:ask` from a click: where it starts a run, the spend's
@@ -1539,7 +1581,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       socket.assigns.can.send and
         Enum.any?(socket.assigns.view.review_comments, &(&1.state == :open))
 
-  defp act("ask_close", _params, socket), do: {:noreply, assign(socket, :asking, :close)}
+  # Close's question closes a comment's delete question and Cancel run's confirm: one red
+  # confirmation at a time.
+  defp act("ask_close", _params, socket),
+    do: {:noreply, socket |> assign(asking: :close, deleting_comment: nil) |> keep_running()}
 
   defp act("undo", _params, socket),
     do: done(socket, WorkItems.undo(scope(socket), socket.assigns.row))
@@ -4096,6 +4141,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   attr :proposal, :any, required: true
   attr :review_comments, :list, required: true
   attr :now, :any, required: true
+  attr :plain, :boolean, default: false, doc: "whether a red confirmation on the page is open"
 
   # The frame Open questions of the tab `tab`, Explore's or a stage's
   # (`ApiaryWeb.WorkItemComponents.open_questions/1`), from the page's assigns.
@@ -4111,6 +4157,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       stage_id={stage_id_now(@flow)}
       only={tab_only(@tab, @flow)}
       form={answering?(@can, @item) and is_nil(tab_only(@tab, @flow))}
+      filled={frame_filled?(@flow, @tab) and not @plain}
       answers={@answers}
       comment={@comment}
       errors={@errors}
@@ -4127,6 +4174,59 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   defp answering?(can, item), do: can.act and item.status == :questions
+
+  # Whether Run another round of the frame Open questions is the filled button. While the
+  # stage is escalated, the block "What the run needs from you" or the escalation card may
+  # have the filled button: the block's Run another round where the stage offers only
+  # another round (`StageComponents.another_round_first?/1`), else the card's next step
+  # where the card shows one (`StageComponents.accept_shown?/1`). The frame's button is
+  # then plain, but for a stage that offers only another round on a tab without the
+  # block: at Explore, whose block is on the Explore tab only, the Questions tab. Where
+  # neither has the filled button, the frame's is. At any other state the frame's button
+  # is the filled one, as the page has no other.
+  defp frame_filled?(%{state: :escalated, ended: false} = flow, tab) do
+    if StageComponents.another_round_first?(flow),
+      do: flow.explore and tab != :explore,
+      else: not StageComponents.accept_shown?(flow)
+  end
+
+  defp frame_filled?(_flow, _tab), do: true
+
+  # Whether a stage action beside or above the tabs is a filled button, so that the Thread
+  # tab's Comment is a plain one: the escalation card's next step, the gate card's Approve
+  # or the Request changes form, the step card's Run Explore again or Confirm, or Run
+  # another round of the block "What the run needs from you" above the tabs. The Thread tab
+  # shows neither the frame Open questions nor Explore's block, which is on Explore's tab
+  # (`tab_filled?/1`).
+  defp stage_filled?(assigns) do
+    %{flow: flow, item: item, can: can, stage_asking: asking} = assigns
+
+    stage_card? = flow != nil and not flow.ended and not one_card?(flow, item)
+
+    (stage_card? and StageComponents.card_filled?(flow, asking)) or
+      (step_card?(flow, item) and step_filled?(item, can.act)) or
+      (flow != nil and not flow.explore and needs?(flow) and
+         StageComponents.block_filled?(flow))
+  end
+
+  # Whether a red confirmation is open on the page: Close work item's, Delete comment's on
+  # the Thread tab, or Cancel run's on the line of a run, which Explore's tab and a stage's
+  # tab show. Its red button is then the page's one filled button: every other button that
+  # would be filled is plain, and the fills come back when it closes.
+  defp confirming?(%{asking: asking, can: can, tab: tab, deleting_comment: deleting} = assigns),
+    do:
+      (asking == :close and can.close) or (tab == :thread and not is_nil(deleting)) or
+        ((tab == :explore or is_binary(tab)) and
+           match?(%{confirm: id} when is_binary(id), assigns[:cancel]))
+
+  # Whether a stage action on Explore's tab or a stage's tab is a filled button, so that
+  # the gate under the proposal or the outputs has plain buttons: a stage action of
+  # `stage_filled?/1`, or Run another round of Explore's block on Explore's tab.
+  defp tab_filled?(%{flow: flow, tab: tab} = assigns) do
+    stage_filled?(assigns) or
+      (flow != nil and flow.explore and tab == :explore and needs?(flow) and
+         StageComponents.block_filled?(flow))
+  end
 
   # The open review comments a round sends, for a reader who may send them; else 0.
   defp open_count(%{send: true}, comments), do: Enum.count(comments, &(&1.state == :open))

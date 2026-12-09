@@ -4608,7 +4608,6 @@ msgid "A model provider's key lets runs in %{workspace} call a model."
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/show.ex
-#: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "A note you add goes to the next run as work item data."
 msgstr ""
@@ -19511,16 +19510,6 @@ msgctxt "plain"
 msgid "Run another round to apply your change."
 msgstr ""
 
-#: lib/apiary_web/live/work_item_live/stage_components.ex
-#, elixir-autogen, elixir-format
-msgid "Run another round."
-msgstr ""
-
-#: lib/apiary/stages/points.ex
-#, elixir-autogen, elixir-format
-msgid "Run another round: the run stored no %{type}."
-msgstr ""
-
 #: lib/apiary_web/live/work_item_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Run another round?"
@@ -23645,7 +23634,7 @@ msgstr ""
 msgid "The run stopped: its machine lost its connection during the run. Nothing in %{target} needs to change."
 msgstr ""
 
-#: lib/apiary_web/live/work_item_live/stage_components.ex
+#: lib/apiary/stages/points.ex
 #, elixir-autogen, elixir-format
 msgid "The run stored no %{type}."
 msgstr ""

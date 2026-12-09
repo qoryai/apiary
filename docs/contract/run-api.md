@@ -997,9 +997,9 @@ The body, at most 64 KiB:
   an open question, or `run_again`, without `question`. A `run_again` point may also have
   `fix`, one plain sentence on one line of 1 to 500 characters that states what a person
   does about it; an `answer` point has no `fix`. For an escalation, the work item page
-  adds the action's sentence: "Answer question 4." or "Run another round." A point's
-  `fix` takes the place of "Run another round." The page shows `text` and `fix` as plain
-  text. The schema of the type `verdict` checks them
+  adds "Answer question 4." after an `answer` point, and a point's `fix` after a
+  `run_again` point; a `run_again` point with no `fix` gets nothing after it. The page
+  shows `text` and `fix` as plain text. The schema of the type `verdict` checks them
   (`priv/schemas/artifacts/verdict.schema.json`).
   That file is the source of the schema, and qory keeps a byte copy of it at
   `contracts/harness/v1/verdict.schema.json`.
