@@ -208,16 +208,21 @@ defmodule Apiary.Artifacts.DeliverySendTest do
   end
 
   describe "end_of_run" do
-    test "sends the entry when the version is stored, once, with the target's row", ctx do
+    test "sends the entry when the version is stored, once, with its adapter and collection",
+         ctx do
       run = run!(ctx, "end_of_run")
       document = pull_request()
 
       assert {:ok, version} = push(ctx, run, document)
 
-      assert %{delivery: :sent, delivery_target_id: target_id, delivery_at: %DateTime{}} =
-               stored(version)
+      assert %{
+               delivery: :sent,
+               delivery_adapter_id: adapter_id,
+               delivery_collection_ref: "acme/shop",
+               delivery_at: %DateTime{}
+             } = stored(version)
 
-      assert target_id == ctx.target_id
+      assert adapter_id == Repo.get!(Target, ctx.target_id).adapter_id
 
       assert [%{kind: "change_request", data: data}] = entries(ctx)
 
@@ -358,8 +363,12 @@ defmodule Apiary.Artifacts.DeliverySendTest do
         gone!.(ctx)
         assert {:ok, version} = push(ctx, run, pull_request())
 
-        assert %{delivery: :failed, delivery_failure: :target_removed, delivery_target_id: nil} =
-                 stored(version)
+        assert %{
+                 delivery: :failed,
+                 delivery_failure: :target_removed,
+                 delivery_adapter_id: nil,
+                 delivery_collection_ref: nil
+               } = stored(version)
 
         # Assigned and connected again for the next case.
         {1, _rows} =
@@ -389,8 +398,12 @@ defmodule Apiary.Artifacts.DeliverySendTest do
       delete_target!(ctx)
       assert {:ok, version} = push(ctx, run, pull_request())
 
-      assert %{delivery: :failed, delivery_failure: :target_removed, delivery_target_id: nil} =
-               stored(version)
+      assert %{
+               delivery: :failed,
+               delivery_failure: :target_removed,
+               delivery_adapter_id: nil,
+               delivery_collection_ref: nil
+             } = stored(version)
 
       assert entries(ctx) == []
     end
@@ -483,8 +496,15 @@ defmodule Apiary.Artifacts.DeliverySendTest do
       assert entries(ctx) == []
 
       assert approve!(ctx, [version]) == :ok
-      assert %{delivery: :sent, delivery_target_id: target_id} = stored(version)
-      assert target_id == ctx.target_id
+
+      assert %{
+               delivery: :sent,
+               delivery_adapter_id: adapter_id,
+               delivery_collection_ref: "acme/shop"
+             } =
+               stored(version)
+
+      assert adapter_id == Repo.get!(Target, ctx.target_id).adapter_id
       assert [%{kind: "change_request", data: %{"change_request_id" => id}}] = entries(ctx)
       assert id == version.public_id
 

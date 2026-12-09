@@ -43,10 +43,10 @@ defmodule Apiary.Artifacts.Delivery do
   #     connection and assigned to the version's workspace, the check that ends a run
   #     `target_access_gone` (`Apiary.Runs.RunCredentials`), or no row of the target in the
   #     workspace: `delivery` `failed`, `delivery_failure` `target_removed`, no entry;
-  #   * else `delivery` `sent`, `delivery_target_id` the row, `delivery_at` the time, and
-  #     the entry appended to the adapter's change feed (`Apiary.Adapters.Feed.append/2`),
-  #     with the entry's number as `delivery_seq` and its `handed_over` as
-  #     `delivery_handed_over`.
+  #   * else `delivery` `sent`, `delivery_adapter_id` the adapter, `delivery_collection_ref`
+  #     the entry's `target.collection`, `delivery_at` the time, and the entry appended to
+  #     the adapter's change feed (`Apiary.Adapters.Feed.append/2`), with the entry's number
+  #     as `delivery_seq` and its `handed_over` as `delivery_handed_over`.
   #
   # The entry's `handed_over` is whether the work item is handed over for review when the
   # entry is built (`Apiary.Artifacts.Handover.handed_over?/1`). For a version an approval
@@ -55,6 +55,9 @@ defmodule Apiary.Artifacts.Delivery do
   # marked stage sends one entry, with `true`.
   #
   # Each write sets a version only while its `delivery` is nil, so a version is sent once.
+  # The version stores the adapter and the collection, not the workspace's row of the
+  # target: a take in again into another workspace moves the version, and the adapter's
+  # reply still finds it (`find_sent/3`).
   # The callers hold the work item `FOR UPDATE`, and the feed's counter row comes after it,
   # as the lock order has it (`Apiary.Adapters.Collections`).
   #
@@ -303,11 +306,17 @@ defmodule Apiary.Artifacts.Delivery do
       entry["change_kind"] not in List.wrap(adapter.change_kinds) ->
         {:ok, version}
 
-      not reached?(version, adapter_id, entry) ->
+      not reached?(version, adapter_id, entry["target"]["collection"]) ->
         removed(version)
 
-      row = target_row(version, adapter_id, entry) ->
-        case set_once(version, delivery: :sent, delivery_target_id: row) do
+      target_row?(version, adapter_id, entry["target"]["collection"]) ->
+        sent = [
+          delivery: :sent,
+          delivery_adapter_id: adapter_id,
+          delivery_collection_ref: entry["target"]["collection"]
+        ]
+
+        case set_once(version, sent) do
           {:set, version} ->
             {:ok, seq} = Feed.append(adapter, feed_entry(entry))
             sent = [delivery_seq: seq, delivery_handed_over: entry["handed_over"]]
@@ -332,35 +341,33 @@ defmodule Apiary.Artifacts.Delivery do
   end
 
   @doc """
-  reached?/3 is whether a collection of the adapter `adapter_id` with the target of
-  `entry` is live, on a connected connection, and assigned to the workspace of `version`.
+  reached?/3 is whether a collection of the adapter `adapter_id` with the target
+  collection ref `collection` is live, on a connected connection, and assigned to the
+  workspace of `version`.
   """
-  @spec reached?(Version.t(), Ecto.UUID.t(), map) :: boolean
-  def reached?(version, adapter_id, entry) do
+  @spec reached?(Version.t(), Ecto.UUID.t(), String.t()) :: boolean
+  def reached?(version, adapter_id, collection) do
     Repo.exists?(
       from c in Collection,
         join: n in Connection,
         on: n.id == c.connection_id,
         where: c.adapter_id == ^adapter_id and c.workspace_id == ^version.workspace_id,
-        where: c.target_collection_external_ref == ^entry["target"]["collection"],
+        where: c.target_collection_external_ref == ^collection,
         where: is_nil(c.ended_at) and n.state == :connected
     )
   end
 
   @doc """
-  target_row/3 is the id of the target of the workspace of `version` with the adapter
-  `adapter_id` and the `target.collection` of `entry`; nil for none.
+  target_row?/3 is whether the workspace of `version` has a target of the adapter
+  `adapter_id` and the collection ref `collection`.
   """
-  @spec target_row(Version.t(), Ecto.UUID.t(), map) :: Ecto.UUID.t() | nil
-  def target_row(version, adapter_id, entry) do
-    Repo.one(
-      from(
-        t in Target.by_key(version.workspace_id, %{
-          adapter_id: adapter_id,
-          collection_external_ref: entry["target"]["collection"]
-        }),
-        select: t.id
-      ),
+  @spec target_row?(Version.t(), Ecto.UUID.t(), String.t()) :: boolean
+  def target_row?(version, adapter_id, collection) do
+    Repo.exists?(
+      Target.by_key(version.workspace_id, %{
+        adapter_id: adapter_id,
+        collection_external_ref: collection
+      }),
       log: false
     )
   end
@@ -512,9 +519,10 @@ defmodule Apiary.Artifacts.Delivery do
   @doc """
   find_sent/3 is the version that the adapter `adapter_id` has an entry for, as an adapter's
   report names it: the version whose `public_id` is `change_request_id`, whose `delivery` is
-  `:sent`, and whose `delivery_target_id` is a target of that adapter with the collection
-  ref `collection`; nil for any other case, an unknown id, another adapter's version, a
-  version not sent and a version whose target is gone included.
+  `:sent`, and whose `delivery_adapter_id` is that adapter and `delivery_collection_ref`
+  is `collection`, in whatever workspace the version is now; nil for any other case, an
+  unknown id, another adapter's version, a version not sent and a version whose adapter's
+  row is gone included.
   """
   @spec find_sent(Ecto.UUID.t(), String.t(), String.t()) :: Version.t() | nil
   def find_sent(adapter_id, change_request_id, collection),
@@ -556,23 +564,32 @@ defmodule Apiary.Artifacts.Delivery do
   failed/2 stores the failure `report` of the adapter `adapter_id`
   (`Apiary.Adapters.ChangeReport.failed/1`) on the version it is about: `delivery` is
   `:failed`, `delivery_failure` is the reason, `delivery_detail` is the adapter's detail, nil
-  for none, and `delivery_at` the time. Otherwise as `delivered/2`.
+  for none, and `delivery_at` the time. Otherwise as `delivered/2`, except that an entry
+  written again that then finds the target gone leaves the report as it is
+  (`Apiary.Artifacts.Handover.sync/2`, `:reported`).
   """
   @spec failed(Ecto.UUID.t(), map) :: {:ok, :stored | :ignored}
   def failed(adapter_id, %{change_request_id: id, collection: collection} = report) do
-    store(adapter_id, id, collection, fn _version ->
-      [
-        delivery: :failed,
-        delivery_failure: report.reason,
-        delivery_detail: report.detail,
-        delivery_at: DateTime.utc_now()
-      ]
-    end)
+    store(
+      adapter_id,
+      id,
+      collection,
+      fn _version ->
+        [
+          delivery: :failed,
+          delivery_failure: report.reason,
+          delivery_detail: report.detail,
+          delivery_at: DateTime.utc_now()
+        ]
+      end,
+      reported: true
+    )
   end
 
   # The version is found, its work item held `FOR UPDATE`, and the version read again
-  # under that lock, so a reply and an entry written again for it never cross.
-  defp store(adapter_id, id, collection, set) do
+  # under that lock, so a reply and an entry written again for it never cross. With
+  # `reported: true`, the sync is told the version whose failure report it just stored.
+  defp store(adapter_id, id, collection, set, opts \\ []) do
     Repo.transact(fn ->
       with %Version{} = found <- find_sent(adapter_id, id, collection),
            work_item_id when is_binary(work_item_id) <- hold_work_item(found),
@@ -582,7 +599,8 @@ defmodule Apiary.Artifacts.Delivery do
                from(v in Version, where: v.id == ^version.id and v.delivery == :sent),
                set: set.(version)
              ) do
-        :ok = Handover.sync(work_item_id)
+        reported = if opts[:reported], do: [reported: version.id], else: []
+        :ok = Handover.sync(work_item_id, reported)
         {:ok, :stored}
       else
         _ignored -> {:ok, :ignored}
@@ -604,9 +622,7 @@ defmodule Apiary.Artifacts.Delivery do
 
   defp sent(adapter_id, change_request_id, collection) do
     from v in Version,
-      join: t in Target,
-      on: t.id == v.delivery_target_id and t.workspace_id == v.workspace_id,
       where: v.public_id == ^change_request_id and v.delivery == :sent,
-      where: t.adapter_id == ^adapter_id and t.collection_external_ref == ^collection
+      where: v.delivery_adapter_id == ^adapter_id and v.delivery_collection_ref == ^collection
   end
 end

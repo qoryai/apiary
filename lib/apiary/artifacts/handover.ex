@@ -38,18 +38,26 @@ defmodule Apiary.Artifacts.Handover do
   # `["/handed_over"]` (`Apiary.Artifacts.ChangeEntry.must_understand/0`), and `previous`
   # the entry's `title` and the newest address that the adapter reported for the change
   # request, from a reply to this version or to an earlier one
-  # (`Apiary.Artifacts.Delivery.previous_address/2`). The version is `sent` again, with the new number and fact; its reply stays,
-  # and its failure is cleared. The work item's trail gets the entry
-  # `change_request.hand_over`, by the instance.
+  # (`Apiary.Artifacts.Delivery.previous_address/2`). The version is `sent` again, with the
+  # new number and fact; its reply stays, and its failure is cleared. The work item's
+  # trail gets the entry `change_request.hand_over`, by the instance.
   #
   # Nothing is written, and the version records a failure, as a first send records one,
   # when:
   #
-  #   * the adapter or the version's target is gone, or no collection of the adapter with
-  #     the target is live, on a connected connection and assigned to the version's
-  #     workspace: `failed`, `target_removed`;
+  #   * the adapter the entry went to is gone (`delivery_adapter_id` nil, as a reply then
+  #     finds no version: `Apiary.Artifacts.Delivery.find_sent/3`), or no collection of the
+  #     adapter with the version's `delivery_collection_ref` is live, on a connected
+  #     connection and assigned to the version's workspace, or that workspace has no
+  #     target row with the adapter and that collection ref, as for a first send:
+  #     `failed`, `target_removed`;
   #   * the entry fails the contract's check (`Apiary.Artifacts.Delivery.check/1`):
   #     `failed`, `invalid`, with the place that failed.
+  #
+  # In the update that stores the adapter's failure report for a version
+  # (`Apiary.Artifacts.Delivery.failed/2`), a write again of that version that finds the
+  # target gone leaves the report, its detail and `delivery_at` as they are. Every other
+  # failure replaces the stored one.
   #
   # A failure never raises, so a stage move is never rolled back by it. The next change
   # of the work item's stage or version tries again.
@@ -69,7 +77,6 @@ defmodule Apiary.Artifacts.Handover do
   alias Apiary.Artifacts.{ChangeEntry, Delivery, Version}
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.{Organisation, Workspace}
-  alias Apiary.Runs.Target
   alias Apiary.WorkItems.WorkItem
 
   @doc """
@@ -101,15 +108,19 @@ defmodule Apiary.Artifacts.Handover do
   end
 
   @doc """
-  sync/1 writes again the entry of each change request of the work item, given or by id,
+  sync/2 writes again the entry of each change request of the work item, given or by id,
   whose entry says another `handed_over` than the work item's (the moduledoc). The caller
   holds the work item `FOR UPDATE`, in its transaction. `:ok`, also when nothing is
   written or a failure is recorded.
-  """
-  @spec sync(WorkItem.t() | Ecto.UUID.t()) :: :ok
-  def sync(%WorkItem{id: id}), do: sync(id)
 
-  def sync(work_item_id) when is_binary(work_item_id) do
+  With `reported: version_id`, the id of the version whose failure report the caller has
+  just stored, a write again of that version that finds the target gone keeps the report.
+  """
+  @spec sync(WorkItem.t() | Ecto.UUID.t(), keyword) :: :ok
+  def sync(work_item, opts \\ [])
+  def sync(%WorkItem{id: id}, opts), do: sync(id, opts)
+
+  def sync(work_item_id, opts) when is_binary(work_item_id) do
     case written(work_item_id) do
       [] ->
         :ok
@@ -122,7 +133,7 @@ defmodule Apiary.Artifacts.Handover do
 
         for %Version{delivery: delivery, delivery_handed_over: said} = version <- versions,
             delivery != :sent and said != fact,
-            do: write_again(version, work_item, fact)
+            do: write_again(version, work_item, fact, opts[:reported])
 
         :ok
     end
@@ -142,39 +153,40 @@ defmodule Apiary.Artifacts.Handover do
     from(v in Version,
       join: a in assoc(v, :artifact),
       as: :artifact,
-      left_join: t in Target,
-      on: t.id == v.delivery_target_id,
       where: a.work_item_id == ^work_item_id and not is_nil(v.delivery_seq),
       where: ^Apiary.Artifacts.not_withdrawn_name(),
       distinct: v.artifact_id,
-      order_by: [desc: v.number],
-      select: {t.adapter_id, v}
+      order_by: [desc: v.number]
     )
     |> Repo.all()
-    |> Enum.sort_by(&elem(&1, 0))
-    |> Enum.map(&elem(&1, 1))
+    |> Enum.sort_by(& &1.delivery_adapter_id)
   end
 
-  defp write_again(version, work_item, fact) do
-    with %Target{} = target <-
-           version.delivery_target_id && Repo.get(Target, version.delivery_target_id),
-         %Node{kind: :adapter} = adapter <- Repo.get(Node, target.adapter_id),
+  defp write_again(version, work_item, fact, reported) do
+    with adapter_id when is_binary(adapter_id) <- version.delivery_adapter_id,
+         %Node{kind: :adapter} = adapter <- Repo.get(Node, adapter_id),
          %{} = data <- entry(adapter, version) do
+      collection = version.delivery_collection_ref
+
       cond do
         data["change_kind"] not in List.wrap(adapter.change_kinds) ->
           :ok
 
-        not Delivery.reached?(version, adapter.id, data) or
-            is_nil(Delivery.target_row(version, adapter.id, data)) ->
-          failed(version, :target_removed, nil)
+        not Delivery.reached?(version, adapter.id, collection) or
+            not Delivery.target_row?(version, adapter.id, collection) ->
+          removed(version, reported)
 
         true ->
           append(adapter, version, work_item, copy(data, version, fact))
       end
     else
-      _gone -> failed(version, :target_removed, nil)
+      _gone -> removed(version, reported)
     end
   end
+
+  # `target_removed`, except on the version whose failure report was just stored.
+  defp removed(%Version{id: id}, id), do: :ok
+  defp removed(version, _reported), do: failed(version, :target_removed, nil)
 
   # The version's newest entry in the feed of `adapter`, its members with string keys.
   defp entry(adapter, version) do
