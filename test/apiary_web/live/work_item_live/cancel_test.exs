@@ -47,6 +47,34 @@ defmodule ApiaryWeb.WorkItemLive.CancelTest do
   defp explore(scope, work_item),
     do: ~p"/#{scope.organisation}/#{scope.workspace}/work/#{work_item.number}/explore"
 
+  # The ids of the buttons of class `class` on the page.
+  defp ids(lv, class) do
+    lv
+    |> render()
+    |> LazyHTML.from_document()
+    |> LazyHTML.query(class)
+    |> Enum.flat_map(&LazyHTML.attribute(&1, "id"))
+  end
+
+  test "Cancel run's confirm and Close's question: one red button at a time", ctx do
+    {:ok, lv, _html} = live(ctx.conn, explore(ctx.scope, ctx.work_item))
+    line = "#work-item-explore-run"
+    assert ids(lv, ".btn-error") == []
+
+    lv |> element("#{line}-cancel") |> render_click()
+    assert ids(lv, ".btn-error") == ["work-item-explore-run-cancel-confirm-yes"]
+    assert ids(lv, ".btn-primary") == []
+
+    # Close's question opens, and Cancel run's confirm closes.
+    lv |> element("#work-item-head-close") |> render_click()
+    assert ids(lv, ".btn-error") == ["work-item-close-go"]
+    assert ids(lv, ".btn-primary") == []
+
+    # Cancel run's confirm opens again, and Close's question closes.
+    lv |> element("#{line}-cancel") |> render_click()
+    assert ids(lv, ".btn-error") == ["work-item-explore-run-cancel-confirm-yes"]
+  end
+
   test "the running run's line has Cancel run, its confirm, then Cancelling", ctx do
     {:ok, lv, _html} = live(ctx.conn, explore(ctx.scope, ctx.work_item))
 

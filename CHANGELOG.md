@@ -2284,8 +2284,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   “Waits for you: 2 points” beside the block, and the note has no hint. The Thread tab's
   **Comment**, and the gate's **Run another round** or **Approve** under the proposal or a
   stage's outputs, are plain where a stage action on the page is the filled button. While
-  Close work item's or Delete comment's red confirmation is open, its button is the only
-  filled one.
+  Close work item's, Delete comment's or Cancel run's red confirmation is open, its button
+  is the only filled one, and opening one closes the others.
 - A run that stopped because Qory's harness could not be used on the machine pauses its
   stage: the work item page shows “Paused: a problem in Qory, not in this work item.” and
   Run another round, with no note and no criteria, and the stage, the run and the Work

@@ -260,13 +260,14 @@ place:
   place of "Accept as it is?" and **Accept as it is**. Where the accept takes the stage to
   its gate, or the stage escalates again, the button stays **Accept as it is**.
   A work item's page has one filled button at a time. While a red confirmation is open,
-  Close work item's or a comment's Delete comment on the Thread tab, its red button is that
-  one: every other is plain until it closes, and opening one closes the other. Where the
-  stage offers only another round (the run's verdict escalated, the run stopped or a check
-  failed, with no switch, not paused, and every point a `run_again` point with no fix),
-  **Run another round** under the points of "What the run needs from you" is the filled
-  button, and the card's **Start** or **Accept as it is** is plain, as Move back and Close
-  are (`ApiaryWeb.WorkItemLive.StageComponents.another_round_first?/1`). Elsewhere, as at a
+  Close work item's, a comment's Delete comment on the Thread tab, or Cancel run's on a
+  run's line, its red button is that one: every other is plain until it closes, and opening
+  one closes the others. Where the stage offers only another round (the run's verdict
+  escalated, the run stopped or a check failed, with no switch, not paused, and every point
+  a `run_again` point with no fix), **Run another round** under the points of "What the run
+  needs from you" is the filled button, and the card's **Start** or **Accept as it is** is
+  plain, as Move back and Close are
+  (`ApiaryWeb.WorkItemLive.StageComponents.another_round_first?/1`). Elsewhere, as at a
   round or return limit, the card's next step is the filled button and Run another round is
   plain. **Run another round of Explore** under Open questions is plain while the stage is
   escalated. It is filled on Explore's Questions tab when the stage offers only another

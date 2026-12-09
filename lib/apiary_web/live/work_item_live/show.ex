@@ -1020,13 +1020,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
      )}
   end
 
-  # A comment's delete question, once open, closes Close's question: one red confirmation
-  # at a time (`confirming?/1`).
+  # A comment's delete question, once open, closes Close's question and Cancel run's: one
+  # red confirmation at a time (`confirming?/1`).
   def handle_event("ask_delete_comment" = event, params, socket) do
     {:noreply, socket} = Comments.handle_event(event, params, socket)
 
     if socket.assigns.deleting_comment,
-      do: {:noreply, assign(socket, :asking, nil)},
+      do: {:noreply, socket |> assign(:asking, nil) |> keep_running()},
       else: {:noreply, socket}
   end
 
@@ -1136,15 +1136,19 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     case running_run(scope, id) do
       %Run{} = run ->
         write = Apiary.Runs.Cancel.write_run?(scope.workspace, run)
-        {:noreply, update(socket, :cancel, &%{&1 | confirm: id, write: write})}
+
+        # One red confirmation at a time: Close's question and a comment's delete close.
+        {:noreply,
+         socket
+         |> update(:cancel, &%{&1 | confirm: id, write: write})
+         |> assign(asking: nil, deleting_comment: nil)}
 
       nil ->
         {:noreply, load(socket)}
     end
   end
 
-  def handle_event("keep_running", _params, socket),
-    do: {:noreply, update(socket, :cancel, &%{&1 | confirm: nil, write: false})}
+  def handle_event("keep_running", _params, socket), do: {:noreply, keep_running(socket)}
 
   def handle_event("cancel_run", %{"run" => id}, socket) when is_binary(id) do
     scope = scope(socket)
@@ -1154,6 +1158,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  # Cancel run's inline confirm closed, where the page has one.
+  defp keep_running(%{assigns: %{cancel: %{}}} = socket),
+    do: update(socket, :cancel, &%{&1 | confirm: nil, write: false})
+
+  defp keep_running(socket), do: socket
 
   # The run `public_id` of the reader's workspace.
   defp running_run(scope, public_id) do
@@ -1559,9 +1569,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       socket.assigns.can.send and
         Enum.any?(socket.assigns.view.review_comments, &(&1.state == :open))
 
-  # Close's question closes a comment's delete question: one red confirmation at a time.
+  # Close's question closes a comment's delete question and Cancel run's confirm: one red
+  # confirmation at a time.
   defp act("ask_close", _params, socket),
-    do: {:noreply, assign(socket, asking: :close, deleting_comment: nil)}
+    do: {:noreply, socket |> assign(asking: :close, deleting_comment: nil) |> keep_running()}
 
   defp act("undo", _params, socket),
     do: done(socket, WorkItems.undo(scope(socket), socket.assigns.row))
@@ -4186,11 +4197,15 @@ defmodule ApiaryWeb.WorkItemLive.Show do
          StageComponents.block_filled?(flow))
   end
 
-  # Whether a red confirmation is open on the page: Close work item's, or Delete comment's
-  # on the Thread tab. Its red button is then the page's one filled button: every other
-  # button that would be filled is plain, and the fills come back when it closes.
-  defp confirming?(%{asking: asking, can: can, tab: tab, deleting_comment: deleting}),
-    do: (asking == :close and can.close) or (tab == :thread and not is_nil(deleting))
+  # Whether a red confirmation is open on the page: Close work item's, Delete comment's on
+  # the Thread tab, or Cancel run's on the line of a run, which Explore's tab and a stage's
+  # tab show. Its red button is then the page's one filled button: every other button that
+  # would be filled is plain, and the fills come back when it closes.
+  defp confirming?(%{asking: asking, can: can, tab: tab, deleting_comment: deleting} = assigns),
+    do:
+      (asking == :close and can.close) or (tab == :thread and not is_nil(deleting)) or
+        ((tab == :explore or is_binary(tab)) and
+           match?(%{confirm: id} when is_binary(id), assigns[:cancel]))
 
   # Whether a stage action on Explore's tab or a stage's tab is a filled button, so that
   # the gate under the proposal or the outputs has plain buttons: a stage action of
