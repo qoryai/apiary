@@ -6848,6 +6848,28 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
   end
 
   describe "a red confirmation" do
+    # A work item whose page has the filled button of `family`.
+    defp red_family!(scope, "the block's Run another round") do
+      work_item = at_build(scope, :escalated, round: 3)
+      escalate!(work_item, :run_stopped, nil)
+      work_item
+    end
+
+    defp red_family!(scope, "an escalation's Accept on the card") do
+      explore_escalated!(scope, [
+        %{"text" => "Two baskets.", "action" => "run_again", "fix" => "Name the basket."}
+      ])
+    end
+
+    defp red_family!(scope, "the step card's Approve at Confirm"),
+      do: scope |> taken_in_fixture() |> end_run!(understood_result())
+
+    defp red_family!(scope, "Open questions on the Questions tab"),
+      do: scope |> taken_in_fixture() |> end_run!(questions_result())
+
+    defp red_family!(scope, "the gate's Approve under the proposal"),
+      do: left_explore!(scope, nil)
+
     test "Close work item's: its button is the one filled; Cancel brings the fills back", %{
       conn: conn,
       scope: scope
@@ -6884,6 +6906,25 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       render_click(view, "cancel_question", %{})
       assert filled(view) == ["work-item-composer-0-go"]
+    end
+
+    # Each family of filled button, then Close work item's question: none is filled.
+    for {family, tab, before} <- [
+          {"the block's Run another round", "", "work-item-stage-escalation-another"},
+          {"an escalation's Accept on the card", "/explore", "work-item-stage-escalation-accept"},
+          {"the step card's Approve at Confirm", "/explore", "work-item-step-go"},
+          {"Open questions on the Questions tab", "/questions", "work-item-questions-open-go"},
+          {"the gate's Approve under the proposal", "/explore", "work-item-explore-gate-go"}
+        ] do
+      test "Close work item's question beside #{family}", %{conn: conn, scope: scope} do
+        work_item = red_family!(scope, unquote(family))
+        {:ok, view, _html} = live(conn, page(scope, work_item.number) <> unquote(tab))
+        assert filled(view) == [unquote(before)]
+
+        view |> element("#work-item-head-close") |> render_click()
+        assert has_element?(view, "#work-item-close-go")
+        assert filled(view) == []
+      end
     end
 
     test "opening one closes the other: one red button at a time", %{conn: conn, scope: scope} do
@@ -8239,7 +8280,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       work_item = shape_gate_on!(scope, [])
 
       {running, _dispatch_run} =
-        registered!(work_item, stage_run!(work_item, @shape), :handed_over)
+        registered!(work_item, stage_run!(work_item, @shape, 1), :handed_over)
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 

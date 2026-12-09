@@ -3723,6 +3723,20 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         |> Enum.flat_map(&LazyHTML.attribute(&1, "id"))
 
       assert ids == ["work-item-stage-gate-approve-go"]
+
+      # Close work item's question: its red button alone is filled.
+      view |> element("#work-item-head-close") |> render_click()
+      assert has_element?(view, "#work-item-close-go")
+      assert has_element?(view, "#work-item-tab-gate-send", "Run another round")
+
+      ids =
+        view
+        |> render()
+        |> LazyHTML.from_document()
+        |> LazyHTML.query(".btn-primary")
+        |> Enum.flat_map(&LazyHTML.attribute(&1, "id"))
+
+      assert ids == []
     end
 
     test "Shape's tab: the comment box, its card on Shape's tab only", %{
