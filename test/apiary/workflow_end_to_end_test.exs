@@ -28,9 +28,9 @@ defmodule Apiary.WorkflowEndToEndTest do
   #
   # Test 8 drives steps 1 and 2, then step 8: Dana saves version 2, in
   # which Shape runs shape-a-ticket and requires a spec and acceptance criteria. Shape's
-  # run pushes a spec alone and passes; Shape escalates with the point "Run another round:
-  # the run stored no acceptance criteria.", and the page shows no Accept as it is. Run
-  # another round's run pushes the criteria, and Shape reaches its gate, where Approve
+  # run pushes a spec alone and passes; Shape escalates with the point "The run stored
+  # no acceptance criteria.", and the page shows no Accept as it is. Run another
+  # round's run pushes the criteria, and Shape reaches its gate, where Approve
   # works with the optional outputs still missing.
   #
   # Not async: the store's folder and the modules the stage runner and the run API call
@@ -655,9 +655,8 @@ defmodule Apiary.WorkflowEndToEndTest do
     assert_place(work_item, @shape, :escalated, 1)
 
     point = %{
-      "text" => "Run another round: the run stored no acceptance criteria.",
+      "text" => "The run stored no acceptance criteria.",
       "action" => "run_again",
-      "action_in_text" => true,
       "missing_type" => "acceptance-criteria"
     }
 
@@ -676,7 +675,7 @@ defmodule Apiary.WorkflowEndToEndTest do
     {:ok, view, _html} = live(conn, path)
 
     assert view |> element("#work-item-needs-point-1") |> render() |> text() ==
-             "Run another round: the run stored no acceptance criteria."
+             "The run stored no acceptance criteria."
 
     refute has_element?(view, "#work-item-stage-escalation-accept")
     assert has_element?(view, "#work-item-stage-escalation-another")

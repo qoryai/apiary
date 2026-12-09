@@ -787,6 +787,10 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: nil,
     doc: "at Confirm, why the last Approve was not made, as rich text; nil for none"
 
+  attr :plain, :boolean,
+    default: false,
+    doc: "whether its filled button is plain: while a red confirmation on the page is open"
+
   def step_card(%{work_item: %{status: status}} = assigns) when status in @ended, do: ~H""
 
   def step_card(assigns) do
@@ -854,6 +858,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         pick_first={@pick_first}
         open={@open}
         error={@error}
+        plain={@plain}
       />
     </section>
     """
@@ -861,8 +866,8 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   @doc """
   The line "Waits for you: N points" of an open escalation, which links to the block
-  "What the run needs from you" at `path`: an anchor on the page, or the Explore tab's
-  path with it.
+  "What the run needs from you" at the Explore tab's path. Where `path` is an anchor on
+  the page, the block beside the card lists the points, and the line is not shown.
   """
   attr :id, :string, default: "work-item-stage-waits"
   attr :count, :integer, required: true
@@ -870,7 +875,7 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   def waits_line(assigns) do
     ~H"""
-    <p id={@id}>
+    <p :if={not String.starts_with?(@path, "#")} id={@id}>
       <.link href={@path} class="q-link">
         {ngettext("Waits for you: %{count} point", "Waits for you: %{count} points", @count,
           count: Format.number(@count)
@@ -956,6 +961,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :pick_first, :boolean, default: false
   attr :open, :integer, default: 0
   attr :error, :string, default: nil
+  attr :plain, :boolean, default: false
 
   # A later run of the take in: what it reads, with whose answers, and which run is
   # queued, or that no pool can take it. Undo is only until the first run of a take in
@@ -1191,7 +1197,7 @@ defmodule ApiaryWeb.WorkItemComponents do
       <.button
         id={"#{@id}-again"}
         type="button"
-        variant="primary"
+        variant={if @plain, do: "default", else: "primary"}
         phx-click="explore_again"
         phx-value-number={@number}
       >
@@ -1261,7 +1267,7 @@ defmodule ApiaryWeb.WorkItemComponents do
       <.button
         id={"#{@id}-go"}
         type="button"
-        variant="primary"
+        variant={if @plain, do: "default", else: "primary"}
         phx-click="confirm"
         phx-value-number={@number}
         disabled={@changed or @pick_first}
@@ -2449,6 +2455,10 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: true,
     doc: "whether the gate has Approve; false where the step card in the rail has it"
 
+  attr :filled, :boolean,
+    default: true,
+    doc: "whether the gate's buttons may be filled: false where a stage action is"
+
   attr :can_send, :boolean,
     default: false,
     doc: "whether the reader may send the open review comments (`work_item.review_comment`)"
@@ -2653,6 +2663,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         can_confirm={@can_act}
         approve={@approve}
         can_send={@can_send}
+        filled={@filled}
         can_change={@change and @decisions_frame != []}
         changed={@changed}
         decisions={@decisions != []}
@@ -2822,6 +2833,10 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :round_gate, :boolean,
     default: false,
     doc: "whether the stage waits at its gate"
+
+  attr :filled, :boolean,
+    default: true,
+    doc: "whether the gate's Run another round may be filled: false where a stage action is"
 
   attr :answers, :map, default: %{}, doc: "the questions form's draft, by question id"
   attr :comment, :string, default: "", doc: "the draft of the comment on the stage's outputs"
@@ -3048,6 +3063,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         comment={@comment}
         can_confirm={@confirm and @can_act}
         can_send={@round and @can_send}
+        filled={@filled}
         commenting={@commenting}
         rerun={@rerun}
         can_change={@change}
@@ -3637,6 +3653,15 @@ defmodule ApiaryWeb.WorkItemComponents do
     {first, rest} = type |> StageComponents.type_words() |> String.split_at(1)
     String.upcase(first) <> rest
   end
+
+  @doc false
+  # step_filled?/2 is whether the step card (`step_card/1`) of `work_item` has a filled
+  # button for a reader who may act (`can_act`): Run Explore again after a run with no
+  # result, while another run may follow, and Confirm. At the run limit the card has only
+  # Close, a plain one.
+  @spec step_filled?(map, boolean) :: boolean
+  def step_filled?(work_item, can_act),
+    do: can_act and at_limit(work_item).status in [:confirm | @no_result]
 
   # Questions or a run without a result at the take in's last run is the run limit: no
   # run can follow it. Answers queue the next run at any count, so questions are not.
@@ -4437,6 +4462,10 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   attr :rerun, :boolean, default: true, doc: "whether the gate has Run another round"
 
+  attr :filled, :boolean,
+    default: true,
+    doc: "whether Run another round, or Approve, may be filled: false where a stage action is"
+
   attr :updates, :atom,
     default: :proposal,
     values: [:proposal, :outputs],
@@ -4527,7 +4556,7 @@ defmodule ApiaryWeb.WorkItemComponents do
             :if={@sends}
             id={"#{@id}-send"}
             type="submit"
-            variant={if @can_confirm, do: "default", else: "primary"}
+            variant={if @can_confirm or not @filled, do: "default", else: "primary"}
             disabled={!@ready}
           >
             <.icon name="hero-play-micro" class="size-3.5" />{gettext("Run another round")}
@@ -4536,7 +4565,7 @@ defmodule ApiaryWeb.WorkItemComponents do
             :if={@can_confirm and @approve}
             id={"#{@id}-go"}
             type="button"
-            variant="primary"
+            variant={if @filled, do: "primary", else: "default"}
             phx-click="confirm"
             phx-value-number={@number}
             disabled={@changed}
@@ -4748,6 +4777,11 @@ defmodule ApiaryWeb.WorkItemComponents do
     values: [:proposal, :outputs],
     doc: "what the next run updates: Explore's proposal, or a stage's outputs"
 
+  attr :filled, :boolean,
+    default: true,
+    doc:
+      "whether Run another round of the stage is the filled button (`ApiaryWeb.WorkItemLive.Show`)"
+
   def questions_tab(assigns) do
     {questions, decisions, open} =
       open_set(assigns.questions, assigns.stages, assigns.fallback, assigns.stage_id, nil)
@@ -4792,6 +4826,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         change={@change}
         updates={@updates}
         shown={@shown}
+        filled={@filled}
       />
       <section
         :if={@groups != []}
@@ -4862,6 +4897,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :open_comments, :integer, default: 0
   attr :change, :boolean, default: false
   attr :updates, :atom, default: :outputs, values: [:proposal, :outputs]
+  attr :filled, :boolean, default: true
 
   def open_questions(assigns) do
     {questions, decisions, open} =
@@ -4903,6 +4939,7 @@ defmodule ApiaryWeb.WorkItemComponents do
       change={@change}
       updates={@updates}
       shown={@shown}
+      filled={@filled}
     />
     """
   end
@@ -4978,14 +5015,16 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :open_comments, :integer, default: 0
   attr :change, :boolean, default: false
   attr :updates, :atom, default: :outputs, values: [:proposal, :outputs]
+  attr :filled, :boolean, default: true
   attr :shown, :any, default: nil, doc: "the numbers of the questions the tab draws"
 
   # The open questions, with the form for a reader who may answer them (`form`), where a
   # reader who may change the decisions (`change`) changes them too; as text otherwise.
   # Under the open questions, the comment (`commenting`), then Run another round of the
   # stage, enabled where the form has an answer, a changed decision or a comment, or a
-  # review comment is open (`open_comments`). Under the form, why the last move was not
-  # made: the page's line (`move_error`), else the form's.
+  # review comment is open (`open_comments`), a filled button where `filled` is true and
+  # a plain one otherwise. Under the form, why the last move was not made: the page's line
+  # (`move_error`), else the form's.
   defp open_frame(assigns) do
     {decisions, open} = Enum.split_with(assigns.questions, &decision?/1)
     form? = assigns.form and open != []
@@ -5085,7 +5124,12 @@ defmodule ApiaryWeb.WorkItemComponents do
               } />
             </p>
             <div class="q-xp-form-foot">
-              <.button id={"#{@id}-go"} type="submit" variant="primary" disabled={!@ready}>
+              <.button
+                id={"#{@id}-go"}
+                type="submit"
+                variant={if @filled, do: "primary", else: "default"}
+                disabled={!@ready}
+              >
                 <.icon name="hero-play-micro" class="size-3.5" />{gettext(
                   "Run another round of %{stage}",
                   stage: @stage
@@ -9218,6 +9262,10 @@ defmodule ApiaryWeb.WorkItemComponents do
     doc:
       "what its ticket's source calls its items, `%{one:, other:}` (`Apiary.Adapters.item_noun/1`); nil for ticket and tickets"
 
+  attr :filled, :boolean,
+    default: true,
+    doc: "whether Comment is the page's filled button: no stage action on the page is"
+
   def composer(assigns) do
     assigns =
       assign(assigns,
@@ -9250,7 +9298,12 @@ defmodule ApiaryWeb.WorkItemComponents do
               item: SourceComponents.item(@item_noun)
             )}
           </span>
-          <.button id={"#{@id}-go"} type="submit" variant="primary" size="xs">
+          <.button
+            id={"#{@id}-go"}
+            type="submit"
+            variant={if @filled, do: "primary", else: "default"}
+            size="xs"
+          >
             {gettext("Comment")}
           </.button>
         </div>

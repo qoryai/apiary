@@ -270,6 +270,21 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
     )
   end
 
+  describe "step_filled?/2" do
+    test "Run Explore again and Confirm are filled for a reader who may act" do
+      assert WorkItemComponents.step_filled?(%{status: :lost, run: %{attempt: 1, of: 3}}, true)
+      assert WorkItemComponents.step_filled?(%{status: :confirm, run: nil}, true)
+      refute WorkItemComponents.step_filled?(%{status: :confirm, run: nil}, false)
+      refute WorkItemComponents.step_filled?(%{status: :questions, run: nil}, true)
+    end
+
+    test "a run with no result at the run limit leaves only Close, a plain button" do
+      for status <- [:no_result, :lost, :time_limit, :cancelled] do
+        refute WorkItemComponents.step_filled?(%{status: status, run: %{attempt: 3, of: 3}}, true)
+      end
+    end
+  end
+
   describe "step_card/1, Explore queued" do
     defp queued(by, taken_in_at),
       do:

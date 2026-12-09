@@ -22,12 +22,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   again with the new value, once the adapter has replied or reported a failure for the
   entry before it, and the work item's Activity gets "The change request is handed over
   for review" or "The change request is no longer handed over for review". A reply with
-  no address keeps the address of the reply before it. Where the adapter or the target
-  is gone when the entry is to be written again, the delivery fails with
-  `target_removed`, and where the entry breaks the contract, with `invalid`; the work
-  item's stage changes all the same. The Activity filter has **Change request
-  handover**. The process schema copy moves to qory `bedd06bccf`, which adds
-  `hands_over` to a stage of a harness's process.
+  no address keeps the address of the reply before it. When the entry is to be written
+  again, the delivery fails with `target_removed` where the adapter is gone, or the work
+  item's workspace has no live, connected collection of the adapter with the change
+  request's target, for example after a take in again into another workspace; it fails
+  with `invalid` where the entry breaks the contract. The adapter's failure report stays
+  when the same update finds the target gone. The work item's stage changes all the
+  same. The Activity filter has **Change request handover**. The process schema copy
+  moves to qory `bedd06bccf`, which adds `hands_over` to a stage of a harness's process.
 - An integration's description can list `event_kinds` in its source role: the kinds of
   work item event that its adapter sends. Qory Apiary accepts such a description, and
   refuses one that lists the same kind in two items. It does not show the kinds, so a
@@ -2302,6 +2304,18 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 - Run diagnostics keep the last 4 MiB of the run log, where they kept 1 MiB.
 <!-- feature: workflow_model -->
+- When a stage offers only another round, after the run's verdict, a stopped run or a
+  failed check, **Run another round** under “What the run needs from you” is the filled
+  button of the page, and the card's next step, such as **Start implement-changes**, is
+  plain. Open questions' **Run another round of Explore** is plain while the stage is
+  escalated, but on Explore's Questions tab, which has no block, and where the card has no
+  next step and the block's button is plain. The points no longer end with “Run another
+  round.”, a failed check's point no longer opens with it, the card no longer repeats
+  “Waits for you: 2 points” beside the block, and the note has no hint. The Thread tab's
+  **Comment**, and the gate's **Run another round** or **Approve** under the proposal or a
+  stage's outputs, are plain where a stage action on the page is the filled button. While
+  Close work item's, Delete comment's or Cancel run's red confirmation is open, its button
+  is the only filled one, and opening one closes the others.
 - A run that stopped because Qory's harness could not be used on the machine pauses its
   stage: the work item page shows “Paused: a problem in Qory, not in this work item.” and
   Run another round, with no note and no criteria, and the stage, the run and the Work
@@ -2719,33 +2733,31 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `run_harnesses.plan_type`, which migration 20261119162000 adds. A run walked before the
   change, or whose stack entry sets none, has no plan type.
 - **Accept as it is** and **Approve** need every required output. Where an accept takes
-  the stage to its gate, after the last entry of its sequence, **Accept as it is**
-  shows, and works, only while every required output of the stage has a version. An
-  accept before the last entry starts the next entry, as before. While a required output
-  is missing, the gate of every stage shows no **Approve** and takes no approval. For a
-  stage with a workflow, a sent approval then reads "Pick Request changes to write the
-  acceptance criteria. Approve needs the acceptance criteria.", or, where Request
-  changes returns the work item to an earlier stage, "Pick Request changes to send the
-  work item back to Build. Approve needs the verification." The gate's line and the line
-  of a queued or running stage put "the" before each output type: "Shape needs the
-  acceptance criteria", "then writes the spec and the mockup". Before, a member could
-  accept a stage whose run stored no acceptance criteria, and only the gate of a stage
-  with no workflow checked its outputs. The point of a missing output reads "Run another
-  round: the run stored no acceptance criteria.", with the output type's words; before,
-  it read "No acceptance-criteria was stored in this stage. Run another round." Where
-  the page shows no **Accept as it is**, the round limit's fix reads "Read the open
-  finding, then pick Run another round." and the return limit's point reads "Pick Move
-  back to return the work item to Build once more."; where the page shows a switch in
-  place of **Move back**, it reads "Pick Switch to Standard.", with the label of each
-  switch button; where the page shows neither, it has only the count of returns. An
-  optional output never stops either action. A member who may not decide the escalation
-  sees, in place of that action and of the round limit's fix, "An approver of Verify
-  decides: ann and ben.", with the names of the stage's listed approvers who are
-  workspace members; "A member who may approve Verify decides." where the stage lists no
-  approvers; and "Nobody may approve Verify. Ask an admin to list its approvers in
-  Workspace settings › Workflows." where it lists no workspace member. For that member,
-  the point of a missing output reads "The run stored no acceptance criteria." followed
-  by that sentence.
+  the stage to its gate, after the last entry of its sequence, **Accept as it is** shows,
+  and works, only while every required output of the stage has a version. An accept before
+  the last entry starts the next entry, as before. While a required output is missing, the
+  gate of every stage shows no **Approve** and takes no approval. For a stage with a
+  workflow, a sent approval then reads "Pick Request changes to write the acceptance
+  criteria. Approve needs the acceptance criteria.", or, where Request changes returns the
+  work item to an earlier stage, "Pick Request changes to send the work item back to
+  Build. Approve needs the verification." The gate's line and the line of a queued or
+  running stage put "the" before each output type: "Shape needs the acceptance criteria",
+  "then writes the spec and the mockup". Before, a member could accept a stage whose run
+  stored no acceptance criteria, and only the gate of a stage with no workflow checked its
+  outputs. The point of a missing output reads "The run stored no acceptance criteria.",
+  with the output type's words; before, it read "No acceptance-criteria was stored in this
+  stage. Run another round." Where the page shows no **Accept as it is**, the round
+  limit's fix reads "Read the open finding, then pick Run another round." and the return
+  limit's point reads "Pick Move back to return the work item to Build once more."; where
+  the page shows a switch in place of **Move back**, it reads "Pick Switch to Standard.",
+  with the label of each switch button; where the page shows neither, it has only the
+  count of returns. An optional output never stops either action. A member who may not
+  decide the escalation sees, in place of that action and of the round limit's fix, "An
+  approver of Verify decides: ann and ben.", with the names of the stage's listed
+  approvers who are workspace members; "A member who may approve Verify decides." where
+  the stage lists no approvers; and "Nobody may approve Verify. Ask an admin to list its
+  approvers in Workspace settings › Workflows." where it lists no workspace member. For
+  that member, the point of a missing output is followed by that sentence.
 - Where an accept of an escalation starts a run of the stage, or an entry whose workflow
   the stage then waits for, the escalation card's button reads Start and the name of that
   entry, in place of **Accept as it is**: "Start %{workflow}", such as **Start
@@ -3762,6 +3774,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Fixed
 
 <!-- feature: factory -->
+- A work item whose change request was sent can be taken in again into another workspace
+  of the organisation. Before, the take in again failed with a server error. A reply or
+  failure report from the adapter is now stored on the version wherever the work item is,
+  also after the target is removed from the workspace; before, it was dropped.
 - A work item has one active run at a time. A node pool's claim took the oldest waiting run
   of the workspace without looking at its work item, so moving a work item, acting on an
   escalation or taking a work item in again could start a second run beside a running
@@ -4927,7 +4943,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `delivery`, `delivery_reply`, `delivery_failure`, `delivery_detail`,
   `delivery_target_id` and `delivery_at`. They have no default, rewrite no row and are
   empty on every stored version. `delivery_target_id` is a foreign key to `targets` of the
-  same workspace, set to NULL when the target is deleted. Four checks keep their values.
+  same workspace, set to NULL when the target is deleted; 20261208210000 replaces
+  it with the adapter and the collection. Four checks keep their values.
   The first migration adds them without a scan. The second validates them with a scan that
   does not block writes. Rolling back drops the columns and what they stored.
 - `artifact_versions` (20261122120000 and 20261122120100): the check of
@@ -4999,6 +5016,21 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the rows the merge deleted do not come back.
 - `environments` (20261206100100): a nullable column `environment_image`, the environment
   image a build reported, with the image check. Rolling back drops the column.
+<!-- /feature -->
+<!-- feature: workflow_model -->
+- `artifact_versions` (20261208210000): two nullable columns, `delivery_adapter_id`, a
+  foreign key to the adapter in `nodes`, set to NULL when the adapter is deleted, and
+  `delivery_collection_ref`, and a partial index on `delivery_adapter_id` where it is
+  set, which serves the deletion of a node. Each version with `delivery_target_id` gets
+  both from that target, then `delivery_target_id` is dropped. The migration locks
+  `artifact_versions` and `nodes` until it commits, so writes to `nodes` wait. From the
+  drop of `delivery_target_id` to the commit, reads and writes of `targets` wait too.
+  Rolling back locks `artifact_versions` and `targets`, and from the drop of
+  `delivery_adapter_id` to the commit, reads and writes of `nodes` wait. It sets
+  `delivery_target_id` again from the target of the version's workspace with the same
+  adapter and collection, and drops the columns and the index. A version whose workspace
+  has no such target, such as one moved by a take in again, gets none. A migration up
+  again then leaves it with no adapter or collection.
 <!-- /feature -->
 
 ## [0.1.0] - 2026-10-13

@@ -42,9 +42,8 @@ defmodule Apiary.Stages.RunnerTest do
   # (`Apiary.Stages.Points.check_failed/1`).
   defp stored_no(type),
     do: %{
-      "text" => "Run another round: the run stored no #{Apiary.Artifacts.Type.words(type)}.",
+      "text" => "The run stored no #{Apiary.Artifacts.Type.words(type)}.",
       "action" => "run_again",
-      "action_in_text" => true,
       "missing_type" => type
     }
 

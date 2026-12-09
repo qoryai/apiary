@@ -259,6 +259,28 @@ place:
   from the process, else its workflow: "Start capture-demo?" and **Start capture-demo** in
   place of "Accept as it is?" and **Accept as it is**. Where the accept takes the stage to
   its gate, or the stage escalates again, the button stays **Accept as it is**.
+  A work item's page has one filled button at a time. While a red confirmation is open,
+  Close work item's, a comment's Delete comment on the Thread tab, or Cancel run's on a
+  run's line, its red button is that one: every other is plain until it closes, and opening
+  one closes the others. Where the stage offers only another round (the run's verdict
+  escalated, the run stopped or a check failed, with no switch, not paused, and every point
+  a `run_again` point with no fix), **Run another round** under the points of "What the run
+  needs from you" is the filled button, and the card's **Start** or **Accept as it is** is
+  plain, as Move back and Close are
+  (`ApiaryWeb.WorkItemLive.StageComponents.another_round_first?/1`). Elsewhere, as at a
+  round or return limit, the card's next step is the filled button and Run another round is
+  plain. **Run another round of Explore** under Open questions is plain while the stage is
+  escalated. It is filled on Explore's Questions tab when the stage offers only another
+  round, because that tab has no block. It is filled too where the card has no **Start** or
+  **Accept as it is** and the block's Run another round is plain, and in every other state.
+  The Thread tab's **Comment** is plain where a stage action on the page is the filled
+  button: the card's next step, its Approve or its Request changes form, the block's Run
+  another round, or Run Explore again or Confirm on the step card; it is filled where none
+  is. The gate's **Run another round** under the proposal or the stage's outputs, and its
+  **Approve** under a proposal that waits after its work item left Explore, follow the same
+  rule, as beside the card's **Approve** at a stage's gate. Where the block is on the page,
+  the card has no "Waits for you" line: the block lists the points. The note under the
+  points has no hint.
 
 - **A form is a page** of its section at a separate path, never a dialog over a list:
   Invite people, New machine, a policy's New rule and Edit rule,
@@ -2929,7 +2951,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
     rewritten"), "the agent changed the work that the run started from, so the run's work
     was not sent." ("the agent rewrote commits that the run started from, so nothing was
     pushed.");
-  - the workspace's side, with its fix in place of "Run another round.":
+  - the workspace's side, with its fix after the cause:
     `push_head_changed`, "changed during the run" ("branch changed during the run"), "the
     changes of this work item in acme/shop were changed or removed during the run, so the
     run's work was not sent." ("the branch of this work item in acme/shop changed or was

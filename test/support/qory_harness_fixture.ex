@@ -9,7 +9,9 @@ defmodule Apiary.QoryHarnessFixture do
 
   `start!/0` makes it and reads it once through `Apiary.Harnesses.Qory.read/1`, committed
   before the sandbox takes over, so every test finds `main`'s files stored, as an instance
-  does after its first read.
+  does after its first read. The repositories are removed as the VM exits, not after the
+  suite: `mix test --repeat-until-failure` runs the suite again in the same VM without
+  `start!/0`.
 
   The stub serves qory's repository too, at the address of the built-in harness of a test
   work item (`Apiary.Harnesses.Builtin`), with its hello example in one commit on `main`,
@@ -29,7 +31,7 @@ defmodule Apiary.QoryHarnessFixture do
     builtin = Apiary.PublicGitServer.build!(@builtin_files)
     :persistent_term.put(__MODULE__, Map.put(repository, :builtin, builtin))
 
-    ExUnit.after_suite(fn _result ->
+    System.at_exit(fn _status ->
       File.rm_rf(repository.dir)
       File.rm_rf(builtin.dir)
     end)

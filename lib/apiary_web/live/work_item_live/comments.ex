@@ -209,6 +209,7 @@ defmodule ApiaryWeb.WorkItemLive.Comments do
   attr :workspace, :string, required: true, doc: "the workspace's name"
   attr :reader, :string, required: true, doc: "the reader's name"
   attr :item_noun, :map, default: nil
+  attr :filled, :boolean, default: true, doc: "whether Comment is the filled button"
 
   def composer(assigns) do
     ~H"""
@@ -221,6 +222,7 @@ defmodule ApiaryWeb.WorkItemLive.Comments do
       value={@value}
       error={@error}
       item_noun={@item_noun}
+      filled={@filled}
     />
     """
   end

@@ -47,6 +47,7 @@ defmodule Apiary.Artifacts.HandoverTest do
 
     work_item = taken_in_fixture(scope)
     %{adapter_id: adapter_id} = target = WorkItem.target(work_item)
+    # The workspace's row of the target, which a send needs.
     target_id = Target.id_of(work_item.organisation_id, work_item.workspace_id, target)
     collection = target_candidate!(work_item)
 
@@ -214,6 +215,42 @@ defmodule Apiary.Artifacts.HandoverTest do
       reason: :unreachable,
       detail: "Try again later. The target returned 503."
     })
+  end
+
+  # A second change request of the work item, sent to the adapter and collection of the
+  # setup, with an entry in the feed that says `handed_over` true.
+  defp other_change_request!(ctx, work_item) do
+    artifact = Apiary.DeliveryFixtures.artifact_fixture(work_item, "pull-request", "second")
+    version = Apiary.DeliveryFixtures.version_fixture(artifact, 1)
+    collection = ctx.content["target"]["collection"]
+
+    {:ok, seq} =
+      Repo.transact(fn ->
+        Feed.append(ctx.adapter, %{
+          kind: "change_request",
+          change_request_id: version.public_id,
+          change_kind: "pull-request",
+          target: %{"collection" => collection},
+          title: "Show the sale price on the receipt",
+          text: "",
+          handed_over: true,
+          data: %{}
+        })
+      end)
+
+    {1, _rows} =
+      Repo.update_all(from(v in Version, where: v.id == ^version.id),
+        set: [
+          delivery: :sent,
+          delivery_adapter_id: ctx.adapter.id,
+          delivery_collection_ref: collection,
+          delivery_seq: seq,
+          delivery_handed_over: true,
+          delivery_at: DateTime.utc_now()
+        ]
+      )
+
+    version
   end
 
   # The adapter replies to each entry of the version until none waits for a reply.
@@ -514,6 +551,128 @@ defmodule Apiary.Artifacts.HandoverTest do
       assert handovers(work_item) == []
     end
 
+    test "in the update that stores the adapter's failure report, a write again that fails the contract's check replaces it",
+         ctx do
+      {work_item, version} = approved!(ctx)
+      _work_item = move!(ctx, work_item, @explore)
+      assert %{delivery: :sent} = stored(version)
+
+      # A stored address that the contract's check refuses, as `previous.address`.
+      {1, _rows} =
+        Repo.update_all(from(v in Version, where: v.id == ^version.id),
+          set: [delivery_reply: %{"address" => %{"url" => 7}}]
+        )
+
+      assert {:ok, :stored} = failure!(ctx, version)
+
+      assert length(changes(ctx)) == 1
+
+      assert %{delivery: :failed, delivery_failure: :invalid, delivery_detail: detail} =
+               stored(version)
+
+      assert detail =~ "#/previous"
+    end
+
+    test "in the update that stores the adapter's failure report, another change request still records target_removed",
+         ctx do
+      {work_item, version} = approved!(ctx)
+
+      # A second change request of the work item, sent to the same adapter and collection,
+      # whose entry also says true.
+      other = other_change_request!(ctx, work_item)
+
+      _work_item = move!(ctx, work_item, @explore)
+      assert %{delivery: :sent} = stored(version)
+      assert %{delivery: :sent} = stored(other)
+
+      {1, _rows} =
+        Repo.update_all(from(c in Collection, where: c.id == ^ctx.collection.id),
+          set: [ended_at: DateTime.utc_now(), ended_reason: :not_listed]
+        )
+
+      # The second one's reply came while the first waited.
+      {1, _rows} =
+        Repo.update_all(from(v in Version, where: v.id == ^other.id),
+          set: [delivery: :delivered]
+        )
+
+      assert {:ok, :stored} = failure!(ctx, version)
+
+      assert %{delivery: :failed, delivery_failure: :unreachable} = stored(version)
+      assert %{delivery: :failed, delivery_failure: :target_removed} = stored(other)
+      assert length(changes(ctx)) == 2
+    end
+
+    test "a later write again that fails replaces the adapter's failure reason", ctx do
+      {work_item, version} = approved!(ctx)
+      {:ok, :stored} = failure!(ctx, version)
+
+      assert %{delivery: :failed, delivery_failure: :unreachable, delivery_at: at} =
+               stored(version)
+
+      {1, _rows} =
+        Repo.update_all(from(c in Collection, where: c.id == ^ctx.collection.id),
+          set: [ended_at: DateTime.utc_now(), ended_reason: :not_listed]
+        )
+
+      work_item = move!(ctx, work_item, @explore)
+
+      assert work_item.stage_id == @explore
+      assert length(changes(ctx)) == 1
+
+      assert %{
+               delivery: :failed,
+               delivery_failure: :target_removed,
+               delivery_detail: nil,
+               delivery_at: later
+             } = stored(version)
+
+      assert DateTime.compare(later, at) == :gt
+      assert handovers(work_item) == []
+    end
+
+    test "a later write again that fails the contract's check replaces target_removed",
+         ctx do
+      {work_item, version} = approved!(ctx)
+      {:ok, :stored} = reply!(ctx, version)
+
+      {1, _rows} =
+        Repo.update_all(from(c in Collection, where: c.id == ^ctx.collection.id),
+          set: [ended_at: DateTime.utc_now(), ended_reason: :not_listed]
+        )
+
+      work_item = move!(ctx, work_item, @explore)
+
+      assert %{delivery: :failed, delivery_failure: :target_removed, delivery_at: at} =
+               stored(version)
+
+      # The collection is live again, and a stored address that the contract's check
+      # refuses goes into `previous.address`.
+      {1, _rows} =
+        Repo.update_all(from(c in Collection, where: c.id == ^ctx.collection.id),
+          set: [ended_at: nil, ended_reason: nil]
+        )
+
+      {1, _rows} =
+        Repo.update_all(from(v in Version, where: v.id == ^version.id),
+          set: [delivery_reply: %{"address" => %{"url" => 7}}]
+        )
+
+      # Review says what the entry said, so only the move back to Explore writes again.
+      work_item = move!(ctx, work_item, @review)
+      work_item = move!(ctx, work_item, @explore)
+
+      assert work_item.stage_id == @explore
+      assert length(changes(ctx)) == 1
+
+      assert %{delivery: :failed, delivery_failure: :invalid, delivery_detail: detail} =
+               row = stored(version)
+
+      assert detail =~ "#/previous"
+      assert DateTime.compare(row.delivery_at, at) == :gt
+      assert handovers(work_item) == []
+    end
+
     test "records target_removed and keeps the move when the adapter's collection ended",
          ctx do
       {work_item, version} = approved!(ctx)
@@ -523,6 +682,41 @@ defmodule Apiary.Artifacts.HandoverTest do
       {1, _rows} =
         Repo.update_all(from(c in Collection, where: c.id == ^ctx.collection.id),
           set: [ended_at: DateTime.utc_now(), ended_reason: :not_listed]
+        )
+
+      work_item = move!(ctx, work_item, @explore)
+
+      assert work_item.stage_id == @explore
+      assert changes(ctx) == before
+      assert %{delivery: :failed, delivery_failure: :target_removed} = stored(version)
+      assert handovers(work_item) == []
+    end
+
+    test "records target_removed and keeps the move when the workspace's target row is gone",
+         ctx do
+      {work_item, version} = approved!(ctx)
+      {:ok, :stored} = reply!(ctx, version)
+      before = changes(ctx)
+
+      {1, _rows} = Repo.delete_all(from(t in Target, where: t.id == ^ctx.target_id))
+
+      work_item = move!(ctx, work_item, @explore)
+
+      assert work_item.stage_id == @explore
+      assert changes(ctx) == before
+      assert %{delivery: :failed, delivery_failure: :target_removed} = stored(version)
+      assert handovers(work_item) == []
+    end
+
+    test "records target_removed and keeps the move when the adapter's row is gone", ctx do
+      {work_item, version} = approved!(ctx)
+      {:ok, :stored} = reply!(ctx, version)
+      before = changes(ctx)
+
+      # As the deletion of the adapter's row leaves the version (`ON DELETE SET NULL`).
+      {1, _rows} =
+        Repo.update_all(from(v in Version, where: v.id == ^version.id),
+          set: [delivery_adapter_id: nil]
         )
 
       work_item = move!(ctx, work_item, @explore)
@@ -630,22 +824,72 @@ defmodule Apiary.Artifacts.HandoverTest do
   end
 
   describe "the entry written again after a take in again" do
-    # The target's row is gone, so the version has no `delivery_target_id` and the take
-    # in again into another workspace may move it.
-    test "into another workspace records target_removed when the target's row is gone, and the take in again stands",
+    # The version keeps the adapter and the collection it went to, and the other workspace
+    # has no collection of them assigned.
+    test "into another workspace records target_removed when that workspace has no collection of the change request, and the take in again stands",
          ctx do
       {work_item, version} = approved!(ctx)
       {:ok, :stored} = reply!(ctx, version)
-
-      {1, _rows} = Repo.delete_all(from(t in Target, where: t.id == ^ctx.target_id))
 
       moved = moved!(ctx, work_item)
 
       assert moved.state == :exploring
       assert length(changes(ctx)) == 1
 
-      assert %{delivery: :failed, delivery_failure: :target_removed, delivery_handed_over: true} =
-               stored(version)
+      assert %{
+               delivery: :failed,
+               delivery_failure: :target_removed,
+               delivery_handed_over: true,
+               delivery_adapter_id: adapter_id,
+               delivery_collection_ref: collection
+             } = stored(version)
+
+      assert {adapter_id, collection} == {ctx.adapter.id, ctx.content["target"]["collection"]}
+
+      assert handovers(moved) == []
+    end
+
+    # The entry waits for its reply during the move. The reply is stored, with no failure,
+    # and the entry written again then fails in the other workspace.
+    test "into another workspace stores the reply to the entry, then records target_removed",
+         ctx do
+      {work_item, version} = approved!(ctx)
+      moved = moved!(ctx, work_item)
+      assert %{delivery: :sent, delivery_failure: nil} = stored(version)
+
+      assert {:ok, :stored} = reply!(ctx, version)
+
+      assert length(changes(ctx)) == 1
+
+      assert %{
+               delivery: :failed,
+               delivery_failure: :target_removed,
+               delivery_reply: @created
+             } = stored(version)
+
+      assert handovers(moved) == []
+    end
+
+    # The same move, with the adapter's failure report in place of a reply. A failure sets
+    # the reason, the detail and the time together, so a kept reason and detail show the
+    # report was left as it is.
+    test "into another workspace keeps the adapter's failure reason when the entry written again finds the target gone",
+         ctx do
+      {work_item, version} = approved!(ctx)
+      moved = moved!(ctx, work_item)
+      assert %{delivery: :sent, delivery_seq: seq} = stored(version)
+
+      assert {:ok, :stored} = failure!(ctx, version)
+
+      assert length(changes(ctx)) == 1
+
+      assert %{
+               delivery: :failed,
+               delivery_failure: :unreachable,
+               delivery_detail: "Try again later. The target returned 503.",
+               delivery_seq: ^seq,
+               delivery_handed_over: true
+             } = stored(version)
 
       assert handovers(moved) == []
     end

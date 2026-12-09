@@ -122,15 +122,13 @@ defmodule Apiary.Stages.PointsTest do
   test "failed checks are one point for each output type, with the type's words" do
     assert Points.check_failed(["spec", "acceptance-criteria"]) == [
              %{
-               "text" => "Run another round: the run stored no spec.",
+               "text" => "The run stored no spec.",
                "action" => "run_again",
-               "action_in_text" => true,
                "missing_type" => "spec"
              },
              %{
-               "text" => "Run another round: the run stored no acceptance criteria.",
+               "text" => "The run stored no acceptance criteria.",
                "action" => "run_again",
-               "action_in_text" => true,
                "missing_type" => "acceptance-criteria"
              }
            ]

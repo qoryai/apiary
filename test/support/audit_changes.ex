@@ -2256,7 +2256,8 @@ defmodule Apiary.AuditChanges do
     _collection = Apiary.WorkItemsFixtures.target_candidate!(work_item)
     target = Apiary.WorkItems.WorkItem.target(work_item)
 
-    target_id =
+    # The workspace's row of the target, which writing the entry again needs.
+    _target_id =
       Apiary.Runs.Target.id_of(work_item.organisation_id, work_item.workspace_id, target)
 
     {1, _rows} =
@@ -2288,7 +2289,8 @@ defmodule Apiary.AuditChanges do
       Repo.update_all(from(v in Apiary.Artifacts.Version, where: v.id == ^version.id),
         set: [
           delivery: :delivered,
-          delivery_target_id: target_id,
+          delivery_adapter_id: target.adapter_id,
+          delivery_collection_ref: target.collection_external_ref,
           delivery_seq: seq,
           delivery_handed_over: false
         ]

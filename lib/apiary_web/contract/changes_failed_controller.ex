@@ -26,7 +26,7 @@ defmodule ApiaryWeb.Contract.ChangesFailedController do
   # way, with `403` `forbidden` for a key that may not report on a change request
   # (`change_request.report`). Its `204` stores the failure with the version
   # (`Apiary.Artifacts.Delivery.failed/2`), only while the version's delivery is `sent` and
-  # its target is a target of the key's adapter with the body's collection; for any other
+  # it was sent to the key's adapter and the body's collection; for any other
   # version, or one with a result already, it changes nothing.
 
   use ApiaryWeb, :controller

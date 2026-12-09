@@ -155,6 +155,17 @@ defmodule Apiary.ModelKeysRacesTest do
         Repo.update_all(from(v in Value, where: v.id == ^ctx.values[value_id].id), set: [id: id])
     end
 
+    # An update writes the row's new version where the table has room, so the order of
+    # the two rows in the table depends on the space that earlier rows left. CLUSTER
+    # writes the table again in the order of `secret_values_value_id_index`, which has the
+    # key "main" before "spare", and the mark it leaves on the index is taken off again.
+    {:ok, _result} =
+      Repo.transaction(fn ->
+        Repo.query!("SET LOCAL lock_timeout = '5s'")
+        Repo.query!("CLUSTER secret_values USING secret_values_value_id_index")
+        Repo.query!("ALTER TABLE secret_values SET WITHOUT CLUSTER")
+      end)
+
     assert stored_order(ctx.provider.secret_id) == [high, low]
 
     # A secrets request takes the keys' rows `FOR KEY SHARE` by id
