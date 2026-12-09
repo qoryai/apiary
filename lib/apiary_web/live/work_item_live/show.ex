@@ -1175,14 +1175,26 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   # The tabs' `cancel` (`ApiaryWeb.WorkItemComponents.explore_tab/1`): whether the reader
-  # may cancel a run, and the confirm open, which a reload keeps.
+  # may cancel a run, and the confirm open, which a reload keeps while its run may still
+  # be cancelled (`Apiary.Runs.Cancel.cancellable?/1`). Once the run ends, its line has no
+  # confirm, so the confirm closes and the page's filled button comes back
+  # (`confirming?/1`).
   defp cancel(scope, open) do
+    confirm = open && open.confirm && still_cancellable(scope, open.confirm)
+
     %{
       can: Access.can?(scope, :"run.cancel", scope.workspace),
       workspace_id: scope.workspace.id,
-      confirm: open && open.confirm,
-      write: (open && open.write) || false
+      confirm: confirm,
+      write: (confirm && open.write) || false
     }
+  end
+
+  defp still_cancellable(scope, id) do
+    case running_run(scope, id) do
+      %Run{} = run -> if Apiary.Runs.Cancel.cancellable?(run), do: id
+      nil -> nil
+    end
   end
 
   # An action of the page, with `:ask` from a click: where it starts a run, the spend's

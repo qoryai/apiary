@@ -75,6 +75,30 @@ defmodule ApiaryWeb.WorkItemLive.CancelTest do
     assert ids(lv, ".btn-error") == ["work-item-explore-run-cancel-confirm-yes"]
   end
 
+  test "a run that ends while its confirm is open: the confirm closes, the fill comes back",
+       ctx do
+    {:ok, lv, _html} = live(ctx.conn, explore(ctx.scope, ctx.work_item))
+    lv |> element("#work-item-explore-run-cancel") |> render_click()
+    assert ids(lv, ".btn-error") == ["work-item-explore-run-cancel-confirm-yes"]
+
+    # The run is lost for good, its row ends, and the page reads the work item again.
+    lost!(ctx.run, backstop_at: DateTime.add(DateTime.utc_now(), -1, :second))
+
+    {1, _rows} =
+      Repo.update_all(
+        from(d in Apiary.Dispatches.DispatchRun, where: d.id == ^ctx.dispatch_run.id),
+        set: [state: :ended, end_cause: :lost]
+      )
+
+    Apiary.Dispatches.Settle.settle(ctx.dispatch_run.id)
+    send(lv.pid, {:work_items_changed, [ctx.work_item.public_id]})
+
+    {:ok, fresh, _html} = live(ctx.conn, explore(ctx.scope, ctx.work_item))
+    assert [_filled] = ids(fresh, ".btn-primary")
+    assert ids(lv, ".btn-error") == []
+    assert ids(lv, ".btn-primary") == ids(fresh, ".btn-primary")
+  end
+
   test "the running run's line has Cancel run, its confirm, then Cancelling", ctx do
     {:ok, lv, _html} = live(ctx.conn, explore(ctx.scope, ctx.work_item))
 
