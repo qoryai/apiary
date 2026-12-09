@@ -2274,6 +2274,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 - Run diagnostics keep the last 4 MiB of the run log, where they kept 1 MiB.
 <!-- feature: workflow_model -->
+- When a stage offers only another round, after the run's verdict, a stopped run or a
+  failed check, **Run another round** under “What the run needs from you” is the filled
+  button of the page, and the card's next step, such as **Start implement-changes**, is
+  plain. Open questions' **Run another round of Explore** is plain while the stage is
+  escalated, but on Explore's Questions tab, which has no block, and where the card has no
+  next step and the block's button is plain. The points no longer end with “Run another
+  round.”, a failed check's point no longer opens with it, the card no longer repeats
+  “Waits for you: 2 points” beside the block, and the note has no hint. The Thread tab's
+  **Comment**, and the gate's **Run another round** or **Approve** under the proposal or a
+  stage's outputs, are plain where a stage action on the page is the filled button.
 - A run that stopped because Qory's harness could not be used on the machine pauses its
   stage: the work item page shows “Paused: a problem in Qory, not in this work item.” and
   Run another round, with no note and no criteria, and the stage, the run and the Work
@@ -2691,33 +2701,31 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `run_harnesses.plan_type`, which migration 20261119162000 adds. A run walked before the
   change, or whose stack entry sets none, has no plan type.
 - **Accept as it is** and **Approve** need every required output. Where an accept takes
-  the stage to its gate, after the last entry of its sequence, **Accept as it is**
-  shows, and works, only while every required output of the stage has a version. An
-  accept before the last entry starts the next entry, as before. While a required output
-  is missing, the gate of every stage shows no **Approve** and takes no approval. For a
-  stage with a workflow, a sent approval then reads "Pick Request changes to write the
-  acceptance criteria. Approve needs the acceptance criteria.", or, where Request
-  changes returns the work item to an earlier stage, "Pick Request changes to send the
-  work item back to Build. Approve needs the verification." The gate's line and the line
-  of a queued or running stage put "the" before each output type: "Shape needs the
-  acceptance criteria", "then writes the spec and the mockup". Before, a member could
-  accept a stage whose run stored no acceptance criteria, and only the gate of a stage
-  with no workflow checked its outputs. The point of a missing output reads "Run another
-  round: the run stored no acceptance criteria.", with the output type's words; before,
-  it read "No acceptance-criteria was stored in this stage. Run another round." Where
-  the page shows no **Accept as it is**, the round limit's fix reads "Read the open
-  finding, then pick Run another round." and the return limit's point reads "Pick Move
-  back to return the work item to Build once more."; where the page shows a switch in
-  place of **Move back**, it reads "Pick Switch to Standard.", with the label of each
-  switch button; where the page shows neither, it has only the count of returns. An
-  optional output never stops either action. A member who may not decide the escalation
-  sees, in place of that action and of the round limit's fix, "An approver of Verify
-  decides: ann and ben.", with the names of the stage's listed approvers who are
-  workspace members; "A member who may approve Verify decides." where the stage lists no
-  approvers; and "Nobody may approve Verify. Ask an admin to list its approvers in
-  Workspace settings › Workflows." where it lists no workspace member. For that member,
-  the point of a missing output reads "The run stored no acceptance criteria." followed
-  by that sentence.
+  the stage to its gate, after the last entry of its sequence, **Accept as it is** shows,
+  and works, only while every required output of the stage has a version. An accept before
+  the last entry starts the next entry, as before. While a required output is missing, the
+  gate of every stage shows no **Approve** and takes no approval. For a stage with a
+  workflow, a sent approval then reads "Pick Request changes to write the acceptance
+  criteria. Approve needs the acceptance criteria.", or, where Request changes returns the
+  work item to an earlier stage, "Pick Request changes to send the work item back to
+  Build. Approve needs the verification." The gate's line and the line of a queued or
+  running stage put "the" before each output type: "Shape needs the acceptance criteria",
+  "then writes the spec and the mockup". Before, a member could accept a stage whose run
+  stored no acceptance criteria, and only the gate of a stage with no workflow checked its
+  outputs. The point of a missing output reads "The run stored no acceptance criteria.",
+  with the output type's words; before, it read "No acceptance-criteria was stored in this
+  stage. Run another round." Where the page shows no **Accept as it is**, the round
+  limit's fix reads "Read the open finding, then pick Run another round." and the return
+  limit's point reads "Pick Move back to return the work item to Build once more."; where
+  the page shows a switch in place of **Move back**, it reads "Pick Switch to Standard.",
+  with the label of each switch button; where the page shows neither, it has only the
+  count of returns. An optional output never stops either action. A member who may not
+  decide the escalation sees, in place of that action and of the round limit's fix, "An
+  approver of Verify decides: ann and ben.", with the names of the stage's listed
+  approvers who are workspace members; "A member who may approve Verify decides." where
+  the stage lists no approvers; and "Nobody may approve Verify. Ask an admin to list its
+  approvers in Workspace settings › Workflows." where it lists no workspace member. For
+  that member, the point of a missing output is followed by that sentence.
 - Where an accept of an escalation starts a run of the stage, or an entry whose workflow
   the stage then waits for, the escalation card's button reads Start and the name of that
   entry, in place of **Accept as it is**: "Start %{workflow}", such as **Start

@@ -1415,6 +1415,9 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       refute render(view) =~ "A note you add goes to the next run as work item data."
       assert has_element?(view, "#work-item-stage-escalation-another", "Run another round")
 
+      # A paused stage keeps Run another round plain, and its card has no next step.
+      assert filled(view) == []
+
       # The rail card stays as it is, but for the stage's label; the head says it too.
       assert has_element?(view, "#work-item-stage-state", "Paused")
       refute has_element?(view, "#work-item-stage-state", "Waits for a person")
@@ -1530,7 +1533,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
                "The run stopped: the harness of #{scope.workspace.name} could not be used on the machine."
              )
 
-      assert has_element?(view, "#work-item-stage-waits", "Waits for you: 1 point")
+      refute has_element?(view, "#work-item-stage-waits")
       assert has_element?(view, "#work-item-stage-escalation-note")
       assert_group(view, "work-item-stage-escalation-criteria", @from_build)
       assert has_element?(view, "#work-item-stage-state", "Waits for a person")
@@ -1792,6 +1795,15 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert [row] = fold_rows(view)
       assert row =~ "explore-a-ticket · round 1 · paused"
     end
+  end
+
+  # The ids of the filled (primary) buttons of the page.
+  defp filled(view) do
+    view
+    |> render()
+    |> LazyHTML.from_document()
+    |> LazyHTML.query(".btn-primary")
+    |> Enum.flat_map(&LazyHTML.attribute(&1, "id"))
   end
 
   # The texts of the elements `selector` names, each with its spaces made one.

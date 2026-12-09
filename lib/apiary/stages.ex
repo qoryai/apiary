@@ -5680,7 +5680,7 @@ defmodule Apiary.Stages do
   defp open_points(verdict, _open), do: verdict
 
   # The points of a verdict's file: its list of point objects, nil for none. A `run_again`
-  # point may have `fix`, which the page shows in place of "Run another round."
+  # point may have `fix`, which the page shows after its text
   # (`Apiary.Stages.Points`).
   defp points(points) when is_list(points),
     do: for(%{} = point <- points, do: Map.take(point, ~w(text action question fix)))

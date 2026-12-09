@@ -783,13 +783,11 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   # An escalation's points as the block "What the run needs from you" shows them: each
   # with its text, its action (`:answer` or `:run_again`) and, for `:answer`, the id of
-  # its question; a `:run_again` point with `in_text` true where its text opens with its
-  # action (`Apiary.Stages.Points.check_failed/1`), and where it has no action sentence:
-  # a return limit's count, where the card shows neither a switch nor Move back
-  # (`worded/2`). A return limit's point has the action
-  # for the card's controls (`controls`, `return_action/2`); where the card shows no
-  # Accept as it is, another point's `without_accept` fields replace those that pick it
-  # (`Apiary.Stages.Points`). A point without text is left out.
+  # its question; a `:run_again` point with its fix line, if any. A return limit's point
+  # has the action for the card's controls (`controls`, `return_action/2`), or only its
+  # count where the card shows neither a switch nor Move back (`worded/2`); where the card
+  # shows no Accept as it is, another point's `without_accept` fields replace those that
+  # pick it (`Apiary.Stages.Points`). A point without text is left out.
   defp points(points, controls) when is_list(points) do
     for %{} = point <- points,
         point = worded(point, controls),
@@ -804,8 +802,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
             text: text,
             action: :run_again,
             question: nil,
-            fix: get(point, :fix),
-            in_text: get(point, :action_in_text) == true
+            fix: get(point, :fix)
           }
       end
     end
@@ -821,7 +818,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # limit's fix with Start and the entry where the card shows them (`start`). For a reader
   # who may not decide (`can_decide` false; true where `controls` has none), the sentence
   # `approver_line` takes the place of a return limit's action and of a round limit's fix,
-  # and follows a failed check's fact, written without its action (`undecided/2`).
+  # and follows a failed check's fact (`undecided/2`).
   @doc false
   @spec worded(map, map) :: map
   def worded(point, controls) do
@@ -837,7 +834,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   defp return_worded(point, nil) do
     point
-    |> Map.merge(%{"text" => get(point, :fix), "action_in_text" => true})
+    |> Map.put("text", get(point, :fix))
     |> Map.delete("fix")
   end
 
@@ -873,17 +870,15 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   # A point for a reader who may not decide (`Apiary.Stages.Points`): a round limit's
   # with open findings (`without_accept`) has who decides in place of its fix; a failed
-  # check's (`missing_type`) has the fact without its action, then who decides. Another
-  # point keeps its words.
+  # check's (`missing_type`) has its fact, then who decides. Another point keeps its
+  # words.
   defp undecided(point, line) do
     cond do
       is_map(get(point, :without_accept)) ->
         point |> Map.put("fix", line) |> Map.delete("without_accept")
 
-      is_binary(type = get(point, :missing_type)) ->
-        point
-        |> Map.merge(%{"text" => StageComponents.stored_no(type), "fix" => line})
-        |> Map.delete("action_in_text")
+      is_binary(get(point, :missing_type)) ->
+        Map.put(point, "fix", line)
 
       true ->
         point

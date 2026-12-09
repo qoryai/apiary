@@ -160,6 +160,30 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
       assert has_element?(view, ~s(#work-item-tabs a[aria-current="page"]), "Explore")
     end
 
+    test "the run limit: the step card has only Close, so Comment is the filled button", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = work_item_fixture(scope)
+
+      for _attempt <- 1..3 do
+        %{dispatch_run: dispatch_run} = explore_run_fixture(work_item, end_cause: :lost)
+        Settle.settle(dispatch_run.id)
+      end
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number, "/thread"))
+      assert has_element?(view, "#work-item-step-close")
+
+      ids =
+        view
+        |> render()
+        |> LazyHTML.from_document()
+        |> LazyHTML.query(".btn-primary")
+        |> Enum.flat_map(&LazyHTML.attribute(&1, "id"))
+
+      assert ids == ["work-item-composer-0-go"]
+    end
+
     test "the crumb links the tab the work item opens on, from another tab", %{
       conn: conn,
       scope: scope
@@ -1463,14 +1487,14 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
 
       {:ok, view, html} = live(conn, page(scope, work_item.number))
 
-      # The stage escalated: the step card is hidden, and the side line leads to the block.
+      # The stage escalated: the step card is hidden, and the block beside the card lists the point.
       refute has_element?(view, "#work-item-step")
-      assert has_element?(view, "#work-item-stage-waits", "Waits for you: 1 point")
+      refute has_element?(view, "#work-item-stage-waits")
       refute html =~ "ended with an error"
 
       {:ok, view, html} = live(conn, page(scope, work_item.number, "/explore"))
 
-      # The fix ends the point, in place of Run another round.
+      # The fix ends the point.
       assert line(view, "#work-item-needs-point-1") ==
                "The run stopped: the gateway did not start the run, because it had no model key for the run. Owners and admins of #{scope.workspace.name} add a model key on the set-up step Model."
 

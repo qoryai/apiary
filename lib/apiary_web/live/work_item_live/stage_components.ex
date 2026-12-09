@@ -725,7 +725,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # who may not decide, and at Explore's Confirm gate. Each text of the card with a
   # control's name in it is chosen by this list, so it contains only controls the card
   # shows.
-  defp gate_controls(page, asking) do
+  @doc false
+  @spec gate_controls(map, atom | nil) :: [atom]
+  def gate_controls(page, asking) do
     decides = page.gate_kind != "none"
 
     cond do
@@ -860,19 +862,19 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :needs_path, :string, default: "#work-item-needs"
   attr :pick, :string, default: nil, doc: "the stage picked in Move back's list, nil for none"
 
-  # The escalation in the rail: one line, "Waits for you: N points", which links to the
-  # block "What the run needs from you" (`needs_block/1`), none for a paused stage, whose
-  # block has a pause line in place of points; the run it came from, and
-  # Accept as it is (only where `Workflow.accept?/2` is true: with a result, with no
-  # required output missing where the accept takes the stage to its gate, and with no
-  # switch), Move back and Close; where the page shows a switch (`page.switch`, one track
+  # The escalation in the rail: one line, "Waits for you: N points", where the block is on
+  # another tab, which links to the block "What the run needs from you" (`needs_block/1`),
+  # none for a paused stage, whose block has a pause line in place of points; the run it
+  # came from, and Accept as it is (only where `Workflow.accept?/2` is true: with a result,
+  # with no required output missing where the accept takes the stage to its gate, and with
+  # no switch), Move back and Close; where the page shows a switch (`page.switch`, one track
   # a button, "Switch to <track>"), the switches, Move back and Close, with a line under
   # Move back. That line follows the stage the list shows (`Workflow.move_back_target/2`):
-  # the stage picked in it (`pick`), else the return's stage (`return_to`), else the
-  # nearest earlier stage. Their form has the note field and Run another round in the
-  # block, which name it in their `form` attribute, so the note goes with every action. A
-  # change of the form (`"stage_escalation_change"`) keeps the pick, the note and the
-  # ticks, which the block renders again (`needs_block/1`).
+  # the stage picked in it (`pick`), else the return's stage (`return_to`), else the nearest
+  # earlier stage. Their form has the note field and Run another round in the block, which
+  # name it in their `form` attribute, so the note goes with every action. A change of the
+  # form (`"stage_escalation_change"`) keeps the pick, the note and the ticks, which the
+  # block renders again (`needs_block/1`).
   defp escalation_card(assigns) do
     switch = Map.get(assigns.page, :switch) || []
     result = Map.get(assigns.page, :accept_needs, []) == []
@@ -944,7 +946,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
             type="submit"
             name="how"
             value="accept"
-            variant="primary"
+            variant={if another_round_first?(@page), do: "default", else: "primary"}
           >
             {accept_label(@escalation.start)}
           </.button>
@@ -978,6 +980,71 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       </form>
     </div>
     """
+  end
+
+  # another_round_first?/1 is whether an escalated stage offers only another round: the
+  # run's verdict escalated, the run stopped, or a check failed (cause `escalate`,
+  # `run_stopped` or `check_failed`), with no switch offered, not paused, and every point
+  # is `run_again` with no fix line. Then Run another round in the block "What the run
+  # needs from you" is the page's one filled button, and the card's accept (Accept as it
+  # is, or Start and the entry) is a plain one, as Move back and Close are. Elsewhere, as
+  # where a round or return limit's fix line names the card's buttons, the card's accept
+  # is the filled button.
+  @doc false
+  @spec another_round_first?(map) :: boolean
+  def another_round_first?(
+        %{
+          state: :escalated,
+          escalation: %{cause: cause, points: [_ | _] = points} = escalation
+        } = page
+      )
+      when cause in [:escalate, :run_stopped, :check_failed] do
+    (Map.get(page, :switch) || []) == [] and escalation[:paused] != true and
+      Enum.all?(points, &(&1.action == :run_again and is_nil(&1[:fix])))
+  end
+
+  def another_round_first?(_page), do: false
+
+  # card_filled?/2 is whether the stage card of `page` has a filled button, with `asking`
+  # the control the reader opened: the escalation card's accept (`accept_shown?/1`) unless
+  # the stage offers only another round (`another_round_first?/1`), or the gate card's
+  # Approve or the form of Request changes (`gate_controls/2`).
+  @doc false
+  @spec card_filled?(map, atom | nil) :: boolean
+  def card_filled?(%{state: :escalated} = page, _asking),
+    do: accept_shown?(page) and not another_round_first?(page)
+
+  def card_filled?(%{state: :at_gate} = page, asking),
+    do: Enum.any?(gate_controls(page, asking), &(&1 in [:approve, :form]))
+
+  def card_filled?(_page, _asking), do: false
+
+  # block_filled?/1 is whether Run another round of the block "What the run needs from
+  # you" (`needs_block/1`) is filled: for a reader who may decide, where the stage offers
+  # only another round.
+  @doc false
+  @spec block_filled?(map) :: boolean
+  def block_filled?(page), do: page.can_decide == true and another_round_first?(page)
+
+  # accept_shown?/1 is whether the escalation card of the escalated `page` shows its accept
+  # button (Accept as it is, or Start and the entry): to a reader who may decide, where
+  # `Workflow.accept?/2` is true, as `escalation_card/1` reads it.
+  @doc false
+  @spec accept_shown?(map) :: boolean
+  def accept_shown?(page) do
+    accept =
+      case page.escalation do
+        %{accept: accept} ->
+          accept
+
+        _none ->
+          Workflow.accept?(
+            Map.get(page, :accept_needs, []) == [],
+            Map.get(page, :switch) || []
+          )
+      end
+
+    page.can_decide == true and accept == true
   end
 
   # accept_label/1 is the label of the escalation card's accept button: Start and the
@@ -1048,18 +1115,16 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   @doc """
   The block "What the run needs from you": the points of the stage's open escalation, one
-  numbered sentence each, followed by the sentence of its action: "Answer question N.",
-  with "question N" linked to the question on the Questions tab, or "Run another
-  round.", or the point's fix line in its place. A point whose text opens with its action
-  (`in_text`) has no sentence after it, nor has a point with no action sentence (also
-  `in_text`): a return limit's count, where the card shows neither a switch nor Move
-  back. While the stage is escalated, a reader who may decide finds the note field and
-  Run another round under the points; they belong to the form of the escalation card in
-  the rail (`stage_card/1`). While the stage waits for
-  answers, the answers run the next round, so the block has no form. An escalation whose
-  run stopped on a fault in Qory (`paused`, `Apiary.Stages.StopCause.paused?/1`) shows one
-  pause line in place of the points and the run's outputs, and only Run another round
-  under it: no note, no criteria.
+  numbered sentence each. An `answer` point is followed by "Answer question N.", with
+  "question N" linked to the question on the Questions tab; a `run_again` point by its fix
+  line where it has one, and by nothing otherwise. While the stage is escalated, a reader
+  who may decide finds the note field and Run another round under the points; they belong
+  to the form of the escalation card in the rail (`stage_card/1`). Run another round is
+  the filled button where the run asks only for another round (`another_round_first?/1`).
+  While the stage waits for answers, the answers run the next round, so the block has no
+  form. An escalation whose run stopped on a fault in Qory (`paused`,
+  `Apiary.Stages.StopCause.paused?/1`) shows one pause line in place of the points and the
+  run's outputs, and only Run another round under it: no note, no criteria.
   """
   attr :id, :string, default: "work-item-needs"
   attr :page, :map, required: true, doc: "`ApiaryWeb.WorkItemLive.Workflow.page/2`"
@@ -1168,8 +1233,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   end
 
   # The note and Run another round of the block, which name the escalation card's form in
-  # their `form` attribute. Where a switch is offered, a line under the button says what
-  # it runs. A paused escalation (`paused`) has the button alone.
+  # their `form` attribute. Run another round is the filled button where the run asks only
+  # for another round (`another_round_first?/1`), else a plain one. Where a switch is
+  # offered, a line under the button says what it runs. A paused escalation (`paused`) has
+  # the button alone.
   defp needs_form(assigns) do
     ~H"""
     <div class="q-xp-needs-form flex flex-col gap-2">
@@ -1183,9 +1250,6 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         form={@form_id}
         phx-debounce="blur"
       >{["\n", @note_draft.note || ""]}</textarea>
-      <p :if={not @paused} class="text-xs opacity-70">
-        {gettext("A note you add goes to the next run as work item data.")}
-      </p>
       <.note_criteria
         :if={not @paused}
         id={"#{@field}-criteria"}
@@ -1201,6 +1265,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           name="how"
           value="another_round"
           form={@form_id}
+          variant={if another_round_first?(@page), do: "primary", else: "default"}
         >
           {gettext("Run another round")}
         </.button>
@@ -1226,14 +1291,12 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   # A point's sentence, escaped, then the sentence of its action. An `answer` point adds
   # "Answer question N.", with "question N" linked to its question; a `run_again` point
-  # adds "Run another round.", or its fix line, escaped, in its place: a run's or a stop
-  # cause's. In a fix line, the words "the set-up step Harness" link to that step when
-  # `harness_path` is set (`gap_line/1`); only a run stopped at that step sets it. In the
-  # sentence and the fix line, the number of a run the line names, "run #15", links to
-  # that run's page where `run_paths` has it (`run_links/2`). A point whose text opens
-  # with its action (`in_text`, a failed check's) adds nothing, nor does a point with no
-  # action sentence (`in_text` too): a return limit's count, where the card shows neither
-  # a switch nor Move back.
+  # adds its fix line, escaped, where it has one: a run's or a stop cause's, and nothing
+  # otherwise, as Run another round is the button under the points. In a fix line, the
+  # words "the set-up step Harness" link to that step when `harness_path` is set
+  # (`gap_line/1`); only a run stopped at that step sets it. In the sentence and the fix
+  # line, the number of a run the line names, "run #15", links to that run's page where
+  # `run_paths` has it (`run_links/2`).
   defp point(%{point: %{action: :answer, number: n}, href: href} = assigns)
        when is_integer(n) and is_binary(href) do
     # The sentence is split at a marker, so that the link keeps its place in any locale.
@@ -1258,24 +1321,19 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     """
   end
 
-  defp point(%{point: %{in_text: true}} = assigns) do
-    ~H"""
-    {@point.text}
-    """
-  end
-
   defp point(assigns) do
     fix = assigns.point[:fix]
 
     assigns =
       assign(assigns,
-        line: fix || gettext("Run another round."),
+        line: fix,
         path: fix && assigns.harness_path
       )
 
     ~H"""
     <.gap_line line={@point.text} runs={@run_paths} />
     <.gap_line
+      :if={@line}
       line={@line}
       path={@path}
       runs={@run_paths}
@@ -1685,13 +1743,6 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   @doc "Artifact types in a sentence, each with \"the\": \"the acceptance criteria and the mockup\"."
   def outputs_words(types),
     do: types |> Enum.map(&gettext("the %{type}", type: type_words(&1))) |> words_list()
-
-  @doc """
-  stored_no/1 is the fact of a failed Exists check of the output type `type`, without its
-  action, for a reader who may not decide: "The run stored no acceptance criteria."
-  """
-  @spec stored_no(String.t()) :: String.t()
-  def stored_no(type), do: gettext("The run stored no %{type}.", type: type_words(type))
 
   @doc """
   approver_line/3 is the sentence of who decides on the stage whose name is `stage`, for a

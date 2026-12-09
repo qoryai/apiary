@@ -1,10 +1,10 @@
 defmodule Apiary.Stages.Points do
   # Points are what an escalation asks of a person (`Apiary.Stages.Escalation`), each
   # `%{"text", "action", "question"?, "fix"?}` as `verdict.schema.json` has them, and
-  # `"action_in_text"?` on a point of a failed check (below): `text` states what is
+  # `"missing_type"?` on a point of a failed check (below): `text` states what is
   # wrong, and `action` is `answer`, with the id of an open question in `question`, or
-  # `run_again`. The page adds the action's sentence. A `run_again` point
-  # may have `fix`, a line that the page shows in place of the action's sentence. A run
+  # `run_again`. The page adds "Answer question N." after an `answer` point. A `run_again`
+  # point may have `fix`, a line that the page shows after its text. A run
   # writes points in its verdict, each `text` one sentence of at most 500 characters. For
   # the causes the stage runner sets itself (`round_limit`, `check_failed`, `run_stopped`,
   # `return_limit`), this module writes `run_again` points in the default locale's words
@@ -14,9 +14,9 @@ defmodule Apiary.Stages.Points do
   # `round_limit` point with open findings is its sentence followed by the text of each
   # finding, up to 20, each followed by its fix where it has one, so it is longer than one
   # sentence. A point of
-  # a failed check opens with its action, "Run another round:", and has `action_in_text`
-  # set to true, so the page adds no action sentence after it, and `missing_type`, the
-  # output type that the run stored no version of. A round limit's point with
+  # a failed check states the fact only, as Run another round is the button under the
+  # points, and has `missing_type`, the output type that the run stored no version of: for
+  # a reader who may not decide, the page adds who decides. A round limit's point with
   # the words "pick Accept as it is" has `without_accept`, the fields that replace them
   # where the card shows no Accept as it is, and `open_findings`, the count of open
   # findings, with which the page writes the fix where the card shows Start and the
@@ -134,28 +134,28 @@ defmodule Apiary.Stages.Points do
       )
 
   # check_failed/1 is one point for each output type whose Exists check failed, with the
-  # type's words (`Apiary.Artifacts.Type.words/1`): "Run another round: the run stored no
-  # acceptance criteria." for `acceptance-criteria`. Its `missing_type` is the type, so
-  # the page can write the point without its action for a reader who may not decide.
+  # type's words (`Apiary.Artifacts.Type.words/1`): "The run stored no acceptance
+  # criteria." for `acceptance-criteria`. Its `missing_type` is the type, so the page can
+  # add who decides for a reader who may not decide.
   @doc false
   @spec check_failed([String.t()]) :: [t]
   def check_failed(types) do
     for type <- types do
       text =
         default(fn ->
-          gettext("Run another round: the run stored no %{type}.", type: Type.words(type))
+          gettext("The run stored no %{type}.", type: Type.words(type))
         end)
 
-      text |> run_again() |> Map.merge(%{"action_in_text" => true, "missing_type" => type})
+      text |> run_again() |> Map.put("missing_type", type)
     end
   end
 
   # return_limit/3 is the point of an entry whose run asked for changes after `returns`
   # returns of the work item from the stage `stage` to the earlier stage `to`, the most its
   # return key allows (`Apiary.Stages.Runner`). The member's action comes first, in
-  # `text`, and the count after it, in `fix`, which the page shows after the text in place
-  # of "Run another round." (the user's ruling of 2026-11-16: the action, then the count
-  # of returns, then the findings, which are the verdict's points after this one). The
+  # `text`, and the count after it, in `fix`, which the page shows after the text (the
+  # user's ruling of 2026-11-16: the action, then the count of returns, then the findings,
+  # which are the verdict's points after this one). The
   # stored action is `return_action(to, :accept)`, and `return_stage` is `to`, so the page
   # can write the action for the controls the card shows.
   @doc false

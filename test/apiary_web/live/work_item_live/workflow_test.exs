@@ -61,9 +61,9 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
   @no_verdict %{"text" => "The run stopped before its verdict.", "action" => "run_again"}
 
   # The points of Build's failed Exists checks (`Apiary.Stages.Points.check_failed/1`), as
-  # the page shows them: the action first, and no action sentence after.
-  @no_demo "Run another round: the run stored no demo video."
-  @no_walkthrough "Run another round: the run stored no walkthrough."
+  # the page shows them: the fact only.
+  @no_demo "The run stored no demo video."
+  @no_walkthrough "The run stored no walkthrough."
 
   # The default process, with Build's inputs, sequence and outputs of § 4, and its gate's
   # approvers.
@@ -725,6 +725,15 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
   defp shown_name(scope, id), do: ApiaryWeb.WorkItemLive.View.people(scope, [id])[id].name
 
   defp list(scope), do: ~p"/#{scope.organisation}/#{scope.workspace}/work"
+
+  # The ids of the filled (primary) buttons of the page.
+  defp filled(view) do
+    view
+    |> render()
+    |> LazyHTML.from_document()
+    |> LazyHTML.query(".btn-primary")
+    |> Enum.flat_map(&LazyHTML.attribute(&1, "id"))
+  end
 
   # The texts of the elements `selector` names, each with its spaces made one.
   defp texts(view, selector) do
@@ -2149,8 +2158,8 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
              )
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
-      assert has_element?(view, "#work-item-needs-point-1", text <> " Run another round.")
-      assert has_element?(view, ~s|#work-item-stage-waits a[href="#work-item-needs"]|)
+      assert has_element?(view, "#work-item-needs-point-1", text)
+      refute has_element?(view, "#work-item-stage-waits")
 
       for view <- [view, elem(live(conn, page(scope, work_item.number) <> "/ticket"), 1)] do
         refute has_element?(view, "#work-item-stage-gate-approve")
@@ -2159,7 +2168,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       end
     end
 
-    test "a run's point with fix: the fix line, escaped, in place of Run another round", %{
+    test "a run's point with fix: the fix line, escaped, after the point", %{
       conn: conn,
       scope: scope
     } do
@@ -2192,15 +2201,98 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert line(view, "#work-item-needs-point-1") == text <> " " <> fix
       refute has_element?(view, "#work-item-needs-point-1", "Run another round.")
 
-      # A point without fix has the action's sentence.
+      # A point without fix ends with its sentence: Run another round is the button.
       assert line(view, "#work-item-needs-point-2") ==
-               "The ticket describes two baskets. Run another round."
+               "The ticket describes two baskets."
 
       # The fix is text: its HTML is shown, not rendered.
       assert line(view, "#work-item-needs-point-3") ==
                "The ledger of the run is full. Close the work item, or take the <b>ticket</b> in again."
 
       refute html =~ "<b>ticket</b>"
+
+      # A point with a fix line offers more than another round: the card's next step stays
+      # the filled button.
+      assert filled(view) == ["work-item-stage-escalation-accept"]
+    end
+
+    test "a run that asks and escalates for another round: one filled button on each tab", %{
+      conn: conn,
+      scope: scope
+    } do
+      # The run asks two questions and escalates with a point that asks only for another
+      # round. Open questions come first, so the stage runner has the stage wait for
+      # answers; a stage escalated while the questions are still open, as a row set that
+      # way reads, shows the frame Open questions with the escalation card.
+      work_item =
+        scope
+        |> taken_in_fixture()
+        |> end_run!(fn run, registered ->
+          push_result!(run, registered, questions_result())
+
+          push_verdict!(run, [
+            %{
+              "text" => "The checks script failed on the proposal's links.",
+              "action" => "run_again"
+            }
+          ])
+        end)
+
+      assert Repo.get!(WorkItem, work_item.id).stage_state == :waiting_answers
+
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
+          set: [stage_state: :escalated]
+        )
+
+      # On the Explore tab, the block's Run another round is the filled button; the frame's
+      # Run another round of Explore and the card's next step are plain.
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
+      assert has_element?(view, "#work-item-explore-questions-open-go")
+      assert filled(view) == ["work-item-stage-escalation-another"]
+
+      # On the Questions tab, with no block, the frame's button is the filled one.
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/questions")
+      refute has_element?(view, "#work-item-needs")
+      assert filled(view) == ["work-item-questions-open-go"]
+    end
+
+    test "an escalation with a question and another round: the frame's button is filled", %{
+      conn: conn,
+      scope: scope
+    } do
+      # The run asks two questions and escalates with an answer point and a point that
+      # asks for another round, then the stage is escalated with the questions open, as a
+      # row set that way reads. The stage offers more than another round, and the card
+      # shows no next step, so Run another round of Explore is the filled button.
+      work_item =
+        scope
+        |> taken_in_fixture()
+        |> end_run!(fn run, registered ->
+          push_result!(run, registered, questions_result())
+
+          push_verdict!(run, [
+            %{
+              "text" => "The ticket does not say which sale.",
+              "action" => "answer",
+              "question" => "q2"
+            },
+            %{
+              "text" => "The checks script failed on the proposal's links.",
+              "action" => "run_again"
+            }
+          ])
+        end)
+
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
+          set: [stage_state: :escalated]
+        )
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
+      assert has_element?(view, "#work-item-needs #work-item-stage-escalation-another")
+      refute has_element?(view, "#work-item-stage-escalation-accept")
+      assert filled(view) == ["work-item-explore-questions-open-go"]
     end
 
     test "a run that asks and escalates: the block above the questions, and no note field", %{
@@ -2259,11 +2351,13 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
              )
 
       assert line(view, "#work-item-needs-point-2") ==
-               "The checks script failed on the proposal's links. Run another round."
+               "The checks script failed on the proposal's links."
 
-      # The answers run the next round: the block has no note field and no button.
+      # The answers run the next round: the block has no note field and no button, and the
+      # frame's Run another round is the one filled button.
       refute has_element?(view, "#work-item-needs textarea")
       refute has_element?(view, "#work-item-stage-escalation-another")
+      assert filled(view) == ["work-item-explore-questions-open-go"]
 
       # The block, then the proposal of run 1, from an earlier round, then the frame Open
       # questions with both questions, and no line that counts them.
@@ -2292,11 +2386,8 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
                "Answer the 2 questions or add a comment, then run another round."
              )
 
-      assert has_element?(
-               view,
-               ~s|#work-item-stage-waits a[href="#work-item-needs"]|,
-               "Waits for you: 2 points"
-             )
+      # The block beside the card lists the points: the card has no line for them.
+      refute has_element?(view, "#work-item-stage-waits")
 
       # On the Ticket tab, the line leads to the Explore tab's block.
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/ticket")
@@ -2342,7 +2433,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
 
       assert line(view, "#work-item-needs-point-1") ==
-               "The run stopped: it ended without a result. Run another round."
+               "The run stopped: it ended without a result."
     end
 
     test "a run that stopped: the escalation with its cause", %{conn: conn, scope: scope} do
@@ -2357,14 +2448,14 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#work-item-stage-state", "Waits for a person")
       # Waiting on you counts the escalation for its owner.
       assert has_element?(view, "#nav-work_items .q-nav-count", "1")
-      assert has_element?(view, "#work-item-stage-waits", "Waits for you: 1 point")
+      refute has_element?(view, "#work-item-stage-waits")
 
       # The run gave no result, so there is nothing to accept.
       refute has_element?(view, "#work-item-stage-escalation-accept")
       assert has_element?(view, "#work-item-needs #work-item-stage-escalation-another")
 
       assert line(view, "#work-item-needs-point-1") ==
-               "The run stopped: it ended without a result. Run another round."
+               "The run stopped: it ended without a result."
 
       # The block takes the place of the banner of a run with no result.
       refute has_element?(view, "#work-item-explore-none")
@@ -4137,6 +4228,22 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#work-item-step-go")
     end
 
+    test "a proposal that waits after its work item left Explore: one filled button", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = left_explore!(scope, nil)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
+
+      # Shape's card has no filled button: Approve under the proposal is the filled one.
+      assert filled(view) == ["work-item-explore-gate-go"]
+
+      # Shape's card opens Request changes: its form's button is the filled one.
+      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
+      assert has_element?(view, "#work-item-explore-gate-go", "Approve")
+      assert filled(view) == ["work-item-stage-gate-changes-go"]
+    end
+
     test "a reader not shown the workflow model: the Approve strip and band count no work item that left Explore",
          %{conn: conn, scope: scope} do
       member = as(conn, scope, :member)
@@ -4520,21 +4627,14 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
         assert texts(view, "#work-item-needs-points li") == [
-                 "The gift card field has no error text. Run another round.",
-                 "The demo shows one gift card. Run another round."
+                 "The gift card field has no error text.",
+                 "The demo shows one gift card."
                ]
 
-        assert has_element?(
-                 view,
-                 ~s|#work-item-stage-waits a[href="#work-item-needs"]|,
-                 "Waits for you: 2 points"
-               )
-
-        assert has_element?(
-                 view,
-                 "#work-item-needs",
-                 "A note you add goes to the next run as work item data."
-               )
+        # The block beside the card lists the points, so the card has no line for them,
+        # and the note has no hint.
+        refute has_element?(view, "#work-item-stage-waits")
+        refute render(view) =~ "A note you add goes to the next run as work item data."
 
         assert has_element?(
                  view,
@@ -4712,10 +4812,10 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
                "Pick Move back to return the work item to Shape once more, or pick Accept " <>
                  "as it is. Verify's run asked for changes again after 2 returns to Shape, " <>
                  "the most that Verify allows.",
-               "Criterion 2 is not met: the export has no PDF. Run another round."
+               "Criterion 2 is not met: the export has no PDF."
              ]
 
-      assert has_element?(view, "#work-item-stage-waits", "Waits for you: 2 points")
+      refute has_element?(view, "#work-item-stage-waits")
       assert has_element?(view, "#work-item-stage-escalation-move", "Move back")
       assert has_element?(view, "#work-item-stage-escalation-accept", "Accept as it is")
     end
@@ -4884,10 +4984,10 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#work-item-needs #work-item-stage-escalation-another")
 
       assert texts(view, "#work-item-needs-points li") == [
-               "The run stopped before its verdict. Run another round."
+               "The run stopped before its verdict."
              ]
 
-      assert has_element?(view, "#work-item-stage-waits", "Waits for you: 1 point")
+      refute has_element?(view, "#work-item-stage-waits")
     end
 
     test "a proposal with no verdict goes on: no stopped card, and Confirm moves it on", %{
@@ -4917,7 +5017,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert line(view, "#work-item-needs-point-1") ==
-               "The run stopped before its verdict. Run another round."
+               "The run stopped before its verdict."
 
       assert has_element?(view, "#work-item-stage-escalation-another")
 
@@ -4996,7 +5096,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert line(view, "#work-item-needs-point-1") ==
-               "The run stopped: Qory Apiary got no report from it and marked it lost. Run another round."
+               "The run stopped: Qory Apiary got no report from it and marked it lost."
 
       assert has_element?(view, "#work-item-tabs-#{@shape}[aria-current=page]")
       assert [row] = fold_rows(view)
@@ -5076,12 +5176,12 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute Repo.get_by(Confirmation, work_item_id: work_item.id)
       refute has_element?(view, "[phx-click=confirm]")
       refute has_element?(view, "#work-item-step")
-      assert has_element?(view, "#work-item-stage-waits", "Waits for you: 1 point")
+      refute has_element?(view, "#work-item-stage-waits")
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
 
       assert line(view, "#work-item-needs-point-1") ==
-               "The run stopped before its verdict. Run another round."
+               "The run stopped before its verdict."
     end
 
     test "a stopped card: Run another round, then a proposal, reaches Confirm and the next stage",
@@ -5136,7 +5236,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#work-item-step-line")
 
       assert line(view, "#work-item-needs-point-1") ==
-               "The run stopped before its verdict. Run another round."
+               "The run stopped before its verdict."
 
       refute has_element?(view, "#work-item-stage-escalation-accept")
       assert has_element?(view, "#work-item-stage-escalation-another")
@@ -5213,9 +5313,9 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#work-item-needs")
 
       assert line(view, "#work-item-needs-point-1") ==
-               "The run stopped before its verdict. Run another round."
+               "The run stopped before its verdict."
 
-      assert has_element?(view, "#work-item-stage-waits", "Waits for you: 1 point")
+      refute has_element?(view, "#work-item-stage-waits")
       refute has_element?(view, "#work-item-explore-none")
       refute has_element?(view, "#work-item-stage-escalation-accept")
       assert has_element?(view, "#work-item-stage-escalation-another")
@@ -5257,7 +5357,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert line(view, "#work-item-needs-point-1") ==
-               "Run another round: the run stored no acceptance criteria."
+               "The run stored no acceptance criteria."
 
       refute has_element?(view, "#work-item-stage-escalation-accept")
       assert has_element?(view, "#work-item-stage-escalation-another")
@@ -5512,6 +5612,25 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert at.("work-item-stage-escalation-move") < at.("work-item-stage-escalation-close")
     end
 
+    test "a switch with points that ask only for another round: no filled button",
+         %{conn: conn, scope: scope} do
+      work_item = on_track!(scope, "fast-track")
+
+      # The same escalation with a point that has no fix line: a switch is offered, so the
+      # block's Run another round stays plain, as the switch and Move back are.
+      Repo.update_all(
+        from(e in Escalation, where: e.work_item_id == ^work_item.id and is_nil(e.resolved_at)),
+        set: [
+          points: [%{"text" => "A server check reads the button text.", "action" => "run_again"}]
+        ]
+      )
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      assert has_element?(view, "#work-item-stage-escalation-switch-standard")
+      assert has_element?(view, "#work-item-needs #work-item-stage-escalation-another")
+      assert filled(view) == []
+    end
+
     test "the line under Move back follows the stage picked", %{conn: conn, scope: scope} do
       work_item = on_track!(scope, "fast-track")
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
@@ -5698,7 +5817,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       none = %{accept: false, switch: [], earlier: []}
 
-      assert %{"text" => ^count, "action_in_text" => true} =
+      assert %{"text" => ^count} =
                shown = ApiaryWeb.WorkItemLive.Workflow.worded(point, none)
 
       refute Map.has_key?(shown, "fix")
@@ -6591,13 +6710,13 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(
                view,
                "#work-item-needs-point-1",
-               "The build of the environment failed. Run another round."
+               "The build of the environment failed."
              )
 
       assert has_element?(
                view,
                "#work-item-needs-point-2",
-               "An instance admin fixes the <b>image</b>. Run another round."
+               "An instance admin fixes the <b>image</b>."
              )
 
       refute html =~ "<b>image</b>"
@@ -6626,8 +6745,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
   describe "a run that writes and has no wall" do
     # Qory closed the run `failed` with `write_needs_wall`; the stage runner escalated it
-    # from the stop cause (`Apiary.Stages.StopCause`): the cause, then the fix line in
-    # place of Run another round.
+    # from the stop cause (`Apiary.Stages.StopCause`): the cause, then the fix line.
     @cause "The run stopped: a run that writes to the checkout needs a wall, and this machine has none."
 
     for {kind, fix} <- [
@@ -6669,8 +6787,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
   describe "a run that reached its time limit" do
     # Qory closed the run `cancelled` with `timeout`; the stage runner escalated it from the
-    # stop cause (`Apiary.Stages.StopCause`): the attempt and the stage, and no fix line
-    # (the page shows "Run another round." in its place).
+    # stop cause (`Apiary.Stages.StopCause`): the attempt and the stage, and no fix line.
     test "shows its stop cause with the attempt and the stage on the work item", %{
       conn: conn,
       scope: scope
@@ -6694,7 +6811,121 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert line(view, "#work-item-needs-point-1") ==
-               "The run stopped: Attempt 1 reached its time limit, so Explore has no result. Run another round."
+               "The run stopped: Attempt 1 reached its time limit, so Explore has no result."
+    end
+  end
+
+  describe "the Thread tab's Comment" do
+    test "an escalation that offers only another round: the block's button is filled", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = at_build(scope, :escalated, round: 3)
+      escalate!(work_item, :run_stopped, nil)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/thread")
+
+      assert has_element?(view, "#work-item-composer-0-go", "Comment")
+      assert filled(view) == ["work-item-stage-escalation-another"]
+    end
+
+    test "a gate: Approve is the filled button", %{conn: conn, scope: scope} do
+      work_item = backfilled!(scope, @shape, :at_gate)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/thread")
+
+      assert has_element?(view, "#work-item-composer-0-go", "Comment")
+      assert filled(view) == ["work-item-stage-gate-approve-go"]
+    end
+
+    test "a running stage, with no stage action: Comment is the filled button", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = at_build(scope, :running)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/thread")
+
+      assert filled(view) == ["work-item-composer-0-go"]
+    end
+  end
+
+  describe "the Explore tab at Confirm" do
+    # The stage pushes its verdict `escalate` with `points` after the proposal.
+    defp explore_escalated!(scope, points) do
+      scope
+      |> taken_in_fixture()
+      |> end_run!(fn run, registered ->
+        push_result!(run, registered, understood_result())
+
+        {:ok, _version} =
+          Stages.Artifacts.push_json(
+            {:run, run},
+            Repo.get!(WorkItem, run.work_item_id),
+            "verdict",
+            %{"verdict" => "escalate", "points" => points},
+            stage_id: run.stage_id
+          )
+      end)
+    end
+
+    test "at the gate: the step card's Approve is the one filled button", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
+
+      for tab <- ["/explore", "/thread"] do
+        {:ok, view, _html} = live(conn, page(scope, work_item.number) <> tab)
+        assert filled(view) == ["work-item-step-go"]
+      end
+    end
+
+    test "escalated with a fix line: the card's next step is the one filled button", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item =
+        explore_escalated!(scope, [
+          %{"text" => "Two baskets.", "action" => "run_again", "fix" => "Name the basket."}
+        ])
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
+      assert filled(view) == ["work-item-stage-escalation-accept"]
+    end
+
+    test "escalated, offering only another round: the block's button is the one filled", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item =
+        explore_escalated!(scope, [%{"text" => "Name the field.", "action" => "run_again"}])
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
+      assert filled(view) == ["work-item-stage-escalation-another"]
+    end
+
+    # A run wrote the proposal, then the stage escalated: the proposal waits at Confirm, so
+    # Explore's tab has its gate, whose Run another round is plain beside the stage's
+    # filled next step.
+    for {cause, next} <- [
+          run_stopped: "work-item-stage-escalation-another",
+          round_limit: "work-item-stage-escalation-accept"
+        ] do
+      test "a proposal, then #{cause}: the gate's Run another round is plain", %{
+        conn: conn,
+        scope: scope
+      } do
+        work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
+
+        {1, _rows} =
+          Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
+            set: [stage_state: :escalated]
+          )
+
+        escalate!(Repo.reload!(work_item), unquote(cause), nil)
+        {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
+
+        assert has_element?(view, "#work-item-explore-gate-send", "Run another round")
+        assert filled(view) == [unquote(next)]
+      end
     end
   end
 
@@ -6704,11 +6935,9 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
     # A round limit past the sequence's end is at round 2 of the loop's 3, so the shown
     # limit is the loop's, not the round. Each point is shown as the page shows it.
     for {cause, {at, points}} <- [
-          round_limit:
-            {[round: 2, entry: 2],
-             ["2 of 3 rounds ran. Run another round.", @no_demo, @no_walkthrough]},
+          round_limit: {[round: 2, entry: 2], ["2 of 3 rounds ran.", @no_demo, @no_walkthrough]},
           check_failed: {[round: 3], [@no_demo, @no_walkthrough]},
-          run_stopped: {[round: 3], ["The run stopped before its verdict. Run another round."]}
+          run_stopped: {[round: 3], ["The run stopped before its verdict."]}
         ] do
       test "#{cause}: the block with the runner's points, and the side line", %{
         conn: conn,
@@ -6720,16 +6949,20 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
         assert texts(view, "#work-item-needs-points li") == unquote(points)
 
-        assert has_element?(
-                 view,
-                 ~s|#work-item-stage-waits a[href="#work-item-needs"]|,
-                 case length(unquote(points)) do
-                   1 -> "Waits for you: 1 point"
-                   n -> "Waits for you: #{n} points"
-                 end
-               )
+        # The block beside the card lists the points: the card has no line for them.
+        refute has_element?(view, "#work-item-stage-waits")
 
         assert has_element?(view, "#work-item-needs #work-item-stage-escalation-another")
+
+        # A stopped run or a failed check offers only another round: Run another round is
+        # the one filled button. A round limit keeps Run another round plain; with outputs
+        # missing, its card has no next step either.
+        if unquote(cause) == :round_limit do
+          refute has_element?(view, "#work-item-stage-escalation-accept")
+          assert filled(view) == []
+        else
+          assert filled(view) == ["work-item-stage-escalation-another"]
+        end
       end
     end
 
@@ -6744,10 +6977,10 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert %{missing_outputs: [_ | _]} = Stages.status(work_item)
 
       assert texts(view, "#work-item-needs-points li") == [
-               "3 of 3 rounds ran. Run another round."
+               "3 of 3 rounds ran."
              ]
 
-      assert has_element?(view, "#work-item-stage-waits", "Waits for you: 1 point")
+      refute has_element?(view, "#work-item-stage-waits")
     end
 
     test "check_failed with every output stored since: the block with no list", %{
@@ -6805,7 +7038,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert texts(view, "#work-item-needs-points li") == [
-               "The run stopped before its verdict. Run another round."
+               "The run stopped before its verdict."
              ]
     end
 
@@ -6848,7 +7081,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert texts(view, "#work-item-needs-points li") == [
-               "The run stopped before its verdict. Run another round."
+               "The run stopped before its verdict."
              ]
     end
 
@@ -6872,7 +7105,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
 
       assert line(view, "#work-item-needs-point-1") ==
-               "The run stopped: it failed after it wrote proposal version 1. Run another round."
+               "The run stopped: it failed after it wrote proposal version 1."
     end
 
     test "placed run_stopped whose newest run has no end: no verdict", %{
@@ -6893,7 +7126,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert texts(view, "#work-item-needs-points li") == [
-               "The run stopped before its verdict. Run another round."
+               "The run stopped before its verdict."
              ]
     end
 
@@ -6914,9 +7147,9 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
 
       assert line(view, "#work-item-needs-point-1") ==
-               "The run stopped: it ended without a result. Run another round."
+               "The run stopped: it ended without a result."
 
-      assert has_element?(view, "#work-item-stage-waits", "Waits for you: 1 point")
+      refute has_element?(view, "#work-item-stage-waits")
       refute has_element?(view, "#work-item-explore-none")
     end
 
@@ -7069,7 +7302,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
       point = "#work-item-needs-point-1"
 
-      assert line(view, point) == build_line(built.number) <> " Run another round."
+      assert line(view, point) == build_line(built.number)
       assert has_element?(view, ~s|#{point} a[href="#{path}"]|, "##{built.number}")
 
       other =
@@ -7105,7 +7338,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         work_item = stopped_escalated!(scope, %{"text" => text})
         {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
 
-        assert line(view, point) == text <> " Run another round."
+        assert line(view, point) == text
         assert has_element?(view, ~s|#{point} a[href="#{path}"]|, "##{built.number}")
       end
     end
@@ -7136,7 +7369,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
 
-      assert line(view, "#work-item-needs-point-1") == build_line(9999) <> " Run another round."
+      assert line(view, "#work-item-needs-point-1") == build_line(9999)
       refute has_element?(view, "#work-item-needs-points a")
     end
 
@@ -7152,7 +7385,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
 
-      assert line(view, "#work-item-needs-point-1") == text <> " Run another round."
+      assert line(view, "#work-item-needs-point-1") == text
       refute has_element?(view, "#work-item-needs-points a")
     end
 

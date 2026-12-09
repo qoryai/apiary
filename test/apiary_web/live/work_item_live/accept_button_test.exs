@@ -74,7 +74,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
 
       assert texts(view, "#work-item-needs-points li") == [
                "The ticket does not say how close to the start a member may still cancel a " <>
-                 "booking. Run another round."
+                 "booking."
              ]
     end
 
@@ -114,8 +114,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       refute render(view) =~ @accept
 
       assert texts(view, "#work-item-needs-points li") == [
-               "The preview's booking site has no courts, so the demo shows an empty week. " <>
-                 "Run another round."
+               "The preview's booking site has no courts, so the demo shows an empty week."
              ]
 
       assert_dialog(view, "Start implement-the-change", "Build", "implement-the-change")
@@ -179,8 +178,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
                "Pick Move back to return the work item to Shape once more, or pick Start " <>
                  "implement-the-change. Build's run asked for changes again after 1 return " <>
                  "to Shape, the most that Build allows.",
-               "The spec does not say who gets the court when two members wait for it. Run " <>
-                 "another round."
+               "The spec does not say who gets the court when two members wait for it."
              ]
 
       assert_dialog(view, "Start implement-the-change", "Build", "implement-the-change")
@@ -246,6 +244,74 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       assert point =~
                ~r/^2 of 2 rounds ran, and 2 review findings are still open\. .* An approver of Build decides: .+\.$/
     end
+  end
+
+  describe "one filled button" do
+    test "the run asks only for another round: Run another round is the filled button",
+         %{conn: conn, scope: scope} do
+      work_item = case_one!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      # Run another round under the points is the page's one filled button; the card's
+      # next step is plain, as Move back and Close are.
+      assert filled(view) == ["work-item-stage-escalation-another"]
+
+      assert line(view, "#work-item-needs #work-item-stage-escalation-another") ==
+               "Run another round"
+
+      assert line(view, @card) == "Start capture-demo"
+      refute has_element?(view, "#{@card}.btn-primary")
+
+      # The point ends with its sentence, and the card leaves the count of points to the
+      # block beside it.
+      assert texts(view, "#work-item-needs-points li") == [
+               "The ticket does not say how close to the start a member may still cancel a " <>
+                 "booking."
+             ]
+
+      refute has_element?(view, "#work-item-stage-waits")
+
+      # The note has no hint under it.
+      assert has_element?(view, "#work-item-stage-escalation-note")
+      refute render(view) =~ "A note you add goes to the next run as work item data."
+    end
+
+    test "a point with its fix line: the card's next step stays the filled button",
+         %{conn: conn, scope: scope} do
+      work_item = case_three!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert filled(view) == ["work-item-stage-escalation-accept"]
+      assert line(view, @card) == "Start Acceptance test run"
+      refute has_element?(view, "#work-item-stage-escalation-another.btn-primary")
+    end
+
+    test "the last workflow ends at its gate: the card's Approve is the filled button",
+         %{conn: conn, scope: scope} do
+      work_item = case_last_loop!(scope, true)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert filled(view) == ["work-item-stage-escalation-accept"]
+
+      view
+      |> form("#work-item-stage-escalation-form", %{"note" => ""})
+      |> render_submit(%{"how" => "accept"})
+
+      # No block of points, and the card's next step is filled, as before the change.
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      refute has_element?(view, "#work-item-needs")
+      assert filled(view) == ["work-item-stage-gate-approve-go"]
+    end
+  end
+
+  # The ids of the filled (primary) buttons of the work item's stage card and of the block
+  # "What the run needs from you".
+  defp filled(view) do
+    view
+    |> render()
+    |> LazyHTML.from_document()
+    |> LazyHTML.query("#work-item-stage .btn-primary, #work-item-needs .btn-primary")
+    |> Enum.flat_map(&LazyHTML.attribute(&1, "id"))
   end
 
   # Opens the accept's dialog: its title and button read `label`, and its line has the

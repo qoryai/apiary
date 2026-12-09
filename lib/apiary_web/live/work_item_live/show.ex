@@ -418,6 +418,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             review_comments={@view.review_comments}
             can_act={@can.act and acts?(@tab, @flow, @item)}
             approve={!step_card?(@flow, @item)}
+            filled={not tab_filled?(assigns)}
             can_send={@can.send and acts?(@tab, @flow, @item)}
             can_change={@can.change and acts?(@tab, @flow, @item)}
             reply_path={
@@ -515,6 +516,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             can_change={@can.change and acts?(@tab, @flow, @item)}
             can_send={@can.send and acts?(@tab, @flow, @item)}
             round_gate={later_gate?(@flow)}
+            filled={not tab_filled?(assigns)}
             answers={@answers}
             comment={@comment}
             errors={@errors}
@@ -617,6 +619,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             stage={stage_now(@flow)}
             stage_id={stage_id_now(@flow)}
             form={answering?(@can, @item)}
+            filled={frame_filled?(@flow, @tab)}
             answers={@answers}
             comment={@comment}
             errors={@errors}
@@ -660,6 +663,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             workspace={@current_scope.workspace.name}
             reader={View.person(@people, @current_scope.user.id).name}
             item_noun={@source.item_noun}
+            filled={not stage_filled?(assigns)}
           />
           <.foot_record
             :if={@tab in [:ticket, :thread] and foot(@flow, @item, @earlier_runs) != nil}
@@ -4111,6 +4115,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       stage_id={stage_id_now(@flow)}
       only={tab_only(@tab, @flow)}
       form={answering?(@can, @item) and is_nil(tab_only(@tab, @flow))}
+      filled={frame_filled?(@flow, @tab)}
       answers={@answers}
       comment={@comment}
       errors={@errors}
@@ -4127,6 +4132,49 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   defp answering?(can, item), do: can.act and item.status == :questions
+
+  # Whether Run another round of the frame Open questions is the filled button. While the
+  # stage is escalated, the block "What the run needs from you" or the escalation card may
+  # have the filled button: the block's Run another round where the stage offers only
+  # another round (`StageComponents.another_round_first?/1`), else the card's next step
+  # where the card shows one (`StageComponents.accept_shown?/1`). The frame's button is
+  # then plain, but for a stage that offers only another round on a tab without the
+  # block: at Explore, whose block is on the Explore tab only, the Questions tab. Where
+  # neither has the filled button, the frame's is. At any other state the frame's button
+  # is the filled one, as the page has no other.
+  defp frame_filled?(%{state: :escalated, ended: false} = flow, tab) do
+    if StageComponents.another_round_first?(flow),
+      do: flow.explore and tab != :explore,
+      else: not StageComponents.accept_shown?(flow)
+  end
+
+  defp frame_filled?(_flow, _tab), do: true
+
+  # Whether a stage action beside or above the tabs is a filled button, so that the Thread
+  # tab's Comment is a plain one: the escalation card's next step, the gate card's Approve
+  # or the Request changes form, the step card's Run Explore again or Confirm, or Run
+  # another round of the block "What the run needs from you" above the tabs. The Thread tab
+  # shows neither the frame Open questions nor Explore's block, which is on Explore's tab
+  # (`tab_filled?/1`).
+  defp stage_filled?(assigns) do
+    %{flow: flow, item: item, can: can, stage_asking: asking} = assigns
+
+    stage_card? = flow != nil and not flow.ended and not one_card?(flow, item)
+
+    (stage_card? and StageComponents.card_filled?(flow, asking)) or
+      (step_card?(flow, item) and step_filled?(item, can.act)) or
+      (flow != nil and not flow.explore and needs?(flow) and
+         StageComponents.block_filled?(flow))
+  end
+
+  # Whether a stage action on Explore's tab or a stage's tab is a filled button, so that
+  # the gate under the proposal or the outputs has plain buttons: a stage action of
+  # `stage_filled?/1`, or Run another round of Explore's block on Explore's tab.
+  defp tab_filled?(%{flow: flow, tab: tab} = assigns) do
+    stage_filled?(assigns) or
+      (flow != nil and flow.explore and tab == :explore and needs?(flow) and
+         StageComponents.block_filled?(flow))
+  end
 
   # The open review comments a round sends, for a reader who may send them; else 0.
   defp open_count(%{send: true}, comments), do: Enum.count(comments, &(&1.state == :open))

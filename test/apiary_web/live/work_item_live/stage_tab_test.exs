@@ -3708,6 +3708,23 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert round_comments(work_item) == [spec_comment]
     end
 
+    test "Shape's tab at its gate: Approve is the one filled button, Run another round plain",
+         %{conn: conn, scope: scope} do
+      work_item = at_gate!(scope)
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
+
+      assert has_element?(view, "#work-item-tab-gate-send", "Run another round")
+
+      ids =
+        view
+        |> render()
+        |> LazyHTML.from_document()
+        |> LazyHTML.query(".btn-primary")
+        |> Enum.flat_map(&LazyHTML.attribute(&1, "id"))
+
+      assert ids == ["work-item-stage-gate-approve-go"]
+    end
+
     test "Shape's tab: the comment box, its card on Shape's tab only", %{
       conn: conn,
       scope: scope
