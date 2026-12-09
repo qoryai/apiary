@@ -58,10 +58,11 @@ defmodule Apiary.Runs.Fold do
 
   The steps of the run's host work and joins (`Apiary.Runs.Step`) are folded by `step`,
   their number, an integer from 1: `steps` has one delta per number, the start's `name`,
-  `kind` and sequence from its `run.step_started`, and the exit's `state`, `exit_code`,
-  `duration_ms` and sequence from its `run.step_exited`. Of two starts, or two exits, with
-  one number, which the contract forbids, the lower sequence decides, in this pass
-  and against what is stored (`Apiary.Runs.Projector`). A `kind` outside
+  `kind`, sequence and time from its `run.step_started`, the time its `started_at` when
+  that is an RFC 3339 time from 1970 to 9999, else the event's, and the exit's `state`,
+  `exit_code`, `duration_ms` and sequence from its `run.step_exited`. Of two starts, or
+  two exits, with one number, which the contract forbids, the lower sequence decides, in
+  this pass and against what is stored (`Apiary.Runs.Projector`). A `kind` outside
   `Apiary.Runs.Step.kinds/0` is absent. An exit's `state` other than `succeeded`, `failed`
   and `cancelled`, or none, is `failed`, the rule of a run's exit without a state
   (`exit_state/2`). A step event whose `step` is not such an integer is folded into
@@ -157,7 +158,7 @@ defmodule Apiary.Runs.Fold do
 
   require Logger
 
-  alias Apiary.Runs.{About, Liveness, Run, Sessions, Target, TargetWrite, Transcript}
+  alias Apiary.Runs.{About, Batch, Liveness, Run, Sessions, Target, TargetWrite, Transcript}
 
   @ping "dev.qory.ping"
   @started "dev.qory.run.started"
@@ -404,6 +405,7 @@ defmodule Apiary.Runs.Fold do
       |> Map.merge(%{
         host: string(data, "host"),
         wall: string(data, "wall"),
+        qory_version: string(data, "qory_version", 255),
         labels: labels,
         target_system: target && target.system,
         target_path: target && target.path,
@@ -588,7 +590,7 @@ defmodule Apiary.Runs.Fold do
           name: string(data, "name"),
           kind: step_kind(data),
           started_sequence: sequence,
-          started_at: time
+          started_at: step_started_at(data, time)
         }
 
         put_step(acc, step, :started_sequence, start)
@@ -668,6 +670,17 @@ defmodule Apiary.Runs.Fold do
       do: acc,
       else: %{acc | steps: Map.put(acc.steps, step, Map.merge(delta, fields))}
   end
+
+  # When a step started: its `started_at`, given when the step began before its event was
+  # written, such as the start of the machine, else the event's time.
+  defp step_started_at(%{"started_at" => value}, time) do
+    case Batch.time(value) do
+      {:ok, started_at} -> started_at
+      :error -> time
+    end
+  end
+
+  defp step_started_at(_data, time), do: time
 
   # A step's number: an integer from 1 that the column holds, else absent.
   defp step_number(data), do: integer(data, "step", 1..@int4)

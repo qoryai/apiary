@@ -659,41 +659,28 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
     end
 
     test "the close question, and after the uninstall" do
-      html =
-        render_component(&WorkItemComponents.close_question/1,
-          number: 88,
-          integration: "GitHub"
-        )
+      html = render_component(&WorkItemComponents.close_question/1, number: 88)
 
       assert text(html, "#work-item-close-question") == "Close work item #88?"
 
       assert text(html, "#work-item-close-sub") ==
-               "The ticket stays open on GitHub with the label that Qory Apiary added, and Qory Apiary posts nothing more there. To bring the work item back, use Take in again in the Backlog."
+               "To bring it back, use Take in again in the Backlog."
 
       assert text(html, "#work-item-close-go") == "Close work item"
       assert attr(html, "#work-item-close-go", "phx-click") == ["close"]
       assert attr(html, "#work-item-close-go", "phx-value-number") == ["88"]
       assert text(html, "#work-item-close-cancel") == "Cancel"
 
-      gone =
-        render_component(&WorkItemComponents.close_question/1,
-          number: 88,
-          integration: "GitHub",
-          uninstalled: true
-        )
+      # No line where Take in again cannot bring it back: the question alone.
+      for which <- [:uninstalled, :backlog_off, :test] do
+        alone =
+          render_component(&WorkItemComponents.close_question/1, [{which, true}, number: 88])
 
-      assert text(gone, "#work-item-close-sub") ==
-               "GitHub is no longer connected, so nothing changes on the ticket. The work item stays in Qory Apiary, closed."
-
-      off =
-        render_component(&WorkItemComponents.close_question/1,
-          number: 88,
-          integration: "GitHub",
-          backlog_off: true
-        )
-
-      assert text(off, "#work-item-close-sub") ==
-               "The ticket stays open on GitHub with the label that Qory Apiary added, and Qory Apiary posts nothing more there."
+        assert text(alone, "#work-item-close-question") == "Close work item #88?"
+        assert text(alone, "#work-item-close-sub") == "", "#{which}"
+        assert text(alone, "#work-item-close-go") == "Close work item"
+        assert text(alone, "#work-item-close-cancel") == "Cancel"
+      end
     end
 
     defp ended(status, by, at, extra \\ []) do
@@ -1409,10 +1396,7 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
           track(w),
           card(w),
           card(queued),
-          render_component(&WorkItemComponents.close_question/1,
-            number: 88,
-            integration: "GitHub"
-          ),
+          render_component(&WorkItemComponents.close_question/1, number: 88),
           ended(:closed, @priya, ago(60)),
           details(w),
           ticket_tab(),
@@ -1482,16 +1466,6 @@ defmodule ApiaryWeb.WorkItemComponentsTest do
 
       assert gone =~
                "This work item stays in Qory Apiary. Qory no longer changes anything on the bug, and the bug is no longer in the Backlog."
-
-      close =
-        render_component(&WorkItemComponents.close_question/1,
-          number: 88,
-          integration: "GitHub",
-          item_noun: @bug
-        )
-
-      assert text(close, "#work-item-close-sub") ==
-               "The bug stays open on GitHub with the label that Qory Apiary added, and Qory Apiary posts nothing more there. To bring the work item back, use Take in again in the Backlog."
 
       ended =
         ended(

@@ -198,8 +198,9 @@ defmodule Apiary.Runs.Preparation do
   @type output :: %{lines: [line], truncated: boolean, lines_cut: boolean}
 
   @typedoc """
-  One step. `name` is qory's name with its first letter in upper case, nil when only the
-  step's exit is recorded, as `started_at` and `started_sequence` are; `sent_name` is the
+  One step. `name` is qory's name with its first letter in upper case, and an `image`
+  step's name, its image's reference, as sent and shortened (`short_image/1`); nil when
+  only the step's exit is recorded, as `started_at` and `started_sequence` are; `sent_name` is the
   name as qory or Forager sent it, for `step_detail/1`. `helper` is whether the step is
   a helper step (the moduledoc). A join of a prebuild from before also has
   `prebuild: true`.
@@ -996,7 +997,7 @@ defmodule Apiary.Runs.Preparation do
   defp step(scope, run, %Step{} = step, log?, kept?) do
     %{
       number: step.step,
-      name: name(step.name),
+      name: name(step.kind, step.name),
       sent_name: step.name,
       kind: step.kind,
       state: step.state,
@@ -1055,10 +1056,12 @@ defmodule Apiary.Runs.Preparation do
     end
   end
 
-  # qory's name as it gave it, with its first letter in upper case.
-  defp name(nil), do: nil
+  # qory's name as it gave it, with its first letter in upper case; an image step's
+  # reference as sent, shortened, since a reference is read in its case.
+  defp name(_kind, nil), do: nil
+  defp name("image", name), do: short_image(name)
 
-  defp name(name) do
+  defp name(_kind, name) do
     case String.next_grapheme(name) do
       {first, rest} -> String.upcase(first) <> rest
       nil -> nil
@@ -1402,7 +1405,7 @@ defmodule Apiary.Runs.Preparation do
   of its label, as "compose harness" for Compose the harness, for a `join`, whose name
   has the session's number alone, and for a `build_join`, whose label says it all. An
   `image` step whose name is one word, its image reference, has that name, unless the
-  word is the kind.
+  word is the kind. An `image` step's detail is shortened (`short_image/1`).
   """
   @spec step_detail(map) :: String.t() | nil
   def step_detail(%{kind: kind}) when kind in ["join", "build_join"], do: nil
@@ -1419,10 +1422,25 @@ defmodule Apiary.Runs.Preparation do
 
     if label != nil and detail not in [nil, ""] and
          not MapSet.subset?(words(detail), words(label)),
-       do: detail
+       do: if(kind == "image", do: short_image(detail), else: detail)
   end
 
   def step_detail(_step), do: nil
+
+  @doc """
+  An image's reference as a page shows it: pinned by its digest, the digest's hexadecimal
+  digits cut to the first 12 and marked cut, as in
+  `registry.example/app@sha256:0f1e2d3c4b5a…`; any other text as it is.
+  """
+  @spec short_image(String.t()) :: String.t()
+  def short_image(reference) do
+    with [name, hex] when byte_size(hex) > 12 <- String.split(reference, "@sha256:", parts: 2),
+         true <- Regex.match?(~r/\A[0-9a-f]+\z/, hex) do
+      name <> "@sha256:" <> binary_part(hex, 0, 12) <> "…"
+    else
+      _whole -> reference
+    end
+  end
 
   defp words(text), do: text |> String.downcase() |> String.split() |> MapSet.new()
 

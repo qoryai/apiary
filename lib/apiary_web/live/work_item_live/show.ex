@@ -254,10 +254,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             :if={@asking == :close and @can.close}
             number={@number}
             test={@item.test}
-            integration={@source.integration}
             uninstalled={@source.uninstalled}
             backlog_off={@backlog_off}
-            item_noun={@source.item_noun}
           />
           <.end_notice
             work_item={@item}

@@ -1584,6 +1584,25 @@ defmodule ApiaryWeb.RunLive.ShowPreparationTest do
       assert has_element?(lv, "#prepare-machine-session[data-state=skipped]")
     end
 
+    test "a failed image step's cause line has its reference with the digest cut to 12 digits",
+         ctx do
+      %{run: run} = claimed_run(ctx.scope)
+      reference = "registry.example.com/env@sha256:" <> String.duplicate("0f1e2d3c", 8)
+
+      ended = [
+        {10, "run.step_started", %{"step" => 4, "name" => reference, "kind" => "image"}},
+        {11, "run.step_exited",
+         %{"step" => 4, "state" => "failed", "exit_code" => 1, "duration_ms" => 3000}},
+        {12, "run.exited", %{"state" => "failed", "exit_code" => 1}}
+      ]
+
+      run = project!(run, building({"succeeded", 0}, ended))
+      lv = open(ctx.conn, ctx.scope, run)
+
+      assert lv |> element("#prepare-machine-step-4 #prepare-machine-cause") |> render() =~
+               ">Pull the images failed with exit code 1 (registry.example.com/env@sha256:0f1e2d3c0f1e…).</p>"
+    end
+
     test "a build code after session 1 started leaves the build row succeeded", ctx do
       %{run: run} = claimed_run(ctx.scope)
 

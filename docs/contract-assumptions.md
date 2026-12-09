@@ -1673,7 +1673,11 @@ while the run that continues it has not ended (`Apiary.Retention`).
 
 Every run is opened once, by Forager's open of the run, before any session joins it.
 `dev.qory.run.started` says so, in `opened_by`, which the contract requires and holds
-to `run`, and carries the host, the wall where there is one, the labels and `about`. A
+to `run`, and carries the host, the wall where there is one, the labels and `about`. Its
+optional `qory_version`, the version of qory that opened the run, is kept beside
+`forager_version` in `runs.qory_version`, cut to 255 bytes. The same member on
+`dev.qory.run.registered` never reaches Qory Apiary: that event is in the gateway's record
+alone, and a batch that holds one is refused. A
 start whose `opened_by` is absent or anything else, `session` included, or that carries a
 `credential` member, which the contract's schema refuses, is refused with its whole batch,
 a signed `400` `invalid_request` (`Apiary.Runs.Batch`).
@@ -1717,6 +1721,11 @@ What the projection reads:
 
 - `step` is an integer from 1 to 2147483647; a step event whose `step` is anything else
   is stored and folded into nothing, and a log chunk with such a `step` has none.
+- A step's `started_at` is the `started_at` of its `dev.qory.run.step_started`, when that
+  is an RFC 3339 time from 1970 to 9999, else the event's `time`. Forager writes
+  `started_at` for a step that began before its event was written, such as the start of
+  the machine, and counts the step's `duration_ms` from it. The run's first step may start
+  before the run's `dev.qory.run.started`.
 - `name` is cut to 1024 bytes on a character boundary. `kind` is `fetch`, `compose`,
   `image`, `build`, `setup`, `join`, `wall`, `push`, `machine`, `copy` or `build_join`,
   and any other value is absent (`Apiary.Runs.Step.kinds/0`). `machine` is outside the
@@ -1751,6 +1760,18 @@ and key: a gateway is a separate kind of node, whose key is refused at registrat
 events under the gateway's keys (`Apiary.Runs.Sender`), and the run's workspace, node
 and instance stay the registration's. `host` is the machine the runtime runs on, so the
 run's Node is the node that registered it and its Host that machine.
+
+## The end of a connection
+
+The gateway writes one `dev.qory.run.egress_ended` for each `dev.qory.run.egress` with the
+outcome `connected`, after it and before the run's `dev.qory.run.exited`: `request_id`, the
+`request_id` of that `dev.qory.run.egress`, which a CONNECT's has too; `sent_bytes` and
+`received_bytes`, counted from the session's side; `duration_ms`; and `state`, `closed` or
+`cut`. A connection still open at the run's end is `cut`, with the bytes until then. The
+event is stored like every other, as received, and the projection folds nothing from it,
+so it is read from the run's events alone: the run's diagnostics have it among the events.
+A lost gateway writes none. A `connected` egress with no end has unknown bytes, never zero,
+and Qory Apiary writes no count for it.
 
 ## What a run wrote to its targets
 

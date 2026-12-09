@@ -218,6 +218,53 @@ defmodule Apiary.Runs.DiagnosticsTest do
       assert [%{"place" => "event", "value" => @github}] = key["leaked_secrets"]
     end
 
+    test "has qory's version, a step's start and the end of a connection, as the events say",
+         %{schema: schema, run: run} do
+      ended = %{
+        "request_id" => "0123456789abcdef0123456789abc0c1",
+        "sent_bytes" => 1830,
+        "received_bytes" => 5214,
+        "duration_ms" => 1050,
+        "state" => "cut"
+      }
+
+      events_fixture(run, [
+        {1, "run.started", %{"forager_version" => "0.7.0", "qory_version" => "0.9.0"}},
+        {2, "run.step_started",
+         %{
+           "step" => 1,
+           "name" => "start machine",
+           "kind" => "machine",
+           "started_at" => "2026-09-16T11:58:41.600Z"
+         }},
+        {3, "run.step_exited",
+         %{"step" => 1, "state" => "succeeded", "exit_code" => -1, "duration_ms" => 58_400}},
+        {4, "run.egress",
+         %{
+           "host" => "api.example",
+           "port" => 443,
+           "method" => "CONNECT",
+           "outcome" => "connected",
+           "request_id" => ended["request_id"]
+         }},
+        {5, "run.egress_ended", ended}
+      ])
+
+      {:ok, run} = Apiary.Runs.Projector.project(run)
+      document = valid!(schema, Diagnostics.document(run, :instance))
+
+      assert [
+               %{"data" => %{"qory_version" => "0.9.0"}},
+               _step_started,
+               _step_exited,
+               %{"data" => %{"request_id" => "0123456789abcdef0123456789abc0c1"}},
+               %{"type" => "dev.qory.run.egress_ended", "data" => ^ended}
+             ] = document["events"]
+
+      assert [%{"started_at" => "2026-09-16T11:58:41Z", "duration_ms" => 58_400}] =
+               document["preparation"]["steps"]
+    end
+
     test "leaves out the log events, whose output is in the log, and counts none of them",
          %{schema: schema, run: run} do
       events_fixture(run, [
@@ -442,6 +489,45 @@ defmodule Apiary.Runs.DiagnosticsTest do
              } = document["preparation"]
 
       assert text =~ "Set up the dev container failed with exit code 2."
+    end
+
+    test "has no exit code for a run with no session",
+         %{schema: schema} do
+      %{scope: scope} = sign_up_fixture()
+      run = run_fixture(scope, %{public_id: Run.new_public_id()})
+
+      events_fixture(run, [
+        {1, "run.started", started_data()},
+        {2, "run.exited", %{"state" => "failed", "reason" => "no_session", "exit_code" => -1}}
+      ])
+
+      {:ok, run} = Apiary.Runs.Projector.project(run)
+      assert run.exit_code == -1
+
+      document = valid!(schema, Diagnostics.document(run, :instance))
+      assert document["run"]["exit_reason"] == "no_session"
+      refute Map.has_key?(document["run"], "exit_code")
+    end
+
+    test "has no exit code for a step with no process, and an image step's short reference",
+         %{schema: schema} do
+      %{scope: scope} = sign_up_fixture()
+      run = run_fixture(scope, %{public_id: Run.new_public_id()})
+      reference = "registry.example/acme/app@sha256:" <> String.duplicate("0f1e2d3c", 8)
+
+      events_fixture(run, [
+        {1, "run.started", started_data()},
+        {2, "run.step_started", %{"step" => 1, "name" => reference, "kind" => "image"}},
+        {3, "run.step_exited",
+         %{"step" => 1, "state" => "succeeded", "exit_code" => -1, "duration_ms" => 900}}
+      ])
+
+      {:ok, run} = Apiary.Runs.Projector.project(run)
+      document = valid!(schema, Diagnostics.document(run, :instance))
+
+      assert [step] = document["preparation"]["steps"]
+      assert step["name"] == "registry.example/acme/app@sha256:0f1e2d3c0f1e…"
+      refute Map.has_key?(step, "exit_code")
     end
 
     test "keeps a build's step as stored when the run ended with a code of its build",

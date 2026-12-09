@@ -140,12 +140,19 @@
 # refusal of a run API request that no session sent, a refused `dev.qory.run.egress`
 # with `channel` `run_api`, the rule `wall:run-api` and the status 403; and
 # `images.start` of a link run request, the image a run starts in when its policy
-# selects none, in place of the machine's default.
+# selects none, in place of the machine's default; and `dev.qory.run.egress_ended`, the
+# bytes each way, the time and the end of each connection whose `dev.qory.run.egress` has
+# the outcome `connected`, with that event's `request_id`, which a CONNECT's
+# `dev.qory.run.egress` now has too; `started_at` on `dev.qory.run.step_started`, the
+# start of a step that began before its event was written; and `qory_version` on
+# `dev.qory.run.started` and `dev.qory.run.registered`; and `CLAUDE_CODE_BUBBLEWRAP` and
+# `IS_SANDBOX` in `denied-variables.json`; and a `dev.qory.runtime.tool_denied` for a
+# call that a hook denied.
 #
 # The lines after the commit are the files copied byte for byte from that commit, each a
 # path from this directory: a schema under priv/contract/, a fixture of fixtures/<path>
 # under test/fixtures/forager-contract/<path>.
-02a63c0be75e8de908118ffcf3207c2ef2b3f08d
+ee18255bffd36c065abf74f04bb7a109e22a239c
 priv/contract/api-format.schema.json
 priv/contract/events/runtime.text.schema.json
 priv/contract/events/runtime.result.schema.json
@@ -262,3 +269,9 @@ test/fixtures/forager-contract/invalid/run-configuration-credentials-apply-metho
 test/fixtures/forager-contract/invalid/run-configuration-credentials-apply-methods-lower-case.json
 test/fixtures/forager-contract/invalid/run-configuration-credentials-apply-methods-string.json
 test/fixtures/forager-contract/invalid/run-configuration-credentials-apply-methods-unknown.json
+priv/contract/events/run.egress_ended.schema.json
+test/fixtures/forager-contract/batch/egress-ended.json
+test/fixtures/forager-contract/invalid/event-egress-ended-negative-bytes.json
+test/fixtures/forager-contract/invalid/event-egress-ended-unknown-state.json
+test/fixtures/forager-contract/invalid/event-egress-ended-without-request-id.json
+test/fixtures/forager-contract/invalid/event-egress-ended-without-sent-bytes.json

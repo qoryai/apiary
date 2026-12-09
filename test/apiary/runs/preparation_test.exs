@@ -1823,6 +1823,15 @@ defmodule Apiary.Runs.PreparationTest do
                "registry.example.com/acme/storefront-dev:1"
     end
 
+    test "of an image step, is its reference with the digest cut to 12 digits" do
+      digest = "sha256:" <> String.duplicate("0f1e2d3c", 8)
+      short = "registry.example/acme/app@sha256:0f1e2d3c0f1e…"
+
+      assert detail("image", "registry.example/acme/app@" <> digest) == short
+      assert detail("image", "image registry.example/acme/app@" <> digest) == short
+      assert detail("fetch", "fetch git.example/acme/app@" <> digest) =~ digest
+    end
+
     test "is nil for one word, words of the label alone, a join, a kind with no label, no name" do
       assert detail("setup", "setup") == nil
       assert detail("setup", "prepare") == nil
@@ -2285,6 +2294,30 @@ defmodule Apiary.Runs.PreparationTest do
 
       run = run |> Ecto.Changeset.change(state: "lost", lost_at: now) |> Repo.update!()
       assert %{machine: %{removal_cause: :keep_alive_lost}} = Preparation.read(ctx.scope, run)
+    end
+  end
+
+  describe "short_image/1" do
+    test "cuts a digest to its first 12 digits, and leaves any other text as it is" do
+      hex = String.duplicate("0f1e2d3c", 8)
+
+      assert Preparation.short_image("registry.example/app@sha256:" <> hex) ==
+               "registry.example/app@sha256:0f1e2d3c0f1e…"
+
+      # A registry's port, and a tag beside the digest, stay as they are.
+      assert Preparation.short_image("registry.example:5000/app@sha256:" <> hex) ==
+               "registry.example:5000/app@sha256:0f1e2d3c0f1e…"
+
+      assert Preparation.short_image("registry.example:5000/app:1@sha256:" <> hex) ==
+               "registry.example:5000/app:1@sha256:0f1e2d3c0f1e…"
+
+      for text <- [
+            "registry.example/app:1",
+            "registry.example/app@sha256:0f1e2d3c0f1e",
+            "registry.example/app@sha256:" <> hex <> " and more",
+            "registry.example/app@sha256:" <> String.upcase(hex)
+          ],
+          do: assert(Preparation.short_image(text) == text)
     end
   end
 end

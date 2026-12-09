@@ -1240,11 +1240,6 @@ msgstr ""
 msgid "%{integration} is connected."
 msgstr ""
 
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "%{integration} is no longer connected, so nothing changes on the %{item}. The work item stays in Qory Apiary, closed."
-msgstr ""
-
 #: lib/apiary_web/live/adapter_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "%{integration} is still sending its %{collections}…"
@@ -22175,16 +22170,6 @@ msgstr ""
 msgid "The %{item} is still open on %{integration} with the label that Qory Apiary added. To bring the work item back, use Take in again."
 msgstr ""
 
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "The %{item} stays open on %{integration} with the label that Qory Apiary added, and Qory Apiary posts nothing more there."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "The %{item} stays open on %{integration} with the label that Qory Apiary added, and Qory Apiary posts nothing more there. To bring the work item back, use Take in again in the Backlog."
-msgstr ""
-
 #: lib/apiary_web/live/integration_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "The API's title, unless you give it another."
@@ -24022,11 +24007,6 @@ msgstr ""
 msgid "The work item is already on %{track}."
 msgstr ""
 
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
-msgid "The work item stays in Qory Apiary, closed."
-msgstr ""
-
 #: lib/apiary_web/live/instance_live/features.ex
 #, elixir-autogen, elixir-format
 msgid "The work items of a workspace and where they are taken in from, with the set-up steps they need, such as model providers, model and workflow."
@@ -24698,6 +24678,11 @@ msgstr ""
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "To"
+msgstr ""
+
+#: lib/apiary_web/components/work_item_components.ex
+#, elixir-autogen, elixir-format
+msgid "To bring it back, use Take in again in the Backlog."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/configuration.ex
