@@ -804,6 +804,41 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
     end
   end
 
+  describe "a stage that hands the change over" do
+    test "its card has the handover line, on no track yet and on a track, and a stage " <>
+           "without has none",
+         %{conn: conn, scope: scope} do
+      process!(scope, tracks: true)
+
+      saved!(scope, fn document ->
+        stages =
+          Enum.map(document["stages"], fn
+            %{"id" => @verify} = stage -> Map.put(stage, "hands_over", true)
+            stage -> stage
+          end)
+
+        %{document | "stages" => stages}
+      end)
+
+      in_explore = taken_in_fixture(scope)
+      on_track = scope |> taken_in_fixture() |> end_run!(understood_result())
+      {:ok, _confirmed} = WorkItems.confirm(scope, on_track, 1, track: "standard")
+
+      for work_item <- [in_explore, on_track] do
+        view = executions(conn, scope, work_item.number)
+
+        verify = card(view, "Verify")
+        assert verify["hands_over"] == "Hands the change over for review."
+        assert verify["label"] =~ ~r/\AVerify\. Hands the change over for review\. /
+
+        for card <- view["stages"], card["name"] != "Verify" do
+          refute Map.has_key?(card, "hands_over")
+          refute card["label"] =~ "Hands the change over"
+        end
+      end
+    end
+  end
+
   describe "an entry whose condition is not met" do
     setup %{scope: scope} do
       process!(scope,
