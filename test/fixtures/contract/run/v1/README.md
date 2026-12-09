@@ -10,7 +10,7 @@ break: `Documents.Check`, `Findings.Check`, `FindingsPost.Check` and
 | Schema | Document |
 |---|---|
 | `documents.schema.json` | the run's documents, which the machine receives with the run key |
-| `next-session-request.schema.json` | the request that qory sends after a session ends |
+| `next-session-request.schema.json` | the request that qory sends before the first session and after a session ends |
 | `next-session-answer.schema.json` | the next session of the run, or the end of the run |
 | `next-session-refusal.schema.json` | the control plane's coded refusal of the request |
 | `outcome.schema.json` | how the run ended |
@@ -37,8 +37,81 @@ that event, not this one.
 A workflow session after session 1 starts only after a next-session answer with `next`
 set to `session`. qory can run an agent hook as a session between two workflow sessions.
 The hook session takes the next Forager session number, and qory sends no next-session
-request for it, so the `session` numbers in the requests can have gaps. The `session`
+request for it, so the `session` numbers in the requests from 1 up can have gaps. The `session`
 numbers in the answers are the control plane's sequence numbers and have none.
+
+## Session 0
+
+For every run of a work item that has a change request, the control plane sets `shared_run`
+to `true` in the run documents, and qory sends the next-session request with `session` 0
+before session 1. The request asks which session runs first. `state` and `reason` are `null`
+when `session` is 0, and only then. The answer is the next-session answer, and its schema
+does not change. The control plane sets no `shared_run`, or sets it to `false`, for an
+Explore run and for a run with no change request.
+
+- When the answer to the session-0 request sets a first session whose `workflow` is not the
+  `workflow` of the run documents, the `workflow` of the run documents does not run, and the
+  `session` of the answer is session 1.
+- An answer to the session-0 request that is the end means that no session ran.
+- A request with `session` 0 after the run reported a session gets 409 `session_mismatch`,
+  unless it repeats a session-0 request that was answered. Then it gets the answer that was
+  stored.
+
+## The change request and the base in the request
+
+The request can say what the merge of the base into the change request did, the merge that
+qory made before session 1 or after the session.
+
+- `draft_version` is the version of the change request that the session worked on. For a
+  repository, it is the head commit at the end of the session, before the merge. It is for
+  a session that ended, so a request with `session` 0 has none.
+- `base` is the result of the merge: `current` when the change request already has the base,
+  `merged` when qory merged the base into the change request, and `conflicted` when the merge
+  stopped on a conflict and qory leaves it in progress.
+- `base_version` is the version of the base that qory merged, or tried to merge. When
+  `base` is `merged`, the control plane replaces the stored base of the findings with it,
+  so checks of scope and freeze measure from the new merge base, and `POST findings` no
+  longer answers 409 `base_changed`. A `merged` request with no `base_version` replaces
+  nothing. The control plane refuses a `base_version` that does not fit the stored base of
+  the target's kind with 400 `invalid_request`: for a repository, the base follows the
+  grammar of `target_version` in `documents.schema.json`.
+- For a target that is not a repository, qory leaves out `draft_version`, `base` and
+  `base_version`.
+- When the request has `session` 0 and the run documents have `base_held` `true`, or when the
+  answer that started the session that ended has `base_held` `true`, qory made no merge and
+  leaves out `base` and `base_version`. `draft_version` stays for a session that ended. See
+  [Holding the base merge](#holding-the-base-merge).
+
+## Holding the base merge
+
+qory merges the base into the change request before session 1 and after each workflow
+session. The control plane can tell qory to make no merge: `base_held`, an optional boolean.
+For example, the control plane sets it to `true` while the checks of the base fail. It
+matters for a run whose run documents have `shared_run` `true`: a run with no `shared_run`
+has no change request and no answers.
+
+- `base_held` is a member of the run documents and of a next-session answer that has `next`
+  `session`. The answer that has `next` `end` has no `base_held`: an answer with `next`
+  `end` and `base_held` is refused, as any answer with the members of both shapes is.
+- With `true`, qory makes no merge. `false` and absent mean the same: qory merges the base as
+  before.
+- Each merge follows one `base_held`:
+  - The merge before session 1 follows `base_held` of the run documents. It runs before qory
+    sends the session-0 request.
+  - The merge after a session follows `base_held` of the answer that started that session.
+    The answer to the session-0 request starts session 1, whether or not its `workflow` is
+    the `workflow` of the run documents.
+  - The merge after a session is also the merge before the next session, because qory sends
+    the next-session request after it.
+
+  To hold the merge before session 1 and after it, the run documents and the answer to the
+  session-0 request both set `base_held`.
+- When qory makes no merge, it sends the next-session request without `base` and
+  `base_version`, and with `draft_version` for a session that ended.
+- Each answer sets `base_held` anew: an answer without `base_held` means qory merges after
+  its session, whatever the earlier answers set. `base_held` is the fact when the control
+  plane answered. qory does not ask again at the end of the session.
+- `must_understand` of the run documents and of the answer accepts `/base_held`.
 
 ## The work item of a next session
 
@@ -108,6 +181,11 @@ a Go type. It resolves each pointer through the `json` tags of the type.
 `next-session-refusal.schema.json` has nine codes. An unsigned 401 or 415 from Qory
 Apiary is outside them, because the gateway always signs its requests and sends JSON.
 
+`session_mismatch` (409) covers a `session` lower than the newest session that the run
+reported. It also covers a request with `session` 0 after the run reported a session,
+unless that request repeats a session-0 request that was answered. Then it gets the answer
+that was stored.
+
 ## Findings
 
 A finding is one problem that a reviewer, a check, a criterion, a scenario or a hook
@@ -147,10 +225,12 @@ their ids. qory reads them with `GET /v1/runs/<id>/findings` and writes them wit
 - The base of a target is the commit where the work branch of the take in was cut from the
   target's history. A take in that continues the branch of an earlier take in keeps that
   branch's cut, so the review after Verify shows what the branch adds that the target does
-  not yet have, both take ins included. Qory Apiary stores it once for each take in and
-  each target, from the first POST that has it. The same base again is accepted and changes
-  nothing. A different base later in the same take in is refused with 409 `base_changed`,
-  and the stored base stays. A target with no earlier version has no entry in `bases`.
+  not yet have, both take ins included. Qory Apiary stores it for each take in and each
+  target from the first POST that has it. The same base again is accepted and changes
+  nothing. A next-session request that reports `base` `merged` with a `base_version`
+  replaces the stored base. A POST with any other base that differs from the stored base is
+  refused with 409 `base_changed`. A target with no earlier version has no entry in
+  `bases`.
 - `events` may be empty only when `bases` has at least one entry. For such a POST, Qory
   Apiary stores the bases and writes no event. A POST with no event and no base is
   invalid, and Qory Apiary refuses it with 400 `invalid_request`, with `bases` in `names`:

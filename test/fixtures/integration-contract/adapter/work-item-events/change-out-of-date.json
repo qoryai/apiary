@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "time": "2026-12-01T09:30:00Z",
+  "kind": "change.out_of_date",
+  "key": "3e2d1c0b9a8f/9a8b7c6d5e4f",
+  "state": "open",
+  "summary": "The change request is behind its base by 3 changes.",
+  "change_request_id": "av_7k2m9q4v1x8z3c5d",
+  "target": {
+    "collection": "R_1001",
+    "address": {
+      "system": "code.example.com",
+      "path": "acme/shop"
+    }
+  }
+}

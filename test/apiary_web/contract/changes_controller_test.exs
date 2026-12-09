@@ -97,11 +97,11 @@ defmodule ApiaryWeb.Contract.ChangesControllerTest do
       refute Map.has_key?(fixture("invalid/changes-without-revision.json"), "revision")
 
       # Every refused answer under invalid/ but that one, and but the failure reports and
-      # replies, which are no answer; and five answers that the contract's open schema
-      # accepts, `changes/unknown-kind.json` and the four under closed/, whose entries
+      # replies, which are no answer; and six answers that the contract's open schema
+      # accepts, `changes/unknown-kind.json` and the five under closed/, whose entries
       # `append/2` raises on.
-      # 31 of these 50 fixtures have change_request entries: the 28 under invalid/ fail
-      # the contract's check, and the 3 under closed/ have a member the contract does not
+      # 36 of these 55 fixtures have change_request entries: the 32 under invalid/ fail
+      # the contract's check, and the 4 under closed/ have a member the contract does not
       # define.
       paths =
         Enum.reject(
@@ -114,7 +114,7 @@ defmodule ApiaryWeb.Contract.ChangesControllerTest do
             ]) or &1 == "invalid/changes-without-revision.json")
         )
 
-      assert length(paths) == 50
+      assert length(paths) == 55
       assert "invalid/changes-comment-author-name-unicode-spaces.json" in paths
 
       for path <- paths, change <- fixture(path)["changes"] do

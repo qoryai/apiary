@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "time": "2026-12-01T09:30:00Z",
+  "kind": "change.conflicted",
+  "key": "head\u0000tip",
+  "state": "open",
+  "summary": "The change request conflicts with its base.",
+  "change_request_id": "av_7k2m9q4v1x8z3c5d",
+  "target": {
+    "collection": "R_1001",
+    "address": {
+      "system": "code.example.com",
+      "path": "acme/shop"
+    }
+  }
+}

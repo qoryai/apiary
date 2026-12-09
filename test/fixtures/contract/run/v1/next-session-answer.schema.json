@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://qory.dev/contracts/run/v1/next-session-answer.schema.json",
   "title": "Next-session answer",
-  "description": "The answer to the next-session request, next-session-request.schema.json: either the next session of the run, with next session, or the end of the run, with next end. The next session has session, workflow, time_limit_minutes and inputs, and optionally type_settings, model_choice and model_provider_credential_name; the end has next only. An answer with the members of both shapes is refused. A reader ignores a member that this schema does not define, at any depth, unless must_understand lists it. must_understand lists JSON Pointers, such as /model_choice/runtime. A reader refuses an answer whose must_understand lists a pointer to a member that it does not define. It answers a request that qory sends through Forager's link, which the gateway forwards to the control plane.",
+  "description": "The answer to the next-session request, next-session-request.schema.json: either the next session of the run, with next session, or the end of the run, with next end. The next session has session, workflow, time_limit_minutes and inputs, and optionally type_settings, model_choice, model_provider_credential_name and base_held; the end has next only. An answer with the members of both shapes is refused. A reader ignores a member that this schema does not define, at any depth, unless must_understand lists it. must_understand lists JSON Pointers, such as /model_choice/runtime. A reader refuses an answer whose must_understand lists a pointer to a member that it does not define. It answers a request that qory sends through Forager's link, which the gateway forwards to the control plane.",
   "type": "object",
   "oneOf": [
     {
@@ -49,6 +49,10 @@
           "description": "The input of the session, as inputs of the run documents. qory writes it to the inputs file of the session.",
           "$ref": "https://qory.dev/contracts/run/v1/documents.schema.json#/$defs/inputs"
         },
+        "base_held": {
+          "description": "Whether qory holds the merge of the base into the change request after the session that this answer starts, for example while the checks of the base fail. With true, qory makes no merge after that session and sends the next-session request for it without base and base_version. The answer to the session-0 request starts session 1, whether or not its workflow is the workflow of the run documents. The merge after a session is also the merge before the next session, because qory sends the request after it. The merge before session 1 follows base_held of the run documents: to hold the merge before session 1 and after it, the run documents and the answer to the session-0 request both set base_held. Absent and false mean the same: qory merges the base after the session. base_held is the fact when the control plane answered: qory does not ask again at the end of the session. The end has no base_held.",
+          "type": "boolean"
+        },
         "must_understand": {
           "$ref": "#/$defs/must_understand"
         }
@@ -69,7 +73,8 @@
           {"required": ["model_provider_credential_name"]},
           {"required": ["time_limit_minutes"]},
           {"required": ["type_settings"]},
-          {"required": ["inputs"]}
+          {"required": ["inputs"]},
+          {"required": ["base_held"]}
         ]
       },
       "properties": {
@@ -93,7 +98,7 @@
         "type": "string",
         "maxLength": 256,
         "not": {"pattern": "\\n"},
-        "pattern": "^(?:/inputs|/inputs(?:/(?:[^/~]|~[01])*)*|/model_choice|/model_choice/effort|/model_choice/model|/model_choice/provider_models|/model_choice/provider_models/(?:0|[1-9][0-9]*)|/model_choice/provider_models/(?:0|[1-9][0-9]*)/effort|/model_choice/provider_models/(?:0|[1-9][0-9]*)/effort/(?:0|[1-9][0-9]*)|/model_choice/provider_models/(?:0|[1-9][0-9]*)/id|/model_choice/runtime|/model_choice/tiers|/model_choice/tiers/balanced|/model_choice/tiers/balanced/effort|/model_choice/tiers/balanced/model|/model_choice/tiers/light|/model_choice/tiers/light/effort|/model_choice/tiers/light/model|/model_choice/tiers/thinking|/model_choice/tiers/thinking/effort|/model_choice/tiers/thinking/model|/model_provider_credential_name|/next|/session|/time_limit_minutes|/type_settings|/type_settings(?:/(?:[^/~]|~[01])*)*|/workflow)$"
+        "pattern": "^(?:/base_held|/inputs|/inputs(?:/(?:[^/~]|~[01])*)*|/model_choice|/model_choice/effort|/model_choice/model|/model_choice/provider_models|/model_choice/provider_models/(?:0|[1-9][0-9]*)|/model_choice/provider_models/(?:0|[1-9][0-9]*)/effort|/model_choice/provider_models/(?:0|[1-9][0-9]*)/effort/(?:0|[1-9][0-9]*)|/model_choice/provider_models/(?:0|[1-9][0-9]*)/id|/model_choice/runtime|/model_choice/tiers|/model_choice/tiers/balanced|/model_choice/tiers/balanced/effort|/model_choice/tiers/balanced/model|/model_choice/tiers/light|/model_choice/tiers/light/effort|/model_choice/tiers/light/model|/model_choice/tiers/thinking|/model_choice/tiers/thinking/effort|/model_choice/tiers/thinking/model|/model_provider_credential_name|/next|/session|/time_limit_minutes|/type_settings|/type_settings(?:/(?:[^/~]|~[01])*)*|/workflow)$"
       }
     }
   }

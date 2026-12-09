@@ -18,15 +18,19 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
   # - `pushed_commits/1`: `{"repositories": [{"system", "path", "commit"}]}`, at most
   #   `max_bytes(:pushed_commits)` bytes, else `{:error, :too_large}`, and at most
   #   `max_repositories/0` repositories, else `{:error, :invalid_request, "repositories"}`.
-  # - `next_session/1`: `{"session", "state", "reason"}`, at most `max_bytes(:next_session)`
-  #   bytes, as the run contract's `next-session-request.schema.json` has it: `session` an
-  #   integer from 1, `state` `succeeded`, `failed` or `cancelled`, and `reason` null or a
-  #   code of a lower-case letter, then lower-case letters, digits and `_`, up to 64
-  #   characters; a `cancelled` session has a reason, `timeout` and `interrupted` are for
-  #   a `cancelled` session only, and `gateway_lost` for a `failed` one only, else
-  #   `{:error, :invalid_request, "reason"}`. A member the schema does not define is
-  #   ignored, at any depth. A `must_understand` that lists a member other than these
-  #   three, or breaks the schema's bounds (`Apiary.Contract.MustUnderstand`), is
+  # - `next_session/1`: `{"session", "state", "reason", "draft_version"?, "base"?,
+  #   "base_version"?}`, at most `max_bytes(:next_session)` bytes, as the run contract's
+  #   `next-session-request.schema.json` has it: `session` an integer from 0, where 0 is the
+  #   request before the first session, whose `state` and `reason` are null; else `state`
+  #   `succeeded`, `failed` or `cancelled`, and `reason` null or a code of a lower-case
+  #   letter, then lower-case letters, digits and `_`, up to 64 characters; a `cancelled`
+  #   session has a reason, `timeout` and `interrupted` are for a `cancelled` session only,
+  #   and `gateway_lost` for a `failed` one only, else `{:error, :invalid_request,
+  #   "reason"}`. `draft_version` and `base_version`, when present, are 1 to 256 characters
+  #   with no line feed, and `base` is `current`, `merged` or `conflicted`; absent, each
+  #   reads as nil, and null is refused. A member the schema does not define is ignored, at
+  #   any depth. A `must_understand` that lists a member other than these six, or breaks
+  #   the schema's bounds (`Apiary.Contract.MustUnderstand`), is
   #   `{:error, :invalid_request, "must_understand"}`.
   #
   # In the other three bodies, a member the body does not define is
@@ -48,9 +52,18 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
   @next_session_max_bytes 4 * 1024
   @session_states ["succeeded", "failed", "cancelled"]
   @reason ~r/\A[a-z][a-z0-9_]{0,63}\z/
+  @bases ["current", "merged", "conflicted"]
+  @max_version 256
   # The members of a next-session request that its reader reads: every member the
   # request's schema defines.
-  @next_session_reads [["reason"], ["session"], ["state"]]
+  @next_session_reads [
+    ["base"],
+    ["base_version"],
+    ["draft_version"],
+    ["reason"],
+    ["session"],
+    ["state"]
+  ]
 
   # A media type: `type/subtype`, without parameters.
   @content_type ~r/\A[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}\z/
@@ -146,7 +159,15 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
   end
 
   @spec next_session(binary) ::
-          {:ok, %{session: pos_integer, state: String.t(), reason: String.t() | nil}}
+          {:ok,
+           %{
+             session: non_neg_integer,
+             state: String.t() | nil,
+             reason: String.t() | nil,
+             draft_version: String.t() | nil,
+             base: String.t() | nil,
+             base_version: String.t() | nil
+           }}
           | {:error, :too_large}
           | {:error, :invalid_request, String.t()}
   def next_session(raw_body) when byte_size(raw_body) > @next_session_max_bytes,
@@ -155,11 +176,22 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
   def next_session(raw_body) do
     with {:ok, body} <- object(raw_body),
          :ok <- next_session_understood(body),
-         {:ok, session} <- required(body, "session", &(is_integer(&1) and &1 >= 1)),
-         {:ok, state} <- required(body, "state", &(&1 in @session_states)),
-         {:ok, reason} <- required(body, "reason", &reason?/1),
-         :ok <- reason_of(state, reason) do
-      {:ok, %{session: session, state: state, reason: reason}}
+         {:ok, session} <- required(body, "session", &(is_integer(&1) and &1 >= 0)),
+         {:ok, state} <- required(body, "state", &state?(session, &1)),
+         {:ok, reason} <- required(body, "reason", &reason?(session, &1)),
+         :ok <- reason_of(state, reason),
+         {:ok, draft_version} <- unless_absent(body, "draft_version", &version?/1),
+         {:ok, base} <- unless_absent(body, "base", &(&1 in @bases)),
+         {:ok, base_version} <- unless_absent(body, "base_version", &version?/1) do
+      {:ok,
+       %{
+         session: session,
+         state: state,
+         reason: reason,
+         draft_version: draft_version,
+         base: base,
+         base_version: base_version
+       }}
     end
   end
 
@@ -176,8 +208,27 @@ defmodule ApiaryWeb.Contract.RunApi.Body do
     end
   end
 
-  defp reason?(nil), do: true
-  defp reason?(reason), do: is_binary(reason) and Regex.match?(@reason, reason)
+  # Session 0, before the first session, has state and reason null, and only it has.
+  defp state?(0, state), do: is_nil(state)
+  defp state?(_session, state), do: state in @session_states
+
+  defp reason?(0, reason), do: is_nil(reason)
+  defp reason?(_session, nil), do: true
+  defp reason?(_session, reason), do: is_binary(reason) and Regex.match?(@reason, reason)
+
+  # A version of the change request or of its base: 1 to 256 characters, no line feed.
+  defp version?(version) do
+    is_binary(version) and String.valid?(version) and
+      code_points(version) in 1..@max_version and not String.contains?(version, "\n")
+  end
+
+  # A member that may be absent, which reads as nil; present, null included, it is checked.
+  defp unless_absent(body, member, valid?) do
+    case Map.fetch(body, member) do
+      {:ok, value} -> if valid?.(value), do: {:ok, value}, else: invalid(member)
+      :error -> {:ok, nil}
+    end
+  end
 
   defp reason_of("cancelled", nil), do: invalid("reason")
 

@@ -194,6 +194,21 @@ test("a card draws a stage's condition and the tracks its gate offers as text, a
   )
 })
 
+test("a card draws the handover line after its condition, and none when the stage has none", () => {
+  const plain = stages(view)[1].data
+  assert.equal(byKey(drawn(plain), "hands_over"), undefined)
+
+  const stage = {...view.stages[1], hands_over: "Hands the change over for <b>review</b>."}
+  const marked = stages({...view, stages: [stage]})[0].data
+  assert.equal(marked.hands_over, "Hands the change over for <b>review</b>.")
+  assert.equal(stages({...view, stages: [{...view.stages[1], hands_over: 1}]})[0].data.hands_over, "1")
+  const card = drawn({...marked, condition: "Skipped on Fast track"})
+  const line = byKey(card, "hands_over")
+  assert.equal(card.children.indexOf(line), card.children.indexOf(byKey(card, "condition")) + 1)
+  assert.deepEqual(line.children, ["Hands the change over for <b>review</b>."])
+  assert.ok(estimateHeight(marked) > estimateHeight(plain))
+})
+
 // Build on two tracks: Standard runs a loop of two workflows, Fast track one workflow, and
 // Urgent none.
 const laned = {

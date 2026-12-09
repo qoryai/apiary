@@ -256,7 +256,7 @@ defmodule ApiaryWeb.StagesLive.Words do
   end
 
   # The words a screen reader reads for a card, in the card's order: its name, its skip line,
-  # its description, each lane with its tracks, workflows, loops and returns, its gate and
+  # its handover line, its description, each lane with its tracks, workflows, loops and returns, its gate and
   # the tracks it offers, each in full. A card with no workflow on any lane reads "No
   # workflow" once, as it shows it. `lanes` are the card's lanes where the page drew others
   # than `card_lanes/2`'s, such as a work item's track alone; nil for those.
@@ -286,7 +286,20 @@ defmodule ApiaryWeb.StagesLive.Words do
         text -> String.trim_trailing(text, ".") <> ". "
       end
 
-    stage["name"] <> ". " <> condition <> (label_description(stage) || "") <> rest
+    handover =
+      case hands_over(stage) do
+        nil -> ""
+        text -> text <> " "
+      end
+
+    stage["name"] <> ". " <> condition <> handover <> (label_description(stage) || "") <> rest
+  end
+
+  # The line on the card of a stage with `hands_over: true` (`Apiary.Processes.hands_over?/1`),
+  # from which a work item's change is handed over for review; nil for any other stage.
+  @doc false
+  def hands_over(stage) do
+    if Processes.hands_over?(stage), do: gettext("Hands the change over for review.")
   end
 
   # The line under a stage's name on its card: "Skipped on Fast track" for its `unless` on a

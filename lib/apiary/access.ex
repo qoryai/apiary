@@ -605,6 +605,15 @@ defmodule Apiary.Access do
       roles: [:instance],
       asked_of: :organisation
     ),
+    # A change request's entry written again because its work item was handed over for
+    # review, or moved back before that (`Apiary.Artifacts.Handover`).
+    Action.new(
+      :"change_request.hand_over",
+      "write a change request's entry again when its work item is handed over for review or moves back: the instance, by itself, after the work item's stage or process version changes (Apiary.Artifacts.Handover.sync/1)",
+      feature: :factory,
+      roles: [:instance],
+      asked_of: :organisation
+    ),
     # A workspace's work items, people's actions. A comment's author may delete it too,
     # while they may still comment (`author?/3`).
     Action.new(:"work_item.read", "read the workspace's work items",

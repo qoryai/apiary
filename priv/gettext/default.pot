@@ -7222,6 +7222,12 @@ msgstr ""
 msgid "Change request"
 msgstr ""
 
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgctxt "plain"
+msgid "Change request handover"
+msgstr ""
+
 #: lib/apiary_web/components/backlog_components.ex
 #, elixir-autogen, elixir-format
 msgid "Change the %{collections}"
@@ -11822,6 +11828,11 @@ msgstr ""
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "Handed to %{tool}, path %{path}"
+msgstr ""
+
+#: lib/apiary_web/live/stages_live/words.ex
+#, elixir-autogen, elixir-format
+msgid "Hands the change over for review."
 msgstr ""
 
 #: lib/apiary_web/components/set_up_components.ex
@@ -22404,6 +22415,16 @@ msgstr ""
 #: lib/apiary_web/live/stages_live/canvas.ex
 #, elixir-autogen, elixir-format
 msgid "The canvas did not load. Reload the page to see the stages."
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "The change request is handed over for review"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "The change request is no longer handed over for review"
 msgstr ""
 
 #: lib/apiary/policy.ex

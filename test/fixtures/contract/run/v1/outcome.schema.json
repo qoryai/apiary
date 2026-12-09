@@ -146,7 +146,7 @@
         },
         {
           "const": "next_session_failed",
-          "description": "The next-session request after a session failed: Qory Apiary refused it or did not answer."
+          "description": "Qory Apiary refused the request for the next session, or did not answer it. qory sends that request before the first session and after each session."
         },
         {
           "const": "outputs_invalid",

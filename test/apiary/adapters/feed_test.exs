@@ -30,12 +30,12 @@ defmodule Apiary.Adapters.FeedTest do
 
   # The contract's answers whose entries an answer never has: every refused answer under
   # `invalid/` but the one without `revision`, whose entries are good, and the failure
-  # reports and replies, which are no answer; and five answers that the contract's open
+  # reports and replies, which are no answer; and six answers that the contract's open
   # schema accepts, as it ignores a member that it does not define:
-  # `changes/unknown-kind.json`, `closed/changes-watch-with-ref.json` and the three
+  # `changes/unknown-kind.json`, `closed/changes-watch-with-ref.json` and the four
   # `closed/changes-change-request-*.json`. This writer raises on the entries of those
-  # five: it has no entry kind `settings` or `change_request`, and no `ref` on a `watch`
-  # entry.
+  # six: it has no entry kind `settings`, no `ref` on a `watch` entry, and no member on a
+  # `change_request` entry that the contract does not define.
   defp refused_entries do
     Enum.reject(
       fixtures("{closed,invalid}/changes-*.json") ++ ["changes/unknown-kind.json"],
@@ -51,6 +51,9 @@ defmodule Apiary.Adapters.FeedTest do
   # The contract's fixtures of change_request entries.
   @change_requests ~w(changes/change-request-bid-changes.json
                       changes/change-request-empty-data.json
+                      changes/change-request-handed-over-written-again.json
+                      changes/change-request-handed-over.json
+                      changes/change-request-must-understand-handed-over.json
                       changes/change-request-pull-request-another-host.json
                       changes/change-request-pull-request-earlier-commits.json
                       changes/change-request-pull-request-one-commit.json
@@ -107,18 +110,18 @@ defmodule Apiary.Adapters.FeedTest do
     test "the entries of the refused fixtures are refused, and nothing is written", %{
       adapter: adapter
     } do
-      # 31 of these 50 fixtures have change_request entries: the 28 under invalid/ fail
-      # the contract's check, and the 3 under closed/ pass it with a member the contract
+      # 36 of these 55 fixtures have change_request entries: the 32 under invalid/ fail
+      # the contract's check, and the 4 under closed/ pass it with a member the contract
       # does not define.
       paths = refused_entries()
-      assert length(paths) == 50
+      assert length(paths) == 55
       assert "invalid/changes-comment-author-name-unicode-spaces.json" in paths
       assert "invalid/changes-watch-work-item-id-wrong-prefix.json" in paths
 
       requests =
         for path <- paths, String.contains?(path, "change-request"), do: path
 
-      assert length(requests) == 31
+      assert length(requests) == 36
 
       for path <- paths do
         assert [_ | _] = fixture(path)["changes"], path
@@ -398,6 +401,54 @@ defmodule Apiary.Adapters.FeedTest do
 
       raises(adapter, entry(over))
       assert length(Feed.entries(adapter)) == 1
+    end
+
+    test "a change_request entry has handed_over, true or false, and must_understand, in the contract's order",
+         %{adapter: adapter} do
+      %{"changes" => [change]} = fixture("changes/change-request-reply.json")
+
+      change =
+        change
+        |> Map.put("handed_over", true)
+        |> Map.put("must_understand", ["/handed_over"])
+        |> Map.put("previous", %{"title" => "Delivery dates"})
+
+      assert append!(adapter, entry(change)) == 1
+      {:ok, %{changes: [read]}} = Feed.read(adapter, 0, 1)
+
+      assert read |> Jason.encode!() |> Jason.decode!() == change
+
+      assert Enum.map(read.values, &elem(&1, 0)) ==
+               ~w(must_understand kind change_request_id change_kind target ref title text
+                  handed_over previous data)
+
+      raises(adapter, entry(Map.delete(change, "handed_over")))
+      raises(adapter, entry(%{change | "handed_over" => "true"}))
+      raises(adapter, entry(%{change | "handed_over" => nil}))
+      raises(adapter, entry(%{change | "must_understand" => []}))
+      raises(adapter, entry(%{change | "must_understand" => ["/handed_over", "/title"]}))
+      raises(adapter, entry(%{change | "must_understand" => "/handed_over"}))
+      assert length(Feed.entries(adapter)) == 1
+    end
+
+    test "a change_request entry stored before handed_over is read with handed_over false",
+         %{adapter: adapter} do
+      %{"changes" => [change]} = fixture("changes/change-request-reply.json")
+
+      Repo.insert_all("adapter_feed", [
+        %{
+          id: Ecto.UUID.bingenerate(),
+          adapter_id: Ecto.UUID.dump!(adapter.id),
+          seq: 1,
+          kind: "change_request",
+          data: Map.drop(change, ["kind", "handed_over", "must_understand"]),
+          inserted_at: DateTime.utc_now()
+        }
+      ])
+
+      # Served with no must_understand, as stored.
+      assert read!(adapter, 0).changes == [change]
+      assert ChangeRequest.validate(change) == :ok
     end
 
     test "writes only inside a transaction, and only to an adapter's feed", %{adapter: adapter} do

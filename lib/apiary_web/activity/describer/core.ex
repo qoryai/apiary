@@ -101,6 +101,7 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   def label(:"adapter.end_grant"), do: gettext("Ended a grant")
   def label(:"run_credential.issue"), do: gettext("Run access sent or refused")
   def label(:"gate.approve"), do: gettext("Work item stage decided")
+  def label(:"change_request.hand_over"), do: pgettext("plain", "Change request handover")
   def label(:"process.edit"), do: gettext("Process changed")
   def label(:"workspace_type.edit"), do: gettext("Workspace type changed")
   def label(:"machine_type.rekey"), do: gettext("Machine type key rewritten")
@@ -144,10 +145,10 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   # run, the choosing of what a target's runs also read, the setting of a model choice or
   # a time limit of a workspace or a target, a build of a target's environment asked for,
   # the installing of an adapter, the start of its set-up, the storing and sending of
-  # its secrets, the end of a grant and a run's access sent or refused have labels yet,
-  # so the filter offers those alone, where the reader is shown the feature (the page
-  # asks it); the others'
-  # entries show as any change. The filter offers `connection.write` alone of the three
+  # its secrets, the end of a grant, a run's access sent or refused and a change request
+  # handed over for review or no longer have labels yet, so the filter offers those
+  # alone, where the reader is shown the feature (the page asks it); the others' entries
+  # show as any change. The filter offers `connection.write` alone of the three
   # actions that split it (`@connection_writes`), and its entries are those of the three
   # (`Apiary.Audit.list_entries/3`). Nothing writes `dispatch.handover` or
   # `dispatch.prebuilt` any more: the filter offers neither, and their labels and words
@@ -181,7 +182,8 @@ defmodule ApiaryWeb.Activity.Describer.Core do
           :"adapter.app_values_set",
           :"adapter.app_values_seal",
           :"adapter.end_grant",
-          :"run_credential.issue"
+          :"run_credential.issue",
+          :"change_request.hand_over"
         ]
 
       # The actions on a workspace's process with a label: a stage's decisions on a work
@@ -900,6 +902,15 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   # A decision at a stage of a work item (`Apiary.Stages`), by its change; the entry is the
   # work item's.
   defp said(:"gate.approve", %{"change" => change}, _actor), do: said_stage(change)
+
+  # A change request's entry written again because its work item was handed over for
+  # review, or moved back before that (`Apiary.Artifacts.Handover`), by the instance; the
+  # entry is the work item's.
+  defp said(:"change_request.hand_over", %{"handed_over" => true}, _actor),
+    do: gettext("The change request is handed over for review")
+
+  defp said(:"change_request.hand_over", %{"handed_over" => false}, _actor),
+    do: gettext("The change request is no longer handed over for review")
 
   # A change to the workspace's process (`Apiary.Processes`), by its change, with the
   # version's number; the entry of an assign is the work item's.

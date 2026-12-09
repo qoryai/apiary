@@ -2696,6 +2696,46 @@ defmodule Apiary.Stages do
 
   def at_stage?(%WorkItem{}, nil), do: false
 
+  # rests_after_gate/1 is the id of the stage that the approval at the gate of the work
+  # item's stage, already written, moves it to: the next stage, or the first after it
+  # that the runner does not pass at once when it is entered. A stage passes at once when
+  # its outcome passes it over (`{:skip_stage, spec}`) or approves its gate `none` and
+  # advances (`:approve, :advance`); the approval of such a gate counts for the later
+  # stages, as `queued/7` reads it. The last stage where every later one passes at once.
+  # It steps each stage on the facts that the advance reads (`advance/3`). Nil for a work
+  # item not placed.
+  @doc false
+  @spec rests_after_gate(WorkItem.t()) :: String.t() | nil
+  def rests_after_gate(%WorkItem{} = work_item) do
+    case placed(work_item) do
+      {:ok, version, stage} ->
+        rests_in(work_item, version, next_stage(version, stage), stage, {& &1, []})
+
+      :not_placed ->
+        nil
+    end
+  end
+
+  defp rests_in(_work_item, _version, nil, last, _approved), do: last["id"]
+
+  defp rests_in(work_item, version, stage, _last, {later, approving} = approved) do
+    facts = later.(facts(work_item, version, stage, approving: approving))
+    %{actions: actions} = Runner.step(stage, nil, :enter, facts)
+    next = next_stage(version, stage)
+
+    cond do
+      match?([{:skip_stage, _spec} | _rest], actions) ->
+        rests_in(work_item, version, next, stage, approved)
+
+      Enum.take(actions, -2) == [:approve, :advance] ->
+        approved = {approved(work_item, stage, :none, later), [stage["id"] | approving]}
+        rests_in(work_item, version, next, stage, approved)
+
+      true ->
+        stage["id"]
+    end
+  end
+
   # The approval covers the versions the stage's gate shows (`approve_locked/7`), which
   # each later stage then reads as its inputs of those types: the next stage, and each
   # stage that a stage passing on enters. Each of them reads the track the approval
@@ -5226,6 +5266,7 @@ defmodule Apiary.Stages do
     ]
 
     {1, _rows} = Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id), set: fields)
+    :ok = Apiary.Artifacts.Handover.sync(work_item.id)
     struct!(work_item, fields)
   end
 

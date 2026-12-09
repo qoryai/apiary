@@ -26,7 +26,7 @@ defmodule Apiary.Adapters.ChangeReportTest do
   describe "a reply" do
     test "every body of changes-submitted/ is read, with the members the entry stores" do
       paths = fixtures("changes-submitted/*.json")
-      assert length(paths) == 6
+      assert length(paths) == 8
 
       for path <- paths do
         body = json(path)
