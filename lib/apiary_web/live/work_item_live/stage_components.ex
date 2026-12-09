@@ -152,6 +152,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     default: %{note: nil, ticked: []},
     doc: "what is typed and ticked in the note of Move back while the stage waits for inputs"
 
+  attr :plain, :boolean,
+    default: false,
+    doc: "whether its filled button is plain: while a red confirmation on the page is open"
+
   def stage_card(assigns) do
     ~H"""
     <section
@@ -190,6 +194,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         note_locked_from={@note_locked_from}
         pick={@pick}
         note_draft={@note_draft}
+        plain={@plain}
       />
     </section>
     """
@@ -288,6 +293,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :note_locked_from, :string, default: nil
   attr :pick, :string, default: nil
   attr :note_draft, :map, default: %{note: nil, ticked: []}
+  attr :plain, :boolean, default: false
 
   defp stage_body(%{page: %{state: :running}} = assigns) do
     assigns =
@@ -380,6 +386,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       number={@number}
       needs_path={@needs_path}
       pick={@pick}
+      plain={@plain}
     />
     """
   end
@@ -396,6 +403,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       error={@error}
       note_criteria={@note_criteria}
       note_locked_from={@note_locked_from}
+      plain={@plain}
     />
     """
   end
@@ -438,6 +446,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :error, :atom, default: nil
   attr :note_criteria, :list, default: []
   attr :note_locked_from, :string, default: nil
+  attr :plain, :boolean, default: false
 
   defp gate_card(assigns) do
     shown = assigns.page |> shown_outputs() |> Enum.flat_map(&named_rows/1) |> by_scenario()
@@ -623,7 +632,11 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           locked_from={@note_locked_from}
         />
         <div class="q-wi-acts">
-          <.button id={"#{@id}-changes-go"} type="submit" variant="primary">
+          <.button
+            id={"#{@id}-changes-go"}
+            type="submit"
+            variant={if @plain, do: "default", else: "primary"}
+          >
             {gettext("Request changes")}
           </.button>
           <.button id={"#{@id}-changes-cancel"} type="button" phx-click="cancel_question">
@@ -640,7 +653,11 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         <input type="hidden" name="number" value={@number} />
         <input type="hidden" name="seen" value={@page.stage.id} />
         <input type="hidden" name="note" value="" />
-        <.button id={"#{@id}-approve-go"} type="submit" variant="primary">
+        <.button
+          id={"#{@id}-approve-go"}
+          type="submit"
+          variant={if @plain, do: "default", else: "primary"}
+        >
           <.icon name="hero-check-micro" class="size-3.5" />{gettext("Approve")}
         </.button>
       </form>
@@ -861,6 +878,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :number, :integer, required: true
   attr :needs_path, :string, default: "#work-item-needs"
   attr :pick, :string, default: nil, doc: "the stage picked in Move back's list, nil for none"
+  attr :plain, :boolean, default: false
 
   # The escalation in the rail: one line, "Waits for you: N points", where the block is on
   # another tab, which links to the block "What the run needs from you" (`needs_block/1`),
@@ -946,7 +964,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
             type="submit"
             name="how"
             value="accept"
-            variant={if another_round_first?(@page), do: "default", else: "primary"}
+            variant={if another_round_first?(@page) or @plain, do: "default", else: "primary"}
           >
             {accept_label(@escalation.start)}
           </.button>
@@ -1161,6 +1179,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   attr :class, :string, default: nil
 
+  attr :plain, :boolean,
+    default: false,
+    doc: "whether its filled button is plain: while a red confirmation on the page is open"
+
   def needs_block(assigns) do
     numbers = Map.new(assigns.questions, &{&1.id, &1.number})
 
@@ -1265,7 +1287,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           name="how"
           value="another_round"
           form={@form_id}
-          variant={if another_round_first?(@page), do: "primary", else: "default"}
+          variant={if another_round_first?(@page) and not @plain, do: "primary", else: "default"}
         >
           {gettext("Run another round")}
         </.button>

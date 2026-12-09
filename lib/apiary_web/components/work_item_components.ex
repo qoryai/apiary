@@ -787,6 +787,10 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: nil,
     doc: "at Confirm, why the last Approve was not made, as rich text; nil for none"
 
+  attr :plain, :boolean,
+    default: false,
+    doc: "whether its filled button is plain: while a red confirmation on the page is open"
+
   def step_card(%{work_item: %{status: status}} = assigns) when status in @ended, do: ~H""
 
   def step_card(assigns) do
@@ -854,6 +858,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         pick_first={@pick_first}
         open={@open}
         error={@error}
+        plain={@plain}
       />
     </section>
     """
@@ -956,6 +961,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :pick_first, :boolean, default: false
   attr :open, :integer, default: 0
   attr :error, :string, default: nil
+  attr :plain, :boolean, default: false
 
   # A later run of the take in: what it reads, with whose answers, and which run is
   # queued, or that no pool can take it. Undo is only until the first run of a take in
@@ -1191,7 +1197,7 @@ defmodule ApiaryWeb.WorkItemComponents do
       <.button
         id={"#{@id}-again"}
         type="button"
-        variant="primary"
+        variant={if @plain, do: "default", else: "primary"}
         phx-click="explore_again"
         phx-value-number={@number}
       >
@@ -1261,7 +1267,7 @@ defmodule ApiaryWeb.WorkItemComponents do
       <.button
         id={"#{@id}-go"}
         type="button"
-        variant="primary"
+        variant={if @plain, do: "default", else: "primary"}
         phx-click="confirm"
         phx-value-number={@number}
         disabled={@changed or @pick_first}

@@ -6847,6 +6847,46 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
     end
   end
 
+  describe "a red confirmation" do
+    test "Close work item's: its button is the one filled; Cancel brings the fills back", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = backfilled!(scope, @shape, :at_gate)
+
+      for tab <- ["", "/thread"] do
+        {:ok, view, _html} = live(conn, page(scope, work_item.number) <> tab)
+        assert filled(view) == ["work-item-stage-gate-approve-go"]
+
+        view |> element("#work-item-head-close") |> render_click()
+        assert has_element?(view, "#work-item-close-go", "Close work item")
+        assert filled(view) == []
+
+        render_click(view, "cancel_question", %{})
+        refute has_element?(view, "#work-item-close-go")
+        assert filled(view) == ["work-item-stage-gate-approve-go"]
+      end
+    end
+
+    test "a comment's Delete comment on the Thread tab: its button is the one filled", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = at_build(scope, :running)
+      {:ok, comment} = WorkItems.comment(scope, work_item, "Wrong work item.")
+      line = "#work-item-thread-#{comment.public_id}"
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/thread")
+      assert filled(view) == ["work-item-composer-0-go"]
+
+      view |> element("#{line}-delete") |> render_click()
+      assert has_element?(view, "#{line}-confirm-go", "Delete comment")
+      assert filled(view) == []
+
+      render_click(view, "cancel_question", %{})
+      assert filled(view) == ["work-item-composer-0-go"]
+    end
+  end
+
   describe "the Explore tab at Confirm" do
     # The stage pushes its verdict `escalate` with `points` after the proposal.
     defp explore_escalated!(scope, points) do
