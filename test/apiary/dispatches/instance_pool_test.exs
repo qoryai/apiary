@@ -344,6 +344,18 @@ defmodule Apiary.Dispatches.InstancePoolTest do
     # every database, so "counts the CI run's Materialize plan under the bound" counts it
     # from a map. "fails the bound on a plan that scans tables once for each run" forces
     # its plan with SET LOCAL.
+    #
+    # The query reads `dispatch_runs` twice: as the queue, and for another run of each
+    # run's work item that is claimed or handed over (`Dispatches.work_item_active/0`). A
+    # plan may read the table once for each: a scan of the queue, and a scan of the table
+    # or a probe of each run's work item for the check. Each reading, the nodes of one
+    # alias, reads each run at most once, and the test holds each to the number of runs.
+    # Summed, such a plan reads more: one CI run read 199 runs of the queue in one scan of
+    # `dispatch_runs_waiting_index`, the check read more, and the test failed. "holds each
+    # reading of dispatch_runs to one read of each run" checks the plan Postgres picks
+    # with "enable_nestloop" and "enable_hashjoin" off, which reads the table once for
+    # each reading, and plans that read the queue once for each workspace or the table
+    # once for each run.
     test "reads each run of the queue of 200 workspaces at most once, in one query", ctx do
       queued!(ctx.b)
       few = claim_queries(ctx.key)
@@ -352,7 +364,7 @@ defmodule Apiary.Dispatches.InstancePoolTest do
 
       scans = scans(plan, "dispatch_runs")
       assert scans != []
-      assert rows_read(scans) <= counts.runs, inspect(scans)
+      assert most_read(scans) <= counts.runs, inspect(Enum.map(scans, &Map.delete(&1, "Plans")))
 
       assert rows_read(nodes(plan)) <= bound(counts),
              Enum.join(
@@ -411,6 +423,46 @@ defmodule Apiary.Dispatches.InstancePoolTest do
 
       assert rows_read(nodes(plan)) == 901
       assert rows_read(nodes(plan)) <= ci_bound
+    end
+
+    test "holds each reading of dispatch_runs to one read of each run" do
+      # The plan Postgres picks with "enable_nestloop" and "enable_hashjoin" off: the
+      # queue's 199 runs read in one scan of `dispatch_runs_waiting_index`, the node the
+      # log of the failed CI run shows, and the check of each run's work item in one scan
+      # of the table's 200 runs, which returns the claimed one.
+      once_each = [
+        "Index Scan" |> scan_node("dispatch_runs", 199, 1) |> Map.put("Alias", "d0"),
+        "Seq Scan"
+        |> scan_node("dispatch_runs", 1, 1)
+        |> Map.merge(%{"Alias" => "sd0", "Rows Removed by Filter" => 199})
+      ]
+
+      assert rows_read(once_each) == 399
+      assert most_read(once_each) <= 200
+
+      # The queue's 199 runs read in 607 probes, one for each workspace. EXPLAIN gives
+      # 0.33 rows for each, which times 607 is 200.31.
+      probed = [
+        "Index Scan" |> scan_node("dispatch_runs", 0.33, 607) |> Map.put("Alias", "d0")
+      ]
+
+      assert rows_read(probed) > 200
+      assert most_read(probed) <= 200
+
+      # The queue read again for each of 603 workspaces, and the table read again for
+      # each of 200 runs.
+      each_workspace = [
+        "Seq Scan" |> scan_node("dispatch_runs", 200, 603) |> Map.put("Alias", "d0")
+      ]
+
+      each_run = [
+        "Seq Scan"
+        |> scan_node("dispatch_runs", 0, 200)
+        |> Map.merge(%{"Alias" => "sd0", "Rows Removed by Filter" => 200})
+      ]
+
+      assert_in_delta most_read(each_workspace), 120_597, 1
+      assert_in_delta most_read(each_run), 39_900, 1
     end
   end
 
@@ -626,12 +678,32 @@ defmodule Apiary.Dispatches.InstancePoolTest do
     |> Enum.sum()
   end
 
+  # The rows a node read over every loop. EXPLAIN rounds per loop: the rows returned to 2
+  # decimals, the rows a filter removed to a whole number. The product with the loops is
+  # off by up to 0.505 rows for each loop.
   defp rows(node) do
     removed = Map.get(node, "Rows Removed by Filter", 0)
     (node["Actual Rows"] + removed) * node["Actual Loops"]
   end
 
+  # The fewest rows a node can have read over every loop, given that EXPLAIN rounds per
+  # loop (`rows/1`).
+  defp fewest_rows(node) do
+    removed = Map.get(node, "Rows Removed by Filter", 0)
+    (max(node["Actual Rows"] - 0.005, 0) + max(removed - 0.5, 0)) * node["Actual Loops"]
+  end
+
   defp from_memory?(node), do: node["Node Type"] in ["Materialize", "Memoize"]
+
+  # The most rows that one reading of a table surely read over every loop, of `scans`,
+  # the plan's nodes that read the table (`fewest_rows/1`). The nodes of one alias are
+  # one reading.
+  defp most_read(scans) do
+    scans
+    |> Enum.group_by(& &1["Alias"])
+    |> Enum.map(fn {_alias, nodes} -> nodes |> Enum.map(&fewest_rows/1) |> Enum.sum() end)
+    |> Enum.max()
+  end
 
   # The plan as lines, one for each node, indented under its parent: the node's type, its
   # table and index, its loops and the rows it read over every loop, or for a Materialize
