@@ -8280,7 +8280,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       work_item = shape_gate_on!(scope, [])
 
       {running, _dispatch_run} =
-        registered!(work_item, stage_run!(work_item, @shape, 1), :handed_over)
+        registered!(work_item, stage_run!(work_item, @shape), :handed_over)
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
