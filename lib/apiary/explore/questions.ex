@@ -360,6 +360,50 @@ defmodule Apiary.Explore.Questions do
 
   def entry(_document, _id), do: nil
 
+  # linked/1 is the public ids of the versions of `artifacts` (`Apiary.Artifacts.list/1`'s,
+  # each artifact's versions newest first) that a change record links. A change record is a
+  # question of the newest version of the questions that no cancelled run wrote, not
+  # withdrawn, whose `decision` has a `changed`, of any kind. It links each version
+  # of the output its `about` names, by `type` and `name`, that the registered run numbered
+  # `decision.run` pushed, as a person's note links the version a run pushes with its
+  # `decision`. `{:ok, ids}`, with no id for no questions, no version that counts or a
+  # withdrawal; `{:error, :store_unavailable}` for a version whose file cannot be read
+  # (`loaded/1`), so a caller never takes it for no link.
+  @doc false
+  @spec linked([map]) :: {:ok, MapSet.t(String.t())} | {:error, :store_unavailable}
+  def linked(artifacts) do
+    with %{} = questions <-
+           Enum.find(artifacts, &(&1.type == @type_name and &1.name == @name)),
+         %{withdrawn: false} = version <- Artifacts.newest_counted(questions),
+         {:ok, document} <- loaded(version) do
+      records =
+        for %{
+              "state" => state,
+              "about" => %{"type" => type, "name" => name},
+              "decision" => %{"changed" => changed, "run" => run}
+            } <- all(document),
+            state != "withdrawn" and is_binary(changed) and is_integer(run),
+            into: MapSet.new(),
+            do: {type, name, run}
+
+      {:ok,
+       for artifact <- artifacts,
+           MapSet.size(records) > 0,
+           version <- artifact.versions,
+           MapSet.member?(records, {artifact.type, artifact.name, pushed_by(version)}),
+           into: MapSet.new() do
+         version.public_id
+       end}
+    else
+      {:error, :store_unavailable} = unreadable -> unreadable
+      _none -> {:ok, MapSet.new()}
+    end
+  end
+
+  # The number of the registered run that pushed `version`, nil for none or not read.
+  defp pushed_by(%{run: %{run: %{number: number}}}), do: number
+  defp pushed_by(_version), do: nil
+
   ## A run's version
 
   # check_run/3 checks `document`, the version a run whose number is `run_number` pushes,

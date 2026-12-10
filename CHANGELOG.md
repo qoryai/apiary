@@ -331,9 +331,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   with the run linked where the reader may open it; “Asked in” names the run that
   reopened a question, and that run's stage. A member who may answer picks an option or
   writes an answer there, or in the same frame on the tab of the stage that waits. The
-  frame **Answered questions** follows, in groups under the names of the stages in the
-  process order, and “Explore” where there is no stage card. A withdrawn question has the
-  badge “Withdrawn”. The form shows the stage that waits. The caption reads “Run another
+  frame **Answered questions** follows, its questions in the order asked, each with the
+  name of its stage as a muted label, “Explore” where there is no stage card. A
+  withdrawn question has the badge “Withdrawn”. The form shows the stage that waits. The caption reads “Run another
   round of Verify starts Verify's next run. That run reads your answers and your comment,
   and updates Verify's outputs.”, the field “Comment on Verify's outputs”, the button
   **Run another round of Verify**, and its confirmation dialog “Run another round of
@@ -407,17 +407,20 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   for the record of such an entry.
 - A condition in `when` or `unless` on a workflow entry, in a loop's body too, can be
   `{feedback: new}`. It is met while a member's feedback on the work item is open, or a
-  run returned the work item to the stage, and no run handled it. Feedback is the note
-  of Request changes, the note of a move, an answer, a review comment or a reply, the
-  comment of Run another round, the note of an escalation that a member resolved by any
-  choice but Accept as it is, and the return of a later stage's run to the stage,
-  whether or not a member wrote a note; a move with no note is no feedback. A run of the
+  run or a member's **Move back** on an escalation returned the work item to the stage,
+  and no run handled it. Feedback is the note of Request changes, the note of a move, an
+  answer, a review comment or a reply, the comment of Run another round, the note of an
+  escalation that a member resolved by any choice but Accept as it is, and a run's
+  return of the work item to the stage or a Move back on an escalation, whether or not a
+  member wrote a note; any other move with no note is no feedback. A run of the
   stage handles the feedback that is older than its start when it runs an entry with
   `{feedback: new}` and ends with a verdict `passed` or `changes-requested`; in a stage
   with `shared_run: true`, the session of that entry handles it. An answer given while
   no escalation is open is handled by any run of the stage, or session, that starts
-  after it and ends with such a verdict. A run that stops, escalates or ends with no
-  verdict handles nothing. Saving a process fails with any value but `new`, and with
+  after it and ends with such a verdict. A member's accept of an escalation of the stage
+  handles the feedback older than the accept, in the same take in, so Run another round
+  after it starts no triage. A run that stops, escalates or ends with no verdict handles
+  nothing. Saving a process fails with any value but `new`, and with
   `{feedback: new}` on a stage, a loop, an input or an output, where the error is "Move
   `feedback: new` to a workflow entry: only an entry starts a run."
 - In a stage with an entry that has `{feedback: new}`, feedback starts the stage again
@@ -626,7 +629,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   gate does not offer, or the track the work item is on, is refused and nothing is written.
   A work item on the gate's first track, or on none, keeps the card as it was. The
   resolution is `switch`, and the audit entry `escalation_switch` has the track.
-- On an escalation that offers a switch, the block "What the run needs from you" lists the
+- On an escalation that offers a switch, the block "What Qory needs from you" lists the
   versions that the escalated run pushed, under "The run's outputs", each as its artifact
   page shows it: a document as its text and a structured file as its table of values. The
   versions of the verdict and of other runs are not listed. The block shows those outputs
@@ -637,7 +640,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   to a track that the gate does not offer names the gate that recorded the track. One
   component takes a run and lists its versions, so another page can show them.
 - A `diff` code block in a run's Markdown shows as a diff box with the file and the count of
-  changed lines, on every page that renders a run's Markdown. In the block "What the run
+  changed lines, on every page that renders a run's Markdown. In the block "What Qory
   needs from you" and in the text of the frames of a stage's tab, the headings of the
   run's report show as small bold lines. The tab's question context, review comments and
   option proposals keep their headings.
@@ -1005,28 +1008,38 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   text of at most 500 characters, with line breaks. A stage's card on the canvas shows it
   under the name, cut to three lines. A template's `process.yaml` may set `description` on
   a stage.
-- A workflow entry outside a loop may have a `return` key: `stage`, an earlier stage, and
-  `limit`, 1 to 10, 2 by default. When the entry's run asks for changes, the work item
-  returns to that stage and starts at its first entry. After `limit` returns of the
-  stage's runs in one take in, the next run that asks for changes escalates to a member,
-  with the member's action, the count of returns and the run's points; the escalation's
-  **Move back** offers the return's stage first. **Request changes** at the gate of the
-  entry's stage also returns the work item to that stage's first entry, and is not
-  counted. The stage editor shows the return under every workflow outside a loop, in a
-  stage that has an earlier stage: **On changes requested, return to** offers **Do not
-  return** and each earlier stage by name. With **Do not return** the fold shows only the
-  select (`On changes requested: do not return`); picking a stage sets **Returns at most**
-  to 2. The editor shows an error for a number outside 1 to 10 and for a stage that is
-  not earlier. A workflow with a return reads `returns to <stage> at most <n> times` in a
-  member's Sequence box, and its card on the canvas has the line `Returns to <stage>, at
-  most <n> times` under its name.
-- After a run's return (the `return` key above), `inputs` in `GET work-item` also lists,
-  for each run of the stage it returned the work item to, the newest `verdict` and the
-  newest `verification` made in the stage that returned it, with `"from": "return"` and
+- A run's `notes` in `GET work-item` list an escalation that a member accepted, also
+  with no note, with `resolution: "accepted"` and its `note` or null. Before, an accepted
+  escalation reached the run only with a note, and the note did not say it was accepted.
+- A workflow entry outside a loop may have a `return` key: `stage`, an earlier stage or
+  the entry's stage, in a stage with `shared_run: true` too, and `limit`, 1 to 10, 2 by
+  default. When the entry's run asks for changes, the work item returns to that stage and
+  starts at its first entry; in a shared run, the run ends and a new run starts there.
+  After `limit` returns of the entry's runs in one take in, the next run that asks for
+  changes escalates to a member, with the count of returns, "Went back 2 times, the
+  limit.", then the run's points; the escalation's **Move back** offers the return's
+  stage first: an earlier stage, or the entry's stage, which the list names "Build, from
+  the start" and which a Move back enters again at its first entry. A return goes ahead
+  whatever a member approved or accepted.
+  **Request changes** at the gate of the entry's stage also returns the work item to that
+  stage's first entry, where it is an earlier stage, and is not counted. The stage editor
+  shows the return under every workflow outside a loop, in every stage: **On changes
+  requested, return to** offers **Do not return**, each earlier stage by name, and
+  **This stage, from the start**, the only stage to return to in the first stage. With **Do not return** the fold
+  shows only the select (`On changes requested: do not return`); picking a stage sets
+  **Returns at most** to 2. The editor shows an error for a number outside 1 to 10 and,
+  for a later or a removed stage, "Pick this stage or an earlier one." The
+  card on the canvas of a workflow with a return has the line `Returns to <stage>, at most
+  <n> times`, or `Returns to this stage, from the start, at most <n> times`, under its
+  name.
+- After a run's return (the `return` key above), or a member's **Move back** on an
+  escalation of a run, which counts no return, `inputs` in `GET work-item` also lists,
+  for each run of the stage the work item entered, the newest `verdict` and the newest
+  `verification` that the returning or escalated run made, with `"from": "return"` and
   `"required": false`; a type with no version has no entry. The entries stay until the
-  returned stage's gate passes again (an approval of that stage) or the work item leaves
+  entered stage's gate passes again (an approval of that stage) or the work item leaves
   that stage by a move, after the return; a Request changes at its gate and a decision in
-  another stage end nothing. A later return lists its newer versions. No approval lists
+  another stage end nothing. A later return or Move back lists its newer versions. No approval lists
   these versions, an entry is left out when an input above it already has that version,
   and the findings are not a person's note: `notes` is the same as before.
 - A workflow entry or an output of a stage may set `when: {input: <type>}`. The entry
@@ -1768,8 +1781,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the ticket, the newest proposal and your comments, then writes the next proposal and
   questions.”; for other members both say “the comments”.
 - In **Earlier take ins**, a run's questions are headed “Question” or “Questions”, or
-  “Question and answer” or “Questions and answers” where answers show, over “Attempt 1
-  (Run 13) wrote this question.” or “Attempt 1 (Run 13) wrote these questions.”
+  “Question and answer” or “Questions and answers” where answers show.
 - From this release, Explore counts only the open questions that a run of the current
   take in wrote or reopened, when it decides whether a work item waits for answers. A
   work item whose Explore outcome was stored before this release shows that outcome as
@@ -1791,11 +1803,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   changed it and when, and under “Changed from”, the run's option and reason. A note sent
   with the run's option shows under the options, with who added it and when, and the
   decision shows no **Changed**. While a question is open, the decisions of the stage that
-  waits sit in the frame **Open questions** of the **Questions** tab, above the open
-  questions; otherwise they are in a **Decisions** frame of the stage's tab or Explore's
-  tab, above the comment field. A question's number is its place in the order closed
-  questions, decisions, then open questions, or decisions then closed questions where
-  none is open; **Follows question** and **Asked as question** use those numbers.
+  waits sit in the frame **Open questions** of the **Questions** tab, among the open
+  questions in the order asked; otherwise they are in a **Decisions** frame of the
+  stage's tab or Explore's tab, above the comment field. A question's number is its place in the order the
+  questions were asked, the same in every frame, and each frame shows its questions in
+  that order; **Follows question** and **Asked as question** use those numbers.
 <!-- /feature -->
 - The Policy page's **Rules** tab lists **Allowed for every run**: the hosts Qory Apiary
   allows for every run of the workspace, by group, such as **Harness sources**,
@@ -2305,9 +2317,70 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   folders and no `.` or `..` folder. With any other map, Qory Apiary reads no template of
   the harness.
 <!-- /feature -->
+<!-- feature: factory -->
+- At a gate, the stage card lists under **What Qory changed** each change runs made
+  since the last approval by a member at any gate of the take in, or since the take in
+  where none approved (an accept that passes a stage with no approval does not count),
+  each as the sentence the run wrote for it, with the earlier and new text of an
+  acceptance criterion the change is about. Each line links to the run's decision in the
+  **Decisions** frame on the tab of the stage whose run made it. A run records a change as
+  a decided question with `decision.changed`, the kind of change, such as `criterion` or
+  `already_met`: an optional member that the questions format now has, any kind of
+  lower-case letters, digits and `_`.
+<!-- /feature -->
 
 ### Changed
 
+<!-- feature: workflow_model -->
+- A member who cannot edit a workspace's process sees the editor's stage panel on
+  Workspace settings › Workflows, with the same boxes, rows, folds and values, every field
+  disabled and no button that changes anything, where the member saw a separate panel
+  with the sequence as a list of lines. The Details tab's **Default machine type** is the
+  owner's select, disabled, where the member saw a line of text. Each workflow's fold has
+  its model choice too, disabled, with no **Save model choice**; with no default, its line
+  reads "No default is set." Under a time limit, a member reads no hint of what to enter.
+  Where an editor reads a step to take, a member reads the fact: "Anthropic API key works
+  with no runtime in this version of Qory." and "No machine type has the key browser.",
+  and the notice beside the machine type says only "Runs of make-mockups start on the
+  default type, Standard." For a workflow the harness does not list, a member reads "Build
+  waits and starts no run: the harness does not list capture-demo."
+- In a workflow's return fold, "Pick this stage or an earlier one." shows once, as the
+  fold's line, for a return to a removed stage. Before, the field showed it too.
+<!-- /feature -->
+- A disabled select has a faded chevron and the not-allowed cursor, on every page.
+<!-- feature: factory -->
+- A loop whose round passed its limit, as after an answer to a question of the last round,
+  escalates with "4 rounds ran." or "4 rounds ran, and 2 review findings are still open."
+  Before, the point read "4 of 3 rounds ran." A workflow whose returns passed its limit,
+  as after a later version of the process lowered the limit, escalates with the returns
+  that happened, "Went back 3 times." Before, the point had the limit as the count.
+- A run's `notes` in `GET work-item` keep an escalation that a member accepted for every
+  later run of the take in, in any stage. Before, the note closed at the stage's next
+  approval, so a run of a later stage could raise again what the member had accepted.
+  The work item's page lists the same notes, so an accept with a note stays under
+  **Notes for the next run** while a stage is left to run. Once the last stage is done,
+  the page lists no accept.
+- While the newest `questions` of a work item cannot be read, `GET work-item` and
+  `GET artifacts` answer `503` `unavailable`, a gate with no approval does not pass, and
+  **Approve** and **Request changes** write nothing and show "Try again in a minute. The
+  artifact store cannot be reached.", and a run's end at any stage is stepped again later.
+  Before, a version that a run's change record links read as not linked, so
+  a run could get the version before the change as its input or as `approved_version`.
+- Under **What Qory needs from you**, the points that name a question are listed in the
+  order of the questions' numbers, so "Answer question 2." comes before "Answer question
+  3." A point that names no question keeps its place. The run API keeps the run's order.
+- In **Earlier take ins**, a run's questions no longer have the line "Attempt 1 (Run 13)
+  wrote these questions." under the run's line, which already reads "Attempt 1 (Run 13)".
+<!-- /feature -->
+<!-- feature: factory -->
+- A version of an output that a run pushes counts as a change when a decided question of
+  that run records it, with a `decision.changed` and `about` naming the output, as a
+  person's note links a version today. Later runs read that version in place of the
+  approved one, and the next approval by a person records it. In
+  `GET artifacts`, `approved_version` is now the version a run builds to: the name's
+  change, a version a person's note or such a question links, where there is one, else
+  the approved version.
+<!-- /feature -->
 - A run that ends on a usage limit, a refused access or a fault in Qory reads Stopped,
   with its reason, and the run that continues it. The Stopped filter and the overview
   count such a run, and a target's counts leave it out of ended badly. A queued run reads
@@ -2337,7 +2410,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- /feature -->
 <!-- feature: workflow_model -->
 - When a stage offers only another round, after the run's verdict, a stopped run or a
-  failed check, **Run another round** under “What the run needs from you” is the filled
+  failed check, **Run another round** under “What Qory needs from you” is the filled
   button of the page, and the card's next step, such as **Start implement-changes**, is
   plain. Open questions' **Run another round of Explore** is plain while the stage is
   escalated, but on Explore's Questions tab, which has no block, and where the card has no
@@ -2350,10 +2423,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   is the only filled one, and opening one closes the others.
 - A run that stopped because Qory's harness could not be used on the machine pauses its
   stage: the work item page shows “Paused: a problem in Qory, not in this work item.” and
-  Run another round, with no note and no criteria, and the stage, the run and the Work
-  items list read Paused. That round runs the same round of a loop again, so it uses up
-  none of the loop's rounds. Before, it asked for a note, as for a stop the work item can
-  fix, and counted a round.
+  Run another round, with no note and no criteria, and the stage and the Work items list
+  read Paused, and the run reads Stopped. That round starts the loop again at round 1,
+  with its full rounds. Before, it asked for a note, as for a stop the work item can fix,
+  and counted a round.
 - The dialog before an act that starts a run names the stage the run is in first: “Starts
   Build: a run of plan-the-build on a machine of build-eu. The run uses model tokens.” For
   Approve and Confirm that is the stage they enter, or a later one where that stage passes
@@ -2544,9 +2617,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   and **Move back**, between the switches and **Close**. The line under **Move back**
   follows the stage picked: “Shape runs again with your note. You pick the track again at
   its gate.”, or “Explore runs again with your note.” where that stage's gate offers no
-  tracks. The return limit's point there reads “Pick Switch to Full, or pick Move back to
-  return the work item to Shape once more.” Before, the card had no **Move back** beside a
-  switch, and the server refused a move back. Every other move there is still refused.
+  tracks. Before, the card had no **Move back** beside a switch, and the server refused a
+  move back. Every other move there is still refused.
 <!-- /feature -->
 <!-- feature: factory -->
 - A node pool's starter may send a member that the provisioner contract does not define.
@@ -2779,12 +2851,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   outputs. The point of a missing output reads "The run stored no acceptance criteria.",
   with the output type's words; before, it read "No acceptance-criteria was stored in this
   stage. Run another round." Where the page shows no **Accept as it is**, the round
-  limit's fix reads "Read the open finding, then pick Run another round." and the return
-  limit's point reads "Pick Move back to return the work item to Build once more."; where
-  the page shows a switch in place of **Move back**, it reads "Pick Switch to Standard.",
-  with the label of each switch button; where the page shows neither, it has only the
-  count of returns. An optional output never stops either action. A member who may not
-  decide the escalation sees, in place of that action and of the round limit's fix, "An
+  limit's fix reads "Read the open finding, then pick Run another round." The return
+  limit's point is the count of returns alone, whatever buttons the page shows. An
+  optional output never stops either action. A member who may not decide the escalation
+  sees, before the return limit's count and in place of the round limit's fix, "An
   approver of Verify decides: ann and ben.", with the names of the stage's listed
   approvers who are workspace members; "A member who may approve Verify decides." where
   the stage lists no approvers; and "Nobody may approve Verify. Ask an admin to list its
@@ -2810,8 +2880,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   at a loop's round limit, the button stays **Accept as it is**. Where the button reads
   Start and the entry's name, the round limit's fix reads "Read the open finding, then
   pick Start %{workflow} or Run another round." or "Read the %{count} open findings, then
-  pick Start %{workflow} or Run another round.", and the return limit's point "Pick Move
-  back to return the work item to %{to} once more, or pick Start %{workflow}." The
+  pick Start %{workflow} or Run another round." The
   Accepted findings frame ("Accepted as it is in Build by …") and the activity log line
   are as before. A round limit's point stored before this change has no count of its open
   findings: where the button reads Start and the entry's name, its fix reads "Read the 2
@@ -2844,6 +2913,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `invalid_artifact`, "at #, property 'failed_scenarios' is required". With it, a text
   or a line of a verification has no format character (Unicode category Cf) other than
   U+200C and U+200D, as in the questions format.
+- A verification has a sixth member, `criteria_version`, required: the number of the
+  version of the acceptance criteria that the verification checked, an integer of at
+  least 1, whose criterion ids `matrix` and `not_verified` use. The copy of qory's
+  verification format moves to the contract's current one, so a push of a verification
+  without `criteria_version` is `422` `invalid_artifact`, "at #, property
+  'criteria_version' is required", and one with a value that is not an integer of at
+  least 1 is refused at `#/criteria_version`.
 - The standard artifact type `explainer` is now `walkthrough`, a document of one Markdown
   file of up to 1 MiB. A run's push of `explainer`, or a template that lists `explainer`
   by name alone, fails, as with any type that is not standard.
@@ -3126,7 +3202,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   a value that leaves out `security` but not `registry` stops the boot too. To leave out a
   feature, also leave out every feature that needs it, as in `all-factory,workflow_model`,
   or list the features you want.
-- When a run escalates, the work item page shows the block “What the run needs from
+- When a run escalates, the work item page shows the block “What Qory needs from
   you”, with one numbered item for each point: the run's sentence on what is wrong or
   missing, then what you can do, “Answer question 4.”, with “question 4” linked to the
   **Questions** tab, or “Run another round.” A stop cause that has a fix, such as
@@ -3264,7 +3340,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   “Workflows that pick no machine type run on this one. The people who run this Qory
   Apiary add machine types.” On Workspace types it reads “New workspaces of this type
   start with this default. Add machine types in Instance settings › Machine types.”
-- The stage form and a member's read-only panel show Inputs, Sequence, Outputs, and Gate in
+- The stage form shows Inputs, Sequence, Outputs, and Gate in
   separate boxes, and each workflow's machine type opens from its row. A machine type that
   a save refuses shows an error on its row.
 - The software workspace type's default stages and texts come from the Qory harness that
@@ -3805,12 +3881,30 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+<!-- feature: workflow_model -->
+- After a member answers an escalation of a stage, a return key there has its full
+  `limit` again: only the returns after the answer count. Before, after **Move back** from
+  a return limit, the next run that asked for changes escalated again at once.
+- **Run another round** on an escalation in a loop starts the loop again at round 1,
+  with its full rounds, also after a run that stopped on a fault in Qory. Before, the
+  loop ran one more round and escalated again.
+- Answers that resolve an escalation in a loop start the loop at round 1 too, and after
+  **Accept as it is** in a loop, a failed output check starts that loop again at round 1.
+  Before, both counted on from the rounds the loop had run.
+- In a loop, a run of Explore whose take in has a proposal, or that pushes `passed`,
+  leaves the loop, as `passed` from any other workflow does. Before, Explore in a loop
+  ran every round and then escalated at the round limit.
+<!-- /feature -->
 - The run diagnostics of a paused run match the diagnostics contract, copied at
   integrations bbb853a0, which accepts the state `paused`.
 - A run that continues a stopped run is created when it is queued: its `created_at` is the
   time it was queued, not the stopped run's, so its page no longer shows the stopped run's
   wait before it started. It keeps the stopped run's place in the queue.
 <!-- feature: factory -->
+- A work item's questions are numbered in the order they were asked, the same in every
+  frame, and each frame lists them in that order. Before, with no open question,
+  decisions were numbered before answered questions, so a question showed another
+  number than an option that named it.
 - A work item whose change request was sent can be taken in again into another workspace
   of the organisation. Before, the take in again failed with a server error. A reply or
   failure report from the adapter is now stored on the version wherever the work item is,
@@ -3920,10 +4014,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   for each such type.
 - A version or a verdict that a session of a shared run sent, and that arrived after the
   run's next session started, has the workflow of the session that sent it.
-- A failed output check or Run another round that starts a loop again counts as that loop's
-  next round, so two loops that start each other again stop at the loop's round limit.
+- A failed output check that starts a loop again counts as that loop's next round, so two
+  loops that start each other again stop at the round limit. Run another round starts the
+  loop at round 1.
 <!-- /feature -->
 <!-- feature: factory, workflow_model -->
+- On a work item's page, each Note field and each list of Request changes, Move back and an
+  escalation has the border and fill of the other fields, where it had none.
 - An exported `process.yaml` lists the standard artifact types every workspace has
   (`proposal`, `questions`, `review-comments` and `verdict`), so qory accepts a file whose
   stages output them.

@@ -1471,7 +1471,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
                "Attempt 3 (Run #{registered.number}) · 4 workflows · round 2 of 3 · ended without a verdict"
 
       assert next =~
-               ~r/^Attempt 4 \(Run #{latest.number}\) · 1 workflow · round 3 of 5 · running · started /
+               ~r/^Attempt 4 \(Run #{latest.number}\) · 1 workflow · round 1 of 5 · running · started /
     end
   end
 
@@ -2615,7 +2615,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert untimed(capture) == "capture-demos · ended without a verdict"
     end
 
-    test "a run at its round limit reads the limit as the round: round 4 of 4", %{
+    test "Run another round at the round limit starts the loop again: round 1 of 3", %{
       conn: conn,
       scope: scope
     } do
@@ -2649,7 +2649,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
       line = Enum.find(fold_rows(view), &(&1 =~ "(Run #{latest.number})"))
 
-      assert line =~ "(Run #{latest.number}) · 1 workflow · round 4 of 4 · running"
+      assert line =~ "(Run #{latest.number}) · 1 workflow · round 1 of 3 · running"
     end
   end
 

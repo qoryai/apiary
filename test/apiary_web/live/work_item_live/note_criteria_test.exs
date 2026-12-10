@@ -727,6 +727,36 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       refute has_element?(view, "#{select} option[selected]")
     end
 
+    test "Move back's list on the escalated stage itself: the hint names the next run",
+         %{conn: conn, scope: scope} do
+      # Build's workflow returns to Build once; its second changes-requested escalates at
+      # the return limit, and Move back's list opens on Build, where the criteria are locked.
+      process!(scope, %{
+        "sequence" => [
+          %{"workflow" => "plan-the-build", "return" => %{"stage" => @build, "limit" => 1}}
+        ]
+      })
+
+      changes = %{"verdict" => "changes-requested"}
+      work_item = at_build!(scope, criteria_document(), changes)
+      work_item = end_run(work_item, fn run, _registered -> json!(run, "verdict", changes) end)
+      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      id = "work-item-stage-escalation-criteria"
+
+      assert has_element?(
+               view,
+               "#work-item-stage-escalation-stage option[value='#{@build}'][selected]",
+               "Build, from the start"
+             )
+
+      assert has_element?(view, "##{id}-hint", @hint)
+
+      escalation_change!(view, %{"stage" => @explore})
+      assert has_element?(view, "##{id}-hint", @from_build)
+    end
+
     test "the note and the ticks stay when Move back's list changes",
          %{conn: conn, scope: scope} do
       work_item = escalated!(scope)
@@ -819,6 +849,41 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
       assert has_element?(view, "#work-item-stage-escalation-note")
       refute has_element?(view, "#work-item-stage-escalation-criteria")
+    end
+  end
+
+  # The note and the list have the classes of the standard fields (`CoreComponents.input/1`,
+  # `type="textarea"` and `type="select"`): a bare textarea or select has no border and no
+  # fill.
+  describe "the note's and the list's fields" do
+    test "an escalation's note and Move back's list", %{conn: conn, scope: scope} do
+      work_item = escalated!(scope, nil)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert has_element?(view, "textarea#work-item-stage-escalation-note.textarea.textarea-sm")
+      assert has_element?(view, "select#work-item-stage-escalation-stage.select.select-sm")
+    end
+
+    test "Request changes' list and note, and the note's error", %{conn: conn, scope: scope} do
+      work_item = at_gate!(scope, nil)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      view |> element("#work-item-stage-gate-ask-changes") |> render_click()
+      assert has_element?(view, "select#work-item-stage-gate-changes-version.select.select-sm")
+      id = "work-item-stage-gate-changes-note"
+      assert has_element?(view, "textarea##{id}.textarea.textarea-sm")
+      refute has_element?(view, "##{id}.input-error")
+
+      view |> form("#work-item-stage-gate-changes", %{"note" => ""}) |> render_submit()
+      assert has_element?(view, "textarea##{id}.textarea.textarea-sm.input-error")
+    end
+
+    test "Move back's list and note", %{conn: conn, scope: scope} do
+      work_item = waiting_inputs!(scope, nil)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert has_element?(view, "select#work-item-stage-move-stage.select.select-sm")
+      assert has_element?(view, "textarea#work-item-stage-move-note.textarea.textarea-sm")
     end
   end
 
@@ -1337,9 +1402,11 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       work_item = reload(work_item)
       assert %WorkItem{stage_id: @verify, stage_state: :running} = work_item
 
-      # The approval of Build closed the note: the run reads it no more.
+      # An accept stays for the take in: Verify's run reads it, with no ticks.
       escalation = Repo.get!(Escalation, escalation_id)
-      refute Enum.any?(Stages.notes(work_item), &(&1.id == escalation.public_id))
+
+      assert [%{resolution: :accept, criteria: []}] =
+               Enum.filter(Stages.notes(work_item), &(&1.id == escalation.public_id))
     end
   end
 
@@ -1911,12 +1978,19 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
              )
     end
 
-    test "a stop on the workspace's harness counts its round, as before", %{scope: scope} do
+    test "after a stop on the workspace's harness, Another round starts the loop at round 1 too",
+         %{scope: scope} do
       work_item = looped_round!(scope, :workspace)
 
-      # Round 2 asked for changes: the loop's 2 rounds are used up.
-      assert %WorkItem{stage_id: @build, stage_state: :escalated} = work_item
-      assert %Escalation{cause: :round_limit} = escalation!(work_item)
+      # The member answered the escalation: round 1 ran again and asked for changes, so
+      # round 2 runs.
+      assert %WorkItem{stage_id: @build, stage_state: :running} = work_item
+      assert %{round: 2} = newest_run(work_item)
+
+      refute Repo.exists?(
+               from e in Escalation,
+                 where: e.work_item_id == ^work_item.id and e.cause == :round_limit
+             )
     end
 
     test "the Work items list reads Paused for a paused stage", %{conn: conn, scope: scope} do
@@ -2070,7 +2144,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert row =~ "plan-the-build · round 1 · stopped"
     end
 
-    # At Explore, the stage card and the block "What the run needs from you" are the same
+    # At Explore, the stage card and the block "What Qory needs from you" are the same
     # as at a later stage, on the Explore tab: the same rule pauses it.
     test "at Explore, on Qory's harness: a pause line and Run another round",
          %{conn: conn, scope: scope} do

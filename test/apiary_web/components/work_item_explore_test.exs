@@ -2074,7 +2074,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       )
     end
 
-    test "the frames: the open questions in the form, then the answered ones folded by stage" do
+    test "the frames: the open questions in the form, then the answered ones folded" do
       html = questions_tab([])
       open = "#work-item-questions-open"
       answered = "#work-item-questions-answered"
@@ -2088,10 +2088,11 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       # No heading inside the open frame: the frame's heading says Open questions.
       assert texts(html, "#{open} h3") == []
 
-      # Answered: the answered and the withdrawn question, each folded to one line, in
-      # one group, Explore.
+      # Answered: the answered and the withdrawn question, each folded to one line with
+      # its stage, Explore, and no group headings.
       assert text(html, "#{answered}-h") == "Answered questions"
-      assert texts(html, "#{answered} h3") == ["Explore"]
+      assert texts(html, "#{answered} h3") == []
+      assert texts(html, "#{answered}-list summary > .text-muted") == ["Explore", "Explore"]
 
       assert attr(html, "#{answered}-list details", "id") == [
                "work-item-questions-question-1",
@@ -2101,8 +2102,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert attr(html, "#{answered}-list details", "open") == []
 
       assert texts(html, "#{answered}-list summary") == [
-               "1. Which currency should the PDF show? The order's currency",
-               "4. Is the old template still used? Withdrawn"
+               "1. Which currency should the PDF show? Explore The order's currency",
+               "4. Is the old template still used? Explore Withdrawn"
              ]
 
       q = "#work-item-questions-question"
@@ -2164,7 +2165,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
                "Check the questions and your answers, then click Run another round of Verify again. The questions changed after the page showed them, so no answer was sent."
     end
 
-    test "a stage's group is under its name, in the process order; no stage card has Explore" do
+    test "answered questions: one list in the order asked, each with its stage's name" do
       stages = [%{id: "st_a", name: "Shape"}, %{id: "st_b", name: "Verify"}]
 
       html =
@@ -2179,10 +2180,17 @@ defmodule ApiaryWeb.WorkItemExploreTest do
           ]
         )
 
-      assert texts(html, "#work-item-questions-answered h3") == ["Shape", "Verify"]
+      assert count(html, "#work-item-questions-answered h3") == 0
 
-      assert attr(html, "#work-item-questions-answered-group-0 + div > details", "id") ==
-               ["work-item-questions-question-2", "work-item-questions-question-3"]
+      assert attr(html, "#work-item-questions-answered-list .q-xp-closed > details", "id") == [
+               "work-item-questions-question-1",
+               "work-item-questions-question-2",
+               "work-item-questions-question-3"
+             ]
+
+      # A stage the process no longer has reads as the fallback's, Shape.
+      assert texts(html, "#work-item-questions-answered-list summary > .text-muted") ==
+               ["Verify", "Shape", "Shape"]
 
       assert "Asked in Verify, Run 41" in texts(html, "#work-item-questions-question-1 .q-xp-by")
     end
@@ -4382,17 +4390,16 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       end
     end
 
-    test "a run's questions: the title and the line by the count, and by whether the answers show" do
+    test "a run's questions: the title by the count and by whether the answers show, and no line that repeats the attempt above" do
       unanswered = run1_answered() |> Map.merge(%{answered_by: nil, answered_at: nil})
       one = Map.put(unanswered, :questions, [hd(questions())])
 
-      for {r, title, line} <- [
-            {one, "Question", "Attempt 1 (Run 13) wrote this question."},
-            {unanswered, "Questions", "Attempt 1 (Run 13) wrote these questions."},
+      for {r, title} <- [
+            {one, "Question"},
+            {unanswered, "Questions"},
             {Map.put(run1_answered(), :questions, [hd(questions(@answers))]),
-             "Question and answer", "Attempt 1 (Run 13) wrote this question."},
-            {run1_answered(), "Questions and answers",
-             "Attempt 1 (Run 13) wrote these questions."}
+             "Question and answer"},
+            {run1_answered(), "Questions and answers"}
           ] do
         take_in = %{
           taken_in_by: @dana,
@@ -4410,7 +4417,11 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
         body = "#work-item-explore-take-ins-1-13-body"
         assert text(html, "#{body}-h") == title
-        assert text(html, "#{body} .q-xp-cap") == line
+
+        # The run's line above already reads "Attempt 1 (Run 13)".
+        assert text(html, "#work-item-explore-take-ins-1-13 b") == "Attempt 1 (Run 13)"
+        assert texts(html, "#{body} .q-xp-cap") == []
+        refute html =~ ~r/wrote (this question|these questions)/
       end
     end
   end

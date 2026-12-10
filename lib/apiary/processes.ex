@@ -180,7 +180,7 @@ defmodule Apiary.Processes do
   schema refuses, with the schema's keyword as `detail`; `:duplicate_stage_id` and
   `:duplicate_stage_name` for the second stage with an id or a name another stage has
   (names compared trimmed and without case); `:return_not_earlier` for a workflow entry's
-  `return` whose stage is not one before the entry's stage; `:condition_input` for a condition
+  `return` whose stage is neither one before the entry's stage nor the entry's stage; `:condition_input` for a condition
   `{input: T}`, or `{input: T, changed: true}`, in `when` or `unless` on a stage, an input,
   an output, a loop or a workflow entry, where `T` is no output of an earlier stage, with
   `T` as `detail`;
@@ -455,10 +455,10 @@ defmodule Apiary.Processes do
   end
 
   # The return key of each workflow entry (choice 10) is set to a stage before the
-  # entry's stage; a key in a loop's body fails the schema.
+  # entry's stage, or to the entry's stage; a key in a loop's body fails the schema.
   defp returns_not_earlier(stages) do
     for {stage, index} <- Enum.with_index(stages),
-        earlier = MapSet.new(Enum.take(stages, index), & &1["id"]),
+        earlier = MapSet.new(Enum.take(stages, index + 1), & &1["id"]),
         {%{"return" => %{"stage" => stage_id}}, at} <- Enum.with_index(stage["sequence"] || []),
         not MapSet.member?(earlier, stage_id),
         do: %{

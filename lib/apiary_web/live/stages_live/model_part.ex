@@ -220,16 +220,20 @@ defmodule ApiaryWeb.StagesLive.ModelPart do
 
   @doc """
   The line under Provider while the provider of `entry` serves no runtime of the
-  catalogue (`ApiaryWeb.ModelTiers.no_runtime_line/1`); nil for any other provider, and
-  for none.
+  catalogue (`ApiaryWeb.ModelTiers.no_runtime_line/2`); nil for any other provider, and
+  for none. A reader who may not change the choice (`editable` false in `model`) reads the fact
+  with no step to take.
   """
   @spec no_runtime(map, map | nil) :: String.t() | nil
   def no_runtime(_model, nil), do: nil
 
   def no_runtime(model, entry) do
     case entry_of(model, entry) do
-      %{no_runtime: true, title: title} -> ModelTiers.no_runtime_line(title)
-      _fits -> nil
+      %{no_runtime: true, title: title} ->
+        ModelTiers.no_runtime_line(title, Map.get(model, :editable, true))
+
+      _fits ->
+        nil
     end
   end
 

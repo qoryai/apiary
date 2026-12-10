@@ -264,7 +264,7 @@ place:
   run's line, its red button is that one: every other is plain until it closes, and opening
   one closes the others. Where the stage offers only another round (the run's verdict
   escalated, the run stopped or a check failed, with no switch, not paused, and every point
-  a `run_again` point with no fix), **Run another round** under the points of "What the run
+  a `run_again` point with no fix), **Run another round** under the points of "What Qory
   needs from you" is the filled button, and the card's **Start** or **Accept as it is** is
   plain, as Move back and Close are
   (`ApiaryWeb.WorkItemLive.StageComponents.another_round_first?/1`). Elsewhere, as at a
@@ -2990,12 +2990,12 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   A run that stopped with `harness_invalid` on a harness shared with every workspace
   pauses its stage: the fault is in Qory, not in the work item
   (`Apiary.Stages.StopCause.paused?/1`). A run a member cancelled does not pause it. "What
-  the run needs from you" then shows one line in place of the numbered point, "Paused: a
+  Qory needs from you" then shows one line in place of the numbered point, "Paused: a
   problem in Qory, not in this work item.", in every kind of workspace, and under it only
   **Run another round**: no note, no hint and no criteria. Its spend dialog has no note
   either, and the round carries none, even where a request sends one
-  (`Apiary.Stages.resolve_escalation/5`). That round runs the same round of a loop again,
-  so the fault uses up none of the loop's rounds and leads to no round limit. The stage's
+  (`Apiary.Stages.resolve_escalation/5`). That round starts the loop again at round 1,
+  with its full rounds, as Run another round does after any escalation. The stage's
   label on its card, in the page's head and in the Work items list reads Paused in place
   of "Waits for a person", and so does the workflow's entry on the work item's Executions
   tab. The run reads stopped in the list of its runs, as do a shared run's line and its
@@ -3169,7 +3169,7 @@ Executions tab use it.
 - **The column.** The stages lie top to bottom on a dotted ground (dots 20 px apart, the
   theme's text colour at 22 %), each a 360 px card with its name (18 px), its description
   where it has one (14 px, muted, plain text with its line breaks, wrapped and cut to
-  three lines, in full in its title; a read-only stage panel shows it whole), its
+  three lines, in full in its title and in the inspector's Description field), its
   workflows and loops (16 px; a loop is a dashed box inside the card, labelled with its
   rounds), its gate line and its alert lines, joined to the next card by an arrow. The
   cards are drawn at zoom 1; a pinch or the zoom buttons zoom from 0.75 to 1.5. You
@@ -3206,8 +3206,8 @@ Executions tab use it.
   "Workspace default (Standard)", with "Default (Standard)" also for a workflow set to
   `default`. A key that no type has is the first option's value, with its words, so a
   save keeps it; a value that breaks the key's pattern stays as one more option. A member
-  who cannot edit reads the default's words and a type's name, such as "Large", in Details
-  and in the stage's Sequence. Its hint on Workflows is "Workflows that
+  who cannot edit gets both selects with the same value and options, disabled, and the
+  Details form sends no change. Its hint on Workflows is "Workflows that
   pick no machine type run on this one. The people who run this Qory Apiary add machine
   types."; on Workspace types, "New workspaces of this type start with this default. Add
   machine types in Instance settings › Machine types.", with a link. The page exists
@@ -3219,10 +3219,16 @@ Executions tab use it.
   from it use it.", and "Gates that list people export as all members." follows it when a
   gate of the current version lists people. The file has each machine type key as the
   version has it, with no line about it.
-- **The inspector.** A stage's form has fields for the stage's name and description. A
-  member's read-only panel has the stage's name and, when the stage has one, its
-  description. Both then have four boxes (`sect/1`, `q-sect-side`) in the order a stage
-  works: Inputs, Sequence, Outputs and Gate.
+- **The inspector.** A stage's form has fields for the stage's name and description, then
+  four boxes (`sect/1`, `q-sect-side`) in the order a stage works: Inputs, Sequence,
+  Outputs and Gate.
+  A member who cannot edit the process (`process.edit`) gets the same inspector: the same
+  boxes, rows, folds and lines, with the same values. Every field is disabled, as a time
+  limit is for whoever `time_limit.edit` refuses. The heading is the stage's name, such as
+  "Explore", where an editor's is "Edit Explore". There is no **Remove**, no **Add** button, no **Save time limit** or
+  **Save model choice**, and a fold's line has no **Change** or **Close**; the line still
+  opens the fold. The form sends no change event, and the page refuses each edit event
+  from a member.
   Each workflow is a row with its name, then one line in a native `<details>`: **Machine
   type: Workspace default (Standard)**, ending in **Change**, or **Close** while open. Its
   fields stay in the form while closed. A refused machine type shows on that line while
@@ -3345,10 +3351,21 @@ Workspace settings › Workflows does.
   canvas has `data-follow` and draws each new `data-view`, which the page sends only
   when the view changed, also after a reconnect; the page pushes no `"stages:view"`.
 
+## A work item's questions
+
+A question's number is its place in the order the questions were asked
+(`Apiary.WorkItems.ExploreView`), the same on every tab, and every frame lists its rows in
+that order, so the numbers read 1, 2, 3 from the top. In the frame **Open questions**, the
+decisions of the stage that waits sit among the open questions; each run of decisions keeps
+its heading **Decisions**. The frame **Answered questions** on the Questions tab is one list
+in the order asked, with no groups: each row shows the name of its stage as a short muted
+label after the question, the stage of the run that asked it or reopened it last
+("Explore" with no stage card).
+
 ## Notes to a stage's next run
 
 A note that goes to a stage's next run is written in **Request changes** at the gate, in
-**Move back** while a stage waits for inputs, and under the points of "What the run needs
+**Move back** while a stage waits for inputs, and under the points of "What Qory needs
 from you" while a stage waits for a person, but for a paused stage, which has no note (a
 run that stopped on a fault in Qory, above). Under **Note**, each of these forms has the
 group "Criteria this note changes" where the criteria are locked and the work item has
@@ -3360,7 +3377,8 @@ the forms nor the spend dialog show the group. The stage is the one whose run re
 note last: for Move back while a stage waits for inputs, the stage picked in its list, so
 the group shows again when the list changes, with the note and the ticks kept; for Request
 changes, the current stage; for an escalation's note, also with its Move back, the
-escalated stage. That note stays open until the escalated stage is approved, so runs of
+escalated stage. That note stays open until the escalated stage is approved, or, for an
+escalation a member accepted, until the take in ends, so runs of
 the stage it moves back to and of each stage after it may read it first, and the escalated
 stage is the last stage to read it. A request that sends ticks where the group is not
 shown keeps none. The group is a `<fieldset>` with that `<legend>`, a hint, and one
@@ -3380,7 +3398,11 @@ starts in. The form of Request changes reads its hint as its dialog does, with a
 escalation's card has one note for all its acts, and its hint follows the stage that Move
 back's list shows: the stage picked in it, else the stage it opens on, the return's stage
 or the nearest earlier stage (`ApiaryWeb.WorkItemLive.Workflow.move_back_target/2`, which
-the line under Move back follows too). A Move back enters that stage as a person's move
+the line under Move back follows too). Where the return of a return limit names the
+escalated stage, the list starts with that stage, "Build, from the start", picked; a Move
+back to it enters the stage again at its first entry, where the criteria are locked when
+the boxes show, so the hint reads "The next run can change only the criteria you tick.
+Tick none if your note changes no criterion." A Move back enters that stage as a person's move
 and runs it, so the hint reads that stage's lock from the process, with no other read, and
 a change of the note or of the ticks leaves it as it is. The hint holds for the other acts
 too: Run another round starts its run in the escalated stage, and Accept as it is starts
@@ -3396,6 +3418,35 @@ the spend dialog, the dialog shows the group again under its note, with the boxe
 as on the page, and its ticks are the ones the act keeps. The ticks go to the next run
 with the note (`criteria` in the run API's `notes`), until a run of the stage ends with a
 result, and never beyond the take in they were written in.
+
+## What Qory changed, on the gate card
+
+At a gate, the stage card lists under its outputs what runs changed since the last
+approval by a person at a gate with a person, of any stage of the take in, under the
+heading "What Qory changed" (`ApiaryWeb.WorkItemLive.GateChanges.note/1`). An approval at
+a gate `none` does not count, also where a member's **Accept as it is** wrote it. A run counts when its run of the queue was
+made after that approval, a withdrawn approval included. With no such approval in the take
+in, every run of the take in counts. A run a member cancelled counts for nothing
+(`Apiary.Stages.runs_since_approval/1`). So a later stage's gate does not list again a
+change a member approved at an earlier gate.
+
+A run records each change as a decided question whose `decision.changed` names the kind
+of change, such as `criterion` or `already_met`: any kind a module names, lower-case
+letters, digits and `_`. Each change has one line, the record's sentence, the decision's
+`reason`, such as "AC-3 was already met.". Where the question's `about` is an item of the
+acceptance criteria whose text or check differs between the version a person approved last
+and the newest version, "Earlier:" and "New:" follow (`GateChanges.compare/2`). Qory Apiary
+reads no kind's value: a kind it does not know shows as the others do, and the card has no
+words of its own for any kind. Each line links to the decision's row in the Decisions frame on the tab of the stage whose
+run made it, `#work-item-tab-decisions-decision-<n>`, or
+`#work-item-explore-decisions-decision-<n>` on Explore's tab, `n` the question's number.
+Every reader sees the same list. With no change, the card shows nothing.
+
+A record, of any kind, links the version of the output its `about` names that its run
+pushed, as a person's note links a version (`Apiary.Explore.Questions.linked/1`).
+Such a version is a change: later runs read it in place of the approved one, and Approve
+at the next gate records it beside the gate's versions (`Apiary.Stages.gate_frames/3`). A
+version a run made with no record or note linking it is not recorded.
 
 ## Words
 

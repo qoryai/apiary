@@ -11,7 +11,12 @@ defmodule Apiary.Artifacts.Version do
   # characters. `withdrawn` is true for a withdrawal, a run's version with no files that
   # withdraws its artifact's name (`Apiary.Artifacts.withdraw/4`), false for every other.
   # `decision_id` is the id of the person's note that asked for the version, `gd_…` or
-  # `es_…` (`Apiary.Stages.Notes`), nil for none. `workflow` is the workflow of the run's
+  # `es_…` (`Apiary.Stages.Notes`), nil for none. `linked`, read and not stored, is true
+  # for a run's version that a change record links: a decided question of the run that
+  # recorded what it changed (`Apiary.Explore.Questions.linked/1`, set by
+  # `Apiary.Artifacts.list/1`); such a version counts as a change, as one with a
+  # `decision_id` does; nil where the questions file could not be read, so the
+  # change records are not known. `workflow` is the workflow of the run's
   # session that sent the push (`Apiary.Artifacts.push/5`) or the withdrawal
   # (`Apiary.Artifacts.withdraw/4`), found by the option `:session`
   # (`Apiary.Stages.session_workflow/2`); nil for a person's version, for a run with no
@@ -70,6 +75,7 @@ defmodule Apiary.Artifacts.Version do
     field :note, :string
     field :withdrawn, :boolean, default: false
     field :decision_id, :string
+    field :linked, :boolean, virtual: true, default: false
     field :workflow, :string
     field :delivery, Ecto.Enum, values: [:sent, :delivered, :failed]
     field :delivery_reply, :map

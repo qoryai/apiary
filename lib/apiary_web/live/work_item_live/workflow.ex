@@ -34,6 +34,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   @moduledoc false
 
   use ApiaryWeb, :verified_routes
+  use Gettext, backend: ApiaryWeb.Gettext
 
   import Ecto.Query, only: [from: 2]
 
@@ -44,7 +45,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   alias Apiary.Runs.{Cancel, Run}
   alias Apiary.Stages.{Approvers, Points, Runner}
   alias Apiary.WorkItems.{ExploreView, WorkItem}
-  alias ApiaryWeb.{People, RunPaths, SourceComponents}
+  alias ApiaryWeb.{People, RunPaths}
   alias ApiaryWeb.WorkItemLive.{GateChanges, StageComponents, View}
 
   @states Apiary.Processes.Version.stage_states()
@@ -174,7 +175,16 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       skips: records.skips,
       # The stages the runner passed over whole in the take in (`Apiary.Stages.stage_skips/1`).
       stage_skips: records.stage_skips,
-      notes: Enum.map(Stages.notes(row), &note(&1, all)),
+      # An accept with no note is not shown; a move with no note still shows as Moved.
+      # Once the last stage is done no run follows, so an accept, which stays in the
+      # run's notes for the whole take in, is not listed.
+      notes:
+        for(
+          n <- Stages.notes(row),
+          not silent_accept?(n),
+          not (accept?(n) and last_done?(state, at, all)),
+          do: note(n, all)
+        ),
       inputs: Enum.map(get(status, :inputs) || [], &input/1),
       outputs: outputs,
       escalation:
@@ -577,6 +587,18 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     Enum.find(runs, &(is_binary(id) and &1.id == id))
   end
 
+  # An escalation a member accepted with no note: the run reads it, the page lists nothing.
+  defp silent_accept?(%{kind: :escalation, resolution: :accept, note: note}),
+    do: not is_binary(note)
+
+  defp silent_accept?(_note), do: false
+
+  defp accept?(note), do: match?(%{kind: :escalation, resolution: :accept}, note)
+
+  # Whether the work item's last stage is done: no stage is left to run.
+  defp last_done?(:done, at, all) when is_integer(at), do: at == length(all) - 1
+  defp last_done?(_state, _at, _all), do: false
+
   # A note the next run reads, with the name of its stage in the version.
   defp note(note, stages) do
     %{
@@ -742,28 +764,52 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   @spec accept?(boolean, list) :: boolean
   def accept?(result, switch), do: result == true and switch == []
 
-  # move_back?/1 is whether the escalation card shows Move back: where the stage has an
-  # earlier stage (`earlier`), also beside a switch.
+  # move_back?/1 is whether the escalation card of `page` shows Move back: where its list
+  # has a stage (`back_options/1`), also beside a switch.
   @doc false
-  @spec move_back?(list) :: boolean
-  def move_back?(earlier), do: earlier != []
+  @spec move_back?(map) :: boolean
+  def move_back?(page), do: back_options(page) != []
+
+  # back_options/1 is the stages of the escalation card's Move back list, in its order,
+  # each `{stage, label}`: first the escalated stage, labelled "<Stage>, from the start",
+  # where the return of the escalation names it (`return_to`: an entry's return to its
+  # stage), then the earlier stages, nearest first. Empty with none.
+  @doc false
+  @spec back_options(map) :: [{map, String.t()}]
+  def back_options(%{earlier: earlier} = page) do
+    same =
+      if same_stage_return?(page),
+        do: [{page.stage, gettext("%{stage}, from the start", stage: page.stage.name)}],
+        else: []
+
+    same ++ Enum.map(Enum.reverse(earlier), &{&1, &1.name})
+  end
+
+  def back_options(_page), do: []
+
+  # Whether the return of the page's escalation names the escalated stage.
+  defp same_stage_return?(%{stage: %{id: id}} = page) when is_binary(id),
+    do: get(Map.get(page, :escalation) || %{}, :return_to) == id
+
+  defp same_stage_return?(_page), do: false
 
   # move_back_target/2 is the stage that the escalation card's Move back list shows, as
   # `{picked, stage}`: `picked`, the id the list marks selected, is the stage picked in it
-  # (`pick`) where it is an earlier stage, else the return's stage (`return_to` of the
-  # page's escalation); `stage` is that earlier stage of `page`, else the nearest one, the
-  # list's first option, which a browser shows where no option is selected; nil with no
-  # earlier stage. The line under Move back and the hint under the note's boxes both
-  # follow `stage`.
+  # (`pick`) where the list has it, else the return's stage (`return_to` of the page's
+  # escalation); `stage` is that stage of the list, else the list's first option, which a
+  # browser shows where no option is selected; nil with an empty list. The line under
+  # Move back and the hint under the note's boxes both follow `stage`.
   @doc false
   @spec move_back_target(map, String.t() | nil) :: {String.t() | nil, map | nil}
-  def move_back_target(%{earlier: earlier} = page, pick) do
+  def move_back_target(%{earlier: _earlier} = page, pick) do
+    stages = page |> back_options() |> Enum.map(&elem(&1, 0))
+
     picked =
-      if Enum.any?(earlier, &(&1.id == pick)),
+      if Enum.any?(stages, &(&1.id == pick)),
         do: pick,
         else: get(Map.get(page, :escalation) || %{}, :return_to)
 
-    {picked, Enum.find(earlier, &(&1.id == picked)) || List.last(earlier)}
+    {picked, Enum.find(stages, &(&1.id == picked)) || List.first(stages)}
   end
 
   def move_back_target(_page, _pick), do: {nil, nil}
@@ -777,34 +823,12 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     Enum.any?(get(get(stage, :gate) || %{}, :tracks) || [], &(&1 in declared))
   end
 
-  # The action of a return limit's point to the stage `to` (`Apiary.Stages.Points`), for
-  # the controls the card shows: the switch buttons by their labels and Move back, else
-  # Move back with the accept button where the card shows both, Start and the entry
-  # (`start`) or Accept as it is, else Move back alone. nil where the card shows neither a
-  # switch nor Move back.
-  defp return_action(to, %{switch: [_ | _] = switch}) do
-    labels = switch |> Enum.map(&StageComponents.switch_label/1) |> SourceComponents.joined(:or)
-    Points.return_action(to, {:switch, labels})
-  end
-
-  defp return_action(to, %{accept: accept, earlier: earlier} = controls) do
-    start = Map.get(controls, :start)
-
-    cond do
-      not move_back?(earlier) -> nil
-      accept and is_binary(start) -> Points.return_action(to, {:start, start})
-      accept -> Points.return_action(to, :accept)
-      true -> Points.return_action(to, :move_back)
-    end
-  end
-
-  # An escalation's points as the block "What the run needs from you" shows them: each
+  # An escalation's points as the block "What Qory needs from you" shows them: each
   # with its text, its action (`:answer` or `:run_again`) and, for `:answer`, the id of
   # its question; a `:run_again` point with its fix line, if any. A return limit's point
-  # has the action for the card's controls (`controls`, `return_action/2`), or only its
-  # count where the card shows neither a switch nor Move back (`worded/2`); where the card
-  # shows no Accept as it is, another point's `without_accept` fields replace those that
-  # pick it (`Apiary.Stages.Points`). A point without text is left out.
+  # is its count (`worded/2`); where the card shows no Accept as it is, another point's
+  # `without_accept` fields replace those that pick it (`Apiary.Stages.Points`). A point
+  # without text is left out.
   defp points(points, controls) when is_list(points) do
     for %{} = point <- points,
         point = worded(point, controls),
@@ -828,34 +852,40 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   defp points(_none, _controls), do: []
 
   # worded/2 is `point` (string keys, as stored) with the words for the card's controls
-  # `controls` (`%{accept:, switch:, earlier:}`): a return limit's point has the action
-  # for them (`return_action/2`), or, where the card shows neither a switch nor Move back,
-  # only its count of returns, with no action sentence; another point keeps its words,
-  # with its `without_accept` fields where the card shows no Accept as it is, and a round
-  # limit's fix with Start and the entry where the card shows them (`start`). For a reader
-  # who may not decide (`can_decide` false; true where `controls` has none), the sentence
-  # `approver_line` takes the place of a return limit's action and of a round limit's fix,
-  # and follows a failed check's fact (`undecided/2`).
+  # `controls` (`%{accept:, switch:, earlier:}`): a return limit's point is its count of
+  # returns alone (`return_count/1`); another point keeps its words, with its
+  # `without_accept` fields where the card shows no Accept as it is, and a round limit's
+  # fix with Start and the entry where the card shows them (`start`). For a reader who
+  # may not decide (`can_decide` false; true where `controls` has none), the sentence
+  # `approver_line` comes before a return limit's count, takes the place of a round
+  # limit's fix, and follows a failed check's fact (`undecided/2`).
   @doc false
   @spec worded(map, map) :: map
   def worded(point, controls) do
     decides = Map.get(controls, :can_decide, true)
 
     case get(point, :return_stage) do
-      to when is_binary(to) and decides -> return_worded(point, return_action(to, controls))
-      to when is_binary(to) -> return_worded(point, controls.approver_line)
+      to when is_binary(to) and decides -> return_count(point)
+      to when is_binary(to) -> undecided_return(point, controls.approver_line)
       _other when decides -> without_accept(point, controls.accept, Map.get(controls, :start))
       _other -> undecided(point, controls.approver_line)
     end
   end
 
-  defp return_worded(point, nil) do
-    point
-    |> Map.put("text", get(point, :fix))
-    |> Map.delete("fix")
+  # A return limit's point is its count alone. One stored before the count was the text
+  # has the action as its text and the count as its fix: the count takes the text's place.
+  defp return_count(point) do
+    case get(point, :fix) do
+      fix when is_binary(fix) -> point |> Map.put("text", fix) |> Map.delete("fix")
+      _none -> point
+    end
   end
 
-  defp return_worded(point, text), do: Map.put(point, "text", text)
+  # For a reader who may not decide, who decides comes first, then the count.
+  defp undecided_return(point, line) do
+    count = return_count(point)
+    Map.merge(count, %{"text" => line, "fix" => get(count, :text)})
+  end
 
   defp without_accept(point, false, _start) do
     case get(point, :without_accept) do
@@ -1191,10 +1221,11 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   defp checked({:resolve, {:switch, _track}, _note}, _page), do: {:error, :invalid}
 
-  defp checked({:resolve, {:move_back, id}, _note} = action, page), do: back(action, id, page)
+  defp checked({:resolve, {:move_back, id}, _note} = action, page),
+    do: back(action, id, page, back?(page, id))
 
   # A person's move resolves the escalation as a move back.
-  defp checked({:move, id, _note} = action, page), do: back(action, id, page)
+  defp checked({:move, id, _note} = action, page), do: back(action, id, page, earlier?(page, id))
 
   defp checked({:request_changes, _note, nil} = action, _page), do: {:ok, action}
 
@@ -1211,11 +1242,11 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   defp checked(action, _page), do: {:ok, action}
 
-  # A move back: to an earlier stage of the version, `:not_earlier` for a later one, and
-  # `:unknown_stage` for a stage the version does not have.
-  defp back(action, id, page) do
+  # A move back: to a stage it may go to (`allowed`), `:not_earlier` for another stage of
+  # the version, and `:unknown_stage` for a stage the version does not have.
+  defp back(action, id, page, allowed) do
     cond do
-      earlier?(page, id) -> {:ok, action}
+      allowed -> {:ok, action}
       Enum.any?(page.stages, &(&1.id == id)) -> {:error, :not_earlier}
       true -> {:error, :unknown_stage}
     end
@@ -1223,10 +1254,16 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   @doc false
   # earlier?/2 is whether `id` is a stage before the work item's stage, as `page` lists
-  # them (`earlier`): the only stage a move back goes to.
+  # them (`earlier`): the only stage a person's move goes back to.
   @spec earlier?(map, String.t()) :: boolean
   def earlier?(%{earlier: earlier}, id), do: Enum.any?(earlier, &(&1.id == id))
   def earlier?(_page, _id), do: false
+
+  @doc false
+  # back?/2 is whether an escalation's Move back may go to `id`: a stage of the card's list
+  # (`back_options/1`), an earlier stage or the escalated stage its return names.
+  @spec back?(map, String.t()) :: boolean
+  def back?(page, id), do: Enum.any?(back_options(page), fn {stage, _label} -> stage.id == id end)
 
   @doc false
   # check/2 reads again whether the harness lists the workflows of the work item's stage

@@ -366,6 +366,7 @@ defmodule Apiary.WorkItems.Moves do
           | :owner
           | :not_taken
           | :comment_too_long
+          | :store_unavailable
           | {:no_workflow, String.t()}
           | {:taken, WorkItem.t()}
           | Ecto.Changeset.t()

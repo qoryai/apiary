@@ -103,6 +103,32 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       assert %DispatchRun{workflow: "capture-demo"} = newest_run(work_item)
     end
 
+    test "an accept with no note is left off the page's notes; one with a note is listed", %{
+      conn: conn,
+      scope: scope
+    } do
+      silent = case_one!(scope)
+
+      {:ok, _started} =
+        Stages.resolve_escalation(scope, silent, :accept, nil, expect_stage: silent.stage_id)
+
+      # The next run reads the accept; the page lists nothing for it.
+      assert [%{kind: :escalation, resolution: :accept, note: nil}] = Stages.notes(silent)
+      {:ok, view, _html} = live(conn, page(scope, silent.number))
+      assert texts(view, "#work-item-notes li") == []
+
+      noted = case_one!(scope)
+
+      {:ok, _started} =
+        Stages.resolve_escalation(scope, noted, :accept, "Any time before the start.",
+          expect_stage: noted.stage_id
+        )
+
+      {:ok, view, _html} = live(conn, page(scope, noted.number))
+      assert [_accept] = texts(view, "#work-item-notes li")
+      assert has_element?(view, "#work-item-notes", "Any time before the start.")
+    end
+
     test "3. the next entry is a loop: Start implement-the-change, the loop's first workflow",
          %{conn: conn, scope: scope} do
       work_item = case_two!(scope)
@@ -175,9 +201,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       refute render(view) =~ @accept
 
       assert texts(view, "#work-item-needs-points li") == [
-               "Pick Move back to return the work item to Shape once more, or pick Start " <>
-                 "implement-the-change. Build's run asked for changes again after 1 return " <>
-                 "to Shape, the most that Build allows.",
+               "Went back 1 time, the limit.",
                "The spec does not say who gets the court when two members wait for it."
              ]
 
@@ -305,7 +329,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
   end
 
   # The ids of the filled (primary) buttons of the work item's stage card and of the block
-  # "What the run needs from you".
+  # "What Qory needs from you".
   defp filled(view) do
     view
     |> render()

@@ -97,7 +97,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   The current stage in the rail: its name, its state and round, then what the state
   needs. Waiting for inputs lists each missing required input with Add, and Move back;
   waiting for answers links to the questions on the current stage's tab, and to the block
-  "What the run needs from you" while an escalation waits too; waiting for a workflow names
+  "What Qory needs from you" while an escalation waits too; waiting for a workflow names
   the workflow the harness no longer declares; escalated shows the escalation card; at the
   gate shows the gate card.
   """
@@ -134,7 +134,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   attr :needs_path, :string,
     default: "#work-item-needs",
-    doc: "where the block \"What the run needs from you\" is (`needs_block/1`)"
+    doc: "where the block \"What Qory needs from you\" is (`needs_block/1`)"
 
   attr :note_criteria, :list,
     default: [],
@@ -155,6 +155,11 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :plain, :boolean,
     default: false,
     doc: "whether its filled button is plain: while a red confirmation on the page is open"
+
+  attr :note, :list,
+    default: [],
+    doc:
+      "at the gate, what runs changed since the last approval by a member at any gate (`ApiaryWeb.WorkItemLive.GateChanges.note_lines/4`)"
 
   def stage_card(assigns) do
     ~H"""
@@ -197,6 +202,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         pick={@pick}
         note_draft={@note_draft}
         plain={@plain}
+        note={@note}
       />
     </section>
     """
@@ -310,6 +316,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :pick, :string, default: nil
   attr :note_draft, :map, default: %{note: nil, ticked: []}
   attr :plain, :boolean, default: false
+  attr :note, :list, default: []
 
   defp stage_body(%{page: %{state: :running}} = assigns) do
     assigns =
@@ -420,6 +427,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       note_criteria={@note_criteria}
       note_locked_from={@note_locked_from}
       plain={@plain}
+      note={@note}
     />
     """
   end
@@ -463,6 +471,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :note_criteria, :list, default: []
   attr :note_locked_from, :string, default: nil
   attr :plain, :boolean, default: false
+  attr :note, :list, default: []
 
   defp gate_card(assigns) do
     shown = assigns.page |> shown_outputs() |> Enum.flat_map(&named_rows/1) |> by_scenario()
@@ -584,6 +593,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         unchanged={@criteria.unchanged}
         mark={@criteria.mark}
       />
+      <GateChanges.note id={"#{@id}-note"} lines={@note} />
       <.needs
         :if={@page.missing_outputs != [] and not @page.confirm_gate}
         id={@id}
@@ -632,7 +642,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         <input type="hidden" name="number" value={@number} />
         <input type="hidden" name="seen" value={@page.stage.id} />
         <label for={"#{@id}-changes-version"}>{gettext("About")}</label>
-        <select id={"#{@id}-changes-version"} name="version">
+        <select id={"#{@id}-changes-version"} name="version" class="select select-sm">
           <option value="">{gettext("The whole stage")}</option>
           <option :for={output <- @versions} value={output.version_id}>
             {version_words(output.type, output.name, output.version)}
@@ -897,7 +907,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   attr :plain, :boolean, default: false
 
   # The escalation in the rail: one line, "Waits for you: N points", where the block is on
-  # another tab, which links to the block "What the run needs from you" (`needs_block/1`),
+  # another tab, which links to the block "What Qory needs from you" (`needs_block/1`),
   # none for a paused stage, whose block has a pause line in place of points; the run it
   # came from, and Accept as it is (only where `Workflow.accept?/2` is true: with a result,
   # with no required output missing where the accept takes the stage to its gate, and with
@@ -985,15 +995,15 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
             {accept_label(@escalation.start)}
           </.button>
         </div>
-        <div :if={Workflow.move_back?(@page.earlier)} class="q-wi-acts flex-wrap">
-          <label for={"#{@id}-stage"} class="sr-only">{gettext("Earlier stage")}</label>
-          <select id={"#{@id}-stage"} name="stage">
+        <div :if={Workflow.move_back?(@page)} class="q-wi-acts flex-wrap">
+          <label for={"#{@id}-stage"} class="sr-only">{gettext("Stage to return to")}</label>
+          <select id={"#{@id}-stage"} name="stage" class="select select-sm w-auto">
             <option
-              :for={stage <- Enum.reverse(@page.earlier)}
+              :for={{stage, label} <- Workflow.back_options(@page)}
               value={stage.id}
               selected={stage.id == @picked}
             >
-              {stage.name}
+              {label}
             </option>
           </select>
           <.button id={"#{@id}-move"} type="submit" name="how" value="move_back">
@@ -1019,7 +1029,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # another_round_first?/1 is whether an escalated stage offers only another round: the
   # run's verdict escalated, the run stopped, or a check failed (cause `escalate`,
   # `run_stopped` or `check_failed`), with no switch offered, not paused, and every point
-  # is `run_again` with no fix line. Then Run another round in the block "What the run
+  # is `run_again` with no fix line. Then Run another round in the block "What Qory
   # needs from you" is the page's one filled button, and the card's accept (Accept as it
   # is, or Start and the entry) is a plain one, as Move back and Close are. Elsewhere, as
   # where a round or return limit's fix line names the card's buttons, the card's accept
@@ -1053,7 +1063,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   def card_filled?(_page, _asking), do: false
 
-  # block_filled?/1 is whether Run another round of the block "What the run needs from
+  # block_filled?/1 is whether Run another round of the block "What Qory needs from
   # you" (`needs_block/1`) is filled: for a reader who may decide, where the stage offers
   # only another round.
   @doc false
@@ -1145,11 +1155,12 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     )
   end
 
-  ## What the run needs from you
+  ## What Qory needs from you
 
   @doc """
-  The block "What the run needs from you": the points of the stage's open escalation, one
-  numbered sentence each. An `answer` point is followed by "Answer question N.", with
+  The block "What Qory needs from you": the points of the stage's open escalation, one
+  numbered sentence each, those that name a question in the order of the questions'
+  numbers (`by_question/1`). An `answer` point is followed by "Answer question N.", with
   "question N" linked to the question on the Questions tab; a `run_again` point by its fix
   line where it has one, and by nothing otherwise. While the stage is escalated, a reader
   who may decide finds the note field and Run another round under the points; they belong
@@ -1205,10 +1216,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     assigns =
       assign(assigns,
         points:
-          Enum.map(
-            (assigns.page.escalation || %{points: []}).points,
-            &Map.put(&1, :number, numbers[&1.question])
-          ),
+          (assigns.page.escalation || %{points: []}).points
+          |> Enum.map(&Map.put(&1, :number, numbers[&1.question]))
+          |> by_question(),
         form: assigns.page.state == :escalated and assigns.page.can_decide,
         form_id: "work-item-stage-escalation-form",
         field: "work-item-stage-escalation"
@@ -1225,7 +1235,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     <section id={@id} class={["q-xp-frame q-xp-needs", @class]} aria-labelledby={"#{@id}-h"}>
       <div class="q-xp-frame-h">
         <.icon name="hero-flag-micro" class="q-xp-frame-i size-4" />
-        <h2 id={"#{@id}-h"} class="q-xp-frame-t">{gettext("What the run needs from you")}</h2>
+        <h2 id={"#{@id}-h"} class="q-xp-frame-t">{gettext("What Qory needs from you")}</h2>
       </div>
       <div class="q-xp-body q-xp-needs-body">
         <%!-- Where a switch is offered, the outputs of the run come first, then the points,
@@ -1284,6 +1294,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         id={"#{@field}-note"}
         name="note"
         rows="2"
+        class="textarea textarea-sm"
         maxlength={note_units()}
         form={@form_id}
         phx-debounce="blur"
@@ -1320,6 +1331,23 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       </p>
     </div>
     """
+  end
+
+  # The points in the order the block lists them: the points that name a question the tabs
+  # number take the places those points have, in the order of the questions' numbers, two
+  # of one question in the order the run wrote them; every other point keeps its place. So
+  # "Answer question 2." comes before "Answer question 3." whatever order the run wrote.
+  # The stored points and the run API keep the run's order.
+  defp by_question(points) do
+    numbered? = &match?(%{action: :answer, number: n} when is_integer(n), &1)
+    sorted = points |> Enum.filter(numbered?) |> Enum.sort_by(& &1.number)
+
+    {listed, []} =
+      Enum.map_reduce(points, sorted, fn point, rest ->
+        if numbered?.(point), do: {hd(rest), tl(rest)}, else: {point, rest}
+      end)
+
+    listed
   end
 
   attr :point, :map, required: true
@@ -1413,7 +1441,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       <input type="hidden" name="number" value={@number} />
       <input type="hidden" name="seen" value={@page.stage.id} />
       <label for={"#{@id}-stage"}>{gettext("Move back to")}</label>
-      <select id={"#{@id}-stage"} name="stage">
+      <select id={"#{@id}-stage"} name="stage" class="select select-sm">
         <option
           :for={stage <- Enum.reverse(@page.earlier)}
           value={stage.id}
@@ -1444,6 +1472,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       id={@id}
       name="note"
       rows="2"
+      class={["textarea textarea-sm", @error && "input-error"]}
       maxlength={@units}
       aria-describedby={@error && "#{@id}-error"}
       aria-invalid={@error && "true"}

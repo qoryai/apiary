@@ -1273,7 +1273,7 @@ defmodule Apiary.ArtifactsTest do
       verification = Apiary.StagesFixtures.verification_document()
       failed = %{"scenario" => "scenario-2", "cause" => "The total stays at 40."}
 
-      # The list is empty when no scenario failed; with the list the root has 5 members.
+      # The list is empty when no scenario failed; with the list the root has 6 members.
       assert verification["failed_scenarios"] == []
       assert {:ok, _version} = push.(verification)
       assert {:ok, _version} = push.(%{verification | "failed_scenarios" => [failed]})
@@ -1287,6 +1287,30 @@ defmodule Apiary.ArtifactsTest do
           ] do
         assert {:error, {:invalid, {:schema, 0, %{path: ^path}}}} = push.(document),
                inspect(document["failed_scenarios"])
+      end
+    end
+
+    test "takes a verification's criteria_version, an integer of at least 1",
+         %{run: run} = context do
+      push = fn document ->
+        Artifacts.push({:run, run}, context.work_item, "verification", [
+          Apiary.StagesFixtures.json_file("verification", document)
+        ])
+      end
+
+      verification = Apiary.StagesFixtures.verification_document()
+      assert verification["criteria_version"] == 1
+      assert {:ok, _version} = push.(verification)
+      assert {:ok, _version} = push.(%{verification | "criteria_version" => 12})
+
+      for {document, path} <- [
+            {Map.delete(verification, "criteria_version"), "#"},
+            {%{verification | "criteria_version" => "1"}, "#/criteria_version"},
+            {%{verification | "criteria_version" => 1.5}, "#/criteria_version"},
+            {%{verification | "criteria_version" => 0}, "#/criteria_version"}
+          ] do
+        assert {:error, {:invalid, {:schema, 0, %{path: ^path}}}} = push.(document),
+               inspect(document["criteria_version"])
       end
     end
 

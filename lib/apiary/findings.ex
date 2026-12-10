@@ -417,8 +417,9 @@ defmodule Apiary.Findings do
   transaction (`Apiary.Stages.findings_closed/1`): a stage that waits at a gate `none`
   and owns no open blocking finding and no open finding that needs approval passes it.
   Where the store cannot read a file that the check reads or the pass sends,
-  `Apiary.Stages.VerdictUnreadable` or `Apiary.Stages.DeliveryUnreadable` raises and
-  nothing is written.
+  `Apiary.Stages.VerdictUnreadable`, `Apiary.Stages.QuestionsUnreadable` (the newest
+  questions, whose change records say which versions the pass approves) or
+  `Apiary.Stages.DeliveryUnreadable` raises and nothing is written.
   """
   @spec post(WorkItem.t(), map, map) ::
           {:ok, %{created: [{String.t(), String.t()}], open_blocking: [{String.t(), integer}]}}

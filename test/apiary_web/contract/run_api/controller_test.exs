@@ -589,10 +589,59 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       decide!(ctx, :move, escalation_id: escalation.id, to_stage_id: @explore)
       decide!(ctx, :move, note: "Back to Explore.")
 
-      assert [%{"kind" => "escalation", "note" => "Start again."}, %{"kind" => "move"} = move] =
+      assert [
+               %{"kind" => "escalation", "note" => "Start again."} = moved_back,
+               %{"kind" => "move"} = move
+             ] =
                json_response(read(ctx, "/work-item"), 200)["notes"]
 
       assert move["note"] == "Back to Explore."
+      refute Map.has_key?(moved_back, "resolution")
+    end
+
+    test "lists an escalation a member accepted, with resolution accepted, with its note or none",
+         ctx do
+      place!(ctx)
+      work_item = Repo.get!(WorkItem, ctx.work_item.id)
+
+      accepted = fn note, at ->
+        Repo.insert!(%Apiary.Stages.Escalation{
+          organisation_id: work_item.organisation_id,
+          workspace_id: work_item.workspace_id,
+          work_item_id: work_item.id,
+          process_version_id: Apiary.Processes.version_for(work_item).id,
+          stage_id: @explore,
+          round: 1,
+          cause: :escalate,
+          points: [],
+          resolution: :accept,
+          note: note,
+          resolved_by_id: ctx.scope.user.id,
+          resolved_at: at,
+          inserted_at: at
+        })
+      end
+
+      # Both in the work item's take in: an accept from before it is not listed.
+      now = DateTime.utc_now()
+      %{public_id: silent} = accepted.(nil, now)
+      %{public_id: noted} = accepted.("Good enough for now.", DateTime.add(now, 1, :second))
+
+      assert [
+               %{
+                 "id" => ^silent,
+                 "kind" => "escalation",
+                 "resolution" => "accepted",
+                 "note" => nil,
+                 "criteria" => []
+               },
+               %{
+                 "id" => ^noted,
+                 "kind" => "escalation",
+                 "resolution" => "accepted",
+                 "note" => "Good enough for now."
+               }
+             ] = json_response(read(ctx, "/work-item"), 200)["notes"]
     end
 
     test "lists, after a switch of track, the escalation in the notes and not the switch", ctx do
@@ -3158,6 +3207,24 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
     defp unreadable!(%{files: [file]}) do
       {:ok, path} = Apiary.Artifacts.open_file(file)
       File.rm!(path)
+    end
+
+    test "GET artifacts and GET work-item are 503 while the questions file cannot be read",
+         ctx do
+      place!(ctx)
+      {questions, _review_comments, _answer, _comment} = given!(ctx)
+
+      for path <- ["/artifacts", "/work-item"], do: assert(read(ctx, path).status == 200)
+
+      # No read can tell which versions a change record links, so none names an approved
+      # version or an input.
+      unreadable!(questions)
+
+      for path <- ["/artifacts", "/work-item"] do
+        conn = read(ctx, path)
+        assert signed_answer?(conn)
+        assert %{"error" => "unavailable"} = json_response(conn, 503)
+      end
     end
 
     test "stores an answer's and a comment's id; a file that cannot be read is 503", ctx do

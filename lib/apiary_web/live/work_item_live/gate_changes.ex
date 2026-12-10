@@ -393,26 +393,7 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
             <span class="font-semibold">{VerifyTab.shown_id(change.id)}</span>
             · <span id={"#{@id}-#{change.id}-mark"} class="text-warning">{@mark}</span>
           </p>
-          <p :if={change.kind == :check} id={"#{@id}-#{change.id}-text"}>
-            <span class="font-semibold">{gettext("Text:")}</span> {change.new}
-          </p>
-          <p :if={change.kind != :check} id={"#{@id}-#{change.id}-earlier"}>
-            <span class="font-semibold">{gettext("Earlier:")}</span>
-            {change.earlier || gettext("none. This criterion is new.")}
-          </p>
-          <p :if={change.kind != :check} id={"#{@id}-#{change.id}-new"}>
-            <span class="font-semibold">{gettext("New:")}</span>
-            {if change.kind == :removed,
-              do: gettext("Removed. Reason: %{reason}", reason: change.reason),
-              else: change.new}
-          </p>
-          <p :if={change.earlier_check} id={"#{@id}-#{change.id}-earlier-check"}>
-            <span class="font-semibold">{gettext("Earlier check:")}</span>
-            {change.earlier_check}
-          </p>
-          <p :if={change.new_check} id={"#{@id}-#{change.id}-new-check"}>
-            <span class="font-semibold">{gettext("New check:")}</span> {change.new_check}
-          </p>
+          <.texts id={"#{@id}-#{change.id}"} change={change} />
         </li>
       </ul>
       <p :if={@unchanged != []} id={"#{@id}-unchanged"} class="text-xs opacity-70">
@@ -420,6 +401,112 @@ defmodule ApiaryWeb.WorkItemLive.GateChanges do
           ids: @unchanged |> Enum.map(&VerifyTab.shown_id/1) |> words_list()
         )}
       </p>
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :change, :map, required: true, doc: "a change of `compare/2`"
+
+  # The earlier and new text of a changed, added or removed criterion and, where its check
+  # changed, its earlier and new check; for a change of the check alone, the text and the
+  # two checks.
+  defp texts(assigns) do
+    ~H"""
+    <p :if={@change.kind == :check} id={"#{@id}-text"}>
+      <span class="font-semibold">{gettext("Text:")}</span> {@change.new}
+    </p>
+    <p :if={@change.kind != :check} id={"#{@id}-earlier"}>
+      <span class="font-semibold">{gettext("Earlier:")}</span>
+      {@change.earlier || gettext("none. This criterion is new.")}
+    </p>
+    <p :if={@change.kind != :check} id={"#{@id}-new"}>
+      <span class="font-semibold">{gettext("New:")}</span>
+      {if @change.kind == :removed,
+        do: gettext("Removed. Reason: %{reason}", reason: @change.reason),
+        else: @change.new}
+    </p>
+    <p :if={@change.earlier_check} id={"#{@id}-earlier-check"}>
+      <span class="font-semibold">{gettext("Earlier check:")}</span>
+      {@change.earlier_check}
+    </p>
+    <p :if={@change.new_check} id={"#{@id}-new-check"}>
+      <span class="font-semibold">{gettext("New check:")}</span> {@change.new_check}
+    </p>
+    """
+  end
+
+  ## The note
+
+  @doc false
+  # note_lines/4 is the lines of the gate card's list of changes (`note/1`): one for each
+  # question of `questions`, the page's questions, with a decision that a run of `runs`
+  # made (`Apiary.Stages.runs_since_approval/1`) and that records a change
+  # (`decision.changed`, any kind), in the questions' order. A line is `%{number:, text:,
+  # path:, change:}`: the question's number; the record's sentence, the decision's
+  # `reason`; `path.(question)`, the address of the decision's row, nil for none; and,
+  # where the question's `about` is an item of an acceptance criteria artifact that
+  # `compared` has a change of, that item's change, else nil. `compared` is the changes
+  # of each acceptance criteria artifact (`compare/2`'s `changes`) by the artifact's
+  # name, so a record about one artifact never shows a criterion of another. Nothing here
+  # reads the kind's value, so a kind a module adds shows as the others do.
+  @spec note_lines(
+          [map],
+          MapSet.t(pos_integer),
+          %{String.t() => [map]},
+          (map -> String.t() | nil)
+        ) :: [map]
+  def note_lines(questions, runs, compared, path) do
+    for %{decision: %{changed: kind, run: run, reason: reason}} = question <- questions,
+        is_binary(kind),
+        question.state in [:decided, :answered],
+        MapSet.member?(runs, run) do
+      %{
+        number: question.number,
+        text: reason,
+        path: path.(question),
+        change: about_change(question, compared)
+      }
+    end
+  end
+
+  defp about_change(
+         %{about: %{"type" => "acceptance-criteria", "name" => name, "item" => item}},
+         compared
+       )
+       when is_binary(item),
+       do: compared |> Map.get(name, []) |> Enum.find(&(&1.id == item))
+
+  defp about_change(_question, _compared), do: nil
+
+  attr :id, :string, required: true
+  attr :lines, :list, required: true, doc: "`note_lines/4`"
+
+  @doc false
+  # note/1 is the gate card's list of what runs changed since the last approval by a
+  # member, under its outputs: one line for each change, linked to the decision's row on
+  # the tab of the stage whose run made it, a criterion's with its earlier and new text.
+  # Nothing where there is no change. Every reader sees the same list.
+  def note(assigns) do
+    ~H"""
+    <div :if={@lines != []} id={@id} class="flex flex-col gap-2">
+      <h3 class="text-sm font-semibold">{gettext("What Qory changed")}</h3>
+      <ul id={"#{@id}-list"} class="flex flex-col gap-2">
+        <li :for={line <- @lines} id={"#{@id}-#{line.number}"} class="flex flex-col">
+          <p>
+            <.link
+              :if={line.path}
+              id={"#{@id}-#{line.number}-link"}
+              patch={line.path}
+              class="text-accent"
+            >
+              {line.text}
+            </.link>
+            <span :if={!line.path}>{line.text}</span>
+          </p>
+          <.texts :if={line.change} id={"#{@id}-#{line.number}"} change={line.change} />
+        </li>
+      </ul>
     </div>
     """
   end

@@ -290,7 +290,9 @@ Returns `200` with the work item snapshot:
 - `inputs` contains each input of the current stage with the version that the gate of
   the stage that made it approved; `version` is null when there is none. A person's
   change to an approved output comes first. A change is a version that has a `decision`
-  (`POST artifacts`), in any stage, that no approval lists, and whose number is higher
+  (`POST artifacts`), or that a run pushed and a decided question of that run records
+  (with a `decision.changed`, `about` naming the output, in the newest
+  `questions`), in any stage, that no approval lists, and whose number is higher
   than that of every version of its artifact that an approval lists. A withdrawal, a
   version of a withdrawn name and a version by a run that a member cancelled are never a
   change. Each name's change is
@@ -315,17 +317,20 @@ Returns `200` with the work item snapshot:
   twice counts by its newer move. An entry is left out when an input above it already has
   that version. The key `from` is present on these entries, and no approval lists such
   a version, unless it has a `decision`: then it is a change.
-- After a run of a stage returns the work item to an earlier stage (the `return` key of a
-  workflow entry), `inputs` ends with the newest `verdict` and then the newest
-  `verification` that the returning run made, in any of its sessions or before a pause
-  that it continues, each as
+- After a run of a stage returns the work item to an earlier stage or to the same stage (the
+  `return` key of a workflow entry), or a member picks **Move back** on an escalation of a
+  run, `inputs` ends with the newest `verdict` and then the newest
+  `verification` that the returning or escalated run made, in any of its sessions or
+  before a pause that it continues, each as
   `{"type": "verdict", "required": false, "version": {"id": "av_...", "number": 2},
   "from": "return"}`. A type with no such version has no entry, and an entry is left out
   when an input above it already has that version. The entries last until the gate of the
   stage that the work item returned to passes again (an approval of that stage) or the
   work item leaves that stage by a move, after the return; a Request changes at its gate
-  and a decision in another stage end nothing. A later return lists the newer versions. No
-  approval lists them, and `notes` does not.
+  and a decision in another stage end nothing. A later return or Move back lists the newer
+  versions. No approval lists them, and `notes` does not. A Move back counts no return,
+  but it meets `{feedback: new}` in the stage it enters, as a return does, with or
+  without a note.
 - `outputs` contains each output of the current stage with the version its gate shows
   and its check: `passed`, `missing` or `not_checked`. The version is the newest one
   made in the stage, or a higher-numbered version of that artifact that a person's
@@ -354,12 +359,14 @@ Returns `200` with the work item snapshot:
   `artifact_version_id`; `move`, a
   move of the work item out of the stage `stage_id`, not one that resolves an escalation
   (a move back or a switch of track), which the escalation's entry stands for;
-  `escalation`, an escalation that a person resolved with a note; `answer`, an answer to a run's questions, a review comment
+  `escalation`, an escalation that a person resolved with a note, or that a member
+  accepted, with or without a note, which has `resolution` `"accepted"` (no other note has
+  `resolution`); `answer`, an answer to a run's questions, a review comment
   on Explore's proposal or a reply to one, whose `stage_id` is null when the run it was
   given at has no stage; or `check`, the Exists
   checks of the stage `stage_id` that failed and started another round, with one line
   per missing output type in `note`. `by` is the person, null for `check`; `note` is the
-  text; `at` is the time it was written, or for an escalation the time it was resolved.
+  text, null for an accepted escalation with none; `at` is the time it was written, or for an escalation the time it was resolved.
   `criteria` is present on every `request_changes`, `move` and `escalation` note, and on
   no other kind: the ids of the acceptance criteria that the note changes, as the person
   ticked them under the note, in the order of the criteria. Each id was a criterion with
@@ -390,8 +397,10 @@ Returns `200` with the work item snapshot:
   it again, the new answer is a new note with a new id, and its `at` is the time of the
   new answer; the earlier answer keeps its id and its `at`. An unanswered question has
   no note.
-  `notes` contains only open notes. A note closes once the stage `stage_id` has an
-  approval after `at`, and a `move` once the stage it moved to has one: a member's, or
+  `notes` contains only open notes. An accepted escalation stays open for every later
+  run of its take in, in any stage, so a run does not raise again what the member
+  accepted; a later take in does not get it. Any other note closes once the stage
+  `stage_id` has an approval after `at`, and a `move` once the stage it moved to has one: a member's, or
   the automatic approval of a gate `none`. An `answer` whose `stage_id` is null stays
   open. A move that resolves an open escalation is one `move` note, with no
   `escalation` note. Two records are missing from before Qory Apiary kept them: a
@@ -421,9 +430,14 @@ Returns `200` with the work item snapshot:
   count is lower raises that count to the work item's highest number, so the workspace's
   numbers jump.
 - `run.workflow` and `run.round` are null for a run that has neither.
+- `stage.round` is 1 again when a loop of the stage starts after **Run another round**,
+  after answers that resolve an escalation, or after a failed check that follows an accept
+  in that loop.
 
 Errors: `410` `ticket_gone` when the ticket of a work item is no longer kept; `409`
-`inputs_invalid` when a value of the ticket breaks Explore's input rules.
+`inputs_invalid` when a value of the ticket breaks Explore's input rules; `503`
+`unavailable` while the newest `questions` file cannot be read, as no read can tell which
+version of an input a run's change record links.
 
 ## GET artifacts
 
@@ -461,11 +475,14 @@ Returns `200` with the index:
 }
 ```
 
-`approved_version` is the id of the newest version that a gate approved, or null for
-none; `newest_version` is the number of the newest version, leaving out versions by a
-run a member cancelled, and null when a run a member cancelled wrote every version.
+`approved_version` is the id of the version a run builds to: the name's change, a
+version that a person's note (`decision`) or a decided question of the run that pushed it
+(with a `decision.changed`) links and that no approval lists yet, as
+`inputs` in `GET work-item` reads it; else the newest version that a gate approved; null
+for none. `approvals` of each version still says who approved it; `newest_version` is
+the number of the newest version, leaving out versions by a run a member cancelled, and null when a run a member cancelled wrote every version.
 `changed_after_approval` is true when that newest version is
-newer than the approved one and was made in a stage other than the work item's stage.
+newer than the newest version a gate approved and was made in a stage other than the work item's stage.
 A version written by a run has
 `"writer": {"kind": "run", "run_id": "...", "workflow": "capture-demo"}`, with the
 `run_id` of the answer to the redemption of the run code. `workflow` is the name of the
@@ -500,10 +517,10 @@ delivered. When a member accepted the escalation that ended
 such a stage, the approval has the member in `by` and `automatic` false. `decision` is
 the id of the person's note that asked for the version (`POST artifacts`), and
 `decision_at` the time of that note, as `at` of the note in `GET work-item`; both are
-null for a version with none. While the newest `questions` file cannot be read,
-`decision_at` of a version whose `decision` is an `an_` id is null, and while the newest
-`review-comments` file cannot be read, that of an `rc_` id; so is the person who wrote
-that note. A gate `none` lists no version that has a `decision`.
+null for a version with none. While the newest `questions` file cannot be read, the
+answer is `503` `unavailable`, as no read can tell which versions a run's change record
+links. While the newest `review-comments` file cannot be read, `decision_at` of a
+version whose `decision` is an `rc_` id is null; so is the person who wrote that note. A gate `none` lists no version that has a `decision`.
 The next approval by a person at a gate lists the newest version of each name of each
 output type made in the stage, or a higher-numbered version of that name that a person's
 approval lists or that is a change, and beside them the change of each type that
@@ -629,8 +646,13 @@ Checks, in order, after the checks of every request:
    `verification.schema.json`, copied to `priv/schemas/artifacts/`); Qory Apiary reads
    no Markdown of either type. A criterion whose id an earlier criterion has is refused
    at its id, the fix first: "at #/criteria/2/id, give criterion 3 an id that no earlier
-   criterion has: ac-1 is taken". A verification has 5 members, each required:
-   `target_version`, `matrix`, `not_verified`, `failed_scenarios` and `model_families`.
+   criterion has: ac-1 is taken". A verification has 6 members, each required:
+   `target_version`, `criteria_version`, `matrix`, `not_verified`, `failed_scenarios` and
+   `model_families`. `criteria_version` is the number of the version of the acceptance
+   criteria that the verification checked, an integer of at least 1, and the criterion ids
+   of `matrix` and `not_verified` are ids of that version. A verification without it is
+   refused as "at #, property 'criteria_version' is required", and one with a value that
+   is not an integer of at least 1 at `#/criteria_version`.
    `failed_scenarios` lists each demo scenario that failed, with the cause, such as
    `{"scenario": "scenario-2", "cause": "The total stays at 40."}`, and is `[]` when none
    failed. A verification without it is refused as "at #, property 'failed_scenarios' is
@@ -990,8 +1012,10 @@ The body, at most 64 KiB:
   whatever the verdict: their number, then the id and the `point` of each, such as "f3: The
   total is wrong.", followed by the finding's `fix` where it has one, on the same line,
   each run of white space in it one space and a full stop added where it has no sentence
-  end, blocking ones first, of at most 20. At the limit of a `return`, the escalation has
-  one point with the id and the `point` of each of them, in place of the verdict's points.
+  end, blocking ones first, of at most 20. At the limit of a `return`, the escalation's
+  first point is the count of returns alone, "Went back 2 times, the limit.", or "Went
+  back 3 times." where the count is past the entry's `limit`, and then a point with the id and the `point` of each of them, in place of the
+  verdict's points.
   The stage runner writes these points, and the limit of one sentence and 500 characters
   below does not apply to them: with findings, the text of a round limit's point is more
   than one sentence and can be longer than 500 characters. With `passed`, a verdict has none.
@@ -1071,7 +1095,9 @@ Where the accept takes the stage to its gate, or the stage escalates again, the 
 **Accept as it is**. An accept that takes the stage to its gate, after the sequence's last
 entry, also needs every required output: while one has no version, the page shows no
 **Accept as it is**. `changes-requested` outside a loop goes on to the next entry, as
-`passed` does. In a loop, a run with no verdict runs the next workflow of the ring. A test
+`passed` does. In a loop, a run with no verdict runs the next workflow of the ring, except
+a run of Explore whose take in has a proposal, or that pushed `passed`: it leaves the loop,
+as `passed` does. A test
 work item's run needs no verdict. Nor does a run of Explore whose take in has a proposal,
 or that left open questions: Explore's result is its proposal or its questions. A run of
 Explore that pushes `passed` or `changes-requested` goes on to the stage's checks.

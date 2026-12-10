@@ -212,7 +212,7 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
       {"type", get(entry, :type)},
       {"name", get(entry, :name)},
       {"stage_id", get(entry, :stage_id)},
-      {"approved_version", get(entry, :approved_version)},
+      {"approved_version", get(entry, :run_version)},
       {"newest_version", newest_number(get(entry, :versions) || [])},
       {"changed_after_approval", get(entry, :changed_after_approval) == true},
       {"versions", Enum.map(get(entry, :versions) || [], &index_version(&1, context))}
@@ -293,7 +293,8 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   end
 
   # notes/1 is the open notes of the work item (`Apiary.Stages.notes/1`), oldest first: a
-  # request for changes, an escalation resolved with a note, a move, what a member gave
+  # request for changes, an escalation resolved with a note or accepted (`resolution`
+  # "accepted", with its note or null), a move, what a member gave
   # Explore (an answer, a review comment or a reply) and the gaps of failed checks that
   # started a round. `id` is the public id of the first three (`gd_…`, `es_…`), of an
   # answer to a question (`an_…`) and of the comment of Run another round that is not
@@ -315,6 +316,7 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
           {"by", by(note, context)},
           {"note", get(note, :note)}
         ] ++
+          resolution(note) ++
           criteria(note) ++
           [
             {"artifact_version_id", get(note, :artifact_version_id)},
@@ -325,6 +327,13 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
   end
 
   @criteria_kinds ~w(request_changes move escalation)
+
+  # An escalation that a member accepted has `resolution` "accepted"; no other note has it.
+  defp resolution(note) do
+    if get(note, :resolution) in [:accept, "accept"],
+      do: [{"resolution", "accepted"}],
+      else: []
+  end
 
   # The criteria of a note of a kind that has them (`notes/1`).
   defp criteria(note) do

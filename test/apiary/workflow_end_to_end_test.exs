@@ -18,9 +18,10 @@ defmodule Apiary.WorkflowEndToEndTest do
   #   4. A Build run pushes a walkthrough and gives `changes-requested`; the second round
   #      gives `passed`. The Exists check passes, and Build is at its gate.
   #   5. Dana requests changes; the next run stops, and Build escalates (`run_stopped`).
-  #      Dana runs another round with a note, and the next run reads the note.
+  #      Dana runs another round with a note, which starts the loop at round 1 again,
+  #      and the next run reads the note.
   #   6. That run gives `changes-requested`. Dana saves version 3 as a trial and assigns
-  #      the work item to it; the run queued for round 3 moves to version 3.
+  #      the work item to it; the run queued for round 2 moves to version 3.
   #
   # Test 7 drives steps 1 and 2, then step 7: Dana saves version 2, in which Build runs
   # capture-demo once, outside a loop. Build's run pushes a walkthrough and ends with no
@@ -435,8 +436,8 @@ defmodule Apiary.WorkflowEndToEndTest do
 
   # 5. Dana requests changes at Build's gate, pointing at the walkthrough: round 1 of the
   # loop runs again. That run stops with a failed exit and no verdict, and Build escalates
-  # with the cause `run_stopped`. Dana runs another round with a note; the next run reads
-  # both notes as work item data.
+  # with the cause `run_stopped`. Dana runs another round with a note, which starts the
+  # loop again at round 1; the next run reads both notes as work item data.
   defp step_5(ctx) do
     %{scope: scope} = ctx
     change_note = "Show a payment with two gift cards."
@@ -502,7 +503,7 @@ defmodule Apiary.WorkflowEndToEndTest do
       )
 
     work_item = reload(work_item)
-    assert_place(work_item, @build, :running, 2)
+    assert_place(work_item, @build, :running, 1)
 
     next = claim!(ctx)
     snapshot = json_response(read!(ctx, next, "/work-item"), 200)
@@ -511,10 +512,10 @@ defmodule Apiary.WorkflowEndToEndTest do
              "id" => next.run_id,
              "number" => next.number,
              "workflow" => "capture-demo",
-             "round" => 2
+             "round" => 1
            }
 
-    assert %{"round" => 2, "state" => "running"} = snapshot["stage"]
+    assert %{"round" => 1, "state" => "running"} = snapshot["stage"]
 
     assert [
              %{"kind" => "request_changes", "note" => ^change_note},
@@ -524,7 +525,7 @@ defmodule Apiary.WorkflowEndToEndTest do
     Map.merge(ctx, %{work_item: work_item, run: next})
   end
 
-  # 6. The run of round 2 gives `changes-requested`, so round 3 is queued. Dana saves
+  # 6. The run of round 1 gives `changes-requested`, so round 2 is queued. Dana saves
   # version 3 as a trial, with five rounds for Build's loop, and assigns the work item to
   # it: the work item keeps its place, and the queued run moves to version 3 with it,
   # while the ended runs keep version 2.
@@ -535,9 +536,9 @@ defmodule Apiary.WorkflowEndToEndTest do
     end_run!(ctx, run)
 
     work_item = reload(ctx.work_item)
-    assert_place(work_item, @build, :running, 3)
+    assert_place(work_item, @build, :running, 2)
     queued = newest_run(work_item)
-    assert %DispatchRun{state: :waiting, round: 3} = queued
+    assert %DispatchRun{state: :waiting, round: 2} = queued
     assert queued.process_version_id == ctx.v2.id
 
     {:ok, v3} =
@@ -550,17 +551,17 @@ defmodule Apiary.WorkflowEndToEndTest do
     assert assigned.process_version_id == v3.id
 
     work_item = reload(work_item)
-    assert_place(work_item, @build, :running, 3)
+    assert_place(work_item, @build, :running, 2)
     assert Repo.get!(DispatchRun, queued.id).process_version_id == v3.id
     assert Repo.get!(DispatchRun, run.dispatch_run_id).process_version_id == ctx.v2.id
 
-    assert %{version: %{number: 3}, round: 3, rounds: 5} = Stages.status(work_item, scope)
+    assert %{version: %{number: 3}, round: 2, rounds: 5} = Stages.status(work_item, scope)
 
     trial_run = claim!(ctx)
     assert trial_run.dispatch_run_id == queued.id
     snapshot = json_response(read!(ctx, trial_run, "/work-item"), 200)
 
-    assert %{"id" => @build, "round" => 3, "rounds" => 5, "state" => "running"} =
+    assert %{"id" => @build, "round" => 2, "rounds" => 5, "state" => "running"} =
              snapshot["stage"]
 
     ctx

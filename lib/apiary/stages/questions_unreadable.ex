@@ -8,6 +8,10 @@ defmodule Apiary.Stages.QuestionsUnreadable do
   # back and the lost-run check ends it again. A settle that raises rolls back, and the
   # settle sweep tries it again. A claim, a failed harness walk and a held run store the
   # end, and the stage sweep acts on it later (`Apiary.Stages.sweep/3`).
+  #
+  # Raised too where a gate `none` records its approval or a run fetches its inputs or
+  # the index of the artifacts and the change records of the questions cannot be read (`Apiary.Artifacts.list/1`): the
+  # approval's transaction rolls back, and the run API answers `unavailable`.
   @moduledoc false
 
   defexception message: "the newest questions of the work item cannot be read"

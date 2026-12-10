@@ -55,6 +55,23 @@ defmodule Apiary.Stages.PointsTest do
            ]
   end
 
+  test "past the limit, a round limit's point has the rounds that ran and no limit" do
+    assert Points.round_limit(4, 3) == [%{"text" => "4 rounds ran.", "action" => "run_again"}]
+    assert Points.round_limit(2, 1) == [%{"text" => "2 rounds ran.", "action" => "run_again"}]
+
+    assert [%{"text" => "4 rounds ran, and 2 review findings are still open. A. B."}] =
+             Points.round_limit(4, 3, ["A.", "B."])
+
+    assert [%{"text" => "2 rounds ran, and 1 review finding is still open. A.", "fix" => fix}] =
+             Points.round_limit(2, 1, ["A."])
+
+    assert fix == "Read the open finding, then pick Accept as it is or Run another round."
+
+    # At the limit the sentence has it.
+    assert [%{"text" => "3 of 3 rounds ran, and 1 review finding is still open. A."}] =
+             Points.round_limit(3, 3, ["A."])
+  end
+
   test "a round limit's point has its fix without Accept as it is" do
     assert [
              %{
@@ -95,28 +112,21 @@ defmodule Apiary.Stages.PointsTest do
              "Read the 2 open findings, then pick Start verify-a-ticket or Run another round."
   end
 
-  test "a return limit's point stores the action with Accept as it is, and its stage" do
-    assert [%{"text" => text, "return_stage" => "Build"} = point] =
-             Points.return_limit(2, "Verify", "Build")
+  test "a return limit's point is the count alone, with its stage" do
+    assert [%{"text" => "Went back 2 times, the limit.", "return_stage" => "Build"} = point] =
+             Points.return_limit(2, 2, "Build")
 
-    assert text ==
-             "Pick Move back to return the work item to Build once more, or pick Accept as it is."
-
+    refute Map.has_key?(point, "fix")
     refute Map.has_key?(point, "without_accept")
+
+    assert [%{"text" => "Went back 1 time, the limit."}] = Points.return_limit(1, 1, "Build")
   end
 
-  test "return_action/2 has the words of the controls the card shows" do
-    assert Points.return_action("Build", :accept) ==
-             "Pick Move back to return the work item to Build once more, or pick Accept as it is."
+  test "past the limit, a return limit's point has the returns and no limit" do
+    assert [%{"text" => "Went back 3 times.", "return_stage" => "Build"}] =
+             Points.return_limit(3, 2, "Build")
 
-    assert Points.return_action("Shape", {:start, "implement-the-change"}) ==
-             "Pick Move back to return the work item to Shape once more, or pick Start implement-the-change."
-
-    assert Points.return_action("Build", :move_back) ==
-             "Pick Move back to return the work item to Build once more."
-
-    assert Points.return_action("Build", {:switch, "Switch to Standard"}) ==
-             "Pick Switch to Standard, or pick Move back to return the work item to Build once more."
+    assert [%{"text" => "Went back 2 times."}] = Points.return_limit(2, 1, "Build")
   end
 
   test "failed checks are one point for each output type, with the type's words" do

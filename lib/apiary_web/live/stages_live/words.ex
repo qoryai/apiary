@@ -25,18 +25,6 @@ defmodule ApiaryWeb.StagesLive.Words do
 
   def gate_line(_stage, _people), do: gettext("Gate: a member approves")
 
-  # The gate under the heading Gate, in a member's read-only panel.
-  @doc false
-  def gate_value(%{"gate" => %{"kind" => "none"}}, _people), do: gettext("None")
-
-  def gate_value(%{"gate" => %{"approvers" => %{"members" => [id]}}}, people),
-    do: gettext("%{person} approves", person: person_first(people, id))
-
-  def gate_value(%{"gate" => %{"approvers" => %{"members" => ids}}}, people),
-    do: gettext("One of %{people} approves", people: people(people, ids))
-
-  def gate_value(_stage, _people), do: gettext("A member approves")
-
   # The name of the person with the user id `id`, or the words for one who left.
   @doc false
   def person(people, id), do: Map.get(people, id) || gettext("a former member")
@@ -143,22 +131,30 @@ defmodule ApiaryWeb.StagesLive.Words do
   defp put_returns(map, {name, limit}), do: Map.put(map, :returns, card_return(name, limit))
 
   # The stage that a workflow entry's return key is set to, by name, and the most returns,
-  # when the stage is before `stage` in the process document `doc`; nil for an entry with
-  # no key, with no document, and for a key to a stage that is not before it, which the
-  # editor shows as an error.
-  @doc false
-  def earlier_return(%{"return" => %{"stage" => id} = key}, stage, %{"stages" => stages}) do
+  # when the stage is before `stage` in the process document `doc`, or `{:this_stage,
+  # limit}` when it is `stage`; nil for an entry with no key, with no document, and for a
+  # key to a later or a removed stage, which the editor shows as an error.
+  defp earlier_return(%{"return" => %{"stage" => id} = key}, stage, %{"stages" => stages}) do
     earlier = Enum.take_while(stages, &(&1["id"] != stage["id"]))
 
-    case Enum.find(earlier, &(&1["id"] == id)) do
-      %{"name" => name} -> {name, Runner.returns_limit(key)}
-      nil -> nil
+    cond do
+      id == stage["id"] -> {:this_stage, Runner.returns_limit(key)}
+      named = Enum.find(earlier, &(&1["id"] == id)) -> {named["name"], Runner.returns_limit(key)}
+      true -> nil
     end
   end
 
-  def earlier_return(_entry, _stage, _doc), do: nil
+  defp earlier_return(_entry, _stage, _doc), do: nil
 
   # The line under a workflow on its card, and in the card's label.
+  defp card_return(:this_stage, limit),
+    do:
+      ngettext(
+        "Returns to this stage, from the start, at most %{count} time",
+        "Returns to this stage, from the start, at most %{count} times",
+        limit
+      )
+
   defp card_return(name, limit),
     do:
       ngettext(
@@ -415,11 +411,20 @@ defmodule ApiaryWeb.StagesLive.Words do
   # A workflow the harness does not list under `workflows` (spec addition 2): the red
   # cross's line. On the Workflows page, `:workspace` for a harness repository and
   # `:qory_workspace` for the Qory harness; `:qory` for the Qory harness on Instance
-  # settings › Workspace types.
+  # settings › Workspace types. On the Workflows page a reader who may not edit (`may`
+  # false) reads only what it means: the fix is the editor's.
   @doc false
-  def undeclared(stage_name, workflow, harness \\ :workspace)
+  def undeclared(stage_name, workflow, harness \\ :workspace, may \\ true)
 
-  def undeclared(stage_name, workflow, :workspace),
+  def undeclared(stage_name, workflow, harness, false)
+      when harness in [:workspace, :qory_workspace],
+      do:
+        gettext("%{stage} waits and starts no run: the harness does not list %{workflow}.",
+          stage: stage_name,
+          workflow: workflow
+        )
+
+  def undeclared(stage_name, workflow, :workspace, _may),
     do:
       gettext(
         "List %{workflow} under workflows in the harness's qory-stack.yaml, or choose another workflow for %{stage}. Until then, %{stage} waits and starts no run.",
@@ -427,7 +432,7 @@ defmodule ApiaryWeb.StagesLive.Words do
         workflow: workflow
       )
 
-  def undeclared(stage_name, workflow, :qory_workspace),
+  def undeclared(stage_name, workflow, :qory_workspace, _may),
     do:
       gettext(
         "Choose another workflow for %{stage}. To keep %{workflow}, change the harness in Workspace settings › Harness to one that lists it under workflows. The Qory harness does not list %{workflow}, so %{stage} waits and starts no run.",
@@ -435,7 +440,7 @@ defmodule ApiaryWeb.StagesLive.Words do
         workflow: workflow
       )
 
-  def undeclared(stage_name, workflow, :qory),
+  def undeclared(stage_name, workflow, :qory, _may),
     do:
       gettext(
         "Choose another workflow for %{stage}, or list %{workflow} in the harness of each workspace of this type. The Qory harness does not list %{workflow}. A workspace on the Qory harness waits at %{stage} once an owner or admin opens its Workflows page, or someone uses Check again on a work item.",
@@ -868,7 +873,7 @@ defmodule ApiaryWeb.StagesLive.Words do
         )
 
       error == :return_not_earlier ->
-        return_refused(stage)
+        return_refused()
 
       field == "name" ->
         gettext("Give every stage a name of 1 to 60 characters.")
@@ -959,33 +964,55 @@ defmodule ApiaryWeb.StagesLive.Words do
   @doc false
   def machine_refused, do: gettext("Choose a machine type from the list.")
 
-  # A workflow entry whose key no machine type has: the line of its closed row.
+  # A workflow entry whose key no machine type has: the line of its closed row. A reader
+  # who may not pick a type (`may` false) reads the fact alone.
   @doc false
-  def machine_missing_line(key),
+  def machine_missing_line(key, may \\ true)
+
+  def machine_missing_line(key, true),
     do: gettext("Pick a machine type: no type has the key %{key}.", key: key)
 
+  def machine_missing_line(key, false),
+    do: gettext("No machine type has the key %{key}.", key: key)
+
   # The same, in the notice beside its picker, after the bold "Pick a machine type for
-  # make-mockups.": where the key came from, and the type the runs start on, `fallback`,
-  # by name. `from_update` where the process came from an update from the harness.
+  # make-mockups.": where the key came from. `from_update` where the process came from an
+  # update from the harness. `machine_fallback/2` is the sentence after it.
   @doc false
-  def machine_missing(key, workflow, fallback, false),
+  def machine_missing(key, false),
     do:
       rich_gettext(
-        "The %{file} this workspace was made from sets %{setting}, and this Qory Apiary has no machine type with the key %{key}. Until you pick one, runs of %{workflow} start on the default type, %{fallback}.",
+        "The %{file} this workspace was made from sets %{setting}, and this Qory Apiary has no machine type with the key %{key}.",
         file: {:m, "process.yaml"},
         setting: {:m, "machine: " <> key},
-        key: {:m, key},
+        key: {:m, key}
+      )
+
+  def machine_missing(key, true),
+    do:
+      rich_gettext(
+        "The %{file} of the last update from the harness sets %{setting}, and this Qory Apiary has no machine type with the key %{key}.",
+        file: {:m, "process.yaml"},
+        setting: {:m, "machine: " <> key},
+        key: {:m, key}
+      )
+
+  # The notice's last sentence: the type the runs start on, `fallback`, by name. It is the
+  # whole notice for a reader who may not pick a type (`may` false), with no word of
+  # picking one.
+  @doc false
+  def machine_fallback(workflow, fallback, may \\ true)
+
+  def machine_fallback(workflow, fallback, true),
+    do:
+      gettext("Until you pick one, runs of %{workflow} start on the default type, %{fallback}.",
         workflow: workflow,
         fallback: fallback
       )
 
-  def machine_missing(key, workflow, fallback, true),
+  def machine_fallback(workflow, fallback, false),
     do:
-      rich_gettext(
-        "The %{file} of the last update from the harness sets %{setting}, and this Qory Apiary has no machine type with the key %{key}. Until you pick one, runs of %{workflow} start on the default type, %{fallback}.",
-        file: {:m, "process.yaml"},
-        setting: {:m, "machine: " <> key},
-        key: {:m, key},
+      gettext("Runs of %{workflow} start on the default type, %{fallback}.",
         workflow: workflow,
         fallback: fallback
       )
@@ -1022,11 +1049,10 @@ defmodule ApiaryWeb.StagesLive.Words do
   @doc false
   def returns_refused, do: gettext("Enter 1 to 10 returns.")
 
-  # A return key set to a stage that is not before the entry's stage `stage`, by name, or
-  # to a removed stage (choice 10): in the return field, and for a save that fails.
+  # A return key set to a stage after the entry's stage, or to a removed stage (choice
+  # 10): in the return field, and for a save that fails.
   @doc false
-  def return_refused(stage),
-    do: gettext("Pick a stage before %{stage} to return to.", stage: stage)
+  def return_refused, do: gettext("Pick this stage or an earlier one.")
 
   # A refusal that means the page was behind the versions: a trial dropped or made current
   # in another tab or by another person, or a version gone.

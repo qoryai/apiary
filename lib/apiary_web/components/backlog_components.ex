@@ -1087,8 +1087,8 @@ defmodule ApiaryWeb.BacklogComponents do
   # (`:not_found`, `:not_linked`), closed at its source, without a target or with one the
   # domain does not accept, taken in already, a person who may not take one in
   # (`ApiaryWeb.Access.reads_only/1`, `ApiaryWeb.Access.who_may/3`), a first stage with no
-  # workflow to start (`Apiary.Stages.take_in_version/1`), or a work item that was not
-  # saved.
+  # workflow to start (`Apiary.Stages.take_in_version/1`), an artifact store out of reach
+  # (`:store_unavailable`), or a work item that was not saved.
   @spec take_in_refused(term, Apiary.Accounts.Scope.t(), map) :: String.t()
   def take_in_refused(refusal, scope, %{integration: integration} = facts) do
     item = SourceComponents.item(facts[:item_noun])
@@ -1136,6 +1136,9 @@ defmodule ApiaryWeb.BacklogComponents do
 
       {:no_workflow, stage} ->
         no_workflow(stage)
+
+      :store_unavailable ->
+        ApiaryWeb.WorkItemComponents.store_error()
 
       _unsaved ->
         gettext("Qory Apiary could not save the work item, so the %{item} was not taken in.",
