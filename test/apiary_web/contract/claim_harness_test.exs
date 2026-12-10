@@ -805,6 +805,43 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
       assert {%{session_settings: nil}, []} = claimed(work_item)
     end
 
+    test "without shared_run, of a work item with a change request, has shared_run, and the claim keeps the run's one entry",
+         ctx do
+      build!(ctx, [%{"workflow" => "plan-the-build"}, %{"workflow" => "implement-changes"}], %{})
+      work_item = walked!(ctx, :read)
+      Apiary.DeliveryFixtures.change_request_fixture(work_item)
+
+      # The take in's run is Explore's, whose documents never have shared_run; any later
+      # run of the stage is not.
+      {1, _rows} =
+        Repo.update_all(
+          from(d in Apiary.Dispatches.DispatchRun, where: d.work_item_id == ^work_item.id),
+          set: [explore: false]
+        )
+
+      json = claim(ctx) |> stored()
+      documents = Jason.decode!(json)
+      valid!(documents)
+
+      assert %{"workflow" => "plan-the-build", "shared_run" => true} = documents
+
+      assert around_settings(json) ==
+               ~w(run_settings time_limit_minutes shared_run type_settings)
+
+      {run, sessions} = claimed(work_item)
+
+      assert run.session_settings == %{
+               "0" => %{
+                 "workflow" => "plan-the-build",
+                 "time_limit_minutes" => 180,
+                 "type_settings" => %{"full_suite" => false}
+               }
+             }
+
+      assert [%{sequence: 1, workflow: "plan-the-build", stage_entry: 0, forager_session: nil}] =
+               sessions
+    end
+
     test "without shared_run has full_suite for an entry with first_attempt of a write run",
          ctx do
       build!(ctx, [%{"workflow" => "plan-the-build", "first_attempt" => true}], %{})

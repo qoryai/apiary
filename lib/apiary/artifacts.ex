@@ -2072,6 +2072,7 @@ defmodule Apiary.Artifacts do
   defp sessions_query,
     do:
       from(s in Apiary.Stages.Session,
+        where: s.sequence >= 1,
         order_by: s.sequence,
         select:
           struct(s, [

@@ -463,24 +463,61 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
                Repo.get!(DispatchRun, ctx.dispatch_run.id)
     end
 
-    test "the contract's request before the first session is 400 on the body, and writes nothing",
+    test "the contract's requests before the first session get the claim's session, the same at a repeat",
          ctx do
-      stored = sessions(ctx)
       run = Repo.get!(DispatchRun, ctx.dispatch_run.id)
-      stage_state = reload(ctx.work_item).stage_state
+      placed = reload(ctx.work_item)
+      merged = "next-session-request/before-first-session-merged.json"
+      plain = "next-session-request/before-first-session.json"
 
-      body =
-        File.read!(Path.join(@run_fixtures, "next-session-request/before-first-session.json"))
-
-      assert %{"session" => 0, "state" => nil, "reason" => nil} = Jason.decode!(body)
-
-      conn = request(ctx, body)
+      conn = request(ctx, File.read!(Path.join(@run_fixtures, merged)))
       assert signed_answer?(conn)
-      assert %{"error" => "invalid_request", "names" => ["body"]} = json_response(conn, 400)
+      answer = json_response(conn, 200)
+      assert answer_valid?(answer)
+      assert %{"next" => "session", "session" => 1} = answer
+      assert answer["workflow"] == run.workflow
 
+      # Nothing steps: the run and the work item are as they were.
       assert Repo.get!(DispatchRun, ctx.dispatch_run.id) == run
+      assert reload(ctx.work_item) == placed
+
+      assert [{0, 0, _workflow, %{"next" => "session"}}, {1, nil, _first, nil}] = sessions(ctx)
+
+      assert %Session{base: "merged", base_version: "89abcdef0123456789abcdef0123456789abcdef"} =
+               Repo.get_by!(Session, dispatch_run_id: run.id, sequence: 0)
+
+      # A repeat, with other members too, gets the same bytes, also after a session ended.
+      stored = sessions(ctx)
+      assert request(ctx, File.read!(Path.join(@run_fixtures, plain))).resp_body == conn.resp_body
       assert sessions(ctx) == stored
-      assert reload(ctx.work_item).stage_state == stage_state
+
+      :ok = verdict!(ctx, "passed")
+      body = File.read!(Path.join(@run_fixtures, "next-session-request/succeeded-merged.json"))
+      assert %{"session" => 2} = Jason.decode!(body)
+      assert %{"next" => "session", "session" => 2} = json_response(request(ctx, body), 200)
+
+      assert %Session{draft_version: "0123456789abcdef0123456789abcdef01234567", base: "merged"} =
+               Repo.get_by!(Session, dispatch_run_id: run.id, sequence: 1)
+
+      assert request(ctx, File.read!(Path.join(@run_fixtures, plain))).resp_body == conn.resp_body
+    end
+
+    test "a request before the first session after a reported session, never answered, is 409 session_mismatch",
+         ctx do
+      :ok = verdict!(ctx, "passed")
+      assert request(ctx, ended(1)).status == 200
+      stored = sessions(ctx)
+
+      conn =
+        request(
+          ctx,
+          File.read!(Path.join(@run_fixtures, "next-session-request/before-first-session.json"))
+        )
+
+      assert signed_answer?(conn)
+      assert refusal_valid?(conn)
+      assert %{"error" => "session_mismatch"} = json_response(conn, 409)
+      assert sessions(ctx) == stored
     end
 
     test "after the end, a repeat of the final session gets its stored end; any other request is 409",

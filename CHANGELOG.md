@@ -25,6 +25,17 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   version of qory that opened it, `qory_version` of its `dev.qory.run.started`. A step
   that began before its event was written, such as the start of the machine, keeps the
   start Forager gives it in `started_at`, on the run page and in the diagnostics.
+<!-- feature: workflow_model -->
+- A run of a stage with `shared_run: true` may send the next-session request before its
+  first session, with `session` 0: the answer is the session the claim recorded, with the
+  workflow of the documents, and a repeat gets the same answer. Qory Apiary keeps
+  `draft_version`, `base` and `base_version` of each next-session request with the
+  session, and acts on none of them yet. A run that sends none of this works as before.
+  The migrations add three columns to `shared_run_sessions` and let its `sequence` and
+  `forager_session` be 0 for the stored answer (20261209120000), and add
+  `artifact_versions.draft_version`, which nothing fills yet (20261209120500). They
+  change no row. Rolled back, the first deletes the stored answers.
+<!-- /feature -->
 <!-- feature: factory -->
 - A stage of a process can have `hands_over: true`. From the first stage with it on, a
   work item's change request is handed over for people to review. Every `change_request`

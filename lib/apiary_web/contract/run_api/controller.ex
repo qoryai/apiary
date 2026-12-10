@@ -434,13 +434,14 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
     exception -> unavailable(conn, exception)
   end
 
-  # The next-session request of a run of a stage whose workflows run as sessions of one
-  # run, sent after each session that did not pause (`Apiary.Stages.next_session/2`):
+  # The next-session request of a run whose documents have `shared_run` true, sent before
+  # its first session, with `session` 0, and after each session that did not pause
+  # (`Apiary.Stages.next_session/2`):
   # `200` with the next session, `{"next": "session", ...}` without the members that are
   # nil, or `{"next": "end"}`, at most 1 MiB. The refusals follow the run contract's
   # `next-session-refusal.schema.json`, the run's checks before the request's
-  # (`Apiary.Stages.next_session_check/1`): a run of Explore or of a stage without
-  # `shared_run` is `404` `not_found`; a run that has ended, that a member cancelled, whose
+  # (`Apiary.Stages.next_session_check/1`): a run whose documents have no `shared_run`
+  # is `404` `not_found`; a run that has ended, that a member cancelled, whose
   # stage no longer runs it, or whose last step returned the end is `409` `run_ended`;
   # then a body over 4 KiB `413` `payload_too_large`; then a body outside the run
   # contract's request `400` `invalid_request`; then what the step returns: a session

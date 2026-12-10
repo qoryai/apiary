@@ -396,7 +396,12 @@ defmodule Apiary.Runs.Sessions do
   defp context(%Run{dispatch_run_id: id}) when is_binary(id) do
     %{
       dispatch_run: Repo.get(DispatchRun, id),
-      sessions: Repo.all(from s in Session, where: s.dispatch_run_id == ^id, order_by: s.sequence)
+      sessions:
+        Repo.all(
+          from s in Session,
+            where: s.dispatch_run_id == ^id and s.sequence >= 1,
+            order_by: s.sequence
+        )
     }
   end
 

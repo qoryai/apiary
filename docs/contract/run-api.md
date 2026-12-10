@@ -1297,8 +1297,16 @@ A run of a stage with `shared_run: true` runs the stage's workflows one after th
 sessions of one run. After each session that did not pause, qory sends this request from
 the run's host, never from a container, over the gateway's link; the gateway sends it here
 signed with its access key, as every request of the run API. The run's documents have
-`shared_run` true. The body, at most 4 KiB, is `next-session-request.schema.json` of the
-run contract:
+`shared_run` true.
+
+The documents also have `shared_run` true for every run of a work item that has a change
+request, at any stage but Explore: an open change request that a run opened. A stage
+without `shared_run: true` still runs one workflow entry in each run: the answer after
+the run's session is the end, the run's end steps the stage, and the stage's next entry
+gets a run of its own. A change request that opens or ends during a run changes nothing
+for that run.
+
+The body, at most 4 KiB, is `next-session-request.schema.json` of the run contract:
 
 ```json
 {"session": 1, "state": "succeeded", "reason": null}
@@ -1314,14 +1322,39 @@ run contract:
 - `draft_version`, `base` and `base_version`: optional. Qory Apiary checks their form and
   refuses a request outside it with `400` `invalid_request`: each version is 1 to 256
   characters with no line feed, and `base` is `current`, `merged` or `conflicted`. It
-  stores none of them.
+  stores them with the session whose end the request reports, and acts on none of them:
+  a `merged` request does not replace the base of the findings.
 
-The contract's request with `session` 0, which has `state` and `reason` null, is read, and
-Qory Apiary refuses it with `400` `invalid_request` and `names` `["body"]`. This refusal is
-for now: it ends when Qory Apiary acts on session 0.
+A run whose documents have `shared_run` true may send the request before its first
+session, with `session` 0 and `state` and `reason` null:
 
-Qory Apiary steps the stage on the session's end as on the end of a run of a stage that
-does not share its run: the open questions of the run's take in, else the newest
+```json
+{"session": 0, "state": null, "reason": null, "base": "current",
+ "base_version": "89abcdef0123456789abcdef0123456789abcdef"}
+```
+
+- The answer is the session the claim recorded, in the body of a next session below:
+  `session` 1, the `workflow` of the documents, and the settings of its entry as the
+  claim kept them, with `inputs` formed at the request. Nothing steps, and the run's
+  backstop stays the claim's. For a run of a stage without `shared_run: true`, the claim
+  kept no model choice, so the answer has no `model_choice` and no
+  `model_provider_credential_name`.
+- Qory Apiary stores the answer with the request's `base` and `base_version`. A repeat
+  gets the same body, byte for byte, also after a session of the run ended. A new claim
+  of a run that reported no session forgets the answer.
+- A request with `session` 0 that was never answered, after the run reported a session,
+  is `409` `session_mismatch`.
+- The stored answer is no session of the run: no page shows it and no count reads it.
+- A run whose answer to this request is the end ran no session, and the stage does not
+  act on the end of such a run. No request gets that answer yet.
+- A run that sends no request with `session` 0 runs as before: the documents are its
+  first session.
+
+For a session that ended in a run of a stage without `shared_run: true`, Qory Apiary
+stores the report and returns `{"next": "end"}`, and steps nothing: the run's end steps
+the stage, as for a run with no `shared_run`. For a run of a stage with
+`shared_run: true`, Qory Apiary steps the stage on the session's end as on the end of a
+run of a stage that does not share its run: the open questions of the run's take in, else the newest
 `verdict` version the run stored after the previous step, else, for `failed` or
 `cancelled`, a run that stopped without a result. A verdict other than `escalate` from a
 `failed` or `cancelled` session does not count: the stage escalates with "The run
@@ -1412,20 +1445,21 @@ The checks follow the order of the run contract's refusals,
 the run's checks before the request's.
 
 1. Checks 1 to 3 of the order of checks.
-2. A run of a stage without `shared_run`, a run of Explore, and a run that no claim of
-   such a stage registered are `404` `not_found`.
+2. A run whose documents have no `shared_run`, and a run that no claim kept sessions for,
+   are `404` `not_found`.
 3. Check 4 of the order of checks.
 4. A run that the stage no longer runs, or whose last step returned `end`, is `409`
    `run_ended`. A valid repeat of the newest session the run reported gets its stored
-   answer instead.
+   answer instead, and so does a repeat of an answered request with `session` 0 where
+   the run reported no session.
 5. A body over 4 KiB is `413` `payload_too_large`.
 6. A body outside the request's schema is `400` `invalid_request`. `names` contains the
    first member that failed, or `body` for a body that is not a JSON object. A member the
    schema does not define is ignored, unless `must_understand` lists it. A
-   `must_understand` that lists a member other than `session`, `state` and `reason` is
+   `must_understand` that lists a member the request's schema does not define is
    `400` `invalid_request` with `must_understand` in `names`.
 7. A request for an older session than the newest one the run reported is `409`
-   `session_mismatch`.
+   `session_mismatch`, but for a repeat of an answered request with `session` 0.
 8. A store that cannot read the run's newest verdict or questions is `503`
    `unavailable`.
 

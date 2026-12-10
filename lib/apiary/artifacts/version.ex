@@ -20,7 +20,8 @@ defmodule Apiary.Artifacts.Version do
   # session that sent the push (`Apiary.Artifacts.push/5`) or the withdrawal
   # (`Apiary.Artifacts.withdraw/4`), found by the option `:session`
   # (`Apiary.Stages.session_workflow/2`); nil for a person's version, for a run with no
-  # workflow, and for a version stored before the column.
+  # workflow, and for a version stored before the column. `draft_version` is the version
+  # of the change request that a verdict was given on; nil for every version yet.
   #
   # `delivery`, `delivery_reply`, `delivery_failure` and `delivery_at` store where the
   # delivery of the version to an adapter stands (`Apiary.Artifacts.Delivery`): `delivery`
@@ -82,6 +83,7 @@ defmodule Apiary.Artifacts.Version do
     field :delivery_failure, Ecto.Enum, values: @delivery_failures
     field :delivery_detail, :string
     field :delivery_at, :utc_datetime_usec
+    field :draft_version, :string
     field :delivery_collection_ref, :string
     field :delivery_seq, :integer
     field :delivery_handed_over, :boolean, default: false
