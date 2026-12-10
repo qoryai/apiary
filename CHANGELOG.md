@@ -2996,7 +2996,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `work-1` has none. A run with `read` or `write-no-push` access has `work-1` alone, a
   read credential. The adapter's run-credential call is the same for both entries, with
   `purpose` `work` and `access` `read` for `work-1` or `write` for `push-1`. The call and
-  the answer have no `push_refs`, and an answer item that has them is refused. A run configuration takes up to 16
+  the answer have no `push_refs`, and an answer item that has them is refused. A run
+  configuration takes up to 16
   credentials, where it took 8, so a run with 6 model keys, the registry credential,
   `work-1` and `push-1` is served. The adapter calls of one secrets request run together
   under one deadline of 8 seconds from its start.

@@ -11,12 +11,11 @@ defmodule Apiary.Repo.Migrations.ListTheRefsOfAPushCredentialEntry do
   # rows are rewritten. Stored composed documents (`composed_run_configurations.document`,
   # kept by digest) are left as they are. The check `run_credentials_push_ref_check` is
   # dropped, and `run_credentials_push_refs_check` is added: a `push` entry has at least
-  # one apply item,
-  # and every item is an object whose `push_refs` is an array of at least one string, none
-  # empty (a strict jsonpath, so an item that is not an object, or without `push_refs`, is
-  # refused). The new check reads every row once, and `run_credentials` is locked `ACCESS
-  # EXCLUSIVE` from the drop of the old check until the commit: reads and writes of it
-  # wait.
+  # one apply item, and every item is an object whose `push_refs` is an array of at least
+  # one string, none empty (a strict jsonpath, so an item that is not an object, or
+  # without `push_refs`, is refused). The new check reads every row once, and
+  # `run_credentials` is locked `ACCESS EXCLUSIVE` from the drop of the old check until
+  # the commit: reads and writes of it wait.
   #
   # Rolled back, each item whose `push_refs` is a list of one value gets it back as
   # `push_ref`, and the old check returns, under the same lock. The rollback fails while
