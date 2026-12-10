@@ -125,6 +125,7 @@ defmodule ApiaryWeb.Storybook.Sample do
         number: 18_340 + n,
         node_run_id: "8f3c2a#{n}e0-5b1d-4c7e-9a10-2f6d0c4b7e1#{n}",
         state: state,
+        qory_paused: false,
         about_title: title,
         about_kind: nil,
         about_subjects: [],
