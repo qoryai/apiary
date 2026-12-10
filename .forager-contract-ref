@@ -93,9 +93,10 @@
 # and `dev.qory.run.target_write`, the gateway's report of each write a run sends to a place
 # in another system, with its `system`, `path`, `state` (`started`, `changed`, `refused` or
 # `cut`) and the request's `request_id`; and `resume.runs` of a run configuration, the
-# paused runs a continuation continues, optional; and `push_ref` on a host credential's
-# `apply` item, the one ref, in full, that a push through the item may create, update or
-# delete, in the item of a sealed value's `apply` as well, the same or none; and a path
+# paused runs a continuation continues, optional; and `push_refs` on a host
+# credential's `apply` item, the 1 to 64 refs, each in full and none twice, that a push
+# through the item may create, update or delete, in the item of a sealed value's `apply`
+# as well, the same refs or none; and a path
 # segment written `{}` in a policy's and an item's paths; and `session`, optional, on a model
 # keys report: the number of the session open when the gateway made it; and a host
 # credential's `purpose` `push`, the credential only the run's push proxy sets, for qory's
@@ -147,12 +148,13 @@
 # start of a step that began before its event was written; and `qory_version` on
 # `dev.qory.run.started` and `dev.qory.run.registered`; and `CLAUDE_CODE_BUBBLEWRAP` and
 # `IS_SANDBOX` in `denied-variables.json`; and a `dev.qory.runtime.tool_denied` for a
-# call that a hook denied.
+# call that a hook denied; and a runtime's `agent_variables` in runtimes.json, the
+# variables it sets in its processes to mark them as run by an agent.
 #
 # The lines after the commit are the files copied byte for byte from that commit, each a
 # path from this directory: a schema under priv/contract/, a fixture of fixtures/<path>
 # under test/fixtures/forager-contract/<path>.
-ee18255bffd36c065abf74f04bb7a109e22a239c
+b9294c0294326bc03425e28eaad78a3d8ad527ef
 priv/contract/api-format.schema.json
 priv/contract/events/runtime.text.schema.json
 priv/contract/events/runtime.result.schema.json
@@ -240,8 +242,13 @@ test/fixtures/forager-contract/invalid/event-target-write-unknown-state.json
 test/fixtures/forager-contract/invalid/event-target-write-without-path.json
 test/fixtures/forager-contract/run-configuration/credentials-forge-push.json
 test/fixtures/forager-contract/run-configuration/push.json
-test/fixtures/forager-contract/invalid/run-configuration-credentials-push-ref-branch-name.json
-test/fixtures/forager-contract/invalid/run-configuration-credentials-push-ref-tag.json
+test/fixtures/forager-contract/run-configuration/push-refs.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-push-ref.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-push-refs-65.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-push-refs-branch-name.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-push-refs-empty.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-push-refs-tag.json
+test/fixtures/forager-contract/invalid/run-configuration-credentials-push-refs-twice.json
 test/fixtures/forager-contract/model-keys-report/report-session.json
 test/fixtures/forager-contract/invalid/model-keys-report-session-0.json
 priv/contract/events/run.policy_applied.schema.json

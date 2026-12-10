@@ -1077,7 +1077,7 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
       refute log =~ @token
     end
 
-    test "for a write run, is answered a read work-1 and a push-1 with the entry's push_ref",
+    test "for a write run, is answered a read work-1 and a push-1 with the entry's push_refs",
          ctx do
       {ctx, pushing} = push_entry!(ctx, @branch)
       issue_both!(ctx)
@@ -1092,7 +1092,7 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
       # branch.
       assert %{"value" => @token, "apply" => @entry_apply} = value(plaintext, "work-1")
       assert %{"value" => @push_token, "apply" => ^pushing} = value(plaintext, "push-1")
-      refute inspect(value(plaintext, "work-1")) =~ "push_ref"
+      refute inspect(value(plaintext, "work-1")) =~ "push_refs"
 
       # Two calls, both for the work: the access differs, and neither has a branch. The
       # calls run in parallel, so they arrive in either order; sorted by access, read is
@@ -1103,7 +1103,7 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
       assert {read["access"], read["purpose"]} == {"read", "work"}
       assert {write["access"], write["purpose"]} == {"write", "work"}
       assert Map.delete(read, "access") == Map.delete(write, "access")
-      refute inspect({read, write}) =~ "push_ref"
+      refute inspect({read, write}) =~ "push_refs"
 
       # Each row keeps its first credential's items, and one Activity entry each.
       assert work_row(ctx).issued_apply == @entry_apply
@@ -1145,7 +1145,7 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
       end
     end
 
-    test "at a renewal, push-1 items whose push_ref differs from the start's are refused",
+    test "at a renewal, push-1 items whose push_refs differ from the start's are refused",
          ctx do
       {ctx, pushing} = push_entry!(ctx, @branch)
       issue_both!(ctx)
@@ -1154,7 +1154,7 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
 
       # The start's items had another branch.
       started =
-        Enum.map(@entry_apply, &Map.put(&1, "push_ref", "refs/heads/qory/wi_ffffffffffffffff"))
+        Enum.map(@entry_apply, &Map.put(&1, "push_refs", ["refs/heads/qory/wi_ffffffffffffffff"]))
 
       {1, _rows} =
         Repo.update_all(from(c in RunCredential, where: c.id == ^push_row(ctx).id),
@@ -1211,7 +1211,7 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
       issue_both!(ctx)
 
       started =
-        Enum.map(@entry_apply, &Map.put(&1, "push_ref", "refs/heads/qory/wi_ffffffffffffffff"))
+        Enum.map(@entry_apply, &Map.put(&1, "push_refs", ["refs/heads/qory/wi_ffffffffffffffff"]))
 
       {1, _rows} =
         Repo.update_all(from(c in RunCredential, where: c.id == ^push_row(ctx).id),
@@ -1240,11 +1240,37 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
 
     test "a seal that fails after both credentials were issued refuses both and keeps nothing",
          ctx do
-      # The push entry's push_ref is longer than the 255 characters a sealed item may have:
-      # the adapter's answers pass every check, and the seal refuses the plaintext.
-      long = "refs/heads/qory/" <> String.duplicate("a", 300)
-      {ctx, _pushing} = push_entry!(ctx, long)
-      issue_both!(ctx)
+      # Both entries' items name a header of 65 characters, one more than a sealed item
+      # may have: the adapter's answers pass every check, and the seal refuses the
+      # plaintext.
+      {ctx, _pushing} = push_entry!(ctx, @branch)
+
+      long = fn item ->
+        item
+        |> Map.delete("username")
+        |> Map.merge(%{"scheme" => "header", "header" => String.duplicate("a", 65)})
+      end
+
+      for row <- [work_row(ctx), push_row(ctx)] do
+        apply = Enum.map(row.apply, long)
+        Repo.update_all(from(c in RunCredential, where: c.id == ^row.id), set: [apply: apply])
+      end
+
+      {key, _seed} = ctx.secrets_key
+
+      assert {:ok, %{digest: digest}} =
+               Apiary.Runs.Registration.fetch(
+                 key,
+                 ctx.run.node_run_id,
+                 Apiary.ContractFixtures.instance_id()
+               )
+
+      ctx = put_in(ctx.attached.digest, digest)
+
+      WorkCredentialStub.issue_by_access(ctx.adapter_seed, %{
+        "read" => WorkCredentialStub.credential(@token, Enum.map(@entry_apply, long)),
+        "write" => WorkCredentialStub.credential(@push_token, Enum.map(@entry_apply, long))
+      })
 
       {conn, log} = with_log(fn -> post_secrets(ctx, request(ctx, credentials: all(ctx))) end)
       assert conn.status == 409
@@ -2431,7 +2457,7 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
 
   # The adapter's answers to a write run: its read credential for the call with access
   # `read`, and another for the call with access `write`. The adapter's items have no
-  # push_ref: the claim's entry has it.
+  # push_refs: the claim's entry has them.
   defp issue_both!(ctx) do
     WorkCredentialStub.issue_by_access(ctx.adapter_seed, %{
       "read" => WorkCredentialStub.credential(@token, @entry_apply),
@@ -2547,10 +2573,10 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
   defp ended_lost!(ctx, changes), do: lost!(ctx, changes)
 
   # The run made a write run, as the claim of a write run records it: a push entry beside
-  # its read work entry, whose items have the push_ref `branch`, and the run configuration's
+  # its read work entry, whose items have the push_refs `[branch]`, and the run configuration's
   # digest after it. `{ctx, items}`, the context with the new digest, and the push items.
   defp push_entry!(ctx, branch) do
-    pushing = Enum.map(@entry_apply, &Map.put(&1, "push_ref", branch))
+    pushing = Enum.map(@entry_apply, &Map.put(&1, "push_refs", [branch]))
     item = %Apiary.WorkItems.WorkItem{public_id: Path.basename(branch)}
 
     assert %RunCredential{apply: ^pushing} =
@@ -2567,7 +2593,7 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
                Apiary.ContractFixtures.instance_id()
              )
 
-    assert settings =~ ~s("push_ref":"#{branch}")
+    assert settings =~ ~s("push_refs":["#{branch}"])
     assert settings =~ ~s("name":"push-1","purpose":"push")
     {put_in(ctx.attached.digest, digest), pushing}
   end

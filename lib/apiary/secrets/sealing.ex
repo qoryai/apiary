@@ -28,7 +28,7 @@ defmodule Apiary.Secrets.Sealing do
   sorted by credential, quoted as Go's `jsontext` quotes. Each value is `credential`, then
   `value`, then `expires_at` and `apply` where it has them. `expires_at` is RFC 3339 with
   a zone, written as given. Each item of `apply` is `hosts`, `scheme`, `username`,
-  `header`, `paths`, `methods` and `push_ref`, in that order, each where the item has it.
+  `header`, `paths`, `methods` and `push_refs`, in that order, each where the item has it.
 
   **What it refuses**, each with an atom and nothing of the input: a recipient that is not
   a map (`:recipient`); identifiers outside their forms (`:identifiers`); an access key
@@ -72,7 +72,7 @@ defmodule Apiary.Secrets.Sealing do
   # The forms of `sealed-plaintext.schema.json`'s `expires_at` and of an `apply` item
   # (`run-configuration.schema.json`, `$defs.apply`).
   @expires_at ~r/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})\z/
-  @apply_members ~w(hosts scheme username header paths methods push_ref)
+  @apply_members ~w(hosts scheme username header paths methods push_refs)
   @methods ~w(GET HEAD POST PUT PATCH DELETE OPTIONS)
   @max_methods 7
   @max_apply 16
@@ -87,8 +87,9 @@ defmodule Apiary.Secrets.Sealing do
   @header ~r/\A[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}\z/
   # Forager's path grammar for an item's `paths`, as `Apiary.Runs.RunCredentialIssue` reads it.
   @path ~r/\A\/(?:\{\}|[^*?#\s\{\}\/]*)(?:\/(?:\{\}|[^*?#\s\{\}\/]*))*\*?\z/u
-  @push_ref ~r/\Arefs\/heads\/[^\s]+\z/u
-  @max_push_ref 255
+  @ref ~r/\Arefs\/heads\/[^\s]+\z/u
+  @max_ref 255
+  @max_push_refs 64
 
   @typedoc """
   Whom and what the values are sealed for: the access key the request verified under, by
@@ -215,6 +216,13 @@ defmodule Apiary.Secrets.Sealing do
 
   def plaintext(_plaintext, _digest), do: {:error, :plaintext}
 
+  @doc false
+  # push_refs?/1 is whether `refs` is an apply item's `push_refs` as the schema takes
+  # them: 1 to 64 refs, none twice, each `refs/heads/` and a name without white space, at
+  # most 255 characters. `Apiary.Runs.RunCredentialIssue` checks an entry's with it.
+  @spec push_refs?(term) :: boolean
+  def push_refs?(refs), do: list_of?(refs, @max_push_refs, &ref?/1)
+
   @doc "info/1 is HPKE's info for the access key `access_key_id`."
   @spec info(String.t()) :: binary
   def info(access_key_id) when is_binary(access_key_id),
@@ -310,7 +318,7 @@ defmodule Apiary.Secrets.Sealing do
       (not Map.has_key?(item, "methods") or
          list_of?(item["methods"], @max_methods, &(&1 in @methods))) and
       (not Map.has_key?(item, "paths") or list_of?(item["paths"], @max_paths, &path?/1)) and
-      (not Map.has_key?(item, "push_ref") or push_ref?(item["push_ref"]))
+      (not Map.has_key?(item, "push_refs") or push_refs?(item["push_refs"]))
   end
 
   defp apply_item?(_item), do: false
@@ -341,10 +349,7 @@ defmodule Apiary.Secrets.Sealing do
 
   defp path?(path), do: Regex.match?(@path, path)
 
-  defp push_ref?(ref),
-    do:
-      is_binary(ref) and String.valid?(ref) and length(String.to_charlist(ref)) <= @max_push_ref and
-        Regex.match?(@push_ref, ref)
+  defp ref?(ref), do: length(String.to_charlist(ref)) <= @max_ref and Regex.match?(@ref, ref)
 
   defp value_json({credential, value, expires_at, apply}) do
     [

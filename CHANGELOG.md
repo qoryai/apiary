@@ -2988,17 +2988,18 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- feature: factory -->
 - The run configuration of a run with `write` access has two credentials for its target:
   `work-1`, with `purpose` `work` and read access, and `push-1`, with `purpose` `push` and
-  write access. An apply item of `push-1` has `push_ref`, `refs/heads/qory/` and the work
-  item's public id, for example `refs/heads/qory/wi_0123456789abcdef`, so a push through
-  that item may create, update or delete only that ref. Each item of `push-1`'s value,
-  sealed for the gateway, has the same `push_ref`. `work-1` has none. A run with `read` or
-  `write-no-push` access has `work-1` alone, a read credential. The adapter's
-  run-credential call is the same for both entries, with `purpose` `work` and `access`
-  `read` for `work-1` or `write` for `push-1`. The call and the answer have no `push_ref`,
-  and an answer item that has one is refused. A run configuration takes up to 16
-  credentials, where it took 8, so a run with 6 model keys, the registry credential,
-  `work-1` and `push-1` is served. The adapter calls of one secrets request run together
-  under one deadline of 8 seconds from its start.
+  write access. An apply item of `push-1` has `push_refs`, a list of one ref:
+  `refs/heads/qory/` and the work item's public id, for example
+  `["refs/heads/qory/wi_0123456789abcdef"]`, so a push through that item may create,
+  update or delete only that ref. Each item of `push-1`'s value, sealed for the gateway,
+  has the same `push_refs`; a sealed item's `push_refs` are 1 to 64 full refs, none twice.
+  `work-1` has none. A run with `read` or `write-no-push` access has `work-1` alone, a
+  read credential. The adapter's run-credential call is the same for both entries, with
+  `purpose` `work` and `access` `read` for `work-1` or `write` for `push-1`. The call and
+  the answer have no `push_refs`, and an answer item that has them is refused. A run
+  configuration takes up to 16 credentials, where it took 8, so a run with 6 model keys,
+  the registry credential, `work-1` and `push-1` is served. The adapter calls of one
+  secrets request run together under one deadline of 8 seconds from its start.
 <!-- /feature -->
 <!-- feature: factory -->
 - A secrets request for a `work` entry that has write access gets `409`
@@ -3763,6 +3764,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   build reads “The environment image was not saved, because this run was not asked to
   build it. Later runs are not affected.”
 <!-- /feature -->
+<!-- feature: factory -->
+- No document composed from this version on has `push_ref`, the one ref that a push
+  credential's apply item had before `push_refs`, so a run needs a Forager and a qory
+  that read `push_refs`. A run with `write` access that is open across the upgrade is
+  refused its next secrets request, `run_configuration_superseded`: the document
+  composed for it after the upgrade has `push_refs`, so its digest is not the one the
+  run started with. The Forager contract is pinned at the commit where it has
+  `push_refs` (`.forager-contract-ref`).
+<!-- /feature -->
 
 ### Removed
 
@@ -4288,6 +4298,17 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+<!-- feature: factory -->
+- `run_credentials` (20261210090000): in each row, every item of `apply` and of
+  `issued_apply` with `push_ref` gets `push_refs`, a list of that one ref, and loses
+  `push_ref`. Only the push entries of write runs have such items. The check
+  `run_credentials_push_ref_check` is replaced by `run_credentials_push_refs_check`:
+  every apply item of a `push` entry has `push_refs`, an array of at least one string,
+  none empty. The new check reads every row once, and `run_credentials` is locked until
+  the migration ends. Stored composed documents (`composed_run_configurations.document`,
+  kept by digest) are left as they are. Rolled back, each list of one ref becomes
+  `push_ref` again; the rollback fails while an item has more than one ref.
+<!-- /feature -->
 - `runs` (20261209130000): a nullable column `qory_version`, the version of qory that
   opened the run. It changes no row, and holds `runs` locked only for the moment it
   takes to add the column.
@@ -4499,8 +4520,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- feature: factory -->
 - `run_credentials` (20261118090000): the check on its entries takes the purpose `push`,
   with access `write` and the name `push-<n>`; the check on `issued_apply` takes a `push`
-  entry; a new check requires a `push_ref` on every apply item of a `push` entry; a unique
-  index allows one `push` entry per run.
+  entry; a new check requires a `push_ref` on every apply item of a `push` entry
+  (replaced in 20261210090000); a unique index allows one `push` entry per run.
 <!-- /feature -->
 <!-- feature: factory -->
 - `dispatch_runs` and `dispatches` (20261117130000): the checks on `end_cause` and on

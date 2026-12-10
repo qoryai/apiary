@@ -36,17 +36,17 @@ defmodule Apiary.Runs.RunCredentials do
   #     adapter wrote it, a filled path that repeats an earlier one of its item left out;
   #     the collection's id and ref, with that path, as its resource; and access `:read`,
   #     whatever the run's access level: the run's sessions get a read credential. No item
-  #     has `"push_ref"`: one that the adapter's template has is dropped.
+  #     has `"push_refs"`: a list that the adapter's template has is dropped.
   #
   # ## The push entry
   #
   # `push_from/3` forms the run's push entry, `push-1`, from its work entry: the same
   # connection, adapter, resource and filled apply items, with purpose `:push` and access
-  # `:write`, and `"push_ref"` on each apply item: `refs/heads/qory/` and the work item's
-  # public id (`wi_`...), the one branch Forager's push proxy lets the run push. Only a run
-  # whose access level is `write` has one: a `read` run and a `write-no-push` run have the
-  # work entry alone. Only Forager's push proxy gets the push entry's
-  # value; the run's sessions get the work entry's.
+  # `:write`, and `"push_refs"` on each apply item, a list of one ref: `refs/heads/qory/`
+  # and the work item's public id (`wi_`...), the one branch Forager's push proxy lets the
+  # run push. Only a run whose access level is `write` has one: a `read` run and a
+  # `write-no-push` run have the work entry alone. Only Forager's push proxy gets the push
+  # entry's value; the run's sessions get the work entry's.
   #
   # ## The harness entries
   #
@@ -94,7 +94,7 @@ defmodule Apiary.Runs.RunCredentials do
   # The most paths of an item (`run-configuration.schema.json`, `credential_paths`).
   @max_paths 32
   @push_name "push-1"
-  @push_ref "refs/heads/qory/"
+  @branch_prefix "refs/heads/qory/"
 
   @doc false
   # form_work/4 is the work entry of the run of the queue `dispatch_run`, whose work item
@@ -293,7 +293,7 @@ defmodule Apiary.Runs.RunCredentials do
           "path" => path
         }
       ],
-      apply: Enum.map(apply, &(&1.values |> Map.new() |> Map.delete("push_ref"))),
+      apply: Enum.map(apply, &(&1.values |> Map.new() |> Map.delete("push_refs"))),
       placeholders: nil
     }
   end
@@ -301,10 +301,10 @@ defmodule Apiary.Runs.RunCredentials do
   @doc false
   # push_from/3 is the push entry of a run whose work entry is `work` (`form_work/4`), whose
   # access level is `level` and whose work item is `work_item`: `work`'s entry with the
-  # name `push-1`, purpose `:push`, access `:write` and, on each apply item, `"push_ref"`:
-  # `refs/heads/qory/<the work item's public id>`. The adapter's call has no branch:
-  # Forager's push proxy refuses (403) a push to any other ref. Nil for every level but
-  # `:write`, for no work entry, and for a work item with no public id, which
+  # name `push-1`, purpose `:push`, access `:write` and, on each apply item, `"push_refs"`:
+  # the list of `refs/heads/qory/<the work item's public id>` alone. The adapter's call has
+  # no branch: Forager's push proxy refuses (403) a push to any other ref. Nil for every
+  # level but `:write`, for no work entry, and for a work item with no public id, which
   # `form_work/4` ends `write_without_work_item` before.
   @spec push_from(RunCredential.t() | nil, atom | nil, WorkItem.t() | nil) ::
           RunCredential.t() | nil
@@ -315,7 +315,7 @@ defmodule Apiary.Runs.RunCredentials do
       | name: @push_name,
         purpose: :push,
         access: :write,
-        apply: Enum.map(work.apply, &Map.put(&1, "push_ref", @push_ref <> public_id))
+        apply: Enum.map(work.apply, &Map.put(&1, "push_refs", [@branch_prefix <> public_id]))
     }
   end
 

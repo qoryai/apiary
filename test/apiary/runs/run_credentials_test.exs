@@ -1162,7 +1162,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
              ] = entries()
 
       assert collection_id == collection_of(work_item).id
-      refute Enum.any?(apply, &Map.has_key?(&1, "push_ref"))
+      refute Enum.any?(apply, &Map.has_key?(&1, "push_refs"))
     end
   end
 
@@ -1199,7 +1199,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
 
     defp entry!(purpose), do: Enum.find(entries(), &(&1.purpose == purpose))
 
-    test "a write run has a read work-1 with no push_ref, and a push-1 with the branch", ctx do
+    test "a write run has a read work-1 with no push_refs, and a push-1 with the branch", ctx do
       {work_item, _queued} = queued_at!(ctx, :write)
       assert {:ok, %{registered: %Run{} = run}} = claim(ctx)
 
@@ -1207,10 +1207,10 @@ defmodule Apiary.Runs.RunCredentialsTest do
       assert work_item.public_id =~ ~r/\Awi_[0-9a-z]{16}\z/
 
       assert %RunCredential{access: :read, apply: [_code, _api] = work_apply} = entry!(:work)
-      refute Enum.any?(work_apply, &Map.has_key?(&1, "push_ref"))
+      refute Enum.any?(work_apply, &Map.has_key?(&1, "push_refs"))
 
       assert %RunCredential{access: :write, apply: [_code, _api] = push_apply} = entry!(:push)
-      assert Enum.map(push_apply, & &1["push_ref"]) == [branch(work_item), branch(work_item)]
+      assert Enum.map(push_apply, & &1["push_refs"]) == [[branch(work_item)], [branch(work_item)]]
 
       # Both entries have the same connection, adapter, resource and items, but the branch.
       work = entry!(:work)
@@ -1219,31 +1219,31 @@ defmodule Apiary.Runs.RunCredentialsTest do
       assert {work.connection_id, work.adapter_id, work.resources} ==
                {push.connection_id, push.adapter_id, push.resources}
 
-      assert Enum.map(push_apply, &Map.delete(&1, "push_ref")) == work_apply
+      assert Enum.map(push_apply, &Map.delete(&1, "push_refs")) == work_apply
 
-      # The run configuration has push_ref last in each push item, as the schema orders the
+      # The run configuration has push_refs last in each push item, as the schema orders the
       # members, and `purpose` push on the entry.
       %{entry: %{values: values}} = RunCredentials.push(run)
       assert {"purpose", "push"} = List.keyfind(values, "purpose", 0)
       {"apply", items} = List.keyfind(values, "apply", 0)
 
       for item <- items,
-          do: assert({"push_ref", branch(work_item)} == List.last(item.values))
+          do: assert({"push_refs", [branch(work_item)]} == List.last(item.values))
 
       [work_entry, push_entry] = Jason.decode!(document(run))["credentials"]
       assert %{"name" => "work-1", "purpose" => "work"} = work_entry
       refute Map.has_key?(work_entry, "placeholders")
-      refute Enum.any?(work_entry["apply"], &Map.has_key?(&1, "push_ref"))
+      refute Enum.any?(work_entry["apply"], &Map.has_key?(&1, "push_refs"))
       assert %{"name" => "push-1", "purpose" => "push"} = push_entry
       refute Map.has_key?(push_entry, "placeholders")
 
-      assert Enum.map(push_entry["apply"], & &1["push_ref"]) == [
-               branch(work_item),
-               branch(work_item)
+      assert Enum.map(push_entry["apply"], & &1["push_refs"]) == [
+               [branch(work_item)],
+               [branch(work_item)]
              ]
     end
 
-    test "a write run's push-1 has each item's methods unchanged, between paths and push_ref",
+    test "a write run's push-1 has each item's methods unchanged, between paths and push_refs",
          ctx do
       {work_item, _queued} = queued_at!(ctx, :write)
       [git, api] = @apply
@@ -1254,13 +1254,13 @@ defmodule Apiary.Runs.RunCredentialsTest do
       assert %RunCredential{apply: [push_git, push_read]} = entry!(:push)
       refute Map.has_key?(push_git, "methods")
       assert push_read["methods"] == ["GET", "HEAD"]
-      assert push_read["push_ref"] == branch(work_item)
+      assert push_read["push_refs"] == [branch(work_item)]
 
       %{entry: entry} = RunCredentials.push(run)
       [_listed_git, listed_read] = entry["apply"]
 
       assert Enum.map(listed_read.values, &elem(&1, 0)) ==
-               ~w(hosts scheme paths methods push_ref)
+               ~w(hosts scheme paths methods push_refs)
 
       [_work_entry, push_entry] = Jason.decode!(document(run))["credentials"]
       assert Enum.map(push_entry["apply"], & &1["methods"]) == [nil, ["GET", "HEAD"]]
@@ -1268,15 +1268,15 @@ defmodule Apiary.Runs.RunCredentialsTest do
     end
 
     for level <- [:read, :write_no_push] do
-      test "a #{level} run has a read work-1 with no push_ref and no push entry", ctx do
+      test "a #{level} run has a read work-1 with no push_refs and no push entry", ctx do
         {_work_item, _queued} = queued_at!(ctx, unquote(level))
         assert {:ok, %{registered: %Run{} = run}} = claim(ctx)
 
         assert [%RunCredential{name: "work-1", access: :read, apply: apply}] = entries()
         assert length(apply) == 2
-        refute Enum.any?(apply, &Map.has_key?(&1, "push_ref"))
+        refute Enum.any?(apply, &Map.has_key?(&1, "push_refs"))
         assert RunCredentials.push(run) == nil
-        refute document(run) =~ "push_ref"
+        refute document(run) =~ "push_refs"
         refute document(run) =~ "push"
       end
     end
@@ -1292,17 +1292,17 @@ defmodule Apiary.Runs.RunCredentialsTest do
                    RunCredentials.form_work(queued, work_item, @target, :write)
 
           assert %RunCredential{apply: apply} = RunCredentials.push_from(work, :write, work_item)
-          apply |> Enum.map(& &1["push_ref"]) |> Enum.uniq()
+          apply |> Enum.map(& &1["push_refs"]) |> Enum.uniq()
         end
       end
 
-      assert refs.(work_item, queued) == [[branch(work_item)], [branch(work_item)]]
-      assert refs.(other, other_queued) == [[branch(other)], [branch(other)]]
+      assert refs.(work_item, queued) == [[[branch(work_item)]], [[branch(work_item)]]]
+      assert refs.(other, other_queued) == [[[branch(other)]], [[branch(other)]]]
     end
 
-    test "a push_ref in an adapter's template is dropped, and only the push entry gets one",
+    test "push_refs in an adapter's template are dropped, and only the push entry gets them",
          ctx do
-      template = Enum.map(@apply, &Map.put(&1, "push_ref", "refs/heads/main"))
+      template = Enum.map(@apply, &Map.put(&1, "push_refs", ["refs/heads/main"]))
       work_item = work_item_fixture(ctx.scope)
       set!(Node, work_item.adapter_id, source_apply: template)
       target_candidate!(work_item)
@@ -1313,12 +1313,15 @@ defmodule Apiary.Runs.RunCredentialsTest do
                  RunCredentials.form_work(queued, work_item, @target, level)
 
         assert length(apply) == 2
-        refute Enum.any?(apply, &Map.has_key?(&1, "push_ref")), inspect(level)
+        refute Enum.any?(apply, &Map.has_key?(&1, "push_refs")), inspect(level)
 
         push = RunCredentials.push_from(work, level, work_item)
 
         if level == :write do
-          assert Enum.map(push.apply, & &1["push_ref"]) == [branch(work_item), branch(work_item)]
+          assert Enum.map(push.apply, & &1["push_refs"]) == [
+                   [branch(work_item)],
+                   [branch(work_item)]
+                 ]
         else
           assert push == nil
         end
@@ -1365,7 +1368,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
                  RunCredentials.work_from(queued, nil, collection, @target, level)
 
         assert length(apply) == 2
-        refute Enum.any?(apply, &Map.has_key?(&1, "push_ref"))
+        refute Enum.any?(apply, &Map.has_key?(&1, "push_refs"))
         assert RunCredentials.push_from(work, level, nil) == nil
       end
     end
@@ -1381,13 +1384,13 @@ defmodule Apiary.Runs.RunCredentialsTest do
       assert %RunCredential{name: "push-1", purpose: :push, access: :write, apply: apply} =
                RunCredentials.push_from(work, :write, pinned)
 
-      assert Enum.map(apply, & &1["push_ref"]) == [
-               "refs/heads/qory/wi_01HZX",
-               "refs/heads/qory/wi_01HZX"
+      assert Enum.map(apply, & &1["push_refs"]) == [
+               ["refs/heads/qory/wi_01HZX"],
+               ["refs/heads/qory/wi_01HZX"]
              ]
     end
 
-    test "the run configuration with push_ref passes the schema, one with another member fails",
+    test "the run configuration with push_refs passes the schema, one with another member fails",
          ctx do
       {_work_item, _queued} = queued_at!(ctx, :write)
       assert {:ok, %{registered: %Run{} = run}} = claim(ctx)
@@ -1395,8 +1398,11 @@ defmodule Apiary.Runs.RunCredentialsTest do
 
       for {name, change} <- [
             {"another member", &Map.put(&1, "branch", "main")},
-            {"a tag", &Map.put(&1, "push_ref", "refs/tags/v1")},
-            {"a name that is no ref", &Map.put(&1, "push_ref", "qory/wi_01")}
+            {"a tag", &Map.put(&1, "push_refs", ["refs/tags/v1"])},
+            {"a name that is no ref", &Map.put(&1, "push_refs", ["qory/wi_01"])},
+            {"no ref", &Map.put(&1, "push_refs", [])},
+            {"the member before push_refs",
+             &(&1 |> Map.delete("push_refs") |> Map.put("push_ref", "refs/heads/qory/wi_01"))}
           ] do
         decoded = Jason.decode!(document(run))
         changed = update_in(decoded, ["credentials", Access.at(1), "apply", Access.at(0)], change)
@@ -1509,7 +1515,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
 
       assert {1, _rows} = insert.(harness.(%{name: "harness-1"}))
 
-      # A push entry has a push_ref on every apply item.
+      # A push entry has push_refs on every apply item.
       pushing = %{
         name: "push-1",
         purpose: "push",
@@ -1518,13 +1524,13 @@ defmodule Apiary.Runs.RunCredentialsTest do
           %{
             "hosts" => ["git.example.com"],
             "scheme" => "bearer",
-            "push_ref" => "refs/heads/qory/x"
+            "push_refs" => ["refs/heads/qory/x"]
           }
         ]
       }
 
       error = assert_raise Postgrex.Error, fn -> insert.(Map.delete(pushing, :apply)) end
-      assert error.postgres.constraint == "run_credentials_push_ref_check"
+      assert error.postgres.constraint == "run_credentials_push_refs_check"
 
       # A row with a connection still has one of the run's organisation.
       error =

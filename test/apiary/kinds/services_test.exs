@@ -377,8 +377,13 @@ defmodule Apiary.Kinds.ServicesTest do
                                   invalid/event-target-write-without-path.json
                                   run-configuration/credentials-forge-push.json
                                   run-configuration/push.json
-                                  invalid/run-configuration-credentials-push-ref-branch-name.json
-                                  invalid/run-configuration-credentials-push-ref-tag.json
+                                  run-configuration/push-refs.json
+                                  invalid/run-configuration-credentials-push-ref.json
+                                  invalid/run-configuration-credentials-push-refs-65.json
+                                  invalid/run-configuration-credentials-push-refs-branch-name.json
+                                  invalid/run-configuration-credentials-push-refs-empty.json
+                                  invalid/run-configuration-credentials-push-refs-tag.json
+                                  invalid/run-configuration-credentials-push-refs-twice.json
                                   model-keys-report/report-session.json
                                   invalid/model-keys-report-session-0.json
                                   run-configuration/steps-read.json

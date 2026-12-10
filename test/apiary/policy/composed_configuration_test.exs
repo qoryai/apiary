@@ -543,9 +543,13 @@ defmodule Apiary.Policy.ComposedConfigurationTest do
                    "scheme" => "basic",
                    "username" => "token-user",
                    "paths" => ["/acme/shop.git/*", "/acme/shop/*"],
-                   "push_ref" => branch
+                   "push_refs" => [branch]
                  },
-                 %{"hosts" => ["api.git.example.com"], "scheme" => "bearer", "push_ref" => branch}
+                 %{
+                   "hosts" => ["api.git.example.com"],
+                   "scheme" => "bearer",
+                   "push_refs" => [branch]
+                 }
                ]
              }
 

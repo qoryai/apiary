@@ -13,7 +13,7 @@ defmodule Apiary.Runs.RunCredentialIssue do
        shape below (`:entry_invalid`), and the credential is a map (`:answer_invalid`).
     2. Every member of the credential and of each apply item is one that the Forager
        contract's `credential.schema.json` defines, except `must_understand` and an apply
-       item's `push_ref`, which are refused too (`:unknown_member`), and `version` is 1
+       item's `push_refs`, which are refused too (`:unknown_member`), and `version` is 1
        (`:version_unsupported`). The contract requires `version`, so an absent
        `version` is refused too.
     3. The credential has no `placeholders`, because placeholders come only from the run
@@ -50,8 +50,8 @@ defmodule Apiary.Runs.RunCredentialIssue do
        `:scheme_outside_entry`; when some match it and none contains the hosts,
        `:host_outside_entry`; when some contain the hosts and none allows the methods,
        `:method_outside_entry`; otherwise `:path_outside_entry`. An answer item has no
-       `push_ref` (`:unknown_member`): a checked item has the `push_ref` of the entry item
-       it lies inside, if that item has one.
+       `push_refs` (`:unknown_member`): a checked item has the `push_refs` of the entry
+       item it lies inside, if that item has them.
     7. `expires_at`, when present, is an RFC 3339 date-time (`:expires_at_invalid`):
        `YYYY-MM-DD`, then `T` or `t`, then `hh:mm:ss`, then an optional fraction of
        one or more digits, then `Z`, `z` or an offset `+hh:mm` or `-hh:mm`, where
@@ -65,9 +65,11 @@ defmodule Apiary.Runs.RunCredentialIssue do
   The entry is a map with string keys: `"apply"`, a list of 1 to 16 apply items, each
   with `"hosts"` (a list of strings), `"scheme"` (`"bearer"`, `"basic"` or `"header"`)
   and optional `"username"`, `"header"`, `"methods"` (a list of strings) and `"paths"`,
-  with the paths filled, and `"push_ref"`, a string; and optional `"name"`, `"purpose"`
-  and `"placeholders"`, a list of strings. This is the host credential of the run
-  configuration, so a composed entry fits as it is.
+  with the paths filled, and `"push_refs"`, 1 to 64 refs, none twice, each `refs/heads/`
+  and a name without white space, at most 255 characters, as a sealed item takes them
+  (`Apiary.Secrets.Sealing`); and optional `"name"`, `"purpose"` and `"placeholders"`, a
+  list of strings. This is the host credential of the run configuration, so a composed
+  entry fits as it is.
 
   The module makes no call, reads no database and writes no log line or Activity entry.
   A refusal is an atom only: no cause contains the token or any part of the answer. The
@@ -84,8 +86,8 @@ defmodule Apiary.Runs.RunCredentialIssue do
   @typedoc """
   A checked credential: `value` returns the token through `value/1`, `expires_at` is
   the expiry in UTC or nil for none, and `apply` contains the answer's apply items as
-  the adapter sent them, each with the `push_ref` of the entry item it lies inside, where
-  that item has one.
+  the adapter sent them, each with the `push_refs` of the entry item it lies inside, where
+  that item has them.
   """
   @type t :: %__MODULE__{
           value: (-> String.t()),
@@ -143,13 +145,13 @@ defmodule Apiary.Runs.RunCredentialIssue do
 
   # The members of `credential.schema.json` in the Forager contract and of its apply item
   # that an answer may have. `must_understand`, of the credential or of an item, and an
-  # item's `push_ref` are left out, so an answer with one is refused.
+  # item's `push_refs` are left out, so an answer with any of them is refused.
   @members ["version", "token", "expires_at", "apply", "placeholders"]
   @item_members ["hosts", "scheme", "username", "header", "methods", "token", "paths"]
 
   # The members of a host credential and of its apply item in `run-configuration.schema.json`.
   @entry_members ["name", "purpose", "apply", "placeholders"]
-  @entry_item_members ["hosts", "scheme", "username", "header", "methods", "paths", "push_ref"]
+  @entry_item_members ["hosts", "scheme", "username", "header", "methods", "paths", "push_refs"]
   @schemes ["bearer", "basic", "header"]
   # The methods an apply item may list (`run-credential-answer.schema.json`).
   @methods ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
@@ -224,7 +226,8 @@ defmodule Apiary.Runs.RunCredentialIssue do
     only_members?(item, @entry_item_members) and strings?(hosts) and hosts != [] and
       scheme in @schemes and optional_string?(item, "username") and
       optional_string?(item, "header") and entry_paths?(Map.get(item, "paths", :absent)) and
-      entry_methods?(Map.get(item, "methods", :absent)) and optional_string?(item, "push_ref")
+      entry_methods?(Map.get(item, "methods", :absent)) and
+      entry_push_refs?(Map.get(item, "push_refs", :absent))
   end
 
   defp entry_item?(_item), do: false
@@ -234,6 +237,9 @@ defmodule Apiary.Runs.RunCredentialIssue do
 
   defp entry_methods?(:absent), do: true
   defp entry_methods?(methods), do: strings?(methods) and methods != []
+
+  defp entry_push_refs?(:absent), do: true
+  defp entry_push_refs?(refs), do: Apiary.Secrets.Sealing.push_refs?(refs)
 
   # The answer's shape
 
@@ -355,17 +361,17 @@ defmodule Apiary.Runs.RunCredentialIssue do
         {:error, :method_outside_entry}
 
       entry_item = Enum.find(with_methods, &paths_inside?(item, &1)) ->
-        {:ok, with_push_ref(item, entry_item)}
+        {:ok, with_push_refs(item, entry_item)}
 
       true ->
         {:error, :path_outside_entry}
     end
   end
 
-  # The item the gateway sets: the answer's item with the `push_ref` of the entry item it
-  # lies inside. No adapter answer has one: the claim sets it on the entry.
-  defp with_push_ref(item, %{"push_ref" => push_ref}), do: Map.put(item, "push_ref", push_ref)
-  defp with_push_ref(item, _entry_item), do: item
+  # The item the gateway sets: the answer's item with the `push_refs` of the entry item it
+  # lies inside. No adapter answer has them: the claim sets them on the entry.
+  defp with_push_refs(item, %{"push_refs" => refs}), do: Map.put(item, "push_refs", refs)
+  defp with_push_refs(item, _entry_item), do: item
 
   defp same_scheme?(item, entry_item) do
     Enum.all?(["scheme", "username", "header"], &(Map.get(item, &1) == Map.get(entry_item, &1)))

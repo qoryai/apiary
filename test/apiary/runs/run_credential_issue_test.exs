@@ -268,27 +268,27 @@ defmodule Apiary.Runs.RunCredentialIssueTest do
     end
   end
 
-  describe "push_ref" do
+  describe "push_refs" do
     @branch "refs/heads/qory/wi_0123456789abcdef"
 
-    defp pushing(items), do: Enum.map(items, &Map.put(&1, "push_ref", @branch))
+    defp pushing(items), do: Enum.map(items, &Map.put(&1, "push_refs", [@branch]))
 
-    test "each item of an accepted answer has the push_ref of the entry item it lies inside" do
+    test "each item of an accepted answer has the push_refs of the entry item it lies inside" do
       entry = entry(pushing([@code, @api, @files]))
       assert {:ok, issue} = RunCredentialIssue.check(entry, answer(), @now)
       assert issue.apply == pushing([@code, @api, @files])
     end
 
-    test "an answer item takes the push_ref of the entry item it lies inside, in any order" do
-      other = "refs/heads/qory/wi_ffffffffffffffff"
-      entry = entry([Map.put(@code, "push_ref", @branch), Map.put(@api, "push_ref", other)])
-      code = Map.put(@code, "push_ref", @branch)
-      api = Map.put(@api, "push_ref", other)
+    test "an answer item takes the push_refs of the entry item it lies inside, in any order" do
+      others = ["refs/heads/qory/wi_ffffffffffffffff", "refs/heads/feature/login"]
+      code = Map.put(@code, "push_refs", [@branch])
+      api = Map.put(@api, "push_refs", others)
+      entry = entry([code, api])
 
       assert {:ok, %{apply: [^api, ^code]}} =
                RunCredentialIssue.check(entry, items([@api, @code]), @now)
 
-      # An answer that matches only one entry item has only that item's push_ref.
+      # An answer that matches only one entry item has only that item's push_refs.
       assert {:ok, %{apply: [^code]}} = RunCredentialIssue.check(entry, items([@code]), @now)
       assert {:ok, %{apply: [^api]}} = RunCredentialIssue.check(entry, items([@api]), @now)
     end
@@ -297,28 +297,54 @@ defmodule Apiary.Runs.RunCredentialIssueTest do
       assert {:ok, %{apply: [@code, @api, @files]}} = check(answer())
     end
 
-    test "an item inside an entry item with one has it, one inside an item without has none" do
-      entry = entry([Map.put(@code, "push_ref", @branch), @api, @files])
+    test "an item inside an entry item with them has them, one inside an item without has none" do
+      entry = entry([Map.put(@code, "push_refs", [@branch]), @api, @files])
       assert {:ok, issue} = RunCredentialIssue.check(entry, answer(), @now)
-      assert issue.apply == [Map.put(@code, "push_ref", @branch), @api, @files]
+      assert issue.apply == [Map.put(@code, "push_refs", [@branch]), @api, @files]
     end
 
-    test "an answer item with a push_ref is refused, with the entry's or another" do
+    test "an answer item with push_refs is refused, with the entry's or others" do
       entry = entry(pushing([@code, @api, @files]))
 
       for ref <- [@branch, "refs/heads/main"] do
-        refused = Map.put(@code, "push_ref", ref)
+        refused = Map.put(@code, "push_refs", [ref])
 
         assert refused_with(entry, items([refused, @api, @files]), @now) == :unknown_member
         assert refused(items([refused, @api, @files])) == :unknown_member
       end
     end
 
-    test "an entry item whose push_ref is not a string is refused" do
-      for ref <- [nil, 1, [@branch], %{}] do
-        entry = entry([Map.put(@code, "push_ref", ref)])
+    test "an entry item whose push_refs are not 1 to 64 full refs, none twice, is refused" do
+      many = for n <- 1..65, do: "refs/heads/qory/#{n}"
+      tag = ["refs/tags/v1"]
+      # 256 characters.
+      long = ["refs/heads/" <> String.duplicate("a", 245)]
+
+      for refs <- [
+            nil,
+            1,
+            @branch,
+            %{},
+            [],
+            [1],
+            [@branch, nil],
+            [@branch, @branch],
+            many,
+            tag,
+            long,
+            [""]
+          ] do
+        entry = entry([Map.put(@code, "push_refs", refs)])
         assert refused_with(entry, items([@code]), @now) == :entry_invalid
       end
+
+      entry = entry([Map.put(@code, "push_refs", for(n <- 1..64, do: "refs/heads/qory/#{n}"))])
+      assert {:ok, _issue} = RunCredentialIssue.check(entry, items([@code]), @now)
+    end
+
+    test "an entry item with push_ref, the member before push_refs, is refused" do
+      entry = entry([Map.put(@code, "push_ref", @branch)])
+      assert refused_with(entry, items([@code]), @now) == :entry_invalid
     end
   end
 
