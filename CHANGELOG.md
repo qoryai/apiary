@@ -2997,10 +2997,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   read credential. The adapter's run-credential call is the same for both entries, with
   `purpose` `work` and `access` `read` for `work-1` or `write` for `push-1`. The call and
   the answer have no `push_refs`, and an answer item that has them is refused. A run
-  configuration takes up to 16
-  credentials, where it took 8, so a run with 6 model keys, the registry credential,
-  `work-1` and `push-1` is served. The adapter calls of one secrets request run together
-  under one deadline of 8 seconds from its start.
+  configuration takes up to 16 credentials, where it took 8, so a run with 6 model keys,
+  the registry credential, `work-1` and `push-1` is served. The adapter calls of one
+  secrets request run together under one deadline of 8 seconds from its start.
 <!-- /feature -->
 <!-- feature: factory -->
 - A secrets request for a `work` entry that has write access gets `409`
@@ -3768,7 +3767,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- feature: factory -->
 - No document composed from this version on has `push_ref`, the one ref that a push
   credential's apply item had before `push_refs`, so a run needs a Forager and a qory
-  that read `push_refs`. The Forager contract is pinned at the commit where it has
+  that read `push_refs`. A run with `write` access that is open across the upgrade is
+  refused its next secrets request, `run_configuration_superseded`: the document
+  composed for it after the upgrade has `push_refs`, so its digest is not the one the
+  run started with. The Forager contract is pinned at the commit where it has
   `push_refs` (`.forager-contract-ref`).
 <!-- /feature -->
 

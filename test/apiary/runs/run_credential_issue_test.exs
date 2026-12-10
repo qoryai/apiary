@@ -314,10 +314,26 @@ defmodule Apiary.Runs.RunCredentialIssueTest do
       end
     end
 
-    test "an entry item whose push_refs are not 1 to 64 strings, none twice, is refused" do
+    test "an entry item whose push_refs are not 1 to 64 full refs, none twice, is refused" do
       many = for n <- 1..65, do: "refs/heads/qory/#{n}"
+      tag = ["refs/tags/v1"]
+      # 256 characters.
+      long = ["refs/heads/" <> String.duplicate("a", 245)]
 
-      for refs <- [nil, 1, @branch, %{}, [], [1], [@branch, nil], [@branch, @branch], many] do
+      for refs <- [
+            nil,
+            1,
+            @branch,
+            %{},
+            [],
+            [1],
+            [@branch, nil],
+            [@branch, @branch],
+            many,
+            tag,
+            long,
+            [""]
+          ] do
         entry = entry([Map.put(@code, "push_refs", refs)])
         assert refused_with(entry, items([@code]), @now) == :entry_invalid
       end

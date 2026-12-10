@@ -216,6 +216,13 @@ defmodule Apiary.Secrets.Sealing do
 
   def plaintext(_plaintext, _digest), do: {:error, :plaintext}
 
+  @doc false
+  # push_refs?/1 is whether `refs` is an apply item's `push_refs` as the schema takes
+  # them: 1 to 64 refs, none twice, each `refs/heads/` and a name without white space, at
+  # most 255 characters. `Apiary.Runs.RunCredentialIssue` checks an entry's with it.
+  @spec push_refs?(term) :: boolean
+  def push_refs?(refs), do: list_of?(refs, @max_push_refs, &ref?/1)
+
   @doc "info/1 is HPKE's info for the access key `access_key_id`."
   @spec info(String.t()) :: binary
   def info(access_key_id) when is_binary(access_key_id),
@@ -311,8 +318,7 @@ defmodule Apiary.Secrets.Sealing do
       (not Map.has_key?(item, "methods") or
          list_of?(item["methods"], @max_methods, &(&1 in @methods))) and
       (not Map.has_key?(item, "paths") or list_of?(item["paths"], @max_paths, &path?/1)) and
-      (not Map.has_key?(item, "push_refs") or
-         list_of?(item["push_refs"], @max_push_refs, &ref?/1))
+      (not Map.has_key?(item, "push_refs") or push_refs?(item["push_refs"]))
   end
 
   defp apply_item?(_item), do: false

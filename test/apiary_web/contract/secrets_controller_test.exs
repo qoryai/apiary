@@ -1240,11 +1240,37 @@ defmodule ApiaryWeb.Contract.SecretsControllerTest do
 
     test "a seal that fails after both credentials were issued refuses both and keeps nothing",
          ctx do
-      # The push entry's ref is longer than the 255 characters a sealed item may have:
-      # the adapter's answers pass every check, and the seal refuses the plaintext.
-      long = "refs/heads/qory/" <> String.duplicate("a", 300)
-      {ctx, _pushing} = push_entry!(ctx, long)
-      issue_both!(ctx)
+      # Both entries' items name a header of 65 characters, one more than a sealed item
+      # may have: the adapter's answers pass every check, and the seal refuses the
+      # plaintext.
+      {ctx, _pushing} = push_entry!(ctx, @branch)
+
+      long = fn item ->
+        item
+        |> Map.delete("username")
+        |> Map.merge(%{"scheme" => "header", "header" => String.duplicate("a", 65)})
+      end
+
+      for row <- [work_row(ctx), push_row(ctx)] do
+        apply = Enum.map(row.apply, long)
+        Repo.update_all(from(c in RunCredential, where: c.id == ^row.id), set: [apply: apply])
+      end
+
+      {key, _seed} = ctx.secrets_key
+
+      assert {:ok, %{digest: digest}} =
+               Apiary.Runs.Registration.fetch(
+                 key,
+                 ctx.run.node_run_id,
+                 Apiary.ContractFixtures.instance_id()
+               )
+
+      ctx = put_in(ctx.attached.digest, digest)
+
+      WorkCredentialStub.issue_by_access(ctx.adapter_seed, %{
+        "read" => WorkCredentialStub.credential(@token, Enum.map(@entry_apply, long)),
+        "write" => WorkCredentialStub.credential(@push_token, Enum.map(@entry_apply, long))
+      })
 
       {conn, log} = with_log(fn -> post_secrets(ctx, request(ctx, credentials: all(ctx))) end)
       assert conn.status == 409
