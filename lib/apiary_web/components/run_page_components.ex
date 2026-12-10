@@ -790,8 +790,8 @@ defmodule ApiaryWeb.RunPageComponents do
     do: %{glyph: "hero-shield-check-micro", shape: :square, tone: nil}
 
   # The run's end is marked as its state is: a check for Completed, a neutral stop for
-  # Cancelled, a neutral pause for Paused, an amber signal-slash for Lost, a red x-mark for
-  # Failed.
+  # Cancelled and for a paused run, which reads Stopped, an amber signal-slash for Lost, a
+  # red x-mark for Failed.
   defp node_look(%{kind: :run_exited, state: "completed"}),
     do: %{glyph: "hero-check-micro", shape: :square, tone: nil}
 
@@ -799,7 +799,7 @@ defmodule ApiaryWeb.RunPageComponents do
     do: %{glyph: "hero-stop-micro", shape: :square, tone: nil}
 
   defp node_look(%{kind: :run_exited, state: "paused"}),
-    do: %{glyph: "hero-pause-micro", shape: :square, tone: nil}
+    do: %{glyph: "hero-stop-micro", shape: :square, tone: nil}
 
   defp node_look(%{kind: :run_exited, state: "lost"}),
     do: %{glyph: "hero-signal-slash-micro", shape: :square, tone: :warn}
@@ -1389,9 +1389,11 @@ defmodule ApiaryWeb.RunPageComponents do
 
   # The end of a session: the reason the runtime gave, a text the run's report sent, shown
   # as one (`Apiary.ExternalText.present/1`); one with nothing left to show, or only
-  # whitespace, is no reason, and the item says nothing after its kind, as without one.
+  # whitespace, is no reason, and the item says nothing after its kind, as without one. The
+  # reasons of a paused run read as the run's end does, "usage limit" and "access refused"
+  # (`RunComponents.reason_words/1`).
   defp item_body(%{item: %{kind: :session_ended}} = assigns) do
-    assigns = assign(assigns, :reason, ExternalText.present(assigns.item.reason))
+    assigns = assign(assigns, :reason, session_reason(assigns.item.reason))
 
     ~H"""
     <.head
@@ -1892,6 +1894,11 @@ defmodule ApiaryWeb.RunPageComponents do
 
   @doc "The source of a policy in words, for Details too."
   def policy_source_words(source), do: policy_source(source)
+
+  defp session_reason(reason) when reason in ~w(model_key_limit model_key_switch),
+    do: RunComponents.reason_words(%{reason: reason})
+
+  defp session_reason(reason), do: ExternalText.present(reason)
 
   # How the run ended, as `{words, signal}`, at most one of them set: why, in words
   # (`RunComponents.reason_words/1`), else the program's signal, else its exit code. The

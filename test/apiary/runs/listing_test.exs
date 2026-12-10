@@ -152,7 +152,7 @@ defmodule Apiary.Runs.ListingTest do
                ~w(alive ended_well cancelled paused ended_badly)
 
       assert Enum.map(Filters.families(), & &1.label) ==
-               ["Alive", "Ended well", "Cancelled", "Paused", "Ended badly"]
+               ["Alive", "Ended well", "Cancelled", "Stopped", "Ended badly"]
 
       # Every state the filter offers is in exactly one family: the seven, queued and
       # cancelling.

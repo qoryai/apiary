@@ -26,7 +26,7 @@ const line = (h, text, key, className) =>
 const markOf = (marks, name) => (marks && Object.hasOwn(marks, name) ? marks[name] : undefined)
 
 // A state as a badge, in the colours of the app's badges: a stage's place ("now",
-// "later") or a workflow's state.
+// "later") or a workflow's state. A run that stopped reads in the look it had as paused.
 const BADGE = {
   passed: "border-transparent bg-success-soft text-success-soft-content",
   running: "border-transparent bg-info-soft text-info-soft-content",
@@ -34,6 +34,7 @@ const BADGE = {
   done: "",
   failed: "border-transparent bg-error-soft text-error-soft-content",
   paused: "border-transparent bg-primary-soft text-primary-soft-content",
+  stopped: "border-transparent bg-primary-soft text-primary-soft-content",
   waits: "border-transparent bg-primary-soft text-primary-soft-content",
   not_reached: "text-muted",
   now: "border-transparent bg-info-soft text-info-soft-content",

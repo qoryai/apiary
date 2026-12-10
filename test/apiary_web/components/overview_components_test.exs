@@ -249,10 +249,10 @@ defmodule ApiaryWeb.OverviewComponentsTest do
              ]
     end
 
-    test "a day's tooltip reads its paused runs, and only a day that has some" do
+    test "a day's tooltip reads its paused runs as stopped, and only a day that has some" do
       doc = chart(days([{6, 1}, {1, 0}]))
 
-      assert doc |> slot(-1) |> LazyHTML.attribute("data-runs") == ["6 runs, 1 paused"]
+      assert doc |> slot(-1) |> LazyHTML.attribute("data-runs") == ["6 runs, 1 stopped"]
       assert doc |> slot(0) |> LazyHTML.attribute("data-runs") == ["1 run"]
     end
 
@@ -268,7 +268,7 @@ defmodule ApiaryWeb.OverviewComponentsTest do
                "■"
 
       assert title |> LazyHTML.query("tspan.q-legend[aria-hidden=true]") |> LazyHTML.text() ==
-               "paused"
+               "stopped"
     end
 
     test "at the narrowest width the title and its legend end well before the day's maximum" do
@@ -276,7 +276,7 @@ defmodule ApiaryWeb.OverviewComponentsTest do
       doc = chart(days([{12_345, 1}]), 280)
 
       [title, _denied] = doc |> LazyHTML.query("text.q-ttl") |> Enum.map(&LazyHTML.text/1)
-      assert title == "Runs per day■paused"
+      assert title == "Runs per day■stopped"
       [max | _] = doc |> LazyHTML.query("text.q-max") |> Enum.map(&LazyHTML.text/1)
       assert String.trim(max) == "max 12,345"
 

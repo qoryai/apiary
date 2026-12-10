@@ -2222,12 +2222,13 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert untimed(List.last(rows)) == "implement-changes · round 2 · time limit reached"
     end
 
-    for state <- ["lost", "cancelled", "paused"] do
-      test "a shared run #{state} in round 2 reads #{state} in lower case", %{
+    for {state, word} <- [{"lost", "lost"}, {"cancelled", "cancelled"}, {"paused", "stopped"}] do
+      test "a shared run #{state} in round 2 reads #{word} in lower case", %{
         conn: conn,
         scope: scope
       } do
         state = unquote(state)
+        word = unquote(word)
         {work_item, run, registered} = shared_build!(scope, looped())
         :ok = to_round_2!(run)
 
@@ -2241,9 +2242,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
 
         # The run's state is set by hand with no end, so the lines have no time.
         assert line ==
-                 "Attempt 3 (Run #{registered.number}) · 4 workflows · round 2 of 3 · #{state}"
+                 "Attempt 3 (Run #{registered.number}) · 4 workflows · round 2 of 3 · #{word}"
 
-        assert List.last(rows) == "implement-changes · round 2 · #{state}"
+        assert List.last(rows) == "implement-changes · round 2 · #{word}"
       end
     end
 

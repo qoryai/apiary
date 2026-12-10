@@ -89,8 +89,9 @@ defmodule Apiary.Targets do
         }
 
   @typedoc """
-  A row of the index: the target, its last run (`state`, `at`, `public_id`, and
-  `cancelling`: whether a member cancelled it and it has not ended) or nil, its runs
+  A row of the index: the target, its last run (`state`, `at`, `public_id`,
+  `cancelling`: whether a member cancelled it and it has not ended, and `qory_paused`:
+  whether it stopped on a fault in Qory) or nil, its runs
   a day over fourteen days (oldest first, today last), how many of those ended well, were
   cancelled and ended badly, its denied attempts in those fourteen days, and whether its
   path is in another system too.
@@ -98,7 +99,13 @@ defmodule Apiary.Targets do
   @type row :: %{
           target: Target.t(),
           last:
-            %{state: String.t(), at: DateTime.t(), public_id: String.t(), cancelling: boolean}
+            %{
+              state: String.t(),
+              qory_paused: boolean,
+              at: DateTime.t(),
+              public_id: String.t(),
+              cancelling: boolean
+            }
             | nil,
           days: [non_neg_integer],
           runs: non_neg_integer,
@@ -201,6 +208,7 @@ defmodule Apiary.Targets do
           select: %{
             target: t,
             last_state: l.state,
+            last_qory_paused: l.qory_paused,
             last_at: l.at,
             last_public_id: l.public_id,
             last_cancel: %{
@@ -325,26 +333,38 @@ defmodule Apiary.Targets do
   # The window's runs of each target: in all, ended well, cancelled and ended badly, their
   # denied attempts (over the same fourteen days, so the columns count one window), and the
   # runs of each day as `[day, runs]` pairs, day 0 the window's first. Two levels, by target
-  # and day and then by target, over the range of the runs list's index the window is.
+  # and day and then by target, over the range of the runs list's index the window is. A
+  # run that stopped on a fault in Qory reads Stopped and does not count as ended badly, as
+  # in the overview (`Apiary.Runs.day_facts/3`).
   defp window_stats(scope, from, day0, zone) do
-    by_day =
-      from r in Run,
+    each =
+      from(r in Run,
+        as: :run,
         where: r.organisation_id == ^scope.organisation.id,
         where: r.workspace_id == ^scope.workspace.id,
         where: coalesce(r.started_at, r.inserted_at) >= ^from,
         where: not is_nil(r.target_id),
-        group_by: [r.target_id, selected_as(:day)],
         select: %{
           target_id: r.target_id,
-          day:
-            selected_as(
-              sql_day(coalesce(r.started_at, r.inserted_at), ^zone),
-              :day
-            ),
+          day: sql_day(coalesce(r.started_at, r.inserted_at), ^zone),
+          id: r.id,
+          state: r.state,
+          denied_count: r.denied_count
+        }
+      )
+      |> with_qory_paused()
+
+    by_day =
+      from r in subquery(each),
+        group_by: [r.target_id, r.day],
+        select: %{
+          target_id: r.target_id,
+          day: r.day,
           runs: count(r.id),
           ended_well: filter(count(r.id), r.state in ^Run.ended_well_states()),
           cancelled: filter(count(r.id), r.state in ^Run.cancelled_states()),
-          ended_badly: filter(count(r.id), r.state in ^Run.ended_badly_states()),
+          ended_badly:
+            filter(count(r.id), r.state in ^Run.ended_badly_states() and not r.qory_paused),
           denied: sum(r.denied_count)
         }
 
@@ -369,9 +389,11 @@ defmodule Apiary.Targets do
 
   # A target's last run, for a lateral join on `:target`: one probe of the index of a
   # target's runs by when they started. With the fields `Apiary.Runs.Cancel.cancelling?/1`
-  # reads.
+  # reads, and `qory_paused`, whether it stopped on a fault in Qory
+  # (`Apiary.Stages.StopCause.paused_condition/0`).
   defp last_run do
-    from r in Run,
+    from(r in Run,
+      as: :run,
       where: r.workspace_id == parent_as(:target).workspace_id,
       where: r.target_id == parent_as(:target).id,
       order_by: [desc: coalesce(r.started_at, r.inserted_at), desc: r.id],
@@ -389,7 +411,15 @@ defmodule Apiary.Targets do
         attach_by: r.attach_by,
         events_pruned_at: r.events_pruned_at
       }
+    )
+    |> with_qory_paused()
   end
+
+  # Each run of `query`, a query on `:run`, with `qory_paused`: whether it stopped on a
+  # fault in Qory (`Apiary.Stages.StopCause.paused_condition/0`). The counts read it in the
+  # query around it, as a condition is grouped by there.
+  defp with_qory_paused(query),
+    do: select_merge(query, ^%{qory_paused: Apiary.Stages.StopCause.paused_condition()})
 
   defp filters(query, now, week, pinned) do
     [
@@ -461,6 +491,7 @@ defmodule Apiary.Targets do
         found.last_public_id &&
           %{
             state: found.last_state,
+            qory_paused: found.last_qory_paused,
             at: found.last_at,
             public_id: found.last_public_id,
             cancelling: Apiary.Runs.Cancel.cancelling?(found.last_cancel)
@@ -487,8 +518,9 @@ defmodule Apiary.Targets do
 
   @doc """
   summary/3 is what a target's header and its About say of it: how many runs it has
-  (`runs`), its first and its last run (`first`, `last`: `%{state:, at:, public_id:,
-  number:}` or nil), and the fourteen days of the window as `page/3` counts them (`days`, `window`:
+  (`runs`), its first and its last run (`first`, `last`: `%{state:, qory_paused:, at:,
+  public_id:, number:}` or nil, `qory_paused` whether it stopped on a fault in Qory, which
+  reads Stopped), and the fourteen days of the window as `page/3` counts them (`days`, `window`:
   runs, ended well, cancelled and ended badly, denied attempts, over the fourteen days).
   """
   @spec summary(Scope.t(), Target.t(), DateTime.t()) :: map
@@ -499,7 +531,7 @@ defmodule Apiary.Targets do
 
     edge = fn direction ->
       Repo.one(
-        from r in runs,
+        from(r in runs,
           order_by: [
             {^direction, coalesce(r.started_at, r.inserted_at)},
             {^direction, r.id}
@@ -511,24 +543,34 @@ defmodule Apiary.Targets do
             public_id: r.public_id,
             number: r.number
           }
+        )
+        |> with_qory_paused()
       )
     end
 
+    each =
+      from(r in runs,
+        where: coalesce(r.started_at, r.inserted_at) >= ^from,
+        select: %{
+          day: sql_day(coalesce(r.started_at, r.inserted_at), ^zone),
+          id: r.id,
+          state: r.state,
+          denied_count: r.denied_count
+        }
+      )
+      |> with_qory_paused()
+
     by_day =
       Repo.all(
-        from r in runs,
-          where: coalesce(r.started_at, r.inserted_at) >= ^from,
-          group_by: selected_as(:day),
+        from r in subquery(each),
+          group_by: r.day,
           select: %{
-            day:
-              selected_as(
-                sql_day(coalesce(r.started_at, r.inserted_at), ^zone),
-                :day
-              ),
+            day: r.day,
             runs: count(r.id),
             ended_well: filter(count(r.id), r.state in ^Run.ended_well_states()),
             cancelled: filter(count(r.id), r.state in ^Run.cancelled_states()),
-            ended_badly: filter(count(r.id), r.state in ^Run.ended_badly_states()),
+            ended_badly:
+              filter(count(r.id), r.state in ^Run.ended_badly_states() and not r.qory_paused),
             denied: coalesce(sum(r.denied_count), 0)
           }
       )
@@ -553,16 +595,19 @@ defmodule Apiary.Targets do
   @doc """
   recent_runs/3 is the target's runs, newest first by when they started, at most
   `limit`, each with its node, read in the same query: one range of the index of a
-  target's runs.
+  target's runs. Each has `qory_paused`: whether it stopped on a fault in Qory, which
+  reads Stopped.
   """
   @spec recent_runs(Scope.t(), Target.t(), pos_integer) :: [Run.t()]
   def recent_runs(%Scope{} = scope, %Target{} = target, limit \\ 5) do
     Repo.all(
-      from r in target_runs(scope, target),
+      from(r in target_runs(scope, target),
         left_join: n in assoc(r, :node),
         order_by: [desc: coalesce(r.started_at, r.inserted_at), desc: r.id],
         limit: ^min(max(limit, 1), 200),
         preload: [node: n]
+      )
+      |> with_qory_paused()
     )
   end
 
@@ -719,6 +764,7 @@ defmodule Apiary.Targets do
 
   defp target_runs(scope, %Target{id: id}) do
     from r in Run,
+      as: :run,
       where: r.organisation_id == ^scope.organisation.id,
       where: r.workspace_id == ^scope.workspace.id,
       where: r.target_id == ^id

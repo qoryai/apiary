@@ -272,6 +272,7 @@ defmodule ApiaryWeb.TargetLive.Show do
       runs when is_list(runs) ->
         # The broadcast carries the row; the run's node, read with the list, does not change.
         if Enum.any?(runs, &(&1.id == run.id)) do
+          run = paused_row(run)
           runs = Enum.map(runs, &if(&1.id == run.id, do: Map.put(run, :node, &1.node), else: &1))
           {:noreply, assign(socket, :runs, runs)}
         else
@@ -284,6 +285,14 @@ defmodule ApiaryWeb.TargetLive.Show do
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  # A changed run as its row reads it: one that stopped on a fault in Qory reads Stopped
+  # (`Apiary.Stages.StopCause.run_paused?/1`), read only for a run that exited with
+  # `harness_invalid`.
+  defp paused_row(%Apiary.Runs.Run{exit_reason: "harness_invalid"} = run),
+    do: %{run | qory_paused: Apiary.Stages.StopCause.run_paused?(run)}
+
+  defp paused_row(run), do: run
 
   @impl true
   def handle_async(:target_runs, {:ok, runs}, socket),

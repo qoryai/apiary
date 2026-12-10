@@ -824,7 +824,7 @@ test("a workflow named twice in a stage has a state for each place", () => {
   assert.equal(estimateHeight(node.data) - estimateHeight({...node.data, states: null}), 2 * 24)
 })
 
-test("a paused workflow and one that waits for a person have their badges", () => {
+test("a paused workflow, a stopped one and one that waits for a person have their badges", () => {
   const states = {
     1: {state: "paused", word: "Paused", current: false, runs: []},
     "3.0": {state: "waits", word: "Waits for a person", current: false, runs: []},
@@ -834,6 +834,14 @@ test("a paused workflow and one that waits for a person have their badges", () =
   const badgeOf = word => find(card, node => node.type === "span" && node.children.includes(word))
   assert.ok(badgeOf("Paused").props.className.includes("bg-primary-soft"))
   assert.ok(badgeOf("Waits for a person").props.className.includes("bg-primary-soft"))
+
+  // A stopped run has the look of a paused one, as its entry and as a row of its runs.
+  const stopped = {state: "stopped", word: "Stopped", current: false}
+  const run = {label: "Run 9", path: "/runs/9", ...stopped}
+  const again = drawn({...build.data, states: {1: {...stopped, runs: [run]}}})
+  const badges = findAll(again, node => node.type === "span" && node.children.includes("Stopped"))
+  assert.equal(badges.length, 2)
+  for (const badge of badges) assert.ok(badge.props.className.includes("bg-primary-soft"))
 })
 
 test("a canvas with data-follow draws each new data-view once; one without ignores it", () => {

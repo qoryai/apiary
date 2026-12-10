@@ -42,7 +42,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   import Ecto.Query, only: [from: 2]
 
   alias Apiary.{Organisations, Repo, Stages}
-  alias Apiary.Runs.{Preparation, Record, Run}
+  alias Apiary.Runs.{Preparation, Record, Run, Waiting}
   alias Apiary.Stages.Runner
   alias Apiary.WorkItems.State
   alias ApiaryWeb.{People, PreparationComponents, RunPaths}
@@ -281,12 +281,12 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
           runs = Enum.filter(shown, &(&1.workflow == name and standalone?.(&1))),
           count = Enum.count(runs, &(&1.state != :queued)),
           count > 0 do
-        newest = List.last(runs)
+        {state, word} = entry_state(List.last(runs))
 
         %{
           workflow: name,
-          state: Atom.to_string(newest.state),
-          word: word(newest.state),
+          state: Atom.to_string(state),
+          word: word,
           current: current != nil and current.workflow == name and standalone?.(current),
           count:
             ngettext("Ran %{count} time", "Ran %{count} times", count,
@@ -573,12 +573,12 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
         |> Map.get(key, [])
         |> Enum.filter(&(is_nil(round) or &1.round == round))
 
-      state = if runs == [], do: :not_reached, else: List.last(runs).state
+      {state, word} = entry_state(List.last(runs))
 
       {key,
        %{
          state: Atom.to_string(state),
-         word: word(state),
+         word: word,
          current: place == :now and current != nil and Enum.any?(runs, &(&1.n == current.n)),
          runs: links(Enum.filter(every, &(&1.key == key)))
        }}
@@ -663,9 +663,17 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   # that order (`n`): each session of a run with sessions (`Apiary.Stages.run_sessions/1`),
   # and a run with none as one, with its stage, its place, workflow, round, take in,
   # state, and the run's number and the path of its place on the run page, where the
-  # reader may read the run.
+  # reader may read the run. A waiting run that continues a run that paused has its wait
+  # on its model keys (`starts`, `Apiary.Runs.Waiting.starts_all/2`), read once for them
+  # all.
   defp ran(scope, runs) do
     ids = for %{id: id} when is_binary(id) <- runs, do: id
+
+    waits =
+      Waiting.starts_all(
+        for(%{status: :waiting, continues: true, dispatch_run_id: id} <- runs, do: id)
+      )
+
     sessions = Stages.run_sessions(ids)
     registered = registered(ids)
 
@@ -691,7 +699,14 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
 
       case Map.get(sessions, run.id, []) do
         [] ->
-          [execution(run, run, ran_state(run), number, path)]
+          [
+            run
+            |> execution(run, ran_state(run), number, path)
+            |> Map.merge(%{
+              continues: Map.get(run, :continues, false),
+              starts: waits[Map.get(run, :dispatch_run_id)]
+            })
+          ]
 
         rows ->
           anchors =
@@ -739,8 +754,30 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
       process_version_id: Map.get(run, :process_version_id),
       state: state,
       number: number,
-      path: path
+      path: path,
+      continues: false,
+      starts: nil
     }
+
+  # The state and word of a workflow entry, of its newest run: Paused with when it starts
+  # while that run continues a run that paused and waits on a limit, Queued while it waits
+  # for anything else; else that run's state; Not reached yet with no run.
+  defp entry_state(nil), do: {:not_reached, word(:not_reached)}
+
+  defp entry_state(%{state: :queued, continues: true, starts: starts}) when starts != nil do
+    if limit?(starts),
+      do: {:paused, word(:paused) <> " · " <> PreparationComponents.starts_words(starts, nil)},
+      else: {:queued, word(:queued)}
+  end
+
+  defp entry_state(%{state: state}), do: {state, word(state)}
+
+  defp limit?({:report_wait, %DateTime{}}), do: true
+
+  defp limit?({kind, _provider, %DateTime{}}) when kind in [:cooldown, :cooldown_or_new_key],
+    do: true
+
+  defp limit?(_starts), do: false
 
   defp with_anchor(path, nil), do: path
   defp with_anchor(path, anchor), do: path <> "#" <> anchor
@@ -799,13 +836,15 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   defp session_anchor(n), do: "prepare-machine-session-#{n}"
 
   # A run with no session: queued or running while it goes on; paused where it stopped on
-  # a fault in Qory; waits for a person where its verdict escalated and the stage waits on
-  # it; once it ended, passed with a verdict it stored, did not pass with one that did not
+  # a fault in Qory; stopped where it paused on its model keys (`exit_state` paused);
+  # waits for a person where its verdict escalated and the stage waits on it; once it
+  # ended, passed with a verdict it stored, did not pass with one that did not
   # pass or where it stopped or failed, else done: it ended normally with no verdict, such
   # as Explore's run with its proposal (`proposal`).
   defp ran_state(%{status: status}) when status in [:waiting, :claimed], do: :queued
   defp ran_state(%{status: :handed_over}), do: :running
   defp ran_state(%{paused: true}), do: :paused
+  defp ran_state(%{exit_state: "paused"}), do: :stopped
   defp ran_state(%{waits: true}), do: :waits
   defp ran_state(%{stopped: true}), do: :failed
   defp ran_state(%{verdict: :failed}), do: :failed
@@ -814,7 +853,8 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
 
   # A session, by the verdict it stored (`own_verdict`), not by how its run ended after
   # it: one no report ended is queued or running while its run is; the last of a run that
-  # paused, unless it succeeded, is paused; an escalate waits for a person while the stage
+  # stopped on a fault in Qory, unless it succeeded, is paused, and of a run that paused on
+  # its model keys, stopped; an escalate waits for a person while the stage
   # waits on its run, and else did not pass; else passed or did not pass by its verdict;
   # done where it ended normally with none; did not pass where it failed or was cancelled,
   # or its run ended before a report.
@@ -827,6 +867,9 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   defp session_state(%{state: state}, %{paused: true}, true) when state != "succeeded",
     do: :paused
 
+  defp session_state(%{state: state}, %{exit_state: "paused"}, true) when state != "succeeded",
+    do: :stopped
+
   defp session_state(%{own_verdict: :escalate}, %{waits: true}, _last?), do: :waits
   defp session_state(%{own_verdict: :escalate}, _run, _last?), do: :failed
   defp session_state(%{own_verdict: :passed}, _run, _last?), do: :passed
@@ -838,14 +881,21 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   # path of its place on the run page; a run with no number yet has no entry.
   defp links(ran) do
     for %{number: number} = item when is_integer(number) <- ran do
+      state = row_state(item.state)
+
       %{
         label: run_label(number, item.round),
         path: item.path,
-        state: Atom.to_string(item.state),
-        word: word(item.state)
+        state: Atom.to_string(state),
+        word: word(state)
       }
     end
   end
+
+  # A run's row reads Stopped where it stopped on a fault in Qory, as the run does in
+  # every list; the entry it is a run of reads Paused.
+  defp row_state(:paused), do: :stopped
+  defp row_state(state), do: state
 
   defp run_label(number, round) when is_integer(round),
     do: gettext("Run %{run} · round %{round}", run: number, round: Format.number(round))
@@ -857,6 +907,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   defp word(:running), do: gettext("Running")
   defp word(:queued), do: gettext("Queued")
   defp word(:paused), do: gettext("Paused")
+  defp word(:stopped), do: gettext("Stopped")
   defp word(:waits), do: gettext("Waits for a person")
   defp word(:failed), do: gettext("Did not pass")
   defp word(:not_reached), do: gettext("Not reached yet")

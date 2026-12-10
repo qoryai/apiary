@@ -46,7 +46,7 @@ defmodule ApiaryWeb.OverviewComponents do
       rule_panel: 1,
       shown_refusal_code: 1,
       shown_target_label: 3,
-      state_label: 1,
+      state_label: 2,
       target_name: 1,
       tool_mark: 1
     ]
@@ -1332,7 +1332,7 @@ defmodule ApiaryWeb.OverviewComponents do
         word:
           if(Apiary.Runs.Cancel.cancelling?(assigns.run),
             do: gettext("Cancelling"),
-            else: state_label(assigns.run.state)
+            else: state_label(assigns.run.state, Map.get(assigns.run, :qory_paused, false))
           )
       )
 
@@ -1432,7 +1432,7 @@ defmodule ApiaryWeb.OverviewComponents do
                 <th scope="col" class="q-num">{gettext("Runs")}</th>
                 <th scope="col" class="q-num">{gettext("Ended well")}</th>
                 <th scope="col" class="q-num">{gettext("Cancelled")}</th>
-                <th scope="col" class="q-num">{gettext("Paused")}</th>
+                <th scope="col" class="q-num">{gettext("Stopped")}</th>
                 <th scope="col" class="q-num">{gettext("Denied attempts")}</th>
               </tr>
             </thead>
@@ -1461,7 +1461,7 @@ defmodule ApiaryWeb.OverviewComponents do
           <%!-- The legend of the Paused part follows the title as the browser lays it out;
             each day's label already reads its paused runs, so the legend is hidden from screen
             readers. --%>
-          <text class="q-ttl" x="0" y="12" phx-no-format>{@title}<tspan :if={@paused?} dx="8" class="q-legend-paused" aria-hidden="true">■</tspan><tspan :if={@paused?} dx="4" class="q-legend" aria-hidden="true">{gettext("paused")}</tspan></text>
+          <text class="q-ttl" x="0" y="12" phx-no-format>{@title}<tspan :if={@paused?} dx="8" class="q-legend-paused" aria-hidden="true">■</tspan><tspan :if={@paused?} dx="4" class="q-legend" aria-hidden="true">{gettext("stopped")}</tspan></text>
           <text :if={@max_runs > 0} class="q-max" x={@w} y="12" text-anchor="end">
             {gettext("max %{max}", max: Format.number(@max_runs))}
           </text>
@@ -1674,10 +1674,10 @@ defmodule ApiaryWeb.OverviewComponents do
       else: Format.short_date(day)
   end
 
-  # A day's runs in its tooltip, "6 runs", and "6 runs, 1 paused" for a day with a paused
-  # run.
+  # A day's runs in its tooltip, "6 runs", and "6 runs, 1 stopped" for a day with a paused
+  # run, which reads Stopped.
   defp runs_tip(%{runs: runs, paused: paused}) when paused > 0 do
-    ngettext("%{runs}, %{number} paused", "%{runs}, %{number} paused", paused,
+    ngettext("%{runs}, %{number} stopped", "%{runs}, %{number} stopped", paused,
       runs: runs_count(runs),
       number: Format.number(paused)
     )
@@ -1699,7 +1699,7 @@ defmodule ApiaryWeb.OverviewComponents do
   defp slot_label(day, today) do
     if Date.compare(day.day, today) == :eq do
       gettext(
-        "%{day}: %{runs} (%{well} ended well, %{cancelled} cancelled, %{paused} paused, %{other} alive or ended badly), %{denied}, open that day's runs",
+        "%{day}: %{runs} (%{well} ended well, %{cancelled} cancelled, %{paused} stopped, %{other} alive or ended badly), %{denied}, open that day's runs",
         day: day_label(day.day, today),
         runs: runs_count(day.runs),
         well: Format.number(day.ended_well),
@@ -1710,7 +1710,7 @@ defmodule ApiaryWeb.OverviewComponents do
       )
     else
       gettext(
-        "%{day}: %{runs} (%{well} ended well, %{cancelled} cancelled, %{paused} paused, %{bad} ended badly), %{denied}, open that day's runs",
+        "%{day}: %{runs} (%{well} ended well, %{cancelled} cancelled, %{paused} stopped, %{bad} ended badly), %{denied}, open that day's runs",
         day: day_label(day.day, today),
         runs: runs_count(day.runs),
         well: Format.number(day.ended_well),

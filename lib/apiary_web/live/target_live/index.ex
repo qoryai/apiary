@@ -499,7 +499,7 @@ defmodule ApiaryWeb.TargetLive.Index do
         word:
           if(assigns.last.cancelling,
             do: gettext("Cancelling"),
-            else: state_label(assigns.last.state)
+            else: state_label(assigns.last.state, assigns.last[:qory_paused] == true)
           )
       )
 

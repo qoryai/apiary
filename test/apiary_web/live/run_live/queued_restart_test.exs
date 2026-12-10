@@ -96,7 +96,7 @@ defmodule ApiaryWeb.RunLive.QueuedRestartTest do
       |> Enum.join(" ")
 
     assert why ==
-             "Waiting for a model key: the server is restarting; the ChatGPT sign-in of #{identity} refreshes after it starts."
+             "Starts after #{identity} is signed in again."
 
     assert has_element?(view, ~s{#prepare-machine-why a[href="#{edit}"]}, identity)
   end

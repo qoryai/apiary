@@ -1853,27 +1853,30 @@ A run is in one of seven states, in five families (`Apiary.Runs.Run.states/0`,
 | `running` | Running | Alive | no |
 | `completed` | Completed | Ended well | yes |
 | `cancelled` | Cancelled | Cancelled | yes |
-| `paused` | Paused | Paused | yes |
+| `paused` | Stopped | Stopped | yes |
 | `failed` | Failed | Ended badly | yes |
 | `lost` | Lost | Ended badly | from an exit, yes; from the lost-run check, no (Liveness) |
+
+A run stored `failed` that stopped on a fault in Qory (`Apiary.Stages.StopCause.paused?/1`)
+reads Stopped too, in the Stopped family, and keeps its stored state `failed`.
 
 The fold maps an exit to a state by the first rule that applies
 (`Apiary.Runs.Fold.exit_state/2`):
 
-1. `paused` with `model_key_limit` is Paused: the run's gateway ended it because every
-   model key of the run was at its limit (A run's model keys, under The run endpoint),
-   and it is never a person's cancel. The state is final, and the end of a paused run of
-   a workspace's queue queues the run that continues it (A run that continues a paused
-   run, under The run endpoint). `cancelled` with `model_key_limit`, the shape a gateway
-   sent before the contract had `paused` (a gateway built with qoryai/forager#53 and
-   before #54), is Paused too, while such gateways run. The contract allows `model_key_limit`
-   with `paused` alone, and `paused` with `model_key_limit` or `model_key_switch` alone:
-   with any other `state`, or none, the reason changes nothing, as an unknown reason
-   does, and `paused` with a reason other than `model_key_limit` or `model_key_switch`,
-   or none, is read as an unknown `state`; the rules below apply,
-   and the fold logs one line. `paused` with `model_key_switch` is Paused too: the
-   gateway ended a Codex session on a key that is out while another key of the run is
-   usable, and the run that continues it resumes that session.
+1. `paused` with `model_key_limit` is stored `paused` and reads Stopped: the run's gateway
+   ended it because every model key of the run was at its limit (A run's model keys, under
+   The run endpoint), and it is never a person's cancel. The state is final, and the end
+   of a paused run of a workspace's queue queues the run that continues it (A run that
+   continues a paused run, under The run endpoint). `cancelled` with `model_key_limit`, the
+   shape a gateway sent before the contract had `paused` (a gateway built with
+   qoryai/forager#53 and before #54), is Stopped too, while such gateways run. The
+   contract allows `model_key_limit` with `paused` alone, and `paused` with
+   `model_key_limit` or `model_key_switch` alone: with any other `state`, or none, the
+   reason changes nothing, as an unknown reason does, and `paused` with a reason other
+   than `model_key_limit` or `model_key_switch`, or none, is read as an unknown `state`;
+   the rules below apply, and the fold logs one line. `paused` with `model_key_switch` is
+   Stopped too: the gateway ended a Codex session on a key that is out while another key
+   of the run is usable, and the run that continues it resumes that session.
 
    A run of a workspace's queue that pushed its questions or a proposal during the run,
    not during an earlier attempt, and then paused, is Completed instead, with no reason:
@@ -1910,7 +1913,8 @@ Forager's codes, and the words Qory Apiary says for each
 | `batch_refused` | the gateway refused a batch of the session's, and ended the run | Failed | events refused |
 | `run_closed` | nothing: the session's record alone holds it, the gateway's `410` to a run already ended there | by its `state` | none |
 | `no_session` | the run was closed with no session started, after its host work failed, such as a fetch or a compose; `exit_code` is `-1` | Failed | no session: the code, its `_` read as a space |
-| `model_key_limit` | every model key of the run was at its limit, and the session stopped the runtime; written on `dev.qory.session.exited` and on `dev.qory.run.exited`, with `paused` | Paused with `paused`, and with `cancelled` from a gateway of the earlier contract; by its `state` with another | model key limit |
+| `model_key_limit` | every model key of the run was at its limit, and the session stopped the runtime; written on `dev.qory.session.exited` and on `dev.qory.run.exited`, with `paused` | Stopped with `paused`, and with `cancelled` from a gateway of the earlier contract; by its `state` with another | usage limit |
+| `model_key_switch` | a Codex session's key was out while another key of the run was usable, and the gateway ended the session; the run that continues it resumes that session; written with `paused` | Stopped with `paused`; by its `state` with another | access refused |
 
 A record written before may hold an old name, read in these words:
 
@@ -2424,15 +2428,15 @@ The contract has not fixed these; Qory Apiary chose, and Forager should match:
 - Model keys: the contract writes `model_key_limit` with `paused` alone, on
   `dev.qory.session.exited` and on `dev.qory.run.exited`, and `paused` with
   `model_key_limit` or `model_key_switch` alone; a step never ends `paused`. Qory Apiary reads that pair as
-  Paused (How a run ends), so a run that paused is never read as a person's cancel or a
+  Stopped (How a run ends), so a run that paused is never read as a person's cancel or a
   failure, and reads `cancelled` with `model_key_limit`, which a gateway of the earlier
   contract sends, the same way. With another `state`, or none, Qory Apiary reads the
   exit by its state, with no pause and no continuation, and logs one line; an exit
   `paused` with a reason other than `model_key_limit` or `model_key_switch`, or none, is
   read as one of an unknown state, with one
   line too. The contract also writes `model_key_switch` with `paused`, for a Codex run
-  whose key is out while another key is usable; Qory Apiary reads that pair as Paused as
-  well.
+  whose key is out while another key is usable; Qory Apiary reads that pair as Stopped
+  as well.
 - Model keys: the contract has the gateway send its last report within 10 seconds of the
   run's end. Qory Apiary records a report that arrives at most 60 seconds after the run
   ended, by the server's clock, at the first arrival of its `dev.qory.run.exited` or

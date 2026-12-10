@@ -353,7 +353,7 @@
       "pattern": "^[a-z][a-z0-9_]{0,63}$"
     },
     "run_state": {
-      "description": "A run's state: pending, running, completed, failed, cancelled or lost.",
+      "description": "A run's state: pending, running, completed, failed, cancelled, paused or lost.",
       "type": "string",
       "enum": [
         "pending",
@@ -361,6 +361,7 @@
         "completed",
         "failed",
         "cancelled",
+        "paused",
         "lost"
       ]
     },

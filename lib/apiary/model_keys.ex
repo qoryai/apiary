@@ -1394,7 +1394,7 @@ defmodule Apiary.ModelKeys do
   How many keys of each of `providers` are in cooldown at `now` (`cooldown/4`), in one
   query: a map from each provider's row id to its count, 0 for a provider with none. A
   key that needs a new value (`never_ids/1`) is not counted, as a claim reads it as
-  needing one before it reads its cooldown (`new_key_counts/1` counts it).
+  needing one before it reads its cooldown.
   """
   @spec cooldown_counts([Connection.t()], DateTime.t()) :: %{Ecto.UUID.t() => non_neg_integer}
   def cooldown_counts(providers, %DateTime{} = now) when is_list(providers) do
@@ -1426,27 +1426,6 @@ defmodule Apiary.ModelKeys do
       end
 
     Map.new(providers, &{&1.id, Map.get(cooling, &1.secret_id, 0)})
-  end
-
-  @doc """
-  How many keys of each of `providers` need a new value (`never_ids/1`), in one query: a
-  map from each provider's row id to its count, 0 for a provider with none.
-  """
-  @spec new_key_counts([Connection.t()]) :: %{Ecto.UUID.t() => non_neg_integer}
-  def new_key_counts(providers) when is_list(providers) do
-    secret_ids = for %Connection{secret_id: id} <- providers, is_binary(id), do: id
-    ids = secret_ids |> never_ids() |> MapSet.to_list()
-
-    counts =
-      Repo.all(
-        from v in Value,
-          where: v.id in ^ids,
-          group_by: v.secret_id,
-          select: {v.secret_id, count(v.id)}
-      )
-      |> Map.new()
-
-    Map.new(providers, &{&1.id, Map.get(counts, &1.secret_id, 0)})
   end
 
   @doc """

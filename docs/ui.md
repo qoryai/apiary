@@ -927,34 +927,42 @@ version in force is exported; another version's path sends on to it.
 
 - **Views** are the runs list's All, Alive, Ended badly and With denials, and Network
   access's decisions, each counted under every other filter; All is current when no other
-  is. Ended badly counts the runs that failed or were lost. The Filter menu's State
-  section lists the seven states, Queued and Cancelling under their five families, each
-  heading a checkbox for the whole family: Alive (Queued, Pending, Running, Cancelling),
-  Ended well (Completed), Cancelled (Cancelled), Paused (Paused) and Ended badly (Failed,
-  Lost). Cancelling is a run whose row reads "Cancelling"
+  is. Ended badly counts the runs that failed or were lost, except a run that stopped on
+  a fault in Qory. The Filter menu's State section lists the seven states, Queued and
+  Cancelling under their five families, each heading a checkbox for the whole family:
+  Alive (Queued, Pending, Running, Cancelling), Ended well (Completed), Cancelled
+  (Cancelled), Stopped (Stopped) and Ended badly (Failed, Lost). Stopped finds the paused
+  runs and the runs stored `failed` that stopped on a fault in Qory, which read Stopped
+  (`Apiary.Stages.StopCause.paused_condition/0`); Failed does not find those. The address
+  writes Stopped `state=paused`. Cancelling is a run whose row reads "Cancelling"
   (`Apiary.Runs.Cancel.cancelling?/1`): a member cancelled it and it has not ended, a lost
-  run until it is lost for good. It is found under Cancelling and counted there, and
-  not under Running or Lost; Alive, the overview's alive now and the sidebar's count of
-  runs alive count it and Ended badly does not, and the address writes it
-  `state=cancelling`. The section's box (Find a state) keeps the states whose word
-  contains what the reader types, in any case, under their families, and a chosen state
-  stays.
-  Queued is a pending run that waits in the queue for a machine
-  (`Apiary.Runs.Run.queued?/1`): it has its run record and its number from the moment it
-  is queued (`Apiary.Dispatches.Queued`), with no node and no registration; Pending is
-  any other pending run. Newest first, the queued runs come first, newest queued first,
-  then the rest. A queued run's row has the badge Queued with a hollow dot, its work
-  item, its workflow and who started it, Started its queue time and Duration n/a. Alive
-  and the sidebar's count of runs alive count the queued runs, and the list follows a run
-  queued, claimed or ended while it waits, without a reload. A cancelled or paused run
-  counts neither as ended well nor as ended badly. A filter of whole families shows their
-  words ("ended badly"), and an empty list of one family shows that ("No runs
-  cancelled.", "No runs paused."). A run stored under a state's older name counts and
-  lists as its new state. A view's filter is not repeated as a token. The number that
-  matches is a line over the list, only when the list is narrowed ("87 runs match"), in
-  the list's status region (`role="status"`, `.q-status`), which is always rendered,
-  empty and taking no place otherwise, so a screen reader hears what a view, a filter or
-  a search left; while the list is empty, the region contains the empty state's title.
+  run until it is lost for good. It is found under Cancelling and counted there, and not
+  under Running or Lost; Alive, the overview's alive now and the sidebar's count of runs
+  alive count it and Ended badly does not, and the address writes it `state=cancelling`.
+  The section's box (Find a state) keeps the states whose word contains what the reader
+  types, in any case, under their families, and a chosen state stays. Queued is a pending
+  run that waits in the queue for a machine (`Apiary.Runs.Run.queued?/1`): it has its run
+  record and its number from the moment it is queued (`Apiary.Dispatches.Queued`), with no
+  node and no registration; Pending is any other pending run. Newest first, the queued
+  runs come first, newest queued first, then the rest. A queued run's row has the badge
+  Queued with a hollow dot, its work item, its workflow and who started it, Started its
+  queue time and Duration n/a. While the run waits on its model keys, the badge has when
+  it starts after Queued and a "·", in the word's font, in plain text with no link
+  (`Apiary.Runs.Waiting.starts_all/2`): "Queued · Starts at 14:00", or "Starts after Team
+  sign-ins is signed in again." or "Starts after Night runs has a new value."; a long
+  sentence wraps, so the State column stays narrow. The row reads only these waits, not
+  the harness, the pools or the machine type, so the run's page may give another reason.
+  Alive and the sidebar's count of runs alive count the queued runs, and the list follows
+  a run queued, claimed or ended while it waits, without a reload. A cancelled or stopped
+  run counts neither as ended well nor as ended badly. A filter of whole families shows
+  their words ("ended badly", "stopped"), and an empty list of one family shows that ("No
+  runs cancelled.", "No runs stopped.", "No runs stopped in the last 7 days."). A run
+  stored under a state's older name counts and lists as its new state. A view's filter is
+  not repeated as a token. The number that matches is a line over the list, only when the
+  list is narrowed ("87 runs match"), in the list's status region (`role="status"`,
+  `.q-status`), which is always rendered, empty and taking no place otherwise, so a screen
+  reader hears what a view, a filter or a search left; while the list is empty, the region
+  contains the empty state's title.
 - **The search is a query** (`<.list_search live={false}>`, sent on Enter): qualifiers
   (`repo:`, `state:`, `runtime:`, `host:`, `machine:` (or `node:`), `machine-type:large`
   (the runs queued on that machine type), `item:3` (a work item's number, `item:#3` too), `started:>2026-09-01`, `denied:yes`;
@@ -1100,10 +1108,10 @@ words say so. The workspace's window is **fourteen days**:
 - **The Policy page's** fact on the mode card and the enforce preview read fourteen days,
   so "See them" lands on the same numbers; a rule's use is its last fourteen days.
 - **The targets index** counts runs, the share that ended well of those that ended well or
-  badly (a cancelled run is in neither), and denied attempts over
-  the same fourteen days, each column saying so; a **target's page** counts its denied
-  destinations as Network access does (host, port and path), so its card and its Network
-  access tab agree.
+  badly (a cancelled run is in neither, nor is a run that stopped on a fault in Qory), and
+  denied attempts over the same fourteen days, each column saying so; a **target's page**
+  counts its denied destinations as Network access does (host, port and path), so its card
+  and its Network access tab agree.
 
 Elsewhere a window is said where it is used: the runs list has none unless set, a lost
 run is listed for seven days, a key is idle after thirty.
@@ -1151,17 +1159,19 @@ what needs the reader, then what their agents did, and never grows with the data
   seven days pass.
 - **Activity**: runs and denied attempts per day on one day axis, drawn for the width the
   `DaysChart` hook measured, with its table twin a text action away: Day, Runs, Ended
-  well, Cancelled, Paused and Denied attempts. A day's column counts every run of the
-  day, paused runs included. Its Paused part (`q-col-paused`), at the column's base in
-  the hue of a paused run's ring, is the day's share of paused runs of the column's
+  well, Cancelled, Stopped and Denied attempts. A day's stopped runs are its paused runs
+  and its runs that stopped on a fault in Qory, which its ended badly count leaves out
+  (`Apiary.Stages.StopCause.paused_condition/0`). A day's column counts every run of the
+  day, stopped runs included. Its Stopped part (`q-col-paused`), at the column's base in
+  the hue of a paused run's ring, is the day's share of stopped runs of the column's
   height, at least 2 px, but at most 1 px less than the column; only with every run of
-  the day paused is it the whole column, its rounded top included. The rest of the
+  the day stopped is it the whole column, its rounded top included. The rest of the
   column sits on it, so the two parts keep the column's outline, and the top pixel of the
-  Paused part is a 1 px gap between them that shows the background behind the column,
-  except in a 2 px column. While a day of the 14 has a paused run, a legend follows the
-  title "Runs per day" in the same line: a square in that hue and "paused". A day's
-  tooltip reads "6 runs, 1 paused" for a day with a paused run, else "6 runs". Each day
-  is said as its runs, of them how many ended well, were cancelled, paused and ended
+  Stopped part is a 1 px gap between them that shows the background behind the column,
+  except in a 2 px column. While a day of the 14 has a stopped run, a legend follows the
+  title "Runs per day" in the same line: a square in that hue and "stopped". A day's
+  tooltip reads "6 runs, 1 stopped" for a day with a stopped run, else "6 runs". Each day
+  is said as its runs, of them how many ended well, were cancelled, stopped and ended
   badly (today: alive or ended badly), and its denied attempts.
 - **Active targets**: the eight with the most runs, each with its last run (a dot, and a
   word unless it completed or is pending), a sparkline of its days and its denials.
@@ -2201,56 +2211,54 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   was pushing its changes.", and one line follows for each of the run's repositories:
   "<repository> was pushed." or "<repository> may have been pushed.", or, with none, "No
   push to this run's repositories was recorded." (`docs/contract-assumptions.md`, What a
-  run wrote to its targets). A run that ended another way before it stopped reads
-  "Cancelled by <person> at 10:00:30. The run ended <exit> before it stopped; nothing it
-  sent counts." Each version a cancelled run pushed has "cancelled, not counted" after
-  its run, in the run page's list of what the run pushed and wherever the work item's
-  page shows who made a version: "Run 12 · round 2 · cancelled, not counted". The seven
-  cells of v1 are the rail's. A run that ended badly (Failed or Lost) shows how under the
-  meta line, after "How it ended". A paused run shows its paused line there, whole, with
-  no "Jump to it" (`ApiaryWeb.PauseWords`): "Paused: every key of Northwind Claude is in
-  cooldown until Fri 14:00. It continues in run 15.", the run's number a link to its
-  page, while every key of its provider was in cooldown as it ended and that time is
-  still to come, the time as a key's row on Model provider keys shows it, and "Paused: every
-  key of Northwind Claude is in cooldown until Fri 14:00 or needs a new key. It continues
-  in run 15." where a key of the provider needs a new value too (the provider rejected it,
-  or its sign-in needs a new one); else "Paused: a
-  key of Northwind Claude reached its limit or its Use up to percentage. It continues in
-  run 15."; "Paused: a key of Northwind Claude reached its limit or its Use up to
-  percentage." where no run continues it; and, once the provider is deleted, "Paused: a
-  model key reached its limit or its Use up to percentage. It continues in run 15.", or
-  "Paused: a model key reached its limit or its Use up to percentage." where no run
-  continues it. A provider of another organisation than the run's, left from when an
-  operator managed whole organisations, is not named: "Paused: every model key is in
-  cooldown until Fri 14:00. It continues in run 15." while that time is still to come,
-  else the lines of a deleted provider. A key of that provider that needs a new value is
-  not told, so the line never has "or needs a new key". On the work item's page, the
-  run's row on Explore and the stage's round show the same line in place of the run's
-  state, the number a link where the reader may read the workspace of the run that
-  continues it. For a run that a failed step of its preparation stopped, the line states
-  what happened at that step, with no advice, such as "Start the wall failed with exit
-  code 125.", on every pool. Else the line is the last result of its events that was no
+  run wrote to its targets). A paused run reads "Cancelled by <person> at 10:00:30, after
+  the run stopped." A run that ended another way before it stopped reads "Cancelled by
+  <person> at 10:00:30. The run ended <exit> before it stopped; nothing it sent counts."
+  Each version a cancelled run pushed has "cancelled, not counted" after its run, in the
+  run page's list of what the run pushed and wherever the work item's page shows who made
+  a version: "Run 12 · round 2 · cancelled, not counted". The seven cells of v1 are the
+  rail's. A run that ended badly (Failed or Lost) shows how under the meta line, after
+  "How it ended". A paused run reads Stopped, with why it ended beside it, "usage limit"
+  (`model_key_limit`) or "access refused" (`model_key_switch`): "Stopped · usage limit".
+  Where a run continues it, its "How it ended" line reads "Continues in run 15", the
+  number a link to that run's page, with no "Jump to it" (`ApiaryWeb.PauseWords`). The
+  line stays when that run was cancelled. A paused run that no run continues has no such
+  line. On the work item's page, the run's row on Explore and the stage's round read the
+  three as items of the line in place of the run's state, "Attempt 2 · Stopped · usage
+  limit · Continues in run 15", the number a link where the reader may read the workspace
+  of the run that continues it. While a queued run waits on its model keys, the same rows
+  read when it starts after Queued, "Attempt 3 · Queued · Starts at 14:00", or "… · queued
+  · Starts at 14:00" in the record's fold, or another sentence of item 4 of the Queue run
+  step in The Run list, the key's name a link. The stage's label on its card and in the
+  page's head reads the same in plain text, "Queued · Starts at 14:00" ("Build · Queued ·
+  Starts at 14:00" in the head). The Work items list keeps "Queued". These rows read only
+  the waits on model keys (`Apiary.Runs.Waiting.starts_all/2`), not the harness, the pools
+  or the machine type, so a row and the run's page may give different reasons. For a run
+  that a failed step of its preparation stopped, the "How it ended" line states what
+  happened at that step, with no advice, such as "Start the wall failed with exit code
+  125.", on every pool. Else the line is the last result of its events that was no
   success, else its last failed turn or tool, in one cut line whole on hover, with "Jump
-  to it", the Steps tab at that item. A run with a failed push or copy step looks only at the newest
-  of its results and failed turns, and shows that item if it is a failure. Else a run
-  whose push failed shows what happened at the push, with no advice, such as "Push work
-  to git.example.com/acme/web-shop failed with exit code 1." A run of the step `prebuild`
-  from before whose image was not saved shows the first sentence of the cause line of Save
-  the outputs, in plain text, before its timeline's results. Such a run that completed
-  shows that line too: it is the one Completed run with "How it ended". Such a run lost or
-  cancelled before its
-  image arrived shows that line only when the header has no other line on how the run
-  ended: no starter's outcome in place of the state, no end reason beside it, such as
-  "machine stopped responding", and, for a lost run, no line from a failed step, item or push. A
-  step's line wraps whole and has no "Jump to it". After "Why it waits", a run that
-  continues a paused run (`dispatch_runs.continues_id`) reads "This run started again
-  without its earlier conversation." when its last `dev.qory.session.resume` has the
-  state `not_restored` or `not_asked` (`Apiary.Runs.Record.without_conversation?/2`). The
-  last one is read, because the session that tried the restore is the last session with
-  one. A run with `restored` there, with no such event (it ended before its agent
-  started) or that continues no run has no line. The line never shows the event's `fix`
-  or `cause`, and an open page reads the event again when a session's agent starts or a
-  session exits.
+  to it", the Steps tab at that item. A run with a failed push or copy step looks only at
+  the newest of its results and failed turns, and shows that item if it is a failure. Else
+  a run whose push failed shows what happened at the push, with no advice, such as "Push
+  work to git.example.com/acme/web-shop failed with exit code 1." A run of the step
+  `prebuild` from before whose image was not saved shows the first sentence of the cause
+  line of Save the outputs, in plain text, before its timeline's results. Such a run that
+  completed shows that line too: it is the one Completed run with "How it ended". Such a
+  run lost or cancelled before its image arrived shows that line only when the header has
+  no other line on how the run ended: no starter's outcome in place of the state, no end
+  reason beside it, such as "machine stopped responding", and, for a lost run, no line
+  from a failed step, item or push. A step's line wraps whole and has no "Jump to it".
+  While a run that continues a paused run (`dispatch_runs.continues_id`) waits on a limit
+  or a sign-in, the header shows when it starts, whole, with no "Why it waits" label
+  (`#run-waits`): "Starts at 14:00", or another sentence of item 4 of the Queue run step
+  in The Run list. After that line, such a run reads "This run started again without its
+  earlier conversation." when its last `dev.qory.session.resume` has the state
+  `not_restored` or `not_asked` (`Apiary.Runs.Record.without_conversation?/2`). The last
+  one is read, because the session that tried the restore is the last session with one. A
+  run with `restored` there, with no such event (it ended before its agent started) or
+  that continues no run has no line. The line never shows the event's `fix` or `cause`,
+  and an open page reads the event again when a session's agent starts or a session exits.
 - **The tabs**, Steps (Timeline on a page with no Run list), Terminal and Network access,
   stick under the top bar; each is a
   live action of the one LiveView, so a tab is a patch. Terminal is the log's
@@ -2384,7 +2392,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
 
   The heading is "Run on" and the pool's name, then the run's state in the word of the
   run's badge: "Run on Qory Pool · Completed", or Pending, Running, Failed, Cancelled,
-  Paused or Lost. A run no pool claimed is headed "Run", with its state: "Run ·
+  Stopped or Lost. A run no pool claimed is headed "Run", with its state: "Run ·
   Completed", or "Run · Queued" for a queued run.
 
   A queued run's list is Queue run, running with its time counting from when the run
@@ -2407,27 +2415,30 @@ Forager claimed for the run, when it claimed one, under "Machine id".
      instance's pool, whose admins are the instance admins. The header has the cause
      too, after "Why it waits". "Waiting: no pool can start machine type large", under
      the fold, where the run has no spec.
-  4. "Waiting for a model key: every key of Northwind Claude is in cooldown until
-     14:00." while every key of each of the run's model providers, its model choice's
-     provider and its fallbacks, is in cooldown: the run's queueing stores those
-     providers (`dispatch_runs.model_provider_ids`), each claim that leaves the run
-     waiting stores again the providers it checked, a change of a model choice or of a
-     model provider stores them again from the choice in effect, and the line reads them
-     (`Apiary.ModelKeys.first_to_leave/2`): the provider whose key leaves its cooldown
-     first, and when, the time as a key's row on Model provider keys shows it. For a
-     provider of another organisation than the run's, left from when an operator
-     managed whole organisations, the line has no name: "Waiting for a model key: every
-     model key is in cooldown until 14:00." Where, beside the keys in cooldown, a key
-     needs a new value (the provider rejected it, or its sign-in needs a new one), the
-     line reads "Waiting for a model key: every key of Northwind Claude is in cooldown
-     until 14:00 or needs a new key.", and "every model key" in place of "every key of
-     Northwind Claude" for a run with the keys of several providers. A key of a provider
-     of another organisation than the run's that needs a new value does not count, so the
-     line stays the plain cooldown line. Where every key needs a new value, the line is
-     the one for the
-     key (a new value, or a new sign-in), as before. Nothing runs when the cooldown ends:
-     the first claim
-     after that time takes the run.
+  4. When the run starts, while it waits on its model keys
+     (`ApiaryWeb.PreparationComponents.starts_words/2`):
+     - "Starts at 14:00" while it waits on a limit. That is a run that continues a run
+       whose provider refused its key (`model_key_switch`), until
+       `dispatch_runs.report_wait_until`, while that time is still to come
+       (`{:report_wait, until}`); else a run for which every key of each of its model
+       providers, its model choice's provider and its fallbacks, is in cooldown or needs
+       a new value, at least one in cooldown, until the first key leaves its cooldown
+       (`Apiary.ModelKeys.first_to_leave/2`). The run's queueing stores those providers
+       (`dispatch_runs.model_provider_ids`), each claim that leaves the run waiting
+       stores again the providers it checked, and a change of a model choice or of a
+       model provider stores them again from the choice in effect. The time is as a
+       key's row on Model provider keys shows it (`ApiaryWeb.Format.week_time/2`):
+       "14:00" on the reader's day, "Fri 14:00" on one of the next six days, else "26
+       Sept, 14:00".
+     - "Starts after Team sign-ins is signed in again." while it waits for a key's
+       sign-in: a new sign-in, a refresh of the sign-in, or that refresh once the server
+       starts again.
+     - "Starts after Night runs has a new value." while it waits for a key's new value.
+
+     The key's name, its label or else its identity line, is a link to the key's edit
+     page; for a key deleted since, the line has the provider's name and no link. The
+     header of a run that continues a paused run shows the line too. Nothing runs when
+     the cooldown ends: the first claim after that time takes the run.
   5. "Waiting for run #14 of this work item to end." while another run of its work item
      is claimed or running: a work item has one active run at a time. "#14" is that
      run's number, a link to its page; "Waiting for another run of this work item to
@@ -2547,9 +2558,9 @@ Forager claimed for the run, when it claimed one, under "Machine id".
        before it. A step with only its exit recorded belongs to the last session that
        started before its exit. It is running on a live run until its session starts.
      - **Run the agent**: from the session's `dev.qory.session.started` to its last
-       `dev.qory.session.exited`, with the exit's state: Paused, with the ring of a paused
+       `dev.qory.session.exited`, with the exit's state: Stopped, with the ring of a paused
        run, for an exit `paused`, or `cancelled` with the reason `model_key_limit` from a
-       gateway of the earlier contract. The session's Start session is Paused too, unless
+       gateway of the earlier contract. The session's Start session is Stopped too, unless
        one of its steps failed, runs or was cancelled. On a run that ended Completed after
        it pushed its questions or a proposal, such an exit is Succeeded, with the check of
        a session that succeeded. It opens to Started; Finished,
@@ -2794,7 +2805,9 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   "stopped, no outcome given", "interrupted", "machine stopped responding", "end not
   recorded", "events refused", "couldn't check whether the run may go on: no answer",
   "couldn't check whether the run may go on: unreadable answer", "machine stopped
-  responding" too for a run the lost-run check ended for 10 minutes of silence, the words
+  responding" too for a run the lost-run check ended for 10 minutes of silence, for a
+  paused run "usage limit" (`model_key_limit`) and "access refused" (`model_key_switch`),
+  which the timeline's "Session ended" item shows too in place of the code, the words
   of qory's end codes (below), for a run whose agent
   did not start "agent did not start" (`no_session`), "image registry not reachable",
   "no access to the image", "too many image pulls" and "image not found" (Forager's
@@ -2984,12 +2997,21 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   (`Apiary.Stages.resolve_escalation/5`). That round runs the same round of a loop again,
   so the fault uses up none of the loop's rounds and leads to no round limit. The stage's
   label on its card, in the page's head and in the Work items list reads Paused in place
-  of "Waits for a person". The run reads paused in the list of its runs, as do a shared
-  run's line and its newest session with no report, and Paused on the work item's
-  Executions tab. The card has no "Waits for you" line, as the member has no point; the
-  rest of the card stays: the run it came from, Move back and Close. The run page keeps
-  its cause line. Explore pauses by the same rule. `harness_invalid` on the workspace's
-  harness, and every other escalation, the round limit included, stay as above.
+  of "Waits for a person", and so does the workflow's entry on the work item's Executions
+  tab. The run reads stopped in the list of its runs, as do a shared run's line and its
+  newest session with no report. The card has no "Waits for you" line, as the member has
+  no point; the rest of the card stays: the run it came from, Move back and Close.
+  Explore pauses by the same rule. `harness_invalid` on the workspace's harness, and
+  every other escalation, the round limit included, stay as above.
+
+  A run that stopped on a fault in Qory is stored `failed` and reads Stopped wherever its
+  state shows: on its page "Stopped · harness could not be used", with no "Continues in
+  run", and in every list. It keeps the mark and colours of a failed run, and its page
+  keeps its cause line. The runs list's Stopped filter finds it and Failed does not,
+  Ended badly does not count it, the overview's days count it as stopped, not as ended
+  badly, and a target's counts leave it out of ended badly. These lists use
+  `Apiary.Stages.StopCause.paused_condition/0`, the rule of `paused?/1` as a query
+  condition. The diagnostics API keeps the stored state `failed`.
 
   A cause that names the target reads "it ended without a result." for a work item with
   no target.
@@ -3039,22 +3061,21 @@ Forager claimed for the run, when it claimed one, under "Machine id".
 - **The timeline's last item** is one kind for every end: "Run ended", then the end
   reason's words, else the runtime's exit ("exit 1", "SIGKILL"; nothing for `-1` without
   a signal, nor for an exit with no code at all), then how long the run ran. Its mark is the state's: a check for Completed, a grey stop for
-  Cancelled, a neutral pause for Paused, an amber signal-slash for Lost and a red x-mark
-  for Failed. A run that paused after it pushed its questions or a proposal ended
-  Completed, and its last item is a completed run's, with no reason. A run that did
-  not start ends on "Run did not start" and the refusal's code in mono, with the red
-  x-mark.
+  Cancelled and for Stopped (a paused run), an amber signal-slash for Lost and a red x-mark
+  for Failed, a run that stopped on a fault in Qory included. A run that paused after it
+  pushed its questions or a proposal ended Completed, and its last item is a completed
+  run's, with no reason. A run that did not start ends on "Run did not start" and the
+  refusal's code in mono, with the red x-mark.
 - **The announcer** (`#run-announcer`) says a change of state at once: "Run started.";
   "Run completed after 12 m 04 s.", or "Run completed."; "Run failed with exit 1.", "Run
   failed with SIGKILL.", or "Run failed." where the header says no exit; "Run did not
   start."; "Run cancelled: time limit reached.", or "Run cancelled." with no reason; "Run
   lost: machine stopped responding." for a run whose exit's state is `lost`, and for one
-  the lost-run check marked for its silence; a paused run in the words of
-  its paused line, "Paused: every key of Northwind Claude is in cooldown until Fri 14:00
-  or needs a new key. It continues in run 15." where a key of the provider needs a new
-  key too, else "Paused: every key of Northwind Claude is in cooldown until Fri 14:00.
-  It continues in run 15."; and "Heartbeats resumed." when a quiet run is heard again. A
-  state stored under an older name is said as its new state.
+  the lost-run check marked for its silence; a paused run as its page reads it, "Stopped ·
+  usage limit · Continues in run 15", or "Stopped · usage limit" where no run continues
+  it (`ApiaryWeb.PauseWords.line/2`); a run that stopped on a fault in Qory as its header
+  reads it, "Stopped · harness could not be used"; and "Heartbeats resumed." when a quiet
+  run is heard again. A state stored under an older name is said as its new state.
 - **A run through a gateway** looks as any run: its Machine or pool is the machine or pool that registered it,
   and its Host the machine the runtime ran on.
 
@@ -3258,8 +3279,12 @@ Workspace settings › Workflows does.
 - **The state of each workflow entry**, a badge under its name, read by its place in the
   stage's sequence, so a workflow named twice has a state for each place: Passed, Done
   (the run or session ended normally with no verdict), Running, Queued, Paused (its run
-  stopped on a fault in Qory, `Apiary.Stages.StopCause.paused?/1`), Waits for a person
-  (its verdict is escalate and the stage waits on its run: its escalation or its
+  stopped on a fault in Qory, `Apiary.Stages.StopCause.paused?/1`), "Paused · Starts at
+  14:00" (its newest run continues a paused run and waits on a limit of its model keys:
+  a cooldown, or the report wait after a refused access; it reads Queued while that run
+  waits for a sign-in, a new value or anything else, or once a pool claims it, and
+  Running once the run starts), Stopped (its newest run is a paused run), Waits for a
+  person (its verdict is escalate and the stage waits on its run: its escalation or its
   questions are open), Did not pass (its verdict, or it stopped or failed), or Not
   reached yet (no run yet). A session reads the verdict it stored, not how its run ended
   after it, and a session that has not reported reads Running or Queued while its run
@@ -3313,7 +3338,9 @@ Workspace settings › Workflows does.
   started links to the place the run page draws for it once the machine prepares it
   (`ApiaryWeb.PreparationComponents.session_places/1`), else to the run page, as does a
   run with no sessions. A run with no number yet has no entry. Earlier take ins show only
-  here.
+  here. A paused run, and a run that stopped on a fault in Qory, read Stopped in this list
+  (`stopped`), also where their workflow's entry reads Paused. The run that continues a
+  paused run reads Queued until it starts.
 - **Updates.** The page reads the tab's view again on each change of the work item. The
   canvas has `data-follow` and draws each new `data-view`, which the page sends only
   when the view changed, also after a reconnect; the page pushes no `"stages:view"`.

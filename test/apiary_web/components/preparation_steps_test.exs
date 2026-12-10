@@ -749,7 +749,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
       preparation(%{session_end: Map.merge(session_end(), session_end)}) |> section()
     end
 
-    test "shows Paused on Run the agent and on its Start session, with the paused ring" do
+    test "shows Stopped on Run the agent and on its Start session, with the paused ring" do
       for exit <- [
             %{state: "paused", reason: "model_key_limit"},
             # The shape of a gateway of the earlier contract.
@@ -763,7 +763,7 @@ defmodule ApiaryWeb.PreparationStepsTest do
 
           summary = LazyHTML.query(html, "##{id} > summary")
           assert summary |> LazyHTML.query(".q-st-paused") |> Enum.count() == 1
-          assert summary |> LazyHTML.query(".sr-only") |> text() =~ "Paused"
+          assert summary |> LazyHTML.query(".sr-only") |> text() =~ "Stopped"
         end
       end
     end

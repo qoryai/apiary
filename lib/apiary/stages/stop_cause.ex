@@ -250,6 +250,51 @@ defmodule Apiary.Stages.StopCause do
         do: run.id
   end
 
+  @doc false
+  # paused_condition/0 is `paused?/2` as a query's condition on a registered run, bound as
+  # `:run`, the registered run of its run of the queue: it exited failed with
+  # `harness_invalid`, was not lost for its silence, and no member cancelled it; its run
+  # of the queue ended by its exit with no result with an error; and its harness walk is
+  # the built-in harness, or the Qory harness of the workspace's type (resolved from the
+  # setting, with no stack and not hidden). Keep the two together: a test compares them
+  # on the same runs. Such a run is stored failed and reads Stopped. The condition is
+  # never null, so `not` of it keeps every other run.
+  @spec paused_condition() :: Ecto.Query.dynamic_expr()
+  def paused_condition do
+    dynamic(
+      [run: r],
+      coalesce(r.exit_state, "") == "failed" and
+        coalesce(r.exit_reason, "") == "harness_invalid" and
+        (not is_nil(r.registered_at) or not is_nil(r.node_id)) and
+        is_nil(r.cancel_requested_at) and not (r.state == "lost" and not is_nil(r.silenced_at)) and
+        exists(
+          from d in DispatchRun,
+            where:
+              d.id == parent_as(:run).dispatch_run_id and d.end_cause == :run_ended and
+                (is_nil(d.result_outcome) or d.result_outcome != :error),
+            select: 1
+        ) and
+        exists(
+          from h in RunHarness,
+            where:
+              h.dispatch_run_id == parent_as(:run).dispatch_run_id and
+                (h.origin == :builtin or
+                   (h.state == :resolved and h.origin == :setting and is_nil(h.stack_id) and
+                      not h.harness_hidden)),
+            select: 1
+        )
+    )
+  end
+
+  @doc false
+  # run_paused?/1 is `paused_condition/0` of the registered run `run`, in one read, for a
+  # page that shows one run.
+  @spec run_paused?(Run.t()) :: boolean
+  def run_paused?(%Run{id: id}) when is_binary(id),
+    do: Repo.exists?(from(r in Run, as: :run, where: r.id == ^id, where: ^paused_condition()))
+
+  def run_paused?(_run), do: false
+
   defp paused?(
          registered,
          %DispatchRun{end_cause: :run_ended, result_outcome: outcome},

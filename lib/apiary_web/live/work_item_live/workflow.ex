@@ -128,6 +128,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       if offers != [] and at_explore and opts[:proposal] == true,
         do: Stages.proposed_track_with_reason(row, artifacts)
 
+    queued = state == :running and match?([%{shows: :queued} | _], runs)
     switch = switch_tracks(row, state)
     earlier = if(at, do: Enum.take(all, at), else: [])
     can_decide = Access.can?(scope, :"gate.approve", row)
@@ -152,7 +153,10 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       stage: stage,
       state: state,
       # The stage runs, and its newest run still waits for a machine.
-      queued: state == :running and match?([%{shows: :queued} | _], runs),
+      queued: queued,
+      # While it waits, its newest run's wait on its model keys
+      # (`Apiary.Runs.Waiting.starts_all/2`), nil for none.
+      starts: if(queued, do: waiting_starts(all_runs)),
       round: get(status, :round),
       rounds: shown_rounds(get(status, :round), get(status, :rounds)),
       # Whether the work item is in a loop, whose limit `rounds` is.
@@ -488,6 +492,14 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
         _other ->
           run
       end
+    end
+  end
+
+  # The wait on its model keys of the newest run that waits: a work item has one at most.
+  defp waiting_starts(all_runs) do
+    case Enum.find(all_runs, &(&1.status == :waiting)) do
+      %{dispatch_run_id: id} -> Map.get(Apiary.Runs.Waiting.starts_all([id]), id)
+      nil -> nil
     end
   end
 

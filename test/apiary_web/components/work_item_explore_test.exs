@@ -4274,14 +4274,61 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert cancelled_line == "Attempt 2 (Run 16) Cancelled cancelled 1 hour ago"
     end
 
-    test "a paused run that a run continues: why it paused, with a link to that run" do
+    test "a run that stopped on a fault in Qory reads Stopped, on its line and in the fold; a failed run reads Failed" do
+      stopped =
+        run(%{id: "rn_01aa47c9b05e3f20", number: 18, state: :failed, qory_paused: true})
+
+      failed = run(%{id: "rn_01aa47c9b05e3f21", number: 19, attempt: 2, state: :failed})
+
+      take_in = %{
+        taken_in_by: @dana,
+        taken_in_at: ~U[2026-10-16 15:20:00Z],
+        ended: :closed,
+        ended_by: @dana,
+        ended_at: ago(4 * 60),
+        runs: [stopped, failed]
+      }
+
+      html =
+        tab(work_item(%{status: :queued, run: %{attempt: 1, of: 3}}), earlier_take_ins: [take_in])
+
+      assert texts(html, "#work-item-explore-take-ins-1 .q-xp-run > span:nth-child(2)") ==
+               ["Stopped", "Failed"]
+
+      for {qory_paused, word, other} <- [
+            {true, "Stopped", "Failed"},
+            {false, "Failed", "Stopped"}
+          ] do
+        earlier =
+          acme_run(%{
+            id: "rn_0000000000000040",
+            number: 40,
+            path: "/acme/main/runs/40",
+            attempt: 1,
+            state: :failed,
+            qory_paused: qory_paused,
+            outcome: nil,
+            wrote: nil,
+            asked: 0,
+            ended_at: ago(3600)
+          })
+
+        last = acme_run(%{attempt: 2, wrote: 1, asked: 0, ended_at: ago(60)})
+        html = tab(invoice_item(%{run: last}), earlier_runs: [earlier], proposal: proposal_v(1))
+
+        assert text(html, "#work-item-record-40") =~ "Attempt 1 (Run 40) #{word}"
+        refute text(html, "#work-item-record-40") =~ other
+      end
+    end
+
+    test "a paused run that a run continues: Stopped, its reason and that run, a link" do
       paused =
         run(%{
           id: "rn_01aa47c9b05e3f19",
           number: 16,
           state: :paused,
           outcome: nil,
-          paused: %{provider: "Anthropic", until: nil, number: 17, workspace_id: nil},
+          paused: %{reason: "model_key_limit", number: 17, workspace_id: nil},
           paused_path: "/acme/main/runs/17"
         })
 
@@ -4297,12 +4344,15 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       html =
         tab(work_item(%{status: :queued, run: %{attempt: 1, of: 3}}), earlier_take_ins: [take_in])
 
-      line = "#work-item-explore-take-ins-1 .q-xp-run > span:nth-child(2)"
+      line = "#work-item-explore-take-ins-1 .q-xp-run"
 
-      assert text(html, line) ==
-               "Paused: a key of Anthropic reached its limit or its Use up to percentage. It continues in run 17."
+      assert texts(html, line <> " > span") |> Enum.slice(1, 3) ==
+               ["Stopped", "usage limit", "Continues in run 17"]
 
-      assert for(a <- query(html, line <> " a"), do: LazyHTML.attribute(a, "href")) ==
+      assert for(
+               a <- query(html, line <> " > span:nth-child(4) a"),
+               do: LazyHTML.attribute(a, "href")
+             ) ==
                [["/acme/main/runs/17"]]
     end
 

@@ -822,6 +822,8 @@ defmodule ApiaryWeb.WorkspaceLive.Overview do
   def handle_info({:run_changed, %Run{} = run}, %{assigns: %{live?: false}} = socket) do
     # The first run has landed: the checklist ticks its third step and stays; the activity
     # and the cards render under it.
+    run = marked(run)
+
     socket =
       socket
       |> assign(live?: true, landed: run, alive: Runs.count_alive(socket.assigns.current_scope))
@@ -835,6 +837,7 @@ defmodule ApiaryWeb.WorkspaceLive.Overview do
     # Remembered before the patch, whose recompute reads what the page has seen: a quiet
     # run the check has just found lost leaves the alive runs there, and with the struct
     # it had before, its row would be struck as resumed instead of turning Lost.
+    run = marked(run)
     socket = socket |> remember([run]) |> patch_run(run)
 
     case {socket.assigns.run_window, window(:coalesce, 250)} do
@@ -981,6 +984,14 @@ defmodule ApiaryWeb.WorkspaceLive.Overview do
   end
 
   defp refresh_runs(socket), do: socket
+
+  # A run of a message, with whether it stopped on a fault in Qory, which reads Stopped
+  # (`Apiary.Stages.StopCause.run_paused?/1`): read only for a run that exited with
+  # `harness_invalid`.
+  defp marked(%Run{exit_reason: "harness_invalid"} = run),
+    do: %{run | qory_paused: Apiary.Stages.StopCause.run_paused?(run)}
+
+  defp marked(run), do: run
 
   # A run is alive as `Apiary.Runs.list_alive/2` lists it: pending, running, or cancelling.
   defp alive?(run), do: run.state in Run.alive_states() or Apiary.Runs.Cancel.cancelling?(run)
@@ -1685,7 +1696,7 @@ defmodule ApiaryWeb.WorkspaceLive.Overview do
         kind == :behind and current.state in Run.alive_states() -> gettext("Reloaded.")
         current.state in Run.alive_states() -> gettext("Heartbeats resumed.")
         current.state == "lost" -> gettext("Marked lost.")
-        true -> ended(current.state)
+        true -> ended(current)
       end
 
     %{mark: :resolved, what: what, done: nil}
@@ -1904,8 +1915,12 @@ defmodule ApiaryWeb.WorkspaceLive.Overview do
         "This could not be loaded. Reload the page; if it keeps happening, Qory Apiary's log has the reason."
       )
 
-  # What became of a run that ended while it was on the list.
-  defp ended(state) do
+  # What became of a run that ended while it was on the list: its state's word, Stopped
+  # for a failed run that stopped on a fault in Qory (`marked/1`).
+  defp ended(%{state: "failed", qory_paused: true}),
+    do: "#{ApiaryWeb.RunComponents.state_label("failed", true)}."
+
+  defp ended(%{state: state}) do
     case state do
       "completed" -> gettext("Completed.")
       "failed" -> gettext("Failed.")

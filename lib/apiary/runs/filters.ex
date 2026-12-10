@@ -81,7 +81,7 @@ defmodule Apiary.Runs.Filters do
     },
     %{key: "ended_well", label: gettext_noop("Ended well"), states: Run.ended_well_states()},
     %{key: "cancelled", label: gettext_noop("Cancelled"), states: Run.cancelled_states()},
-    %{key: "paused", label: gettext_noop("Paused"), states: Run.paused_states()},
+    %{key: "paused", label: gettext_noop("Stopped"), states: Run.paused_states()},
     %{key: "ended_badly", label: gettext_noop("Ended badly"), states: Run.ended_badly_states()}
   ]
   @family_keys Enum.map(@families, & &1.key)

@@ -5,8 +5,8 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
   # session whose provider is gone, and the check of the stage's choices at the save
   # (`Apiary.Processes.shared_models/3`) and again at the claim
   # (`Apiary.Stages.shared_models/1`), with the lines of a run that claim ended; and a run
-  # that paused: the cooldown it keeps and its Paused line by the session that paused, and
-  # its continuation, which starts on that session's provider.
+  # that paused: the cooldown it keeps by the session that paused, and its continuation,
+  # which starts on that session's provider.
   use Apiary.DataCase, async: true
 
   import Ecto.Query, only: [from: 2]
@@ -20,7 +20,7 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
   import Apiary.WorkItemsFixtures
 
   alias Apiary.{Connections, Dispatches, ForagerSchemas, ModelChoices, ModelKeys, Processes}
-  alias Apiary.Dispatches.{Dispatch, DispatchRun, Pause, RunSettings}
+  alias Apiary.Dispatches.{Dispatch, DispatchRun, RunSettings}
   alias Apiary.Policy.ComposedConfiguration
   alias Apiary.Runs.{ModelKey, Projector, ProviderCredential, Run, Transcript}
   alias Apiary.Stages.StopCause
@@ -1166,13 +1166,6 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
       {Repo.get!(Run, run.id), Repo.get!(DispatchRun, dispatch_run.id), continuation}
     end
 
-    defp paused_line(paused),
-      do:
-        paused
-        |> Pause.of_run()
-        |> ApiaryWeb.PauseWords.line(nil)
-        |> ApiaryWeb.RichText.plain_text()
-
     # Northwind keys for the first workflow and Checkout keys for the second, each with one
     # key; saved.
     defp two_providers!(ctx) do
@@ -1184,7 +1177,7 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
       %{northwind: northwind, checkout: checkout}
     end
 
-    test "in its second session keeps the end of the cooldown of that session's provider, which the Paused line shows",
+    test "in its second session keeps the end of the cooldown of that session's provider",
          ctx do
       %{northwind: northwind, checkout: checkout} = two_providers!(ctx)
       soon = in_seconds(3_600)
@@ -1202,9 +1195,6 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
       assert paused.paused_session == 2
       assert Run.session_provider_ids(paused, 2) == [checkout.id]
       assert DateTime.compare(dispatch_run.paused_until, later) == :eq
-      assert %{provider: "Checkout keys", until: until} = Pause.of_run(paused)
-      assert DateTime.compare(until, later) == :eq
-      assert paused_line(paused) =~ "Paused: every key of Checkout keys is in cooldown until "
     end
 
     test "in its second session on a key group of two providers waits for both, sent as one group",
@@ -1225,7 +1215,7 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
                [northwind.public_id, checkout.public_id, checkout.public_id]
     end
 
-    test "with no session that paused keeps the earliest end among every provider; the Paused line shows the default model provider credential's",
+    test "with no session that paused keeps the earliest end among every provider",
          ctx do
       %{northwind: northwind, checkout: checkout} = two_providers!(ctx)
       soon = in_seconds(3_600)
@@ -1241,8 +1231,6 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
       assert paused.paused_session == nil
       assert Run.session_provider_ids(paused, nil) == [northwind.id, checkout.id]
       assert DateTime.compare(dispatch_run.paused_until, soon) == :eq
-      assert %{provider: "Northwind keys"} = Pause.of_run(paused)
-      assert paused_line(paused) =~ "Paused: every key of Northwind keys is in cooldown until "
     end
 
     test "in a Codex session after a Claude Code session resumes the Codex session with an OpenAI key",

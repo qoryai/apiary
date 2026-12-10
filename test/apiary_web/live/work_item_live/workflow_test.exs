@@ -6507,6 +6507,101 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#work-item-stage-line")
     end
 
+    @tag needs: [:factory, :secrets]
+    test "past Explore, a run waiting on a key in cooldown: the stage, Queued and when it starts",
+         %{conn: conn, scope: scope} do
+      {:ok, provider} =
+        Apiary.Connections.create_provider(scope, %{
+          provider: "anthropic",
+          name: "Team keys",
+          keys: [%{value_id: "main", value: "sk-ant-fixture-main-0123456789"}]
+        })
+
+      work_item =
+        scope
+        |> taken_in_fixture()
+        |> place!(Processes.current(scope.workspace), @build, :running)
+
+      work_item
+      |> newest_run()
+      |> Ecto.Changeset.change(model_provider_ids: [provider.id])
+      |> Repo.update!()
+
+      until = DateTime.add(DateTime.utc_now(), 2, :day)
+      Apiary.ModelKeysFixtures.cooling!(provider, until)
+      time = ApiaryWeb.Format.week_time(until, DateTime.utc_now())
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert texts(view, "#work-item-head-stage-status") == ["Build · Queued · Starts at #{time}"]
+      assert texts(view, "#work-item-stage-state") == ["Queued · Starts at #{time}"]
+
+      # The run's row in the runs fold says it too.
+      assert texts(view, "#work-item-record-run-1 .q-xp-it") ==
+               ["Attempt 1", "explore-a-ticket", "round 1", "queued", "Starts at #{time}"]
+    end
+
+    @tag needs: [:factory, :workflow_model, :secrets]
+    test "past Explore, a run waiting for a sign-in or for a new value: the stage, Queued and what it waits for",
+         %{conn: conn, scope: scope} do
+      {:ok, sign_ins} =
+        Apiary.Connections.create_provider(scope, %{
+          provider: "openai-subscription",
+          name: "Team sign-ins",
+          keys: [
+            %{
+              value_id: "main",
+              value:
+                Apiary.ModelKeysFixtures.device_login(
+                  tokens: Apiary.ModelKeysFixtures.login_tokens(tag: "rows", expires_in: 3600)
+                )
+            }
+          ]
+        })
+
+      login = Apiary.ModelKeysFixtures.key_value!(sign_ins, "main")
+
+      Repo.update_all(
+        from(l in Apiary.ModelKeys.Login, where: l.secret_value_id == ^login.id),
+        set: [state: "sign_in_needed", sign_in_cause: "refresh_token_expired"]
+      )
+
+      {:ok, keys} =
+        Apiary.Connections.create_provider(scope, %{
+          provider: "anthropic",
+          name: "Team keys",
+          keys: [%{value_id: "main", value: "sk-ant-fixture-main-0123456789"}]
+        })
+
+      value = Apiary.ModelKeysFixtures.key_value!(keys, "main")
+      key = Apiary.ModelKeysFixtures.run_key!(scope, value)
+      now = DateTime.utc_now()
+      :ok = Apiary.ModelKeys.reject([key], [%{credential: "model-1", at: now}], now)
+
+      for {provider, sentence} <- [
+            {sign_ins, "Starts after Team sign-ins · dana@example.com is signed in again."},
+            {keys, "Starts after Team keys · …6789 has a new value."}
+          ] do
+        work_item =
+          scope
+          |> taken_in_fixture()
+          |> place!(Processes.current(scope.workspace), @build, :running)
+
+        work_item
+        |> newest_run()
+        |> Ecto.Changeset.change(model_provider_ids: [provider.id])
+        |> Repo.update!()
+
+        {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+        assert texts(view, "#work-item-head-stage-status") == ["Build · Queued · #{sentence}"]
+        assert texts(view, "#work-item-stage-state") == ["Queued · #{sentence}"]
+
+        assert texts(view, "#work-item-record-run-1 .q-xp-it") ==
+                 ["Attempt 1", "explore-a-ticket", "round 1", "queued", sentence]
+      end
+    end
+
     test "after Approve at Shape, it follows the stage", %{conn: conn, scope: scope} do
       save!(scope, document("members"))
       work_item = shape_gate_fixture(scope)
@@ -8209,7 +8304,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert separator =~ "\n    margin: 0 8px;\n"
     end
 
-    test "a paused run that a run continues shows why it paused, with a link to that run",
+    test "a paused run that a run continues reads Stopped, its reason and that run, a link",
          %{conn: conn, scope: scope} do
       {:ok, provider} =
         Apiary.Connections.create_provider(scope, %{
@@ -8223,7 +8318,8 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       paused
       |> Ecto.Changeset.change(
         provider_connection_id: provider.id,
-        run_settings: %{}
+        run_settings: %{},
+        exit_reason: "model_key_limit"
       )
       |> Repo.update!()
 
@@ -8238,15 +8334,45 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
       row = "div#work-item-record-#{paused.number}.q-xp-runrow"
 
-      assert has_element?(
-               view,
-               row,
-               "Paused: a key of #{provider.name} reached its limit or its Use up to percentage. It continues in run #{next.number}."
-             )
+      items = texts(view, "#{row} .q-xp-it")
+
+      assert items |> Enum.drop_while(&(&1 != "Stopped")) |> Enum.take(3) == [
+               "Stopped",
+               "usage limit",
+               "Continues in run #{next.number}"
+             ]
 
       href = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{next.number}"
       assert has_element?(view, ~s(#{row} a[href="#{href}"]), "#{next.number}")
       refute has_element?(view, row, "ended without a verdict")
+    end
+
+    test "the run that continues a paused run reads Queued and when it starts, in the stage and in its row",
+         %{conn: conn, scope: scope} do
+      work_item = shape_gate_on!(scope, [])
+      {paused, paused_run} = ended_run!(work_item, @shape, "paused")
+
+      paused
+      |> Ecto.Changeset.change(run_settings: %{}, exit_reason: "model_key_switch")
+      |> Repo.update!()
+
+      # The continuation waits for the paused run's report of its keys.
+      until = DateTime.add(DateTime.utc_now(), 2, :day)
+
+      work_item
+      |> stage_run!(@shape)
+      |> Ecto.Changeset.change(continues_id: paused_run.id, report_wait_until: until)
+      |> Repo.update!()
+
+      work_item = place!(work_item, Processes.current(scope.workspace), @shape, :running)
+
+      time = ApiaryWeb.Format.week_time(until, DateTime.utc_now())
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert texts(view, "#work-item-stage-state") == ["Queued · Starts at #{time}"]
+
+      assert view |> texts("#work-item-record-run-3 .q-xp-it") |> Enum.take(-2) ==
+               ["queued", "Starts at #{time}"]
     end
 
     test "a later stage's run with no verdict in each state: its state once it failed, was cancelled or lost, in a row with no fold",

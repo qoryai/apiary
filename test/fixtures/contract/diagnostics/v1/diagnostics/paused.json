@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "time": "2026-10-30T13:20:00Z",
+  "instance": {
+    "edition": "Qory Apiary",
+    "version": "0.0.0-example"
+  },
+  "run": {
+    "id": "rn_4123456789abcdef",
+    "state": "paused",
+    "reason": "model_key_limit",
+    "exit_state": "paused",
+    "exit_reason": "model_key_limit",
+    "exit_code": 1,
+    "created_at": "2026-10-30T13:00:00Z",
+    "started_at": "2026-10-30T13:02:10Z",
+    "exited_at": "2026-10-30T13:15:42Z",
+    "organisation": {
+      "slug": "acme"
+    },
+    "workspace": {
+      "id": "ws_0123456789abcdef"
+    },
+    "step": "explore",
+    "workflow": "hello",
+    "work_item": "wi_example-4",
+    "variables": []
+  },
+  "queue": {
+    "state": "handed_over"
+  },
+  "dispatches": [
+    {
+      "id": "dp_4123456789abcdef",
+      "pool": "np_0123456789abcdef",
+      "claimed_at": "2026-10-30T13:00:05Z",
+      "lease_until": "2026-10-30T13:10:05Z",
+      "dispatched_at": "2026-10-30T13:00:40Z",
+      "handed_over_at": "2026-10-30T13:00:40Z"
+    }
+  ],
+  "preparation": {
+    "steps": [],
+    "session_started_at": "2026-10-30T13:02:10Z"
+  },
+  "events": [
+    {
+      "sequence": 1,
+      "type": "dev.qory.run.registered",
+      "time": "2026-10-30T13:00:41.250Z",
+      "data": {}
+    },
+    {
+      "sequence": 2,
+      "type": "dev.qory.session.started",
+      "time": "2026-10-30T13:02:10Z",
+      "data": {}
+    },
+    {
+      "sequence": 3,
+      "type": "dev.qory.run.exited",
+      "time": "2026-10-30T13:15:42Z",
+      "data": {
+        "state": "paused",
+        "reason": "model_key_limit",
+        "exit_code": 1
+      }
+    }
+  ],
+  "events_omitted": 0,
+  "log": {
+    "text": "",
+    "truncated": false
+  },
+  "leaked_secrets": [],
+  "leaked_secrets_omitted": 0
+}

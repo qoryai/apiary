@@ -3713,8 +3713,10 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :cancel, :map, default: nil, doc: "as the tabs' `cancel`"
 
   # Which run of the take in, as a link to its page, its state, its time. Before a run
-  # exists, and while it is pending, it is Queued, Explore's word. A paused run that a run
-  # continues has why it paused in place of its state (`ApiaryWeb.PauseWords`). A run a
+  # exists, and while it is pending, it is Queued, Explore's word. A paused run reads
+  # Stopped, why it ended and the run that continues it, each an item of the line
+  # (`ApiaryWeb.PauseWords.parts/2`). A queued run that waits on its model keys reads when
+  # it starts after Queued (`starts_part/1`). A run a
   # member cancelled is Cancelling until it ends (`Apiary.Runs.Cancel.cancelling?/1`); one
   # a member can cancel has Cancel run, and its inline confirm.
   defp run_line(assigns) do
@@ -3729,12 +3731,19 @@ defmodule ApiaryWeb.WorkItemComponents do
         cancel:
           cancel && cancel.can && run[:cancellable] == true && is_binary(run[:id]) &&
             run[:workspace_id] == cancel.workspace_id && cancel,
-        state_word:
+        state_words:
           cond do
-            run[:cancelling] == true -> gettext("Cancelling")
-            state in [nil, :pending] -> gettext("Queued")
-            run[:paused] -> PauseWords.line(run.paused, run[:paused_path])
-            true -> run_state_word(run)
+            run[:cancelling] == true ->
+              [gettext("Cancelling")]
+
+            state in [nil, :pending] ->
+              Enum.reject([gettext("Queued"), starts_part(run)], &is_nil/1)
+
+            run[:paused] ->
+              PauseWords.parts(run.paused, run[:paused_path])
+
+            true ->
+              [run_state_word(run)]
           end,
         state_class: state_class(run),
         time: run_time(run, assigns.now)
@@ -3743,7 +3752,7 @@ defmodule ApiaryWeb.WorkItemComponents do
     ~H"""
     <p id={@id} class="q-xp-run">
       <span><b><.rich text={place_ref(@run, @place)} /></b></span>
-      <span class={@state_class}><.rich text={@state_word} /></span>
+      <span :for={word <- @state_words} class={@state_class}><.rich text={word} /></span>
       <span :if={@time}><.rich text={@time} /></span>
       <RunCancelComponents.cancel_button
         :if={@cancel && @cancel.confirm != @run.id}
@@ -3766,11 +3775,20 @@ defmodule ApiaryWeb.WorkItemComponents do
   end
 
   # The state word of a run: a run that ended at its time limit reads so, not Cancelled
-  # (`Apiary.WorkItems.Explore`'s place `:time_limit`); any other run reads its state.
+  # (`Apiary.WorkItems.Explore`'s place `:time_limit`); any other run reads its state,
+  # Stopped for a failed run that stopped on a fault in Qory (`qory_paused`).
   defp run_state_word(%{place: :time_limit}), do: gettext("Time limit reached")
-  defp run_state_word(run), do: RunComponents.state_label(run[:state])
+
+  defp run_state_word(run),
+    do: RunComponents.state_label(run[:state], run[:qory_paused] == true)
 
   defp run_place(run), do: gettext("Attempt %{attempt}", attempt: shown_number(run[:attempt]))
+
+  # When a queued run starts, while it waits on its model keys: "Starts at 14:00", as
+  # `ApiaryWeb.WorkItemLive.View` puts it in `starts_words`; nil for none.
+  defp starts_part(run) do
+    if run[:state] in [nil, :pending], do: run[:starts_words]
+  end
 
   defp quiet?(run), do: run[:liveness] == :quiet
 
@@ -6856,6 +6874,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   # other state keeps the word of the top line (`run_state_word/1`).
   defp stopped_word(%{place: :time_limit}), do: gettext("time limit reached")
 
+  defp stopped_word(%{state: :failed, qory_paused: true}), do: session_state_word("paused")
+
   defp stopped_word(%{state: state}) when state in @stopped,
     do: session_state_word(Atom.to_string(state))
 
@@ -6864,7 +6884,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   defp session_state_word("failed"), do: gettext("failed")
   defp session_state_word("cancelled"), do: gettext("cancelled")
   defp session_state_word("lost"), do: gettext("lost")
-  defp session_state_word("paused"), do: gettext("paused")
+  defp session_state_word("paused"), do: gettext("stopped")
 
   defp session_verdict(session),
     do:
@@ -7016,7 +7036,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   # not started (state nil or pending) reads queued, as the tab's top line (`run_line/1`).
   # A stage run with no verdict (running, or ended without one) whose run failed, was
   # lost, was cancelled or paused reads that state, as the top line, in place of the
-  # verdict; a paused run that a run continues shows why it paused
+  # verdict; a paused run reads Stopped, why it ended and the run that continues it
   # (`StageComponents.verdict_parts/2`). A cancelling run (`Apiary.Runs.Cancel.cancelling?/1`)
   # reads Cancelling in place of its state or of running, in the colours of the top line.
   # A run with no stage run has what it wrote, or its state, in place of the three. In a
@@ -7045,6 +7065,10 @@ defmodule ApiaryWeb.WorkItemComponents do
             run[:state] in [:failed, :lost, :cancelled, :paused] ->
           List.replace_at(parts, -1, state_word.(run))
 
+        # One part: the words are rich text where they link a key, a list of their pieces.
+        stage_run.shows == :queued ->
+          parts ++ if(starts = starts_part(run), do: [starts], else: [])
+
         true ->
           parts
       end
@@ -7067,7 +7091,7 @@ defmodule ApiaryWeb.WorkItemComponents do
     rest =
       case run[:state] do
         state when state in [nil, :pending] ->
-          [gettext("Queued")]
+          [gettext("Queued"), starts_part(run)]
 
         _cancelling when cancelling ->
           [cancelling_word(%{run: run}), run_time(run, now)]
@@ -7092,7 +7116,7 @@ defmodule ApiaryWeb.WorkItemComponents do
           said =
             cond do
               run[:paused] ->
-                said ++ [PauseWords.line(run.paused, run[:paused_path])]
+                said ++ PauseWords.parts(run.paused, run[:paused_path])
 
               said == [] or run.state in [:failed, :lost, :cancelled, :paused] ->
                 said ++ [state_word.(run)]

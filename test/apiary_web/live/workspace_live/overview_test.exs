@@ -1029,7 +1029,7 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewTest do
 
       assert has_element?(
                view,
-               "#days a[data-day='#{today}'][aria-label*='Today: 3 runs (1 ended well, 0 cancelled, 0 paused, 2 alive or ended badly), 0 denied attempts']"
+               "#days a[data-day='#{today}'][aria-label*='Today: 3 runs (1 ended well, 0 cancelled, 0 stopped, 2 alive or ended badly), 0 denied attempts']"
              )
 
       assert has_element?(view, "#days .q-col-runs.q-col-today")
@@ -1053,7 +1053,7 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewTest do
       assert has_element?(view, "#days svg")
     end
 
-    test "the tiles, the table and the spoken days count every state in its family, Cancelled and Paused apart",
+    test "the tiles, the table and the spoken days count every state in its family, Cancelled and Stopped apart",
          %{conn: conn, scope: scope} do
       # Today's runs start now, and the page is read clear of midnight, as above.
       clear_of_midnight()
@@ -1085,12 +1085,12 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewTest do
 
       assert has_element?(
                view,
-               "#days a[data-day='#{day}'][aria-label^='#{Format.short_date(yesterday)}: 9 runs (2 ended well, 3 cancelled, 2 paused, 2 ended badly), 0 denied attempts, open that day']"
+               "#days a[data-day='#{day}'][aria-label^='#{Format.short_date(yesterday)}: 9 runs (2 ended well, 3 cancelled, 2 stopped, 2 ended badly), 0 denied attempts, open that day']"
              )
 
       assert has_element?(
                view,
-               "#days a[data-day='#{Date.to_iso8601(today)}'][aria-label^='Today: 6 runs (1 ended well, 1 cancelled, 1 paused, 3 alive or ended badly), 0 denied attempts']"
+               "#days a[data-day='#{Date.to_iso8601(today)}'][aria-label^='Today: 6 runs (1 ended well, 1 cancelled, 1 stopped, 3 alive or ended badly), 0 denied attempts']"
              )
 
       view |> element("#days-toggle") |> render_click()
@@ -1101,7 +1101,7 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewTest do
         |> LazyHTML.query("#days table th")
         |> Enum.map(&LazyHTML.text/1)
 
-      assert headings == ["Day", "Runs", "Ended well", "Cancelled", "Paused", "Denied attempts"]
+      assert headings == ["Day", "Runs", "Ended well", "Cancelled", "Stopped", "Denied attempts"]
 
       assert text(view, "#days-row-#{day}") == "#{Format.short_date(yesterday)} 9 2 3 2 0"
 

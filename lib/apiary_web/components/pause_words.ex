@@ -1,101 +1,50 @@
 defmodule ApiaryWeb.PauseWords do
   @moduledoc false
 
-  # The line of a paused run (`Apiary.Dispatches.Pause`), as the run page and the work
-  # item's pages show it, in rich text (`ApiaryWeb.RichText`): why it paused, and the run
-  # that continues it, its number a link to its page at `path`, where a run continues it.
-  # While every key of its provider is in cooldown, at `now`, the line has the end of the
-  # cooldown, in the reader's time zone, as the waiting line shows it
-  # (`ApiaryWeb.PreparationComponents.cooldown_time/2`); once that time has passed, or
-  # with no such time, or with no run that continues it, the line shows that a key reached
-  # its limit or its Use up to percentage. A provider deleted since, or one of another
-  # organisation than the run's, left from when an operator managed whole organisations,
-  # has no name, and the line is about a model key. The provider's name came from a
-  # person and is shown as a text an external system sent.
+  # The words of a paused run (`Apiary.Dispatches.Pause`), as the run page and the work
+  # item's pages show it, in rich text (`ApiaryWeb.RichText`): its state, "Stopped"; why it
+  # ended, "usage limit" or "access refused" (`ApiaryWeb.RunComponents.reason_words/1`);
+  # and, where a run continues it, "Continues in run 15", the number a link to that run's
+  # page at `path`. The run that continues it keeps its number whatever its state, a
+  # cancelled one too.
 
   use Gettext, backend: ApiaryWeb.Gettext
 
   import ApiaryWeb.RichText, only: [rich_gettext: 2]
 
-  alias Apiary.ExternalText
-  alias ApiaryWeb.PreparationComponents
+  alias ApiaryWeb.RunComponents
 
-  @spec line(Apiary.Dispatches.Pause.t(), String.t() | nil, DateTime.t()) :: list
-  def line(pause, path, now \\ DateTime.utc_now())
-
-  # A provider of another organisation than the run's: no name, and its cooldown while it
-  # lasts.
-  def line(
-        %{other_organisation: true, until: %DateTime{} = until, number: number} = pause,
-        path,
-        now
-      )
-      when is_integer(number) do
-    if DateTime.compare(until, now) == :gt do
-      rich_gettext(
-        "Paused: every model key is in cooldown until %{time}. It continues in run %{number}.",
-        time: PreparationComponents.cooldown_time(until, now),
-        number: number(number, path)
-      )
-    else
-      line(%{pause | until: nil}, path, now)
-    end
-  end
-
-  def line(%{provider: nil, number: nil}, _path, _now),
-    do: rich_gettext("Paused: a model key reached its limit or its Use up to percentage.", [])
-
-  def line(%{provider: nil, number: number}, path, _now) do
-    rich_gettext(
-      "Paused: a model key reached its limit or its Use up to percentage. It continues in run %{number}.",
-      number: number(number, path)
+  @doc """
+  The parts of a paused run's line, each an item of a row: "Stopped", the reason, and
+  "Continues in run N" where a run continues it.
+  """
+  @spec parts(Apiary.Dispatches.Pause.t(), String.t() | nil) :: list
+  def parts(pause, path) do
+    Enum.reject(
+      [
+        RunComponents.state_label("paused"),
+        RunComponents.reason_words(%{reason: pause.reason}),
+        continues(pause, path)
+      ],
+      &is_nil/1
     )
   end
 
-  def line(%{provider: provider, number: nil}, _path, _now) do
-    rich_gettext("Paused: a key of %{provider} reached its limit or its Use up to percentage.",
-      provider: {:bdi, ExternalText.line(provider)}
-    )
-  end
+  @doc """
+  The parts of `parts/2` in one line, "Stopped · usage limit · Continues in run 15", for a
+  place that shows one text.
+  """
+  @spec line(Apiary.Dispatches.Pause.t(), String.t() | nil) :: list
+  def line(pause, path), do: pause |> parts(path) |> Enum.intersperse(" · ")
 
-  def line(
-        %{provider: provider, new_key: true, until: %DateTime{} = until, number: number} = pause,
-        path,
-        now
-      )
-      when is_binary(provider) do
-    if DateTime.compare(until, now) == :gt do
-      rich_gettext(
-        "Paused: every key of %{provider} is in cooldown until %{time} or needs a new key. It continues in run %{number}.",
-        provider: {:bdi, ExternalText.line(provider)},
-        time: PreparationComponents.cooldown_time(until, now),
-        number: number(number, path)
-      )
-    else
-      line(%{pause | until: nil}, path, now)
-    end
-  end
+  @doc """
+  "Continues in run N" where a run continues the paused run, nil where none does.
+  """
+  @spec continues(Apiary.Dispatches.Pause.t(), String.t() | nil) :: list | nil
+  def continues(%{number: number}, path) when is_integer(number),
+    do: rich_gettext("Continues in run %{number}", number: number(number, path))
 
-  def line(%{provider: provider, until: %DateTime{} = until, number: number} = pause, path, now) do
-    if DateTime.compare(until, now) == :gt do
-      rich_gettext(
-        "Paused: every key of %{provider} is in cooldown until %{time}. It continues in run %{number}.",
-        provider: {:bdi, ExternalText.line(provider)},
-        time: PreparationComponents.cooldown_time(until, now),
-        number: number(number, path)
-      )
-    else
-      line(%{pause | until: nil}, path, now)
-    end
-  end
-
-  def line(%{provider: provider, number: number}, path, _now) do
-    rich_gettext(
-      "Paused: a key of %{provider} reached its limit or its Use up to percentage. It continues in run %{number}.",
-      provider: {:bdi, ExternalText.line(provider)},
-      number: number(number, path)
-    )
-  end
+  def continues(_pause, _path), do: nil
 
   defp number(number, nil), do: Integer.to_string(number)
   defp number(number, path), do: {:link, path, Integer.to_string(number)}

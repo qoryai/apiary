@@ -55,7 +55,7 @@ defmodule Apiary.Runs.RunListTest do
       {invalid_refusals, invalid_lists} =
         Enum.split_with(invalid, &String.starts_with?(Path.basename(&1), "runs-refusal-"))
 
-      assert length(lists) == 6 and length(refusals) == 2
+      assert length(lists) == 7 and length(refusals) == 2
       assert length(invalid_lists) == 15 and length(invalid_refusals) == 3
 
       for file <- lists, do: assert(DiagnosticsSchema.validate(runs, decode(file)) == :ok, file)
@@ -275,6 +275,25 @@ defmodule Apiary.Runs.RunListTest do
       assert ids(page!(schema, "since=2026-11-01T09:00:00.000001Z")) == [c.public_id]
       assert ids(page!(schema, "state=cancelled")) == []
       assert page!(schema, "state=cancelled")["next"] == nil
+    end
+
+    test "lists a paused run by state=paused, its row valid under the contract",
+         %{runs: schema, scope: scope} do
+      _completed = run!(scope, ~U[2026-11-01 08:00:00.000000Z], %{state: "completed"})
+
+      paused =
+        run!(scope, ~U[2026-11-01 09:00:00.000000Z], %{
+          state: "paused",
+          reason: "model_key_limit",
+          started_at: ~U[2026-11-01 09:01:00.000000Z],
+          exited_at: ~U[2026-11-01 09:03:00.000000Z]
+        })
+
+      assert [row] = page!(schema, "state=paused")["runs"]
+      assert row["id"] == paused.public_id
+      assert row["state"] == "paused"
+      assert row["reason"] == "model_key_limit"
+      assert row["duration_seconds"] == 120
     end
 
     test "pages across runs created at the same time by id, the greatest first",

@@ -2,7 +2,8 @@ defmodule Apiary.Runs.WaitingTest do
   # Why a queued run waits (`Apiary.Runs.Waiting.reason/2`), the first reason that applies: its
   # harness walk, no pool ready, no pool for its machine type, another run of its work item
   # claimed or handed over, its target's environment image, every pool at its limit, runs
-  # queued before it, else the pool that has not taken it yet. Not async: a machine type
+  # queued before it, else the pool that has not taken it yet. And the waits on its model
+  # keys that the rows of a list read for many runs at once (`starts_all/2`). Not async: a machine type
   # and the instance's pool are the instance's.
   use Apiary.DataCase, async: false
 
@@ -288,6 +289,26 @@ defmodule Apiary.Runs.WaitingTest do
     assert DateTime.compare(until, first) == :eq
   end
 
+  test "while it waits for the report of the run it continues, until the wait's end",
+       %{scope: scope} do
+    {pool, _key} = ready_pool!(scope)
+    run = queue!(scope)
+    until = in_seconds(600)
+
+    Repo.update_all(from(d in DispatchRun, where: d.id == ^run.id),
+      set: [report_wait_until: until]
+    )
+
+    assert {:report_wait, at} = reason(run)
+    assert DateTime.compare(at, until) == :eq
+
+    Repo.update_all(from(d in DispatchRun, where: d.id == ^run.id),
+      set: [report_wait_until: in_seconds(-1)]
+    )
+
+    assert reason(run) == {:pool, pool.name}
+  end
+
   # A provider of another organisation than the run's, left from when an operator
   # managed whole organisations.
   @tag needs: [:factory, :secrets]
@@ -339,6 +360,151 @@ defmodule Apiary.Runs.WaitingTest do
       assert {:ok, %{run: %DispatchRun{}}} = walked_claim(key, Dispatches.now())
       run = queue!(scope)
       assert reason(run) == {:busy, :instance}
+    end
+  end
+
+  describe "starts_all/2" do
+    # The queued run waits on the providers `ids`.
+    defp waits_on!(run, ids) do
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^run.id),
+          set: [model_provider_ids: ids]
+        )
+
+      run
+    end
+
+    defp provider!(scope, name, keys) do
+      {:ok, provider} =
+        Apiary.Connections.create_provider(scope, %{provider: "anthropic", name: name, keys: keys})
+
+      provider
+    end
+
+    # The queries `fun` sends to the database from this process.
+    defp queries(fun) do
+      parent = self()
+      handler = "waiting-queries-#{System.unique_integer([:positive])}"
+
+      :telemetry.attach(
+        handler,
+        [:apiary, :repo, :query],
+        fn _event, _measurements, meta, _config ->
+          if self() == parent, do: send(parent, {:query, meta.query})
+        end,
+        nil
+      )
+
+      try do
+        fun.()
+      after
+        :telemetry.detach(handler)
+      end
+
+      Stream.repeatedly(fn -> receive(do: ({:query, q} -> q), after: (0 -> nil)) end)
+      |> Enum.take_while(& &1)
+    end
+
+    test "of no runs is empty, and reads nothing" do
+      assert queries(fn -> assert Waiting.starts_all([]) == %{} end) == []
+    end
+
+    test "a run that waits for the report of the run it continues waits until its end, then not",
+         %{scope: scope} do
+      run = queue!(scope)
+      until = in_seconds(600)
+
+      Repo.update_all(from(d in DispatchRun, where: d.id == ^run.id),
+        set: [report_wait_until: until]
+      )
+
+      assert %{} = starts = Waiting.starts_all([run.id])
+      assert {:report_wait, at} = starts[run.id]
+      assert DateTime.compare(at, until) == :eq
+
+      # Past its end, it no longer waits for the report.
+      assert Waiting.starts_all([run.id], DateTime.add(until, 1)) == %{}
+    end
+
+    @tag needs: [:factory, :secrets]
+    test "runs on the same model providers have the first end of their cooldown, read once",
+         %{scope: scope} do
+      provider = provider!(scope, "Team keys", [%{value_id: "main", value: "sk-ant-starts-main"}])
+      first = queue!(scope) |> waits_on!([provider.id])
+      second = queue!(scope) |> waits_on!([provider.id])
+      until = in_seconds(3600)
+      cooling!(provider, until)
+
+      one = queries(fn -> Waiting.starts_all([first.id]) end)
+      both = queries(fn -> Waiting.starts_all([first.id, second.id]) end)
+      assert length(both) == length(one)
+
+      starts = Waiting.starts_all([first.id, second.id])
+      assert {:cooldown, "Team keys", at} = starts[first.id]
+      assert DateTime.compare(at, until) == :eq
+      assert starts[second.id] == starts[first.id]
+
+      # Past the cooldown's end, the runs no longer wait on their keys.
+      assert Waiting.starts_all([first.id, second.id], DateTime.add(until, 1)) == %{}
+    end
+
+    @tag needs: [:factory, :secrets]
+    test "a run whose keys were all rejected waits for a new value of one",
+         %{scope: scope} do
+      provider = provider!(scope, "Team keys", [%{value_id: "main", value: "sk-ant-starts-new"}])
+      value = key_value!(provider, "main")
+      key = run_key!(scope, value)
+      run = queue!(scope) |> waits_on!([provider.id])
+      now = DateTime.utc_now()
+      :ok = Apiary.ModelKeys.reject([key], [%{credential: "model-1", at: now}], now)
+
+      assert %{} = starts = Waiting.starts_all([run.id])
+      assert {:new_key, provider_id, %{id: id}} = starts[run.id]
+      assert provider_id == provider.public_id
+      assert id == value.id
+    end
+
+    @tag needs: [:factory, :secrets]
+    test "a run whose sign-in must be signed in again waits for it", %{scope: scope} do
+      {:ok, provider} =
+        Apiary.Connections.create_provider(scope, %{
+          provider: "openai-subscription",
+          name: "Team sign-ins",
+          keys: [
+            %{
+              value_id: "main",
+              value: device_login(tokens: login_tokens(tag: "starts", expires_in: 3600))
+            }
+          ]
+        })
+
+      value = key_value!(provider, "main")
+      run = queue!(scope) |> waits_on!([provider.id])
+
+      Repo.update_all(
+        from(l in Apiary.ModelKeys.Login, where: l.secret_value_id == ^value.id),
+        set: [state: "sign_in_needed", sign_in_cause: "refresh_token_expired"]
+      )
+
+      assert %{} = starts = Waiting.starts_all([run.id])
+      assert {:sign_in, provider_id, %{id: id}} = starts[run.id]
+      assert provider_id == provider.public_id
+      assert id == value.id
+    end
+
+    @tag needs: [:factory, :secrets]
+    test "a run with a free key, a run with no model provider and a run no longer waiting are not in it",
+         %{scope: scope} do
+      {_pool, key} = ready_pool!(scope)
+      provider = provider!(scope, "Team keys", [%{value_id: "main", value: "sk-ant-starts-free"}])
+      claimed = queue!(scope) |> waits_on!([provider.id])
+      assert {:ok, %{run: %DispatchRun{id: id}}} = walked_claim(key, Dispatches.now())
+      assert id == claimed.id
+
+      free = queue!(scope) |> waits_on!([provider.id])
+      none = queue!(scope) |> waits_on!([])
+
+      assert Waiting.starts_all([claimed.id, free.id, none.id]) == %{}
     end
   end
 end

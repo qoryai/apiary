@@ -778,7 +778,7 @@ defmodule Apiary.StagesTest do
              ] = Stages.runs(work_item)
 
       assert Map.keys(run) |> Enum.sort() ==
-               ~w(attempt end_cause ended_at id loop_entry of paused process_version_id proposal round stage_entry stage_id started_at status stopped stored_verdict take_in verdict waits workflow)a
+               ~w(attempt continues dispatch_run_id end_cause ended_at exit_state id loop_entry of paused process_version_id proposal round stage_entry stage_id started_at status stopped stored_verdict take_in verdict waits workflow)a
 
       public_id = work_item.public_id
       assert_receive {:stage_changed, ^public_id}
@@ -2711,6 +2711,45 @@ defmodule Apiary.StagesTest do
 
       # One run of the entry before, not two: this run and one more are left.
       assert %DispatchRun{attempt: 3, of: 4, round: 1} = newest_run(work_item)
+    end
+
+    test "a continuation of a paused run keeps its place in the queue, and its record is written when it is queued",
+         %{scope: scope} do
+      work_item = take_in!(scope)
+      paused = newest_run(work_item)
+      paused_record = Repo.one!(from r in Apiary.Runs.Run, where: r.dispatch_run_id == ^paused.id)
+
+      # The paused run was queued an hour and a half before it paused.
+      earlier = DateTime.add(DateTime.utc_now(), -5400, :second)
+
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^paused.id),
+          set: [queued_at: earlier]
+        )
+
+      {1, _rows} =
+        Repo.update_all(from(r in Apiary.Runs.Run, where: r.id == ^paused_record.id),
+          set: [inserted_at: earlier]
+        )
+
+      before = DateTime.utc_now()
+
+      {:ok, continuation} =
+        Repo.transact(fn ->
+          paused
+          |> Repo.reload!()
+          |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+          |> Repo.update!()
+          |> Apiary.Dispatches.requeue_for_pause(nil, nil)
+        end)
+
+      assert DateTime.compare(continuation.queued_at, earlier) == :eq
+
+      record =
+        Repo.one!(from r in Apiary.Runs.Run, where: r.dispatch_run_id == ^continuation.id)
+
+      assert DateTime.compare(record.inserted_at, before) != :lt
+      assert DateTime.compare(record.inserted_at, earlier) == :gt
     end
 
     test "only the listed approvers approve", %{scope: scope} do

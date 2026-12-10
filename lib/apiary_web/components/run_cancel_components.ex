@@ -175,6 +175,14 @@ defmodule ApiaryWeb.RunCancelComponents do
           time: {:part, :time}
         )
 
+      # A run that paused before the cancel reached it reads Stopped
+      # (`ApiaryWeb.RunComponents.state_label/1`).
+      run.exit_state == "paused" ->
+        rich_gettext("Cancelled by %{person} at %{time}, after the run stopped.",
+          person: {:part, :person},
+          time: {:part, :time}
+        )
+
       true ->
         rich_gettext(
           "Cancelled by %{person} at %{time}. The run ended %{exit} before it stopped; nothing it sent counts.",
