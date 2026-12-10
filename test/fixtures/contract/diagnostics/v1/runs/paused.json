@@ -1,0 +1,23 @@
+{
+  "runs": [
+    {
+      "id": "rn_4123456789abcdef",
+      "number": 47,
+      "organisation": {
+        "slug": "example-org"
+      },
+      "workspace": {
+        "id": "ws_0123456789abcdef",
+        "slug": "example"
+      },
+      "workflow": "hello",
+      "work_item_number": 9,
+      "work_item_title": "Add a health check",
+      "state": "paused",
+      "created_at": "2026-11-01T12:00:00Z",
+      "started_at": "2026-11-01T12:01:30Z",
+      "duration_seconds": 840
+    }
+  ],
+  "next": null
+}

@@ -59,6 +59,7 @@ defmodule ApiaryWeb.RunLive.Show do
   alias Apiary.Submissions
   alias Apiary.Targets
   alias Apiary.Runs.Record.{Overview, Timeline}
+  alias Apiary.Stages.StopCause
   alias ApiaryWeb.ConnectionLive.Rules
   alias ApiaryWeb.RunLive.Concealed
   alias ApiaryWeb.MachineTypeWords
@@ -175,6 +176,7 @@ defmodule ApiaryWeb.RunLive.Show do
                   :if={!cancelling?(@run) && !outcome_sentence(@run)}
                   id="run-state"
                   state={Run.shown_state(@run)}
+                  qory_paused={@run.qory_paused}
                   quiet={@quiet_for != nil}
                   word
                 />
@@ -288,7 +290,9 @@ defmodule ApiaryWeb.RunLive.Show do
                 </.link>
               </p>
               <p :if={why_it_waits(@preparation)} id="run-waits" class="q-run-why">
-                <span class="q-run-why-k">{gettext("Why it waits")}</span>
+                <span :if={!starts?(@preparation)} class="q-run-why-k">
+                  {gettext("Why it waits")}
+                </span>
                 <span class="q-run-why-t q-run-why-whole">
                   <.rich text={why_it_waits(@preparation)} />
                 </span>
@@ -459,6 +463,7 @@ defmodule ApiaryWeb.RunLive.Show do
                 alive={alive?(@run)}
                 clean_up={@clean_up}
                 run_state={Run.shown_state(@run)}
+                qory_paused={@run.qory_paused}
                 cancelling={cancelling?(@run)}
                 wall={is_binary(@run.wall)}
               />
@@ -719,6 +724,7 @@ defmodule ApiaryWeb.RunLive.Show do
         alive={alive?(@run)}
         clean_up={@clean_up}
         run_state={Run.shown_state(@run)}
+        qory_paused={@run.qory_paused}
         cancelling={cancelling?(@run)}
         wall={is_binary(@run.wall)}
         submissions={@submissions}
@@ -1149,6 +1155,7 @@ defmodule ApiaryWeb.RunLive.Show do
           <dd>
             <.state_mark
               state={Run.shown_state(@run)}
+              qory_paused={@run.qory_paused}
               quiet={@quiet}
               cancelling={cancelling?(@run)}
               word
@@ -1907,6 +1914,13 @@ defmodule ApiaryWeb.RunLive.Show do
 
   defp assign_run(socket, %Run{} = run) do
     scope = socket.assigns.current_scope
+
+    # A run that stopped on a fault in Qory reads Stopped (`StopCause.run_paused?/1`): read
+    # only for a run that exited with `harness_invalid`.
+    run = %{
+      run
+      | qory_paused: run.exit_reason == "harness_invalid" and StopCause.run_paused?(run)
+    }
 
     socket
     |> assign_work_item(run)
@@ -2682,10 +2696,10 @@ defmodule ApiaryWeb.RunLive.Show do
   # (`PreparationComponents.built_line/1`); else with the item the candidates find; else
   # with its failed push or copy (`Preparation.push_line/1`); else, for a prebuild from
   # before lost before its image arrived, that (`unsaved_ending/2`). A paused run ends
-  # with why it paused and the run that continues it, where one does
-  # (`ApiaryWeb.PauseWords`). A run that ended in another state ends with the image it
-  # did not save, as one that completed whose report failed its check, or a prebuild
-  # from before cancelled before its image arrived. A step's ending has no `seq`.
+  # with the run that continues it, where one does (`ApiaryWeb.PauseWords.continues/2`);
+  # its header has its state and why it ended. A run that ended in another state ends with
+  # the image it did not save, as one that completed whose report failed its check, or a
+  # prebuild from before cancelled before its image arrived. A step's ending has no `seq`.
   defp assign_ending(socket, state, run, index) do
     preparation = socket.assigns.preparation
     scope = socket.assigns.current_scope
@@ -2702,7 +2716,7 @@ defmodule ApiaryWeb.RunLive.Show do
 
         assign(socket, ending: ending)
 
-      rich = paused_line(scope, run) ->
+      rich = paused_line(scope, run, &PauseWords.continues/2) ->
         assign(socket, ending: %{seq: nil, text: plain_text(rich), rich: rich})
 
       not alive?(run) ->
@@ -2717,15 +2731,15 @@ defmodule ApiaryWeb.RunLive.Show do
     end
   end
 
-  # The line of a paused run in rich text (`ApiaryWeb.PauseWords`), with the link to the
-  # run that continues it where one does; nil for any other run.
-  defp paused_line(scope, run) do
+  # The words of a paused run in rich text, `words` of `ApiaryWeb.PauseWords`, with the
+  # link to the run that continues it where one does; nil for any other run.
+  defp paused_line(scope, run, words) do
     case Pause.of_run(run) do
       %{number: number} = pause when is_integer(number) ->
-        PauseWords.line(pause, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{number}")
+        words.(pause, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{number}")
 
       %{} = pause ->
-        PauseWords.line(pause, nil)
+        words.(pause, nil)
 
       nil ->
         nil
@@ -2744,13 +2758,22 @@ defmodule ApiaryWeb.RunLive.Show do
   defp step_ending(line), do: %{seq: nil, text: line}
 
   # Why a queued run waits, in the header, where a person fixes it: no pool offers a
-  # machine that fits its type (`ApiaryWeb.PreparationComponents.waiting_words/2`); nil
-  # for any other run.
+  # machine that fits its type (`ApiaryWeb.PreparationComponents.waiting_words/2`); and,
+  # for a run that continues a run that paused, when it starts, whole with no label
+  # (`ApiaryWeb.PreparationComponents.starts_words/2`); nil for any other run.
   defp why_it_waits(%{queued: %{reason: {:no_fit, _key, _pool} = reason, machine_type: type}})
        when is_map(type),
        do: PreparationComponents.waiting_words(reason, type)
 
+  defp why_it_waits(%{queued: %{continues: true, reason: reason} = queued}),
+    do: PreparationComponents.starts_words(reason, queued.organisation)
+
   defp why_it_waits(_preparation), do: nil
+
+  defp starts?(%{queued: %{continues: true, reason: reason}}),
+    do: PreparationComponents.starts_words(reason, nil) != nil
+
+  defp starts?(_preparation), do: false
 
   defp item_ending(scope, run, index, preparation) do
     candidates = ending_candidates(index, preparation)
@@ -3781,10 +3804,12 @@ defmodule ApiaryWeb.RunLive.Show do
     run = %{run | access_key: old.access_key, node: old.node}
     was_quiet? = socket.assigns.quiet_for != nil
 
+    # The change is said of the run the page shows, which has whether it stopped on a fault
+    # in Qory (`assign_run/2`).
     socket
     |> assign_run(run)
     |> assign_target_page(run)
-    |> announce_change(old, run, was_quiet?)
+    |> then(&announce_change(&1, old, &1.assigns.run, was_quiet?))
     |> follow_digests(old, run)
   end
 
@@ -3861,12 +3886,20 @@ defmodule ApiaryWeb.RunLive.Show do
   end
 
   # When a run becomes paused, the screen-reader announcer (`#run-announcer`) is set to the
-  # plain text of the paused line on the page, or the state sentence if no line is shown.
+  # words the page shows of it, "Stopped · usage limit · Continues in run 15"
+  # (`ApiaryWeb.PauseWords.line/2`), or the state sentence where it has none.
   defp announce_change(socket, _old, %Run{state: "paused"} = run, _was_quiet?) do
-    case paused_line(socket.assigns.current_scope, run) do
+    case paused_line(socket.assigns.current_scope, run, &PauseWords.line/2) do
       nil -> announce(socket, state_sentence(run), :now)
       rich -> announce(socket, plain_text(rich), :now)
     end
+  end
+
+  # A run that stopped on a fault in Qory is said as its header reads: its starter's
+  # outcome, else its badge's word and its reason, "Stopped · harness could not be used".
+  defp announce_change(socket, _old, %Run{qory_paused: true} = run, _was_quiet?) do
+    words = [RunComponents.state_label(run.state, true) | List.wrap(reason_words(run))]
+    announce(socket, outcome_sentence(run) || Enum.join(words, " · "), :now)
   end
 
   defp announce_change(socket, _old, %Run{} = run, _was_quiet?) do

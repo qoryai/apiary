@@ -9,9 +9,10 @@ defmodule Apiary.Dispatches.Queued do
   # transaction: `pending`, with no node, no registration and no start, its `rn_` id, the
   # next number of its workspace (`Apiary.Runs.Number`), `dispatch_run_id` the run of the
   # queue, `node_run_id` the run of the queue's `run_id`, and `inserted_at` the time it was
-  # queued. The pages show such a run as queued (`Apiary.Runs.Run.queued?/1`). The claim
-  # that takes the run of the queue updates the record (`Apiary.Dispatches.Handover`); it
-  # keeps its number and its id.
+  # queued; `insert!/2` takes that time, for a run that continues a paused run, which
+  # keeps the paused run's `queued_at` for its place in the queue. The pages show such a
+  # run as queued (`Apiary.Runs.Run.queued?/1`). The claim that takes the run of the queue
+  # updates the record (`Apiary.Dispatches.Handover`); it keeps its number and its id.
   #
   # `requeue!/2` writes a new record for each run of the queue that waits again and has
   # none, after a failed start ended its record
@@ -53,7 +54,9 @@ defmodule Apiary.Dispatches.Queued do
   def insert!(%DispatchRun{queued_at: queued_at} = dispatch_run),
     do: insert!(dispatch_run, queued_at)
 
-  defp insert!(dispatch_run, queued_at) do
+  @doc false
+  @spec insert!(DispatchRun.t(), DateTime.t()) :: Run.t()
+  def insert!(dispatch_run, queued_at) do
     %{
       id: id,
       run_id: run_id,

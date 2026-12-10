@@ -37,6 +37,7 @@ defmodule Apiary.Runs do
   alias Apiary.Repo
   alias Apiary.Dispatches.{Dispatch, DispatchRun}
   alias Apiary.Runs.{Cancel, Connection, Filters, ListFacts, RunApi, Target, Run}
+  alias Apiary.Stages.StopCause
   alias Apiary.WorkItems.WorkItem
 
   @default_limit 50
@@ -258,7 +259,7 @@ defmodule Apiary.Runs do
 
     queued =
       Repo.all(
-        from r in queued_runs,
+        from r in with_paused(queued_runs),
           order_by: [desc: r.inserted_at, desc: r.id],
           limit: ^per,
           offset: ^offset
@@ -277,13 +278,19 @@ defmodule Apiary.Runs do
           limit: ^(per - length(queued)),
           offset: ^rest_offset
 
-      queued ++ Repo.all(rest)
+      queued ++ Repo.all(with_paused(rest))
     else
       queued
     end
   end
 
-  defp page_of(query, filters, page), do: Repo.all(page_query(query, filters, page))
+  defp page_of(query, filters, page),
+    do: Repo.all(with_paused(page_query(query, filters, page)))
+
+  # Each run with `qory_paused`: whether it stopped on a fault in Qory, which its row
+  # reads as Stopped (`Apiary.Stages.StopCause.paused_condition/0`).
+  defp with_paused(query),
+    do: select_merge(query, ^%{qory_paused: StopCause.paused_condition()})
 
   defp not_queued(query), do: where(query, ^dynamic(not (^Run.queued_condition())))
 
@@ -400,6 +407,7 @@ defmodule Apiary.Runs do
   def view_counts(%Scope{} = scope, %Filters{} = filters, now \\ DateTime.utc_now()) do
     # A cancelling run is alive until it ends, and not lost (`Apiary.Runs.Filters`).
     cancelling = Cancel.cancelling_condition(now)
+    paused = StopCause.paused_condition()
     alive = Run.alive_states()
     badly = Run.ended_badly_states()
 
@@ -410,7 +418,10 @@ defmodule Apiary.Runs do
             all: dynamic([run: r], count(r.id)),
             alive: dynamic([run: r], filter(count(r.id), r.state in ^alive or ^cancelling)),
             ended_badly:
-              dynamic([run: r], filter(count(r.id), r.state in ^badly and not (^cancelling))),
+              dynamic(
+                [run: r],
+                filter(count(r.id), r.state in ^badly and not (^cancelling) and not (^paused))
+              ),
             with_denials: dynamic([run: r], filter(count(r.id), r.denied_count > 0))
           }
     )
@@ -699,8 +710,10 @@ defmodule Apiary.Runs do
 
   defp state_facet(scope, filters, now) do
     # A queued run (`Apiary.Runs.Run.queued?/1`) is counted as `queued`, apart from the
-    # other pending runs, and a cancelling run (`Apiary.Runs.Cancel.cancelling?/2`) as
-    # `cancelling`, apart from the running and lost runs.
+    # other pending runs, a cancelling run (`Apiary.Runs.Cancel.cancelling?/2`) as
+    # `cancelling`, apart from the running and lost runs, and a run that stopped on a fault
+    # in Qory (`Apiary.Stages.StopCause.paused_condition/0`) as `paused`, apart from the
+    # failed runs.
     # Each run's state and both conditions first, grouped by after: a condition with
     # parameters cannot be grouped by in the query that selects it.
     each =
@@ -709,20 +722,28 @@ defmodule Apiary.Runs do
           ^%{
             state: dynamic([run: r], r.state),
             queued: Run.queued_condition(),
-            cancelling: Cancel.cancelling_condition(now)
+            cancelling: Cancel.cancelling_condition(now),
+            paused: StopCause.paused_condition()
           }
 
     counts =
       Repo.all(
         from s in subquery(each),
-          group_by: [s.state, s.queued, s.cancelling],
-          select: %{state: s.state, queued: s.queued, cancelling: s.cancelling, n: count()}
+          group_by: [s.state, s.queued, s.cancelling, s.paused],
+          select: %{
+            state: s.state,
+            queued: s.queued,
+            cancelling: s.cancelling,
+            paused: s.paused,
+            n: count()
+          }
       )
-      |> Enum.reduce(%{}, fn %{state: state, queued: queued, cancelling: cancelling, n: n}, acc ->
+      |> Enum.reduce(%{}, fn %{state: state, n: n} = row, acc ->
         key =
           cond do
-            cancelling -> "cancelling"
-            queued -> "queued"
+            row.cancelling -> "cancelling"
+            row.queued -> "queued"
+            row.paused -> "paused"
             true -> state
           end
 
@@ -1024,11 +1045,23 @@ defmodule Apiary.Runs do
   # The states the filter offers (`Apiary.Runs.Filters.states/0`) as a condition at `now`:
   # `queued` is a queued run (`Apiary.Runs.Run.queued?/1`), `pending` any other pending
   # run, `cancelling` a cancelling run (`Apiary.Runs.Cancel.cancelling_condition/1`), which
-  # no other state matches.
+  # no other state matches; `paused` a paused run and a run that stopped on a fault in
+  # Qory (`Apiary.Stages.StopCause.paused_condition/0`), which `failed` does not match.
   defp where_states(states, now) do
-    stored = states -- ["queued", "pending", "cancelling"]
+    stored = states -- ["queued", "pending", "cancelling", "failed", "paused"]
     cancelling = Cancel.cancelling_condition(now)
+    paused = StopCause.paused_condition()
     condition = dynamic([run: r], r.state in ^stored)
+
+    condition =
+      if "failed" in states,
+        do: dynamic([run: r], ^condition or (r.state == "failed" and not (^paused))),
+        else: condition
+
+    condition =
+      if "paused" in states,
+        do: dynamic([run: r], ^condition or r.state == "paused" or ^paused),
+        else: condition
 
     condition =
       if "queued" in states,
@@ -1417,8 +1450,9 @@ defmodule Apiary.Runs do
 
   @doc """
   The runs that reached a destination, the most recent first, under the same filters:
-  `%{runs: [%{run:, allowed:, denied:, last_seen_at:}], total:}`. `limit:` defaults to
-  #{@hits_page}.
+  `%{runs: [%{run:, allowed:, denied:, last_seen_at:}], total:}`, each run with
+  `qory_paused`, whether it stopped on a fault in Qory, which reads Stopped. `limit:`
+  defaults to #{@hits_page}.
   """
   def destination_runs(%Scope{} = scope, %Filters{} = filters, {host, port, path}, opts \\ [])
       when is_binary(host) and is_integer(port) and is_binary(path) do
@@ -1430,12 +1464,17 @@ defmodule Apiary.Runs do
         where: c.host == ^host and c.port == ^port and c.path == ^path
 
     hits =
-      Repo.all(
-        from [c, r] in query,
-          order_by: [desc: c.last_seen_at, desc: c.id],
-          limit: ^limit,
-          select: %{run: r, allowed: c.allowed, denied: c.denied, last_seen_at: c.last_seen_at}
+      from([c, r] in query,
+        order_by: [desc: c.last_seen_at, desc: c.id],
+        limit: ^limit,
+        select: %{run: r, allowed: c.allowed, denied: c.denied, last_seen_at: c.last_seen_at}
       )
+      |> select_merge(^%{qory_paused: StopCause.paused_condition()})
+      |> Repo.all()
+      |> Enum.map(fn %{run: run} = hit ->
+        {paused, hit} = Map.pop(hit, :qory_paused)
+        %{hit | run: %{run | qory_paused: paused}}
+      end)
 
     %{runs: hits, total: Repo.aggregate(query, :count)}
   end
@@ -1872,7 +1911,8 @@ defmodule Apiary.Runs do
 
   @typedoc """
   One day of the workspace's runs, in the scope's time zone: how many (`runs`), and of them the alive, the ended
-  well, the cancelled, the paused and the ended badly (`alive`, `ended_well`, `cancelled`,
+  well, the cancelled, the paused (with the runs that stopped on a fault in Qory) and the
+  ended badly (`alive`, `ended_well`, `cancelled`,
   `paused`, `ended_badly`), with the denials of those runs and the cost they reported: `cost` is the
   sum of `cost_usd` over the day's runs, nil when none reported one, and `costed` how many
   did.
@@ -1908,18 +1948,34 @@ defmodule Apiary.Runs do
       |> where(^dynamic([r], ^by_start() >= ^from))
       |> where_if(to, dynamic([r], ^by_start() < ^to))
 
-    Repo.all(
+    # Each run with whether it stopped on a fault in Qory, which counts as paused and not
+    # as ended badly (`Apiary.Stages.StopCause.paused_condition/0`), first: a condition is
+    # grouped by in the query around it.
+    each =
       from r in query,
-        group_by: selected_as(:day),
-        order_by: selected_as(:day),
         select: %{
-          day: selected_as(sql_day(coalesce(r.started_at, r.inserted_at), ^zone), :day),
+          day: sql_day(coalesce(r.started_at, r.inserted_at), ^zone),
+          id: r.id,
+          state: r.state,
+          denied_count: r.denied_count,
+          cost_usd: r.cost_usd
+        }
+
+    each = select_merge(each, ^%{qory_paused: StopCause.paused_condition()})
+
+    Repo.all(
+      from r in subquery(each),
+        group_by: r.day,
+        order_by: r.day,
+        select: %{
+          day: r.day,
           runs: count(r.id),
           alive: filter(count(r.id), r.state in ^Run.alive_states()),
           ended_well: filter(count(r.id), r.state in ^Run.ended_well_states()),
           cancelled: filter(count(r.id), r.state in ^Run.cancelled_states()),
-          paused: filter(count(r.id), r.state in ^Run.paused_states()),
-          ended_badly: filter(count(r.id), r.state in ^Run.ended_badly_states()),
+          paused: filter(count(r.id), r.state in ^Run.paused_states() or r.qory_paused),
+          ended_badly:
+            filter(count(r.id), r.state in ^Run.ended_badly_states() and not r.qory_paused),
           denied: type(coalesce(sum(r.denied_count), 0), :integer),
           cost: sum(r.cost_usd),
           costed: count(r.cost_usd)
@@ -2092,7 +2148,7 @@ defmodule Apiary.Runs do
 
     last =
       Repo.all(
-        from r in window,
+        from r in with_paused(window),
           where: r.target_id in ^ids,
           distinct: r.target_id,
           order_by: [r.target_id, desc: coalesce(r.started_at, r.inserted_at), desc: r.id]
@@ -2270,8 +2326,8 @@ defmodule Apiary.Runs do
   search_runs/3 is the workspace's runs that `text` names: by their id, the start of the
   `rn_` id (four characters after `rn_` at least, a whole id or the address of a run's page
   too) or the start of the node's run id (four hexadecimal characters at least), or by
-  their title, which holds it anywhere; newest first, at most `limit`. What the palette
-  finds (`ApiaryWeb.JumpController`).
+  their title, which holds it anywhere; newest first, at most `limit`, each with
+  `qory_paused`. What the palette finds (`ApiaryWeb.JumpController`).
   """
   @spec search_runs(Scope.t(), String.t(), pos_integer) :: [Run.t()]
   def search_runs(%Scope{} = scope, text, limit \\ 8) when is_binary(text) do
@@ -2285,7 +2341,7 @@ defmodule Apiary.Runs do
 
     if condition do
       Repo.all(
-        from r in in_scope(scope),
+        from r in with_paused(in_scope(scope)),
           where: ^condition,
           order_by: [desc: coalesce(r.started_at, r.inserted_at), desc: r.id],
           limit: ^bound(limit)

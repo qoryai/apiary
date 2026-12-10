@@ -64,6 +64,7 @@ defmodule ApiaryWeb.RunLive.Index do
   alias Apiary.Runs.Filters
   alias Apiary.Runs.{Record, Run}
   alias ApiaryWeb.Narrowing
+  alias ApiaryWeb.PreparationComponents
   alias ApiaryWeb.TranscriptComponents
 
   @quiet_tick 5_000
@@ -1104,7 +1105,7 @@ defmodule ApiaryWeb.RunLive.Index do
 
     socket =
       if Enum.any?(changed, fn {id, _run} -> MapSet.member?(on_page, id) end) do
-        runs = Enum.map(listing.runs, &Map.get(changed, &1.id, &1))
+        runs = Enum.map(listing.runs, &changed_row(Map.get(changed, &1.id), &1))
 
         socket
         |> assign(listing: %{listing | runs: runs})
@@ -1158,7 +1159,7 @@ defmodule ApiaryWeb.RunLive.Index do
         ApiaryWeb.Lingo.with_locale(scope, fn ->
           now = DateTime.utc_now()
           listing = Runs.page_runs(scope, filters, now)
-          facts = Runs.list_facts(scope, listing.runs)
+          facts = scope |> Runs.list_facts(listing.runs) |> with_starts(listing.runs, now)
 
           %{
             filters: filters,
@@ -1178,6 +1179,35 @@ defmodule ApiaryWeb.RunLive.Index do
     else
       socket
     end
+  end
+
+  # A row's run as it changed, if it did. A run that stopped on a fault in Qory keeps
+  # reading Stopped (`Apiary.Stages.StopCause.run_paused?/1`), read only for a run that
+  # exited with `harness_invalid`.
+  defp changed_row(nil, run), do: run
+
+  defp changed_row(%Run{exit_reason: "harness_invalid"} = changed, _run),
+    do: %{changed | qory_paused: Apiary.Stages.StopCause.run_paused?(changed)}
+
+  defp changed_row(changed, _run), do: changed
+
+  # Each queued run of the page that waits on its model keys has when it starts in its
+  # facts (`starts`, `Apiary.Runs.Waiting.starts_all/2`), in plain words: "Starts at
+  # 14:00".
+  defp with_starts(facts, runs, now) do
+    queued = Enum.filter(runs, &Run.queued?/1)
+    starts = Apiary.Runs.Waiting.starts_all(Enum.map(queued, & &1.dispatch_run_id), now)
+
+    Enum.reduce(queued, facts, fn run, facts ->
+      case PreparationComponents.starts_words(starts[run.dispatch_run_id], nil) do
+        nil ->
+          facts
+
+        words ->
+          text = ApiaryWeb.RichText.plain_text(words)
+          Map.update(facts, run.id, %{starts: text}, &Map.put(&1, :starts, text))
+      end
+    end)
   end
 
   # The people the page's runs name in how they started, by account id: one read.
@@ -1352,6 +1382,7 @@ defmodule ApiaryWeb.RunLive.Index do
             end
         end
 
+      run = run && %{run | qory_paused: Apiary.Stages.StopCause.run_paused?(run)}
       %{id: id, preview: run && preview_of(scope, run)}
     end)
   end
@@ -1652,7 +1683,7 @@ defmodule ApiaryWeb.RunLive.Index do
   defp family_checkbox_name("alive"), do: gettext("Every alive state")
   defp family_checkbox_name("ended_well"), do: gettext("Every state that ended well")
   defp family_checkbox_name("cancelled"), do: gettext("Every cancelled state")
-  defp family_checkbox_name("paused"), do: gettext("Every paused state")
+  defp family_checkbox_name("paused"), do: gettext("Every stopped state")
   defp family_checkbox_name("ended_badly"), do: gettext("Every state that ended badly")
 
   # The chosen states as family words when they are whole families ("ended badly", "alive,
@@ -1669,7 +1700,7 @@ defmodule ApiaryWeb.RunLive.Index do
   defp family_word("alive"), do: gettext("alive")
   defp family_word("ended_well"), do: gettext("ended well")
   defp family_word("cancelled"), do: gettext("cancelled")
-  defp family_word("paused"), do: gettext("paused")
+  defp family_word("paused"), do: gettext("stopped")
   defp family_word("ended_badly"), do: gettext("ended badly")
 
   # The funnel empty state's title: the family in the sentence when the states are exactly
@@ -1684,7 +1715,7 @@ defmodule ApiaryWeb.RunLive.Index do
   defp empty_family_title("alive", nil), do: gettext("No runs alive.")
   defp empty_family_title("ended_well", nil), do: gettext("No runs ended well.")
   defp empty_family_title("cancelled", nil), do: gettext("No runs cancelled.")
-  defp empty_family_title("paused", nil), do: gettext("No runs paused.")
+  defp empty_family_title("paused", nil), do: gettext("No runs stopped.")
   defp empty_family_title("ended_badly", nil), do: gettext("No runs ended badly.")
 
   defp empty_family_title("alive", range),
@@ -1697,7 +1728,7 @@ defmodule ApiaryWeb.RunLive.Index do
     do: gettext("No runs cancelled %{range}.", range: range)
 
   defp empty_family_title("paused", range),
-    do: gettext("No runs paused %{range}.", range: range)
+    do: gettext("No runs stopped %{range}.", range: range)
 
   defp empty_family_title("ended_badly", range),
     do: gettext("No runs ended badly %{range}.", range: range)

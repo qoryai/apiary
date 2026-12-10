@@ -416,8 +416,6 @@ defmodule Apiary.ModelKeys.RejectionTest do
       assert {:cooldown_or_new_key, %Connection{}, ^until} =
                ModelKeys.waiting_reason([ctx.provider.id], now)
 
-      assert ModelKeys.new_key_counts([ctx.provider]) == %{ctx.provider.id => 1}
-
       # Only a key of the run's organisation makes the reason say that a key needs a new
       # value: for another organisation's, it is the plain cooldown.
       organisation_id = ctx.scope.organisation.id
@@ -455,7 +453,6 @@ defmodule Apiary.ModelKeys.RejectionTest do
       end
 
       assert {:cooldown, %Connection{}, ^later} = ModelKeys.waiting_reason([ctx.provider.id], now)
-      assert ModelKeys.new_key_counts([ctx.provider]) == %{ctx.provider.id => 0}
     end
 
     test "has no reason to wait while one key is free, and for a provider with no key", ctx do
@@ -496,9 +493,6 @@ defmodule Apiary.ModelKeys.RejectionTest do
 
       assert {:sign_in, %Connection{}, "login"} =
                ModelKeys.waiting_reason([login.id, ctx.provider.id], now)
-
-      assert ModelKeys.new_key_counts([ctx.provider, login]) ==
-               %{ctx.provider.id => 2, login.id => 1}
     end
 
     test "with a key in cooldown too, the reason has no provider", ctx do

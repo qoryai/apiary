@@ -57,7 +57,7 @@ defmodule Apiary.Runs.DiagnosticsTest do
         |> Path.wildcard()
         |> Enum.reject(&String.starts_with?(Path.basename(&1), "runs-"))
 
-      assert length(valid) == 4 and length(invalid) == 22
+      assert length(valid) == 5 and length(invalid) == 22
 
       for file <- valid do
         assert DiagnosticsSchema.validate(schema, file |> File.read!() |> Jason.decode!()) ==
@@ -144,6 +144,25 @@ defmodule Apiary.Runs.DiagnosticsTest do
       assert document["events"] |> hd() |> Map.fetch!("time") == "2026-09-16T12:00:01.000000Z"
       assert document["events_omitted"] == 0
       assert document["log"] == %{"text" => "", "truncated" => false}
+    end
+
+    test "of a paused run is valid, with paused as its state and its exit",
+         %{schema: schema, run: run} do
+      run =
+        run
+        |> Ecto.Changeset.change(
+          state: "paused",
+          exit_state: "paused",
+          exit_reason: "model_key_limit",
+          started_at: at(1),
+          exited_at: at(2)
+        )
+        |> Repo.update!()
+
+      document = valid!(schema, Diagnostics.document(run, :instance))
+
+      assert %{"state" => "paused", "exit_state" => "paused", "exit_reason" => "model_key_limit"} =
+               document["run"]
     end
 
     test "has the target's collection, and an address only where it matches the contract",

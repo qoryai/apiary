@@ -374,6 +374,7 @@ defmodule ApiaryWeb.PreparationComponents do
   attr :clean_up, :any, default: nil
   attr :session_open, :integer, default: nil
   attr :run_state, :string, default: nil
+  attr :qory_paused, :boolean, default: false
   attr :cancelling, :boolean, default: false
   attr :wall, :boolean, default: true
 
@@ -416,7 +417,8 @@ defmodule ApiaryWeb.PreparationComponents do
                 refused: assigns.run_refused
               })
           ),
-        heading: heading(machine, assigns.run_state, alive, assigns.cancelling),
+        heading:
+          heading(machine, {assigns.run_state, assigns.qory_paused}, alive, assigns.cancelling),
         total:
           if(queued,
             do: %{from: queued.queued_at},
@@ -755,8 +757,9 @@ defmodule ApiaryWeb.PreparationComponents do
     """
   end
 
-  # The heading: the run, the pool it ran on, and its state. A run no pool claimed has
-  # "Run" alone, with its state. A cancelling run has "Cancelling" for its state.
+  # The heading: the run, the pool it ran on, and its state, `{state, qory_paused}`. A run
+  # no pool claimed has "Run" alone, with its state. A cancelling run has "Cancelling" for
+  # its state.
   defp heading(machine, state, alive, cancelling) do
     run =
       if machine,
@@ -769,11 +772,14 @@ defmodule ApiaryWeb.PreparationComponents do
     end
   end
 
-  # The run's state in the word of its badge (`ApiaryWeb.RunComponents.state_label/1`),
-  # so the two agree; with no state given, Running while the run is alive.
-  defp heading_state(nil, true), do: gettext("Running")
-  defp heading_state(nil, _alive), do: nil
-  defp heading_state(state, _alive), do: ApiaryWeb.RunComponents.state_label(state)
+  # The run's state in the word of its badge (`ApiaryWeb.RunComponents.state_label/2`),
+  # so the two agree, Stopped for a run that stopped on a fault in Qory; with no state
+  # given, Running while the run is alive.
+  defp heading_state({nil, _qory_paused}, true), do: gettext("Running")
+  defp heading_state({nil, _qory_paused}, _alive), do: nil
+
+  defp heading_state({state, qory_paused}, _alive),
+    do: ApiaryWeb.RunComponents.state_label(state, qory_paused)
 
   ## The steps
 
@@ -1410,6 +1416,22 @@ defmodule ApiaryWeb.PreparationComponents do
   end
 
   @doc """
+  When a queued run starts, as rich text, for a wait on its model keys
+  (Apiary.Runs.Waiting): "Starts at 14:00" for a wait on a limit, else "Starts after Team
+  sign-ins is signed in again." or "Starts after Night runs has a new value.", the key's
+  name a link to its page in `organisation`, nil for none. Nil for any other reason.
+  """
+  @spec starts_words(term, map | nil) :: term
+  def starts_words({kind, _provider, _key} = reason, organisation)
+      when kind in [:cooldown, :cooldown_or_new_key, :sign_in, :refreshing, :restart, :new_key],
+      do: reason |> with_key_page(organisation) |> waiting_words()
+
+  def starts_words({:report_wait, _until} = reason, _organisation), do: waiting_words(reason)
+  def starts_words(_reason, _organisation), do: nil
+
+  defp starts_at(until), do: gettext("Starts at %{time}", time: cooldown_time(until))
+
+  @doc """
   Why a queued run waits (Apiary.Runs.Waiting), as rich text: its first words are the
   reason. `type` is the run's machine type, `%{key: key, name: name, spec: spec}`, nil
   for none.
@@ -1506,63 +1528,22 @@ defmodule ApiaryWeb.PreparationComponents do
 
   defp waiting_words(:no_pool), do: gettext("Waiting: no pool can take the run")
 
-  defp waiting_words({:cooldown, nil, until}),
-    do:
-      gettext("Waiting for a model key: every model key is in cooldown until %{time}.",
-        time: cooldown_time(until)
-      )
+  # A wait on a limit reads when the run starts; a wait that ends when a key is signed in
+  # again, or has a new value, names the key (`starts_words/2`).
+  defp waiting_words({kind, _provider, until})
+       when kind in [:cooldown, :cooldown_or_new_key],
+       do: starts_at(until)
 
-  defp waiting_words({:cooldown, provider, until}),
-    do:
-      gettext(
-        "Waiting for a model key: every key of %{provider} is in cooldown until %{time}.",
-        provider: ExternalText.line(provider),
-        time: cooldown_time(until)
-      )
-
-  defp waiting_words({:cooldown_or_new_key, nil, until}),
-    do:
-      gettext(
-        "Waiting for a model key: every model key is in cooldown until %{time} or needs a new key.",
-        time: cooldown_time(until)
-      )
-
-  defp waiting_words({:cooldown_or_new_key, provider, until}),
-    do:
-      gettext(
-        "Waiting for a model key: every key of %{provider} is in cooldown until %{time} or needs a new key.",
-        provider: ExternalText.line(provider),
-        time: cooldown_time(until)
-      )
+  defp waiting_words({:report_wait, until}), do: starts_at(until)
 
   # The key's name, its label or else its identity line, is a link to the key's edit page.
-  defp waiting_words({:sign_in, key, path}),
-    do:
-      rich_gettext(
-        "Waiting for a model key: sign in to ChatGPT again for %{identity}.",
-        identity: key_link(path, key)
-      )
-
-  defp waiting_words({:refreshing, key, path}),
-    do:
-      rich_gettext(
-        "Waiting for a model key: refreshing the ChatGPT sign-in of %{identity}.",
-        identity: key_link(path, key)
-      )
-
-  defp waiting_words({:restart, key, path}),
-    do:
-      rich_gettext(
-        "Waiting for a model key: the server is restarting; the ChatGPT sign-in of %{identity} refreshes after it starts.",
-        identity: key_link(path, key)
-      )
+  # A refresh, and one after the server starts again, end with the key signed in again,
+  # as a person's new sign-in does.
+  defp waiting_words({kind, key, path}) when kind in [:sign_in, :refreshing, :restart],
+    do: rich_gettext("Starts after %{name} is signed in again.", name: key_link(path, key))
 
   defp waiting_words({:new_key, key, path}),
-    do:
-      rich_gettext(
-        "Waiting for a model key: enter a new value for %{identity}.",
-        identity: key_link(path, key)
-      )
+    do: rich_gettext("Starts after %{name} has a new value.", name: key_link(path, key))
 
   # The other run of the work item by its number, "#14", a link to its page where there is
   # a path; a run its claim has not registered yet has no number.
@@ -2381,7 +2362,7 @@ defmodule ApiaryWeb.PreparationComponents do
         <span class="q-st q-st-paused size-4 justify-center self-center" aria-hidden="true">
           <i></i>
         </span>
-        <span class="sr-only">{gettext("Paused")}</span>
+        <span class="sr-only">{gettext("Stopped")}</span>
       <% "skipped" -> %>
         <.icon name="hero-no-symbol-micro" class="text-faint size-4 self-center" />
       <% _running -> %>

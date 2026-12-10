@@ -115,6 +115,122 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
       assert text(view, "#{row} .q-rl-dur") =~ "n/a"
     end
 
+    @tag needs: [:factory, :secrets]
+    test "a queued run waiting on a key in cooldown has when it starts after Queued",
+         %{conn: conn, scope: scope} do
+      {:ok, provider} =
+        Apiary.Connections.create_provider(scope, %{
+          provider: "anthropic",
+          name: "Team keys",
+          keys: [%{value_id: "main", value: "sk-ant-queued-page-main"}]
+        })
+
+      {_work_item, queued} = queue!(scope)
+      {_other, other} = queue!(scope)
+      waits_on!(queued, [provider.id])
+      until = DateTime.add(DateTime.utc_now(), 2, :day)
+      cooling!(provider, until)
+
+      view = open(conn, workspace_path(scope, "/runs"))
+
+      row = "#run-#{record(queued).public_id}"
+
+      assert text(view, "#{row} .q-st-queued .q-st-w") == "Queued"
+
+      assert text(view, "#{row} .q-st-queued .q-st-code") ==
+               "· Starts at #{ApiaryWeb.Format.week_time(until, DateTime.utc_now())}"
+
+      # A run that waits for anything else reads Queued alone.
+      other = "#run-#{record(other).public_id}"
+      assert text(view, "#{other} .q-st-queued") == "Queued"
+      refute has_element?(view, "#{other} .q-st-code")
+    end
+
+    @tag needs: [:factory, :secrets]
+    test "a queued run waiting for a sign-in or for a new value says so after Queued, with no link",
+         %{conn: conn, scope: scope} do
+      {:ok, sign_ins} =
+        Apiary.Connections.create_provider(scope, %{
+          provider: "openai-subscription",
+          name: "Team sign-ins",
+          keys: [
+            %{
+              value_id: "main",
+              value: device_login(tokens: login_tokens(tag: "queued", expires_in: 3600))
+            }
+          ]
+        })
+
+      login = key_value!(sign_ins, "main")
+
+      Repo.update_all(
+        from(l in Apiary.ModelKeys.Login, where: l.secret_value_id == ^login.id),
+        set: [state: "sign_in_needed", sign_in_cause: "refresh_token_expired"]
+      )
+
+      {:ok, keys} =
+        Apiary.Connections.create_provider(scope, %{
+          provider: "anthropic",
+          name: "Team keys",
+          keys: [%{value_id: "main", value: "sk-ant-queued-row-main"}]
+        })
+
+      # The key of a run that is handed over to a gateway, before this test's queued runs.
+      key = run_key!(scope, key_value!(keys, "main"))
+      {_work_item, signed_out} = queue!(scope)
+      waits_on!(signed_out, [sign_ins.id])
+      {_work_item, rejected} = queue!(scope)
+      waits_on!(rejected, [keys.id])
+      now = DateTime.utc_now()
+      :ok = Apiary.ModelKeys.reject([key], [%{credential: "model-1", at: now}], now)
+
+      view = open(conn, workspace_path(scope, "/runs"))
+
+      row = "#run-#{record(signed_out).public_id} .q-st-queued"
+      assert text(view, "#{row} .q-st-w") == "Queued"
+
+      assert text(view, "#{row} .q-st-code") ==
+               "· Starts after Team sign-ins · dana@example.com is signed in again."
+
+      row = "#run-#{record(rejected).public_id} .q-st-queued"
+
+      assert text(view, "#{row} .q-st-code") ==
+               "· Starts after Team keys · …main has a new value."
+
+      refute has_element?(view, "#runs-rows .q-st-code a")
+    end
+
+    test "a run that continues a stopped run has when it starts until it is claimed",
+         %{conn: conn, scope: scope} = ctx do
+      {_stopped_item, stopped} = queue!(scope)
+      {_work_item, queued} = queue!(scope)
+      until = DateTime.add(DateTime.utc_now(), 2, :day)
+
+      wait_until = fn until ->
+        {1, _rows} =
+          Repo.update_all(from(d in DispatchRun, where: d.id == ^queued.id),
+            set: [continues_id: stopped.id, report_wait_until: until]
+          )
+      end
+
+      wait_until.(until)
+      view = open(conn, workspace_path(scope, "/runs"))
+      row = "#run-#{record(queued).public_id}"
+
+      assert text(view, "#{row} .q-st-queued .q-st-code") ==
+               "· Starts at #{ApiaryWeb.Format.week_time(until, DateTime.utc_now())}"
+
+      # The wait is over, and the pool claims both runs: the row no longer says a start.
+      wait_until.(DateTime.add(DateTime.utc_now(), -1, :second))
+      assert {:ok, %{run: %{id: first}}} = walked_claim(ctx.key, Dispatches.now())
+      assert first == stopped.id
+      assert {:ok, %{run: %{id: second}}} = walked_claim(ctx.key, Dispatches.now())
+      assert second == queued.id
+
+      assert eventually(fn -> not has_element?(view, "#{row} .q-st-queued") end)
+      refute has_element?(view, "#{row} .q-st-code")
+    end
+
     test "the State filter has Queued, and state:queued lists queued runs alone",
          %{conn: conn, scope: scope} do
       {_work_item, queued} = queue!(scope)
@@ -341,7 +457,7 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
     end
 
     @tag needs: [:factory, :secrets]
-    test "says a run waits for a model key while every key of its provider is in cooldown",
+    test "says when a run starts while every key of its provider is in cooldown",
          %{conn: conn, scope: scope} do
       {:ok, provider} =
         Apiary.Connections.create_provider(scope, %{
@@ -360,10 +476,9 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
 
       view = open(conn, workspace_path(scope, "/runs/#{record(queued).number}"))
 
-      # The weekday and the clock, as the paused run's line has them.
+      # The weekday and the clock, as a key's row on Model provider keys has them.
       assert text(view, "#prepare-machine-why") ==
-               "Waiting for a model key: every key of Team keys is in cooldown until " <>
-                 "#{ApiaryWeb.Format.week_time(until, now)}."
+               "Starts at #{ApiaryWeb.Format.week_time(until, now)}"
     end
 
     # The provider rejected the value of `spare` of `provider`, in a run handed over to a
@@ -383,8 +498,27 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
         )
     end
 
+    test "a run that continues a paused run says when it starts in the header too, with no label",
+         %{conn: conn, scope: scope} do
+      {_paused_item, paused} = queue!(scope)
+      {_work_item, queued} = queue!(scope)
+      until = DateTime.add(DateTime.utc_now(), 600, :second)
+
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^queued.id),
+          set: [continues_id: paused.id, report_wait_until: until]
+        )
+
+      view = open(conn, workspace_path(scope, "/runs/#{record(queued).number}"))
+      starts = "Starts at #{ApiaryWeb.Format.week_time(until, DateTime.utc_now())}"
+
+      assert text(view, "#prepare-machine-why") == starts
+      assert text(view, "#run-waits") == starts
+      refute has_element?(view, "#run-waits", "Why it waits")
+    end
+
     @tag needs: [:factory, :secrets]
-    test "says a run waits while each key of its provider is in cooldown or needs a new key",
+    test "says when a run starts while each key of its provider is in cooldown or needs a new key",
          %{conn: conn, scope: scope} do
       {:ok, provider} =
         Apiary.Connections.create_provider(scope, %{
@@ -405,12 +539,11 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
       view = open(conn, workspace_path(scope, "/runs/#{record(queued).number}"))
 
       assert text(view, "#prepare-machine-why") ==
-               "Waiting for a model key: every key of Team keys is in cooldown until " <>
-                 "#{ApiaryWeb.Format.week_time(until, now)} or needs a new key."
+               "Starts at #{ApiaryWeb.Format.week_time(until, now)}"
     end
 
     @tag needs: [:factory, :secrets]
-    test "says a run with the keys of two providers waits for every model key, in cooldown or needing a new key",
+    test "says when a run with the keys of two providers starts, a key in cooldown or needing a new key",
          %{conn: conn, scope: scope} do
       {:ok, first} =
         Apiary.Connections.create_provider(scope, %{
@@ -439,14 +572,13 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
       view = open(conn, workspace_path(scope, "/runs/#{record(queued).number}"))
 
       assert text(view, "#prepare-machine-why") ==
-               "Waiting for a model key: every model key is in cooldown until " <>
-                 "#{ApiaryWeb.Format.week_time(until, now)} or needs a new key."
+               "Starts at #{ApiaryWeb.Format.week_time(until, now)}"
     end
 
     # A provider of another organisation than the run's, left from when an operator
     # managed whole organisations.
     @tag needs: [:factory, :secrets]
-    test "says why a run waits for a sign-in: a new one is needed, or a refresh runs",
+    test "says a run starts after a sign-in: a new one is needed, or a refresh runs",
          %{conn: conn, scope: scope} do
       {:ok, provider} =
         Apiary.Connections.create_provider(scope, %{
@@ -489,7 +621,7 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
         ~p"/#{scope.organisation}/settings/model-providers/#{provider.public_id}/keys/#{value.id}/edit"
 
       assert text(view, "#prepare-machine-why") ==
-               "Waiting for a model key: sign in to ChatGPT again for #{identity}."
+               "Starts after #{identity} is signed in again."
 
       assert has_element?(view, ~s{#prepare-machine-why a[href="#{edit}"]}, identity)
       refute page_text(view) =~ ~r/\bkey-\d+\b/
@@ -499,14 +631,14 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
       view = open(conn, workspace_path(scope, "/runs/#{record(queued).number}"))
 
       assert text(view, "#prepare-machine-why") ==
-               "Waiting for a model key: sign in to ChatGPT again for #{identity}."
+               "Starts after #{identity} is signed in again."
 
       # A sign-in with no email has the account line, "acct-fixture-queued" ending in "eued".
       Repo.update_all(login, set: [email: nil])
       view = open(conn, workspace_path(scope, "/runs/#{record(queued).number}"))
 
       assert text(view, "#prepare-machine-why") ==
-               "Waiting for a model key: sign in to ChatGPT again for Team sign-ins · account …eued."
+               "Starts after Team sign-ins · account …eued is signed in again."
 
       Repo.update_all(login, set: [email: "dana@example.com"])
 
@@ -526,13 +658,13 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
       view = open(conn, workspace_path(scope, "/runs/#{record(queued).number}"))
 
       assert text(view, "#prepare-machine-why") ==
-               "Waiting for a model key: refreshing the ChatGPT sign-in of #{identity}."
+               "Starts after #{identity} is signed in again."
 
       assert has_element?(view, ~s{#prepare-machine-why a[href="#{edit}"]}, identity)
     end
 
     @tag needs: [:factory, :secrets]
-    test "says a run waits for a new value when every key was rejected, and links to the key",
+    test "says a run starts after a new value when every key was rejected, and links to the key",
          %{conn: conn, scope: scope} do
       {:ok, provider} =
         Apiary.Connections.create_provider(scope, %{
@@ -562,7 +694,7 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
       identity = "#{provider.name} · …main"
 
       assert text(view, "#prepare-machine-why") ==
-               "Waiting for a model key: enter a new value for #{identity}."
+               "Starts after #{identity} has a new value."
 
       edit =
         ~p"/#{scope.organisation}/settings/model-providers/#{provider.public_id}/keys/#{value.id}/edit"
@@ -572,7 +704,7 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
     end
 
     @tag needs: [:factory, :secrets]
-    test "names a key with a name by it in the waiting line, as the link to the key",
+    test "names a key with a name by it in the line, as the link to the key",
          %{conn: conn, scope: scope} do
       {:ok, provider} =
         Apiary.Connections.create_provider(scope, %{
@@ -604,7 +736,7 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
       view = open(conn, workspace_path(scope, "/runs/#{record(queued).number}"))
 
       assert text(view, "#prepare-machine-why") ==
-               "Waiting for a model key: enter a new value for Night runs."
+               "Starts after Night runs has a new value."
 
       edit =
         ~p"/#{scope.organisation}/settings/model-providers/#{provider.public_id}/keys/#{value.id}/edit"
@@ -613,7 +745,7 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
     end
 
     @tag needs: [:factory, :secrets]
-    test "says a run waits for a model key, without the name of another organisation's provider",
+    test "says when a run starts, without the name of another organisation's provider",
          %{conn: conn, scope: scope} do
       %{scope: other} = Apiary.OrganisationsFixtures.sign_up_fixture()
 
@@ -638,8 +770,7 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
       view = open(conn, workspace_path(scope, "/runs/#{record(queued).number}"))
 
       assert text(view, "#prepare-machine-why") ==
-               "Waiting for a model key: every model key is in cooldown until " <>
-                 "#{ApiaryWeb.Format.week_time(until, now)}."
+               "Starts at #{ApiaryWeb.Format.week_time(until, now)}"
     end
 
     @tag needs: [:factory, :secrets]
@@ -666,8 +797,7 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
       view = open(conn, workspace_path(scope, "/runs/#{record(queued).number}"))
 
       assert text(view, "#prepare-machine-why") ==
-               "Waiting for a model key: every model key is in cooldown until " <>
-                 "#{ApiaryWeb.Format.week_time(until, now)}."
+               "Starts at #{ApiaryWeb.Format.week_time(until, now)}"
     end
 
     test "becomes the page of a registered run at the claim, with no reload",

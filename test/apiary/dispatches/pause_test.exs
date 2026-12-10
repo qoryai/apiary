@@ -146,15 +146,10 @@ defmodule Apiary.Dispatches.PauseTest do
     assert next.queued_at == dispatch_run.queued_at
     assert Repo.get!(DispatchRun, dispatch_run.id).paused_until == nil
 
-    # One key is not in cooldown, so the pause has no end time (`until: nil`).
     continuation = registered(next)
 
-    # The run's organisation's provider is named, and is not the instance admin's.
     assert Pause.of_run(paused) == %{
-             provider: ctx.provider.name,
-             other_organisation: false,
-             new_key: false,
-             until: nil,
+             reason: "model_key_limit",
              number: continuation.number,
              workspace_id: ctx.scope.workspace.id
            }
@@ -167,8 +162,16 @@ defmodule Apiary.Dispatches.PauseTest do
     %{dispatch_run: dispatch_run, run: run} = handed_over_fixture(ctx.scope, ctx.key, ctx.given)
     exit!(run, %{@paused | "reason" => "model_key_switch"})
 
-    assert %Run{state: "paused", exit_reason: "model_key_switch"} = Repo.get!(Run, run.id)
+    assert %Run{state: "paused", exit_reason: "model_key_switch"} =
+             paused = Repo.get!(Run, run.id)
+
     assert runs_of(dispatch_run.work_item_id) == [{1, :ended, :run_ended}, {2, :waiting, nil}]
+
+    number = registered(run_of(dispatch_run.work_item_id, 2)).number
+    assert %{reason: "model_key_switch", number: ^number} = pause = Pause.of_run(paused)
+
+    assert pause |> ApiaryWeb.PauseWords.line(nil) |> ApiaryWeb.RichText.plain_text() ==
+             "Stopped · access refused · Continues in run #{number}"
 
     # The window ends Report.after_exit_seconds/0 after the end of the paused run.
     next = run_of(dispatch_run.work_item_id, 2)
@@ -211,8 +214,6 @@ defmodule Apiary.Dispatches.PauseTest do
     exit!(run, @paused)
 
     assert DateTime.compare(Repo.get!(DispatchRun, dispatch_run.id).paused_until, soon) == :eq
-    assert %{until: until} = Pause.of_run(Repo.get!(Run, run.id))
-    assert DateTime.compare(until, soon) == :eq
   end
 
   test "a continuation that pauses is continued again", ctx do
@@ -246,169 +247,48 @@ defmodule Apiary.Dispatches.PauseTest do
     assert %Run{state: "paused"} = paused = Repo.get!(Run, run.id)
     assert runs_of(dispatch_run.work_item_id) == [{1, :ended, :run_ended}]
 
-    # No run continues it: its line has the provider and no run.
-    assert %{provider: provider, number: nil} = pause = Pause.of_run(paused)
-    assert provider == ctx.provider.name
+    # No run continues it: its line has its state and its reason, and no run.
+    assert %{reason: "model_key_limit", number: nil} = pause = Pause.of_run(paused)
+    assert ApiaryWeb.PauseWords.continues(pause, nil) == nil
 
     assert pause |> ApiaryWeb.PauseWords.line(nil) |> ApiaryWeb.RichText.plain_text() ==
-             "Paused: a key of #{ctx.provider.name} reached its limit or its Use up to percentage."
+             "Stopped · usage limit"
   end
 
-  test "a cooldown that has ended leaves the line without its time", ctx do
+  test "the line names the run that continues it, as a link to its page", ctx do
     %{dispatch_run: dispatch_run, run: run} = handed_over_fixture(ctx.scope, ctx.key, ctx.given)
     exit!(run, @paused)
-
-    {1, _rows} =
-      Repo.update_all(from(d in DispatchRun, where: d.id == ^dispatch_run.id),
-        set: [paused_until: DateTime.add(DateTime.utc_now(), -60, :second)]
-      )
 
     number = registered(run_of(dispatch_run.work_item_id, 2)).number
     pause = Pause.of_run(Repo.get!(Run, run.id))
-    assert %{until: %DateTime{}, number: ^number} = pause
+    path = "/runs/#{number}"
 
-    assert pause
-           |> ApiaryWeb.PauseWords.line("/runs/#{number}")
-           |> ApiaryWeb.RichText.plain_text() ==
-             "Paused: a key of #{ctx.provider.name} reached its limit or its Use up to percentage. It continues in run #{number}."
+    assert ApiaryWeb.PauseWords.parts(pause, path) == [
+             "Stopped",
+             "usage limit",
+             ["Continues in run ", {:link, path, Integer.to_string(number)}]
+           ]
+
+    assert pause |> ApiaryWeb.PauseWords.line(path) |> ApiaryWeb.RichText.plain_text() ==
+             "Stopped · usage limit · Continues in run #{number}"
+
+    assert pause |> ApiaryWeb.PauseWords.continues(nil) |> ApiaryWeb.RichText.plain_text() ==
+             "Continues in run #{number}"
   end
 
-  test "a key that needs a new key beside the cooldown is in the line", ctx do
+  test "a cancelled run that continues it is still named", ctx do
     %{dispatch_run: dispatch_run, run: run} = handed_over_fixture(ctx.scope, ctx.key, ctx.given)
     exit!(run, @paused)
 
-    until = DateTime.add(DateTime.utc_now(), 3_600, :second)
+    next = run_of(dispatch_run.work_item_id, 2)
+    number = registered(next).number
 
     {1, _rows} =
-      Repo.update_all(from(d in DispatchRun, where: d.id == ^dispatch_run.id),
-        set: [paused_until: until]
+      Repo.update_all(from(r in Run, where: r.dispatch_run_id == ^next.id),
+        set: [state: "cancelled"]
       )
 
-    number = registered(run_of(dispatch_run.work_item_id, 2)).number
-    time = ApiaryWeb.PreparationComponents.cooldown_time(until)
-
-    line = fn pause ->
-      pause |> ApiaryWeb.PauseWords.line(nil) |> ApiaryWeb.RichText.plain_text()
-    end
-
-    # No key needs a new key: the line is as it was.
-    assert %{new_key: false} = pause = Pause.of_run(Repo.get!(Run, run.id))
-
-    assert line.(pause) ==
-             "Paused: every key of #{ctx.provider.name} is in cooldown until #{time}. It continues in run #{number}."
-
-    # The provider rejected the value of `spare`.
-    spare = key_value!(ctx.provider, "spare")
-
-    {1, _rows} =
-      Repo.insert_all("model_key_rejections", [
-        %{
-          organisation_id: Ecto.UUID.dump!(spare.organisation_id),
-          secret_value_id: Ecto.UUID.dump!(spare.id),
-          rejected_at: DateTime.utc_now(),
-          value_set_at: spare.value_set_at,
-          updated_at: DateTime.utc_now()
-        }
-      ])
-
-    assert %{new_key: true} = pause = Pause.of_run(Repo.get!(Run, run.id))
-
-    assert line.(pause) ==
-             "Paused: every key of #{ctx.provider.name} is in cooldown until #{time} or needs a new key. It continues in run #{number}."
-
-    # With no end time, the line is about the limit, as before.
-    assert line.(%{pause | until: nil}) ==
-             "Paused: a key of #{ctx.provider.name} reached its limit or its Use up to percentage. It continues in run #{number}."
-  end
-
-  test "a provider deleted since has no name in the line", ctx do
-    %{dispatch_run: dispatch_run, run: run} = handed_over_fixture(ctx.scope, ctx.key, ctx.given)
-    exit!(run, @paused)
-
-    until = DateTime.add(DateTime.utc_now(), 3_600, :second)
-
-    {1, _rows} =
-      Repo.update_all(from(d in DispatchRun, where: d.id == ^dispatch_run.id),
-        set: [paused_until: until]
-      )
-
-    number = registered(run_of(dispatch_run.work_item_id, 2)).number
-    # The pause as `Pause.of/1` reads it once the provider is deleted.
-    pause = %{Pause.of_run(Repo.get!(Run, run.id)) | provider: nil}
-
-    line = fn pause ->
-      pause |> ApiaryWeb.PauseWords.line(nil) |> ApiaryWeb.RichText.plain_text()
-    end
-
-    # With no provider, the line has no cooldown end, while that time is to come too.
-    assert line.(pause) ==
-             "Paused: a model key reached its limit or its Use up to percentage. It continues in run #{number}."
-
-    assert line.(%{pause | number: nil}) ==
-             "Paused: a model key reached its limit or its Use up to percentage."
-
-    refute line.(pause) =~ ctx.provider.name
-  end
-
-  test "a provider of another organisation has no name in the line", ctx do
-    %{scope: other} = sign_up_fixture()
-    keys = [%{value_id: "main", value: "sk-ant-other-main-0123456789"}]
-    {:ok, theirs} = Connections.create_provider(other, %{provider: "anthropic", keys: keys})
-
-    %{dispatch_run: dispatch_run, run: run} = handed_over_fixture(ctx.scope, ctx.key, ctx.given)
-    exit!(run, @paused)
-
-    # A run that took a key of another organisation's provider, left from when an
-    # operator managed whole organisations.
-    {1, _rows} =
-      Repo.update_all(from(r in Run, where: r.id == ^run.id),
-        set: [provider_connection_id: theirs.id]
-      )
-
-    until = DateTime.add(DateTime.utc_now(), 3_600, :second)
-
-    {1, _rows} =
-      Repo.update_all(from(d in DispatchRun, where: d.id == ^dispatch_run.id),
-        set: [paused_until: until]
-      )
-
-    number = registered(run_of(dispatch_run.work_item_id, 2)).number
-
-    # The other organisation's key needs a new value: the run's organisation is not told.
-    theirs_value = key_value!(theirs, "main")
-
-    {1, _rows} =
-      Repo.insert_all("model_key_rejections", [
-        %{
-          organisation_id: Ecto.UUID.dump!(theirs_value.organisation_id),
-          secret_value_id: Ecto.UUID.dump!(theirs_value.id),
-          rejected_at: DateTime.utc_now(),
-          value_set_at: theirs_value.value_set_at,
-          updated_at: DateTime.utc_now()
-        }
-      ])
-
-    assert %{provider: nil, other_organisation: true, new_key: false} =
-             pause = Pause.of_run(Repo.get!(Run, run.id))
-
-    line = fn pause ->
-      pause |> ApiaryWeb.PauseWords.line(nil) |> ApiaryWeb.RichText.plain_text()
-    end
-
-    assert line.(pause) ==
-             "Paused: every model key is in cooldown until " <>
-               "#{ApiaryWeb.PreparationComponents.cooldown_time(until)}. It continues in run #{number}."
-
-    # Once the cooldown has ended, and with no run that continues it.
-    past = DateTime.add(DateTime.utc_now(), -60, :second)
-
-    assert line.(%{pause | until: past}) ==
-             "Paused: a model key reached its limit or its Use up to percentage. It continues in run #{number}."
-
-    assert line.(%{pause | number: nil}) ==
-             "Paused: a model key reached its limit or its Use up to percentage."
-
-    refute line.(pause) =~ theirs.name
+    assert %{number: ^number} = Pause.of_run(Repo.get!(Run, run.id))
   end
 
   test "an outcome before the exit is refused, and the exit pauses the run", ctx do
@@ -437,7 +317,7 @@ defmodule Apiary.Dispatches.PauseTest do
     assert {finished.exit_state, finished.exit_reason} == {"paused", "model_key_limit"}
     assert runs_of(dispatch_run.work_item_id) == [{1, :ended, :run_ended}]
     assert %DispatchRun{result_outcome: :questions} = Repo.get!(DispatchRun, dispatch_run.id)
-    # No Paused line.
+    # No Stopped line.
     assert Pause.of_run(finished) == nil
 
     # A rebuild of the projection gives the same run.

@@ -751,12 +751,12 @@ msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{day}: %{runs} (%{well} ended well, %{cancelled} cancelled, %{paused} paused, %{bad} ended badly), %{denied}, open that day's runs"
+msgid "%{day}: %{runs} (%{well} ended well, %{cancelled} cancelled, %{paused} stopped, %{bad} ended badly), %{denied}, open that day's runs"
 msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{day}: %{runs} (%{well} ended well, %{cancelled} cancelled, %{paused} paused, %{other} alive or ended badly), %{denied}, open that day's runs"
+msgid "%{day}: %{runs} (%{well} ended well, %{cancelled} cancelled, %{paused} stopped, %{other} alive or ended badly), %{denied}, open that day's runs"
 msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
@@ -3334,8 +3334,8 @@ msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
 #, elixir-autogen, elixir-format
-msgid "%{runs}, %{number} paused"
-msgid_plural "%{runs}, %{number} paused"
+msgid "%{runs}, %{number} stopped"
+msgid_plural "%{runs}, %{number} stopped"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -7075,6 +7075,11 @@ msgstr ""
 
 #: lib/apiary_web/components/run_cancel_components.ex
 #, elixir-autogen, elixir-format
+msgid "Cancelled by %{person} at %{time}, after the run stopped."
+msgstr ""
+
+#: lib/apiary_web/components/run_cancel_components.ex
+#, elixir-autogen, elixir-format
 msgid "Cancelled by %{person} at %{time}, while the run was pushing its changes."
 msgstr ""
 
@@ -8771,6 +8776,11 @@ msgstr ""
 #: lib/apiary_web/live/workspace_live/overview.ex
 #, elixir-autogen, elixir-format
 msgid "Continue: %{step}"
+msgstr ""
+
+#: lib/apiary_web/components/pause_words.ex
+#, elixir-autogen, elixir-format
+msgid "Continues in run %{number}"
 msgstr ""
 
 #: lib/apiary_web/components/core_components.ex
@@ -10475,11 +10485,6 @@ msgstr ""
 
 #: lib/apiary_web/live/run_live/index.ex
 #, elixir-autogen, elixir-format
-msgid "Every paused state"
-msgstr ""
-
-#: lib/apiary_web/live/run_live/index.ex
-#, elixir-autogen, elixir-format
 msgid "Every run in this workspace, with its workflow, its work item and how it started."
 msgstr ""
 
@@ -10511,6 +10516,11 @@ msgstr ""
 #: lib/apiary_web/live/run_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Every state that ended well"
+msgstr ""
+
+#: lib/apiary_web/live/run_live/index.ex
+#, elixir-autogen, elixir-format
+msgid "Every stopped state"
 msgstr ""
 
 #: lib/apiary_web/live/workspace_setup_live.ex
@@ -15374,12 +15384,12 @@ msgstr ""
 
 #: lib/apiary_web/live/run_live/index.ex
 #, elixir-autogen, elixir-format
-msgid "No runs paused %{range}."
+msgid "No runs stopped %{range}."
 msgstr ""
 
 #: lib/apiary_web/live/run_live/index.ex
 #, elixir-autogen, elixir-format
-msgid "No runs paused."
+msgid "No runs stopped."
 msgstr ""
 
 #: lib/apiary_web/live/run_live/index.ex
@@ -17230,59 +17240,15 @@ msgstr ""
 msgid "Pause for"
 msgstr ""
 
-#: lib/apiary/runs/filters.ex
-#: lib/apiary_web/components/overview_components.ex
-#: lib/apiary_web/components/preparation_components.ex
-#: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/live/work_item_live/executions.ex
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Paused"
 msgstr ""
 
-#: lib/apiary_web/components/run_components.ex
-#, elixir-autogen, elixir-format
-msgid "Paused after %{duration}"
-msgstr ""
-
-#: lib/apiary_web/components/pause_words.ex
-#, elixir-autogen, elixir-format
-msgid "Paused: a key of %{provider} reached its limit or its Use up to percentage."
-msgstr ""
-
-#: lib/apiary_web/components/pause_words.ex
-#, elixir-autogen, elixir-format
-msgid "Paused: a key of %{provider} reached its limit or its Use up to percentage. It continues in run %{number}."
-msgstr ""
-
-#: lib/apiary_web/components/pause_words.ex
-#, elixir-autogen, elixir-format
-msgid "Paused: a model key reached its limit or its Use up to percentage."
-msgstr ""
-
-#: lib/apiary_web/components/pause_words.ex
-#, elixir-autogen, elixir-format
-msgid "Paused: a model key reached its limit or its Use up to percentage. It continues in run %{number}."
-msgstr ""
-
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Paused: a problem in Qory, not in this work item."
-msgstr ""
-
-#: lib/apiary_web/components/pause_words.ex
-#, elixir-autogen, elixir-format
-msgid "Paused: every key of %{provider} is in cooldown until %{time} or needs a new key. It continues in run %{number}."
-msgstr ""
-
-#: lib/apiary_web/components/pause_words.ex
-#, elixir-autogen, elixir-format
-msgid "Paused: every key of %{provider} is in cooldown until %{time}. It continues in run %{number}."
-msgstr ""
-
-#: lib/apiary_web/components/pause_words.ex
-#, elixir-autogen, elixir-format
-msgid "Paused: every model key is in cooldown until %{time}. It continues in run %{number}."
 msgstr ""
 
 #: lib/apiary_web/live/run_live/show.ex
@@ -21308,6 +21274,21 @@ msgstr ""
 msgid "Starts a run of qory's hello example on %{machine}. The run uses model tokens."
 msgstr ""
 
+#: lib/apiary_web/components/preparation_components.ex
+#, elixir-autogen, elixir-format
+msgid "Starts after %{name} has a new value."
+msgstr ""
+
+#: lib/apiary_web/components/preparation_components.ex
+#, elixir-autogen, elixir-format
+msgid "Starts after %{name} is signed in again."
+msgstr ""
+
+#: lib/apiary_web/components/preparation_components.ex
+#, elixir-autogen, elixir-format
+msgid "Starts at %{time}"
+msgstr ""
+
 #: lib/apiary_web/components/set_up_components.ex
 #, elixir-autogen, elixir-format
 msgid "Starts one run to check the set-up"
@@ -21376,6 +21357,20 @@ msgstr ""
 #: lib/apiary_web/components/preparation_components.ex
 #, elixir-autogen, elixir-format
 msgid "Stop the run"
+msgstr ""
+
+#: lib/apiary/runs/filters.ex
+#: lib/apiary_web/components/overview_components.ex
+#: lib/apiary_web/components/preparation_components.ex
+#: lib/apiary_web/components/run_components.ex
+#: lib/apiary_web/live/work_item_live/executions.ex
+#, elixir-autogen, elixir-format
+msgid "Stopped"
+msgstr ""
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "Stopped after %{duration}"
 msgstr ""
 
 #: lib/apiary_web/live/node_live/access_key.ex
@@ -25673,46 +25668,6 @@ msgstr ""
 
 #: lib/apiary_web/components/preparation_components.ex
 #, elixir-autogen, elixir-format
-msgid "Waiting for a model key: enter a new value for %{identity}."
-msgstr ""
-
-#: lib/apiary_web/components/preparation_components.ex
-#, elixir-autogen, elixir-format
-msgid "Waiting for a model key: every key of %{provider} is in cooldown until %{time} or needs a new key."
-msgstr ""
-
-#: lib/apiary_web/components/preparation_components.ex
-#, elixir-autogen, elixir-format
-msgid "Waiting for a model key: every key of %{provider} is in cooldown until %{time}."
-msgstr ""
-
-#: lib/apiary_web/components/preparation_components.ex
-#, elixir-autogen, elixir-format
-msgid "Waiting for a model key: every model key is in cooldown until %{time} or needs a new key."
-msgstr ""
-
-#: lib/apiary_web/components/preparation_components.ex
-#, elixir-autogen, elixir-format
-msgid "Waiting for a model key: every model key is in cooldown until %{time}."
-msgstr ""
-
-#: lib/apiary_web/components/preparation_components.ex
-#, elixir-autogen, elixir-format
-msgid "Waiting for a model key: refreshing the ChatGPT sign-in of %{identity}."
-msgstr ""
-
-#: lib/apiary_web/components/preparation_components.ex
-#, elixir-autogen, elixir-format
-msgid "Waiting for a model key: sign in to ChatGPT again for %{identity}."
-msgstr ""
-
-#: lib/apiary_web/components/preparation_components.ex
-#, elixir-autogen, elixir-format
-msgid "Waiting for a model key: the server is restarting; the ChatGPT sign-in of %{identity} refreshes after it starts."
-msgstr ""
-
-#: lib/apiary_web/components/preparation_components.ex
-#, elixir-autogen, elixir-format
 msgid "Waiting for a report"
 msgstr ""
 
@@ -27458,6 +27413,11 @@ msgstr ""
 msgid "access keys nodes enrolment pool gateway"
 msgstr ""
 
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "access refused"
+msgstr ""
+
 #: lib/apiary_web/controllers/jump_controller.ex
 #, elixir-autogen, elixir-format
 msgid "activity history"
@@ -28701,14 +28661,6 @@ msgstr ""
 msgid "path"
 msgstr ""
 
-#: lib/apiary_web/components/overview_components.ex
-#: lib/apiary_web/components/work_item_components.ex
-#: lib/apiary_web/live/run_live/index.ex
-#: lib/apiary_web/live/work_item_live/stage_components.ex
-#, elixir-autogen, elixir-format
-msgid "paused"
-msgstr ""
-
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "permission to run expired"
@@ -28922,7 +28874,11 @@ msgstr ""
 msgid "starting or running"
 msgstr ""
 
+#: lib/apiary_web/components/overview_components.ex
 #: lib/apiary_web/components/run_components.ex
+#: lib/apiary_web/components/work_item_components.ex
+#: lib/apiary_web/live/run_live/index.ex
+#: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "stopped"
 msgstr ""
@@ -29403,6 +29359,11 @@ msgstr ""
 #: lib/apiary/runs/filters.ex
 #, elixir-autogen, elixir-format
 msgid "up to %{date}"
+msgstr ""
+
+#: lib/apiary_web/components/run_components.ex
+#, elixir-autogen, elixir-format
+msgid "usage limit"
 msgstr ""
 
 #: lib/apiary_web/live/policy_live/common.ex

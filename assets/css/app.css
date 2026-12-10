@@ -4825,6 +4825,14 @@
     font-family: var(--font-mono);
     font-size: 0.71875rem;
   }
+  /* In a runs list row the code is when a queued run starts, "· Starts at 14:00": in the
+     word's font, and a long sentence wraps, so the State column stays narrow. */
+  .q-rl .q-rl-st .q-st-code {
+    width: max-content;
+    max-width: 12rem;
+    font: inherit;
+    white-space: normal;
+  }
 
   .q-list-note {
     max-width: 80ch;

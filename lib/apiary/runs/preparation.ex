@@ -410,9 +410,10 @@ defmodule Apiary.Runs.Preparation do
 
   # A queued run (`Apiary.Runs.Run.queued?/1`): when it began to wait, its record's
   # `inserted_at` (`Apiary.Dispatches.Queued`), the machine type it was queued on, and why
-  # it waits (`Apiary.Runs.Waiting`); the scope's organisation and workspace, for the
-  # links of that line; the run's number, "#128", and whether the reader is an instance
-  # admin, for who fixes why it waits. Nil for any other run.
+  # it waits (`Apiary.Runs.Waiting`); whether it continues a run that paused
+  # (`continues`); the scope's organisation and workspace, for the links of that line; the
+  # run's number, "#128", and whether the reader is an instance admin, for who fixes why it
+  # waits. Nil for any other run.
   defp queued(scope, %Run{dispatch_run_id: id, workspace_id: workspace_id} = run)
        when is_binary(id) do
     with true <- Run.queued?(run),
@@ -429,6 +430,7 @@ defmodule Apiary.Runs.Preparation do
             }
           ),
         reason: Waiting.reason(queued),
+        continues: not is_nil(queued.continues_id),
         organisation: scope.organisation,
         workspace: scope.workspace,
         run: Run.number_ref(run),

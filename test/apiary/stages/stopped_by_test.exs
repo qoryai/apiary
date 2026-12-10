@@ -377,6 +377,124 @@ defmodule Apiary.Stages.StoppedByTest do
       refute StopCause.paused?(nil)
     end
 
+    test "paused_condition/0 agrees with paused?/1 on each kind of run", ctx do
+      harness = fn dispatch_run, set ->
+        {1, _rows} =
+          Repo.update_all(
+            from(h in Apiary.Harnesses.RunHarness, where: h.dispatch_run_id == ^dispatch_run.id),
+            set: set
+          )
+      end
+
+      builtin = [origin: :builtin, document: %{"extends" => %{"stack" => "core"}}]
+      qory = [origin: :setting, stack_id: nil, document: %{"extends" => %{"stack" => "core"}}]
+
+      runs =
+        for {set, changes, expected} <- [
+              # The harness built into Qory Apiary, and the Qory harness of a type.
+              {builtin, nil, true},
+              {qory, nil, true},
+              # The workspace's harness.
+              {[], nil, false},
+              # A hidden harness.
+              {qory ++ [harness_hidden: true], nil, false},
+              # A run a member cancelled.
+              {builtin, {:run, cancel_requested_at: DateTime.utc_now()}, false},
+              # A run that sent a result with an error.
+              {builtin, {:dispatch_run, result_outcome: :error}, false}
+            ] do
+          {run, dispatch_run, _work_item} = ended!(ctx, :instance, "harness_invalid")
+          if set != [], do: harness.(dispatch_run, set)
+
+          case changes do
+            {:run, change} ->
+              run |> Ecto.Changeset.change(change) |> Repo.update!()
+
+            {:dispatch_run, change} ->
+              dispatch_run |> Ecto.Changeset.change(change) |> Repo.update!()
+
+            nil ->
+              :ok
+          end
+
+          {run, dispatch_run, expected}
+        end
+
+      ids =
+        Repo.all(
+          from r in Run,
+            as: :run,
+            where: r.id in ^Enum.map(runs, fn {run, _dispatch_run, _expected} -> run.id end),
+            where: ^StopCause.paused_condition(),
+            select: r.id
+        )
+
+      for {run, dispatch_run, expected} <- runs do
+        assert StopCause.paused?(Repo.get!(DispatchRun, dispatch_run.id)) == expected
+        assert run.id in ids == expected
+        assert StopCause.run_paused?(Repo.get!(Run, run.id)) == expected
+      end
+    end
+
+    test "a run that stopped on a fault in Qory is in the Stopped family of the runs list",
+         ctx do
+      {paused, dispatch_run, _work_item} = ended!(ctx, :instance, "harness_invalid")
+
+      {1, _rows} =
+        Repo.update_all(
+          from(h in Apiary.Harnesses.RunHarness, where: h.dispatch_run_id == ^dispatch_run.id),
+          set: [origin: :builtin, document: %{"extends" => %{"stack" => "core"}}]
+        )
+
+      # A run that failed on the workspace's harness stays failed.
+      {failed, _dispatch_run, _work_item} = ended!(ctx, :instance, "harness_invalid")
+
+      scope = ctx.scope
+      now = DateTime.utc_now()
+      parse = &Apiary.Runs.Filters.parse(&1, :runs)
+
+      ids = fn params ->
+        Enum.map(Apiary.Runs.page_runs(scope, parse.(params), now).runs, & &1.id)
+      end
+
+      assert ids.(%{"state" => "paused"}) == [paused.id]
+      assert ids.(%{"state" => "failed"}) == [failed.id]
+
+      assert %{runs: runs} = Apiary.Runs.page_runs(scope, parse.(%{}), now)
+      assert Enum.find(runs, &(&1.id == paused.id)).qory_paused
+      refute Enum.find(runs, &(&1.id == failed.id)).qory_paused
+
+      assert %{ended_badly: 1} = Apiary.Runs.view_counts(scope, parse.(%{}), now)
+
+      facets = Apiary.Runs.run_facets(scope, parse.(%{}), now: now)
+      assert {"paused", "paused", 1} in facets.state.options
+      assert {"failed", "failed", 1} in facets.state.options
+
+      assert [day] = Apiary.Runs.day_facts(scope, DateTime.add(now, -3600, :second))
+      assert %{paused: 1, ended_badly: 1} = day
+
+      [hit] = Apiary.Runs.search_runs(scope, paused.public_id)
+      assert hit.qory_paused
+
+      # The counts of a target leave it out of ended badly, as the overview does.
+      target =
+        Apiary.NodesFixtures.target_fixture(%{
+          organisation_id: scope.organisation.id,
+          workspace_id: scope.workspace.id,
+          system: "github.example",
+          path: "acme/shop"
+        })
+
+      {2, _runs} =
+        Repo.update_all(from(r in Run, where: r.id in ^[paused.id, failed.id]),
+          set: [target_id: target.id]
+        )
+
+      assert %{runs: 2, ended_badly: 1} = Apiary.Targets.summary(scope, target, now).window
+      assert %{rows: [row]} = Apiary.Targets.page(scope, %{}, now)
+      assert %{runs: 2, ended_badly: 1} = row
+    end
+
     test "a cause that names the target reads as no result for a work item with no target",
          ctx do
       {_run, dispatch_run, work_item} = ended!(ctx, :instance, "push_refused")

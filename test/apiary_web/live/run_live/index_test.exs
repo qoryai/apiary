@@ -284,7 +284,7 @@ defmodule ApiaryWeb.RunLive.IndexTest do
       assert text(view, "#runs-view-ended-badly") == "Ended badly 1"
 
       assert text(view, "#filter-state-form") =~
-               "Ended well Completed Cancelled Cancelled 1 Paused Paused Ended badly Failed 1"
+               "Ended well Completed Cancelled Cancelled 1 Stopped Stopped Ended badly Failed 1"
 
       view = open(conn, runs(scope, "?state=cancelled"))
       assert has_element?(view, row(ended))
@@ -1256,7 +1256,7 @@ defmodule ApiaryWeb.RunLive.IndexTest do
             {"alive", "Every alive state"},
             {"ended_well", "Every state that ended well"},
             {"cancelled", "Every cancelled state"},
-            {"paused", "Every paused state"},
+            {"paused", "Every stopped state"},
             {"ended_badly", "Every state that ended badly"}
           ] do
         assert has_element?(
@@ -1267,7 +1267,7 @@ defmodule ApiaryWeb.RunLive.IndexTest do
 
       # Every state shows under its family, counted when a run has it.
       assert text(view, form) =~
-               "Alive Queued Pending Running 1 Cancelling Ended well Completed Cancelled Cancelled Paused Paused Ended badly Failed 1 Lost"
+               "Alive Queued Pending Running 1 Cancelling Ended well Completed Cancelled Cancelled Stopped Stopped Ended badly Failed 1 Lost"
 
       refute has_element?(view, "#{form} input[name='state[]'][value=closed]")
 
@@ -1292,10 +1292,10 @@ defmodule ApiaryWeb.RunLive.IndexTest do
         |> LazyHTML.query("#{form} .q-filter-family")
         |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
 
-      assert headings == ["Alive", "Ended well", "Cancelled", "Paused", "Ended badly"]
+      assert headings == ["Alive", "Ended well", "Cancelled", "Stopped", "Ended badly"]
 
       assert text(view, form) =~
-               "Alive Queued Pending 1 Running 2 Cancelling Ended well Completed 1 Cancelled Cancelled 1 Paused Paused 1 Ended badly Failed 2 Lost 1"
+               "Alive Queued Pending 1 Running 2 Cancelling Ended well Completed 1 Cancelled Cancelled 1 Stopped Stopped 1 Ended badly Failed 2 Lost 1"
 
       for state <- ~w(pending running completed failed cancelled lost paused),
           do: assert(has_element?(view, "#{form} input[name='state[]'][value=#{state}]"))

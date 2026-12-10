@@ -470,7 +470,10 @@ defmodule Apiary.Dispatches do
 
     with {:ok, run} <- result,
          {:ok, walk} <- WalkJob.queue(run, harness_place(work_item)) do
-      Queued.insert!(run)
+      # A continuation's record is written at its own queue time, though the run keeps the
+      # paused run's `queued_at` for its place in the queue: its page and the lists show
+      # when it was made.
+      if continues, do: Queued.insert!(run, now()), else: Queued.insert!(run)
       broadcast([workspace_id])
 
       # A run with no workflow ended at its queue (`Apiary.Harnesses.WalkJob.queue/2`),

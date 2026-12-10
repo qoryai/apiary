@@ -263,7 +263,7 @@ defmodule ApiaryWeb.JumpController do
       nil ->
         if Apiary.Runs.Cancel.cancelling?(run),
           do: gettext("Cancelling"),
-          else: ApiaryWeb.RunComponents.state_label(run.state)
+          else: ApiaryWeb.RunComponents.state_label(run.state, run.qory_paused)
 
       path ->
         path

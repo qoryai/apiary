@@ -107,6 +107,11 @@ defmodule ApiaryWeb.TargetComponents do
   attr :word, :boolean, default: false, doc: "show the word whatever the state"
   attr :quiet, :boolean, default: false, doc: "the run's heartbeat is late"
   attr :cancelling, :boolean, default: false, doc: "a member cancelled the run, not ended"
+
+  attr :qory_paused, :boolean,
+    default: false,
+    doc: "a failed run that stopped on a fault in Qory, which reads Stopped"
+
   attr :class, :any, default: nil
   attr :rest, :global
 
@@ -123,7 +128,7 @@ defmodule ApiaryWeb.TargetComponents do
       <span :if={@quiet and @state == "running"} class="q-dot q-alive-amber" aria-hidden="true"></span>
       <i :if={!@quiet or @state != "running"} aria-hidden="true"></i><span class={
         @dot_only && "sr-only"
-      }>{if @cancelling, do: gettext("Cancelling"), else: state_label(@state)}</span>
+      }>{if @cancelling, do: gettext("Cancelling"), else: state_label(@state, @qory_paused)}</span>
     </span>
     """
   end
@@ -190,7 +195,8 @@ defmodule ApiaryWeb.TargetComponents do
   A target's runs, one line each on the row spec (`<.table>`): the state's dot, the title
   (`ApiaryWeb.RunComponents.given_title/1`, else the run's short id), the runtime and the
   host, faint, when it started, how long it took and its denied attempts. The target is
-  the page's, so the row leaves it out.
+  the page's, so the row leaves it out. A run that stopped on a fault in Qory
+  (`qory_paused`) reads Stopped.
   """
   attr :id, :string, required: true
   attr :label, :string, required: true
@@ -208,7 +214,11 @@ defmodule ApiaryWeb.TargetComponents do
       class={["q-tgt-runs", @class]}
     >
       <:col :let={run} label={gettext("State")} class="q-tgt-st">
-        <.state_mark state={run.state} cancelling={Apiary.Runs.Cancel.cancelling?(run)} />
+        <.state_mark
+          state={run.state}
+          qory_paused={run.qory_paused}
+          cancelling={Apiary.Runs.Cancel.cancelling?(run)}
+        />
       </:col>
       <:col :let={run} label={gettext("Run")} kind="title" class="q-tgt-run">
         <.link

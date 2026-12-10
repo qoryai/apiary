@@ -2308,6 +2308,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+- A run that ends on a usage limit, a refused access or a fault in Qory reads Stopped,
+  with its reason, and the run that continues it. The Stopped filter and the overview
+  count such a run, and a target's counts leave it out of ended badly. A queued run reads
+  when it starts, or which sign-in or value it waits for. The stored state `paused` is
+  unchanged. In the API, only the `created_at` of a run that continues a stopped run
+  changes: it is the time the run was queued.
+<!-- feature: factory -->
+- On the Executions tab, a workflow whose work waits on a limit reads Paused with that
+  time.
+<!-- /feature -->
 <!-- feature: factory -->
 - Close work item's question has one line under it, "To bring it back, use Take in again
   in the Backlog.", where it said what happens to the ticket on its integration and then
@@ -3795,6 +3805,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+- The run diagnostics of a paused run match the diagnostics contract, copied at
+  integrations bbb853a0, which accepts the state `paused`.
+- A run that continues a stopped run is created when it is queued: its `created_at` is the
+  time it was queued, not the stopped run's, so its page no longer shows the stopped run's
+  wait before it started. It keeps the stopped run's place in the queue.
 <!-- feature: factory -->
 - A work item whose change request was sent can be taken in again into another workspace
   of the organisation. Before, the take in again failed with a server error. A reply or

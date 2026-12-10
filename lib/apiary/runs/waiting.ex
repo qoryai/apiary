@@ -11,6 +11,9 @@ defmodule Apiary.Runs.Waiting do
   #     (`Apiary.MachineTypes.unserved/2`): `pool` is the name of the first of them, or
   #     `:instance` for the instance's pool, a pool of no organisation and no workspace,
   #     whose admins are the instance's;
+  #   * `{:report_wait, until}`, a run that continues a run whose model provider refused
+  #     its key (`model_key_switch`) waits until `until` (`dispatch_runs.report_wait_until`)
+  #     for that run's report of its keys, while `until` is later than now;
   #   * of the run's model providers (`dispatch_runs.model_provider_ids`), while runs are
   #     given model keys, when no key of any of them can be given
   #     (`Apiary.ModelKeys.waiting_reason/3`), the first that applies:
@@ -76,6 +79,7 @@ defmodule Apiary.Runs.Waiting do
           :harness
           | :no_pool
           | {:no_fit, String.t(), String.t() | :instance}
+          | {:report_wait, DateTime.t()}
           | {:cooldown | :cooldown_or_new_key, String.t() | nil, DateTime.t()}
           | {:refreshing | :restart | :sign_in | :new_key, String.t(),
              %{id: Ecto.UUID.t() | nil, identity: String.t()}}
@@ -109,6 +113,9 @@ defmodule Apiary.Runs.Waiting do
       key = queued.work_item_id && Apiary.MachineTypes.unserved(workspace, queued.work_item_id) ->
         {:no_fit, key, pools |> List.first() |> pool_place()}
 
+      wait = report_wait(queued, now) ->
+        wait
+
       cooling = cooldown(queued, now) ->
         cooling
 
@@ -128,6 +135,53 @@ defmodule Apiary.Runs.Waiting do
         {:pool, pools |> List.first() |> pool_name()}
     end
   end
+
+  @doc false
+  # starts_all/2 is, for each waiting run of the queue of `ids`, its wait on its model keys
+  # at `now`, for the rows of a list, which read many runs at once: `{:report_wait,
+  # until}` (the moduledoc), else the key reason `reason/2` gives, read once for each
+  # organisation and list of model providers among the runs, not once for each run. It
+  # reads no time limit, so a sign-in a refresh renews in the background does not count;
+  # nor the harness, the pools or the machine type, so the run's page may give another
+  # reason. A run with no such wait, and one that no longer waits, is not in the map.
+  @spec starts_all([Ecto.UUID.t()], DateTime.t()) :: %{optional(Ecto.UUID.t()) => reason}
+  def starts_all(ids, now \\ DateTime.utc_now())
+
+  def starts_all([], _now), do: %{}
+
+  def starts_all(ids, %DateTime{} = now) when is_list(ids) do
+    queued =
+      Repo.all(from d in DispatchRun, where: d.id in ^Enum.uniq(ids) and d.state == :waiting)
+
+    {waits, rest} = Enum.split_with(queued, &report_wait(&1, now))
+    keyed = if ProviderCredential.applies?(), do: rest, else: []
+
+    keys =
+      keyed
+      |> Enum.filter(&match?([_ | _], &1.model_provider_ids))
+      |> Enum.group_by(&{&1.organisation_id, &1.model_provider_ids})
+      |> Enum.flat_map(fn {{organisation_id, provider_ids}, runs} ->
+        reason =
+          ModelKeys.waiting_reason(provider_ids, now,
+            decrypt: false,
+            organisation_id: organisation_id
+          )
+
+        shown = reason && words(reason, hd(runs))
+        if shown, do: Enum.map(runs, &{&1.id, shown}), else: []
+      end)
+
+    waits
+    |> Map.new(&{&1.id, report_wait(&1, now)})
+    |> Map.merge(Map.new(keys))
+  end
+
+  # A run that continues a run whose model provider refused its key waits for that run's
+  # report until `report_wait_until` (the moduledoc).
+  defp report_wait(%DispatchRun{report_wait_until: %DateTime{} = until}, now),
+    do: if(DateTime.after?(until, now), do: {:report_wait, until})
+
+  defp report_wait(_queued, _now), do: nil
 
   # No key of the run's model providers can be given at `now`: why (the moduledoc).
   defp cooldown(%DispatchRun{model_provider_ids: [_ | _] = ids} = queued, now) do

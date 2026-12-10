@@ -671,7 +671,22 @@ defmodule Apiary.WorkItems.ExploreView do
       waiting: waiting || nil,
       # Why each paused run paused, in one read for every run of the work item.
       pauses: Pause.of(for(%{run: %{id: id, state: "paused"}} <- steps, do: id)),
-      stopped_by: stopped_by_all(steps)
+      # Each waiting run's wait on its model keys (`Apiary.Runs.Waiting.starts_all/2`), by
+      # its run of the queue's id, in one read.
+      starts:
+        Apiary.Runs.Waiting.starts_all(
+          for(%{dispatch_run: %DispatchRun{state: :waiting, id: id}} <- steps, do: id)
+        ),
+      stopped_by: stopped_by_all(steps),
+      # The runs that stopped on a fault in Qory, which read Stopped
+      # (`Apiary.Stages.StopCause.paused_all/1`), by their run of the queue's id: read only
+      # where a run exited with `harness_invalid`.
+      qory_paused:
+        StopCause.paused_all(
+          for %{run: %Apiary.Runs.Run{exit_reason: "harness_invalid"} = run, dispatch_run: queued} <-
+                steps,
+              do: {run, queued}
+        )
     }
   end
 
@@ -815,6 +830,10 @@ defmodule Apiary.WorkItems.ExploreView do
       of: step.of,
       state: Explore.run_state(step),
       paused: step.run && Map.get(ctx.pauses, step.run.id),
+      # Whether it stopped on a fault in Qory: stored failed, it reads Stopped.
+      qory_paused: MapSet.member?(ctx.qory_paused, step.dispatch_run.id),
+      # While it waits, its wait on its model keys, nil for none.
+      starts: Map.get(ctx.starts, step.dispatch_run.id),
       place: step.place,
       started_at: Explore.started_at(step),
       ended_at: ended_at,

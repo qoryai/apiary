@@ -2307,7 +2307,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       assert html =~ "End of the record."
     end
 
-    test "a pause is announced as its line on the page says it", %{
+    test "a pause is announced as the page says it", %{
       conn: conn,
       run: run,
       now: now,
@@ -2322,17 +2322,10 @@ defmodule ApiaryWeb.RunLive.ShowTest do
 
       _html = flush(lv)
 
-      assert has_element?(
-               lv,
-               "#run-announcer",
-               "Paused: a model key reached its limit or its Use up to percentage."
-             )
-
-      assert has_element?(
-               lv,
-               "#run-why",
-               "Paused: a model key reached its limit or its Use up to percentage."
-             )
+      assert has_element?(lv, "#run-announcer", "Stopped · usage limit")
+      assert has_element?(lv, "#run-state", "Stopped")
+      assert has_element?(lv, "#run-reason", "usage limit")
+      refute has_element?(lv, "#run-why", "Continues")
     end
   end
 
@@ -5022,10 +5015,8 @@ defmodule ApiaryWeb.RunLive.ShowTest do
     end
 
     @tag needs: [:factory, :secrets]
-    test "a paused run says why it paused and links the run that continues it",
-         %{conn: conn, scope: scope, user: user} do
-      Repo.update!(Ecto.Changeset.change(user, time_zone: "Europe/Berlin"))
-
+    test "a paused run reads Stopped, its reason and the run that continues it",
+         %{conn: conn, scope: scope} do
       {:ok, provider} =
         Apiary.Connections.create_provider(scope, %{
           provider: "anthropic",
@@ -5064,26 +5055,9 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       path = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}"
       {:ok, lv, _html} = live(conn, path)
 
-      assert has_element?(
-               lv,
-               "#run-why",
-               "Paused: a key of #{provider.name} reached its limit or its Use up to percentage. It continues in run #{number}."
-             )
-
-      next_path = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{number}"
-      assert has_element?(lv, ~s(#run-why a[href="#{next_path}"]), "#{number}")
-      refute has_element?(lv, "#run-why-jump")
-
-      # Two days on: the weekday and the clock in the reader's time zone.
-      until = DateTime.add(DateTime.utc_now(), 2, :day)
-      clock = until |> DateTime.shift_zone!("Europe/Berlin") |> Calendar.strftime("%a %H:%M")
-
-      {1, _rows} =
-        Repo.update_all(from(d in DispatchRun, where: d.id == ^queued.id),
-          set: [paused_until: until]
-        )
-
-      {:ok, lv, _html} = live(conn, path)
+      assert has_element?(lv, "#run-state", "Stopped")
+      assert has_element?(lv, "#run-reason", "usage limit")
+      assert has_element?(lv, "#rail-reason", "usage limit")
 
       line =
         lv
@@ -5094,33 +5068,13 @@ defmodule ApiaryWeb.RunLive.ShowTest do
         |> String.replace(~r/\s+/, " ")
         |> String.trim()
 
-      assert line ==
-               "Paused: every key of #{provider.name} is in cooldown until #{clock}. " <>
-                 "It continues in run #{number}."
+      assert line == "Continues in run #{number}"
 
-      # The provider rejected the value of the key: the line adds that a key needs a new key.
-      value = Apiary.ModelKeysFixtures.key_value!(provider, "main")
+      next_path = ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{number}"
+      assert has_element?(lv, ~s(#run-why a[href="#{next_path}"]), "#{number}")
+      refute has_element?(lv, "#run-why-jump")
 
-      {1, _rows} =
-        Repo.insert_all("model_key_rejections", [
-          %{
-            organisation_id: Ecto.UUID.dump!(value.organisation_id),
-            secret_value_id: Ecto.UUID.dump!(value.id),
-            rejected_at: DateTime.utc_now(),
-            value_set_at: value.value_set_at,
-            updated_at: DateTime.utc_now()
-          }
-        ])
-
-      {:ok, lv, _html} = live(conn, path)
-
-      assert has_element?(
-               lv,
-               "#run-why",
-               "Paused: every key of #{provider.name} is in cooldown until #{clock} or needs a new key. It continues in run #{number}."
-             )
-
-      # A paused run that no run continues has its state alone.
+      # A paused run that no run continues has its state and its reason alone.
       alone =
         projected(scope, [
           {1, "run.started", started_data()},
@@ -5130,15 +5084,25 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       {:ok, lv, _html} =
         live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{alone.number}")
 
-      assert has_element?(lv, "#run-state", "Paused")
+      assert has_element?(lv, "#run-state", "Stopped")
+      assert has_element?(lv, "#run-reason", "usage limit")
+      refute has_element?(lv, "#run-why", "Continues")
+    end
 
-      assert has_element?(
-               lv,
-               "#run-why",
-               "Paused: a model key reached its limit or its Use up to percentage."
-             )
+    test "a run paused as access was refused reads access refused",
+         %{conn: conn, scope: scope} do
+      run =
+        projected(scope, [
+          {1, "run.started", started_data()},
+          {2, "run.exited", %{"state" => "paused", "reason" => "model_key_switch"}}
+        ])
 
-      refute has_element?(lv, "#run-why", "It continues")
+      {:ok, lv, _html} =
+        live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}")
+
+      assert has_element?(lv, "#run-state", "Stopped")
+      assert has_element?(lv, "#run-reason", "access refused")
+      refute has_element?(lv, "#run-reason", "model key")
     end
 
     test "a run that ended well says nothing more", %{conn: conn, scope: scope} do

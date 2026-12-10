@@ -405,6 +405,40 @@ defmodule Apiary.WorkItems.ExploreViewTest do
       assert %{run: %{stopped_by: nil}} = WorkItems.explore(ctx.scope, ctx.work_item)
     end
 
+    test "a run that stopped on a fault in Qory has qory_paused; one that stopped on the workspace's harness has not",
+         ctx do
+      %{dispatch_run: dispatch_run} =
+        explore_run_fixture(ctx.work_item,
+          run: %{
+            state: "failed",
+            exit_state: "failed",
+            exit_reason: "harness_invalid",
+            reason: "harness_invalid"
+          }
+        )
+
+      Repo.delete_all(from h in RunHarness, where: h.dispatch_run_id == ^dispatch_run.id)
+
+      # The Qory harness of the workspace's type, shared with every workspace.
+      walk =
+        Repo.insert!(%RunHarness{
+          dispatch_run_id: dispatch_run.id,
+          state: :resolved,
+          workflow: "explore-a-ticket",
+          origin: :setting,
+          document: %{"extends" => %{"stack" => "software"}}
+        })
+
+      assert %{run: %{state: :failed, qory_paused: true}} =
+               WorkItems.explore(ctx.scope, ctx.work_item)
+
+      # A harness file in the target, which the workspace's maintainer can correct.
+      walk |> Ecto.Changeset.change(origin: :file, document: nil) |> Repo.update!()
+
+      assert %{run: %{state: :failed, qory_paused: false}} =
+               WorkItems.explore(ctx.scope, ctx.work_item)
+    end
+
     test "any other run has no read_needs", ctx do
       explore_run_fixture(ctx.work_item, run: %{state: "failed", reason: "no_longer_needed"})
 

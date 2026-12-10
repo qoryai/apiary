@@ -193,6 +193,10 @@ defmodule Apiary.Runs.Run do
     # ends such a run that paused completed, with its result and no continuation.
     field :result_pushed, :boolean, virtual: true, default: false
 
+    # Whether the run stopped on a fault in Qory (`Apiary.Stages.StopCause.paused_condition/0`):
+    # stored failed, it reads Stopped. Not stored: a list selects it with the run.
+    field :qory_paused, :boolean, virtual: true, default: false
+
     # The run settings Qory wrote for a run of a workspace's queue when it registered it
     # (`Apiary.Dispatches.RunSettings`), as its documents have them, with no key, and the
     # model provider of the run's default model provider credential
@@ -548,12 +552,10 @@ defmodule Apiary.Runs.Run do
   it waits for them. A run whose session 1 runs on the machine's local model provider
   credential has no default model provider credential, so session 1 has no provider and
   runs on none. Reads the run's key rows, unless `model_keys` is loaded, and its sessions,
-  unless given as `sessions`, as Apiary.Stages.session_rows_by_dispatch_run/1 reads them.
+  as Apiary.Stages.session_rows_by_dispatch_run/1 reads them.
   """
-  @spec session_provider_ids(t() | map(), pos_integer() | nil, list | nil) :: [Ecto.UUID.t()]
-  def session_provider_ids(run, session, sessions \\ nil)
-
-  def session_provider_ids(run, nil, _sessions) do
+  @spec session_provider_ids(t() | map(), pos_integer() | nil) :: [Ecto.UUID.t()]
+  def session_provider_ids(run, nil) do
     run
     |> Apiary.Runs.ProviderCredential.rows()
     |> Enum.map(& &1.connection_id)
@@ -565,10 +567,10 @@ defmodule Apiary.Runs.Run do
     end
   end
 
-  def session_provider_ids(run, session, sessions) when is_integer(session) and session > 1 do
+  def session_provider_ids(run, session) when is_integer(session) and session > 1 do
     rows = Apiary.Runs.ProviderCredential.rows(run)
 
-    with name when is_binary(name) <- Apiary.Stages.session_credential(run, session, sessions),
+    with name when is_binary(name) <- Apiary.Stages.session_credential(run, session),
          %{connection_id: id} = row when is_binary(id) <- Enum.find(rows, &(&1.name == name)) do
       Enum.uniq([id | group_provider_ids(rows, row)])
     else
@@ -576,7 +578,7 @@ defmodule Apiary.Runs.Run do
     end
   end
 
-  def session_provider_ids(run, _session, _sessions), do: start_provider_ids(run)
+  def session_provider_ids(run, _session), do: start_provider_ids(run)
 
   defp start_provider_ids(%{provider_connection_id: id} = run) when is_binary(id) do
     rows = Apiary.Runs.ProviderCredential.rows(run)

@@ -588,6 +588,14 @@ defmodule ApiaryWeb.RunPageComponentsTest do
       refute_dirty(html)
     end
 
+    test "reads the reasons of a paused run as its end does" do
+      assert texts(session_ended(%{"reason" => "model_key_limit"}), ".q-s > bdi") ==
+               ["usage limit"]
+
+      assert texts(session_ended(%{"reason" => "model_key_switch"}), ".q-s > bdi") ==
+               ["access refused"]
+    end
+
     test "reads a blank reason as none, as an item with no reason draws" do
       none = session_ended(%{})
       assert texts(none, ".q-s") |> Enum.map(&String.trim/1) == [""]

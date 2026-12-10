@@ -711,7 +711,8 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
                entry(view, "Build", "plan-the-build")
     end
 
-    test "a run that stopped on a fault in Qory is Paused", %{conn: conn, scope: scope} do
+    test "a run that stopped on a fault in Qory is Paused, and its row reads Stopped",
+         %{conn: conn, scope: scope} do
       work_item =
         scope |> taken_in_fixture() |> harness!() |> end_run!(nil, @harness_invalid)
 
@@ -720,7 +721,9 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
       view = executions(conn, scope, work_item.number)
 
       assert %{"state" => "paused", "word" => "Paused"} =
-               entry(view, "Explore", "explore-a-ticket")
+               entry = entry(view, "Explore", "explore-a-ticket")
+
+      assert [%{"state" => "stopped", "word" => "Stopped"}] = entry["runs"]
     end
 
     test "a run that ended before it started counts for nothing", %{conn: conn, scope: scope} do
@@ -787,6 +790,122 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
         refute Map.has_key?(card, "condition")
         refute Map.has_key?(card, "offers")
       end
+    end
+  end
+
+  describe "a run that paused on its model keys" do
+    # Explore's run of `work_item` ended paused at its model keys' limit, and its
+    # continuation queued (`Apiary.Dispatches.requeue_for_pause/3`) with
+    # `report_wait_until`: the registered paused run and the continuation.
+    defp paused!(work_item, report_wait_until) do
+      run = newest_run(work_item)
+      now = DateTime.utc_now()
+
+      registered =
+        %Apiary.Runs.Run{
+          number: RunEventsFixtures.next_run_number(run.organisation_id, run.workspace_id),
+          organisation_id: run.organisation_id,
+          workspace_id: run.workspace_id,
+          node_run_id: run.run_id,
+          dispatch_run_id: run.id
+        }
+        |> Ecto.Changeset.change(%{
+          state: "paused",
+          exit_state: "paused",
+          exit_reason: "model_key_limit",
+          started_at: DateTime.add(now, -90, :second),
+          exited_at: DateTime.add(now, -60, :second)
+        })
+        |> RunEventsFixtures.insert_run!()
+
+      {:ok, continuation} =
+        Repo.transact(fn ->
+          run
+          |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+          |> Repo.update!()
+          |> Apiary.Dispatches.requeue_for_pause(nil, report_wait_until)
+        end)
+
+      {registered, continuation}
+    end
+
+    defp row(view, number) do
+      Enum.find(
+        entry(view, "Explore", "explore-a-ticket")["runs"],
+        &String.starts_with?(&1["label"], "Run #{number}")
+      )
+    end
+
+    test "the entry reads Paused and when its continuation starts; the run's row reads Stopped",
+         %{conn: conn, scope: scope} do
+      work_item = taken_in_fixture(scope)
+      until = DateTime.add(DateTime.utc_now(), 600, :second)
+      {registered, _continuation} = paused!(work_item, until)
+      time = ApiaryWeb.Format.week_time(until, DateTime.utc_now())
+
+      view = executions(conn, scope, work_item.number)
+
+      assert %{"state" => "paused", "word" => "Paused · Starts at " <> ^time} =
+               entry(view, "Explore", "explore-a-ticket")
+
+      assert %{"state" => "stopped", "word" => "Stopped"} = row(view, registered.number)
+    end
+
+    @tag needs: [:factory, :workflow_model, :secrets]
+    test "the entry reads Queued while its continuation waits for a sign-in",
+         %{conn: conn, scope: scope} do
+      {:ok, provider} =
+        Apiary.Connections.create_provider(scope, %{
+          provider: "openai-subscription",
+          name: "Team sign-ins",
+          keys: [
+            %{
+              value_id: "main",
+              value:
+                Apiary.ModelKeysFixtures.device_login(
+                  tokens: Apiary.ModelKeysFixtures.login_tokens(tag: "exec", expires_in: 3600)
+                )
+            }
+          ]
+        })
+
+      value = Apiary.ModelKeysFixtures.key_value!(provider, "main")
+
+      Repo.update_all(
+        from(l in Apiary.ModelKeys.Login, where: l.secret_value_id == ^value.id),
+        set: [state: "sign_in_needed", sign_in_cause: "refresh_token_expired"]
+      )
+
+      work_item = taken_in_fixture(scope)
+      {registered, continuation} = paused!(work_item, nil)
+
+      continuation
+      |> Ecto.Changeset.change(model_provider_ids: [provider.id])
+      |> Repo.update!()
+
+      # The run does wait for the sign-in: the entry reads Queued for that wait, not for
+      # a run with no wait.
+      id = continuation.id
+      assert %{^id => {:sign_in, _provider, _key}} = Apiary.Runs.Waiting.starts_all([id])
+
+      view = executions(conn, scope, work_item.number)
+
+      assert %{"state" => "queued", "word" => "Queued"} =
+               entry(view, "Explore", "explore-a-ticket")
+
+      assert %{"state" => "stopped", "word" => "Stopped"} = row(view, registered.number)
+    end
+
+    test "the entry reads Running once its continuation is claimed", %{conn: conn, scope: scope} do
+      work_item = taken_in_fixture(scope)
+      until = DateTime.add(DateTime.utc_now(), 600, :second)
+      {_registered, continuation} = paused!(work_item, until)
+      _running = claimed!(continuation)
+
+      view = executions(conn, scope, work_item.number)
+
+      assert %{"state" => "running", "word" => "Running"} =
+               entry(view, "Explore", "explore-a-ticket")
     end
   end
 
@@ -1733,10 +1852,11 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
       assert state(view, "Build", "build-it") == "not_reached"
     end
 
-    test "a session of a shared run that stopped on a fault in Qory is Paused", %{
-      conn: conn,
-      scope: scope
-    } do
+    test "a session of a shared run that stopped on a fault in Qory is Paused, its row Stopped",
+         %{
+           conn: conn,
+           scope: scope
+         } do
       {work_item, run, registered} = in_build!(scope)
       :ok = verdict!(run, "passed")
       {:session, _next} = report!(run, 1)
@@ -1748,7 +1868,9 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
       assert state(view, "Build", "plan-the-build") == "passed"
 
       assert %{"state" => "paused", "word" => "Paused"} =
-               entry(view, "Build", "write-acceptance-checks")
+               entry = entry(view, "Build", "write-acceptance-checks")
+
+      assert [%{"state" => "stopped", "word" => "Stopped"}] = entry["runs"]
     end
 
     test "a run with no sessions that escalated waits for a person", %{

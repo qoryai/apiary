@@ -158,9 +158,20 @@ defmodule ApiaryWeb.RunComponents do
       "failed" -> gettext("Failed")
       "cancelled" -> gettext("Cancelled")
       "lost" -> gettext("Lost")
-      "paused" -> gettext("Paused")
+      "paused" -> gettext("Stopped")
     end
   end
+
+  @doc """
+  `state_label/1`, where a failed run that stopped on a fault in Qory (`qory_paused`,
+  Apiary.Stages.StopCause.paused_condition/0) reads "Stopped", as a paused run does.
+  """
+  @spec state_label(String.t() | atom(), boolean) :: String.t()
+  def state_label(state, true) do
+    if state_name(state) == "failed", do: state_label("paused"), else: state_label(state)
+  end
+
+  def state_label(state, _qory_paused), do: state_label(state)
 
   # An end reason as the contract has it: a lower-case letter, then lower-case letters, digits
   # and _, up to 64 characters.
@@ -473,6 +484,11 @@ defmodule ApiaryWeb.RunComponents do
   defp words_of("outputs_invalid", _run), do: gettext("an output does not match its type")
   defp words_of("run_api_failed", _run), do: gettext("lost contact")
 
+  # A paused run's gateway ended it at its model keys' limit, or as the provider refused a
+  # key while another key of the run is usable (`Apiary.Runs.Run.paused_states/0`).
+  defp words_of("model_key_limit", _run), do: gettext("usage limit")
+  defp words_of("model_key_switch", _run), do: gettext("access refused")
+
   defp words_of("run_closed", _run), do: nil
   defp words_of(code, _run), do: String.replace(code, "_", " ")
 
@@ -508,7 +524,7 @@ defmodule ApiaryWeb.RunComponents do
   defp state_glyph("failed"), do: "hero-x-mark-micro"
   defp state_glyph("cancelled"), do: "hero-stop-micro"
   defp state_glyph("lost"), do: "hero-signal-slash-micro"
-  defp state_glyph("paused"), do: "hero-pause-micro"
+  defp state_glyph("paused"), do: "hero-stop-micro"
   defp state_glyph(_state), do: nil
 
   defp exit_word(%{state: "failed", signal: signal}) when is_binary(signal), do: signal
@@ -1229,9 +1245,9 @@ defmodule ApiaryWeb.RunComponents do
   defp ended_sentence("lost", _run), do: gettext("Lost")
 
   defp ended_sentence("paused", %{duration_ms: ms}) when is_integer(ms),
-    do: gettext("Paused after %{duration}", duration: format_duration_ms(ms))
+    do: gettext("Stopped after %{duration}", duration: format_duration_ms(ms))
 
-  defp ended_sentence("paused", _run), do: gettext("Paused")
+  defp ended_sentence("paused", _run), do: gettext("Stopped")
 
   ## Filter bar
 
@@ -2043,8 +2059,11 @@ defmodule ApiaryWeb.RunComponents do
   `quiet_for` turns a running run's dot amber and adds the note, as `run_state/1` does;
   `code` follows the word (why it ended, or its exit, for the preview). A run that is
   `cancelling` (`ApiaryWeb.RunCancelComponents.cancelling?/1`) has "Cancelling" for its word.
+  A failed run that stopped on a fault in Qory (`qory_paused`) reads "Stopped", in the
+  look of a failed run.
   """
   attr :state, :string, required: true, values: Apiary.Runs.Run.shown_states()
+  attr :qory_paused, :boolean, default: false
   attr :quiet_for, :integer, default: nil
   attr :quiet_since, :any, default: nil
   attr :interval, :integer, default: nil
@@ -2065,7 +2084,7 @@ defmodule ApiaryWeb.RunComponents do
       <i aria-hidden="true"></i>
       <span class={["q-st-w", @completed? && !@word && "sr-only"]}>{if @cancelling,
         do: gettext("Cancelling"),
-        else: state_label(@state)}</span>
+        else: state_label(@state, @qory_paused)}</span>
       <span :if={@code} class="q-st-code">{@code}</span>
       <span
         :if={@quiet?}
@@ -2352,7 +2371,9 @@ defmodule ApiaryWeb.RunComponents do
   attr :selected, :boolean, default: false
 
   # A row of the runs list (`runs_table/1` with `facts`). The run's id is the link that
-  # covers the row; a work item's link sits above it.
+  # covers the row; a work item's link sits above it. A queued run that waits on its model
+  # keys has when it starts after its state, "Queued · Starts at 14:00" (`starts`), only
+  # while it is queued: the facts are read with the page, and the run changes in place.
   defp list_row(assigns) do
     facts = assigns.facts
 
@@ -2361,6 +2382,7 @@ defmodule ApiaryWeb.RunComponents do
         workflow: facts[:workflow],
         stage: facts[:stage],
         work_item: facts[:work_item],
+        starts: facts[:starts],
         started_by: started_by_words(facts[:started_by], assigns.people)
       )
 
@@ -2375,10 +2397,12 @@ defmodule ApiaryWeb.RunComponents do
       <td class="q-rl-st" role="cell">
         <.run_mark
           state={Run.shown_state(@run)}
+          qory_paused={@run.qory_paused}
           cancelling={Cancel.cancelling?(@run)}
           quiet_for={if @quiet, do: quiet_for(@run) || 0}
           quiet_since={heard_at(@run)}
           interval={beat(@run)}
+          code={if Run.queued?(@run) && @starts, do: "· " <> @starts}
           word
         />
       </td>
@@ -2600,6 +2624,7 @@ defmodule ApiaryWeb.RunComponents do
       <td class="q-rl-st" role="cell">
         <.run_mark
           state={Run.shown_state(@run)}
+          qory_paused={@run.qory_paused}
           cancelling={Cancel.cancelling?(@run)}
           quiet_for={if @quiet, do: quiet_for(@run) || 0}
           quiet_since={heard_at(@run)}
@@ -2745,6 +2770,7 @@ defmodule ApiaryWeb.RunComponents do
         <div class="q-pv-h">
           <.run_mark
             state={Run.shown_state(@preview.run)}
+            qory_paused={@preview.run.qory_paused}
             cancelling={Cancel.cancelling?(@preview.run)}
             word
             code={exit_note(@preview.run)}
@@ -3354,6 +3380,7 @@ defmodule ApiaryWeb.RunComponents do
             >
               <.run_mark
                 state={hit.run.state}
+                qory_paused={hit.run.qory_paused}
                 quiet_for={quiet_for(hit.run)}
                 cancelling={Cancel.cancelling?(hit.run)}
               />

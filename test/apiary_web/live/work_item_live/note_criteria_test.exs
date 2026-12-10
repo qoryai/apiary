@@ -1402,6 +1402,302 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
           from e in Escalation, where: e.work_item_id == ^work_item.id and is_nil(e.resolved_at)
         )
 
+    test "on Qory's harness: the run's page reads Stopped and why, with no run that continues it",
+         %{conn: conn, scope: scope} do
+      work_item = harness_stopped!(scope, :qory)
+      dispatch_run = newest_run(work_item)
+
+      run =
+        Repo.one!(
+          from r in Apiary.Runs.Run, where: r.dispatch_run_id == ^dispatch_run.id, select: r
+        )
+
+      {:ok, view, _html} =
+        live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}")
+
+      assert has_element?(view, "#run-state", "Stopped")
+      refute has_element?(view, "#run-state", "Failed")
+      assert has_element?(view, "#run-reason", "harness could not be used")
+      # Details reads it the same way.
+      assert has_element?(view, "#run-facts .q-sdot-failed", "Stopped")
+      refute has_element?(view, "#run-facts", "Failed")
+      refute render(view) =~ "Continues in run"
+      # The Run list's heading reads it the same way.
+      refute render(view) =~ ~r/· Failed/
+
+      # So does its row in the Recent runs of its machine.
+      node = Apiary.NodesFixtures.node_fixture(scope, name: "build-01")
+
+      {1, _runs} =
+        Repo.update_all(from(r in Apiary.Runs.Run, where: r.id == ^run.id),
+          set: [node_id: node.id]
+        )
+
+      {:ok, view, _html} =
+        live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/machines/#{node}")
+
+      render_async(view)
+      row = "#node-runs-table #run-#{run.public_id}"
+      assert has_element?(view, "#{row} .q-st-failed", "Stopped")
+      refute has_element?(view, row, "Failed")
+    end
+
+    test "on Qory's harness: the run's row in the runs list reads Stopped when its end arrives",
+         %{conn: conn, scope: scope} do
+      work_item = harness_stopped!(scope, :qory)
+      dispatch_run = newest_run(work_item)
+
+      run =
+        Repo.one!(
+          from r in Apiary.Runs.Run, where: r.dispatch_run_id == ^dispatch_run.id, select: r
+        )
+
+      # The page reads the run while it runs; then its end changes the row in place.
+      set_state = fn state ->
+        {1, _runs} =
+          Repo.update_all(from(r in Apiary.Runs.Run, where: r.id == ^run.id),
+            set: [state: state]
+          )
+      end
+
+      set_state.("running")
+      {:ok, view, _html} = live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs")
+      render_async(view)
+      row = "#run-#{run.public_id}"
+      assert has_element?(view, "#{row} .q-st-w", "Running")
+
+      set_state.("failed")
+      Apiary.Runs.broadcast_changed(Repo.get!(Apiary.Runs.Run, run.id))
+
+      assert has_element?(view, "#{row} .q-st-failed .q-st-w", "Stopped")
+      refute has_element?(view, "#{row} .q-st-w", "Failed")
+    end
+
+    test "on Qory's harness: the Overview reads Stopped when the run's end arrives",
+         %{conn: conn, scope: scope} do
+      work_item = harness_stopped!(scope, :qory)
+      dispatch_run = newest_run(work_item)
+
+      run =
+        Repo.one!(
+          from r in Apiary.Runs.Run, where: r.dispatch_run_id == ^dispatch_run.id, select: r
+        )
+
+      # The workspace's set-up is finished, so the page shows its runs. The page keeps what
+      # the message patched: its next read is an hour away.
+      Apiary.Edition.put_test_stub(Apiary.EditionStubs.SetUpFinished)
+      previous = Application.get_env(:apiary, ApiaryWeb.WorkspaceLive.Overview)
+      Application.put_env(:apiary, ApiaryWeb.WorkspaceLive.Overview, coalesce: 3_600_000)
+
+      on_exit(fn ->
+        if previous,
+          do: Application.put_env(:apiary, ApiaryWeb.WorkspaceLive.Overview, previous),
+          else: Application.delete_env(:apiary, ApiaryWeb.WorkspaceLive.Overview)
+      end)
+
+      # The page reads the run while it runs, quiet for an hour: the newest run of a target.
+      now = DateTime.utc_now()
+      shop = Apiary.RunListFixtures.shop()
+      %{target_id: target_id} = Apiary.RunListFixtures.started_run(scope, shop, ago: 600)
+
+      {1, _runs} =
+        Repo.update_all(from(r in Apiary.Runs.Run, where: r.id == ^run.id),
+          set: [
+            state: "running",
+            target_id: target_id,
+            started_at: now,
+            last_heartbeat_at: DateTime.add(now, -3600, :second)
+          ]
+        )
+
+      {:ok, view, _html} = live(conn, ~p"/#{scope.organisation}/#{scope.workspace}")
+      render_async(view, 5_000)
+      chip = "#active-#{target_id}"
+      row = "#att-run-#{run.public_id}"
+      assert has_element?(view, "#{chip} .q-rs-w", "Running")
+      assert has_element?(view, "#{row}[data-kind=quiet]")
+
+      {1, _runs} =
+        Repo.update_all(from(r in Apiary.Runs.Run, where: r.id == ^run.id),
+          set: [state: "failed"]
+        )
+
+      send(view.pid, {:run_changed, Repo.get!(Apiary.Runs.Run, run.id)})
+
+      assert has_element?(view, "#{chip} .q-rs-failed .q-rs-w", "Stopped")
+      refute has_element?(view, chip, "Failed")
+      assert has_element?(view, "#{row}.q-resolved", "Stopped.")
+      refute has_element?(view, row, "Failed.")
+
+      # The page's next read of its runs keeps both.
+      send(view.pid, :run_flush)
+      render_async(view, 5_000)
+      assert has_element?(view, "#{chip} .q-rs-failed .q-rs-w", "Stopped")
+      refute has_element?(view, chip, "Failed")
+      assert has_element?(view, "#{row}.q-resolved", "Stopped.")
+      refute has_element?(view, row, "Failed.")
+    end
+
+    test "on Qory's harness: a target's page and a destination's runs read Stopped",
+         %{conn: conn, scope: scope} do
+      work_item = harness_stopped!(scope, :qory)
+      dispatch_run = newest_run(work_item)
+
+      run =
+        Repo.one!(
+          from r in Apiary.Runs.Run, where: r.dispatch_run_id == ^dispatch_run.id, select: r
+        )
+
+      target =
+        Apiary.NodesFixtures.target_fixture(%{
+          organisation_id: scope.organisation.id,
+          workspace_id: scope.workspace.id,
+          system: "github.example",
+          path: "acme/shop"
+        })
+
+      {1, _runs} =
+        Repo.update_all(from(r in Apiary.Runs.Run, where: r.id == ^run.id),
+          set: [target_id: target.id]
+        )
+
+      # The summary's first and last runs say so.
+      summary = Apiary.Targets.summary(scope, target)
+      assert summary.first.qory_paused and summary.last.qory_paused
+
+      # The last runs on the target's page, also when the run changes in place.
+      {:ok, view, _html} =
+        live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/targets/#{target.public_id}")
+
+      render_async(view)
+      row = "#target-last-runs-#{run.id}"
+      assert has_element?(view, "#{row} .q-sdot-failed", "Stopped")
+      refute has_element?(view, row, "Failed")
+
+      send(view.pid, {:run_changed, Repo.get!(Apiary.Runs.Run, run.id)})
+      assert has_element?(view, "#{row} .q-sdot-failed", "Stopped")
+      refute has_element?(view, row, "Failed")
+
+      # The runs that reached a destination on Network access.
+      now = DateTime.utc_now()
+
+      Repo.insert!(%Apiary.Runs.Connection{
+        organisation_id: scope.organisation.id,
+        workspace_id: scope.workspace.id,
+        run_id: run.id,
+        host: "registry.example",
+        port: 443,
+        attempts: 1,
+        allowed: 1,
+        last_decision: "allowed",
+        first_seen_at: now,
+        last_seen_at: now
+      })
+
+      {:ok, view, _html} = live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/network")
+      render_async(view)
+
+      id =
+        ApiaryWeb.RunComponents.destination_id(%{host: "registry.example", port: 443, path: ""})
+
+      view |> element("##{id}-toggle") |> render_click()
+      hit = "##{id}-run-#{run.public_id}"
+      assert has_element?(view, "#{hit} .q-st-failed", "Stopped")
+      refute has_element?(view, hit, "Failed")
+    end
+
+    test "on Qory's harness: the Targets index, the Overview, Search or jump to, and the runs list with its preview read Stopped",
+         %{conn: conn, scope: scope} do
+      work_item = harness_stopped!(scope, :qory)
+      dispatch_run = newest_run(work_item)
+
+      run =
+        Repo.one!(
+          from r in Apiary.Runs.Run, where: r.dispatch_run_id == ^dispatch_run.id, select: r
+        )
+
+      target =
+        Apiary.NodesFixtures.target_fixture(%{
+          organisation_id: scope.organisation.id,
+          workspace_id: scope.workspace.id,
+          system: "github.example",
+          path: "acme/shop"
+        })
+
+      {1, _runs} =
+        Repo.update_all(from(r in Apiary.Runs.Run, where: r.id == ^run.id),
+          set: [target_id: target.id]
+        )
+
+      # The target's last run in the Targets index.
+      {:ok, view, _html} = live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/targets")
+      render_async(view)
+      row = "#target-#{target.id}"
+      assert has_element?(view, row, "Stopped")
+      refute has_element?(view, row, "Failed")
+
+      # The target's last run among the Overview's Active targets, once set-up is finished.
+      Apiary.Edition.put_test_stub(Apiary.EditionStubs.SetUpFinished)
+      {:ok, view, _html} = live(conn, ~p"/#{scope.organisation}/#{scope.workspace}")
+      render_async(view, 5_000)
+      chip = "#active-#{target.id}"
+      assert has_element?(view, "#{chip} .q-rs-failed .q-rs-w", "Stopped")
+      refute has_element?(view, chip, "Failed")
+
+      # The run's state in Search or jump to.
+      answer =
+        conn
+        |> put_req_header("accept", "application/json")
+        |> get(~p"/#{scope.organisation}/#{scope.workspace}/jump", %{"q" => run.public_id})
+        |> json_response(200)
+
+      runs = Enum.find(answer["groups"], &(&1["label"] == "Runs"))
+      assert [%{"detail" => "Stopped"}] = runs["items"]
+
+      # The run's row in the runs list as the page reads it, and its preview.
+      {:ok, view, _html} = live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs")
+      render_async(view)
+      row = "#run-#{run.public_id}"
+      assert has_element?(view, "#{row} .q-st-failed .q-st-w", "Stopped")
+      refute has_element?(view, "#{row} .q-st-w", "Failed")
+
+      render_hook(view, "viewport", %{"wide" => true})
+      render_hook(view, "select", %{"id" => Integer.to_string(run.number)})
+      render_async(view)
+      assert has_element?(view, "#runs-preview .q-st-failed .q-st-w", "Stopped")
+      refute has_element?(view, "#runs-preview .q-st-w", "Failed")
+    end
+
+    test "on Qory's harness: the run's page says Stopped and why to a screen reader when its end arrives",
+         %{conn: conn, scope: scope} do
+      work_item = harness_stopped!(scope, :qory)
+      dispatch_run = newest_run(work_item)
+
+      run =
+        Repo.one!(
+          from r in Apiary.Runs.Run, where: r.dispatch_run_id == ^dispatch_run.id, select: r
+        )
+
+      set_state = fn state ->
+        {1, _runs} =
+          Repo.update_all(from(r in Apiary.Runs.Run, where: r.id == ^run.id),
+            set: [state: state]
+          )
+      end
+
+      set_state.("running")
+
+      {:ok, view, _html} =
+        live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}")
+
+      set_state.("failed")
+      Apiary.Runs.broadcast_changed(Repo.get!(Apiary.Runs.Run, run.id))
+
+      assert has_element?(view, "#run-state", "Stopped")
+      assert has_element?(view, "#run-announcer", "Stopped · harness could not be used")
+      refute has_element?(view, "#run-announcer", "Run failed")
+    end
+
     test "on Qory's harness: a pause line and Run another round, which sends no note",
          %{conn: conn, scope: scope} do
       work_item = harness_stopped!(scope, :qory)
@@ -1430,7 +1726,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
       # The run's row in Build's runs, in lower case as the fold's other words.
       assert [row] = fold_rows(view)
-      assert row =~ "plan-the-build · round 1 · paused"
+      assert row =~ "plan-the-build · round 1 · stopped"
 
       # A note and ticks sent by hand go nowhere: the dialog has neither, and the round
       # carries no note.
@@ -1518,7 +1814,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert has_element?(view, "#work-item-needs-paused", @pause_line)
       refute has_element?(view, "#work-item-stage-escalation-note")
       assert has_element?(view, "#work-item-stage-state", "Paused")
-      assert has_element?(view, "#work-item-record-fold", "paused")
+      assert has_element?(view, "#work-item-record-fold", "stopped")
     end
 
     test "on the workspace's harness: the stop as before", %{conn: conn, scope: scope} do
@@ -1538,7 +1834,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert_group(view, "work-item-stage-escalation-criteria", @from_build)
       assert has_element?(view, "#work-item-stage-state", "Waits for a person")
       assert has_element?(view, "#work-item-record-fold", "plan-the-build")
-      refute has_element?(view, "#work-item-record-fold", "paused")
+      refute has_element?(view, "#work-item-record-fold", "stopped")
     end
 
     test "the round limit after a paused round: the escalation as before",
@@ -1577,7 +1873,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       rows = fold_rows(view)
       assert length(rows) == 2
       assert Enum.any?(rows, &(&1 =~ "plan-the-build · round 1 · did not pass"))
-      assert Enum.any?(rows, &(&1 =~ "plan-the-build · round 1 · paused"))
+      assert Enum.any?(rows, &(&1 =~ "plan-the-build · round 1 · stopped"))
     end
 
     # Build loops plan-the-build for 2 rounds. Round 1 stops on the harness at `place`,
@@ -1650,7 +1946,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
     # A Build run of one shared run of plan-the-build then verify-a-ticket: plan-the-build
     # reports its end, then the run ends with `harness_invalid` on Qory's harness while
     # verify-a-ticket runs, so that session has no report.
-    test "in a shared run: the run's line and its unreported session read paused",
+    test "in a shared run: the run's line and its unreported session read stopped",
          %{conn: conn, scope: scope} do
       process!(scope, %{
         "sequence" => [%{"workflow" => "plan-the-build"}, %{"workflow" => "verify-a-ticket"}],
@@ -1681,12 +1977,12 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert has_element?(view, "#work-item-needs-paused", @pause_line)
       line = "#work-item-record-#{registered.number}-s"
       assert has_element?(view, line, "2 workflows")
-      assert has_element?(view, line, "paused")
+      assert has_element?(view, line, "stopped")
       refute has_element?(view, line, "failed")
 
       assert [plan, verify] = session_rows(view, registered.number)
       assert plan =~ "plan-the-build"
-      assert verify =~ "verify-a-ticket · paused"
+      assert verify =~ "verify-a-ticket · stopped"
     end
 
     # Build loops plan-the-build then verify-a-ticket for 2 rounds, as one shared run. The
@@ -1753,7 +2049,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
     # On a track, the runs fold reads the paused run as paused: Fast track skips Shape, and
     # Build's first entry runs on Standard only.
-    test "on a track, the runs fold reads the run paused", %{conn: conn, scope: scope} do
+    test "on a track, the runs fold reads the run stopped", %{conn: conn, scope: scope} do
       tracked!(scope)
       work_item = scope |> taken_in_fixture() |> end_run!(understood_result())
       {:ok, _confirmed} = WorkItems.confirm(scope, work_item, 1, track: "fast-track")
@@ -1771,7 +2067,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
       refute view |> element("#work-item-record") |> render() =~ ~r/did not run/i
       assert [row] = fold_rows(view)
-      assert row =~ "plan-the-build · round 1 · paused"
+      assert row =~ "plan-the-build · round 1 · stopped"
     end
 
     # At Explore, the stage card and the block "What the run needs from you" are the same
@@ -1790,9 +2086,9 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert has_element?(view, "#work-item-stage-escalation-another", "Run another round")
       assert has_element?(view, "#work-item-head-stage-status", "Explore · Paused")
 
-      # Explore's run row reads paused, as a later stage's.
+      # Explore's run row reads stopped, as a later stage's.
       assert [row] = fold_rows(view)
-      assert row =~ "explore-a-ticket · round 1 · paused"
+      assert row =~ "explore-a-ticket · round 1 · stopped"
     end
   end
 

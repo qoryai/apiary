@@ -28,7 +28,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   use ApiaryWeb, :html
 
   alias Apiary.Findings
-  alias ApiaryWeb.{PauseWords, People, SettingsComponents}
+  alias ApiaryWeb.{PauseWords, People, PreparationComponents, RichText, SettingsComponents}
   alias ApiaryWeb.WorkItemComponents
   alias ApiaryWeb.WorkItemLive.{GateChanges, VerifyTab, Workflow}
 
@@ -165,7 +165,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     >
       <div class="q-wi-step-h">
         <h2 id={"#{@id}-h"}>{@page.stage.name}</h2>
-        <span id={"#{@id}-state"}><.state_badge state={shown_state(@page)} /></span>
+        <span id={"#{@id}-state"}>
+          <.state_badge state={shown_state(@page)} words={shown_words(@page)} />
+        </span>
         <WorkItemComponents.run_link
           :if={@page.state == :running}
           id={"#{@id}-run-link"}
@@ -210,11 +212,14 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   def stage_badge(assigns) do
     ~H"""
-    <span id={@id}><.state_badge state={shown_state(@page)} quiet={@quiet} /></span>
+    <span id={@id}>
+      <.state_badge state={shown_state(@page)} words={shown_words(@page)} quiet={@quiet} />
+    </span>
     """
   end
 
   attr :state, :atom, required: true
+  attr :words, :string, required: true
   attr :quiet, :boolean, default: false
 
   defp state_badge(assigns) do
@@ -224,8 +229,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
           if(assigns.quiet and assigns.state == :running,
             do: "warning",
             else: state_color(assigns.state)
-          ),
-        words: state_words(assigns.state)
+          )
       )
 
     ~H"""
@@ -239,6 +243,18 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   defp shown_state(%{state: :running, queued: true}), do: :queued
   defp shown_state(%{state: :escalated, escalation: %{paused: true}}), do: :paused
   defp shown_state(%{state: state}), do: state
+
+  # The words of the state: Queued with when the stage's run starts while it waits on its
+  # model keys (`starts`, `ApiaryWeb.PreparationComponents.starts_words/2`), "Queued · Starts
+  # at 14:00"; else the state's word.
+  defp shown_words(page) do
+    words = state_words(shown_state(page))
+
+    case shown_state(page) == :queued && PreparationComponents.starts_words(page[:starts], nil) do
+      starts when starts not in [nil, false] -> words <> " · " <> RichText.plain_text(starts)
+      _none -> words
+    end
+  end
 
   defp state_color(:queued), do: "neutral"
   defp state_color(:running), do: "info"
@@ -262,7 +278,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   """
   def head_status(page) do
     %{
-      words: page.stage.name <> " · " <> state_words(shown_state(page)),
+      words: page.stage.name <> " · " <> shown_words(page),
       mark: head_mark(page)
     }
   end
@@ -1536,13 +1552,16 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   @doc false
   # verdict_parts/2 is a stage run's workflow, round and verdict, in the words of its row
   # in `stage_runs/1`, the word running in the colours `running_class`. A run with no
-  # workflow or no round has no part for it.
+  # workflow or no round has no part for it. A paused run with a pause record has a part
+  # for each of its words (`ApiaryWeb.PauseWords.parts/2`).
   def verdict_parts(run, running_class) do
-    [
-      run.workflow,
-      run.round && gettext("round %{round}", round: Format.number(run.round)),
-      verdict_word(run, running_class)
-    ]
+    verdict =
+      if run.shows == :paused and Map.get(run, :cancelling) != true and run[:paused] != nil,
+        do: PauseWords.parts(run.paused, run.paused_path),
+        else: [verdict_word(run, running_class)]
+
+    [run.workflow, run.round && gettext("round %{round}", round: Format.number(run.round))]
+    |> Kernel.++(verdict)
     |> Enum.reject(&(&1 in [nil, ""]))
   end
 
@@ -1550,8 +1569,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # that has not ended (`cancelling`, `Apiary.Runs.Cancel.cancelling?/1`) is Cancelling,
   # in the colours of its run's state (`run_state`) as the run's line on the tab: those of
   # running while it runs, red once it is lost. A paused run with a pause record
-  # (`Apiary.Dispatches.Pause`) shows why it paused; one with none stopped on a fault in
-  # Qory, and is Paused.
+  # (`Apiary.Dispatches.Pause`) reads Stopped, why it ended and the run that continues it
+  # (`ApiaryWeb.PauseWords.line/2`); one with none stopped on a fault in Qory, and reads
+  # stopped.
   defp verdict_word(run, running_class) do
     cond do
       Map.get(run, :cancelling) == true ->
@@ -1587,7 +1607,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   defp shows_words(:queued), do: gettext("queued")
   defp shows_words(:running), do: gettext("running")
   defp shows_words(:no_verdict), do: gettext("ended without a verdict")
-  defp shows_words(:paused), do: gettext("paused")
+  defp shows_words(:paused), do: gettext("stopped")
   defp shows_words(:undone), do: undone_word()
 
   # The word of a run an undo of its take in ended, after its round. The one place it is

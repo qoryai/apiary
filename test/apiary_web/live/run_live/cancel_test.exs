@@ -133,6 +133,18 @@ defmodule ApiaryWeb.RunLive.CancelTest do
                "The run ended completed before it stopped; nothing it sent counts."
   end
 
+  test "after a pause: that it came after the run stopped", %{conn: conn, scope: scope} do
+    run = started_run(scope)
+    at = marked!(run, scope)
+    exited!(run, %{"state" => "paused", "reason" => "model_key_limit"})
+
+    {:ok, lv, _html} = page(conn, scope, run)
+
+    assert text(lv, "#run-cancelled") ==
+             "Cancelled by #{name(scope)} (you) at #{Format.time(at, seconds: true)}, " <>
+               "after the run stopped."
+  end
+
   test "a deleted account reads Former member", %{conn: conn, scope: scope} do
     run = started_run(scope)
     at = marked!(run, scope)
