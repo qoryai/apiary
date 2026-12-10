@@ -3,9 +3,12 @@ defmodule Apiary.Stages.Points do
   # `%{"text", "action", "question"?, "fix"?}` as `verdict.schema.json` has them, and
   # `"missing_type"?` on a point of a failed check (below): `text` states what is
   # wrong, and `action` is `answer`, with the id of an open question in `question`, or
-  # `run_again`. The page adds "Answer question N." after an `answer` point. A `run_again`
-  # point may have `fix`, a line that the page shows after its text. A run
-  # writes points in its verdict, each `text` one sentence of at most 500 characters. For
+  # `run_again`. A point of a run's `changes-requested` verdict may also have the action
+  # `go_back`: an escalation at a return limit that lists it keeps it as the run wrote
+  # it, and the page shows it as a `run_again` point. The page adds "Answer question N."
+  # after an `answer` point. A `run_again` point may have `fix`, a line that the page
+  # shows after its text. A run writes points in its verdict, each `text` one sentence of
+  # at most 500 characters. For
   # the causes the stage runner sets itself (`round_limit`, `check_failed`, `run_stopped`,
   # `return_limit`), this module writes `run_again` points in the default locale's words
   # (`ApiaryWeb.Lingo.default_locale/0`) whatever the calling process's locale. A stopped

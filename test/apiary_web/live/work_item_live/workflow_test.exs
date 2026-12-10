@@ -4834,7 +4834,12 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
     # Verify escalated at the return limit of its workflow, whose return goes to `to`, by
     # its id and its name.
-    defp at_return_limit(scope, fields \\ %{}, to \\ {@shape, "Shape"}) do
+    defp at_return_limit(
+           scope,
+           fields \\ %{},
+           to \\ {@shape, "Shape"},
+           points \\ ["Criterion 2 is not met: the export has no PDF."]
+         ) do
       {to_id, to_name} = to
       sequence = [%{"workflow" => "verify-a-ticket", "return" => %{"stage" => to_id}}]
 
@@ -4858,8 +4863,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       escalate!(
         work_item,
         :return_limit,
-        Apiary.Stages.Points.return_limit(2, 2, to_name) ++
-          ["Criterion 2 is not met: the export has no PDF."]
+        Apiary.Stages.Points.return_limit(2, 2, to_name) ++ points
       )
 
       work_item
@@ -4878,6 +4882,30 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#work-item-stage-waits")
       assert has_element?(view, "#work-item-stage-escalation-move", "Move back")
       assert has_element?(view, "#work-item-stage-escalation-accept", "Accept as it is")
+    end
+
+    test "at the return limit, a go_back point reads as a point with its text and its fix line",
+         %{conn: conn, scope: scope} do
+      # A return limit keeps the go_back points of the run as the run wrote them.
+      asked = %{
+        "text" => "Criterion 2 cannot be met as worded.",
+        "action" => "go_back",
+        "fix" => "Word criterion 2 again."
+      }
+
+      work_item = at_return_limit(scope, %{}, {@verify, "Verify"}, [asked, "A test fails."])
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert texts(view, "#work-item-needs-points li") == [
+               "Went back 2 times, the limit.",
+               "Criterion 2 cannot be met as worded. Word criterion 2 again.",
+               "A test fails."
+             ]
+
+      # It is no question to answer, and no raw action shows.
+      refute render(view) =~ "go_back"
+      refute has_element?(view, "#work-item-needs-points a")
+      assert has_element?(view, "#work-item-stage-escalation-move", "Move back")
     end
 
     test "at the return limit before a later entry, with no output version: no Accept as it is, and the count alone",

@@ -1011,10 +1011,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - A run's `notes` in `GET work-item` list an escalation that a member accepted, also
   with no note, with `resolution: "accepted"` and its `note` or null. Before, an accepted
   escalation reached the run only with a note, and the note did not say it was accepted.
-- A workflow entry outside a loop may have a `return` key: `stage`, an earlier stage or
+- A workflow entry may have a `return` key: `stage`, an earlier stage or
   the entry's stage, in a stage with `shared_run: true` too, and `limit`, 1 to 10, 2 by
-  default. When the entry's run asks for changes, the work item returns to that stage and
-  starts at its first entry; in a shared run, the run ends and a new run starts there.
+  default. Outside a loop, when the entry's run asks for changes, the work item returns to
+  that stage and starts at its first entry; in a shared run, the run ends and a new run starts there.
   After `limit` returns of the entry's runs in one take in, the next run that asks for
   changes escalates to a member, with the count of returns, "Went back 2 times, the
   limit.", then the run's points; the escalation's **Move back** offers the return's
@@ -1032,6 +1032,23 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   card on the canvas of a workflow with a return has the line `Returns to <stage>, at most
   <n> times`, or `Returns to this stage, from the start, at most <n> times`, under its
   name.
+- A workflow entry in a loop may have the `return` key too, with `stage` the entry's
+  stage and `limit` as outside a loop. A point of a `changes-requested` verdict may have
+  the action `go_back`, with `text` and an optional `fix`; the verdict schema refuses it
+  with `escalate` and with `passed`. When a run of such an entry ends `changes-requested`
+  with a `go_back` point, the work item returns to the first entry of the stage, from any
+  workflow of the loop and in any round, as a return outside a loop does: the run ends, a
+  new run starts, every loop starts at round 1, and the next run reads the verdict with
+  `"from": "return"`. Each entry counts its returns; at its `limit` the next go-back
+  escalates with "Went back 2 times, the limit.", then the run's points. A
+  `changes-requested` with no `go_back` point, and a `go_back` point of an entry with no
+  `return`, goes round the loop as before: such a `go_back` point counts as a `run_again`
+  point. The stage editor shows the return under a workflow in a loop:
+  **On a request to go back, return to** offers **Do not return** and **This stage, from
+  the start**, and the line reads `On a request to go back: do not return` or `On a
+  request to go back: return to this stage, from the start, at most <n> returns`; a save with another
+  stage fails with "In a loop, pick this stage or Do not return." The card on the canvas
+  has the return's line under the workflow in the loop.
 - After a run's return (the `return` key above), or a member's **Move back** on an
   escalation of a run, which counts no return, `inputs` in `GET work-item` also lists,
   for each run of the stage the work item entered, the newest `verdict` and the newest

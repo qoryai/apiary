@@ -3324,10 +3324,13 @@ defmodule ApiaryWeb.StagesLiveTest do
                "This stage, from the start"
              )
 
-      # Shape: Explore is earlier. The workflow has the fold, and the loop's workflow has none.
+      # Shape: Explore is earlier. The workflow has the fold with it, and the loop's workflow
+      # has the fold with Shape alone.
       select(view, "Shape")
       assert has_element?(view, "details[id^=stage-entry-0-return-]")
       refute has_element?(view, "details[id^=stage-entry-1-return-]")
+      assert has_element?(view, "details[id^=stage-entry-1-0-return-]")
+      assert workflow_options(view, "stage-entry-1-0-return") == [{"", true}, {shape, false}]
 
       assert workflow_options(view, "stage-entry-0-return") ==
                [{"", true}, {explore, false}, {shape, false}]
@@ -3607,6 +3610,212 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert has_element?(view, "#stages-notice", "Saved as version")
 
       assert %{"return" => %{"stage" => ^verify, "limit" => 1}} = verify_entry(scope, verify)
+    end
+
+    # Verify with capture-demos, then a loop of plan-the-build and verify-a-ticket, which
+    # has `key` as its return key (none for nil); saved as the current version.
+    defp looping!(scope, key) do
+      document = Processes.current(scope.workspace).document
+      verify = id_of("Verify")
+
+      body = [
+        %{"workflow" => "plan-the-build"},
+        Map.merge(%{"workflow" => "verify-a-ticket"}, if(key, do: %{"return" => key}, else: %{}))
+      ]
+
+      stages =
+        Enum.map(document["stages"], fn
+          %{"id" => ^verify} = stage ->
+            %{
+              stage
+              | "sequence" => [
+                  %{"workflow" => "capture-demos"},
+                  %{"loop" => %{"rounds" => 3, "body" => body}}
+                ]
+            }
+
+          stage ->
+            stage
+        end)
+
+      {:ok, _version} = Processes.save(scope, scope.workspace, %{document | "stages" => stages})
+    end
+
+    defp loop_entry(scope, verify) do
+      stage = Processes.stage(Processes.current(scope.workspace), verify)
+      Enum.at(Enum.at(stage["sequence"], 1)["loop"]["body"], 1)
+    end
+
+    defp in_loop(fields), do: %{"sequence" => %{"1" => %{"body" => %{"1" => fields}}}}
+
+    test "a workflow in a loop: the fold offers this stage only, with its most returns, and saves",
+         %{conn: conn, path: path, scope: scope, verify: verify} do
+      looping!(scope, nil)
+      {:ok, view, _html} = live(conn, path)
+      select(view, "Verify")
+
+      fold = "details[id^=stage-entry-1-1-return-]"
+      assert has_element?(view, "#{fold} summary", "On a request to go back: do not return")
+      assert has_element?(view, "details[id^=stage-entry-1-0-return-]")
+
+      # Do not return, then the workflow's stage: no earlier stage.
+      assert workflow_options(view, "stage-entry-1-1-return") == [{"", true}, {verify, false}]
+      assert has_element?(view, "select#stage-entry-1-1-return option[value='']", "Do not return")
+
+      assert has_element?(
+               view,
+               "select#stage-entry-1-1-return option[value='#{verify}']",
+               "This stage, from the start"
+             )
+
+      refute has_element?(view, "#{fold} label[for=stage-entry-1-1-returns]")
+      refute Map.has_key?(Enum.at(steps(view, "Verify"), 1), "returns")
+
+      change_stage(view, in_loop(%{"return" => verify}))
+
+      assert has_element?(
+               view,
+               "#{fold} summary",
+               "On a request to go back: return to this stage, from the start, at most 2 returns"
+             )
+
+      assert workflow_options(view, "stage-entry-1-1-return") == [{"", false}, {verify, true}]
+      assert has_element?(view, "#{fold} label[for=stage-entry-1-1-returns]", "Returns at most")
+
+      assert has_element?(
+               view,
+               "#{fold} label[for=stage-entry-1-1-return]",
+               "On a request to go back, return to"
+             )
+
+      # A workflow outside the loop keeps the words of changes requested.
+      assert has_element?(
+               view,
+               "label[for=stage-entry-0-return]",
+               "On changes requested, return to"
+             )
+
+      assert has_element?(
+               view,
+               "details[id^=stage-entry-0-return-] summary",
+               "On changes requested: do not return"
+             )
+
+      assert has_element?(
+               view,
+               "input#stage-entry-1-1-returns[type=number][min='1'][max='10'][value='2']"
+             )
+
+      assert has_element?(
+               view,
+               "#{fold} p",
+               "At the third return, Qory Apiary escalates to a member."
+             )
+
+      # The card has the line under the workflow, in the loop.
+      assert Enum.at(steps(view, "Verify"), 1)["returns"] ==
+               [nil, "Returns to this stage, from the start, at most 2 times"]
+
+      assert card(view, "Verify")["label"] =~
+               "a loop of plan-the-build, verify-a-ticket, at most 3 rounds. " <>
+                 "verify-a-ticket returns to this stage, from the start, at most 2 times. "
+
+      # A number outside 1 to 10 shows the error under the field and keeps the limit.
+      for text <- ["0", "11", ""] do
+        change_stage(view, in_loop(%{"returns" => text}))
+        assert has_element?(view, "#{fold} .q-stage-rounds", "Enter 1 to 10 returns.")
+        assert has_element?(view, fold, "at most 2 returns")
+        refute has_element?(view, "#stage-loop-1-rounds ~ *", "Enter 1 to 10 returns.")
+      end
+
+      change_stage(view, in_loop(%{"returns" => "1"}))
+      refute has_element?(view, fold, "Enter 1 to 10 returns.")
+
+      assert has_element?(
+               view,
+               "#{fold} summary",
+               "On a request to go back: return to this stage, from the start, at most 1 return"
+             )
+
+      view |> element("#stages-save") |> render_click()
+      assert has_element?(view, "#stages-notice", "Saved as version")
+      assert loop_entry(scope, verify)["return"] == %{"stage" => verify, "limit" => 1}
+
+      # Do not return removes the key.
+      select(view, "Verify")
+      change_stage(view, in_loop(%{"return" => ""}))
+      assert has_element?(view, "#{fold} summary", "On a request to go back: do not return")
+      view |> element("#stages-save") |> render_click()
+      refute Map.has_key?(loop_entry(scope, verify), "return")
+    end
+
+    test "in a loop, a return to another stage shows what to pick, in the fold and for a save",
+         %{conn: conn, path: path, scope: scope, build: build, verify: verify} do
+      looping!(scope, %{"stage" => verify})
+      {:ok, view, _html} = live(conn, path)
+      select(view, "Verify")
+
+      # No option of the select is another stage: only a request made by hand sets one.
+      change_stage(view, in_loop(%{"return" => build}))
+
+      fold = "details[id^=stage-entry-1-1-return-]"
+
+      assert has_element?(
+               view,
+               "#{fold} summary",
+               "In a loop, pick this stage or Do not return."
+             )
+
+      chosen = "select#stage-entry-1-1-return option[value='#{build}'][selected][hidden]"
+      assert has_element?(view, chosen)
+
+      text = view |> element(fold) |> render() |> LazyHTML.from_fragment() |> LazyHTML.text()
+
+      assert [_before, _after] =
+               String.split(text, "In a loop, pick this stage or Do not return.")
+
+      view |> element("#stages-save") |> render_click()
+
+      assert has_element?(
+               view,
+               "[data-save-error]",
+               "In a loop, pick this stage or Do not return."
+             )
+
+      refute has_element?(view, "[data-save-error]", "a value is not valid")
+      assert loop_entry(scope, verify)["return"] == %{"stage" => verify}
+    end
+
+    test "Remove loop keeps the workflow's return, which is then a return outside a loop", %{
+      conn: conn,
+      path: path,
+      scope: scope,
+      verify: verify
+    } do
+      looping!(scope, %{"stage" => verify, "limit" => 3})
+      {:ok, view, _html} = live(conn, path)
+      select(view, "Verify")
+
+      view |> element(~s(#stage-loop-1 button[phx-click="remove_loop"])) |> render_click()
+
+      assert has_element?(
+               view,
+               "details[id^=stage-entry-2-return-] summary",
+               "On changes requested: return to this stage, from the start, at most 3 returns"
+             )
+
+      assert Enum.at(steps(view, "Verify"), 2) == %{
+               "workflow" => "verify-a-ticket",
+               "returns" => "Returns to this stage, from the start, at most 3 times"
+             }
+
+      view |> element("#stages-save") |> render_click()
+      assert has_element?(view, "#stages-notice", "Saved as version")
+
+      stage = Processes.stage(Processes.current(scope.workspace), verify)
+
+      assert Enum.at(stage["sequence"], 2) ==
+               %{"workflow" => "verify-a-ticket", "return" => %{"stage" => verify, "limit" => 3}}
     end
 
     test "a return to a removed stage shows what to pick, in the fold and for a save", %{
@@ -4131,6 +4340,47 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       assert Enum.at(steps(view, "Verify"), 1)["returns"] ==
                "Returns to this stage, from the start, at most 1 time"
+    end
+
+    test "a member sees the return of a workflow in a loop, with nothing to change", %{
+      member: conn,
+      path: path,
+      scope: scope
+    } do
+      verify = id_of("Verify")
+      looping!(scope, %{"stage" => verify})
+      {:ok, view, _html} = live(conn, path)
+      select(view, "Verify")
+
+      fold = "details[id^=stage-entry-1-1-return-]"
+
+      assert has_element?(
+               view,
+               "#{fold} summary",
+               "On a request to go back: return to this stage, from the start, at most 2 returns"
+             )
+
+      refute has_element?(view, "#{fold} summary", "Change")
+
+      assert has_element?(
+               view,
+               "select#stage-entry-1-1-return[disabled] option[value='#{verify}'][selected]",
+               "This stage, from the start"
+             )
+
+      assert has_element?(view, ~s(#stage-entry-1-1-returns[disabled][value="2"]))
+
+      # The loop's other workflow has the fold with Do not return, disabled too.
+      assert has_element?(
+               view,
+               "details[id^=stage-entry-1-0-return-] summary",
+               "On a request to go back: do not return"
+             )
+
+      assert has_element?(view, "select#stage-entry-1-0-return[disabled]")
+
+      assert Enum.at(steps(view, "Verify"), 1)["returns"] ==
+               [nil, "Returns to this stage, from the start, at most 2 times"]
     end
 
     test "the plural, in the panel and on the card; a workflow with none keeps its line", %{

@@ -3997,6 +3997,37 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert Jason.decode!(content) == body
     end
 
+    test "a changes-requested verdict with a go_back point is stored with it", ctx do
+      points = [
+        %{"text" => "A test fails.", "action" => "run_again"},
+        %{
+          "text" => "Criterion 2 cannot be met as worded.",
+          "action" => "go_back",
+          "fix" => "Word criterion 2 again."
+        }
+      ]
+
+      body = %{"verdict" => "changes-requested", "points" => points}
+      assert write(ctx, "/verdict", body).status == 201
+      assert [%{files: [%{content: content}]}] = RunApiStubs.pushed()
+      assert Jason.decode!(content) == body
+    end
+
+    test "a go_back point with escalate, with passed or with a question is 422", ctx do
+      go_back = %{"text" => "Criterion 2 cannot be met as worded.", "action" => "go_back"}
+
+      for body <- [
+            %{"verdict" => "escalate", "points" => [go_back]},
+            %{"verdict" => "passed", "points" => [go_back]},
+            %{"verdict" => "changes-requested", "points" => [Map.put(go_back, "question", "q1")]}
+          ] do
+        conn = write(ctx, "/verdict", body)
+        assert json_response(conn, 422)["error"] == "invalid_artifact", inspect(body)
+      end
+
+      assert RunApiStubs.pushed() == []
+    end
+
     test "a fix on an answer point is 422 invalid_artifact", ctx do
       points = [
         %{

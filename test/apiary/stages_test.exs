@@ -8445,6 +8445,333 @@ defmodule Apiary.StagesTest do
       assert %Escalation{cause: :return_limit} = escalation(work_item)
     end
 
+    @go_back [
+      %{"text" => "A test fails.", "action" => "run_again"},
+      %{
+        "text" => "Criterion 2 cannot be met as worded.",
+        "action" => "go_back",
+        "fix" => "Word criterion 2 again."
+      }
+    ]
+
+    # Build: triage-review on feedback, then a loop of plan-the-build,
+    # write-acceptance-checks and review-changes, at most 3 rounds, gate none. `keys` is the
+    # return key of the body entries that have one, by workflow. Verify: verify-a-ticket
+    # with `verify`.
+    defp go_back!(scope, keys, verify \\ %{}) do
+      body =
+        for name <- ~w(plan-the-build write-acceptance-checks review-changes) do
+          Map.merge(
+            %{"workflow" => name},
+            if(key = keys[name], do: %{"return" => key}, else: %{})
+          )
+        end
+
+      save!(scope, [
+        passed_explore(),
+        stage(
+          @build,
+          "Build",
+          [
+            %{"workflow" => "triage-review", "when" => %{"feedback" => "new"}},
+            %{"loop" => %{"rounds" => 3, "body" => body}}
+          ],
+          %{"gate" => %{"kind" => "none"}}
+        ),
+        stage(@verify, "Verify", [Map.merge(%{"workflow" => "verify-a-ticket"}, verify)])
+      ])
+    end
+
+    defp changes!(work_item, points \\ nil),
+      do: end_run!(work_item, verdict("changes-requested", points))
+
+    test "a go-back from a loop starts the stage again at its first entry, round 1", %{
+      scope: scope
+    } do
+      go_back!(scope, %{"write-acceptance-checks" => %{"stage" => @build, "limit" => 1}})
+
+      # No feedback at the take in: triage-review is passed over. The loop goes round to
+      # write-acceptance-checks in its round 2.
+      work_item = take_in!(scope)
+      assert %DispatchRun{workflow: "plan-the-build", round: 1} = newest_run(work_item)
+      work_item = work_item |> changes!() |> changes!(@findings) |> changes!() |> changes!()
+
+      assert %DispatchRun{workflow: "write-acceptance-checks", round: 2} =
+               newest_run(work_item)
+
+      assert %WorkItem{stage_entry: 1, loop_entry: 1, stage_round: 2} = work_item
+      assert returned(work_item) == []
+
+      work_item = changes!(work_item, @go_back)
+
+      assert %WorkItem{
+               stage_id: @build,
+               stage_state: :running,
+               stage_entry: 0,
+               loop_entry: nil,
+               stage_round: 1,
+               stage_loop_rounds: rounds
+             } = work_item
+
+      assert rounds == %{}
+      assert returned(work_item) == [@build]
+
+      assert [%GateDecision{automatic: true, stage_id: @build, to_stage_id: @build}] =
+               Enum.filter(decisions(work_item), &(&1.kind == :move))
+
+      # The go-back is feedback: triage-review runs first, with the verdict as an input.
+      assert %DispatchRun{workflow: "triage-review", stage_id: @build, round: 1} =
+               newest_run(work_item)
+
+      assert %{type: "verdict", from: :return} = List.last(Stages.inputs(work_item))
+      refute escalation(work_item)
+
+      # The loop starts at its round 1.
+      work_item = end_run!(work_item, verdict("passed"))
+
+      assert %DispatchRun{workflow: "plan-the-build", round: 1} = newest_run(work_item)
+      assert %WorkItem{stage_entry: 1, loop_entry: 0, stage_round: 1} = work_item
+
+      # The return counted against the entry's limit of 1: its next go-back escalates,
+      # and Move back offers Build first.
+      work_item = work_item |> changes!() |> changes!(@go_back)
+
+      assert %WorkItem{
+               stage_id: @build,
+               stage_state: :escalated,
+               stage_entry: 1,
+               loop_entry: 1,
+               stage_round: 1
+             } = work_item
+
+      assert %Escalation{cause: :return_limit, points: [limit | @go_back]} =
+               escalation(work_item)
+
+      assert [limit] == Points.return_limit(1, 1, "Build")
+      assert returned(work_item) == [@build]
+
+      assert %{escalation: %{cause: :return_limit, return_to: @build}} =
+               Stages.status(reload(work_item), scope)
+    end
+
+    test "in a loop, changes requested with no go_back point, or on an entry with no key, goes round",
+         %{scope: scope} do
+      go_back!(scope, %{"write-acceptance-checks" => %{"stage" => @build}})
+
+      # plan-the-build has no key: its go_back point counts as run_again.
+      work_item = take_in!(scope) |> changes!(@go_back)
+      assert %DispatchRun{workflow: "write-acceptance-checks", round: 1} = newest_run(work_item)
+
+      # write-acceptance-checks has the key, and its verdict has no go_back point.
+      work_item = changes!(work_item, @findings)
+      assert %DispatchRun{workflow: "review-changes", round: 1} = newest_run(work_item)
+      assert %WorkItem{stage_id: @build, stage_entry: 1, loop_entry: 2} = work_item
+      assert returned(work_item) == []
+
+      # At the round limit a go_back point that returned nothing counts as a run_again
+      # point, and an accept lists it among the findings the member accepted.
+      work_item =
+        Enum.reduce(1..6, work_item, fn _count, work_item -> changes!(work_item) end)
+
+      assert %DispatchRun{workflow: "review-changes", round: 3} = newest_run(work_item)
+      work_item = changes!(work_item, @go_back)
+
+      assert %Escalation{cause: :round_limit, points: [limit]} = escalation(work_item)
+
+      assert limit["text"] ==
+               "3 of 3 rounds ran, and 2 review findings are still open. A test fails. " <>
+                 "Criterion 2 cannot be met as worded. Word criterion 2 again."
+
+      assert limit["action"] == "run_again"
+      assert limit["open_findings"] == 2
+      assert returned(work_item) == []
+
+      {:ok, _work_item} =
+        Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @build)
+
+      assert [%{findings: findings}] = Stages.accepted_findings(reload(work_item), [@build])
+      assert findings == Enum.map(@go_back, & &1["text"])
+      assert length(findings) == limit["open_findings"]
+    end
+
+    test "the entries of one loop count their returns apart, and another stage's stay as they are",
+         %{scope: scope} do
+      key = %{"stage" => @build, "limit" => 1}
+
+      go_back!(
+        scope,
+        %{"write-acceptance-checks" => key, "review-changes" => key},
+        %{"return" => key}
+      )
+
+      # write-acceptance-checks goes back once: its limit.
+      work_item = take_in!(scope) |> changes!() |> changes!(@go_back)
+      assert %DispatchRun{workflow: "triage-review"} = newest_run(work_item)
+      assert returned(work_item) == [@build]
+
+      # review-changes' first go-back is under its limit of 1.
+      work_item = work_item |> end_run!(verdict("passed")) |> changes!() |> changes!()
+      assert %DispatchRun{workflow: "review-changes", round: 1} = newest_run(work_item)
+      work_item = changes!(work_item, @go_back)
+      assert %WorkItem{stage_id: @build, stage_state: :running, stage_entry: 0} = work_item
+      refute escalation(work_item)
+      assert returned(work_item) == [@build, @build]
+
+      # Verify's entry returns to Build once, though two runs of Build returned to Build.
+      work_item = work_item |> end_run!(verdict("passed")) |> end_run!(verdict("passed"))
+      assert %DispatchRun{workflow: "verify-a-ticket", stage_id: @verify} = newest_run(work_item)
+      work_item = changes!(work_item, @findings)
+      assert %WorkItem{stage_id: @build, stage_state: :running, stage_entry: 0} = work_item
+      assert returned(work_item) == [@build, @build, @build]
+
+      # review-changes is at its limit of 1 by its return alone.
+      work_item = work_item |> end_run!(verdict("passed")) |> changes!() |> changes!()
+      assert %DispatchRun{workflow: "review-changes"} = newest_run(work_item)
+      work_item = changes!(work_item, @go_back)
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated, stage_entry: 1, loop_entry: 2} =
+               work_item
+
+      assert %Escalation{cause: :return_limit, points: [limit | _points]} = escalation(work_item)
+      assert [limit] == Points.return_limit(1, 1, "Build")
+    end
+
+    # The work item at the return limit of write-acceptance-checks, in Build's loop: one
+    # go-back returned it, and the next one is at the limit of 1.
+    defp at_loop_return_limit!(scope) do
+      go_back!(scope, %{"write-acceptance-checks" => %{"stage" => @build, "limit" => 1}})
+
+      work_item =
+        take_in!(scope)
+        |> changes!()
+        |> changes!(@go_back)
+        |> end_run!(verdict("passed"))
+        |> changes!()
+        |> changes!(@go_back)
+
+      assert %WorkItem{stage_id: @build, stage_state: :escalated, stage_entry: 1, loop_entry: 1} =
+               work_item
+
+      assert %Escalation{cause: :return_limit} = escalation(work_item)
+      work_item
+    end
+
+    test "Accept as it is at a loop's return limit leaves the loop: Build's gate opens", %{
+      scope: scope
+    } do
+      work_item = at_loop_return_limit!(scope)
+      %Escalation{id: escalation_id} = escalation(work_item)
+
+      # The loop is Build's last entry and its gate is none, so the accept is the approval.
+      assert {:ok, %WorkItem{stage_id: @verify, stage_state: :running, loop_entry: nil}} =
+               Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @build)
+
+      work_item = reload(work_item)
+
+      assert %Escalation{resolution: :accept, cause: :return_limit} =
+               Repo.get!(Escalation, escalation_id)
+
+      assert %DispatchRun{workflow: "verify-a-ticket", stage_id: @verify} = newest_run(work_item)
+      assert returned(work_item) == [@build]
+      refute escalation(work_item)
+    end
+
+    test "Move back at a loop's return limit starts the stage again, with the full limit", %{
+      scope: scope
+    } do
+      work_item = at_loop_return_limit!(scope)
+      %Escalation{id: escalation_id} = escalation(work_item)
+
+      assert {:ok, %WorkItem{stage_id: @build, stage_state: :running, stage_entry: 0}} =
+               Stages.resolve_escalation(scope, work_item, {:move_back, @build}, "Plan again.",
+                 expect_stage: @build
+               )
+
+      work_item = reload(work_item)
+      assert %WorkItem{loop_entry: nil, stage_round: 1, stage_loop_rounds: rounds} = work_item
+      assert rounds == %{}
+      assert %Escalation{resolution: :move_back} = Repo.get!(Escalation, escalation_id)
+      refute escalation(work_item)
+
+      # The member's move is feedback, so triage-review runs first; then the loop starts
+      # at its round 1, and the entry's next go-back returns again before the limit.
+      assert %DispatchRun{workflow: "triage-review", round: 1} = newest_run(work_item)
+      work_item = work_item |> end_run!(verdict("passed")) |> changes!()
+      assert %DispatchRun{workflow: "write-acceptance-checks", round: 1} = newest_run(work_item)
+
+      work_item = changes!(work_item, @go_back)
+      assert %WorkItem{stage_id: @build, stage_state: :running, stage_entry: 0} = work_item
+      refute escalation(work_item)
+      assert returned(work_item) == [@build, @build]
+
+      work_item =
+        work_item |> end_run!(verdict("passed")) |> changes!() |> changes!(@go_back)
+
+      assert %Escalation{cause: :return_limit} = escalation(work_item)
+    end
+
+    test "a go-back counts for its workflow in another version, in a loop and out of it", %{
+      scope: scope
+    } do
+      key = %{"stage" => @build, "limit" => 1}
+      go_back!(scope, %{"review-changes" => key})
+
+      # review-changes, the loop's third workflow, goes back once under version 1.
+      work_item = take_in!(scope) |> changes!() |> changes!() |> changes!(@go_back)
+      assert %DispatchRun{workflow: "triage-review"} = newest_run(work_item)
+      assert returned(work_item) == [@build]
+
+      # Version 2 puts review-changes first in the loop, where plan-the-build was, with
+      # the key on both.
+      %{document: %{"stages" => [explore, build, verify]}} = Processes.current(scope.workspace)
+      [triage, %{"loop" => %{"body" => [plan, checks, review]} = loop}] = build["sequence"]
+      plan = Map.put(plan, "return", key)
+      moved = %{"loop" => %{loop | "body" => [review, plan, checks]}}
+      version = save!(scope, [explore, %{build | "sequence" => [triage, moved]}, verify])
+      {:ok, work_item} = Processes.assign(scope, work_item, version)
+
+      # review-changes keeps its return at its new place: its go-back is at the limit.
+      work_item = end_run!(reload(work_item), verdict("passed"))
+      assert %DispatchRun{workflow: "review-changes"} = newest_run(work_item)
+      assert %WorkItem{stage_entry: 1, loop_entry: 0} = work_item
+      work_item = changes!(work_item, @go_back)
+      assert %WorkItem{stage_state: :escalated, stage_entry: 1, loop_entry: 0} = work_item
+      assert %Escalation{cause: :return_limit} = escalation(work_item)
+
+      # plan-the-build, at the place review-changes returned from, counts from 0. A
+      # member's answer gave every entry its full limit, so review-changes goes round.
+      {:ok, work_item} =
+        Stages.resolve_escalation(scope, work_item, :another_round, nil, expect_stage: @build)
+
+      work_item = reload(work_item)
+      assert %DispatchRun{workflow: "review-changes"} = newest_run(work_item)
+      work_item = changes!(work_item)
+      assert %DispatchRun{workflow: "plan-the-build"} = newest_run(work_item)
+      work_item = changes!(work_item, @go_back)
+      assert %WorkItem{stage_state: :running, stage_entry: 0} = work_item
+      refute escalation(work_item)
+
+      # Version 3 removes the loop and keeps the keys: plan-the-build, outside a loop,
+      # keeps the return it made in the loop, and its next changes requested is at the limit.
+      version =
+        save!(scope, [
+          explore,
+          %{build | "sequence" => [triage, review, plan, checks]},
+          verify
+        ])
+
+      {:ok, work_item} = Processes.assign(scope, work_item, version)
+      work_item = end_run!(reload(work_item), verdict("passed"))
+      assert %DispatchRun{workflow: "review-changes"} = newest_run(work_item)
+      work_item = end_run!(work_item, verdict("passed"))
+      assert %DispatchRun{workflow: "plan-the-build"} = newest_run(work_item)
+      assert %WorkItem{stage_entry: 2, loop_entry: nil} = work_item
+
+      work_item = changes!(work_item)
+      assert %WorkItem{stage_state: :escalated, stage_entry: 2} = work_item
+      assert %Escalation{cause: :return_limit} = escalation(work_item)
+    end
+
     test "a cancelled run with changes requested returns nothing and counts no return", %{
       scope: scope
     } do
@@ -8483,7 +8810,7 @@ defmodule Apiary.StagesTest do
                Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @verify)
     end
 
-    test "a save with a return to a later stage, in a loop, or over 10 fails" do
+    test "a save with a return to a later stage, to another stage in a loop, or over 10 fails" do
       document = &%{"schema" => "qory.process/v1", "stages" => &1}
       returning = &%{"workflow" => "check", "return" => Map.merge(%{"stage" => &1}, &2)}
 
@@ -8512,11 +8839,53 @@ defmodule Apiary.StagesTest do
                ) == :ok
       end
 
-      in_loop = %{"loop" => %{"rounds" => 2, "body" => [returning.(@build, %{})]}}
+      in_loop = &%{"loop" => %{"rounds" => 2, "body" => [%{"workflow" => "plan"}, &1]}}
+      verify = &stage(@verify, "Verify", [in_loop.(&1)], &2)
+
+      # In a loop, a return to the entry's stage saves, with a limit too, in a stage whose
+      # runs share one run too.
+      for key <- [%{}, %{"limit" => 1}, %{"limit" => 10}],
+          extra <- [%{}, %{"shared_run" => true}] do
+        assert Processes.validate(
+                 document.([stage(@build, "Build", []), verify.(returning.(@verify, key), extra)])
+               ) == :ok
+      end
+
+      # In a loop, a return to any other stage fails: an earlier one, a later one and one
+      # the document does not have, each with the one error.
+      later = "st_0000000003"
+      place = "#/stages/1/sequence/0/loop/body/1/return/stage"
+
+      for to <- [@build, later, "st_zzzzzzzzzz"] do
+        assert Processes.validate(
+                 document.([
+                   stage(@build, "Build", []),
+                   verify.(returning.(to, %{}), %{}),
+                   stage(later, "Ship", [])
+                 ])
+               ) == {:error, [%{path: place, error: :return_in_loop_other_stage, detail: nil}]}
+      end
+
+      assert ApiaryWeb.StagesLive.Words.refusal(
+               %{path: place, error: :return_in_loop_other_stage, detail: nil},
+               document.([])
+             ) == "In a loop, pick this stage or Do not return."
+
+      for bad <- [%{"limit" => 0}, %{"limit" => 11}] do
+        assert {:error, [_ | _] = errors} =
+                 Processes.validate(
+                   document.([stage(@build, "Build", []), verify.(returning.(@verify, bad), %{})])
+                 )
+
+        assert Enum.all?(errors, &(&1.error == :schema))
+      end
 
       assert {:error, [_ | _] = errors} =
                Processes.validate(
-                 document.([stage(@build, "Build", []), stage(@verify, "Verify", [in_loop])])
+                 document.([
+                   stage(@build, "Build", []),
+                   verify.(%{"workflow" => "check", "return" => %{}}, %{})
+                 ])
                )
 
       assert Enum.all?(errors, &(&1.error == :schema))

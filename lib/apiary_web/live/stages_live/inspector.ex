@@ -245,6 +245,9 @@ defmodule ApiaryWeb.StagesLive.Inspector do
                       name={"stage[sequence][#{i}][body][#{j}]"}
                       id={"stage-entry-#{i}-#{j}"}
                       stage_id={@stage["id"]}
+                      stages={@stages}
+                      in_loop
+                      return_errors={List.wrap(@rounds_errors["#{i}-#{j}"])}
                       declared={@declared}
                       declared_access={@declared_access}
                       machine={@machine}
@@ -481,9 +484,8 @@ defmodule ApiaryWeb.StagesLive.Inspector do
   attr :time_limit, :map, default: nil, doc: "the row's time limit (`time_limit_field/4`), or nil"
   attr :model, :map, default: nil, doc: "the row's model choice (`model_field/4`), or nil"
 
-  attr :stages, :list,
-    default: [],
-    doc: "the document's stages; only a workflow outside a loop has them, for its return"
+  attr :stages, :list, default: [], doc: "the document's stages, for the workflow's return"
+  attr :in_loop, :boolean, default: false, doc: "whether the workflow is in a loop's body"
 
   attr :return_errors, :list, default: [], doc: "what is wrong with its most returns"
 
@@ -647,12 +649,12 @@ defmodule ApiaryWeb.StagesLive.Inspector do
         <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{access}</span>
       </p>
       <.return_fold
-        :if={return_fold?(@stages)}
         id={@id}
         name={@name}
         stage_id={@stage_id}
         key={@entry["return"]}
         stages={@stages}
+        in_loop={@in_loop}
         errors={@return_errors}
         may={@may}
       />
@@ -1107,6 +1109,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
   attr :stage_id, :string, required: true
   attr :key, :map, default: nil, doc: "the entry's return key; nil for an entry with none"
   attr :stages, :list, required: true
+  attr :in_loop, :boolean, default: false, doc: "whether the entry is in a loop's body"
   attr :errors, :list, default: [], doc: "what is wrong with its most returns"
   attr :may, :boolean, required: true, doc: "whether the person may change the key"
 
@@ -1119,15 +1122,25 @@ defmodule ApiaryWeb.StagesLive.Inspector do
   # stage, keeps its stage in the field as an option with no words that the list does not
   # offer, so the field shows no choice and another change of the form does not remove the
   # key. The fold's line says what to pick, and a save shows the same error.
+  #
+  # A workflow in a loop (`in_loop`) returns only when its run asks to go back, and only to
+  # its stage: the select offers "Do not return" and "This stage, from the start", a key to
+  # any other stage is the one kept outside the list, and the select's label and the
+  # fold's line open with "On a request to go back".
   defp return_fold(assigns) do
-    earlier = earlier_stages(assigns.stages, assigns.stage_id)
+    earlier =
+      if assigns.in_loop, do: [], else: earlier_stages(assigns.stages, assigns.stage_id)
+
     to = assigns.key && assigns.key["stage"]
     limit = assigns.key && Runner.returns_limit(assigns.key)
     this_stage = to == assigns.stage_id
 
     refused =
-      if to && not this_stage && not Enum.any?(earlier, &(&1["id"] == to)),
-        do: Words.return_refused()
+      cond do
+        is_nil(to) or this_stage or Enum.any?(earlier, &(&1["id"] == to)) -> nil
+        assigns.in_loop -> Words.loop_return_refused()
+        true -> Words.return_refused()
+      end
 
     options =
       [{gettext("Do not return"), ""} | Enum.map(earlier, &{&1["name"], &1["id"]})] ++
@@ -1141,11 +1154,21 @@ defmodule ApiaryWeb.StagesLive.Inspector do
         to: to || "",
         summary:
           cond do
+            is_nil(assigns.key) and assigns.in_loop ->
+              gettext("On a request to go back: do not return")
+
             is_nil(assigns.key) ->
               gettext("On changes requested: do not return")
 
             refused ->
               refused
+
+            this_stage and assigns.in_loop ->
+              ngettext(
+                "On a request to go back: return to this stage, from the start, at most %{count} return",
+                "On a request to go back: return to this stage, from the start, at most %{count} returns",
+                limit
+              )
 
             this_stage ->
               ngettext(
@@ -1162,6 +1185,11 @@ defmodule ApiaryWeb.StagesLive.Inspector do
                 stage: stage_name(assigns.stages, to)
               )
           end,
+        label:
+          if(assigns.in_loop,
+            do: gettext("On a request to go back, return to"),
+            else: gettext("On changes requested, return to")
+          ),
         line: limit && Words.return_line(limit)
       )
 
@@ -1195,7 +1223,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
           name={"#{@name}[return]"}
           type="select"
           value={@to}
-          label={gettext("On changes requested, return to")}
+          label={@label}
           options={@options}
           class="w-64"
           disabled={not @may}
@@ -1219,10 +1247,6 @@ defmodule ApiaryWeb.StagesLive.Inspector do
     </details>
     """
   end
-
-  # Whether a workflow entry has the return fold: it is outside a loop (`stages` is empty
-  # in a loop), in any stage, the first included, whose only stage to return to is itself.
-  defp return_fold?(stages), do: stages != []
 
   defp earlier_stages(stages, stage_id), do: Enum.take_while(stages, &(&1["id"] != stage_id))
 

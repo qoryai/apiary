@@ -4088,6 +4088,13 @@ msgstr[1] ""
 
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
+msgid "%{workflow} returns to this stage, from the start, at most %{count} time"
+msgid_plural "%{workflow} returns to this stage, from the start, at most %{count} times"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/live/stages_live/words.ex
+#, elixir-autogen, elixir-format
 msgid "%{workflow}: a stage can run it"
 msgstr ""
 
@@ -12224,6 +12231,11 @@ msgstr ""
 msgid "In Workspace settings › %{workflows}, give this stage a workflow that writes %{outputs}. Approve needs %{outputs}."
 msgstr ""
 
+#: lib/apiary_web/live/stages_live/words.ex
+#, elixir-autogen, elixir-format
+msgid "In a loop, pick this stage or Do not return."
+msgstr ""
+
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
 msgid "In background"
@@ -16210,6 +16222,23 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "On Default gateway, runs go through %{name}, this workspace's default. On Direct, they go through no gateway."
 msgstr ""
+
+#: lib/apiary_web/live/stages_live/inspector.ex
+#, elixir-autogen, elixir-format
+msgid "On a request to go back, return to"
+msgstr ""
+
+#: lib/apiary_web/live/stages_live/inspector.ex
+#, elixir-autogen, elixir-format
+msgid "On a request to go back: do not return"
+msgstr ""
+
+#: lib/apiary_web/live/stages_live/inspector.ex
+#, elixir-autogen, elixir-format
+msgid "On a request to go back: return to this stage, from the start, at most %{count} return"
+msgid_plural "On a request to go back: return to this stage, from the start, at most %{count} returns"
+msgstr[0] ""
+msgstr[1] ""
 
 #: lib/apiary_web/live/stages_live/inspector.ex
 #, elixir-autogen, elixir-format

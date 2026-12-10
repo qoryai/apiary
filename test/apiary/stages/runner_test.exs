@@ -1149,6 +1149,211 @@ defmodule Apiary.Stages.RunnerTest do
     end
   end
 
+  describe "a go-back from a loop" do
+    @stage_id "st_0000000000"
+    @to_stage %{"return" => %{"stage" => @stage_id}}
+
+    # Build: triage-review, then a loop of plan-the-build, write-acceptance-checks and
+    # review-changes. `keyed` is the body entries with a return key, each with its key.
+    defp ring_stage(keyed) do
+      body =
+        for {name, j} <-
+              Enum.with_index(~w(plan-the-build write-acceptance-checks review-changes)),
+            do: wf(name, if(key = keyed[j], do: %{"return" => key}, else: %{}))
+
+      stage([wf("triage-review"), loop(body)])
+    end
+
+    defp back(text, extra \\ %{}),
+      do: Map.merge(%{"text" => text, "action" => "go_back"}, extra)
+
+    defp went_back(count),
+      do: %{
+        "text" => "Went back #{count} times, the limit.",
+        "action" => "run_again",
+        "return_stage" => "Build"
+      }
+
+    test "under the limit returns to the stage, from any body entry in any round" do
+      key = %{"stage" => @stage_id}
+      seq = ring_stage(%{0 => key, 1 => key, 2 => key})
+      points = [again("A test fails."), back("Criterion 2 cannot be met as worded.")]
+
+      for j <- 0..2, round <- 1..3, returns <- [0, 1] do
+        assert Runner.step(seq, pos(1, j, round), changes(points), %{returns: returns}) ==
+                 %{state: :done, position: pos(1, j, round), actions: [{:return, @stage_id}]}
+      end
+    end
+
+    test "a changes-requested with no go_back point goes round as on an entry with no key" do
+      keyed = ring_stage(%{0 => %{"stage" => @stage_id}, 2 => %{"stage" => @stage_id}})
+      plain = ring_stage(%{})
+
+      for points <- [nil, [again("A test fails.")]],
+          {j, round} <- [{0, 1}, {2, 1}, {2, 3}],
+          facts <- [%{returns: 0}, %{returns: 2}] do
+        assert Runner.step(keyed, pos(1, j, round), changes(points), facts) ==
+                 Runner.step(plain, pos(1, j, round), changes(points), facts)
+      end
+
+      assert queued(Runner.step(keyed, pos(1, 0, 1), changes([again("A test fails.")]))) ==
+               {"write-acceptance-checks", 1, 1, 1}
+
+      assert queued(Runner.step(keyed, pos(1, 2, 1), changes())) == {"plan-the-build", 1, 0, 2}
+    end
+
+    test "a go_back point on an entry with no key goes round" do
+      seq = ring_stage(%{2 => %{"stage" => @stage_id}})
+      points = [back("Criterion 2 cannot be met as worded.")]
+
+      assert queued(Runner.step(seq, pos(1, 0, 1), changes(points), %{returns: 0})) ==
+               {"write-acceptance-checks", 1, 1, 1}
+
+      assert queued(Runner.step(ring_stage(%{}), pos(1, 2, 1), changes(points), %{returns: 0})) ==
+               {"plan-the-build", 1, 0, 2}
+    end
+
+    test "passed, escalate and no verdict act as on an entry with no key" do
+      keyed = ring_stage(%{1 => %{"stage" => @stage_id}})
+      plain = ring_stage(%{})
+      points = [again("A person must decide.")]
+
+      for result <- [
+            {:verdict, :passed, nil},
+            {:verdict, :escalate, points},
+            {:verdict, nil, nil}
+          ] do
+        assert Runner.step(keyed, pos(1, 1, 2), {:run, result}, %{returns: 0}) ==
+                 Runner.step(plain, pos(1, 1, 2), {:run, result}, %{returns: 0})
+      end
+    end
+
+    test "a key in a loop to another stage is not read" do
+      seq = ring_stage(%{1 => %{"stage" => @build_id}})
+      facts = %{earlier: @earlier, returns: 0}
+
+      assert queued(Runner.step(seq, pos(1, 1, 1), changes([back("Plan again.")]), facts)) ==
+               {"review-changes", 1, 2, 1}
+
+      assert Runner.return_key(seq, pos(1, 1, 1), facts) == nil
+    end
+
+    test "at the limit escalates return_limit: the count, then the run's points" do
+      seq = ring_stage(%{1 => %{"stage" => @stage_id}})
+
+      points = [
+        again("A test fails."),
+        back("Plan again.", %{"fix" => "Word criterion 2 again."})
+      ]
+
+      assert Runner.step(seq, pos(1, 1, 2), changes(points), %{returns: 2}) == %{
+               state: :escalated,
+               position: pos(1, 1, 2),
+               actions: [{:escalate, :return_limit, [went_back(2) | points]}]
+             }
+    end
+
+    test "at the limit with open findings: the count, the go_back points, then the findings" do
+      seq = ring_stage(%{1 => %{"stage" => @stage_id}})
+      asked = back("Plan again.", %{"fix" => "Word criterion 2 again."})
+
+      assert %{actions: [{:escalate, :return_limit, points}]} =
+               Runner.step(seq, pos(1, 1, 1), changes([again("A test fails."), asked]), %{
+                 returns: 2,
+                 open_findings: ["f1: The total is wrong.", "f2: No PDF option."]
+               })
+
+      assert points == [
+               went_back(2),
+               asked,
+               again("f1: The total is wrong."),
+               again("f2: No PDF option.")
+             ]
+    end
+
+    test "the limit is the key's, 2 by default" do
+      one = ring_stage(%{2 => %{"stage" => @stage_id, "limit" => 1}})
+      three = ring_stage(%{2 => %{"stage" => @stage_id, "limit" => 3}})
+      points = [back("Plan again.")]
+
+      assert %{actions: [{:escalate, :return_limit, [point | ^points]}]} =
+               Runner.step(one, pos(1, 2, 1), changes(points), %{returns: 1})
+
+      assert point["text"] == "Went back 1 time, the limit."
+
+      assert %{actions: [{:return, @stage_id}]} =
+               Runner.step(three, pos(1, 2, 1), changes(points), %{returns: 2})
+
+      assert %{actions: [{:escalate, :return_limit, _points}]} =
+               Runner.step(three, pos(1, 2, 1), changes(points), %{returns: 3})
+    end
+
+    test "at the round limit a go_back point counts and reads as a run_again point" do
+      # review-changes has no key, so its go_back point counts as run_again.
+      seq = ring_stage(%{1 => %{"stage" => @stage_id}})
+      asked = back("Plan again.", %{"fix" => "Word criterion 2 again."})
+      as_again = %{asked | "action" => "run_again"}
+
+      for first <- [again("A test fails."), back("A test fails.")] do
+        outcome = Runner.step(seq, pos(1, 2, 3), changes([first, asked]))
+        assert %{state: :escalated, actions: [{:escalate, :round_limit, [limit]}]} = outcome
+
+        assert limit["text"] ==
+                 "3 of 3 rounds ran, and 2 review findings are still open. A test fails. " <>
+                   "Plan again. Word criterion 2 again."
+
+        assert limit["open_findings"] == 2
+        assert limit["action"] == "run_again"
+
+        assert outcome ==
+                 Runner.step(seq, pos(1, 2, 3), changes([again("A test fails."), as_again]))
+      end
+    end
+
+    test "at the round limit with open findings the verdict's go_back points are not listed" do
+      seq = ring_stage(%{})
+      facts = %{open_findings: ["f1: The total is wrong."]}
+      points = [again("Of the verdict."), back("Plan again.")]
+
+      assert %{actions: [{:escalate, :round_limit, [limit]}]} =
+               Runner.step(seq, pos(1, 2, 3), changes(points), facts)
+
+      assert limit["text"] ==
+               "3 of 3 rounds ran, and 1 review finding is still open. f1: The total is wrong."
+    end
+
+    test "a keyed entry's changes-requested with no go_back point reaches the round limit" do
+      seq = ring_stage(%{2 => %{"stage" => @stage_id}})
+
+      assert Runner.step(seq, pos(1, 2, 3), changes(), %{returns: 0}).actions ==
+               [{:escalate, :round_limit, [again("3 of 3 rounds ran.")]}]
+    end
+
+    test "outside a loop an entry with the key returns whatever the points' actions" do
+      build = stage([wf("plan-the-build"), wf("check", @to_stage), loop([wf("review")])])
+
+      for points <- [nil, [again("A test fails.")], [back("Plan again.")]] do
+        assert Runner.step(build, pos(1, nil, 1), changes(points), %{returns: 0}) ==
+                 %{state: :done, position: pos(1, nil, 1), actions: [{:return, @stage_id}]}
+      end
+
+      # At the limit the verdict's points follow the count as they are, and the stage's
+      # open findings take their place, as before.
+      points = [back("Plan again."), again("A test fails.")]
+
+      assert %{actions: [{:escalate, :return_limit, [_count | ^points]}]} =
+               Runner.step(build, pos(1, nil, 1), changes(points), %{returns: 2})
+
+      assert %{actions: [{:escalate, :return_limit, [_count, finding]}]} =
+               Runner.step(build, pos(1, nil, 1), changes(points), %{
+                 returns: 2,
+                 open_findings: ["f1: The total is wrong."]
+               })
+
+      assert finding == again("f1: The total is wrong.")
+    end
+  end
+
   describe "resolving an escalation" do
     test "accept counts the loop as passed and goes on" do
       seq = stage([loop([wf("a")]), wf("b")])

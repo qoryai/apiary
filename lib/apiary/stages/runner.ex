@@ -27,11 +27,23 @@ defmodule Apiary.Stages.Runner do
   #     (`facts.open_findings`): their number and the text of each, followed by its fix
   #     where it has one (`facts.limit_findings`). Where the stage has none, and the last
   #     run of the round ended `changes-requested`, its open findings are the verdict's
-  #     points, each with its fix line where it has one.
+  #     points, each with its fix line where it has one. A `go_back` point that returned
+  #     nothing counts there as a `run_again` point.
   #     A run of Explore whose take in has a proposal, or that pushed `passed`, which
   #     Explore counts as no verdict, leaves the loop as `passed` does
   #     (`facts.explore_passed`). A run of Explore with neither runs the next workflow of
   #     the ring.
+  #   * A workflow entry in a loop may have a return key to its stage (`return`). Its run
+  #     that ends `changes-requested` with at least one point whose action is `go_back`
+  #     returns the work item to the stage, which it enters at its first entry
+  #     (`{:return, stage_id}`), from any entry of the loop's body and in any round, as an
+  #     entry outside a loop returns to its stage (below). The entry's returns count
+  #     against the key's `limit` (`facts.returns`). At the limit the stage escalates,
+  #     `return_limit`, with the count of returns, then the verdict's points, or, where
+  #     the stage has open findings, the verdict's `go_back` points and then a point for
+  #     each open finding. Any other `changes-requested` of the entry goes on round the
+  #     ring, and so does a `go_back` point of an entry with no key, which counts as a
+  #     `run_again` point.
   #   * A workflow entry outside a loop with `first_attempt: true` ends the sequence when its
   #     run ends `passed`: each workflow after it is passed over (`{:skip, spec}` with the
   #     reason `first_attempt_passed`, those in a loop's body included), and the Exists
@@ -41,6 +53,7 @@ defmodule Apiary.Stages.Runner do
   #     its `changes-requested` returns the work item to the key's stage, an earlier stage
   #     (`facts.earlier`) or the entry's stage, which it enters at its first entry
   #     (`{:return, stage_id}`).
+  #     Its run returns whatever the actions of the verdict's points.
   #     The earlier returns of the same entry in this take in count (`facts.returns`);
   #     another entry with a return key counts its returns apart. At the key's `limit`,
   #     2 by default, the stage escalates,
@@ -228,7 +241,7 @@ defmodule Apiary.Stages.Runner do
   that ended judges (`judges`, true where absent): false where the stack its harness walk
   read, a stack file at the run's harness commit or a harness section without `extends`,
   sets `judges: false` for it; the stages before this one in the document, by id with
-  their names (`earlier`), the count of the earlier returns to an earlier stage of the
+  their names (`earlier`), the count of the earlier returns of the
   workflow entry at the position, in the work item's take in (`returns`), the numbers of
   the open blocking findings the stage owns (`open_blocking`), the numbers of its open
   findings that need approval (`open_approval`), the text of each of its open findings
@@ -850,11 +863,18 @@ defmodule Apiary.Stages.Runner do
   defp run_ended(stage, position, {:verdict, verdict, points}, facts) do
     key = return_key(stage, position, facts)
 
+    asked = if verdict == :changes_requested, do: go_back(points), else: []
+
     cond do
       # Explore's `passed` reads as no verdict, and so does its proposal: either leaves the
       # loop, as `passed` from any other workflow does.
       in_loop?(position) and is_nil(verdict) and Map.get(facts, :explore_passed, false) ->
         start(stage, next(stage, position, facts), facts)
+
+      # In a loop only a request to go back returns: any other `changes-requested` is the
+      # loop's next workflow or round.
+      in_loop?(position) and key != nil and asked != [] ->
+        return_or_escalate(stage, position, key, points, facts, asked)
 
       in_loop?(position) ->
         ring(stage, position, facts, findings(verdict, points, facts))
@@ -927,7 +947,7 @@ defmodule Apiary.Stages.Runner do
 
   # The next workflow of the loop's ring, or the next round from its first, or the round
   # limit, whose point has `findings`, the open findings of the run that ended the round
-  # (`findings/2`).
+  # (`findings/3`).
   defp ring(stage, position, facts, findings) do
     body = body(stage, position.entry)
     rounds = rounds(stage, position.entry)
@@ -947,7 +967,9 @@ defmodule Apiary.Stages.Runner do
   # The open findings of the stage, each followed by its fix where it has one
   # (`limit_findings/1`). With none, those of a run that ended `changes-requested`: the
   # text of each point of its verdict, followed by the point's fix line where it has one,
-  # as the page shows a point's fix after its text. None for any other verdict.
+  # as the page shows a point's fix after its text. A `go_back` point that returned nothing
+  # counts as any other point, as `Apiary.Stages.accepted_findings/2` reads it. None for
+  # any other verdict.
   defp findings(verdict, points, facts) do
     case {open_findings(facts), verdict} do
       {[_ | _], _verdict} ->
@@ -968,6 +990,9 @@ defmodule Apiary.Stages.Runner do
 
   defp with_fix(text, _point), do: text
 
+  # The points of a verdict whose action is `go_back`, as the run wrote them.
+  defp go_back(points), do: for(%{"action" => "go_back"} = point <- points || [], do: point)
+
   defp open_findings(facts), do: Map.get(facts, :open_findings, [])
 
   # The open findings as a round limit's point has them: with their fixes
@@ -977,14 +1002,17 @@ defmodule Apiary.Stages.Runner do
   ## The return to a stage (choice 10)
 
   # A return while the stage's runs returned the work item fewer times than its limit;
-  # else the escalation.
-  defp return_or_escalate(stage, position, %{"stage" => stage_id} = key, points, facts) do
+  # else the escalation. `asked` is the `go_back` points of a run in a loop, none outside
+  # one: where the stage's open findings take the place of the verdict's points, they come
+  # first, so a person reads why the run asked to go back.
+  defp return_or_escalate(stage, position, key, points, facts, asked \\ []) do
+    %{"stage" => stage_id} = key
     returns = Map.get(facts, :returns, 0)
 
     findings =
       case open_findings(facts) do
         [] -> points || []
-        open -> Points.findings(open)
+        open -> asked ++ Points.findings(open)
       end
 
     cond do
@@ -1007,12 +1035,23 @@ defmodule Apiary.Stages.Runner do
   defp leave(position, stage_id),
     do: %{state: :done, position: position, actions: [{:return, stage_id}]}
 
-  # return_key/3 is the return key of the workflow entry at `position`, outside a loop,
-  # where its stage is one of the earlier stages (`facts.earlier`) or `stage`; nil
-  # otherwise. `Apiary.Processes.validate/1` returns an error for a key in a loop's body and
-  # for a key to a later stage.
+  # return_key/3 is the return key of the workflow entry at `position`: outside a loop,
+  # where its stage is one of the earlier stages (`facts.earlier`) or `stage`; in a loop,
+  # where its stage is `stage`; nil otherwise. `Apiary.Processes.validate/1` returns an
+  # error for a key to a later stage, and for a key in a loop's body to another stage.
   @doc false
   @spec return_key(map, position | nil, facts) :: map | nil
+  def return_key(stage, %{entry: _index, loop_entry: loop_entry} = position, _facts)
+      when is_integer(loop_entry) do
+    case entry_at(stage, position) do
+      %{"workflow" => _name, "return" => %{"stage" => stage_id} = key} ->
+        if stage_id == stage["id"], do: key
+
+      _other ->
+        nil
+    end
+  end
+
   def return_key(stage, %{entry: index, loop_entry: nil}, facts) do
     case Enum.at(sequence(stage), index) do
       %{"workflow" => _name, "return" => %{"stage" => stage_id} = key} ->

@@ -102,7 +102,8 @@ defmodule ApiaryWeb.StagesLive.Draft do
     %{stage | "sequence" => stage["sequence"] ++ [loop]}
   end
 
-  # Removes the loop at `at` and keeps its workflows in its place, in order. The loop's
+  # Removes the loop at `at` and keeps its workflows in its place, in order, each with its
+  # return key, which is then a return outside a loop. The loop's
   # `when` and `unless` move onto each workflow, so they run on the tracks the loop ran on;
   # a loop with such a condition and a workflow that has a condition already stays
   # (`loop_blocker/2`).
@@ -271,8 +272,8 @@ defmodule ApiaryWeb.StagesLive.Draft do
 
   defp merge_entry(entry, _p), do: entry
 
-  # An entry's return key (choice 10), from the fields of its fold, which an entry outside
-  # a loop has in a stage with an earlier stage (`ApiaryWeb.StagesLive.Inspector`): "Do
+  # An entry's return key (choice 10), from the fields of its fold, which every workflow
+  # has, in a loop too (`ApiaryWeb.StagesLive.Inspector`): "Do
   # not return", sent as "", removes the key; a stage sets its `stage`, and makes the key
   # for an entry with none, with the default limit; "Returns at most" from 1 to 10 sets
   # its `limit`, which the key leaves out while it is the default. A number outside 1 to

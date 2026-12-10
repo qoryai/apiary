@@ -244,6 +244,86 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
       refute Jason.encode!(build) =~ "Runs on"
     end
 
+    test "a workflow in a loop with a return to its stage has the line, by its place in the loop" do
+      id = fn name -> Enum.find(document()["stages"], &(&1["name"] == name))["id"] end
+
+      looped = fn key ->
+        Draft.update_stage(document(), id.("Verify"), fn stage ->
+          Map.put(stage, "sequence", [
+            %{
+              "loop" => %{
+                "rounds" => 3,
+                "body" => [
+                  %{"workflow" => "capture-demos"},
+                  Map.merge(%{"workflow" => "verify-a-ticket"}, key)
+                ]
+              }
+            }
+          ])
+        end)
+      end
+
+      verify = laned(looped.(%{"return" => %{"stage" => id.("Verify"), "limit" => 1}}), "Verify")
+
+      assert verify.lanes == [
+               %{
+                 tracks: nil,
+                 sequence: [
+                   %{
+                     loop: "at most 3 rounds",
+                     workflows: ["capture-demos", "verify-a-ticket"],
+                     returns: [nil, "Returns to this stage, from the start, at most 1 time"],
+                     spoken_returns: [
+                       nil,
+                       "verify-a-ticket returns to this stage, from the start, at most 1 time"
+                     ]
+                   }
+                 ]
+               }
+             ]
+
+      assert verify.label =~
+               "Verify. a loop of capture-demos, verify-a-ticket, at most 3 rounds. " <>
+                 "verify-a-ticket returns to this stage, from the start, at most 1 time. "
+
+      # With a return on both workflows, the label names the workflow of each; the lines
+      # under the workflows do not.
+      both =
+        document()
+        |> Draft.update_stage(id.("Verify"), fn stage ->
+          body =
+            for {name, limit} <- [{"capture-demos", 1}, {"verify-a-ticket", 2}] do
+              %{"workflow" => name, "return" => %{"stage" => id.("Verify"), "limit" => limit}}
+            end
+
+          Map.put(stage, "sequence", [%{"loop" => %{"rounds" => 3, "body" => body}}])
+        end)
+        |> laned("Verify")
+
+      assert [%{sequence: [%{returns: lines}]}] = both.lanes
+
+      assert lines == [
+               "Returns to this stage, from the start, at most 1 time",
+               "Returns to this stage, from the start, at most 2 times"
+             ]
+
+      assert both.label =~
+               "Verify. a loop of capture-demos, verify-a-ticket, at most 3 rounds. " <>
+                 "capture-demos returns to this stage, from the start, at most 1 time. " <>
+                 "verify-a-ticket returns to this stage, from the start, at most 2 times. "
+
+      # A loop with no return, and one whose key is to another stage, which a save
+      # refuses, have no line.
+      for key <- [%{}, %{"return" => %{"stage" => id.("Build")}}] do
+        assert [%{sequence: [step]}] = laned(looped.(key), "Verify").lanes
+
+        assert step == %{
+                 loop: "at most 3 rounds",
+                 workflows: ["capture-demos", "verify-a-ticket"]
+               }
+      end
+    end
+
     test "tracks with the same steps share one lane, headed with both names" do
       assert [%{tracks: "Standard and Fast track", sequence: [%{workflow: "capture-demos"}]}] =
                laned("Verify").lanes

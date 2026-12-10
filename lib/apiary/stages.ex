@@ -4442,9 +4442,10 @@ defmodule Apiary.Stages do
 
   # The run whose end returned the work item to the stage `stage_id` keeps it, with the
   # sequence position `entry` of the workflow entry that returned it, so the stage runner
-  # counts each entry's returns (`returns/2`). A session of a shared run returns at its
-  # entry, which is not the run's `stage_entry`. A person's Request changes has no run,
-  # and counts none.
+  # counts each entry's returns (`returns/3`). A session of a shared run returns at its
+  # entry, which is not the run's `stage_entry`. A return from a loop's body keeps the
+  # loop's position; the body's entry is read from the run (`returned_places/1`). A
+  # person's Request changes has no run, and counts none.
   defp returned!(nil, _stage_id, _entry), do: :ok
 
   defp returned!(run_id, stage_id, entry) do
@@ -5284,30 +5285,66 @@ defmodule Apiary.Stages do
   end
 
   # The runs of `stage` in the work item's take in that the workflow entry at the work
-  # item's position returned (`returned!/3`); 0 at an entry with no return key. A run
+  # item's position returned (`returned!/3`), outside a loop or in a loop's body; 0 at an
+  # entry with no return key. A run
   # counts where its entry, in the process version it ran under, holds the workflow of the
   # work item's entry: the same entry under `version`, and the same workflow under another
   # version, so a workflow that a version moved keeps its count and another workflow at
-  # its old place starts from 0. Only the returns after the newest escalation of the stage
+  # its old place starts from 0. In a loop's body the entry is the body's entry: two
+  # entries of one loop count apart (`returned_places/1`). Only the returns after the
+  # newest escalation of the stage
   # that a member resolved in the take in count (`answered_at/2`): after an answer, the
   # entry has its full limit again.
   defp returns(work_item, version, stage) do
-    with %{entry: entry, loop_entry: nil} <- position(work_item),
+    with %{entry: entry, loop_entry: loop_entry} <- position(work_item),
          true <- work_item.stage_id == stage["id"],
-         %{"return" => %{}, "workflow" => workflow} <- Enum.at(stage["sequence"] || [], entry) do
+         %{"return" => %{}, "workflow" => workflow} <- placed_entry(stage, entry, loop_entry) do
       from(d in DispatchRun,
         where: d.work_item_id == ^work_item.id and d.take_in == ^work_item.take_in,
         where: d.stage_id == ^stage["id"] and not is_nil(d.returned_entry),
-        select: {d.process_version_id, d.returned_entry}
+        select: {d.id, d.process_version_id, d.returned_entry, d.loop_entry}
       )
       |> after_answer(answered_at(work_item, stage))
       |> Repo.all()
-      |> Enum.frequencies()
-      |> Enum.sum_by(fn {{version_id, at}, count} ->
-        if returned_from?(version_id, at, version, stage, entry, workflow), do: count, else: 0
+      |> returned_places()
+      |> Enum.count(fn {version_id, at, loop_at} ->
+        returned_from?(version_id, {at, loop_at}, version, stage, {entry, loop_entry}, workflow)
       end)
     else
       _other -> 0
+    end
+  end
+
+  # Where each returning run returned, `{process_version_id, entry, loop_entry}`, from the
+  # rows `{id, process_version_id, returned_entry, loop_entry}` of `returns/3`. The run
+  # keeps the sequence position (`returned_entry`); the place in a loop's body, nil outside
+  # one, is that of the session a shared run ended in (`Apiary.Stages.Session`), which is
+  # the session that returned, and of the run for any other run, which ran one entry.
+  defp returned_places(rows) do
+    ids = for {id, _version_id, _at, _loop_at} <- rows, do: id
+
+    ended_in =
+      from(s in Session,
+        where: s.dispatch_run_id in ^ids,
+        distinct: s.dispatch_run_id,
+        order_by: [asc: s.dispatch_run_id, desc: s.sequence],
+        select: {s.dispatch_run_id, s.loop_entry}
+      )
+      |> Repo.all()
+      |> Map.new()
+
+    for {id, version_id, at, loop_at} <- rows,
+        do: {version_id, at, Map.get(ended_in, id, loop_at)}
+  end
+
+  # The workflow entry of `stage` at the sequence position `at` and, in a loop, the body
+  # position `loop_at`; nil where the stage has a loop at `at` and `loop_at` is nil, or a
+  # workflow there and `loop_at` is a number.
+  defp placed_entry(stage, at, loop_at) do
+    case {Enum.at((stage || %{})["sequence"] || [], at), loop_at} do
+      {%{"workflow" => _name} = entry, nil} -> entry
+      {%{"loop" => %{"body" => body}}, j} when is_integer(j) -> Enum.at(body, j)
+      _other -> nil
     end
   end
 
@@ -5326,15 +5363,18 @@ defmodule Apiary.Stages do
     |> Repo.one()
   end
 
-  defp returned_from?(version_id, at, version, stage, entry, workflow) do
+  defp returned_from?(version_id, {at, loop_at} = place, version, stage, entry, workflow) do
     case recorded_version(version_id, version) do
-      %{id: id} when id == version.id -> at == entry
-      recorded -> match?(%{"workflow" => ^workflow}, entry_at(recorded, stage["id"], at))
+      %{id: id} when id == version.id ->
+        place == entry
+
+      recorded ->
+        match?(
+          %{"workflow" => ^workflow},
+          placed_entry(Processes.stage(recorded, stage["id"]), at, loop_at)
+        )
     end
   end
-
-  defp entry_at(version, stage_id, at),
-    do: Enum.at((Processes.stage(version, stage_id) || %{})["sequence"] || [], at)
 
   # The stage's workflows that hold it back: with a snapshot of the names the workspace's
   # harness listed, each that is in neither it nor the declarations
@@ -6287,10 +6327,11 @@ defmodule Apiary.Stages do
   # `%{stage_id:, by:, at:, findings:}`, `by` the member's account id, `at` when the member
   # accepted it, and `findings` the `text` of each point of the verdict that the
   # escalation's run pushed last before the escalation, in the verdict's order, where that
-  # verdict is `changes-requested`. A shared run pushes a verdict each round, so the newest
-  # before the escalation is the one that reached the limit. `findings` is empty where that
-  # verdict is missing, cannot be read, or is another verdict: a round limit reached by
-  # failed checks after a `passed` verdict has no findings to accept.
+  # verdict is `changes-requested`, a `go_back` point included, as the round limit's point
+  # counts it (`Apiary.Stages.Runner`). A shared run pushes a verdict each round, so the
+  # newest before the escalation is the one that reached the limit. `findings` is empty
+  # where that verdict is missing, cannot be read, or is another verdict: a round limit
+  # reached by failed checks after a `passed` verdict has no findings to accept.
   @doc false
   @spec accepted_findings(WorkItem.t(), [String.t()]) :: [
           %{
@@ -6445,11 +6486,12 @@ defmodule Apiary.Stages do
     }
   end
 
-  # The stage that the return key at the work item's entry is set to (choice 10), for an
+  # The stage that the return key at the work item's entry, outside a loop or in a loop's
+  # body, is set to (choice 10), for an
   # escalation at the return limit, so Move back offers that stage first; nil otherwise.
-  defp return_to(%Escalation{cause: :return_limit}, %WorkItem{stage_entry: entry}, stage)
+  defp return_to(%Escalation{cause: :return_limit}, %WorkItem{stage_entry: entry} = w, stage)
        when is_integer(entry) do
-    case Enum.at(stage["sequence"] || [], entry) do
+    case placed_entry(stage, entry, w.loop_entry) do
       %{"return" => %{"stage" => stage_id}} -> stage_id
       _other -> nil
     end

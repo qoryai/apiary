@@ -318,8 +318,9 @@ Returns `200` with the work item snapshot:
   that version. The key `from` is present on these entries, and no approval lists such
   a version, unless it has a `decision`: then it is a change.
 - After a run of a stage returns the work item to an earlier stage or to the same stage (the
-  `return` key of a workflow entry), or a member picks **Move back** on an escalation of a
-  run, `inputs` ends with the newest `verdict` and then the newest
+  `return` key of a workflow entry; in a loop, a run returns it to the same stage with a
+  `go_back` point, [POST verdict](#post-verdict)), or a member picks **Move back** on an
+  escalation of a run, `inputs` ends with the newest `verdict` and then the newest
   `verification` that the returning or escalated run made, in any of its sessions or
   before a pause that it continues, each as
   `{"type": "verdict", "required": false, "version": {"id": "av_...", "number": 2},
@@ -995,8 +996,8 @@ The body, at most 64 KiB:
   the work item. An open finding with `severity` `needs-approval` never refuses it.
 - `points`: what is wrong or missing, 1 to 20 points. With `escalate`, points are
   required, and a person reads them when the stage escalates. With `changes-requested`,
-  points are optional, and each point's `action` is `run_again`; the verdict's page shows
-  them as it shows every other member of the file. If a `changes-requested` verdict with
+  points are optional, and each point's `action` is `run_again` or `go_back`; the verdict's
+  page shows them as it shows every other member of the file. If a `changes-requested` verdict with
   points ends the last round of a loop, the stage escalates at its round limit with one
   point. Its text is "3 of 3 rounds ran, and 2 review findings are still open." followed
   by the `text` of each point, each followed by the point's `fix` where it has one, with a
@@ -1021,7 +1022,9 @@ The body, at most 64 KiB:
   than one sentence and can be longer than 500 characters. With `passed`, a verdict has none.
   Each point has `text`, one plain sentence on one line of 1 to 500 characters that
   states what is wrong, with no action, and `action`: `answer`, with `question`, the id of
-  an open question, or `run_again`, without `question`. A `run_again` point may also have
+  an open question, or `run_again`, without `question`, or `go_back`, without `question`
+  and only with `changes-requested`. An `answer` point comes only with `escalate`. A
+  `run_again` or `go_back` point may also have
   `fix`, one plain sentence on one line of 1 to 500 characters that states what a person
   does about it; an `answer` point has no `fix`. For an escalation, the work item page
   adds "Answer question 4." after an `answer` point, and a point's `fix` after a
@@ -1030,6 +1033,22 @@ The body, at most 64 KiB:
   (`priv/schemas/artifacts/verdict.schema.json`).
   That file is the source of the schema, and qory keeps a byte copy of it at
   `contracts/harness/v1/verdict.schema.json`.
+  A `go_back` point asks for the stage of the run to start again at its first entry. It
+  acts where the entry of the run is in a loop and has `return` in the process: a
+  `changes-requested` verdict with at least one `go_back` point then returns the work item
+  to the first entry of the stage, from any workflow of the loop and in any round. The run
+  ends, a shared run too, and a new run starts at the first entry that runs; each loop
+  starts at round 1; and the next run's `inputs` list the verdict with `"from": "return"`
+  ([GET work-item](#get-work-item)). The return meets `{feedback: new}`. The returns of each entry
+  count against the `limit` of its `return`, 2 by default. At the limit the stage
+  escalates with the count of returns, then the verdict's points; where the stage owns
+  open findings, the verdict's `go_back` points follow the count, and then a point for
+  each finding. A `changes-requested` verdict with no `go_back` point runs the loop's next
+  workflow or round, and so does a `go_back` point of an entry with no `return`: there a
+  `go_back` point counts as a `run_again` point, also in the round limit's point where
+  the verdict ends the last round of the loop. Outside a loop an
+  entry with `return` returns on every `changes-requested`, whatever the actions of its
+  points.
 - `track`: optional, for any verdict. The track the run proposes for the work item:
   `id`, the id of a track that the gate of the run's stage offers, and `reason`, why, in
   one sentence on one line of 1 to 300 characters. Both are required when `track` is

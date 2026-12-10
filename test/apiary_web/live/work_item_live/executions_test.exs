@@ -975,6 +975,77 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
                ~w(plan-the-build write-acceptance-checks implement-changes review-changes)
     end
 
+    # Build's loop with `body`, each entry with a return to Build.
+    defp returning_loop!(scope, body) do
+      saved!(scope, fn document ->
+        stages =
+          Enum.map(document["stages"], fn
+            %{"id" => @build, "sequence" => sequence} = stage ->
+              loop = %{"loop" => %{"rounds" => 3, "body" => body}}
+              %{stage | "sequence" => List.replace_at(sequence, -1, loop)}
+
+            stage ->
+              stage
+          end)
+
+        %{document | "stages" => stages}
+      end)
+    end
+
+    test "a hidden workflow of a loop takes its return line and its sentence with it", %{
+      conn: conn,
+      scope: scope
+    } do
+      returning_loop!(scope, [
+        %{"workflow" => "implement-changes", "return" => %{"stage" => @build, "limit" => 1}},
+        %{
+          "workflow" => "review-changes",
+          "when" => %{"input" => "demo-scenarios"},
+          "return" => %{"stage" => @build, "limit" => 2}
+        }
+      ])
+
+      view = executions(conn, scope, at_gate!(scope).number)
+      loop = loop(view, "Build")
+
+      # The line of the workflow shown stays, one line for each workflow.
+      assert loop["workflows"] == ["implement-changes"]
+      assert loop["returns"] == ["Returns to this stage, from the start, at most 1 time"]
+
+      label = card(view, "Build")["label"]
+
+      assert label =~
+               "a loop of implement-changes, at most 3 rounds. " <>
+                 "implement-changes returns to this stage, from the start, at most 1 time. "
+
+      refute label =~ "review-changes"
+    end
+
+    test "a loop whose only returning workflow is hidden has no return line", %{
+      conn: conn,
+      scope: scope
+    } do
+      returning_loop!(scope, [
+        %{"workflow" => "implement-changes"},
+        %{
+          "workflow" => "review-changes",
+          "when" => %{"input" => "demo-scenarios"},
+          "return" => %{"stage" => @build, "limit" => 2}
+        }
+      ])
+
+      view = executions(conn, scope, at_gate!(scope).number)
+      loop = loop(view, "Build")
+
+      assert loop["workflows"] == ["implement-changes"]
+      refute Map.has_key?(loop, "returns")
+      refute Map.has_key?(loop, "spoken_returns")
+
+      label = card(view, "Build")["label"]
+      assert label =~ "a loop of implement-changes, at most 3 rounds. "
+      refute label =~ "returns to this stage"
+    end
+
     test "reads Not reached yet in a later stage once its condition is met", %{
       conn: conn,
       scope: scope

@@ -1803,6 +1803,92 @@ defmodule Apiary.Stages.SharedRunTest do
     assert escalations(work_item) == []
   end
 
+  test "a go-back from a session in a loop ends the shared run and starts the stage's " <>
+         "first entry in a new run, and each entry of the loop counts its returns",
+       %{scope: scope} do
+    key = %{"return" => %{"stage" => @build, "limit" => 1}}
+
+    body = [
+      %{"workflow" => "plan-the-build"},
+      Map.merge(%{"workflow" => "write-acceptance-checks"}, key),
+      Map.merge(%{"workflow" => "review-changes"}, key)
+    ]
+
+    save_after_plan!(scope, build([loop(body)]))
+
+    go_back = fn run ->
+      {:ok, _version} =
+        Stages.Artifacts.push_json(
+          {:run, run},
+          Repo.get!(WorkItem, run.work_item_id),
+          "verdict",
+          %{
+            "verdict" => "changes-requested",
+            "points" => [%{"text" => "Criterion 2 cannot be met.", "action" => "go_back"}]
+          },
+          stage_id: run.stage_id
+        )
+
+      :ok
+    end
+
+    claimed = fn work_item ->
+      run = newest_run(work_item)
+      walk!(run, :read)
+      claim!(run)
+    end
+
+    {work_item, run} = at_build!(scope)
+
+    # write-acceptance-checks, the second session, asks to go back: the run ends.
+    :ok = verdict!(run, "changes-requested")
+    assert {:session, %{workflow: "write-acceptance-checks"}} = report(run, 1)
+    :ok = go_back.(run)
+    assert report(run, 2) == :end
+
+    assert %DispatchRun{returned_to: @build, returned_entry: 0} = Repo.get!(DispatchRun, run.id)
+
+    assert %WorkItem{
+             stage_id: @build,
+             stage_state: :running,
+             stage_entry: 0,
+             loop_entry: 0,
+             stage_round: 1
+           } = reload(work_item)
+
+    assert %DispatchRun{workflow: "plan-the-build", stage_entry: 0, round: 1} =
+             second = newest_run(work_item)
+
+    assert second.id != run.id
+    assert escalations(work_item) == []
+
+    # review-changes, the third session of the new run, goes back under its limit of 1,
+    # though a run of the loop returned once.
+    second = claimed.(work_item)
+    :ok = verdict!(second, "changes-requested")
+    assert {:session, %{workflow: "write-acceptance-checks"}} = report(second, 1)
+    :ok = verdict!(second, "changes-requested")
+    assert {:session, %{workflow: "review-changes"}} = report(second, 2)
+    :ok = go_back.(second)
+    assert report(second, 3) == :end
+    assert escalations(work_item) == []
+    assert %DispatchRun{workflow: "plan-the-build"} = third = newest_run(work_item)
+    assert third.id != second.id
+
+    # write-acceptance-checks is at its limit of 1 by the first run's return.
+    third = claimed.(work_item)
+    :ok = verdict!(third, "changes-requested")
+    assert {:session, %{workflow: "write-acceptance-checks"}} = report(third, 1)
+    :ok = go_back.(third)
+    assert report(third, 2) == :end
+
+    assert [%Escalation{cause: :return_limit, points: [limit, asked]}] = escalations(work_item)
+    assert limit["text"] == "Went back 1 time, the limit."
+    assert asked["action"] == "go_back"
+    assert %WorkItem{stage_state: :escalated, stage_entry: 0, loop_entry: 1} = reload(work_item)
+    assert newest_run(work_item).id == third.id
+  end
+
   test "after a return of a shared run, Build lists the verdict and the verification that " <>
          "any session of that run made",
        %{scope: scope} do

@@ -44,7 +44,8 @@ defmodule ApiaryWeb.StagesLive.Words do
   # nil, of the steps that run while no track is chosen.
   #
   # A step is a workflow, with `returns`, the line of its return to an earlier stage, where
-  # it has one; or a loop, with its label and its workflows. Text only. Only a condition on
+  # it has one; or a loop, with its label, its workflows and their returns
+  # (`put_loop_returns/3`). Text only. Only a condition on
   # a track decides a lane's steps, as `Apiary.Stages.Runner.unmet/3` reads it: a step with
   # a condition on an input is in every lane.
   @doc false
@@ -84,7 +85,7 @@ defmodule ApiaryWeb.StagesLive.Words do
 
   # An entry with a "key", as a work item's Executions tab sets it, keeps it: a step's
   # `key`, and a loop's `keys`, one for each of its workflows.
-  defp step(%{"loop" => %{"rounds" => rounds, "body" => body}}, _stage, _doc, track) do
+  defp step(%{"loop" => %{"rounds" => rounds, "body" => body}}, stage, _doc, track) do
     case for(entry <- body, on_track?(entry, track), do: entry) do
       [] ->
         nil
@@ -97,6 +98,7 @@ defmodule ApiaryWeb.StagesLive.Words do
             ),
           workflows: Enum.map(entries, &to_string(&1["workflow"]))
         }
+        |> put_loop_returns(entries, stage)
         |> put_keys(entries)
     end
   end
@@ -127,6 +129,40 @@ defmodule ApiaryWeb.StagesLive.Words do
 
   defp track_held?(_condition, _track, _negated), do: false
 
+  # A loop's `returns`: the line of each of its workflows with a return to `stage`, the
+  # workflow's stage, nil for a workflow with none; no key where no workflow has one. A key
+  # to another stage has no line: the editor shows it as an error. With `returns` comes
+  # `spoken_returns`, the same lines as the card's label reads them, each a sentence that
+  # names its workflow: under a workflow the line needs no name, in the label it does.
+  defp put_loop_returns(map, entries, stage) do
+    limits =
+      for entry <- entries do
+        case entry["return"] do
+          %{"stage" => id} = key -> if id == stage["id"], do: Runner.returns_limit(key)
+          _none -> nil
+        end
+      end
+
+    if Enum.any?(limits) do
+      spoken =
+        for {entry, limit} <- Enum.zip(entries, limits) do
+          limit &&
+            ngettext(
+              "%{workflow} returns to this stage, from the start, at most %{count} time",
+              "%{workflow} returns to this stage, from the start, at most %{count} times",
+              limit,
+              workflow: to_string(entry["workflow"])
+            )
+        end
+
+      map
+      |> Map.put(:returns, Enum.map(limits, &(&1 && card_return(:this_stage, &1))))
+      |> Map.put(:spoken_returns, spoken)
+    else
+      map
+    end
+  end
+
   defp put_returns(map, nil), do: map
   defp put_returns(map, {name, limit}), do: Map.put(map, :returns, card_return(name, limit))
 
@@ -146,7 +182,8 @@ defmodule ApiaryWeb.StagesLive.Words do
 
   defp earlier_return(_entry, _stage, _doc), do: nil
 
-  # The line under a workflow on its card, and in the card's label.
+  # The line under a workflow on its card, and in the card's label for a workflow outside
+  # a loop.
   defp card_return(:this_stage, limit),
     do:
       ngettext(
@@ -319,11 +356,16 @@ defmodule ApiaryWeb.StagesLive.Words do
 
   defp steps_label(steps) do
     Enum.map_join(steps, ". ", fn
-      %{loop: loop, workflows: names} ->
-        gettext("a loop of %{workflows}, %{rounds}",
-          workflows: Enum.join(names, ", "),
-          rounds: loop
-        )
+      # The loop with its rounds, then the return of each of its workflows, each a sentence
+      # that names its workflow (`spoken_returns`).
+      %{loop: loop, workflows: names} = step ->
+        text =
+          gettext("a loop of %{workflows}, %{rounds}",
+            workflows: Enum.join(names, ", "),
+            rounds: loop
+          )
+
+        Enum.join([text | Enum.filter(Map.get(step, :spoken_returns) || [], & &1)], ". ")
 
       %{workflow: name} = step ->
         with_returns(name, step)
@@ -875,6 +917,9 @@ defmodule ApiaryWeb.StagesLive.Words do
       error == :return_not_earlier ->
         return_refused()
 
+      error == :return_in_loop_other_stage ->
+        loop_return_refused()
+
       field == "name" ->
         gettext("Give every stage a name of 1 to 60 characters.")
 
@@ -1053,6 +1098,11 @@ defmodule ApiaryWeb.StagesLive.Words do
   # 10): in the return field, and for a save that fails.
   @doc false
   def return_refused, do: gettext("Pick this stage or an earlier one.")
+
+  # A return key of a workflow in a loop that is set to another stage than the workflow's:
+  # in the return field, and for a save that fails.
+  @doc false
+  def loop_return_refused, do: gettext("In a loop, pick this stage or Do not return.")
 
   # A refusal that means the page was behind the versions: a trial dropped or made current
   # in another tab or by another person, or a version gone.

@@ -110,7 +110,7 @@
           "enum": ["read", "write-no-push"]
         },
         "return": {
-          "description": "Outside a loop only. When a run of the entry ends changes-requested, the work item enters the stage `stage`, an earlier stage or the entry's stage, at its first entry. Qory Apiary counts these returns; the run after `limit` returns escalates to a member. Request changes at the gate of the entry's stage also enters `stage` at its first entry, where `stage` is an earlier stage, and counts no return.",
+          "description": "Outside a loop: when a run of the entry ends changes-requested, the work item enters the stage `stage`, an earlier stage or the entry's stage, at its first entry. In a loop: `stage` is the entry's stage, and the work item enters it at its first entry when a run of the entry ends changes-requested with a point whose action is go_back; any other changes-requested runs the next workflow of the loop. Qory Apiary counts the returns of each entry; the run after `limit` returns escalates to a member. Request changes at the gate of the entry's stage also enters `stage` at its first entry, where `stage` is an earlier stage, and counts no return.",
           "type": "object",
           "required": ["stage"],
           "properties": {
@@ -147,12 +147,12 @@
           "properties": {
             "rounds": {"type": "integer", "minimum": 1, "maximum": 10},
             "body": {
-              "description": "Workflow entries only, with no return: loops do not nest.",
+              "description": "Workflow entries only: loops do not nest. The `return` of an entry is to the entry's stage.",
               "type": "array",
               "minItems": 1,
               "maxItems": 10,
               "items": {
-                "allOf": [{"$ref": "#/$defs/workflow_entry"}, {"not": {"required": ["return"]}}],
+                "$ref": "#/$defs/workflow_entry",
                 "properties": {"first_attempt": false}
               }
             }

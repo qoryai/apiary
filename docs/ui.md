@@ -3171,7 +3171,10 @@ Executions tab use it.
   where it has one (14 px, muted, plain text with its line breaks, wrapped and cut to
   three lines, in full in its title and in the inspector's Description field), its
   workflows and loops (16 px; a loop is a dashed box inside the card, labelled with its
-  rounds), its gate line and its alert lines, joined to the next card by an arrow. The
+  rounds), its gate line and its alert lines, joined to the next card by an arrow. A
+  workflow with a return has one line under its name (13 px, muted), in a loop too:
+  "Returns to Build, at most 2 times", or "Returns to this stage, from the start, at most
+  2 times". The
   cards are drawn at zoom 1; a pinch or the zoom buttons zoom from 0.75 to 1.5. You
   reach stages out of view by scrolling the canvas; there is no "more" control.
 - **Edit mode** (`mode={:edit}`): a "+" above the first card, between two cards and below
@@ -3247,6 +3250,18 @@ Executions tab use it.
   list has no Access line; its row has the mark "Not in the harness". A workflow the harness
   lists with no access level that Qory Apiary knows has no Access line either. The form
   writes no `access`, and a save keeps the entry's. Workspace types has no Access line.
+  The last line of a workflow is its return, in a `<details>` too: "On changes requested:
+  do not return" for a workflow with none. Its select, **On changes requested, return
+  to**, offers **Do not return**, each earlier stage by name and **This stage, from the
+  start**; with a stage picked, the fold has **Returns at most**, 1 to 10, and the line
+  "At the third return, Qory Apiary escalates to a member." A workflow in a loop has the
+  same fold. Its run returns only when it asks to go back, so its select, **On a request
+  to go back, return to**, offers only **Do not return** and **This stage, from the
+  start**, and its line reads "On a request to go back: do not return" or "On a request
+  to go back: return to this stage, from the start, at most 2 returns". A return in a
+  loop to another stage shows "In a loop, pick this stage or Do not return." on the line
+  and for a save. **Remove loop** keeps a workflow's
+  return, which is then a return outside a loop.
 
 ## A stage's tab
 

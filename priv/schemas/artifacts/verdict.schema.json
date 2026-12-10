@@ -2,14 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://qory.dev/contracts/harness/v1/verdict.schema.json",
   "title": "The verdict format, version 1",
-  "description": "A run's verdict on the work of its round: the file of a version of the artifact type verdict, which qory run verdict stores. passed: the work meets the bar. changes-requested: the work needs another round. escalate: a person must act, and points lists what is wrong or missing and what the person can do. changes-requested may have points too, each a run_again point: what is wrong or missing, for the next round. A verdict of any kind may have a track: the track the run proposes for the work item, where the gate of the run's stage offers tracks. A track the gate does not offer is rejected with 422. A verdict of any kind may also have full_suite: the result of the run of the full test suite, as the run reports it. The question of an answer point is open in the work item's newest questions version, which a JSON Schema cannot check. No object has a member this schema does not define.",
+  "description": "A run's verdict on the work of its round: the file of a version of the artifact type verdict, which qory run verdict stores. passed: the work meets the bar. changes-requested: the work needs another round. escalate: a person must act, and points lists what is wrong or missing and what the person can do. changes-requested may have points too, each a run_again point, what is wrong or missing, for the next round, or a go_back point, what the stage must do again from its first entry. A verdict of any kind may have a track: the track the run proposes for the work item, where the gate of the run's stage offers tracks. A track the gate does not offer is rejected with 422. A verdict of any kind may also have full_suite: the result of the run of the full test suite, as the run reports it. The question of an answer point is open in the work item's newest questions version, which a JSON Schema cannot check. No object has a member this schema does not define.",
   "type": "object",
   "required": ["verdict"],
   "additionalProperties": false,
   "properties": {
     "verdict": {"description": "passed, changes-requested or escalate.", "enum": ["passed", "changes-requested", "escalate"]},
     "points": {
-      "description": "What is wrong or missing, 1 to 20 points: required when verdict is escalate, optional when verdict is changes-requested, where each point has action run_again, and absent when verdict is passed.",
+      "description": "What is wrong or missing, 1 to 20 points: required when verdict is escalate, optional when verdict is changes-requested, where each point has action run_again or go_back, and absent when verdict is passed.",
       "type": "array",
       "minItems": 1,
       "maxItems": 20,
@@ -21,11 +21,11 @@
   "allOf": [
     {
       "if": {"required": ["verdict"], "properties": {"verdict": {"const": "escalate"}}},
-      "then": {"required": ["points"]}
+      "then": {"required": ["points"], "properties": {"points": {"items": {"properties": {"action": {"enum": ["answer", "run_again"]}}}}}}
     },
     {
       "if": {"required": ["verdict"], "properties": {"verdict": {"const": "changes-requested"}}},
-      "then": {"properties": {"points": {"items": {"properties": {"action": {"const": "run_again"}}}}}}
+      "then": {"properties": {"points": {"items": {"properties": {"action": {"enum": ["run_again", "go_back"]}}}}}}
     },
     {
       "if": {"required": ["verdict"], "properties": {"verdict": {"const": "passed"}}},
@@ -74,15 +74,15 @@
       "maximum": 1000000000
     },
     "point": {
-      "description": "One point: what is wrong or missing and its action. question is required when action is answer, and absent when action is run_again. fix is optional when action is run_again, and absent when action is answer. An answer point comes only with escalate.",
+      "description": "One point: what is wrong or missing and its action. question is required when action is answer, and absent when action is run_again or go_back. fix is optional when action is run_again or go_back, and absent when action is answer. An answer point comes only with escalate, and a go_back point only with changes-requested.",
       "type": "object",
       "required": ["text", "action"],
       "additionalProperties": false,
       "properties": {
         "text": {"description": "What is wrong or missing, in one plain sentence on one line, 1 to 500 characters, with no action and no question id: Qory Apiary adds the action from action.", "$ref": "#/$defs/line", "minLength": 1, "maxLength": 500},
-        "action": {"description": "answer: a person answers the question in question, only with escalate. run_again: another round runs; with escalate, a person runs it.", "enum": ["answer", "run_again"]},
+        "action": {"description": "answer: a person answers the question in question, only with escalate. run_again: another round runs; with escalate, a person runs it. go_back: the stage starts again at its first entry, where the entry of the run has return in the process; where it has none, the point counts as run_again. Only with changes-requested.", "enum": ["answer", "run_again", "go_back"]},
         "question": {"description": "The id of an open question in the work item's newest questions version, in the id form of questions.schema.json: 1 to 32 lower-case letters, digits and hyphens, such as q1.", "type": "string", "pattern": "^[a-z0-9-]{1,32}$"},
-        "fix": {"description": "What a person does to fix it, in one plain sentence on one line, 1 to 500 characters: Qory Apiary shows it in place of the sentence of the action run_again.", "$ref": "#/$defs/line", "minLength": 1, "maxLength": 500}
+        "fix": {"description": "What a person does to fix it, in one plain sentence on one line, 1 to 500 characters: Qory Apiary shows it after the text of the point.", "$ref": "#/$defs/line", "minLength": 1, "maxLength": 500}
       },
       "if": {"required": ["action"], "properties": {"action": {"const": "answer"}}},
       "then": {"required": ["question"], "properties": {"fix": false}},
