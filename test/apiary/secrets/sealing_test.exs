@@ -375,16 +375,27 @@ defmodule Apiary.Secrets.SealingTest do
             %{forge | "apply" => [%{item | "paths" => ["/a*b"]}]},
             %{forge | "apply" => [%{item | "paths" => ["/a", "/a"]}]},
             %{forge | "apply" => [%{item | "username" => "a:b"}]},
-            %{forge | "apply" => [Map.put(item, "push_ref", "qory/wi_01")]},
-            %{forge | "apply" => [Map.put(item, "push_ref", "refs/tags/v1")]},
-            %{forge | "apply" => [Map.put(item, "push_ref", "refs/heads/a b")]},
+            %{forge | "apply" => [Map.put(item, "push_refs", ["qory/wi_01"])]},
+            %{forge | "apply" => [Map.put(item, "push_refs", ["refs/tags/v1"])]},
+            %{forge | "apply" => [Map.put(item, "push_refs", ["refs/heads/a b"])]},
             %{
               forge
               | "apply" => [
-                  Map.put(item, "push_ref", "refs/heads/" <> String.duplicate("a", 245))
+                  Map.put(item, "push_refs", ["refs/heads/" <> String.duplicate("a", 245)])
                 ]
             },
-            %{forge | "apply" => [Map.put(item, "push_ref", nil)]},
+            %{forge | "apply" => [Map.put(item, "push_refs", nil)]},
+            %{forge | "apply" => [Map.put(item, "push_refs", "refs/heads/a")]},
+            %{forge | "apply" => [Map.put(item, "push_refs", [])]},
+            %{forge | "apply" => [Map.put(item, "push_refs", ["refs/heads/a", "refs/heads/a"])]},
+            %{forge | "apply" => [Map.put(item, "push_refs", ["refs/heads/a", "refs/tags/v1"])]},
+            %{forge | "apply" => [Map.put(item, "push_refs", ["refs/heads/a", nil])]},
+            %{
+              forge
+              | "apply" => [Map.put(item, "push_refs", for(n <- 1..65, do: "refs/heads/a#{n}"))]
+            },
+            # The member before `push_refs`.
+            %{forge | "apply" => [Map.put(item, "push_ref", "refs/heads/a")]},
             %{forge | "apply" => [Map.put(item, "methods", [])]},
             %{forge | "apply" => [Map.put(item, "methods", ["GET", "GET"])]},
             %{forge | "apply" => [Map.put(item, "methods", ["get"])]},
@@ -393,7 +404,7 @@ defmodule Apiary.Secrets.SealingTest do
             %{
               forge
               | "apply" => [
-                  Map.put(item, "push_ref", "refs/heads/" <> String.duplicate("e\u0301", 130))
+                  Map.put(item, "push_refs", ["refs/heads/" <> String.duplicate("e\u0301", 130)])
                 ]
             },
             %{forge | "apply" => [Map.put(item, "paths", ["/a{b"])]},
@@ -426,7 +437,10 @@ defmodule Apiary.Secrets.SealingTest do
               Map.put(@item, "paths", ["/example-org/app/pulls/{}", "/a/{}/b", "/{}*"])
             ]),
             Map.put(forge, "apply", [
-              Map.put(@item, "push_ref", "refs/heads/" <> String.duplicate("a", 244))
+              Map.put(@item, "push_refs", ["refs/heads/" <> String.duplicate("a", 244)])
+            ]),
+            Map.put(forge, "apply", [
+              Map.put(@item, "push_refs", for(n <- 1..64, do: "refs/heads/a#{n}"))
             ]),
             Map.merge(forge, %{
               "expires_at" => "2026-10-24T13:00:00Z",
@@ -510,10 +524,11 @@ defmodule Apiary.Secrets.SealingTest do
                  ~S("paths":["/example-org/app.git/*"]}]})
     end
 
-    test "writes an item's push_ref after its paths" do
+    test "writes an item's push_refs after its paths, in the order given" do
       plaintext = fixture_plaintext()
       [forge, model] = plaintext["values"]
-      item = Map.put(@item, "push_ref", "refs/heads/qory/wi_0123456789abcdef")
+      refs = ["refs/heads/qory/wi_0123456789abcdef", "refs/heads/feature/login"]
+      item = Map.put(@item, "push_refs", refs)
       forge = Map.put(forge, "apply", [item])
 
       assert {:ok, bytes} =
@@ -524,20 +539,21 @@ defmodule Apiary.Secrets.SealingTest do
 
       assert bytes =~
                ~S("paths":["/example-org/app.git/*"],) <>
-                 ~S("push_ref":"refs/heads/qory/wi_0123456789abcdef"}])
+                 ~S("push_refs":["refs/heads/qory/wi_0123456789abcdef",) <>
+                 ~S("refs/heads/feature/login"]}])
     end
 
     # shortcut: fixtures/sealed has no item with methods, so the expected bytes are what
     # Forager's `(sealed.Sealing).Plaintext` writes for this plaintext at the commit in
     # `.forager-contract-ref`; use the contract's vector once it has one with methods.
-    test "writes an item's methods after its paths and before its push_ref, as Forager does" do
+    test "writes an item's methods after its paths and before its push_refs, as Forager does" do
       plaintext = fixture_plaintext()
       [forge, model] = plaintext["values"]
 
       item =
         Map.merge(@item, %{
           "methods" => ["GET", "HEAD"],
-          "push_ref" => "refs/heads/qory/wi_0123456789abcdef"
+          "push_refs" => ["refs/heads/qory/wi_0123456789abcdef"]
         })
 
       forge = Map.put(forge, "apply", [item])
@@ -555,7 +571,7 @@ defmodule Apiary.Secrets.SealingTest do
                  ~S("expires_at":"2026-10-24T13:00:00Z","apply":[{"hosts":["git.example"],) <>
                  ~S("scheme":"basic","username":"x-access-token",) <>
                  ~S("paths":["/example-org/app.git/*"],"methods":["GET","HEAD"],) <>
-                 ~S("push_ref":"refs/heads/qory/wi_0123456789abcdef"}]},) <>
+                 ~S("push_refs":["refs/heads/qory/wi_0123456789abcdef"]}]},) <>
                  ~S({"credential":"model","value":"fixture-model-key-not-a-real-one"}]})
 
       assert ForagerSchemas.validate("sealed-plaintext.schema.json", bytes) == :ok

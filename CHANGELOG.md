@@ -3763,6 +3763,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   build reads “The environment image was not saved, because this run was not asked to
   build it. Later runs are not affected.”
 <!-- /feature -->
+<!-- feature: factory -->
+- An apply item of `push-1`, the push credential of a run with `write` access, has
+  `push_refs`, a list of the refs a push through the item may create, update or delete,
+  in place of `push_ref`, one ref. The list has one ref, the same as before:
+  `refs/heads/qory/` and the work item's public id. Each item of `push-1`'s value, sealed
+  for the gateway, has the same `push_refs`. A sealed item's `push_refs` are 1 to 64 full
+  refs, none twice. No document has `push_ref`, so a run needs a Forager and a qory that
+  read `push_refs`. The Forager contract is pinned at the commit where it has `push_refs`
+  (`.forager-contract-ref`).
+<!-- /feature -->
 
 ### Removed
 
@@ -4288,6 +4298,16 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+<!-- feature: factory -->
+- `run_credentials` (20261210090000): in each row, every item of `apply` and of
+  `issued_apply` with `push_ref` gets `push_refs`, a list of that one ref, and loses
+  `push_ref`. Only the push entries of write runs have such items. The check
+  `run_credentials_push_ref_check` is replaced by `run_credentials_push_refs_check`:
+  every apply item of a `push` entry has `push_refs`, an array of at least one string,
+  none empty. The migration reads every row once and keeps `run_credentials` locked
+  until it ends. Rolled back, each list of one ref becomes `push_ref` again; the
+  rollback fails while an item has more than one ref.
+<!-- /feature -->
 - `runs` (20261209130000): a nullable column `qory_version`, the version of qory that
   opened the run. It changes no row, and holds `runs` locked only for the moment it
   takes to add the column.

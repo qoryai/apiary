@@ -31,10 +31,10 @@ defmodule Apiary.Integrations.ApplyTemplates do
   @grammar Regex.compile!("\\A/[^*?\\#\\{\\}" <> @space <> "]*\\*?\\z", "u")
   @refused_target Regex.compile!("\\.\\.|//|[*?\\#\\{\\}" <> @space <> "]", "u")
   # The members of an item, in the order a run configuration writes them. `methods`, the
-  # HTTP methods the value is set on, is copied unchanged. `push_ref` is not one an
+  # HTTP methods the value is set on, is copied unchanged. `push_refs` is not one an
   # adapter's item has (the description schema refuses it): a claim sets it on an item
   # (`Apiary.Runs.RunCredentials`).
-  @members ~w(hosts scheme username header paths methods push_ref)
+  @members ~w(hosts scheme username header paths methods push_refs)
 
   @typedoc "An apply item as decoded from JSON: `hosts`, `scheme`, and the members it has."
   @type item :: %{optional(String.t()) => term}
