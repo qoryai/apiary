@@ -2959,6 +2959,19 @@ defmodule Apiary.Stages.SharedRunTest do
       assert Stages.next_session(run, %{session: 0, state: nil, reason: "timeout"}) ==
                {:error, :invalid_request}
 
+      # A version of the base that the base of the findings could not store.
+      for number <- [0, 1], state = if(number == 0, do: nil, else: "succeeded") do
+        assert Stages.next_session(run, %{
+                 session: number,
+                 state: state,
+                 reason: nil,
+                 base: "merged",
+                 base_version: "main branch"
+               }) == {:error, :invalid_request, "base_version"}
+      end
+
+      assert [%Session{sequence: 1, forager_session: nil}] = sessions(run)
+
       :ok = verdict!(run, "passed")
       assert {:session, %{session: 2}} = report(run, 1)
       assert before_first(run) == {:error, :session_mismatch}

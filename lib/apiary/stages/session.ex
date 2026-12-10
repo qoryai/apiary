@@ -7,10 +7,7 @@ defmodule Apiary.Stages.Session do
   # `verdict_number` is the number of the run's newest `verdict` version at the step on
   # that end, so the next step reads only a newer one. `response` is the step's result, in
   # the form `next_session/2` returns it: `next` is `session`, with the next session's
-  # members, or `end`. A row with a `response` is not written again. A session of a run of
-  # a stage without `shared_run` (the run of a work item with a change request,
-  # `Apiary.Stages.claim_sessions!/4`) has no `response`: its end steps nothing, and the
-  # run's end steps the stage.
+  # members, or `end`. A row with a `response` is not written again.
   #
   # `draft_version`, `base` and `base_version` are those of the next-session request that
   # reported the session's end, each nil where the request had none: the version of the

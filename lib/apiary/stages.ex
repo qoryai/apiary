@@ -696,17 +696,16 @@ defmodule Apiary.Stages do
         ) :: :ok
   def claim_sessions!(%DispatchRun{} = run, limits, models \\ %{})
       when is_map(limits) and is_map(models) do
-    case shared_stage(run) && workflow_entries(shared_stage(run)) do
-      entries when entries in [nil, []] ->
+    case claimed_entries(run, models) do
+      {[], _models} ->
         :ok
 
-      entries ->
+      {entries, models} ->
         level = Apiary.Runs.RunCredentials.run_access(run)
         workspace = Repo.get!(Workspace, run.workspace_id)
 
         settings =
-          Map.new(entries, fn {place, entry, loop_entry} ->
-            workflow = entry["workflow"]
+          Map.new(entries, fn {place, workflow, entry, loop_entry} ->
             minutes = session_minutes(run, limits, workflow)
 
             {place,
@@ -757,6 +756,22 @@ defmodule Apiary.Stages do
         )
 
         :ok
+    end
+  end
+
+  # The workflow entries whose settings the claim of `run` keeps, each `{place, workflow,
+  # entry, loop_entry}`, with the models of their workflows: those of a stage with
+  # `shared_run: true`, with `models`; else none.
+  defp claimed_entries(run, models) do
+    case shared_stage(run) do
+      nil ->
+        {[], models}
+
+      stage ->
+        {for(
+           {place, entry, loop_entry} <- workflow_entries(stage),
+           do: {place, entry["workflow"], entry, loop_entry}
+         ), models}
     end
   end
 
@@ -966,8 +981,10 @@ defmodule Apiary.Stages do
   # Errors, with nothing written:
   # `{:error, :not_found}` for an unknown run, a run the stage runner did not queue, and a
   # run that no claim kept sessions for (`claim_sessions!/3`): one of a stage without
-  # `shared_run` whose work item had no change request;
-  # `{:error, :invalid_request}` for a report of another form;
+  # `shared_run`;
+  # `{:error, :invalid_request}` for a report of another form, and
+  # `{:error, :invalid_request, "base_version"}` for a `base_version` that does not fit
+  # the stored base of the findings (`base_fits?/1`);
   # `{:error, :run_ended}` for a run that ended, that the stage no longer runs, whose work
   # item is at another place of the stage than the session, whose next entry has no
   # settings the claim kept, or whose last step returned `:end`;
@@ -982,6 +999,7 @@ defmodule Apiary.Stages do
   @spec next_session(DispatchRun.t() | Ecto.UUID.t(), map) ::
           {:session, map}
           | :end
+          | {:error, :invalid_request, String.t()}
           | {:error,
              :not_found
              | :invalid_request
@@ -998,17 +1016,22 @@ defmodule Apiary.Stages do
              ((number >= 1 and state in @session_states) or (number == 0 and is_nil(state))) do
     reason = Map.get(report, :reason)
 
-    if is_nil(reason) or (is_binary(reason) and number >= 1) do
-      case Repo.transact(fn -> session_step(id, report) end) do
-        {:ok, response} ->
-          Dispatches.broadcast(Map.get(response, :told, []))
-          response.result
+    cond do
+      not (is_nil(reason) or (is_binary(reason) and number >= 1)) ->
+        {:error, :invalid_request}
 
-        {:error, _reason} = refused ->
-          refused
-      end
-    else
-      {:error, :invalid_request}
+      not base_fits?(report[:base_version]) ->
+        {:error, :invalid_request, "base_version"}
+
+      true ->
+        case Repo.transact(fn -> session_step(id, report) end) do
+          {:ok, response} ->
+            Dispatches.broadcast(Map.get(response, :told, []))
+            response.result
+
+          {:error, _reason} = refused ->
+            refused
+        end
     end
   rescue
     _unreadable in [
@@ -1021,15 +1044,24 @@ defmodule Apiary.Stages do
 
   def next_session(_run, _report), do: {:error, :invalid_request}
 
+  # Whether `base_version` of a next-session request fits the stored base of the findings
+  # (`ApiaryWeb.Contract.RunApi.FindingsBody`): 1 to 255 of the letters, digits, `.`, `_`,
+  # `/` and `-` of the documents' `target_version`. The request's reader takes any version
+  # of 1 to 256 characters, as the request's schema does.
+  defp base_fits?(nil), do: true
+
+  defp base_fits?(version),
+    do: is_binary(version) and Regex.match?(~r/\A[A-Za-z0-9._\/-]{1,255}\z/, version)
+
   # next_session_check/1 runs the checks of the run of a next-session request of `run`, a
   # run of the queue (or its id), which come before its body is read, in the run
   # contract's order: `{:error, :not_found}` for an unknown run, a run the stage runner did
   # not queue, and a run that no claim kept sessions for (`claim_sessions!/3`);
   # then `{:error, :run_ended}` or `{:error, :run_cancelled}` for a run that ended or that
-  # a member cancelled; then `{:error, :run_ended, newest}` for a run whose stage no
-  # longer runs it or whose last step returned `:end`. `newest` is the number of the newest
-  # session the run reported, 0 for an answered request before the first session alone,
-  # nil for none: a report of that session is a repeat, for
+  # a member cancelled; then `{:error, :run_ended, repeats}` for a run whose stage no
+  # longer runs it or whose last step returned `:end`. `repeats` has the number of the
+  # newest session the run reported, and 0 for an answered request before the first
+  # session: a report with one of these is a repeat, for
   # which next_session/2 returns the stored result, so that a lost answer does not end the
   # run another way. Else `:ok`. It reads without the work item's lock, and next_session/2
   # checks all of it again under the lock.
@@ -1037,7 +1069,7 @@ defmodule Apiary.Stages do
   @spec next_session_check(DispatchRun.t() | Ecto.UUID.t()) ::
           :ok
           | {:error, :not_found | :run_ended | :run_cancelled}
-          | {:error, :run_ended, non_neg_integer | nil}
+          | {:error, :run_ended, [non_neg_integer]}
   def next_session_check(%DispatchRun{id: id}), do: next_session_check(id)
 
   def next_session_check(id) when is_binary(id) do
@@ -1053,8 +1085,11 @@ defmodule Apiary.Stages do
         :ok
       else
         _ended ->
-          newest = newest_reported(sessions) || first_answer(run)
-          {:error, :run_ended, newest && newest.forager_session}
+          {:error, :run_ended,
+           for(
+             %Session{forager_session: n} <- [newest_reported(sessions), first_answer(run)],
+             do: n
+           )}
       end
     else
       [] -> {:error, :not_found}

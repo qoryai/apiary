@@ -30,7 +30,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   first session, with `session` 0: the answer is the session the claim recorded, with the
   workflow of the documents, and a repeat gets the same answer. Qory Apiary keeps
   `draft_version`, `base` and `base_version` of each next-session request with the
-  session, and acts on none of them yet. A run that sends none of this works as before.
+  session, and acts on none of them yet. It refuses a `base_version` that the base of the
+  findings could not store, with `400` `invalid_request`. A run that sends none of this
+  works as before.
   The migrations add three columns to `shared_run_sessions` and let its `sequence` and
   `forager_session` be 0 for the stored answer (20261209120000), and add
   `artifact_versions.draft_version`, which nothing fills yet (20261209120500). They

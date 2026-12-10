@@ -1315,7 +1315,10 @@ run contract:
   refuses a request outside it with `400` `invalid_request`: each version is 1 to 256
   characters with no line feed, and `base` is `current`, `merged` or `conflicted`. It
   stores them with the session whose end the request reports, and acts on none of them:
-  a `merged` request does not replace the base of the findings.
+  a `merged` request does not replace the base of the findings. A `base_version` that the
+  base of the findings could not store is `400` `invalid_request` with `names`
+  `["base_version"]`: it is 1 to 255 of the letters, digits, `.`, `_`, `/` and `-` of the
+  documents' `target_version`.
 
 A run whose documents have `shared_run` true may send the request before its first
 session, with `session` 0 and `state` and `reason` null:
@@ -1437,14 +1440,14 @@ the run's checks before the request's.
 3. Check 4 of the order of checks.
 4. A run that the stage no longer runs, or whose last step returned `end`, is `409`
    `run_ended`. A valid repeat of the newest session the run reported gets its stored
-   answer instead, and so does a repeat of an answered request with `session` 0 where
-   the run reported no session.
+   answer instead, and so does a repeat of an answered request with `session` 0.
 5. A body over 4 KiB is `413` `payload_too_large`.
 6. A body outside the request's schema is `400` `invalid_request`. `names` contains the
    first member that failed, or `body` for a body that is not a JSON object. A member the
    schema does not define is ignored, unless `must_understand` lists it. A
    `must_understand` that lists a member the request's schema does not define is
-   `400` `invalid_request` with `must_understand` in `names`.
+   `400` `invalid_request` with `must_understand` in `names`. So is a `base_version` that
+   the base of the findings could not store, with `base_version` in `names`.
 7. A request for an older session than the newest one the run reported is `409`
    `session_mismatch`, but for a repeat of an answered request with `session` 0.
 8. A store that cannot read the run's newest verdict or questions is `503`

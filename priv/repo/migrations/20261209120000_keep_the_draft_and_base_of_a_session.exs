@@ -13,9 +13,9 @@ defmodule Apiary.Repo.Migrations.KeepTheDraftAndBaseOfASession do
   # answer is kept on a row with `sequence` 0 and `forager_session` 0, which is no session
   # of the run, so the two checks let 0 in, together only.
   #
-  # Each new check is added NOT VALID and validated after it, so no scan runs under the
-  # lock that adds it. Every row from before passes: the old checks held both numbers at 1
-  # or more.
+  # The checks are added valid, in the migration's one transaction: the table is scanned
+  # under the lock that adds the columns. It has one row for each session of a run, and
+  # every row from before passes: the old checks held both numbers at 1 or more.
   def up do
     alter table(:shared_run_sessions) do
       add :draft_version, :text
@@ -27,29 +27,23 @@ defmodule Apiary.Repo.Migrations.KeepTheDraftAndBaseOfASession do
     drop constraint(:shared_run_sessions, :shared_run_sessions_forager_session_check)
 
     create constraint(:shared_run_sessions, :shared_run_sessions_sequence_check,
-             check: "sequence >= 0",
-             validate: false
+             check: "sequence >= 0"
            )
 
     create constraint(:shared_run_sessions, :shared_run_sessions_forager_session_check,
              check:
-               "forager_session IS NULL OR (forager_session >= 1 AND sequence >= 1) OR (forager_session = 0 AND sequence = 0)",
-             validate: false
+               "forager_session IS NULL OR (forager_session >= 1 AND sequence >= 1) OR (forager_session = 0 AND sequence = 0)"
            )
 
     create constraint(:shared_run_sessions, :shared_run_sessions_base_check,
-             check: "base IS NULL OR base IN ('current', 'merged', 'conflicted')",
-             validate: false
+             check: "base IS NULL OR base IN ('current', 'merged', 'conflicted')"
            )
-
-    for name <- ~w(sequence forager_session base) do
-      execute "ALTER TABLE shared_run_sessions VALIDATE CONSTRAINT shared_run_sessions_#{name}_check"
-    end
   end
 
   # Rolled back, the rows with `sequence` 0 are deleted, because the old checks refuse
   # them: a run that repeats its request before the first session then gets no stored
-  # answer. The three columns go with what they kept.
+  # answer. The three columns go with what they kept. The rows of the runs of a stage
+  # without `shared_run` stay, and read as sessions of those runs.
   def down do
     execute "DELETE FROM shared_run_sessions WHERE sequence = 0"
 
