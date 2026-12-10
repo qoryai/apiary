@@ -274,16 +274,29 @@ defmodule Apiary.Runs.ProviderCredentialTest do
       # default key's, session 2 for the key its settings name.
       assert Run.session_provider_ids(run, 1) == [api_key.id]
 
+      queued =
+        Apiary.RunListFixtures.queue_run!(scope, Apiary.RunEventsFixtures.run_fixture(scope))
+
+      Repo.insert!(%Apiary.Stages.Session{
+        organisation_id: queued.organisation_id,
+        workspace_id: queued.workspace_id,
+        dispatch_run_id: queued.id,
+        sequence: 1,
+        forager_session: 2,
+        stage_entry: 2,
+        round: 1,
+        workflow: "review-changes"
+      })
+
       run =
         Map.merge(run, %{
-          dispatch_run_id: Ecto.UUID.generate(),
+          dispatch_run_id: queued.id,
           session_settings: %{
             "2" => %{"model_provider_credential_name" => "#{subscription.public_id}-1"}
           }
         })
 
-      sessions = [%Apiary.Stages.Session{forager_session: 2, stage_entry: 2}]
-      assert Run.session_provider_ids(run, 2, sessions) == [subscription.id]
+      assert Run.session_provider_ids(run, 2) == [subscription.id]
     end
 
     @tag needs: [:factory, :secrets]
