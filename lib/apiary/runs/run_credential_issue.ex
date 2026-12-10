@@ -65,7 +65,7 @@ defmodule Apiary.Runs.RunCredentialIssue do
   The entry is a map with string keys: `"apply"`, a list of 1 to 16 apply items, each
   with `"hosts"` (a list of strings), `"scheme"` (`"bearer"`, `"basic"` or `"header"`)
   and optional `"username"`, `"header"`, `"methods"` (a list of strings) and `"paths"`,
-  with the paths filled, and `"push_refs"`, a list of strings that is not empty; and
+  with the paths filled, and `"push_refs"`, a list of 1 to 64 strings, none twice; and
   optional `"name"`, `"purpose"` and `"placeholders"`, a list of strings. This is the
   host credential of the run configuration, so a composed entry fits as it is.
 
@@ -157,6 +157,8 @@ defmodule Apiary.Runs.RunCredentialIssue do
   @max_items 16
   @max_hosts 16
   @max_paths 32
+  # The most refs of an item's `push_refs` (`run-configuration.schema.json`).
+  @max_push_refs 64
   @max_token_bytes 16_384
   @min_lifetime 6 * 60
   @max_lifetime 24 * 60 * 60
@@ -237,7 +239,7 @@ defmodule Apiary.Runs.RunCredentialIssue do
   defp entry_methods?(methods), do: strings?(methods) and methods != []
 
   defp entry_push_refs?(:absent), do: true
-  defp entry_push_refs?(refs), do: strings?(refs) and refs != []
+  defp entry_push_refs?(refs), do: distinct_strings?(refs, @max_push_refs)
 
   # The answer's shape
 

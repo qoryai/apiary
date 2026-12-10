@@ -13,7 +13,7 @@ defmodule Apiary.Runs.PushRefsMigrationTest do
 
   import Apiary.OrganisationsFixtures
 
-  alias Apiary.Runs.{RunCredential, RunCredentials}
+  alias Apiary.Runs.{RunCredential, RunCredentialIssue, RunCredentials, WorkCredential}
   alias Apiary.WorkItems.WorkItem
 
   @version 20_261_210_090_000
@@ -96,6 +96,17 @@ defmodule Apiary.Runs.PushRefsMigrationTest do
     set!(ctx.run, "apply", [first, second])
     set!(ctx.run, "issued_apply", [second, bare])
 
+    # No row has an empty list in either column: the table's checks refuse one, so the
+    # rewrite never reads one.
+    refused("run_credentials_issued_apply_check", fn -> set!(ctx.run, "issued_apply", []) end)
+
+    refused("run_credentials_values_check", fn ->
+      Repo.query!(
+        "UPDATE run_credentials SET apply = '[]'::jsonb WHERE run_id = $1 AND purpose = 'work'",
+        [Ecto.UUID.dump!(ctx.run.id)]
+      )
+    end)
+
     up!()
 
     listed = fn item ->
@@ -106,6 +117,17 @@ defmodule Apiary.Runs.PushRefsMigrationTest do
     assert push.apply == [listed.(first), listed.(second)]
     assert push.issued_apply == [listed.(second), bare]
     assert entry(ctx.run, "work-1") == work
+
+    # A renewal's items, as the check forms them from the migrated entry, are those kept
+    # at the run's start; items with `push_ref` are not.
+    issued = fn apply ->
+      %RunCredentialIssue{value: fn -> "t" end, expires_at: nil, apply: apply}
+    end
+
+    assert WorkCredential.keep(%{row: push, issued: issued.([listed.(second), bare])}) == :ok
+
+    assert WorkCredential.keep(%{row: push, issued: issued.([second, bare])}) ==
+             {:error, :apply_moved}
 
     refused("run_credentials_push_refs_check", fn -> set!(ctx.run, "apply", [first]) end)
 

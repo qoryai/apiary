@@ -8,8 +8,10 @@ defmodule Apiary.Repo.Migrations.ListTheRefsOfAPushCredentialEntry do
   # In each row of `run_credentials`, every item of `apply` and of `issued_apply` with
   # `push_ref` gets `push_refs`, a list of that one value, and loses `push_ref`; the items
   # keep their order. Only the push entries of write runs have such items, so only those
-  # rows are rewritten. The check `run_credentials_push_ref_check` goes, and
-  # `run_credentials_push_refs_check` comes: a `push` entry has at least one apply item,
+  # rows are rewritten. Stored composed documents (`composed_run_configurations.document`,
+  # kept by digest) are left as they are. The check `run_credentials_push_ref_check` is
+  # dropped, and `run_credentials_push_refs_check` is added: a `push` entry has at least
+  # one apply item,
   # and every item is an object whose `push_refs` is an array of at least one string, none
   # empty (a strict jsonpath, so an item that is not an object, or without `push_refs`, is
   # refused). The new check reads every row once, and `run_credentials` is locked `ACCESS

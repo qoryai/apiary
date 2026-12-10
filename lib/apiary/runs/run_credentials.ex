@@ -36,7 +36,7 @@ defmodule Apiary.Runs.RunCredentials do
   #     adapter wrote it, a filled path that repeats an earlier one of its item left out;
   #     the collection's id and ref, with that path, as its resource; and access `:read`,
   #     whatever the run's access level: the run's sessions get a read credential. No item
-  #     has `"push_refs"`: one that the adapter's template has is dropped.
+  #     has `"push_refs"`: a list that the adapter's template has is dropped.
   #
   # ## The push entry
   #

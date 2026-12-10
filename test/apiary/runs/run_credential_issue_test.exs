@@ -314,11 +314,16 @@ defmodule Apiary.Runs.RunCredentialIssueTest do
       end
     end
 
-    test "an entry item whose push_refs are not a list of strings, or are empty, is refused" do
-      for refs <- [nil, 1, @branch, %{}, [], [1], [@branch, nil]] do
+    test "an entry item whose push_refs are not 1 to 64 strings, none twice, is refused" do
+      many = for n <- 1..65, do: "refs/heads/qory/#{n}"
+
+      for refs <- [nil, 1, @branch, %{}, [], [1], [@branch, nil], [@branch, @branch], many] do
         entry = entry([Map.put(@code, "push_refs", refs)])
         assert refused_with(entry, items([@code]), @now) == :entry_invalid
       end
+
+      entry = entry([Map.put(@code, "push_refs", for(n <- 1..64, do: "refs/heads/qory/#{n}"))])
+      assert {:ok, _issue} = RunCredentialIssue.check(entry, items([@code]), @now)
     end
 
     test "an entry item with push_ref, the member before push_refs, is refused" do
