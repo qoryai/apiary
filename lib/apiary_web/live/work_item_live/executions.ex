@@ -627,22 +627,42 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
     end
   end
 
+  # A loop keeps one return line for each workflow it keeps (`returns`, and
+  # `spoken_returns` for the card's label), and neither list where no line is left, as a
+  # loop with no return has none (`Words.card_lanes/2`).
   defp kept(%{keys: keys, workflows: names} = step, kept?) do
-    case for({key, name} <- Enum.zip(keys, names), kept?.(key), do: {key, name}) do
+    places = for {key, at} <- Enum.with_index(keys), kept?.(key), do: at
+
+    case places do
       [] ->
         nil
 
-      pairs ->
+      places ->
+        only = fn list -> Enum.map(places, &Enum.at(list, &1)) end
+
         step
-        |> Map.merge(%{
-          keys: Enum.map(pairs, &elem(&1, 0)),
-          workflows: Enum.map(pairs, &elem(&1, 1))
-        })
+        |> Map.merge(%{keys: only.(keys), workflows: only.(names)})
+        |> kept_returns(only)
         |> Map.delete(:shown_round)
     end
   end
 
   defp kept(%{key: key} = step, kept?), do: if(kept?.(key), do: step)
+
+  defp kept_returns(%{returns: lines} = step, only) do
+    if Enum.any?(only.(lines)) do
+      Map.merge(
+        step,
+        Map.new(Map.take(step, [:returns, :spoken_returns]), fn {key, list} ->
+          {key, only.(list)}
+        end)
+      )
+    else
+      Map.drop(step, [:returns, :spoken_returns])
+    end
+  end
+
+  defp kept_returns(step, _only), do: step
 
   ## The runs
 

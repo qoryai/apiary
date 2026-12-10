@@ -1,16 +1,19 @@
 defmodule ApiaryWeb.StagesLive.Inspector do
   # The inspector of the Stages canvas: the selected stage's form, its name and description,
-  # then a box each for its inputs, sequence, outputs and gate, or the same read-only (`may`
-  # false), with the description above the boxes. A workflow's settings fold under its row,
-  # closed until a person opens them; a closed fold's fields still go with the form. The
-  # Workflows page and Instance settings › Workspace types show it beside the canvas; each sends
-  # its form's events to `ApiaryWeb.StagesLive.Editor`.
+  # then a box each for its inputs, sequence, outputs and gate. A workflow's settings fold
+  # under its row, closed until a person opens them; a closed fold's fields still go with
+  # the form. The Workflows page and Instance settings › Workspace types show it beside the
+  # canvas; each sends its form's events to `ApiaryWeb.StagesLive.Editor`.
+  #
+  # Whoever may not edit the process (`may` false) gets the same panel, boxes and folds,
+  # with every field disabled, the stage's name as the heading, and no button that changes
+  # anything: no Add, no Remove, and no Change or Close at the end of a fold's line. The
+  # form sends no change event.
   #
   # On the Workflows page (`time_limit` given), each workflow's fold also has its time
   # limit, the workspace's in `Apiary.TimeLimits`, which is not part of the process: the
   # field belongs to a separate form after the stage's form (the `form` attribute), so
-  # Save time limit saves it at once and the draft stays as it is. The read-only panel's
-  # row line ends with the limit.
+  # Save time limit saves it at once and the draft stays as it is.
   #
   # With `model` given, each workflow's fold has its model choice after the time limit
   # (`ApiaryWeb.StagesLive.ModelPart`), its fields in a separate form per row too: Provider,
@@ -28,12 +31,13 @@ defmodule ApiaryWeb.StagesLive.Inspector do
   alias ApiaryWeb.StagesLive.{ModelPart, Words}
 
   # A stage's alert lines: each workflow it runs that the harness does not list, in the
-  # words for `harness` (`ApiaryWeb.StagesLive.Words.undeclared/3`).
+  # words for `harness` and for whether the reader may edit, `may`
+  # (`ApiaryWeb.StagesLive.Words.undeclared/4`).
   @doc false
-  def stage_alerts(problems, stage, harness \\ :workspace) do
+  def stage_alerts(problems, stage, harness \\ :workspace, may \\ true) do
     for {:missing_workflow, id, name} <- problems,
         id == stage["id"],
-        do: Words.undeclared(stage["name"], name, harness)
+        do: Words.undeclared(stage["name"], name, harness, may)
   end
 
   # Shown under a workspace's "Default machine type", which organisation people see: no
@@ -46,7 +50,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
       )
 
   attr :stage, :map, required: true
-  attr :may, :boolean, required: true
+  attr :may, :boolean, required: true, doc: "whether the person may edit the process"
   attr :last, :boolean, default: false, doc: "whether the stage is the only one"
 
   attr :stages, :list,
@@ -119,60 +123,6 @@ defmodule ApiaryWeb.StagesLive.Inspector do
     doc:
       "the workflows' model choices, nil for none: what `ApiaryWeb.StagesLive.ModelPart.load/1` reads, with `rows`, each row's state by its row (`time_limit_key/2`); `editable`; and `workflows`, those of the saved process"
 
-  def stage_panel(%{may: false} = assigns) do
-    ~H"""
-    <section
-      id="stage-panel"
-      aria-labelledby="stage-panel-title"
-      class="grid gap-4"
-    >
-      <h2 id="stage-panel-title" class="text-[15px]/6 font-semibold">{@stage["name"]}</h2>
-      <.alerts stage={@stage} problems={@problems} harness={@harness} />
-      <%= if description = Words.description(@stage) do %>
-        <dl class="grid gap-2 text-[13.5px]/5">
-          <dt class="font-medium">{gettext("Description")}</dt>
-          <dd id="stage-panel-description" class="whitespace-pre-line break-words" phx-no-format>{description}</dd>
-        </dl>
-      <% end %>
-      <.condition_field stage={@stage} doc={@doc} />
-      <.sect id="stage-inputs" title={gettext("Inputs")} heading="h3" class="q-sect-side">
-        <ul class={read_lines()}>
-          <li :for={item <- @stage["inputs"]}>{artifact_line(item)}</li>
-          <li :if={@stage["inputs"] == []}>{gettext("None")}</li>
-        </ul>
-      </.sect>
-      <.sect id="stage-sequence" title={gettext("Sequence")} heading="h3" class="q-sect-side">
-        <ul class={read_lines()}>
-          <li :for={
-            {line, workflow, notes} <-
-              sequence_lines(@stage, @machine, @machine_types, @doc, @time_limit)
-          }>
-            {line}<.workflow_mark :if={workflow} workflow={workflow} marks={@marks} class="ml-2" />
-            <span :for={note <- notes} class="block text-muted">{note}</span>
-          </li>
-          <li :if={@stage["sequence"] == []}>{gettext("No workflow")}</li>
-        </ul>
-      </.sect>
-      <.sect id="stage-outputs" title={gettext("Outputs")} heading="h3" class="q-sect-side">
-        <ul class={read_lines()}>
-          <li :for={item <- @stage["outputs"]}>{artifact_line(item)}</li>
-          <li :if={@stage["outputs"] == []}>{gettext("None")}</li>
-        </ul>
-      </.sect>
-      <.sect id="stage-gate" title={gettext("Gate")} heading="h3" class="q-sect-side">
-        <p class={read_lines()}>{Words.gate_value(@stage, @people)}</p>
-        <p
-          :if={Words.offers(@stage, @doc)}
-          id="stage-gate-tracks"
-          class={["border-t border-line text-muted", read_lines()]}
-        >
-          {Words.offers(@stage, @doc)}
-        </p>
-      </.sect>
-    </section>
-    """
-  end
-
   def stage_panel(assigns) do
     ~H"""
     <section
@@ -182,9 +132,10 @@ defmodule ApiaryWeb.StagesLive.Inspector do
     >
       <div class="flex items-start justify-between gap-3">
         <h2 id="stage-panel-title" class="min-w-0 break-words text-[15px]/6 font-semibold">
-          {gettext("Edit %{stage}", stage: @stage["name"])}
+          {if @may, do: gettext("Edit %{stage}", stage: @stage["name"]), else: @stage["name"]}
         </h2>
         <.button
+          :if={@may}
           id="stage-remove"
           size="xs"
           variant="danger-ghost"
@@ -196,12 +147,12 @@ defmodule ApiaryWeb.StagesLive.Inspector do
           {gettext("Remove")}
         </.button>
       </div>
-      <.alerts stage={@stage} problems={@problems} harness={@harness} />
+      <.alerts stage={@stage} problems={@problems} harness={@harness} may={@may} />
       <.form
         for={%{}}
         as={:stage}
         id="stage-form"
-        phx-change="edit_stage"
+        phx-change={@may && "edit_stage"}
         novalidate
         class="grid gap-4"
       >
@@ -214,6 +165,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
           label={gettext("Name")}
           maxlength="60"
           autocomplete="off"
+          disabled={not @may}
         />
         <.input
           id="stage-description"
@@ -223,13 +175,14 @@ defmodule ApiaryWeb.StagesLive.Inspector do
           label={gettext("Description")}
           maxlength={Apiary.Processes.description_limit()}
           rows="3"
+          disabled={not @may}
         />
         <.condition_field stage={@stage} doc={@doc} />
 
-        <.artifacts key="inputs" stage={@stage} types={@types} />
+        <.artifacts key="inputs" stage={@stage} types={@types} may={@may} />
 
         <.sect id="stage-sequence" title={gettext("Sequence")} heading="h3" class="q-sect-side">
-          <:trailing>
+          <:trailing :if={@may}>
             <.button id="stage-add-entry" type="button" size="xs" phx-click="add_entry">
               {gettext("Add workflow")}
             </.button>
@@ -262,9 +215,11 @@ defmodule ApiaryWeb.StagesLive.Inspector do
                         errors={List.wrap(@rounds_errors[to_string(i)])}
                         label={gettext("Loop: rounds at most")}
                         class="w-14"
+                        disabled={not @may}
                       />
                     </div>
                     <.button
+                      :if={@may}
                       type="button"
                       size="xs"
                       variant="danger-ghost"
@@ -290,6 +245,9 @@ defmodule ApiaryWeb.StagesLive.Inspector do
                       name={"stage[sequence][#{i}][body][#{j}]"}
                       id={"stage-entry-#{i}-#{j}"}
                       stage_id={@stage["id"]}
+                      stages={@stages}
+                      in_loop
+                      return_errors={List.wrap(@rounds_errors["#{i}-#{j}"])}
                       declared={@declared}
                       declared_access={@declared_access}
                       machine={@machine}
@@ -299,7 +257,8 @@ defmodule ApiaryWeb.StagesLive.Inspector do
                       refused={@refused_machines}
                       harness={@harness}
                       from_update={@from_update}
-                      remove={length(loop["body"]) > 1 && %{"at" => j, "loop" => i}}
+                      may={@may}
+                      remove={(@may and length(loop["body"]) > 1) && %{"at" => j, "loop" => i}}
                       rule={j > 0}
                       time_limit={
                         time_limit_field(@time_limit, @stage["id"], "stage-entry-#{i}-#{j}", inner)
@@ -307,7 +266,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
                       model={model_field(@model, @stage["id"], "stage-entry-#{i}-#{j}", inner)}
                     />
                   </div>
-                  <div class="border-t border-line px-3 py-1.5">
+                  <div :if={@may} class="border-t border-line px-3 py-1.5">
                     <.button type="button" size="xs" phx-click="add_entry" phx-value-loop={i}>
                       {gettext("Add workflow to the loop")}
                     </.button>
@@ -331,7 +290,8 @@ defmodule ApiaryWeb.StagesLive.Inspector do
                   refused={@refused_machines}
                   harness={@harness}
                   from_update={@from_update}
-                  remove={%{"at" => i}}
+                  may={@may}
+                  remove={@may && %{"at" => i}}
                   rule={i > 0 and not Map.has_key?(Enum.at(@stage["sequence"], i - 1), "loop")}
                   time_limit={time_limit_field(@time_limit, @stage["id"], "stage-entry-#{i}", entry)}
                   model={model_field(@model, @stage["id"], "stage-entry-#{i}", entry)}
@@ -341,14 +301,14 @@ defmodule ApiaryWeb.StagesLive.Inspector do
           </div>
         </.sect>
 
-        <.artifacts key="outputs" stage={@stage} types={@types} />
+        <.artifacts key="outputs" stage={@stage} types={@types} may={@may} />
 
         <.sect id="stage-gate" title={gettext("Gate")} heading="h3" class="q-sect-side">
           <fieldset class="grid gap-2 px-4 py-3">
             <legend class="sr-only">{gettext("Gate")}</legend>
             <label
               for="stage-gate-kind-0"
-              class="inline-flex w-fit cursor-pointer items-center gap-2 text-[13.5px]/5 max-md:min-h-10"
+              class="inline-flex w-fit cursor-pointer items-center gap-2 text-[13.5px]/5 max-md:min-h-10 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50"
             >
               <input
                 type="radio"
@@ -356,6 +316,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
                 name="stage[gate][kind]"
                 value="person"
                 checked={@stage["gate"]["kind"] == "person"}
+                disabled={not @may}
                 class="radio radio-sm radio-primary"
               />
               <span>{gettext("A person approves before the work item moves on")}</span>
@@ -370,6 +331,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
                   {gettext("Any member"), "members"},
                   {gettext("Named members"), "named"}
                 ]}
+                disabled={not @may}
               />
               <div
                 :if={is_map(@stage["gate"]["approvers"])}
@@ -383,6 +345,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
                     name="stage[gate][named][]"
                     value={m.user.id}
                     checked={m.user.id in @stage["gate"]["approvers"]["members"]}
+                    disabled={not @may}
                     class="checkbox checkbox-sm checkbox-primary"
                   />
                   {m.user.email}
@@ -398,6 +361,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
                     name="stage[gate][named][]"
                     value={id}
                     checked
+                    disabled={not @may}
                     class="checkbox checkbox-sm checkbox-primary"
                   />
                   {Words.person_first(@people, id)}
@@ -406,7 +370,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
             </div>
             <label
               for="stage-gate-kind-1"
-              class="inline-flex w-fit cursor-pointer items-center gap-2 text-[13.5px]/5 max-md:min-h-10"
+              class="inline-flex w-fit cursor-pointer items-center gap-2 text-[13.5px]/5 max-md:min-h-10 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50"
             >
               <input
                 type="radio"
@@ -414,6 +378,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
                 name="stage[gate][kind]"
                 value="none"
                 checked={@stage["gate"]["kind"] == "none"}
+                disabled={not @may}
                 class="radio radio-sm radio-primary"
               />
               <span>{gettext("No gate: the work item moves on when the sequence ends")}</span>
@@ -489,10 +454,11 @@ defmodule ApiaryWeb.StagesLive.Inspector do
   attr :stage, :map, required: true
   attr :problems, :list, required: true
   attr :harness, :atom, required: true
+  attr :may, :boolean, required: true
 
   defp alerts(assigns) do
     ~H"""
-    <.notice :for={line <- stage_alerts(@problems, @stage, @harness)} kind={:warning}>
+    <.notice :for={line <- stage_alerts(@problems, @stage, @harness, @may)} kind={:warning}>
       <span data-stage-alert>{line}</span>
     </.notice>
     """
@@ -512,14 +478,14 @@ defmodule ApiaryWeb.StagesLive.Inspector do
   attr :refused, :list, required: true
   attr :harness, :atom, required: true
   attr :from_update, :boolean, required: true
+  attr :may, :boolean, required: true, doc: "whether the person may change the row"
   attr :remove, :any, required: true
   attr :rule, :boolean, required: true, doc: "whether a line separates the row from the one above"
   attr :time_limit, :map, default: nil, doc: "the row's time limit (`time_limit_field/4`), or nil"
   attr :model, :map, default: nil, doc: "the row's model choice (`model_field/4`), or nil"
 
-  attr :stages, :list,
-    default: [],
-    doc: "the document's stages; only a workflow outside a loop has them, for its return"
+  attr :stages, :list, default: [], doc: "the document's stages, for the workflow's return"
+  attr :in_loop, :boolean, default: false, doc: "whether the workflow is in a loop's body"
 
   attr :return_errors, :list, default: [], doc: "what is wrong with its most returns"
 
@@ -557,6 +523,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
             errors={@errors}
             options={workflow_options(@declared, @entry["workflow"])}
             class="w-full font-mono"
+            disabled={not @may}
           />
         </div>
         <.workflow_mark
@@ -607,10 +574,16 @@ defmodule ApiaryWeb.StagesLive.Inspector do
                 {time_limit_summary(@time_limit.saved)}
               </span>
             </span>
-            <span class="shrink-0 font-medium text-accent underline underline-offset-[3px] group-open:hidden">
+            <span
+              :if={@may}
+              class="shrink-0 font-medium text-accent underline underline-offset-[3px] group-open:hidden"
+            >
               {gettext("Change")}
             </span>
-            <span class="hidden shrink-0 font-medium text-accent underline underline-offset-[3px] group-open:inline">
+            <span
+              :if={@may}
+              class="hidden shrink-0 font-medium text-accent underline underline-offset-[3px] group-open:inline"
+            >
               {gettext("Close")}
             </span>
           </span>
@@ -622,13 +595,18 @@ defmodule ApiaryWeb.StagesLive.Inspector do
             <.icon name="hero-exclamation-circle-micro" class="size-4 flex-none" />
             {error}
           </span>
+          <%!-- A reader who may not pick a type reads only what runs do in the notice
+          inside the fold, so the line stays while the fold is open. --%>
           <span
             :if={@missing}
             id={"#{@id}-missing-line"}
-            class="flex items-center gap-1.5 pl-5 text-[12.5px]/[18px] text-warning group-open:hidden"
+            class={[
+              "flex items-center gap-1.5 pl-5 text-[12.5px]/[18px] text-warning",
+              @may && "group-open:hidden"
+            ]}
           >
             <.icon name="hero-exclamation-triangle-micro" class="size-4 flex-none" />
-            {Words.machine_missing_line(@missing)}
+            {Words.machine_missing_line(@missing, @may)}
           </span>
         </summary>
         <div class="grid gap-3 pt-2 pb-2 pl-5">
@@ -640,6 +618,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
           <.missing_machine
             :if={@missing}
             id={"#{@id}-missing"}
+            may={@may}
             key={@missing}
             workflow={@entry["workflow"]}
             fallback={MachineTypeWords.fallback_name(@machine_types, @machine)}
@@ -655,6 +634,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
             label={gettext("Machine type")}
             options={MachineTypeWords.entry_options(@machine_types, @machine, @entry["machine"])}
             class="w-64"
+            disabled={not @may}
           />
           <.time_limit :if={@time_limit} id={"#{@id}-time-limit"} field={@time_limit} />
           <.model_part :if={@model} id={"#{@id}-model"} field={@model} />
@@ -669,13 +649,14 @@ defmodule ApiaryWeb.StagesLive.Inspector do
         <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{access}</span>
       </p>
       <.return_fold
-        :if={return_fold?(@entry, @stage_id, @stages)}
         id={@id}
         name={@name}
         stage_id={@stage_id}
         key={@entry["return"]}
         stages={@stages}
+        in_loop={@in_loop}
         errors={@return_errors}
+        may={@may}
       />
     </div>
     """
@@ -725,8 +706,9 @@ defmodule ApiaryWeb.StagesLive.Inspector do
   # A workflow's time limit, in whole minutes, under its machine type: the field with Save
   # time limit beside it, which stays disabled while there is nothing to save or the
   # field has an error, and under them the error, else the hint, then Saved. after a
-  # save. Where the person may not change it, the field is disabled with no button, and
-  # the edition's sentence replaces the hint (`c:ApiaryWeb.Edition.operator_sentence/2`).
+  # save. Where the person may not change it, the field is disabled with no button and no
+  # hint, and the edition's sentence shows where it has one
+  # (`c:ApiaryWeb.Edition.operator_sentence/2`).
   # A workflow the saved process does not have yet has its field disabled, with no button
   # and a hint to save the stage first.
   defp time_limit(assigns) do
@@ -735,7 +717,11 @@ defmodule ApiaryWeb.StagesLive.Inspector do
     assigns =
       assign(assigns,
         error: field.editable and field.shown_error,
-        hint: is_nil(field.note) and not (field.editable and field.shown_error),
+        # The hint says what to enter, so only a person who may enter it reads it; a row
+        # of the draft alone has the line to save the stage first.
+        hint:
+          is_nil(field.note) and (field.editable or field.draft_only) and
+            not (field.editable and field.shown_error),
         save_off: not field.editable or field.invalid or not field.changed
       )
 
@@ -762,7 +748,8 @@ defmodule ApiaryWeb.StagesLive.Inspector do
             cond do
               @error -> "#{@id}-error"
               @field.note -> "#{@id}-note"
-              true -> "#{@id}-hint"
+              @hint -> "#{@id}-hint"
+              true -> nil
             end
           }
           disabled={not @field.editable}
@@ -938,6 +925,9 @@ defmodule ApiaryWeb.StagesLive.Inspector do
         organisation: organisation,
         provider: provider
       )
+
+  # A person who may not change the model choice gets no step to take.
+  defp model_line(%{default: :none, editable: false}), do: gettext("No default is set.")
 
   defp model_line(%{default: :none}),
     do: gettext("No default is set. Set one in Workspace settings › Model.")
@@ -1119,27 +1109,43 @@ defmodule ApiaryWeb.StagesLive.Inspector do
   attr :stage_id, :string, required: true
   attr :key, :map, default: nil, doc: "the entry's return key; nil for an entry with none"
   attr :stages, :list, required: true
+  attr :in_loop, :boolean, default: false, doc: "whether the entry is in a loop's body"
   attr :errors, :list, default: [], doc: "what is wrong with its most returns"
+  attr :may, :boolean, required: true, doc: "whether the person may change the key"
 
   # The fold of a workflow entry's return key (choice 10), under its machine type: the
-  # stage to return to on changes requested, "Do not return" or one of the stages before
-  # the entry's, and, with a stage picked, the most returns and the line on what happens
-  # after them. An entry with no key has the fold with "Do not return" picked, and only
-  # the select. Picking a stage sets the key (`Draft`), "Do not return" removes it. A key
-  # to a stage that is not earlier, or to a removed stage, keeps its stage in the field,
-  # where it and the fold's line show what to pick, and a save shows the same error.
+  # stage to return to on changes requested, "Do not return", one of the stages before
+  # the entry's, or "This stage, from the start", the entry's stage, and, with a stage
+  # picked, the most returns and the line on what happens after them. An entry with no key
+  # has the fold with "Do not return" picked, and only the select. Picking a stage sets
+  # the key (`Draft`), "Do not return" removes it. A key to a later stage, or to a removed
+  # stage, keeps its stage in the field as an option with no words that the list does not
+  # offer, so the field shows no choice and another change of the form does not remove the
+  # key. The fold's line says what to pick, and a save shows the same error.
+  #
+  # A workflow in a loop (`in_loop`) returns only when its run asks to go back, and only to
+  # its stage: the select offers "Do not return" and "This stage, from the start", a key to
+  # any other stage is the one kept outside the list, and the select's label and the
+  # fold's line open with "On a request to go back".
   defp return_fold(assigns) do
-    earlier = earlier_stages(assigns.stages, assigns.stage_id)
+    earlier =
+      if assigns.in_loop, do: [], else: earlier_stages(assigns.stages, assigns.stage_id)
+
     to = assigns.key && assigns.key["stage"]
     limit = assigns.key && Runner.returns_limit(assigns.key)
+    this_stage = to == assigns.stage_id
 
     refused =
-      if to && not Enum.any?(earlier, &(&1["id"] == to)),
-        do: Words.return_refused(stage_name(assigns.stages, assigns.stage_id))
+      cond do
+        is_nil(to) or this_stage or Enum.any?(earlier, &(&1["id"] == to)) -> nil
+        assigns.in_loop -> Words.loop_return_refused()
+        true -> Words.return_refused()
+      end
 
     options =
       [{gettext("Do not return"), ""} | Enum.map(earlier, &{&1["name"], &1["id"]})] ++
-        if(refused, do: [{refused, to}], else: [])
+        [{gettext("This stage, from the start"), assigns.stage_id}] ++
+        if(refused, do: [[key: "", value: to, hidden: true]], else: [])
 
     assigns =
       assign(assigns,
@@ -1148,11 +1154,28 @@ defmodule ApiaryWeb.StagesLive.Inspector do
         to: to || "",
         summary:
           cond do
+            is_nil(assigns.key) and assigns.in_loop ->
+              gettext("On a request to go back: do not return")
+
             is_nil(assigns.key) ->
               gettext("On changes requested: do not return")
 
             refused ->
               refused
+
+            this_stage and assigns.in_loop ->
+              ngettext(
+                "On a request to go back: return to this stage, from the start, at most %{count} return",
+                "On a request to go back: return to this stage, from the start, at most %{count} returns",
+                limit
+              )
+
+            this_stage ->
+              ngettext(
+                "On changes requested: return to this stage, from the start, at most %{count} return",
+                "On changes requested: return to this stage, from the start, at most %{count} returns",
+                limit
+              )
 
             true ->
               ngettext(
@@ -1162,6 +1185,11 @@ defmodule ApiaryWeb.StagesLive.Inspector do
                 stage: stage_name(assigns.stages, to)
               )
           end,
+        label:
+          if(assigns.in_loop,
+            do: gettext("On a request to go back, return to"),
+            else: gettext("On changes requested, return to")
+          ),
         line: limit && Words.return_line(limit)
       )
 
@@ -1175,10 +1203,16 @@ defmodule ApiaryWeb.StagesLive.Inspector do
         <span class="flex items-center gap-1.5 text-[12.5px]/[18px] text-muted max-md:min-h-10 pointer-coarse:min-h-10">
           <.icon name="hero-chevron-right-micro" class="q-chev size-3.5" />
           <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{@summary}</span>
-          <span class="shrink-0 font-medium text-accent underline underline-offset-[3px] group-open:hidden">
+          <span
+            :if={@may}
+            class="shrink-0 font-medium text-accent underline underline-offset-[3px] group-open:hidden"
+          >
             {gettext("Change")}
           </span>
-          <span class="hidden shrink-0 font-medium text-accent underline underline-offset-[3px] group-open:inline">
+          <span
+            :if={@may}
+            class="hidden shrink-0 font-medium text-accent underline underline-offset-[3px] group-open:inline"
+          >
             {gettext("Close")}
           </span>
         </span>
@@ -1189,9 +1223,10 @@ defmodule ApiaryWeb.StagesLive.Inspector do
           name={"#{@name}[return]"}
           type="select"
           value={@to}
-          label={gettext("On changes requested, return to")}
+          label={@label}
           options={@options}
           class="w-64"
+          disabled={not @may}
         />
         <div :if={@key} class="q-stage-rounds">
           <.input
@@ -1204,6 +1239,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
             errors={@errors}
             label={gettext("Returns at most")}
             class="w-14"
+            disabled={not @may}
           />
         </div>
         <p :if={@key} class="text-[13px]/5 text-muted">{@line}</p>
@@ -1211,11 +1247,6 @@ defmodule ApiaryWeb.StagesLive.Inspector do
     </details>
     """
   end
-
-  # Whether a workflow entry has the return fold: it has a key, or it is outside a loop
-  # (`stages` is empty in a loop) in a stage that has an earlier stage.
-  defp return_fold?(entry, stage_id, stages),
-    do: stages != [] and (is_map(entry["return"]) or earlier_stages(stages, stage_id) != [])
 
   defp earlier_stages(stages, stage_id), do: Enum.take_while(stages, &(&1["id"] != stage_id))
 
@@ -1233,9 +1264,13 @@ defmodule ApiaryWeb.StagesLive.Inspector do
   attr :fallback, :string, required: true, doc: "the name of the type the runs start on"
   attr :harness, :atom, required: true
   attr :from_update, :boolean, required: true
+  attr :may, :boolean, required: true, doc: "whether the person may pick a machine type"
 
   # The notice of a workflow entry whose key no machine type has. On a workspace type's
-  # process, which no `process.yaml` of a workspace made, the line of the closed row.
+  # process, which no `process.yaml` of a workspace made, the line of the closed row. A
+  # reader who may not pick a type reads only its last sentence, the type the runs start
+  # on: the step, "Pick a machine type for make-mockups.", is the editor's, and the line
+  # above says that no type has the key.
   defp missing_machine(%{harness: :qory} = assigns) do
     ~H"""
     <div
@@ -1244,7 +1279,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
       class="alert alert-soft items-start bg-primary-soft text-primary-soft-content"
     >
       <.icon name="hero-exclamation-triangle-micro" class="mt-px size-4" />
-      <p class="min-w-0">{Words.machine_missing_line(@key)}</p>
+      <p class="min-w-0">{Words.machine_missing_line(@key, @may)}</p>
     </div>
     """
   end
@@ -1258,10 +1293,11 @@ defmodule ApiaryWeb.StagesLive.Inspector do
     >
       <.icon name="hero-exclamation-triangle-micro" class="mt-px size-4" />
       <p class="min-w-0 [overflow-wrap:anywhere]">
-        <strong class="font-semibold">
+        <strong :if={@may} class="font-semibold">
           {gettext("Pick a machine type for %{workflow}.", workflow: @workflow)}
         </strong>
-        <.rich text={Words.machine_missing(@key, @workflow, @fallback, @from_update)} />
+        <.rich :if={@may} text={Words.machine_missing(@key, @from_update)} />
+        {Words.machine_fallback(@workflow, @fallback, @may)}
       </p>
     </div>
     """
@@ -1288,6 +1324,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
   attr :key, :string, required: true
   attr :stage, :map, required: true
   attr :types, :list, required: true
+  attr :may, :boolean, required: true, doc: "whether the person may change the list"
 
   defp artifacts(assigns) do
     ~H"""
@@ -1297,7 +1334,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
       heading="h3"
       class="q-sect-side"
     >
-      <:trailing>
+      <:trailing :if={@may}>
         <.button
           id={"stage-add-#{@key}"}
           type="button"
@@ -1327,6 +1364,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
               aria-label={gettext("Type")}
               options={Enum.uniq(Enum.map(@types, & &1.name) ++ [item["type"]])}
               class="w-full"
+              disabled={not @may}
             />
           </div>
           <.input
@@ -1335,8 +1373,10 @@ defmodule ApiaryWeb.StagesLive.Inspector do
             type="checkbox"
             value={item["required"] == true}
             label={gettext("Required")}
+            disabled={not @may}
           />
           <.button
+            :if={@may}
             type="button"
             size="xs"
             variant="danger-ghost"
@@ -1386,74 +1426,4 @@ defmodule ApiaryWeb.StagesLive.Inspector do
     </span>
     """
   end
-
-  defp read_lines, do: "grid gap-1 px-4 py-3 text-[13.5px]/5 [overflow-wrap:anywhere]"
-
-  # Each line of a member's Sequence, with the workflow a line runs, nil for a loop's
-  # label, and the notes under it: an entry's name and condition, a loop's condition. A
-  # machine type is the default's words of the picker or a type's name
-  # (`MachineTypeWords.entry_words/3`). A workflow with a return to an earlier stage
-  # (choice 10) says to which stage and how many times at most. With time limits, a
-  # workflow's line ends with its limit, the saved minutes or the default.
-  defp sequence_lines(stage, machine, types, doc, time_limit) do
-    Enum.flat_map(stage["sequence"], fn
-      %{"loop" => %{"rounds" => rounds, "body" => body}} = loop ->
-        [
-          {ngettext("Loop: at most %{number} round", "Loop: at most %{number} rounds", rounds,
-             number: rounds
-           ), nil, List.wrap(Words.condition(loop, doc, stage["id"]))}
-          | Enum.map(body, &entry_line(&1, machine, types, doc, stage["id"], time_limit))
-        ]
-
-      entry ->
-        [entry_line(entry, machine, types, doc, stage["id"], time_limit)]
-    end)
-  end
-
-  defp entry_line(entry, machine, types, doc, stage_id, time_limit) do
-    workflow = entry["workflow"]
-    machine = MachineTypeWords.entry_words(types, machine, entry["machine"])
-    stage = Enum.find(doc["stages"] || [], &(&1["id"] == stage_id))
-
-    line =
-      gettext("%{workflow}, machine type %{machine}", workflow: workflow, machine: machine) <>
-        return_clause(Words.earlier_return(entry, stage, doc)) <>
-        limit_clause(time_limit, workflow)
-
-    {line, workflow, Words.entry_notes(entry, doc, stage_id)}
-  end
-
-  # The clause of a workflow with a return to an earlier stage: the stage and the most
-  # returns. Empty for a workflow with none.
-  defp return_clause(nil), do: ""
-
-  defp return_clause({to, limit}) do
-    ngettext(
-      ", returns to %{stage} at most %{count} time",
-      ", returns to %{stage} at most %{count} times",
-      limit,
-      stage: to
-    )
-  end
-
-  # The clause of a workflow's time limit: the saved minutes, or the default. Empty with no
-  # time limits.
-  defp limit_clause(nil, _workflow), do: ""
-
-  defp limit_clause(time_limit, workflow) do
-    case Map.get(time_limit.saved, workflow) do
-      nil ->
-        gettext(", time limit %{minutes} minutes (default)",
-          minutes: TimeLimits.default_minutes()
-        )
-
-      minutes ->
-        gettext(", time limit %{minutes} minutes", minutes: minutes)
-    end
-  end
-
-  defp artifact_line(%{"type" => type, "required" => true}),
-    do: gettext("%{type}, required", type: type)
-
-  defp artifact_line(%{"type" => type}), do: gettext("%{type}, optional", type: type)
 end

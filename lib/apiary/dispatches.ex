@@ -316,7 +316,7 @@ defmodule Apiary.Dispatches do
   # process version the take in read (`Apiary.Stages.take_in_version/1`), nil for none.
   @doc false
   @spec queue(WorkItem.t(), pos_integer, Apiary.Processes.Version.t() | nil) ::
-          {:ok, DispatchRun.t()} | {:error, Ecto.Changeset.t()}
+          {:ok, DispatchRun.t()} | {:error, Ecto.Changeset.t() | :store_unavailable}
   def queue(%WorkItem{id: id}, take_in, version \\ nil)
       when is_binary(id) and is_integer(take_in) do
     in_transaction!("queue/3")

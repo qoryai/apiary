@@ -280,6 +280,31 @@ defmodule Apiary.Artifacts.FormatTest do
       end
     end
 
+    test "a decision's changed is a kind a module names, any such kind", context do
+      decided = fn changed ->
+        question(%{
+          "options" => [%{"title" => "Keep", "explanation" => "Keep it."}],
+          "state" => "decided",
+          "decision" => %{
+            "option" => "Keep",
+            "reason" => "It was already met.",
+            "run" => 12,
+            "at" => @at,
+            "changed" => changed
+          }
+        })
+      end
+
+      for kind <- ["criterion", "already_met", "lock", String.duplicate("a", 32)] do
+        assert {:ok, _} = questions(context, [decided.(kind)])
+      end
+
+      for kind <- ["Bad-Kind", "1lock", "", String.duplicate("a", 33)] do
+        assert {:error, {:schema, %{path: "#/questions/0/decision/changed"}}} =
+                 questions(context, [decided.(kind)])
+      end
+    end
+
     test "an id is 1 to 32 lower-case letters, digits and hyphens, each once", context do
       assert {:ok, _} = questions(context, [question(%{"id" => String.duplicate("q-1", 10)})])
 

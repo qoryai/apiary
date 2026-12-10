@@ -169,6 +169,10 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
     |> Enum.map(&(&1 |> LazyHTML.attribute("id") |> hd()))
   end
 
+  # The stage labels of the rows of Answered questions, in the page's order.
+  defp stage_labels(view),
+    do: texts(view, ~s(#work-item-questions-answered-list details > summary > [id$="-stage"]))
+
   # The line "Asked in <stage>, Run N" under the question `number`.
   defp asked(view, number) do
     view
@@ -415,10 +419,8 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       assert has_element?(view, "#{@open}-answer-2")
     end
 
-    test "the answered questions are in groups by stage, in the process order", %{
-      conn: conn,
-      scope: scope
-    } do
+    test "the answered questions of two stages: one list in the order asked, each with its stage",
+         %{conn: conn, scope: scope} do
       work_item = asked_at_two_stages!(scope)
 
       # The agents asked q1 and q2 at Shape before they asked q3 at Explore.
@@ -429,27 +431,17 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       refute has_element?(view, @open)
       assert has_element?(view, "#work-item-questions-answered-h", "Answered questions")
 
+      # No groups: the rows read 1, 2, 3, and each names its stage.
       list = "#work-item-questions-answered-list"
-      assert line(view, "#{list} > .q-xp-sec:nth-child(1) > h3") == "Explore"
-      assert line(view, "#{list} > .q-xp-sec:nth-child(2) > h3") == "Shape"
-      refute has_element?(view, "#{list} > .q-xp-sec:nth-child(3)")
+      refute has_element?(view, "#{list} h3")
 
-      # Explore's group holds q3, which the page numbers 3.
-      assert has_element?(
-               view,
-               "#{list} > .q-xp-sec:nth-child(1) #work-item-questions-question-3"
-             )
+      assert ids(view, "#{list} .q-xp-closed > details") == [
+               "work-item-questions-question-1",
+               "work-item-questions-question-2",
+               "work-item-questions-question-3"
+             ]
 
-      refute has_element?(
-               view,
-               "#{list} > .q-xp-sec:nth-child(1) #work-item-questions-question-1"
-             )
-
-      # Shape's group: q1, then q2, the order in which they were asked.
-      group = "#{list} > .q-xp-sec:nth-child(2) .q-xp-closed"
-      assert has_element?(view, "#{group} > details:nth-child(1)#work-item-questions-question-1")
-      assert has_element?(view, "#{group} > details:nth-child(2)#work-item-questions-question-2")
-      refute has_element?(view, "#{group} #work-item-questions-question-3")
+      assert stage_labels(view) == ["Shape", "Shape", "Explore"]
 
       assert has_element?(view, "#work-item-questions-question-1-answer", "Answer to q1.")
       assert has_element?(view, "#work-item-questions-question-1-answer-who", "You answered")
@@ -475,7 +467,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       end
     end
 
-    test "a question that a later run reopened: in the group of that run's stage, with its number",
+    test "a question that a later run reopened: in its place, with that run's stage",
          %{conn: conn, scope: scope} do
       work_item = reopened_at_shape!(scope)
 
@@ -486,24 +478,13 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
 
       {:ok, view, _html} = live(conn, questions(scope, work_item.number))
 
-      list = "#work-item-questions-answered-list"
-      assert line(view, "#{list} > .q-xp-sec:nth-child(1) > h3") == "Explore"
-      assert line(view, "#{list} > .q-xp-sec:nth-child(2) > h3") == "Shape"
+      # q1 keeps its place, first, and names the stage of the run that reopened it.
+      assert ids(view, "#work-item-questions-answered-list .q-xp-closed > details") == [
+               "work-item-questions-question-1",
+               "work-item-questions-question-2"
+             ]
 
-      assert has_element?(
-               view,
-               "#{list} > .q-xp-sec:nth-child(1) #work-item-questions-question-2"
-             )
-
-      refute has_element?(
-               view,
-               "#{list} > .q-xp-sec:nth-child(1) #work-item-questions-question-1"
-             )
-
-      assert has_element?(
-               view,
-               "#{list} > .q-xp-sec:nth-child(2) #work-item-questions-question-1"
-             )
+      assert stage_labels(view) == ["Shape", "Explore"]
 
       assert asked(view, 1) == "Asked in Shape, Run #{shape_run}"
       assert asked(view, 2) == "Asked in Explore, Run #{explore_run}"
@@ -566,7 +547,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       decisions = "#{@form} #{@open}-decisions"
       assert has_element?(view, decisions, shape_decision)
       refute has_element?(view, @open, explore_decision)
-      assert has_element?(view, "#{@open}-decision-2", shape_decision)
+      assert has_element?(view, "#{@open}-decision-3", shape_decision)
       refute has_element?(view, "#{@open}-decision-1")
 
       # Explore's decision stays in the Decisions frame of Explore's tab, and only there.
@@ -580,7 +561,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       assert listed.(render(explore_view), explore_decision) == 1
     end
 
-    test "a withdrawn question: in the group of its stage, under Answered questions, with the Withdrawn badge",
+    test "a withdrawn question: under Answered questions with its stage and the Withdrawn badge",
          %{conn: conn, scope: scope} do
       work_item = waiting!(scope)
       withdraw!(newest_run(work_item), work_item, "q1")
@@ -588,7 +569,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       {:ok, view, _html} = live(conn, questions(scope, work_item.number))
 
       answered = "#work-item-questions-answered"
-      assert line(view, "#{answered} .q-xp-sec:nth-child(1) > h3") == "Shape"
+      assert line(view, "#work-item-questions-question-1-stage") == "Shape"
       assert has_element?(view, "#{answered} #work-item-questions-question-1", "Which basket?")
       assert has_element?(view, "#{answered} #work-item-questions-question-1 .badge", "Withdrawn")
 
@@ -601,7 +582,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
   end
 
   describe "the open and answered questions of a work item with no stage card" do
-    test "the group is Explore's, and each question names Explore and its run", %{
+    test "each question names Explore and its run", %{
       conn: conn,
       scope: scope
     } do
@@ -619,7 +600,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
                "Run #{run}"
              )
 
-      # Answered, the questions are in one group, Explore's.
+      # Answered, each question names Explore.
       {:ok, _answered} =
         WorkItems.answer(scope, work_item, 2, [
           %{"id" => "q1", "option" => nil, "note" => "The order's."},
@@ -628,22 +609,15 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
 
       {:ok, view, _html} = live(conn, questions(scope, work_item.number))
 
-      list = "#work-item-questions-answered-list"
-      assert line(view, "#{list} > .q-xp-sec:nth-child(1) > h3") == "Explore"
-      refute has_element?(view, "#{list} > .q-xp-sec:nth-child(2)")
+      assert ids(view, "#work-item-questions-answered-list .q-xp-closed > details") == [
+               "work-item-questions-question-1",
+               "work-item-questions-question-2"
+             ]
 
-      assert has_element?(
-               view,
-               "#{list} > .q-xp-sec:nth-child(1) .q-xp-closed > details:nth-child(1)#work-item-questions-question-1"
-             )
-
-      assert has_element?(
-               view,
-               "#{list} > .q-xp-sec:nth-child(1) .q-xp-closed > details:nth-child(2)#work-item-questions-question-2"
-             )
+      assert stage_labels(view) == ["Explore", "Explore"]
     end
 
-    test "a withdrawn question: in Explore's group with the Withdrawn badge", %{
+    test "a withdrawn question: with Explore and the Withdrawn badge", %{
       conn: conn,
       scope: scope
     } do
@@ -653,7 +627,7 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       {:ok, view, _html} = live(conn, questions(scope, work_item.number))
 
       answered = "#work-item-questions-answered"
-      assert line(view, "#{answered} .q-xp-sec:nth-child(1) > h3") == "Explore"
+      assert line(view, "#work-item-questions-question-1-stage") == "Explore"
       assert has_element?(view, "#{answered} #work-item-questions-question-1 .badge", "Withdrawn")
       assert has_element?(view, "#{@form} #work-item-questions-question-2")
     end
@@ -979,6 +953,100 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
 
       assert ids(view, "#work-item-questions > section") ==
                ["work-item-questions-open", "work-item-questions-answered"]
+    end
+  end
+
+  describe "the numbers of the questions" do
+    # A run's decision whose second option names question 1.
+    defp names_question_1(question) do
+      %{
+        "question" => question,
+        "options" => [
+          %{"title" => "Under the cart", "explanation" => "Fits on a phone."},
+          %{"title" => "Next to the cart", "explanation" => "The answer to question 1."}
+        ],
+        "option" => "Under the cart",
+        "reason" => "On a phone, the two don't fit on one line."
+      }
+    end
+
+    test "with no open question: the answered question keeps 1, the later decision 2", %{
+      conn: conn,
+      scope: scope
+    } do
+      # Shape's first run asked q1, which a member answered; Shape's next run decided q2,
+      # whose option names question 1, and passed.
+      work_item = scope |> waiting!(["Which basket?"]) |> then(&answer_all!(scope, &1))
+
+      work_item =
+        work_item
+        |> end_run!(fn run, registered ->
+          push!(run, work_item, "spec", "## The spec text")
+          push_decided!(run, registered, [names_question_1("Where does the basket show?")])
+          passed!(run)
+        end)
+        |> reload()
+
+      assert work_item.stage_state == :at_gate
+
+      {:ok, view, _html} = live(conn, questions(scope, work_item.number))
+
+      assert has_element?(
+               view,
+               "#work-item-questions-answered #work-item-questions-question-1",
+               "Which basket?"
+             )
+
+      refute has_element?(view, "#work-item-questions-question-2")
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number))
+      row = "#work-item-tab-decisions-decision-2"
+      assert has_element?(view, row, "2. Where does the basket show?")
+      assert has_element?(view, row, "The answer to question 1.")
+      refute has_element?(view, "#work-item-tab-decisions-decision-1")
+    end
+
+    test "with an open question: decided, answered and open questions keep the order asked", %{
+      conn: conn,
+      scope: scope
+    } do
+      # Shape's first run decided q1, whose option names question 1, and asked q2, which a
+      # member answered; Shape's next run asked q3.
+      work_item = at_shape!(scope)
+
+      work_item =
+        work_item
+        |> end_run!(fn run, registered ->
+          push!(run, work_item, "spec", "## The spec text")
+          push_decided!(run, registered, [names_question_1("Where does the basket show?")])
+          push_result!(run, registered, questions_result(["Which basket?"]))
+        end)
+        |> reload()
+
+      work_item = answer_all!(scope, work_item)
+
+      work_item =
+        work_item
+        |> end_run!(fn run, registered ->
+          push!(run, work_item, "spec", "## The spec text")
+          push_result!(run, registered, questions_result(["Which shelf?"]))
+        end)
+        |> reload()
+
+      assert work_item.stage_state == :waiting_answers
+
+      {:ok, view, _html} = live(conn, questions(scope, work_item.number))
+
+      assert has_element?(view, "#{@open}-decision-1", "1. Where does the basket show?")
+      assert has_element?(view, "#{@open}-decision-1", "The answer to question 1.")
+
+      assert has_element?(
+               view,
+               "#work-item-questions-answered #work-item-questions-question-2",
+               "Which basket?"
+             )
+
+      assert has_element?(view, "#{@form} #work-item-questions-question-3", "Which shelf?")
     end
   end
 
@@ -1398,8 +1466,8 @@ defmodule ApiaryWeb.WorkItemLive.QuestionsTabTest do
       confirm_spend(view)
 
       assert %DispatchRun{state: :waiting, attempt: 3} = newest_run(work_item)
-      # The answered question is numbered before the one still open.
-      assert has_element?(view, "#work-item-questions-question-1-answer", "Yes.")
+      # The answered question keeps its number, 2, the place it was asked in.
+      assert has_element?(view, "#work-item-questions-question-2-answer", "Yes.")
     end
 
     test "Run another round at Explore after a move back runs Explore's next round", %{

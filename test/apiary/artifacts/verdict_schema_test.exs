@@ -8,7 +8,7 @@ defmodule Apiary.Artifacts.VerdictSchemaTest do
   alias Apiary.Kinds.Bounds
 
   @path Path.expand("../../../priv/schemas/artifacts/verdict.schema.json", __DIR__)
-  @sha256 "51cbcb5ee089d2c716b67bee9be27daa15c45388c4a1026e43f8243d425ba934"
+  @sha256 "ac26c31e8c1d2d1c9d3dcdb2e87d2b8a9436ece22c44254ccc2c988755fb6c3f"
 
   test "is the bytes of the verdict schema the hash pins" do
     bytes = File.read!(@path)
@@ -23,6 +23,55 @@ defmodule Apiary.Artifacts.VerdictSchemaTest do
   defp valid?(document) do
     root = Apiary.Kinds.Schema.file!(["schemas", "artifacts", "verdict.schema.json"])
     match?({:ok, _}, JSV.validate(document, root, cast: false))
+  end
+
+  describe "a go_back point" do
+    @go_back %{"text" => "The second criterion cannot be met as worded.", "action" => "go_back"}
+
+    defp with_points(verdict, points), do: %{"verdict" => verdict, "points" => points}
+
+    test "is valid with changes-requested, with and without a fix, beside run_again points" do
+      assert valid?(with_points("changes-requested", [@go_back]))
+
+      assert valid?(
+               with_points("changes-requested", [Map.put(@go_back, "fix", "Word it again.")])
+             )
+
+      assert valid?(
+               with_points("changes-requested", [
+                 %{"text" => "A test fails.", "action" => "run_again"},
+                 @go_back
+               ])
+             )
+    end
+
+    test "is refused with escalate and with passed" do
+      refute valid?(with_points("escalate", [@go_back]))
+
+      refute valid?(
+               with_points("escalate", [
+                 %{"text" => "A test fails.", "action" => "run_again"},
+                 @go_back
+               ])
+             )
+
+      refute valid?(with_points("passed", [@go_back]))
+    end
+
+    test "takes no question" do
+      refute valid?(with_points("changes-requested", [Map.put(@go_back, "question", "q1")]))
+    end
+
+    test "leaves the points of escalate and changes-requested as they were" do
+      answer = %{"text" => "Who may cancel?", "action" => "answer", "question" => "q1"}
+      run_again = %{"text" => "A test fails.", "action" => "run_again", "fix" => "Fix it."}
+
+      assert valid?(with_points("escalate", [answer, run_again]))
+      assert valid?(with_points("changes-requested", [run_again]))
+      refute valid?(with_points("changes-requested", [answer]))
+      refute valid?(with_points("escalate", [%{"text" => "x", "action" => "retry"}]))
+      refute valid?(with_points("changes-requested", [%{"text" => "x", "action" => "retry"}]))
+    end
   end
 
   describe "track" do

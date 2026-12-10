@@ -74,7 +74,10 @@ const stepsHeight = sequence =>
       sum +
       (i > 0 ? ARROW : 0) +
       ("loop" in item
-        ? LOOP_FRAME + item.workflows.length * STEP + Math.max(0, item.workflows.length - 1) * ARROW
+        ? LOOP_FRAME +
+          item.workflows.length * STEP +
+          Math.max(0, item.workflows.length - 1) * ARROW +
+          (item.returns || []).filter(Boolean).length * RETURN_LINE
         : STEP + (item.returns ? RETURN_LINE : 0)),
     0,
   )
@@ -189,16 +192,23 @@ export const revealY = (start, end, viewport, size, length, span = CARD_WIDTH) =
 
 const text = value => String(value ?? "")
 
-// One step of a lane: a workflow, with the line of its return to an earlier stage if it
-// has one, or a loop with its label and workflows. On the Executions tab a step also has
-// its place in the stage's sequence: `key`, and a loop's `keys`, one for each workflow.
+// One step of a lane: a workflow, with the line of its return if it has one, or a loop
+// with its label and workflows, and `returns`, the line of the return of each workflow,
+// null for a workflow with none, where one of them has a return. On the Executions tab a
+// step also has its place in the stage's sequence: `key`, and a loop's `keys`, one for
+// each workflow.
 const step = item => {
   if (item && typeof item === "object" && "loop" in item) {
     const round = item.round ? {round: text(item.round)} : {}
     const workflows = (item.workflows || []).map(text)
     const keys =
       Array.isArray(item.keys) && item.keys.length === workflows.length ? {keys: item.keys.map(text)} : {}
-    return {loop: text(item.loop), workflows, ...round, ...keys}
+    const lines =
+      Array.isArray(item.returns) && item.returns.length === workflows.length
+        ? item.returns.map(line => (typeof line === "string" && line !== "" ? line : null))
+        : []
+    const returns = lines.some(Boolean) ? {returns: lines} : {}
+    return {loop: text(item.loop), workflows, ...returns, ...round, ...keys}
   }
   const returns = item?.returns ? {returns: text(item.returns)} : {}
   const key = item?.key != null ? {key: text(item.key)} : {}

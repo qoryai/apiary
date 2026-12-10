@@ -44,6 +44,7 @@ defmodule Apiary.StagesFixtures do
     Map.merge(
       %{
         "target_version" => String.duplicate("a1", 20),
+        "criteria_version" => 1,
         "matrix" => [
           %{"criterion" => "ac-1", "state" => "met", "evidence" => "gift_card_test.exs passed."},
           %{"criterion" => "ac-3", "state" => "not_met", "evidence" => "The total stays."}

@@ -630,14 +630,20 @@ defmodule ApiaryWeb.ModelTiers do
   @doc """
   The line under Provider while the chosen provider, `title` its title in its catalogue
   entry, works with no runtime of the catalogue (`Apiary.Kinds.Providers.runtimes/1`).
+  With `may` false, for a reader who may not change the provider, the fact alone.
   """
-  @spec no_runtime_line(String.t()) :: String.t()
-  def no_runtime_line(title),
+  @spec no_runtime_line(String.t(), boolean) :: String.t()
+  def no_runtime_line(title, may \\ true)
+
+  def no_runtime_line(title, true),
     do:
       gettext(
         "%{provider} works with no runtime in this version of Qory. Pick another provider.",
         provider: title
       )
+
+  def no_runtime_line(title, false),
+    do: gettext("%{provider} works with no runtime in this version of Qory.", provider: title)
 
   attr :id, :string, required: true, doc: "the id of the part; its line's id is it with `-line`"
   attr :select_id, :string, required: true, doc: "the id of the select, with several runtimes"

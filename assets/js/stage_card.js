@@ -185,7 +185,17 @@ const loop = (h, step, key, marks, states) =>
       ...withArrows(
         h,
         step.workflows.map((name, j) =>
-          workflow(h, {workflow: name, ...(step.keys ? {key: step.keys[j]} : {})}, `w${j}`, marks, states),
+          workflow(
+            h,
+            {
+              workflow: name,
+              ...(step.keys ? {key: step.keys[j]} : {}),
+              ...(step.returns?.[j] ? {returns: step.returns[j]} : {}),
+            },
+            `w${j}`,
+            marks,
+            states,
+          ),
         ),
       ),
       h("span", {key: "back", className: "q-loop-back", "aria-hidden": "true"}),

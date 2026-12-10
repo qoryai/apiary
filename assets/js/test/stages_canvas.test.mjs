@@ -359,6 +359,33 @@ test("a workflow with a return reaches the card with its line, as text; one with
   assert.deepEqual(stages(empty)[0].data.lanes, oneLane([{workflow: "build"}]))
 })
 
+test("a loop's returns reach the card by place, as text; a list of another length or with no line is left out", () => {
+  const line = "Returns to this stage, from the start, at most 2 times"
+  const loop = {loop: "at most 3 rounds", workflows: ["plan", "review"]}
+  const lanes = sequence => stages({...view, stages: [{...view.stages[1], lanes: oneLane(sequence)}]})[0].data.lanes
+  assert.deepEqual(lanes([{...loop, returns: [null, line]}]), oneLane([{...loop, returns: [null, line]}]))
+  assert.deepEqual(lanes([{...loop, returns: ["", {a: 1}]}]), oneLane([loop]))
+  assert.deepEqual(lanes([{...loop, returns: [line]}]), oneLane([loop]))
+  assert.deepEqual(lanes([{...loop, returns: line}]), oneLane([loop]))
+})
+
+test("a card draws a return under its workflow in a loop, and adds its height", () => {
+  const line = "Returns to this stage, from the start, at most 2 times"
+  const loop = {loop: "at most 3 rounds", workflows: ["plan", "review"]}
+  const data = {...stages(view)[1].data, lanes: oneLane([{...loop, returns: [null, line]}])}
+  const body = byKey(byKey(byKey(drawn(data), "lanes"), "s0"), "b")
+  const returns = byKey(byKey(body, "w1"), "r")
+  assert.equal(returns.type, "p")
+  assert.deepEqual(returns.children, [line])
+  assert.equal(byKey(byKey(body, "w0"), "r"), undefined)
+
+  const plain = {...data, lanes: oneLane([loop])}
+  assert.ok(estimateHeight(data) > estimateHeight(plain))
+  const outside = {...data, lanes: oneLane([{workflow: "plan"}, {workflow: "review", returns: line}])}
+  const none = {...data, lanes: oneLane([{workflow: "plan"}, {workflow: "review"}])}
+  assert.equal(estimateHeight(data) - estimateHeight(plain), estimateHeight(outside) - estimateHeight(none))
+})
+
 test("a card draws a workflow's return under the workflow, 13 px and muted, and adds its height", () => {
   const line = "Returns to Build, at most 2 times"
   const data = {...stages(view)[1].data, lanes: oneLane([{workflow: "build"}, {workflow: "verify", returns: line}])}

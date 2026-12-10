@@ -2295,6 +2295,65 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert filled(view) == ["work-item-explore-questions-open-go"]
     end
 
+    test "points that name questions are listed in the order of the questions' numbers", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item =
+        scope
+        |> taken_in_fixture()
+        |> end_run!(fn run, registered ->
+          push_result!(run, registered, understood_result())
+
+          push_verdict!(run, [
+            %{"text" => "The ticket describes two baskets.", "action" => "run_again"}
+          ])
+        end)
+
+      {:ok, _} =
+        Stages.resolve_escalation(scope, work_item, :another_round, nil,
+          expect_stage: work_item.stage_id
+        )
+
+      # The run wrote question 2's point first, and a point with no question between.
+      work_item =
+        work_item
+        |> then(&Repo.get!(WorkItem, &1.id))
+        |> end_run!(fn run, registered ->
+          push_result!(run, registered, questions_result())
+
+          push_verdict!(run, [
+            %{
+              "text" => "The ticket does not say which sale.",
+              "action" => "answer",
+              "question" => "q2"
+            },
+            %{
+              "text" => "The checks script failed on the proposal's links.",
+              "action" => "run_again"
+            },
+            %{
+              "text" => "The ticket names no basket.",
+              "action" => "answer",
+              "question" => "q1"
+            }
+          ])
+        end)
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
+
+      # The question points take their places in the order of the numbers; the other
+      # point keeps its place.
+      assert Enum.map(1..3, &line(view, "#work-item-needs-point-#{&1}")) == [
+               "The ticket names no basket. Answer question 1.",
+               "The checks script failed on the proposal's links.",
+               "The ticket does not say which sale. Answer question 2."
+             ]
+
+      # The stored points keep the run's order.
+      assert Enum.map(escalation(work_item).points, & &1["question"]) == ["q2", nil, "q1"]
+    end
+
     test "a run that asks and escalates: the block above the questions, and no note field", %{
       conn: conn,
       scope: scope
@@ -4773,8 +4832,16 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "[id^='work-item-stage-escalation-switch']")
     end
 
-    defp at_return_limit(scope, fields \\ %{}) do
-      sequence = [%{"workflow" => "verify-a-ticket", "return" => %{"stage" => @shape}}]
+    # Verify escalated at the return limit of its workflow, whose return goes to `to`, by
+    # its id and its name.
+    defp at_return_limit(
+           scope,
+           fields \\ %{},
+           to \\ {@shape, "Shape"},
+           points \\ ["Criterion 2 is not met: the export has no PDF."]
+         ) do
+      {to_id, to_name} = to
+      sequence = [%{"workflow" => "verify-a-ticket", "return" => %{"stage" => to_id}}]
 
       document =
         Map.update!(document("members"), "stages", fn stages ->
@@ -4796,22 +4863,19 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       escalate!(
         work_item,
         :return_limit,
-        Apiary.Stages.Points.return_limit(2, "Verify", "Shape") ++
-          ["Criterion 2 is not met: the export has no PDF."]
+        Apiary.Stages.Points.return_limit(2, 2, to_name) ++ points
       )
 
       work_item
     end
 
-    test "at the return limit: the member's action, the count of returns, then the findings",
+    test "at the return limit: the count of returns, then the findings",
          %{conn: conn, scope: scope} do
       work_item = at_return_limit(scope)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert texts(view, "#work-item-needs-points li") == [
-               "Pick Move back to return the work item to Shape once more, or pick Accept " <>
-                 "as it is. Verify's run asked for changes again after 2 returns to Shape, " <>
-                 "the most that Verify allows.",
+               "Went back 2 times, the limit.",
                "Criterion 2 is not met: the export has no PDF."
              ]
 
@@ -4820,7 +4884,31 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#work-item-stage-escalation-accept", "Accept as it is")
     end
 
-    test "at the return limit before a later entry, with no output version: no Accept as it is, and the action leaves it out",
+    test "at the return limit, a go_back point reads as a point with its text and its fix line",
+         %{conn: conn, scope: scope} do
+      # A return limit keeps the go_back points of the run as the run wrote them.
+      asked = %{
+        "text" => "Criterion 2 cannot be met as worded.",
+        "action" => "go_back",
+        "fix" => "Word criterion 2 again."
+      }
+
+      work_item = at_return_limit(scope, %{}, {@verify, "Verify"}, [asked, "A test fails."])
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      assert texts(view, "#work-item-needs-points li") == [
+               "Went back 2 times, the limit.",
+               "Criterion 2 cannot be met as worded. Word criterion 2 again.",
+               "A test fails."
+             ]
+
+      # It is no question to answer, and no raw action shows.
+      refute render(view) =~ "go_back"
+      refute has_element?(view, "#work-item-needs-points a")
+      assert has_element?(view, "#work-item-stage-escalation-move", "Move back")
+    end
+
+    test "at the return limit before a later entry, with no output version: no Accept as it is, and the count alone",
          %{conn: conn, scope: scope} do
       fields = %{
         "later" => [%{"workflow" => "capture-demos"}],
@@ -4834,21 +4922,16 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#work-item-stage-escalation-accept")
       assert has_element?(view, "#work-item-stage-escalation-move", "Move back")
 
-      assert hd(texts(view, "#work-item-needs-points li")) ==
-               "Pick Move back to return the work item to Shape once more. Verify's run " <>
-                 "asked for changes again after 2 returns to Shape, the most that Verify allows."
+      assert hd(texts(view, "#work-item-needs-points li")) == "Went back 2 times, the limit."
 
       # With a version of the walkthrough, the card shows the accept button, which reads
-      # Start capture-demos, the entry the accept starts, and the action has it.
+      # Start capture-demos, the entry the accept starts; the point stays the count.
       stored!(work_item, "walkthrough", @verify)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
       assert has_element?(view, "#work-item-stage-escalation-accept", "Start capture-demos")
       refute render(view) =~ "Accept as it is"
 
-      assert hd(texts(view, "#work-item-needs-points li")) ==
-               "Pick Move back to return the work item to Shape once more, or pick Start " <>
-                 "capture-demos. Verify's run asked for changes again after 2 returns to Shape, " <>
-                 "the most that Verify allows."
+      assert hd(texts(view, "#work-item-needs-points li")) == "Went back 2 times, the limit."
     end
 
     test "at the round limit of the last loop, with a required output missing: no Accept as it is, and the fix leaves it out",
@@ -4911,6 +4994,72 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       escalate!(moved, :escalate, "Blocked")
       {:ok, view, _html} = live(conn, page(scope, moved.number))
       refute has_element?(view, "#work-item-stage-escalation-stage option[selected]")
+    end
+
+    test "at the limit of a return to the stage itself, Move back's list starts with it, picked",
+         %{conn: conn, scope: scope} do
+      work_item = at_return_limit(scope, %{}, {@verify, "Verify"})
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      select = "#work-item-stage-escalation-stage"
+
+      assert has_element?(
+               view,
+               "#{select} option:first-child[value='#{@verify}'][selected]",
+               "Verify, from the start"
+             )
+
+      assert texts(view, "#{select} option") ==
+               ["Verify, from the start", "Build", "Shape", "Explore"]
+
+      assert has_element?(
+               view,
+               "label.sr-only[for=work-item-stage-escalation-stage]",
+               "Stage to return to"
+             )
+    end
+
+    test "Move back to the stage itself enters it again", %{conn: conn, scope: scope} do
+      work_item = at_return_limit(scope, %{}, {@verify, "Verify"})
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      view
+      |> form("#work-item-stage-escalation-form", %{"note" => "Check again", "stage" => @verify})
+      |> render_submit(%{"how" => "move_back"})
+
+      assert %Escalation{resolution: :move_back, note: "Check again"} = escalation(work_item)
+
+      assert %WorkItem{stage_id: @verify, stage_entry: 0} =
+               moved = Repo.get!(WorkItem, work_item.id)
+
+      assert moved.stage_state != :escalated
+    end
+
+    test "Move back to the stage itself only where the escalation's return names it",
+         %{conn: conn, scope: scope} do
+      # A return limit whose return goes to Shape, and another cause at Verify, whose
+      # return goes to Verify.
+      shape = at_return_limit(scope)
+      {:ok, view, _html} = live(conn, page(scope, shape.number))
+      refute has_element?(view, "#work-item-stage-escalation-stage option[value='#{@verify}']")
+
+      assert {:error, :not_earlier} =
+               Stages.resolve_escalation(scope, shape, {:move_back, @verify}, nil,
+                 expect_stage: @verify
+               )
+
+      other = at_return_limit(scope, %{}, {@verify, "Verify"})
+
+      Repo.update_all(from(e in Escalation, where: e.work_item_id == ^other.id),
+        set: [cause: :escalate]
+      )
+
+      {:ok, view, _html} = live(conn, page(scope, other.number))
+      refute has_element?(view, "#work-item-stage-escalation-stage option[value='#{@verify}']")
+
+      assert {:error, :not_earlier} =
+               Stages.resolve_escalation(scope, other, {:move_back, @verify}, nil,
+                 expect_stage: @verify
+               )
     end
 
     for level <- [:owner, :admin, :member] do
@@ -5421,10 +5570,11 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert %WorkItem{stage_id: @build} = Repo.get!(WorkItem, work_item.id)
     end
 
-    test "the round limit at Explore's last run: Run another round queues one more run", %{
-      conn: conn,
-      scope: scope
-    } do
+    test "the round limit at Explore's last run: Run another round starts the loop's full rounds again",
+         %{
+           conn: conn,
+           scope: scope
+         } do
       # Explore's loop of 3 rounds, each run with no result.
       explore_loop!(scope)
 
@@ -5449,10 +5599,8 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       confirm_spend(view)
 
-      assert %DispatchRun{attempt: 4, of: 4} = newest_run(work_item)
-
-      # The round past the limit is the last before the stage escalates again: the count
-      # is never under the attempt.
+      # The loop starts at round 1 with its 3 rounds: attempts 4 to 6.
+      assert %DispatchRun{attempt: 4, of: 6, round: 1} = newest_run(work_item)
       assert has_element?(view, "#work-item-step-run", "Attempt 4 is queued.")
       refute render(view) =~ "4 of 3"
     end
@@ -5809,38 +5957,42 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       escalate_again.()
     end
 
-    test "worded/2 gives a return limit's point no action where the card shows neither a switch nor Move back" do
-      [point] = Apiary.Stages.Points.return_limit(2, "Verify", "Build")
-
-      count =
-        "Verify's run asked for changes again after 2 returns to Build, the most that Verify allows."
-
+    test "worded/2 gives a return limit's point its count alone, whatever the card shows" do
+      [point] = Apiary.Stages.Points.return_limit(2, 2, "Build")
       none = %{accept: false, switch: [], earlier: []}
+      tracks = [%{id: "standard", name: "Standard"}, %{id: "hotfix", name: "Hotfix"}]
 
-      assert %{"text" => ^count} =
-               shown = ApiaryWeb.WorkItemLive.Workflow.worded(point, none)
+      for controls <- [
+            none,
+            %{none | earlier: [%{id: @build}]},
+            %{none | accept: true, earlier: [%{id: @build}]},
+            %{none | switch: tracks, earlier: [%{id: @build}]}
+          ] do
+        assert %{"text" => "Went back 2 times, the limit."} =
+                 shown = ApiaryWeb.WorkItemLive.Workflow.worded(point, controls)
 
-      refute Map.has_key?(shown, "fix")
-
-      # With Move back on the card, the action is Move back's.
-      assert %{"text" => "Pick Move back to return the work item to Build once more."} =
-               ApiaryWeb.WorkItemLive.Workflow.worded(point, %{none | earlier: [%{id: @build}]})
+        refute Map.has_key?(shown, "fix")
+      end
     end
 
-    test "worded/2 joins two switch buttons' words with \"or\"" do
-      [point] = Apiary.Stages.Points.return_limit(2, "Verify", "Build")
-      tracks = [%{id: "standard", name: "Standard"}, %{id: "hotfix", name: "Hotfix"}]
+    test "worded/2 shows a return limit's point stored with an action as its count alone" do
+      stored = %{
+        "text" =>
+          "Pick Move back to return the work item to Build once more, or pick Accept as it is.",
+        "action" => "run_again",
+        "fix" =>
+          "Verify's run asked for changes again after 2 returns to Build, the most that Verify allows.",
+        "return_stage" => "Build"
+      }
+
+      controls = %{accept: true, switch: [], earlier: [%{id: @build}]}
 
       assert %{
                "text" =>
-                 "Pick Switch to Standard or Switch to Hotfix, or pick Move back to return " <>
-                   "the work item to Build once more."
-             } =
-               ApiaryWeb.WorkItemLive.Workflow.worded(point, %{
-                 accept: false,
-                 switch: tracks,
-                 earlier: [%{id: @build}]
-               })
+                 "Verify's run asked for changes again after 2 returns to Build, the most that Verify allows."
+             } = shown = ApiaryWeb.WorkItemLive.Workflow.worded(stored, controls)
+
+      refute Map.has_key?(shown, "fix")
     end
 
     test "approver_line/3: the listed members by name, in the list's order" do
@@ -5897,7 +6049,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
     end
 
     test "worded/2 puts who decides in place of the action, for a reader who may not decide" do
-      [point] = Apiary.Stages.Points.return_limit(2, "Verify", "Build")
+      [point] = Apiary.Stages.Points.return_limit(2, 2, "Build")
       line = "An approver of Verify decides: ann."
 
       controls = %{
@@ -5908,12 +6060,8 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         approver_line: line
       }
 
-      assert %{
-               "text" => ^line,
-               "fix" =>
-                 "Verify's run asked for changes again after 2 returns to Build, the most " <>
-                   "that Verify allows."
-             } = ApiaryWeb.WorkItemLive.Workflow.worded(point, controls)
+      assert %{"text" => ^line, "fix" => "Went back 2 times, the limit."} =
+               ApiaryWeb.WorkItemLive.Workflow.worded(point, controls)
 
       [findings] = Apiary.Stages.Points.round_limit(3, 3, ["The export has no title."])
 
@@ -5937,8 +6085,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(reader, page(scope, work_item.number))
 
       assert texts(view, "#work-item-needs-points li") == [
-               "An approver of Verify decides: #{name}. Verify's run asked for changes again " <>
-                 "after 2 returns to Build, the most that Verify allows."
+               "An approver of Verify decides: #{name}. Went back 2 times, the limit."
              ]
 
       refute_decision_controls(view)
@@ -6096,9 +6243,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert texts(view, "#work-item-needs-points li") == [
-               "Pick Switch to Standard, or pick Move back to return the work item to Build " <>
-                 "once more. Verify's run asked for changes again after 2 returns " <>
-                 "to Build, the most that Verify allows."
+               "Went back 2 times, the limit."
              ]
 
       assert has_element?(

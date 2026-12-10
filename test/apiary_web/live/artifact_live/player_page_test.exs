@@ -31,6 +31,7 @@ defmodule ApiaryWeb.ArtifactLive.PlayerPageTest do
 
   @verification Jason.encode!(%{
                   "target_version" => @commit,
+                  "criteria_version" => 1,
                   "matrix" => [
                     %{
                       "criterion" => "ac-1",

@@ -529,7 +529,23 @@ defmodule ApiaryWeb.StagesLive.ModelTest do
     refute has_element?(view, @save)
   end
 
-  test "a member reads no model part, and a save sent anyway writes nothing", %{
+  # The row's key as the page builds it, so only the member's rights stop a change.
+  defp sent_model(scope, params) do
+    stage = Processes.current(scope.workspace).document["stages"] |> hd()
+
+    %{
+      "model" =>
+        Map.merge(
+          %{
+            "row" => Inspector.time_limit_key(stage["id"], "stage-entry-0"),
+            "workflow" => @workflow
+          },
+          params
+        )
+    }
+  end
+
+  test "a member reads Provider disabled with no Save, and a save sent anyway writes nothing", %{
     scope: scope,
     anthropic: anthropic,
     openrouter: openrouter
@@ -540,21 +556,45 @@ defmodule ApiaryWeb.StagesLive.ModelTest do
     {:ok, view, _html} =
       live(log_in_user(build_conn(), user), workspace_path(scope, "/settings/workflows"))
 
-    refute has_element?(view, @provider)
+    assert has_element?(view, "#{@provider}[disabled]")
+    assert has_element?(view, @line, "Uses the workspace default: #{anthropic.name}.")
+    refute has_element?(view, @save)
 
-    # The row's key as the page builds it, so only the member's rights stop the save.
-    stage = Processes.current(scope.workspace).document["stages"] |> hd()
-
-    render_hook(view, "model_save", %{
-      "model" => %{
-        "row" => Inspector.time_limit_key(stage["id"], "stage-entry-0"),
-        "workflow" => @workflow,
-        "provider" => openrouter.public_id,
-        "tiers" => @override_tiers
-      }
-    })
+    choice = %{"provider" => openrouter.public_id, "tiers" => @override_tiers}
+    render_hook(view, "model_change", sent_model(scope, choice))
+    render_hook(view, "model_save", sent_model(scope, choice))
 
     assert override(scope) == nil
+    assert has_element?(view, "#{@provider}[disabled]")
+    refute has_element?(view, @save)
+  end
+
+  test "a member reads a workflow's choice with every field disabled, and no step to take", %{
+    scope: scope,
+    openrouter: openrouter
+  } do
+    %{user: user} = member_fixture(scope)
+    conn = log_in_user(build_conn(), user)
+    path = workspace_path(scope, "/settings/workflows")
+
+    # No default: the line alone, with no place to set one, which a member may not open.
+    {:ok, view, _html} = live(conn, path)
+
+    assert view |> element(@line) |> render() |> LazyHTML.from_fragment() |> LazyHTML.text() ==
+             "No default is set."
+
+    # A choice saved for the workflow: Provider, the tiers and Runtime, none to change.
+    override!(scope, openrouter)
+    {:ok, view, _html} = live(conn, path)
+
+    assert has_element?(view, "#{@provider}[disabled] option[selected]", openrouter.name)
+    assert has_element?(view, "#stage-entry-0-model-tiers_thinking_model[disabled]")
+    assert has_element?(view, "[form='stage-entry-0-model-form']")
+    refute has_element?(view, "[form='stage-entry-0-model-form']:not([disabled], [type=hidden])")
+    refute has_element?(view, @save)
+
+    render_hook(view, "model_save", sent_model(scope, %{"provider" => ""}))
+    assert override(scope).connection_id == openrouter.id
   end
 
   describe "Runtime" do
@@ -847,6 +887,46 @@ defmodule ApiaryWeb.StagesLive.ModelTest do
       change_model(view, %{"provider" => openrouter.public_id})
       refute has_element?(view, "#stage-entry-0-model-provider-error")
       assert has_element?(view, "#{@runtime_part}-name", bearer.title)
+    end
+
+    test "a saved provider that works with no runtime: an editor reads what to pick, a member the fact",
+         %{conn: conn, path: path, scope: scope, anthropic: anthropic} do
+      {:ok, _choice} =
+        ModelChoices.put_choice(scope, {:workspace, @workflow}, %{
+          provider: anthropic.public_id,
+          tiers: @default_tiers
+        })
+
+      release = Apiary.Kinds.Runtimes.list() |> Enum.find(&(&1.name == "claude"))
+
+      bearer = %{
+        release
+        | name: release.name <> "-bearer",
+          title: release.title <> " bearer",
+          model_keys: Enum.filter(release.model_keys, &(&1["auth"] == %{"scheme" => "bearer"}))
+      }
+
+      :ok = Apiary.Kinds.Runtimes.put_test_list([bearer])
+
+      line = fn view ->
+        view
+        |> element("#stage-entry-0-model-provider-error")
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.text()
+        |> String.trim()
+      end
+
+      {:ok, view, _html} = live(conn, path)
+
+      assert line.(view) ==
+               "Anthropic API key works with no runtime in this version of Qory. Pick another provider."
+
+      %{user: user} = member_fixture(scope)
+      {:ok, view, _html} = live(log_in_user(build_conn(), user), path)
+      assert has_element?(view, "#{@provider}[disabled]")
+      assert line.(view) == "Anthropic API key works with no runtime in this version of Qory."
+      refute render(view) =~ "Pick another provider"
     end
   end
 

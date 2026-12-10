@@ -50,6 +50,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
 
   @verification %{
     "target_version" => @commit,
+    "criteria_version" => 1,
     "matrix" => [
       %{
         "criterion" => "ac-1",
@@ -263,6 +264,7 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
   defp matrix(rows) do
     %{
       "target_version" => @commit,
+      "criteria_version" => 1,
       "matrix" =>
         for(
           {criterion, state, evidence} <- rows,

@@ -335,6 +335,34 @@ defmodule Apiary.Stages.RunnerTest do
                })
     end
 
+    test "in a loop, a run of Explore with a proposal or passed leaves the loop" do
+      seq = stage([loop([wf("a"), wf("b")]), wf("c")])
+      no_verdict = {:run, {:verdict, nil, nil}}
+
+      # It leaves at the loop's first workflow, as `passed` does, and the loop's round is kept.
+      assert %{state: :running, position: %{entry: 1, loop_entry: nil, loop_rounds: %{0 => 1}}} =
+               outcome = Runner.step(seq, pos(0, 0, 1), no_verdict, %{explore_passed: true})
+
+      assert queued(outcome) == {"c", 1, nil, 1}
+
+      assert %{state: :at_gate, actions: []} =
+               Runner.step(stage([loop([wf("a")])]), pos(0, 0, 3), no_verdict, %{
+                 explore_passed: true
+               })
+    end
+
+    test "in a loop, a run of Explore with no proposal and no passed goes round to the limit" do
+      seq = stage([loop([wf("a")])])
+      no_verdict = {:run, {:verdict, nil, nil}}
+
+      for facts <- [%{}, %{explore_passed: false}, %{explore_verdict: true}] do
+        assert queued(Runner.step(seq, pos(0, 0, 1), no_verdict, facts)) == {"a", 0, 0, 2}
+
+        assert %{actions: [{:escalate, :round_limit, _points}]} =
+                 Runner.step(seq, pos(0, 0, 3), no_verdict, facts)
+      end
+    end
+
     test "a test work item's run that gave escalate or stopped still escalates" do
       facts = %{test: true}
       blocked = [again("blocked")]
@@ -877,6 +905,15 @@ defmodule Apiary.Stages.RunnerTest do
       assert %{state: :waiting_answers, actions: []} = outcome
     end
 
+    test "answers to questions of the last round run round 4 of 3, whose point has no limit" do
+      outcome = Runner.step(explore(), pos(0, 0, 3), {:run, {:questions, "Which page?", nil}})
+      outcome = Runner.step(explore(), outcome.position, :answered)
+      assert queued(outcome) == {"explore-a-ticket", 0, 0, 4}
+
+      outcome = Runner.step(explore(), outcome.position, {:run, {:verdict, nil, nil}})
+      assert outcome.actions == [{:escalate, :round_limit, [again("4 rounds ran.")]}]
+    end
+
     test "escalate and a stopped run escalate inside a loop too" do
       points = [again("The demo has no card.")]
 
@@ -1006,11 +1043,8 @@ defmodule Apiary.Stages.RunnerTest do
 
       assert points == [
                %{
-                 "text" =>
-                   "Pick Move back to return the work item to Build once more, or pick Accept as it is.",
+                 "text" => "Went back 2 times, the limit.",
                  "action" => "run_again",
-                 "fix" =>
-                   "Verify's run asked for changes again after 2 returns to Build, the most that Verify allows.",
                  "return_stage" => "Build"
                }
                | findings
@@ -1037,11 +1071,22 @@ defmodule Apiary.Stages.RunnerTest do
       assert %{actions: [{:escalate, :return_limit, [point]}]} =
                Runner.step(verify(key), pos(1, nil, 1), changes(), facts)
 
-      assert point["fix"] ==
-               "Verify's run asked for changes again after 1 return to Build, the most that Verify allows."
+      assert point["text"] == "Went back 1 time, the limit."
 
       assert %{actions: [{:return, @build_id}]} =
                Runner.step(verify(%{key | "limit" => 3}), pos(1, nil, 1), changes(), facts)
+    end
+
+    test "past the limit, as after a version lowered it, the point has the returns alone" do
+      key = %{"stage" => @build_id, "limit" => 1}
+
+      assert %{actions: [{:escalate, :return_limit, [point]}]} =
+               Runner.step(verify(key), pos(1, nil, 1), changes(), %{
+                 earlier: @earlier,
+                 returns: 3
+               })
+
+      assert point["text"] == "Went back 3 times."
     end
 
     test "passed and no verdict go on as on an entry with no key" do
@@ -1073,6 +1118,239 @@ defmodule Apiary.Stages.RunnerTest do
       assert queued(
                Runner.step(verify(), pos(0, nil, 1), changes(), %{earlier: @earlier, returns: 0})
              ) == {"verify-a-ticket", 1, nil, 1}
+    end
+
+    test "a key to the entry's stage returns to that stage, and at the limit names it" do
+      # Build: plan-the-build, then write-acceptance-checks, which returns to Build.
+      own = %{"stage" => "st_0000000000"}
+      build = stage([wf("plan-the-build"), wf("write-acceptance-checks", %{"return" => own})])
+
+      assert Runner.step(build, pos(1, nil, 1), changes(), %{earlier: @earlier, returns: 0}) ==
+               %{state: :done, position: pos(1, nil, 1), actions: [{:return, "st_0000000000"}]}
+
+      assert %{actions: [{:escalate, :return_limit, [point]}]} =
+               Runner.step(build, pos(1, nil, 1), changes(), %{earlier: %{}, returns: 4})
+
+      assert point["return_stage"] == "Build"
+
+      # Request changes at the gate runs the stage again: the key is to no earlier stage.
+      assert Runner.gate_return(build, %{earlier: @earlier}) == nil
+
+      assert queued(Runner.step(build, pos(2, nil, 1), :request_changes, %{earlier: @earlier})) ==
+               {"plan-the-build", 0, nil, 1}
+
+      # An earlier key after it is the one Request changes reads.
+      build = %{
+        build
+        | "sequence" => build["sequence"] ++ [wf("c", %{"return" => %{"stage" => @build_id}})]
+      }
+
+      assert Runner.gate_return(build, %{earlier: @earlier}) == @build_id
+    end
+  end
+
+  describe "a go-back from a loop" do
+    @stage_id "st_0000000000"
+    @to_stage %{"return" => %{"stage" => @stage_id}}
+
+    # Build: triage-review, then a loop of plan-the-build, write-acceptance-checks and
+    # review-changes. `keyed` is the body entries with a return key, each with its key.
+    defp ring_stage(keyed) do
+      body =
+        for {name, j} <-
+              Enum.with_index(~w(plan-the-build write-acceptance-checks review-changes)),
+            do: wf(name, if(key = keyed[j], do: %{"return" => key}, else: %{}))
+
+      stage([wf("triage-review"), loop(body)])
+    end
+
+    defp back(text, extra \\ %{}),
+      do: Map.merge(%{"text" => text, "action" => "go_back"}, extra)
+
+    defp went_back(count),
+      do: %{
+        "text" => "Went back #{count} times, the limit.",
+        "action" => "run_again",
+        "return_stage" => "Build"
+      }
+
+    test "under the limit returns to the stage, from any body entry in any round" do
+      key = %{"stage" => @stage_id}
+      seq = ring_stage(%{0 => key, 1 => key, 2 => key})
+      points = [again("A test fails."), back("Criterion 2 cannot be met as worded.")]
+
+      for j <- 0..2, round <- 1..3, returns <- [0, 1] do
+        assert Runner.step(seq, pos(1, j, round), changes(points), %{returns: returns}) ==
+                 %{state: :done, position: pos(1, j, round), actions: [{:return, @stage_id}]}
+      end
+    end
+
+    test "a changes-requested with no go_back point goes round as on an entry with no key" do
+      keyed = ring_stage(%{0 => %{"stage" => @stage_id}, 2 => %{"stage" => @stage_id}})
+      plain = ring_stage(%{})
+
+      for points <- [nil, [again("A test fails.")]],
+          {j, round} <- [{0, 1}, {2, 1}, {2, 3}],
+          facts <- [%{returns: 0}, %{returns: 2}] do
+        assert Runner.step(keyed, pos(1, j, round), changes(points), facts) ==
+                 Runner.step(plain, pos(1, j, round), changes(points), facts)
+      end
+
+      assert queued(Runner.step(keyed, pos(1, 0, 1), changes([again("A test fails.")]))) ==
+               {"write-acceptance-checks", 1, 1, 1}
+
+      assert queued(Runner.step(keyed, pos(1, 2, 1), changes())) == {"plan-the-build", 1, 0, 2}
+    end
+
+    test "a go_back point on an entry with no key goes round" do
+      seq = ring_stage(%{2 => %{"stage" => @stage_id}})
+      points = [back("Criterion 2 cannot be met as worded.")]
+
+      assert queued(Runner.step(seq, pos(1, 0, 1), changes(points), %{returns: 0})) ==
+               {"write-acceptance-checks", 1, 1, 1}
+
+      assert queued(Runner.step(ring_stage(%{}), pos(1, 2, 1), changes(points), %{returns: 0})) ==
+               {"plan-the-build", 1, 0, 2}
+    end
+
+    test "passed, escalate and no verdict act as on an entry with no key" do
+      keyed = ring_stage(%{1 => %{"stage" => @stage_id}})
+      plain = ring_stage(%{})
+      points = [again("A person must decide.")]
+
+      for result <- [
+            {:verdict, :passed, nil},
+            {:verdict, :escalate, points},
+            {:verdict, nil, nil}
+          ] do
+        assert Runner.step(keyed, pos(1, 1, 2), {:run, result}, %{returns: 0}) ==
+                 Runner.step(plain, pos(1, 1, 2), {:run, result}, %{returns: 0})
+      end
+    end
+
+    test "a key in a loop to another stage is not read" do
+      seq = ring_stage(%{1 => %{"stage" => @build_id}})
+      facts = %{earlier: @earlier, returns: 0}
+
+      assert queued(Runner.step(seq, pos(1, 1, 1), changes([back("Plan again.")]), facts)) ==
+               {"review-changes", 1, 2, 1}
+
+      assert Runner.return_key(seq, pos(1, 1, 1), facts) == nil
+    end
+
+    test "at the limit escalates return_limit: the count, then the run's points" do
+      seq = ring_stage(%{1 => %{"stage" => @stage_id}})
+
+      points = [
+        again("A test fails."),
+        back("Plan again.", %{"fix" => "Word criterion 2 again."})
+      ]
+
+      assert Runner.step(seq, pos(1, 1, 2), changes(points), %{returns: 2}) == %{
+               state: :escalated,
+               position: pos(1, 1, 2),
+               actions: [{:escalate, :return_limit, [went_back(2) | points]}]
+             }
+    end
+
+    test "at the limit with open findings: the count, the go_back points, then the findings" do
+      seq = ring_stage(%{1 => %{"stage" => @stage_id}})
+      asked = back("Plan again.", %{"fix" => "Word criterion 2 again."})
+
+      assert %{actions: [{:escalate, :return_limit, points}]} =
+               Runner.step(seq, pos(1, 1, 1), changes([again("A test fails."), asked]), %{
+                 returns: 2,
+                 open_findings: ["f1: The total is wrong.", "f2: No PDF option."]
+               })
+
+      assert points == [
+               went_back(2),
+               asked,
+               again("f1: The total is wrong."),
+               again("f2: No PDF option.")
+             ]
+    end
+
+    test "the limit is the key's, 2 by default" do
+      one = ring_stage(%{2 => %{"stage" => @stage_id, "limit" => 1}})
+      three = ring_stage(%{2 => %{"stage" => @stage_id, "limit" => 3}})
+      points = [back("Plan again.")]
+
+      assert %{actions: [{:escalate, :return_limit, [point | ^points]}]} =
+               Runner.step(one, pos(1, 2, 1), changes(points), %{returns: 1})
+
+      assert point["text"] == "Went back 1 time, the limit."
+
+      assert %{actions: [{:return, @stage_id}]} =
+               Runner.step(three, pos(1, 2, 1), changes(points), %{returns: 2})
+
+      assert %{actions: [{:escalate, :return_limit, _points}]} =
+               Runner.step(three, pos(1, 2, 1), changes(points), %{returns: 3})
+    end
+
+    test "at the round limit a go_back point counts and reads as a run_again point" do
+      # review-changes has no key, so its go_back point counts as run_again.
+      seq = ring_stage(%{1 => %{"stage" => @stage_id}})
+      asked = back("Plan again.", %{"fix" => "Word criterion 2 again."})
+      as_again = %{asked | "action" => "run_again"}
+
+      for first <- [again("A test fails."), back("A test fails.")] do
+        outcome = Runner.step(seq, pos(1, 2, 3), changes([first, asked]))
+        assert %{state: :escalated, actions: [{:escalate, :round_limit, [limit]}]} = outcome
+
+        assert limit["text"] ==
+                 "3 of 3 rounds ran, and 2 review findings are still open. A test fails. " <>
+                   "Plan again. Word criterion 2 again."
+
+        assert limit["open_findings"] == 2
+        assert limit["action"] == "run_again"
+
+        assert outcome ==
+                 Runner.step(seq, pos(1, 2, 3), changes([again("A test fails."), as_again]))
+      end
+    end
+
+    test "at the round limit with open findings the verdict's go_back points are not listed" do
+      seq = ring_stage(%{})
+      facts = %{open_findings: ["f1: The total is wrong."]}
+      points = [again("Of the verdict."), back("Plan again.")]
+
+      assert %{actions: [{:escalate, :round_limit, [limit]}]} =
+               Runner.step(seq, pos(1, 2, 3), changes(points), facts)
+
+      assert limit["text"] ==
+               "3 of 3 rounds ran, and 1 review finding is still open. f1: The total is wrong."
+    end
+
+    test "a keyed entry's changes-requested with no go_back point reaches the round limit" do
+      seq = ring_stage(%{2 => %{"stage" => @stage_id}})
+
+      assert Runner.step(seq, pos(1, 2, 3), changes(), %{returns: 0}).actions ==
+               [{:escalate, :round_limit, [again("3 of 3 rounds ran.")]}]
+    end
+
+    test "outside a loop an entry with the key returns whatever the points' actions" do
+      build = stage([wf("plan-the-build"), wf("check", @to_stage), loop([wf("review")])])
+
+      for points <- [nil, [again("A test fails.")], [back("Plan again.")]] do
+        assert Runner.step(build, pos(1, nil, 1), changes(points), %{returns: 0}) ==
+                 %{state: :done, position: pos(1, nil, 1), actions: [{:return, @stage_id}]}
+      end
+
+      # At the limit the verdict's points follow the count as they are, and the stage's
+      # open findings take their place, as before.
+      points = [back("Plan again."), again("A test fails.")]
+
+      assert %{actions: [{:escalate, :return_limit, [_count | ^points]}]} =
+               Runner.step(build, pos(1, nil, 1), changes(points), %{returns: 2})
+
+      assert %{actions: [{:escalate, :return_limit, [_count, finding]}]} =
+               Runner.step(build, pos(1, nil, 1), changes(points), %{
+                 returns: 2,
+                 open_findings: ["f1: The total is wrong."]
+               })
+
+      assert finding == again("f1: The total is wrong.")
     end
   end
 
@@ -1121,9 +1399,9 @@ defmodule Apiary.Stages.RunnerTest do
                )
     end
 
-    test "another round reruns a stopped run's workflow as the next round" do
+    test "another round reruns a stopped run's workflow at round 1" do
       assert queued(Runner.step(build(), pos(1, 1, 2), {:another_round, :run_stopped})) ==
-               {"fix-demo-findings", 1, 1, 3}
+               {"fix-demo-findings", 1, 1, 1}
     end
 
     test "another round after a stopped run in a shared stage's loop starts the loop's first workflow" do
@@ -1133,7 +1411,7 @@ defmodule Apiary.Stages.RunnerTest do
                Runner.step(shared, pos(1, 1, 2), {:another_round, :run_stopped}, %{
                  shared_run: true
                })
-             ) == {"capture-demo", 1, 0, 3}
+             ) == {"capture-demo", 1, 0, 1}
     end
 
     test "another round after a stopped run that ran alone in a shared stage reruns its workflow" do
@@ -1145,7 +1423,7 @@ defmodule Apiary.Stages.RunnerTest do
                Runner.step(shared, pos(0, 1, 2), {:another_round, :run_stopped}, %{
                  shared_run: false
                })
-             ) == {"explore-a-ticket", 0, 1, 3}
+             ) == {"explore-a-ticket", 0, 1, 1}
     end
 
     test "another round in a shared stage with unhandled feedback starts its first entry" do
@@ -1174,7 +1452,7 @@ defmodule Apiary.Stages.RunnerTest do
 
     # A paused stage (`facts.paused`): the run stopped on a fault in Qory, so another round
     # runs the same round again and uses up none of the loop's rounds.
-    test "another round of a paused stage in a shared run's loop starts its first workflow, same round" do
+    test "another round of a paused stage in a shared run's loop starts its first workflow, at round 1" do
       shared = Map.put(build(), "shared_run", true)
 
       assert queued(
@@ -1182,29 +1460,29 @@ defmodule Apiary.Stages.RunnerTest do
                  paused: true,
                  shared_run: true
                })
-             ) == {"capture-demo", 1, 0, 2}
+             ) == {"capture-demo", 1, 0, 1}
     end
 
-    test "another round of a paused stage in a loop reruns the stopped workflow, same round" do
+    test "another round of a paused stage in a loop reruns the stopped workflow, at round 1" do
       assert queued(
                Runner.step(build(), pos(1, 1, 2), {:another_round, :run_stopped}, %{
                  paused: true,
                  shared_run: false
                })
-             ) == {"fix-demo-findings", 1, 1, 2}
+             ) == {"fix-demo-findings", 1, 1, 1}
     end
 
     test "another round after the limit or an escalate starts the loop's first workflow" do
       assert queued(Runner.step(build(), pos(1, 1, 3), {:another_round, :round_limit})) ==
-               {"capture-demo", 1, 0, 4}
+               {"capture-demo", 1, 0, 1}
 
       assert queued(Runner.step(build(), pos(1, 0, 1), {:another_round, :escalate})) ==
-               {"capture-demo", 1, 0, 2}
+               {"capture-demo", 1, 0, 1}
     end
 
     test "another round at the end reruns the last loop, or the sequence with no loop" do
       assert queued(Runner.step(build(), pos(2, nil, 3), {:another_round, :round_limit})) ==
-               {"capture-demo", 1, 0, 4}
+               {"capture-demo", 1, 0, 1}
 
       seq = stage([wf("a"), wf("b")])
 
@@ -1949,15 +2227,48 @@ defmodule Apiary.Stages.RunnerTest do
       assert ended.position == pos(0, 0, 3, %{0 => 2, 1 => 1})
     end
 
-    test "Run another round at the end restarts the loop at its next round" do
+    test "Run another round at the end restarts the loop at round 1" do
       facts = criteria_facts(at_minute(10), at_minute(11))
       at_end = pos(2, nil, 1, %{0 => 2, 1 => 1})
       outcome = Runner.step(restarting(), at_end, {:another_round, :round_limit}, facts)
 
-      assert [{:queue, %{workflow: "implement", entry: 0, round: 3}}] = outcome.actions
+      assert [{:queue, %{workflow: "implement", entry: 0, round: 1}}] = outcome.actions
     end
 
-    test "a position with no loop rounds restarts from its round, as before" do
+    test "after Run another round at the round limit, a failed check restarts the loop at round 2" do
+      at_limit = pos(2, nil, 3, %{0 => 3, 1 => 1})
+
+      again =
+        Runner.step(
+          restarting(),
+          at_limit,
+          {:another_round, :round_limit},
+          criteria_facts(at_minute(40), at_minute(41))
+        )
+
+      assert queued(again) == {"implement", 0, 0, 1}
+
+      checking = pass(again, criteria_facts(at_minute(50), at_minute(45)))
+      assert queued(checking) == {"check-criteria", 1, 0, 1}
+      ended = pass(checking, criteria_facts(at_minute(50), at_minute(51)))
+
+      assert [{:checks_failed, 2, _gaps}, {:queue, %{workflow: "implement", round: 2}}] =
+               ended.actions
+    end
+
+    test "after a member's accept in a loop, a failed check restarts the loop at round 1" do
+      facts = criteria_facts(at_minute(50), at_minute(45))
+      accepted = Runner.step(restarting(), pos(0, 0, 3), {:accept, :escalate}, facts)
+      assert queued(accepted) == {"check-criteria", 1, 0, 1}
+      assert accepted.position.loop_rounds == %{0 => 0}
+
+      ended = pass(accepted, criteria_facts(at_minute(50), at_minute(51)))
+
+      assert [{:checks_failed, 1, _gaps}, {:queue, %{workflow: "implement", round: 1}}] =
+               ended.actions
+    end
+
+    test "a position with no loop rounds restarts a failed check from its round, and Run another round at round 1" do
       facts = criteria_facts(at_minute(10), at_minute(11))
       checking = Map.delete(pos(1, 0, 1), :loop_rounds)
 
@@ -1968,7 +2279,7 @@ defmodule Apiary.Stages.RunnerTest do
 
       at_end = Map.delete(pos(2, nil, 1), :loop_rounds)
       outcome = Runner.step(restarting(), at_end, {:another_round, :round_limit}, facts)
-      assert [{:queue, %{workflow: "implement", round: 2}}] = outcome.actions
+      assert [{:queue, %{workflow: "implement", round: 1}}] = outcome.actions
     end
   end
 
@@ -2046,7 +2357,7 @@ defmodule Apiary.Stages.RunnerTest do
 
       assert queued(
                Runner.step(with_feedback(), pos(2, 1, 3), {:another_round, :round_limit}, facts)
-             ) == {"implement-changes", 2, 0, 4}
+             ) == {"implement-changes", 2, 0, 1}
     end
 
     test "Another round with no new feedback runs as before: the failed workflow, or the loop" do
@@ -2059,12 +2370,12 @@ defmodule Apiary.Stages.RunnerTest do
 
       assert queued(
                Runner.step(with_feedback(), pos(2, 1, 2), {:another_round, :run_stopped}, facts)
-             ) == {"review-changes", 2, 1, 3}
+             ) == {"review-changes", 2, 1, 1}
 
-      # The round limit runs the loop's next round from its first workflow.
+      # The round limit runs the loop from its first workflow, at round 1.
       assert queued(
                Runner.step(with_feedback(), pos(2, 1, 3), {:another_round, :round_limit}, facts)
-             ) == {"implement-changes", 2, 0, 4}
+             ) == {"implement-changes", 2, 0, 1}
     end
 
     test "answers that resolve an escalation are feedback; other answers run the same workflow" do
@@ -2078,13 +2389,16 @@ defmodule Apiary.Stages.RunnerTest do
 
       assert queued(outcome) == {"triage-review", 0, nil, 1}
 
-      for facts <- [
-            %{feedback: true, escalation_answer: false},
-            %{feedback: false, escalation_answer: true}
-          ] do
-        assert queued(Runner.step(with_feedback(), position, :answered, facts)) ==
-                 {"review-changes", 2, 1, 3}
-      end
+      # Answers run the loop's next round; answers that resolve an escalation, its round 1.
+      facts = %{feedback: true, escalation_answer: false}
+
+      assert queued(Runner.step(with_feedback(), position, :answered, facts)) ==
+               {"review-changes", 2, 1, 3}
+
+      facts = %{feedback: false, escalation_answer: true}
+
+      assert queued(Runner.step(with_feedback(), position, :answered, facts)) ==
+               {"review-changes", 2, 1, 1}
     end
 
     test "a stage without the condition ignores the feedback" do
@@ -2092,10 +2406,10 @@ defmodule Apiary.Stages.RunnerTest do
       facts = %{feedback: true, escalation_answer: true}
 
       assert queued(Runner.step(plain, pos(1, 1, 3), {:another_round, :round_limit}, facts)) ==
-               {"implement-changes", 1, 0, 4}
+               {"implement-changes", 1, 0, 1}
 
       assert queued(Runner.step(plain, pos(1, 1, 2), :answered, facts)) ==
-               {"review-changes", 1, 1, 3}
+               {"review-changes", 1, 1, 1}
 
       refute Runner.feedback_stage?(plain)
       assert Runner.feedback_stage?(with_feedback())

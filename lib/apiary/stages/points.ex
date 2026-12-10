@@ -3,9 +3,12 @@ defmodule Apiary.Stages.Points do
   # `%{"text", "action", "question"?, "fix"?}` as `verdict.schema.json` has them, and
   # `"missing_type"?` on a point of a failed check (below): `text` states what is
   # wrong, and `action` is `answer`, with the id of an open question in `question`, or
-  # `run_again`. The page adds "Answer question N." after an `answer` point. A `run_again`
-  # point may have `fix`, a line that the page shows after its text. A run
-  # writes points in its verdict, each `text` one sentence of at most 500 characters. For
+  # `run_again`. A point of a run's `changes-requested` verdict may also have the action
+  # `go_back`: an escalation at a return limit that lists it keeps it as the run wrote
+  # it, and the page shows it as a `run_again` point. The page adds "Answer question N."
+  # after an `answer` point. A `run_again` point may have `fix`, a line that the page
+  # shows after its text. A run writes points in its verdict, each `text` one sentence of
+  # at most 500 characters. For
   # the causes the stage runner sets itself (`round_limit`, `check_failed`, `run_stopped`,
   # `return_limit`), this module writes `run_again` points in the default locale's words
   # (`ApiaryWeb.Lingo.default_locale/0`) whatever the calling process's locale. A stopped
@@ -25,9 +28,9 @@ defmodule Apiary.Stages.Points do
   # stage escalates: a member who assigns the work item to another process version
   # (`Apiary.Processes.assign/3`) while it is escalated changes which outputs are
   # required. The page also reads the entry's name when it shows the point, so a stored
-  # point contains no workflow name. The point of a return limit has `return_stage`, the
-  # name of the stage the return goes to: the page writes its action from the controls
-  # the card shows (`return_action/2`).
+  # point contains no workflow name. The point of a return limit is the count of returns
+  # alone, with `return_stage`, the name of the stage the return goes to, which Move back
+  # offers first.
   @moduledoc false
 
   use Gettext, backend: ApiaryWeb.Gettext
@@ -73,9 +76,12 @@ defmodule Apiary.Stages.Points do
     [
       run_again(
         default(fn ->
-          ngettext("%{ran} of %{count} round ran.", "%{ran} of %{count} rounds ran.", rounds,
-            ran: ran
-          )
+          if ran > rounds,
+            do: ngettext("%{count} round ran.", "%{count} rounds ran.", ran),
+            else:
+              ngettext("%{ran} of %{count} round ran.", "%{ran} of %{count} rounds ran.", rounds,
+                ran: ran
+              )
         end)
       )
     ]
@@ -112,7 +118,17 @@ defmodule Apiary.Stages.Points do
       )
 
   # The sentence of the rounds that ran with `count` open findings. Its count is the
-  # findings', so the word for the rounds is chosen by `rounds` here.
+  # findings', so the word for the rounds is chosen by `rounds` here. Past the limit, which
+  # a round after a plain answer can reach, the sentence leaves the limit out.
+  defp open_findings(ran, rounds, count) when ran > rounds,
+    do:
+      ngettext(
+        "%{ran} rounds ran, and 1 review finding is still open.",
+        "%{ran} rounds ran, and %{count} review findings are still open.",
+        count,
+        ran: ran
+      )
+
   defp open_findings(ran, 1, count),
     do:
       ngettext(
@@ -151,30 +167,25 @@ defmodule Apiary.Stages.Points do
   end
 
   # return_limit/3 is the point of an entry whose run asked for changes after `returns`
-  # returns of the work item from the stage `stage` to the earlier stage `to`, the most its
-  # return key allows (`Apiary.Stages.Runner`). The member's action comes first, in
-  # `text`, and the count after it, in `fix`, which the page shows after the text (the
-  # user's ruling of 2026-11-16: the action, then the count of returns, then the findings,
-  # which are the verdict's points after this one). The
-  # stored action is `return_action(to, :accept)`, and `return_stage` is `to`, so the page
-  # can write the action for the controls the card shows.
+  # returns of the work item to the stage `to`, where its return key allows `limit`
+  # (`Apiary.Stages.Runner`): the count alone, as the card's buttons say what the member
+  # can do. The count is past the limit where a later version of the process lowered the
+  # limit after the returns; the sentence then leaves the limit out. `return_stage` is
+  # `to`, so the page can offer it first in Move back.
   @doc false
-  @spec return_limit(non_neg_integer, String.t(), String.t()) :: [t]
-  def return_limit(returns, stage, to) do
-    count =
-      default(fn ->
-        ngettext(
-          "%{stage}'s run asked for changes again after %{count} return to %{to}, the most that %{stage} allows.",
-          "%{stage}'s run asked for changes again after %{count} returns to %{to}, the most that %{stage} allows.",
-          returns,
-          stage: stage,
-          to: to
-        )
-      end)
-
-    default(fn -> return_action(to, :accept) end)
+  @spec return_limit(pos_integer, pos_integer, String.t()) :: [t]
+  def return_limit(returns, limit, to) do
+    default(fn ->
+      if returns > limit,
+        do: ngettext("Went back %{count} time.", "Went back %{count} times.", returns),
+        else:
+          ngettext(
+            "Went back %{count} time, the limit.",
+            "Went back %{count} times, the limit.",
+            returns
+          )
+    end)
     |> run_again()
-    |> Map.put("fix", count)
     |> Map.put("return_stage", to)
     |> List.wrap()
   end
@@ -184,42 +195,6 @@ defmodule Apiary.Stages.Points do
   @doc false
   @spec findings([String.t()]) :: [t]
   def findings(texts), do: texts |> Enum.take(@max_findings) |> Enum.map(&run_again/1)
-
-  # return_action/2 is the member's action at a return limit to the stage `to`, for the
-  # controls the escalation card shows: Move back and Accept as it is (`:accept`), Move
-  # back and Start with the entry `workflow` (`{:start, workflow}`), Move back alone
-  # (`:move_back`), or the switch buttons, whose labels `labels` lists in one string, and
-  # Move back (`{:switch, labels}`), in the calling process's locale.
-  @doc false
-  @spec return_action(
-          String.t(),
-          :accept | {:start, String.t()} | :move_back | {:switch, String.t()}
-        ) :: String.t()
-  def return_action(to, :accept),
-    do:
-      gettext(
-        "Pick Move back to return the work item to %{to} once more, or pick Accept as it is.",
-        to: to
-      )
-
-  def return_action(to, {:start, workflow}),
-    do:
-      gettext(
-        "Pick Move back to return the work item to %{to} once more, or pick Start %{workflow}.",
-        to: to,
-        workflow: workflow
-      )
-
-  def return_action(to, :move_back),
-    do: gettext("Pick Move back to return the work item to %{to} once more.", to: to)
-
-  def return_action(to, {:switch, labels}),
-    do:
-      gettext(
-        "Pick %{switches}, or pick Move back to return the work item to %{to} once more.",
-        switches: labels,
-        to: to
-      )
 
   # no_verdict/0 is the point of a run outside a loop that ended with no verdict
   # (`Apiary.Stages.Runner`).

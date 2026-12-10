@@ -316,12 +316,23 @@ defmodule ApiaryWeb.StagesLive.Editor do
   defp workflow_names(_i, _entry), do: []
 
   # A loop's rounds and a workflow's "Returns at most" (choice 10) outside 1 to 10, by the
-  # entry's place: one entry has at most one of the two fields.
+  # entry's place: "1" for a loop's rounds and for a workflow outside a loop, which has at
+  # most one of the two fields, and "1-0" for a workflow in the loop at 1.
   defp rounds_errors(%{"sequence" => %{} = sequence}) do
-    for {i, entry} <- sequence, error = count_refused(entry), into: %{}, do: {i, error}
+    for {i, entry} <- sequence, {place, error} <- count_errors(i, entry), into: %{} do
+      {place, error}
+    end
   end
 
   defp rounds_errors(_params), do: %{}
+
+  defp count_errors(i, entry) do
+    body = if is_map(entry) and is_map(entry["body"]), do: entry["body"], else: %{}
+
+    for {place, row} <- [{i, entry} | Enum.map(body, fn {j, row} -> {"#{i}-#{j}", row} end)],
+        error = count_refused(row),
+        do: {place, error}
+  end
 
   defp count_refused(%{"rounds" => text}),
     do: if(not Draft.rounds?(text), do: Words.rounds_refused())

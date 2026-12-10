@@ -17,7 +17,8 @@ defmodule ApiaryWeb.StagesLive.Index do
   # beside the tabs, on both: one draft has the edits of both tabs, and a switch of tabs
   # keeps it.
   #
-  # Owners and admins (`process.edit`) edit; members read the page with no edit controls.
+  # Owners and admins (`process.edit`) edit; members get the same canvas and inspector,
+  # with every field disabled and no edit controls, and the page refuses each edit event.
   # Owners and admins also get Export process.yaml under the tabs' row, a link to
   # `ApiaryWeb.ProcessExportController`.
   #
@@ -286,7 +287,7 @@ defmodule ApiaryWeb.StagesLive.Index do
   defp canvas_alerts(assigns) do
     Map.new(assigns.draft["stages"], fn stage ->
       {stage["id"],
-       Inspector.stage_alerts(assigns.problems, stage, assigns.cross) ++
+       Inspector.stage_alerts(assigns.problems, stage, assigns.cross, assigns.may) ++
          Map.get(assigns.stage_errors, stage["id"], [])}
     end)
   end
@@ -1014,12 +1015,12 @@ defmodule ApiaryWeb.StagesLive.Index do
               </p>
             </div>
 
+            <%!-- A member gets the same field, disabled, and a form that sends no change. --%>
             <.form
-              :if={@may}
               for={%{}}
               as={:process}
               id="stages-process-form"
-              phx-change="edit_process"
+              phx-change={@may && "edit_process"}
               novalidate
               class="max-w-md"
             >
@@ -1031,13 +1032,9 @@ defmodule ApiaryWeb.StagesLive.Index do
                 label={gettext("Default machine type")}
                 options={MachineTypeWords.default_options(@machine_types, @draft["machine"])}
                 hint={Inspector.machine_hint()}
+                disabled={not @may}
               />
             </.form>
-            <p :if={!@may} id="stages-machine-read" class="text-[13.5px]/5">
-              {gettext("Default machine type: %{machine}",
-                machine: MachineTypeWords.default_words(@machine_types, @draft["machine"])
-              )}
-            </p>
 
             <section
               :if={@draft["tracks"] not in [nil, []]}
@@ -1067,7 +1064,7 @@ defmodule ApiaryWeb.StagesLive.Index do
               </p>
               <ul :if={@problems != []} class="grid gap-1 text-[13.5px]/5">
                 <li :for={problem <- @problems} data-problem={elem(problem, 0)}>
-                  {problem_words(problem, @draft, @cross)}
+                  {problem_words(problem, @draft, @cross, @may)}
                   <.link
                     :if={elem(problem, 0) == :missing_type and @may}
                     navigate={
@@ -1340,7 +1337,7 @@ defmodule ApiaryWeb.StagesLive.Index do
       )
 
   # The cross's line for the workspace's harness: the Qory harness, whose workflows the
-  # workspace cannot add to, or a harness repository (`Words.undeclared/3`).
+  # workspace cannot add to, or a harness repository (`Words.undeclared/4`).
   defp cross(%{choice: :qory}), do: :qory_workspace
   defp cross(_chosen), do: :workspace
 
@@ -1351,10 +1348,10 @@ defmodule ApiaryWeb.StagesLive.Index do
 
   defp qory_workflows(_chosen, _workspace), do: []
 
-  defp problem_words({:missing_workflow, id, name}, doc, cross),
-    do: Words.undeclared(stage_name(doc, id), name, cross)
+  defp problem_words({:missing_workflow, id, name}, doc, cross, may),
+    do: Words.undeclared(stage_name(doc, id), name, cross, may)
 
-  defp problem_words(problem, doc, _cross), do: problem_words(problem, doc)
+  defp problem_words(problem, doc, _cross, _may), do: problem_words(problem, doc)
 
   defp problem_words({:missing_type, id, type}, doc),
     do: Words.missing_type(stage_name(doc, id), type)

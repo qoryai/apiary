@@ -45,8 +45,8 @@ defmodule Apiary.WorkItems.ExploreView do
   #     `name` with an `item` where it has one), nil for none; `run`
   #     the number of the run that wrote
   #     or reopened it last, `run_workspace_id` the workspace of that run, `stage_id` the
-  #     stage of that run, `number` its place from 1 in the order closed questions, decisions, open
-  #     questions (`shown_numbers/1`), `state` `:open`,
+  #     stage of that run, `number` its place from 1 in the order the questions were
+  #     asked (`shown_numbers/1`), `state` `:open`,
   #     `:answered`, `:decided` or `:withdrawn`, `decision` nil or the run's choice,
   #     `%{option:, reason:, run:, at:}`, kept after a member answered, `answer` nil or
   #     `%{option:, recommended:, note:, by_id:, by:, at:}` (`by_id` by the move that
@@ -362,8 +362,8 @@ defmodule Apiary.WorkItems.ExploreView do
   defp shown_document(nil), do: nil
 
   # The questions of the newest questions that a run of the current take in wrote or
-  # reopened last, in their order, each numbered by its row's place on the Explore tab
-  # (the moduledoc).
+  # reopened last, in their order, each numbered by its place in that order (the
+  # moduledoc).
   defp questions_view(ctx) do
     numbers = shown_numbers(ctx)
     given = for %{kind: :answer} = entry <- ctx.given, do: entry
@@ -403,34 +403,35 @@ defmodule Apiary.WorkItems.ExploreView do
   defp about(%{} = about), do: about
   defp about(_about), do: nil
 
-  # A run's decision on a question, as the page shows it; nil for none.
+  # A run's decision on a question, as the page shows it; nil for none. `changed` is the
+  # kind of change the decision records to something a person approved or answered, its
+  # `changed` as written, such as `criterion`; nil for none and for a value that is no
+  # text. No reader switches on the kind.
   defp decision(%{"option" => option, "reason" => reason} = decision) do
-    %{option: option, reason: reason, run: decision["run"], at: time(decision["at"])}
+    %{
+      option: option,
+      reason: reason,
+      run: decision["run"],
+      at: time(decision["at"]),
+      changed: changed(decision["changed"])
+    }
   end
 
   defp decision(_none), do: nil
 
+  defp changed(kind) when is_binary(kind) and kind != "", do: kind
+  defp changed(_other), do: nil
+
   # The number of each question of the current take in (`current_take_in?/2`), by its id:
-  # its place from 1 in the order closed questions, decisions, then open questions. With
-  # no open question, the order is the decisions, then the closed questions.
+  # its place from 1 in the order the questions were asked, the document's order
+  # (`Apiary.Explore.Questions.check_run/3` keeps it). Every frame of the page shows a
+  # question with this one number, whatever its state.
   defp shown_numbers(ctx) do
-    {decisions, questions} =
-      ((ctx.questions || %{})["questions"] || [])
-      |> Enum.filter(&(match?(%{"id" => _id}, &1) and current_take_in?(&1, ctx)))
-      |> Enum.split_with(&decision_row?/1)
-
-    {open, closed} = Enum.split_with(questions, &(question_state(&1["state"]) == :open))
-    rows = if open == [], do: decisions ++ closed, else: closed ++ decisions ++ open
-
-    rows |> Enum.with_index(1) |> Map.new(fn {%{"id" => id}, n} -> {id, n} end)
+    ((ctx.questions || %{})["questions"] || [])
+    |> Enum.filter(&(match?(%{"id" => _id}, &1) and current_take_in?(&1, ctx)))
+    |> Enum.with_index(1)
+    |> Map.new(fn {%{"id" => id}, n} -> {id, n} end)
   end
-
-  # Whether the tab shows the question among the decisions
-  # (`ApiaryWeb.WorkItemComponents.decision?/1`).
-  defp decision_row?(%{"decision" => %{"option" => _, "reason" => _}, "state" => state}),
-    do: state in ["decided", "answered"]
-
-  defp decision_row?(_question), do: false
 
   # Whether a run of the current take in wrote the question (`asked.run`) or reopened it
   # last (the `reopened.run` of the last entry of its `history` that has one), the rule of

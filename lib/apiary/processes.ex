@@ -180,7 +180,9 @@ defmodule Apiary.Processes do
   schema refuses, with the schema's keyword as `detail`; `:duplicate_stage_id` and
   `:duplicate_stage_name` for the second stage with an id or a name another stage has
   (names compared trimmed and without case); `:return_not_earlier` for a workflow entry's
-  `return` whose stage is not one before the entry's stage; `:condition_input` for a condition
+  `return` whose stage is neither one before the entry's stage nor the entry's stage;
+  `:return_in_loop_other_stage` for the `return` of a workflow entry in a loop whose stage
+  is not the entry's stage; `:condition_input` for a condition
   `{input: T}`, or `{input: T, changed: true}`, in `when` or `unless` on a stage, an input,
   an output, a loop or a workflow entry, where `T` is no output of an earlier stage, with
   `T` as `detail`;
@@ -387,7 +389,8 @@ defmodule Apiary.Processes do
   @doc """
   validate/1 checks `document` against the schema (`priv/schemas/process/v1.schema.json`)
   and the rules it cannot say: every stage id and every stage name once, the stage of each
-  workflow entry's `return` before the entry's stage, every track id once, each track a gate
+  workflow entry's `return` the entry's stage or one before it, and in a loop the entry's
+  stage, every track id once, each track a gate
   offers declared, the input of each condition an output of an earlier stage, the track of each
   condition one that an earlier gate offers, one condition on an item, `when` or
   `unless`, and one machine type and access levels that one run can have
@@ -414,6 +417,7 @@ defmodule Apiary.Processes do
           {:ok, _document} ->
             case duplicates(document["stages"]) ++
                    returns_not_earlier(document["stages"]) ++
+                   returns_in_loop(document["stages"]) ++
                    track_errors(document) ++
                    condition_errors(document["stages"]) ++
                    shared_run_errors(document, levels) ++
@@ -455,15 +459,30 @@ defmodule Apiary.Processes do
   end
 
   # The return key of each workflow entry (choice 10) is set to a stage before the
-  # entry's stage; a key in a loop's body fails the schema.
+  # entry's stage, or to the entry's stage. A key in a loop's body is read by
+  # `returns_in_loop/1`.
   defp returns_not_earlier(stages) do
     for {stage, index} <- Enum.with_index(stages),
-        earlier = MapSet.new(Enum.take(stages, index), & &1["id"]),
+        earlier = MapSet.new(Enum.take(stages, index + 1), & &1["id"]),
         {%{"return" => %{"stage" => stage_id}}, at} <- Enum.with_index(stage["sequence"] || []),
         not MapSet.member?(earlier, stage_id),
         do: %{
           path: "#/stages/#{index}/sequence/#{at}/return/stage",
           error: :return_not_earlier,
+          detail: nil
+        }
+  end
+
+  # The return key of a workflow entry in a loop's body is set to the entry's stage: a
+  # run in a loop that asks to go back starts its stage again, and no other stage.
+  defp returns_in_loop(stages) do
+    for {stage, index} <- Enum.with_index(stages),
+        {%{"loop" => %{"body" => body}}, at} <- Enum.with_index(stage["sequence"] || []),
+        {%{"return" => %{"stage" => stage_id}}, j} <- Enum.with_index(body),
+        stage_id != stage["id"],
+        do: %{
+          path: "#/stages/#{index}/sequence/#{at}/loop/body/#{j}/return/stage",
+          error: :return_in_loop_other_stage,
           detail: nil
         }
   end

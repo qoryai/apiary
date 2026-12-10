@@ -3017,7 +3017,7 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       assert explore_html =~ "You answered"
     end
 
-    test "numbers read top to bottom: Decisions first, then the open questions",
+    test "numbers and rows follow the order asked: the decision sits between the questions",
          %{conn: conn, scope: scope} do
       work_item = work_item_fixture(scope)
 
@@ -3037,22 +3037,58 @@ defmodule ApiaryWeb.WorkItemLive.ExploreTest do
       q = "work-item-questions-open"
       n = "work-item-questions-question"
 
-      assert has_element?(view, "##{q}-decision-1 > summary b", "1. ")
-      assert has_element?(view, "##{q}-decision-1 > summary b", @decision["question"])
+      assert has_element?(view, "##{q}-decision-2 > summary b", "2. ")
+      assert has_element?(view, "##{q}-decision-2 > summary b", @decision["question"])
 
-      assert has_element?(view, ~s(li##{n}-2[style*="counter-set: q-xp-q 1"]))
-      assert has_element?(view, "##{n}-2", "Which basket?")
+      assert has_element?(view, ~s(li##{n}-1[style*="counter-set: q-xp-q 0"]))
+      assert has_element?(view, "##{n}-1", "Which basket?")
       assert has_element?(view, ~s(li##{n}-3[style*="counter-set: q-xp-q 2"]))
       assert has_element?(view, "##{n}-3", "Which shelf?")
       assert has_element?(view, ~s(li##{n}-4[style*="counter-set: q-xp-q 3"]))
       assert has_element?(view, "##{n}-4", "Which aisle?")
 
-      assert has_element?(view, "##{n}-3 a", "Follows question 1")
-      assert has_element?(view, ~s(##{n}-3 a[href="##{n}-1"]))
-      assert has_element?(view, "##{q}-decision-1 > summary ##{n}-1")
+      assert has_element?(view, "##{n}-3 a", "Follows question 2")
+      assert has_element?(view, ~s(##{n}-3 a[href="##{n}-2"]))
+      assert has_element?(view, "##{q}-decision-2 > summary ##{n}-2")
 
       assert has_element?(view, "##{n}-4 a", "Follows question 3")
       assert has_element?(view, ~s(##{n}-4 a[href="##{n}-3"]))
+
+      # The rows read 1, 2, 3, 4 from the top: the open question, the decision, then the
+      # two that follow it.
+      assert numbered(view, "##{q}") == ["#{n}-1", "#{n}-2", "#{n}-3", "#{n}-4"]
+    end
+
+    test "a decision asked before an open question is the frame's first row", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = work_item_fixture(scope)
+
+      # The first run decided q1 and proposed; the second asked q2.
+      explore_run_fixture(work_item, result: understood_result(), decisions: [@decision])
+      explore_run_fixture(work_item, result: questions_result(["Which basket?"]))
+
+      {:ok, view, _html} = live(conn, questions(scope, work_item.number))
+      q = "work-item-questions-open"
+      n = "work-item-questions-question"
+
+      assert has_element?(view, "##{q}-decision-1 > summary b", "1. ")
+      assert has_element?(view, "##{q}-decision-1 > summary b", @decision["question"])
+      assert has_element?(view, ~s(li##{n}-2[style*="counter-set: q-xp-q 1"]), "Which basket?")
+      assert numbered(view, "##{q}") == ["#{n}-1", "#{n}-2"]
+    end
+
+    # The DOM ids of the numbered rows in `frame`, in the page's order: each open question's
+    # row and each decision's number.
+    defp numbered(view, frame) do
+      view
+      |> element(frame)
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[id^=work-item-questions-question-]")
+      |> Enum.map(&(&1 |> LazyHTML.attribute("id") |> hd()))
+      |> Enum.filter(&Regex.match?(~r/^work-item-questions-question-\d+$/, &1))
     end
   end
 end

@@ -40,14 +40,15 @@ defmodule Apiary.Stages.Notes do
       )
 
   # escalations/1 is the query of the work item's escalations that are notes: each one a
-  # person resolved with a note. The note's time is `resolved_at`.
+  # person resolved with a note, and each one a person accepted, with a note or none. The
+  # note's time is `resolved_at`.
   @doc false
   @spec escalations(Ecto.UUID.t()) :: Ecto.Query.t()
   def escalations(work_item_id),
     do:
       from(e in Escalation,
         where: e.work_item_id == ^work_item_id and not is_nil(e.resolved_at),
-        where: not is_nil(e.note)
+        where: not is_nil(e.note) or e.resolution == :accept
       )
 
   # given/1 is what members gave Explore on the work item that are notes with an id

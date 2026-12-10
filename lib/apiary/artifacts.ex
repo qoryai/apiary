@@ -1897,6 +1897,10 @@ defmodule Apiary.Artifacts do
 
   ## Reading
 
+  # list/1 is the work item's artifacts with their versions, each version's `linked` set
+  # where a change record links it (`Apiary.Explore.Questions.linked/1`). Where the file
+  # of the questions cannot be read, every version's `linked` is nil, not read, so a page
+  # still lists the versions and a write can refuse (`Apiary.Stages`).
   @doc false
   @spec list(WorkItem.t()) :: [Artifact.t()]
   def list(%WorkItem{id: id, workspace_id: workspace_id}) do
@@ -1908,6 +1912,25 @@ defmodule Apiary.Artifacts do
           versions: ^{versions_query(), [:user, run: [run: runs_query()], files: files_query()]}
         ]
     )
+    |> with_links()
+  end
+
+  defp with_links(artifacts) do
+    case Apiary.Explore.Questions.linked(artifacts) do
+      {:ok, linked} ->
+        if MapSet.size(linked) == 0,
+          do: artifacts,
+          else: set_linked(artifacts, &MapSet.member?(linked, &1.public_id))
+
+      {:error, :store_unavailable} ->
+        set_linked(artifacts, fn _version -> nil end)
+    end
+  end
+
+  defp set_linked(artifacts, linked?) do
+    for artifact <- artifacts do
+      %{artifact | versions: Enum.map(artifact.versions, &%{&1 | linked: linked?.(&1)})}
+    end
   end
 
   @doc false

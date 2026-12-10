@@ -768,7 +768,7 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   attr :needs_path, :string,
     default: "#work-item-needs",
-    doc: "where the block \"What the run needs from you\" is"
+    doc: "where the block \"What Qory needs from you\" is"
 
   attr :changed, :boolean,
     default: false,
@@ -866,7 +866,7 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   @doc """
   The line "Waits for you: N points" of an open escalation, which links to the block
-  "What the run needs from you" at the Explore tab's path. Where `path` is an anchor on
+  "What Qory needs from you" at the Explore tab's path. Where `path` is an anchor on
   the page, the block beside the card lists the points, and the line is not shown.
   """
   attr :id, :string, default: "work-item-stage-waits"
@@ -2502,7 +2502,7 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   slot :needs,
     doc:
-      "the block \"What the run needs from you\" of an open escalation, at the top of the tab, in place of the banner of a run with no result"
+      "the block \"What Qory needs from you\" of an open escalation, at the top of the tab, in place of the banner of a run with no result"
 
   attr :cancel, :map,
     default: nil,
@@ -4717,13 +4717,12 @@ defmodule ApiaryWeb.WorkItemComponents do
       of the stage that waits (`stage`), enabled where the form has an answer, a changed
       decision or a comment, or a review comment is open (`open_comments`). Where the
       reader may change the run's decisions (`change`), the decisions of the stage that
-      waits (`stage_id`) sit above the open questions, each folded to one line, and a
-      changed one is sent with the answers.
+      waits (`stage_id`) sit among the open questions in the order asked, each folded to
+      one line, and a changed one is sent with the answers.
       Without `form`, the same questions as text.
-    * Answered questions (`work-item-questions-answered`): every other question, each
-      folded to one line with its answer or Withdrawn, in groups under the names of the
-      stages (`stages`), in the process order, each group in the order asked. A question
-      that a run reopened is in the group of the stage of that run.
+    * Answered questions (`work-item-questions-answered`): every other question, in the
+      order asked, each folded to one line with its stage (`stages`), the stage of the run
+      that asked it or reopened it last, and its answer or Withdrawn.
 
   A question is `%{id:, number:, text:, context:, options:, state:, run:, run_path:,
   stage_id:, answer:, history:, follows:, decision:}`, as the work item page reads it. A
@@ -4780,19 +4779,13 @@ defmodule ApiaryWeb.WorkItemComponents do
     {questions, decisions, open} =
       open_set(assigns.questions, assigns.stages, assigns.fallback, assigns.stage_id, nil)
 
-    closed = Enum.reject(questions, &(decision?(&1) or &1.state == :open))
-
-    groups =
-      for stage <- assigns.stages,
-          rows = Enum.filter(closed, &(&1.group == stage.id)),
-          rows != [],
-          do: {stage, rows}
+    answered = Enum.reject(questions, &(decision?(&1) or &1.state == :open))
 
     assigns =
       assign(assigns,
         open: open,
         decisions: decisions,
-        groups: groups,
+        answered: answered,
         all: questions,
         shown: tab_numbers(assigns.questions, assigns.stages, assigns.fallback, assigns.stage_id)
       )
@@ -4823,7 +4816,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         filled={@filled}
       />
       <section
-        :if={@groups != []}
+        :if={@answered != []}
         id={"#{@id}-answered"}
         class="q-xp-frame"
         aria-labelledby={"#{@id}-answered-h"}
@@ -4833,17 +4826,14 @@ defmodule ApiaryWeb.WorkItemComponents do
           <h2 id={"#{@id}-answered-h"} class="q-xp-frame-t">{gettext("Answered questions")}</h2>
         </div>
         <div class="q-xp-body q-xp-qbody">
-          <div id={"#{@id}-answered-list"}>
-            <div :for={{{stage, rows}, i} <- Enum.with_index(@groups)} class="q-xp-sec">
-              <h3 id={"#{@id}-answered-group-#{i}"}>{stage.name}</h3>
-              <div class="q-xp-earlier q-xp-closed">
-                <.closed_question
-                  :for={question <- rows}
-                  id={"#{@id}-question-#{question.number}"}
-                  question={question}
-                  now={@now}
-                />
-              </div>
+          <div id={"#{@id}-answered-list"} class="q-xp-sec">
+            <div class="q-xp-earlier q-xp-closed">
+              <.closed_question
+                :for={question <- @answered}
+                id={"#{@id}-question-#{question.number}"}
+                question={question}
+                now={@now}
+              />
             </div>
           </div>
         </div>
@@ -4994,7 +4984,7 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :id, :string, required: true
   attr :anchor, :string, required: true, doc: "the DOM id before `-question-N` of each row"
   attr :number, :integer, required: true
-  attr :questions, :list, required: true, doc: "the decisions, then the open questions"
+  attr :questions, :list, required: true, doc: "the decisions and the open questions"
   attr :all, :list, required: true, doc: "every question of the tab, for `Follows question`"
   attr :stage, :string, required: true
   attr :form, :boolean, required: true
@@ -5045,6 +5035,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         form?: form?,
         numbers: Map.new(assigns.all, &{&1.number, &1}),
         shown: assigns.shown || MapSet.new(assigns.all, & &1.number),
+        segments: segments(decisions, open),
         first_error: first_error,
         ready: ready,
         form_words: send_words(assigns.move_error, assigns.form_error, assigns.stage)
@@ -5070,33 +5061,39 @@ defmodule ApiaryWeb.WorkItemComponents do
             aria-labelledby={"#{@id}-h"}
           >
             <input type="hidden" name="number" value={@number} />
-            <div :if={@decisions != []} id={"#{@id}-decisions"} class="q-xp-sec">
-              <h3>{gettext("Decisions")}</h3>
-              <.decision_rows
-                id={@id}
-                decisions={@decisions}
-                change={@change}
-                answers={@answers}
-                errors={@errors}
-                submits={@submits}
-                now={@now}
-              />
-            </div>
-            <div class="q-xp-sec">
-              <ol class="q-xp-qs">
-                <.open_question
-                  :for={question <- @open}
+            <%= for {kind, rows, k} <- @segments do %>
+              <div
+                :if={kind == :decisions}
+                id={segment_id(@id, k)}
+                class="q-xp-sec"
+              >
+                <h3>{gettext("Decisions")}</h3>
+                <.decision_rows
                   id={@id}
-                  anchor={@anchor}
-                  question={question}
-                  numbers={@numbers}
-                  shown={@shown}
-                  value={@answers[question.id]}
-                  error={@errors[question.id]}
+                  decisions={rows}
+                  change={@change}
+                  answers={@answers}
+                  errors={@errors}
+                  submits={@submits}
                   now={@now}
                 />
-              </ol>
-            </div>
+              </div>
+              <div :if={kind == :open} class="q-xp-sec">
+                <ol class="q-xp-qs">
+                  <.open_question
+                    :for={question <- rows}
+                    id={@id}
+                    anchor={@anchor}
+                    question={question}
+                    numbers={@numbers}
+                    shown={@shown}
+                    value={@answers[question.id]}
+                    error={@errors[question.id]}
+                    now={@now}
+                  />
+                </ol>
+              </div>
+            <% end %>
             <.comment_field
               :if={@commenting}
               id={"#{@id}-comment"}
@@ -5132,29 +5129,51 @@ defmodule ApiaryWeb.WorkItemComponents do
             </div>
           </form>
         <% else %>
-          <div :if={@decisions != []} id={"#{@id}-decisions"} class="q-xp-sec">
-            <h3>{gettext("Decisions")}</h3>
-            <.decision_rows id={@id} decisions={@decisions} now={@now} />
-          </div>
-          <div class="q-xp-sec">
-            <ol class="q-xp-qs">
-              <.open_question
-                :for={question <- @open}
-                id={@id}
-                anchor={@anchor}
-                question={question}
-                numbers={@numbers}
-                shown={@shown}
-                read={true}
-                now={@now}
-              />
-            </ol>
-          </div>
+          <%= for {kind, rows, k} <- @segments do %>
+            <div :if={kind == :decisions} id={segment_id(@id, k)} class="q-xp-sec">
+              <h3>{gettext("Decisions")}</h3>
+              <.decision_rows id={@id} decisions={rows} now={@now} />
+            </div>
+            <div :if={kind == :open} class="q-xp-sec">
+              <ol class="q-xp-qs">
+                <.open_question
+                  :for={question <- rows}
+                  id={@id}
+                  anchor={@anchor}
+                  question={question}
+                  numbers={@numbers}
+                  shown={@shown}
+                  read={true}
+                  now={@now}
+                />
+              </ol>
+            </div>
+          <% end %>
         <% end %>
       </div>
     </section>
     """
   end
+
+  # The rows of an Open questions frame in the order the questions were asked (their
+  # numbers), so the numbers read 1, 2, 3 from the top: each run of decisions in a section
+  # headed Decisions, and each run of open questions in a list, as `{kind, rows, k}`, `k`
+  # the place of a run of decisions among those of the frame, from 0.
+  defp segments(decisions, open) do
+    (Enum.map(decisions, &{:decisions, &1}) ++ Enum.map(open, &{:open, &1}))
+    |> Enum.sort_by(fn {_kind, question} -> question.number end)
+    |> Enum.chunk_by(&elem(&1, 0))
+    |> Enum.map_reduce(0, fn [{kind, _question} | _rest] = run, k ->
+      rows = Enum.map(run, &elem(&1, 1))
+      if kind == :decisions, do: {{kind, rows, k}, k + 1}, else: {{kind, rows, nil}, k}
+    end)
+    |> elem(0)
+  end
+
+  # The DOM id of the frame's `k`th run of decisions: `id` and `-decisions` for the first,
+  # then `-decisions-2` and on.
+  defp segment_id(id, 0), do: "#{id}-decisions"
+  defp segment_id(id, k), do: "#{id}-decisions-#{k + 1}"
 
   # The caption of the form: what Run another round of `stage` starts and reads, by whether
   # the form has the comment and the decisions (`change`), and what the run updates.
@@ -5645,9 +5664,10 @@ defmodule ApiaryWeb.WorkItemComponents do
   attr :question, :map, required: true
   attr :now, :any, required: true
 
-  # A closed question, folded to one line: its number and question, and its answer or
-  # Withdrawn; open, its context and its answer with who gave it and when, the wording
-  # that the option chosen proposes as a quote under the answer.
+  # A closed question, folded to one line: its number and question, its stage's name as a
+  # muted label (`stage_name`, none without one), and its answer or Withdrawn; open, its
+  # context and its answer with who gave it and when, the wording that the option chosen
+  # proposes as a quote under the answer.
   defp closed_question(assigns) do
     answer = assigns.question.answer
 
@@ -5662,6 +5682,12 @@ defmodule ApiaryWeb.WorkItemComponents do
       <summary>
         <.icon name="hero-chevron-right-micro" class="q-xp-chev size-3.5" />
         <span class="q-xp-it q-xp-wrap"><b>{@question.number}. <bdi phx-no-format>{@question.text}</bdi></b></span>
+        <span
+          :if={@question[:stage_name]}
+          id={"#{@id}-stage"}
+          class="q-xp-it text-muted"
+          phx-no-format
+        >{@question.stage_name}</span>
         <span :if={@question.state == :withdrawn} class="q-xp-it" phx-no-format><.badge>{gettext("Withdrawn")}</.badge></span>
         <span :if={@words} class="q-xp-it q-xp-wrap q-xp-said" phx-no-format>{@words}</span>
       </summary>
@@ -6776,8 +6802,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   defp qory_paused?(%{shows: :paused} = stage_run), do: is_nil(stage_run[:paused])
   defp qory_paused?(_stage_run), do: false
 
-  # Run another round at the limit runs one round more, so the limit shown is never under
-  # the round, as the stage card counts it.
+  # A later version of the process may give the loop fewer rounds than a run already
+  # reached, so the limit shown is never under the round, as the stage card counts it.
   defp loop_round(session, rounds) when is_integer(rounds),
     do:
       gettext("round %{round} of %{rounds}",
@@ -8142,7 +8168,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   # Inside a run's fold of Earlier take ins: its questions and the answers, its questions
   # nobody answered, its proposal, or what happened to it. Its frame's heading is an
   # `h3`, under the `h2` of Earlier take ins: "Question and answer" where the answers
-  # show, else "Question", each by the count of the questions.
+  # show, else "Question", each by the count of the questions. The run's line above it
+  # names the attempt.
   defp run_body(%{run: %{outcome: :questions}} = assigns) do
     n = length(assigns.run.questions)
 
@@ -8161,19 +8188,6 @@ defmodule ApiaryWeb.WorkItemComponents do
       <div class="q-xp-frame-h">
         <h3 id={"#{@id}-h"} class="q-xp-frame-t">{@heading}</h3>
       </div>
-      <p class="q-xp-cap">
-        <.icon name="hero-information-circle-micro" class="q-xp-cap-i size-3.5" />
-        <span>
-          <.rich text={
-            rich_ngettext(
-              "%{attempt} wrote this question.",
-              "%{attempt} wrote these questions.",
-              @n,
-              attempt: attempt_words(@run)
-            )
-          } />
-        </span>
-      </p>
       <div class="q-xp-body">
         <.answered :if={answered?(@run)} id={"#{@id}-qa"} run={@run} now={@now} />
         <ol :if={!answered?(@run)} class="q-xp-qs">

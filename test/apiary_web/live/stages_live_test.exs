@@ -5,7 +5,7 @@ defmodule ApiaryWeb.StagesLiveTest do
   the canvas, the editor, with the inspector of the selected stage; adding a stage at a
   place ("+"), renaming, moving and removing it; a stage's sequence, loop, inputs, outputs
   and gate; the placement check; a save, a trial and the history; a member's page, with
-  the same canvas and a read-only inspector; the tabs Stages and Details, with one draft;
+  the same canvas and the editor's inspector, every field disabled; the tabs Stages and Details, with one draft;
   the harness's workflows, read again from the workspace's harness choice against stub
   adapters (`Req.Test`); and a workflow's dropdown, with its check or cross.
 
@@ -25,7 +25,7 @@ defmodule ApiaryWeb.StagesLiveTest do
   alias Apiary.Repo
   alias Apiary.TimeLimits
   alias Apiary.WorkItems.WorkItem
-  alias ApiaryWeb.StagesLive.{Draft, Words}
+  alias ApiaryWeb.StagesLive.{Draft, Editor, Inspector, Words}
 
   @moduletag with_features: Apiary.Features.all()
 
@@ -110,6 +110,58 @@ defmodule ApiaryWeb.StagesLiveTest do
       |> LazyHTML.attribute(attribute)
 
     Jason.decode!(json)
+  end
+
+  # The ids of the elements `selector` matches.
+  defp panel_ids(view, selector) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> LazyHTML.attribute("id")
+  end
+
+  # Each field of the stage panel by its id, with its value: a select's chosen option, a
+  # box's or a radio's value and check, a text area's text, another field's value.
+  defp panel_values(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(
+      "#stage-panel input:not([type=hidden]), #stage-panel select, #stage-panel textarea"
+    )
+    |> Enum.map(fn node ->
+      value =
+        case {LazyHTML.tag(node), LazyHTML.attribute(node, "type")} do
+          {["select"], _type} ->
+            node |> LazyHTML.query("option[selected]") |> LazyHTML.attribute("value")
+
+          {["textarea"], _type} ->
+            LazyHTML.text(node)
+
+          {_tag, [type]} when type in ["checkbox", "radio"] ->
+            {LazyHTML.attribute(node, "value"), LazyHTML.attribute(node, "checked") != []}
+
+          _other ->
+            LazyHTML.attribute(node, "value")
+        end
+
+      {LazyHTML.attribute(node, "id"), value}
+    end)
+  end
+
+  # The fields and buttons of the stage panel that a person could use: each one that is
+  # not hidden and not disabled, by its tag and id.
+  defp usable_controls(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(
+      "#stage-panel input:not([type=hidden]):not([disabled]), " <>
+        "#stage-panel select:not([disabled]), #stage-panel textarea:not([disabled]), " <>
+        "#stage-panel button:not([disabled])"
+    )
+    |> Enum.map(&{LazyHTML.tag(&1), LazyHTML.attribute(&1, "id")})
   end
 
   describe "the feature" do
@@ -425,6 +477,23 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert has_element?(view, "#stage-entry-1-workflow")
     end
 
+    test "a workflow the harness does not list: the fix for an editor, the fact for a member" do
+      waits = "Build waits and starts no run: the harness does not list capture-demo."
+
+      for harness <- [:workspace, :qory_workspace] do
+        assert Words.undeclared("Build", "capture-demo", harness, false) == waits
+        editor = Words.undeclared("Build", "capture-demo", harness, true)
+        assert editor == Words.undeclared("Build", "capture-demo", harness)
+        assert editor =~ ~r/[Cc]hoose another workflow for Build/
+      end
+
+      # Instance settings: one text for everyone.
+      assert Words.undeclared("Build", "capture-demo", :qory, false) ==
+               Words.undeclared("Build", "capture-demo", :qory, true)
+
+      refute Words.undeclared("Build", "capture-demo", :qory, false) == waits
+    end
+
     test "the placement check lists a workflow the harness does not declare and an input no earlier stage outputs",
          %{conn: conn, path: path, scope: scope} do
       # A version saved with capture-demo, which the Qory harness does not list.
@@ -451,6 +520,19 @@ defmodule ApiaryWeb.StagesLiveTest do
       details(view, path)
       assert has_element?(view, ~s(#stages-check [data-problem="missing_workflow"]), undeclared)
       stages_tab(view, path)
+
+      # A member, who may not edit, reads what it means and no fix.
+      %{user: user} = member_fixture(scope)
+      {:ok, member, _html} = live(log_in_user(build_conn(), user), path)
+      render_async(member)
+      select(member, "Build")
+      waits = "Build waits and starts no run: the harness does not list capture-demo."
+
+      assert has_element?(member, "#stage-panel [data-stage-alert]", waits)
+      assert card(member, "Build")["alerts"] == [waits]
+      details(member, path)
+      assert has_element?(member, ~s(#stages-check [data-problem="missing_workflow"]), waits)
+      refute render(member) =~ "Choose another workflow"
 
       # A dropdown of the names the harness lists, then the entry's name, which it lacks.
       assert workflow_options(view, "stage-entry-0-workflow") ==
@@ -1478,24 +1560,26 @@ defmodule ApiaryWeb.StagesLiveTest do
       refute html =~ "[track]"
     end
 
-    test "a member's panel reads the same lines, with no field", %{path: path} = ctx do
+    test "a member's panel shows the editor's lines, with every field disabled",
+         %{path: path} = ctx do
       save_shown(ctx)
       %{user: user} = member_fixture(ctx.scope)
       {:ok, view, _html} = live(log_in_user(build_conn(), user), path)
 
       select(view, "Explore")
-      assert has_element?(view, "#stage-gate-tracks", "Offers: Standard, Fast track")
+      assert has_element?(view, "#stage-gate #stage-gate-tracks", "Offers: Standard, Fast track")
 
       select(view, "Shape")
       assert has_element?(view, "#stage-condition dt", "Condition")
       assert has_element?(view, "#stage-condition dd", "Skipped on Fast track")
 
       select(view, "Build")
-      assert has_element?(view, "#stage-sequence li", "Name: Quick change")
-      assert has_element?(view, "#stage-sequence li", "Runs on Fast track.")
-      assert has_element?(view, "#stage-sequence li", "Runs on Standard only.")
-      refute has_element?(view, "#stage-panel input")
-      refute has_element?(view, "#stage-panel button")
+      assert has_element?(view, "#stage-entry-0", "Name: Quick change")
+      assert has_element?(view, "#stage-entry-0", "Runs on Fast track.")
+      assert has_element?(view, "#stage-entry-1", "Runs on Standard only.")
+      assert has_element?(view, "#stage-loop-2-condition", "Runs on Standard only.")
+      assert has_element?(view, "#stage-entry-2-1", "Name: Review round")
+      assert usable_controls(view) == []
     end
 
     test "a track that is not the other offered one is named in an unless", %{
@@ -2543,6 +2627,7 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       assert has_element?(view, summary, "Machine type: Workspace default (Standard)")
       assert has_element?(view, summary, "Pick a machine type: no type has the key browser.")
+      assert has_element?(view, "#stage-entry-0-missing-line.group-open\\:hidden")
 
       assert view
              |> element("#stage-entry-0-missing")
@@ -2570,6 +2655,45 @@ defmodule ApiaryWeb.StagesLiveTest do
       {:ok, view, _html} = live(conn, path)
       refute has_element?(view, "#stage-entry-0-missing")
       assert has_element?(view, summary, "Machine type: Browser tests")
+    end
+
+    test "a key no machine type has: a member reads the fact in the line, and in the notice only the type runs start on",
+         %{
+           path: path,
+           scope: scope
+         } do
+      remove_machine_types(["browser"])
+      version = Processes.current(scope.workspace)
+
+      document =
+        put_in(
+          version.document,
+          ["stages", Access.at(0), "sequence", Access.at(0), "machine"],
+          "browser"
+        )
+
+      version |> Ecto.Changeset.change(document: document) |> Repo.update!()
+      %{user: user} = member_fixture(scope)
+      [%{"workflow" => workflow} | _rest] = hd(document["stages"])["sequence"]
+      {:ok, view, _html} = live(log_in_user(build_conn(), user), path)
+
+      # The line stays while the fold is open: the notice in the fold does not say it.
+      line = "#stage-entry-0-missing-line"
+      assert has_element?(view, line, "No machine type has the key browser.")
+      refute has_element?(view, "#{line}.group-open\\:hidden")
+
+      # The notice has only the type the runs start on: no step, and no word of picking.
+      assert view
+             |> element("#stage-entry-0-missing")
+             |> render()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.text()
+             |> String.split()
+             |> Enum.join(" ") ==
+               "Runs of #{workflow} start on the default type, Standard."
+
+      refute render(view) =~ "Pick a machine type"
+      assert has_element?(view, "#stage-entry-0-machine[disabled]")
     end
 
     test "the closed line shows the row's machine type, else the stage's default", %{
@@ -3119,15 +3243,22 @@ defmodule ApiaryWeb.StagesLiveTest do
                "input#stage-entry-1-returns[type=number][min='1'][max='10'][value='2']"
              )
 
-      # The stages before Verify, in order, after Do not return.
+      # The stages before Verify, in order, after Do not return, then Verify itself.
       assert workflow_options(view, "stage-entry-1-return") == [
                {"", false},
                {id_of("Explore"), false},
                {id_of("Shape"), false},
-               {build, true}
+               {build, true},
+               {id_of("Verify"), false}
              ]
 
       assert has_element?(view, "select#stage-entry-1-return option[value='']", "Do not return")
+
+      assert has_element?(
+               view,
+               "select#stage-entry-1-return option[value='#{id_of("Verify")}']",
+               "This stage, from the start"
+             )
 
       # An entry with no key has the fold with Do not return picked, and an entry in a loop
       # has none (the next tests).
@@ -3137,17 +3268,24 @@ defmodule ApiaryWeb.StagesLiveTest do
                "On changes requested: do not return"
              )
 
+      # The first stage has the fold too, with no key.
       select(view, "Explore")
-      refute has_element?(view, "details[id*=-return-]")
+
+      assert has_element?(
+               view,
+               "details[id^=stage-entry-0-return-] summary",
+               "On changes requested: do not return"
+             )
     end
 
-    test "every entry outside a loop, in a stage with an earlier stage, has the select", %{
-      conn: conn,
-      path: path,
-      scope: scope,
-      build: build,
-      returning: returning
-    } do
+    test "each workflow outside a loop has the return select, in the first stage too; a loop's has none",
+         %{
+           conn: conn,
+           path: path,
+           scope: scope,
+           build: build,
+           returning: returning
+         } do
       returning.(%{"stage" => build})
       document = Processes.current(scope.workspace).document
       explore = id_of("Explore")
@@ -3174,22 +3312,35 @@ defmodule ApiaryWeb.StagesLiveTest do
       {:ok, _version} = Processes.save(scope, scope.workspace, %{document | "stages" => stages})
       {:ok, view, _html} = live(conn, path)
 
-      # The first stage has no earlier stage, so no fold, with or without a loop.
+      # The first stage has the fold too, with This stage, from the start, as its only
+      # stage to return to.
       select(view, "Explore")
-      refute has_element?(view, "details[id*=-return-]")
+      assert has_element?(view, "details[id^=stage-entry-0-return-]")
+      assert workflow_options(view, "stage-entry-0-return") == [{"", true}, {explore, false}]
 
-      # Shape: Explore is earlier. The workflow has the fold, and the loop's workflow has none.
+      assert has_element?(
+               view,
+               "select#stage-entry-0-return option[value='#{explore}']",
+               "This stage, from the start"
+             )
+
+      # Shape: Explore is earlier. The workflow has the fold with it, and the loop's workflow
+      # has the fold with Shape alone.
       select(view, "Shape")
       assert has_element?(view, "details[id^=stage-entry-0-return-]")
       refute has_element?(view, "details[id^=stage-entry-1-return-]")
-      assert workflow_options(view, "stage-entry-0-return") == [{"", true}, {explore, false}]
+      assert has_element?(view, "details[id^=stage-entry-1-0-return-]")
+      assert workflow_options(view, "stage-entry-1-0-return") == [{"", true}, {shape, false}]
+
+      assert workflow_options(view, "stage-entry-0-return") ==
+               [{"", true}, {explore, false}, {shape, false}]
 
       # Verify: the entry with no key and the entry with one offer the same options, in order.
       select(view, "Verify")
 
       for entry <- 0..1 do
         assert workflow_options(view, "stage-entry-#{entry}-return") |> Enum.map(&elem(&1, 0)) ==
-                 ["", explore, shape, build]
+                 ["", explore, shape, build, id_of("Verify")]
       end
 
       assert has_element?(view, "select#stage-entry-0-return option[value=''][selected]")
@@ -3253,6 +3404,16 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert has_element?(view, "#{fold} summary", "On changes requested: do not return")
       refute has_element?(view, "#{fold} input")
       refute has_element?(view, "#{fold} p")
+    end
+
+    test "a saved key to the entry's stage renders in the fold with that stage picked",
+         %{conn: conn, path: path, verify: verify, returning: returning} do
+      returning.(%{"stage" => verify})
+      {:ok, view, _html} = live(conn, path)
+      select(view, "Verify")
+
+      assert has_element?(view, "details[id^=stage-entry-1-return-] summary")
+      assert has_element?(view, "select#stage-entry-1-return option[value='#{verify}'][selected]")
     end
 
     test "the key survives an edit of its entry, a rename of its workflow included", %{
@@ -3368,6 +3529,295 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert has_element?(view, fold, "at most 4 returns")
     end
 
+    test "the first stage: a return to itself shows in the fold and on the card, saves, and a member sees it disabled",
+         %{conn: conn, path: path, scope: scope} do
+      explore = id_of("Explore")
+      {:ok, view, _html} = live(conn, path)
+      select(view, "Explore")
+      change_stage(view, %{"sequence" => %{"0" => %{"return" => explore}}})
+
+      assert has_element?(
+               view,
+               "details[id^=stage-entry-0-return-] summary",
+               "On changes requested: return to this stage, from the start, at most 2 returns"
+             )
+
+      assert hd(steps(view, "Explore"))["returns"] ==
+               "Returns to this stage, from the start, at most 2 times"
+
+      view |> element("#stages-save") |> render_click()
+      assert has_element?(view, "#stages-notice", "Saved as version")
+
+      stage = Processes.stage(Processes.current(scope.workspace), explore)
+      # The limit is the default, 2, which the key leaves out.
+      assert hd(stage["sequence"])["return"] == %{"stage" => explore}
+
+      %{user: user} = member_fixture(scope)
+      {:ok, read_only, _html} = live(log_in_user(build_conn(), user), path)
+      select(read_only, "Explore")
+
+      # A member gets the same fold, with its field disabled.
+      assert has_element?(
+               read_only,
+               "details[id^=stage-entry-0-return-] summary",
+               "On changes requested: return to this stage, from the start, at most 2 returns"
+             )
+
+      assert has_element?(
+               read_only,
+               "select#stage-entry-0-return[disabled] option[value='#{explore}'][selected]",
+               "This stage, from the start"
+             )
+    end
+
+    test "a return to the workflow's stage: This stage, from the start, saved as it is", %{
+      conn: conn,
+      path: path,
+      scope: scope,
+      returning: returning
+    } do
+      verify = id_of("Verify")
+      returning.(nil)
+      {:ok, view, _html} = live(conn, path)
+      select(view, "Verify")
+      change_stage(view, %{"sequence" => %{"1" => %{"return" => verify}}})
+
+      fold = "details[id^=stage-entry-1-return-]"
+
+      assert has_element?(
+               view,
+               "#{fold} summary",
+               "On changes requested: return to this stage, from the start, at most 2 returns"
+             )
+
+      assert has_element?(
+               view,
+               "select#stage-entry-1-return option[value='#{verify}'][selected]",
+               "This stage, from the start"
+             )
+
+      refute has_element?(view, fold, "Pick")
+
+      change_stage(view, %{"sequence" => %{"1" => %{"returns" => "1"}}})
+
+      assert has_element?(
+               view,
+               "#{fold} summary",
+               "On changes requested: return to this stage, from the start, at most 1 return"
+             )
+
+      view |> element("#stages-save") |> render_click()
+      assert has_element?(view, "#stages-notice", "Saved as version")
+
+      assert %{"return" => %{"stage" => ^verify, "limit" => 1}} = verify_entry(scope, verify)
+    end
+
+    # Verify with capture-demos, then a loop of plan-the-build and verify-a-ticket, which
+    # has `key` as its return key (none for nil); saved as the current version.
+    defp looping!(scope, key) do
+      document = Processes.current(scope.workspace).document
+      verify = id_of("Verify")
+
+      body = [
+        %{"workflow" => "plan-the-build"},
+        Map.merge(%{"workflow" => "verify-a-ticket"}, if(key, do: %{"return" => key}, else: %{}))
+      ]
+
+      stages =
+        Enum.map(document["stages"], fn
+          %{"id" => ^verify} = stage ->
+            %{
+              stage
+              | "sequence" => [
+                  %{"workflow" => "capture-demos"},
+                  %{"loop" => %{"rounds" => 3, "body" => body}}
+                ]
+            }
+
+          stage ->
+            stage
+        end)
+
+      {:ok, _version} = Processes.save(scope, scope.workspace, %{document | "stages" => stages})
+    end
+
+    defp loop_entry(scope, verify) do
+      stage = Processes.stage(Processes.current(scope.workspace), verify)
+      Enum.at(Enum.at(stage["sequence"], 1)["loop"]["body"], 1)
+    end
+
+    defp in_loop(fields), do: %{"sequence" => %{"1" => %{"body" => %{"1" => fields}}}}
+
+    test "a workflow in a loop: the fold offers this stage only, with its most returns, and saves",
+         %{conn: conn, path: path, scope: scope, verify: verify} do
+      looping!(scope, nil)
+      {:ok, view, _html} = live(conn, path)
+      select(view, "Verify")
+
+      fold = "details[id^=stage-entry-1-1-return-]"
+      assert has_element?(view, "#{fold} summary", "On a request to go back: do not return")
+      assert has_element?(view, "details[id^=stage-entry-1-0-return-]")
+
+      # Do not return, then the workflow's stage: no earlier stage.
+      assert workflow_options(view, "stage-entry-1-1-return") == [{"", true}, {verify, false}]
+      assert has_element?(view, "select#stage-entry-1-1-return option[value='']", "Do not return")
+
+      assert has_element?(
+               view,
+               "select#stage-entry-1-1-return option[value='#{verify}']",
+               "This stage, from the start"
+             )
+
+      refute has_element?(view, "#{fold} label[for=stage-entry-1-1-returns]")
+      refute Map.has_key?(Enum.at(steps(view, "Verify"), 1), "returns")
+
+      change_stage(view, in_loop(%{"return" => verify}))
+
+      assert has_element?(
+               view,
+               "#{fold} summary",
+               "On a request to go back: return to this stage, from the start, at most 2 returns"
+             )
+
+      assert workflow_options(view, "stage-entry-1-1-return") == [{"", false}, {verify, true}]
+      assert has_element?(view, "#{fold} label[for=stage-entry-1-1-returns]", "Returns at most")
+
+      assert has_element?(
+               view,
+               "#{fold} label[for=stage-entry-1-1-return]",
+               "On a request to go back, return to"
+             )
+
+      # A workflow outside the loop keeps the words of changes requested.
+      assert has_element?(
+               view,
+               "label[for=stage-entry-0-return]",
+               "On changes requested, return to"
+             )
+
+      assert has_element?(
+               view,
+               "details[id^=stage-entry-0-return-] summary",
+               "On changes requested: do not return"
+             )
+
+      assert has_element?(
+               view,
+               "input#stage-entry-1-1-returns[type=number][min='1'][max='10'][value='2']"
+             )
+
+      assert has_element?(
+               view,
+               "#{fold} p",
+               "At the third return, Qory Apiary escalates to a member."
+             )
+
+      # The card has the line under the workflow, in the loop.
+      assert Enum.at(steps(view, "Verify"), 1)["returns"] ==
+               [nil, "Returns to this stage, from the start, at most 2 times"]
+
+      assert card(view, "Verify")["label"] =~
+               "a loop of plan-the-build, verify-a-ticket, at most 3 rounds. " <>
+                 "verify-a-ticket returns to this stage, from the start, at most 2 times. "
+
+      # A number outside 1 to 10 shows the error under the field and keeps the limit.
+      for text <- ["0", "11", ""] do
+        change_stage(view, in_loop(%{"returns" => text}))
+        assert has_element?(view, "#{fold} .q-stage-rounds", "Enter 1 to 10 returns.")
+        assert has_element?(view, fold, "at most 2 returns")
+        refute has_element?(view, "#stage-loop-1-rounds ~ *", "Enter 1 to 10 returns.")
+      end
+
+      change_stage(view, in_loop(%{"returns" => "1"}))
+      refute has_element?(view, fold, "Enter 1 to 10 returns.")
+
+      assert has_element?(
+               view,
+               "#{fold} summary",
+               "On a request to go back: return to this stage, from the start, at most 1 return"
+             )
+
+      view |> element("#stages-save") |> render_click()
+      assert has_element?(view, "#stages-notice", "Saved as version")
+      assert loop_entry(scope, verify)["return"] == %{"stage" => verify, "limit" => 1}
+
+      # Do not return removes the key.
+      select(view, "Verify")
+      change_stage(view, in_loop(%{"return" => ""}))
+      assert has_element?(view, "#{fold} summary", "On a request to go back: do not return")
+      view |> element("#stages-save") |> render_click()
+      refute Map.has_key?(loop_entry(scope, verify), "return")
+    end
+
+    test "in a loop, a return to another stage shows what to pick, in the fold and for a save",
+         %{conn: conn, path: path, scope: scope, build: build, verify: verify} do
+      looping!(scope, %{"stage" => verify})
+      {:ok, view, _html} = live(conn, path)
+      select(view, "Verify")
+
+      # No option of the select is another stage: only a request made by hand sets one.
+      change_stage(view, in_loop(%{"return" => build}))
+
+      fold = "details[id^=stage-entry-1-1-return-]"
+
+      assert has_element?(
+               view,
+               "#{fold} summary",
+               "In a loop, pick this stage or Do not return."
+             )
+
+      chosen = "select#stage-entry-1-1-return option[value='#{build}'][selected][hidden]"
+      assert has_element?(view, chosen)
+
+      text = view |> element(fold) |> render() |> LazyHTML.from_fragment() |> LazyHTML.text()
+
+      assert [_before, _after] =
+               String.split(text, "In a loop, pick this stage or Do not return.")
+
+      view |> element("#stages-save") |> render_click()
+
+      assert has_element?(
+               view,
+               "[data-save-error]",
+               "In a loop, pick this stage or Do not return."
+             )
+
+      refute has_element?(view, "[data-save-error]", "a value is not valid")
+      assert loop_entry(scope, verify)["return"] == %{"stage" => verify}
+    end
+
+    test "Remove loop keeps the workflow's return, which is then a return outside a loop", %{
+      conn: conn,
+      path: path,
+      scope: scope,
+      verify: verify
+    } do
+      looping!(scope, %{"stage" => verify, "limit" => 3})
+      {:ok, view, _html} = live(conn, path)
+      select(view, "Verify")
+
+      view |> element(~s(#stage-loop-1 button[phx-click="remove_loop"])) |> render_click()
+
+      assert has_element?(
+               view,
+               "details[id^=stage-entry-2-return-] summary",
+               "On changes requested: return to this stage, from the start, at most 3 returns"
+             )
+
+      assert Enum.at(steps(view, "Verify"), 2) == %{
+               "workflow" => "verify-a-ticket",
+               "returns" => "Returns to this stage, from the start, at most 3 times"
+             }
+
+      view |> element("#stages-save") |> render_click()
+      assert has_element?(view, "#stages-notice", "Saved as version")
+
+      stage = Processes.stage(Processes.current(scope.workspace), verify)
+
+      assert Enum.at(stage["sequence"], 2) ==
+               %{"workflow" => "verify-a-ticket", "return" => %{"stage" => verify, "limit" => 3}}
+    end
+
     test "a return to a removed stage shows what to pick, in the fold and for a save", %{
       conn: conn,
       path: path,
@@ -3381,19 +3831,37 @@ defmodule ApiaryWeb.StagesLiveTest do
       select(view, "Verify")
 
       fold = "details[id^=stage-entry-1-return-]"
-      assert has_element?(view, "#{fold} summary", "Pick a stage before Verify to return to.")
 
       assert has_element?(
                view,
-               "select#stage-entry-1-return option[value='#{build}'][selected]",
-               "Pick a stage before Verify to return to."
+               "#{fold} summary",
+               "Pick this stage or an earlier one."
              )
 
-      refute view |> element(fold) |> render() |> LazyHTML.from_fragment() |> LazyHTML.text() =~
-               build
+      # The field keeps the removed stage with no words, outside the list: the sentence
+      # shows once, as the fold's line.
+      chosen = "select#stage-entry-1-return option[value='#{build}'][selected][hidden]"
+      assert has_element?(view, chosen)
+
+      assert view |> element(chosen) |> render() |> LazyHTML.from_fragment() |> LazyHTML.text() ==
+               ""
+
+      text = view |> element(fold) |> render() |> LazyHTML.from_fragment() |> LazyHTML.text()
+      refute text =~ build
+      assert [_before, _after] = String.split(text, "Pick this stage or an earlier one.")
+
+      # Another change of the form keeps the key.
+      change_stage(view, %{"sequence" => %{"1" => %{"return" => build, "returns" => "1"}}})
+      assert has_element?(view, "#{fold} summary", "Pick this stage or an earlier one.")
 
       view |> element("#stages-save") |> render_click()
-      assert has_element?(view, "[data-save-error]", "Pick a stage before Verify to return to.")
+
+      assert has_element?(
+               view,
+               "[data-save-error]",
+               "Pick this stage or an earlier one."
+             )
+
       refute has_element?(view, "[data-save-error]", "a value is not valid")
     end
   end
@@ -3528,7 +3996,8 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert limit(scope) == %{"explore-a-ticket" => 15}
     end
 
-    test "a member reads the limit on the row's line, and a save is refused", %{scope: scope} do
+    test "a member reads the limit on the fold's line and in a disabled field, and a save is refused",
+         %{scope: scope} do
       %{user: user} = member_fixture(scope)
 
       {:ok, view, _html} =
@@ -3536,23 +4005,22 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       assert has_element?(
                view,
-               "#stage-sequence li",
-               "explore-a-ticket, machine type Workspace default (Standard), time limit 180 minutes (default)"
+               "#stage-entry-0-time-limit-line",
+               "Time limit: 180 minutes (default)"
              )
+
+      assert has_element?(view, ~s(#stage-entry-0-time-limit[disabled][value=""]))
 
       {:ok, _} = TimeLimits.put_limit(scope, :workspace, "explore-a-ticket", 240)
 
       {:ok, view, _html} =
         live(log_in_user(build_conn(), user), workspace_path(scope, "/settings/workflows"))
 
-      assert has_element?(
-               view,
-               "#stage-sequence li",
-               "explore-a-ticket, machine type Workspace default (Standard), time limit 240 minutes"
-             )
-
-      refute has_element?(view, "#stage-sequence li", "default)")
-      refute has_element?(view, "#stage-panel input")
+      assert has_element?(view, "#stage-entry-0-time-limit-line", "Time limit: 240 minutes")
+      refute has_element?(view, "#stage-entry-0-time-limit-line", "default)")
+      assert has_element?(view, ~s(#stage-entry-0-time-limit[disabled][value="240"]))
+      refute has_element?(view, "#stage-entry-0-time-limit-save")
+      assert usable_controls(view) == []
 
       html =
         render_hook(view, "time_limit_save", %{
@@ -3566,6 +4034,21 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert html =~ "Only owners and admins can change the stages."
 
       assert limit(scope) == %{"explore-a-ticket" => 240}
+    end
+
+    test "the hint of what to enter shows to a person who may set the limit, not to a member",
+         %{conn: conn, path: path, scope: scope} do
+      {:ok, view, _html} = live(conn, path)
+      assert has_element?(view, "#stage-entry-0-time-limit-hint", @hint)
+      assert has_element?(view, ~s{#{@field}[aria-describedby="stage-entry-0-time-limit-hint"]})
+
+      %{user: user} = member_fixture(scope)
+      {:ok, view, _html} = live(log_in_user(build_conn(), user), path)
+
+      assert has_element?(view, ~s{#{@field}[disabled]})
+      refute has_element?(view, "#stage-entry-0-time-limit-hint")
+      refute has_element?(view, ~s{#{@field}[aria-describedby]})
+      refute render(view) =~ "If you leave it empty"
     end
 
     test "an admin saves a limit", %{path: path, scope: scope} do
@@ -3713,33 +4196,70 @@ defmodule ApiaryWeb.StagesLiveTest do
       %{member: log_in_user(build_conn(), user)}
     end
 
-    test "has the same four boxes in the same order, with no field", %{member: conn, path: path} do
-      {:ok, view, _html} = live(conn, path)
-      html = view |> element("#stage-panel") |> render()
+    test "is the editor's panel: the same boxes, rows, folds and values, with no edit control",
+         %{conn: conn, member: member, path: path, scope: scope} do
+      {:ok, _version} = Processes.save(scope, scope.workspace, shown_document())
+      {:ok, editor, _html} = live(conn, path)
+      {:ok, view, _html} = live(member, path)
 
+      for name <- names(view) do
+        select(editor, name)
+        select(view, name)
+
+        # Every element of the editor's panel is in the member's, but for its buttons and
+        # the time limits' hints of what to enter.
+        editor_ids = panel_ids(editor, "#stage-panel [id]")
+        member_ids = panel_ids(view, "#stage-panel [id]")
+        assert member_ids -- editor_ids == [], name
+
+        edit_only =
+          panel_ids(editor, "#stage-panel button[id]") ++
+            panel_ids(editor, "#stage-panel [id$='-time-limit-hint']")
+
+        assert (editor_ids -- member_ids) -- edit_only == [], name
+
+        # Each field shows the editor's value, disabled.
+        assert panel_values(view) == panel_values(editor), name
+        assert usable_controls(view) == [], name
+
+        assert has_element?(view, "#stage-panel-title", name)
+        refute has_element?(view, "#stage-panel-title", "Edit")
+      end
+
+      select(editor, "Build")
+      select(view, "Build")
+
+      # The four boxes, in the editor's order, with the workflows' rows and folds.
+      html = view |> element("#stage-panel") |> render()
       markers = ~w(id="stage-inputs" id="stage-sequence" id="stage-outputs" id="stage-gate")
       assert offsets(html, markers) == Enum.sort(offsets(html, markers))
-
-      for {box, title} <- [
-            {"inputs", "Inputs"},
-            {"sequence", "Sequence"},
-            {"outputs", "Outputs"},
-            {"gate", "Gate"}
-          ] do
-        assert has_element?(view, "section#stage-#{box}.q-sect-side > header h3", title)
-      end
+      assert has_element?(view, "#stage-loop-2 #stage-entry-2-0 details summary")
 
       assert has_element?(
                view,
-               "#stage-sequence li",
-               "explore-a-ticket, machine type Workspace default (Standard)"
+               "#stage-entry-0 summary",
+               "Machine type: Workspace default (Standard)"
              )
 
-      assert has_element?(view, "#stage-gate", "A member approves")
-      refute has_element?(view, "#stage-panel input")
-      refute has_element?(view, "#stage-panel select")
-      refute has_element?(view, "#stage-panel details")
+      # No Add, no Remove, no Change or Close, and a form that sends no change.
+      assert has_element?(editor, "#stage-panel summary", "Change")
+
+      for selector <-
+            ~w(#stage-remove #stage-add-entry #stage-add-loop #stage-add-inputs #stage-add-outputs) do
+        assert has_element?(editor, selector), selector
+        refute has_element?(view, selector), selector
+      end
+
       refute has_element?(view, "#stage-panel button")
+      refute has_element?(view, "#stage-panel summary", "Change")
+      refute has_element?(view, "#stage-panel summary", "Close")
+      assert has_element?(editor, ~s(#stage-form[phx-change="edit_stage"]))
+      assert has_element?(view, "#stage-form")
+      refute has_element?(view, "#stage-form[phx-change]")
+
+      # The read-only list of the sequence is gone.
+      refute has_element?(view, "#stage-panel ul")
+      refute has_element?(view, "#stage-panel li")
     end
   end
 
@@ -3778,7 +4298,90 @@ defmodule ApiaryWeb.StagesLiveTest do
       %{build: build, returning: returning, member: log_in_user(build_conn(), user)}
     end
 
-    @machine "machine type Workspace default (Standard)"
+    test "a return to the workflow's stage, in the panel and on the card", %{
+      member: conn,
+      path: path,
+      returning: returning
+    } do
+      verify = id_of("Verify")
+      returning.(%{"stage" => verify})
+      {:ok, view, _html} = live(conn, path)
+      select(view, "Verify")
+
+      assert has_element?(
+               view,
+               "#stage-entry-1 summary",
+               "On changes requested: return to this stage, from the start, at most 2 returns"
+             )
+
+      assert has_element?(
+               view,
+               "select#stage-entry-1-return[disabled] option[value='#{verify}'][selected]",
+               "This stage, from the start"
+             )
+
+      assert Enum.at(steps(view, "Verify"), 1)["returns"] ==
+               "Returns to this stage, from the start, at most 2 times"
+
+      assert card(view, "Verify")["label"] =~
+               "verify-a-ticket. Returns to this stage, from the start, at most 2 times."
+
+      returning.(%{"stage" => verify, "limit" => 1})
+      {:ok, view, _html} = live(conn, path)
+      select(view, "Verify")
+
+      assert has_element?(
+               view,
+               "#stage-entry-1 summary",
+               "On changes requested: return to this stage, from the start, at most 1 return"
+             )
+
+      assert has_element?(view, ~s(#stage-entry-1-returns[disabled][value="1"]))
+
+      assert Enum.at(steps(view, "Verify"), 1)["returns"] ==
+               "Returns to this stage, from the start, at most 1 time"
+    end
+
+    test "a member sees the return of a workflow in a loop, with nothing to change", %{
+      member: conn,
+      path: path,
+      scope: scope
+    } do
+      verify = id_of("Verify")
+      looping!(scope, %{"stage" => verify})
+      {:ok, view, _html} = live(conn, path)
+      select(view, "Verify")
+
+      fold = "details[id^=stage-entry-1-1-return-]"
+
+      assert has_element?(
+               view,
+               "#{fold} summary",
+               "On a request to go back: return to this stage, from the start, at most 2 returns"
+             )
+
+      refute has_element?(view, "#{fold} summary", "Change")
+
+      assert has_element?(
+               view,
+               "select#stage-entry-1-1-return[disabled] option[value='#{verify}'][selected]",
+               "This stage, from the start"
+             )
+
+      assert has_element?(view, ~s(#stage-entry-1-1-returns[disabled][value="2"]))
+
+      # The loop's other workflow has the fold with Do not return, disabled too.
+      assert has_element?(
+               view,
+               "details[id^=stage-entry-1-0-return-] summary",
+               "On a request to go back: do not return"
+             )
+
+      assert has_element?(view, "select#stage-entry-1-0-return[disabled]")
+
+      assert Enum.at(steps(view, "Verify"), 1)["returns"] ==
+               [nil, "Returns to this stage, from the start, at most 2 times"]
+    end
 
     test "the plural, in the panel and on the card; a workflow with none keeps its line", %{
       member: conn,
@@ -3792,12 +4395,18 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       assert has_element?(
                view,
-               "#stage-sequence li",
-               "verify-a-ticket, #{@machine}, returns to Build at most 2 times"
+               "#stage-entry-1 summary",
+               "On changes requested: return to Build, at most 2 returns"
              )
 
-      assert has_element?(view, "#stage-sequence li", "capture-demos, #{@machine}")
-      refute has_element?(view, "#stage-sequence li", "capture-demos, #{@machine}, returns")
+      assert has_element?(
+               view,
+               "select#stage-entry-1-return[disabled] option[value='#{build}'][selected]",
+               "Build"
+             )
+
+      assert has_element?(view, "#stage-entry-0 summary", "On changes requested: do not return")
+      refute has_element?(view, "#stage-entry-0 summary", "return to")
 
       card = card(view, "Verify")
 
@@ -3819,7 +4428,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       end
     end
 
-    test "a member reads the return and the saved time limit on one line", %{
+    test "a member reads the return and the saved time limit in the row's folds", %{
       member: conn,
       path: path,
       scope: scope,
@@ -3833,9 +4442,11 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       assert has_element?(
                view,
-               "#stage-sequence li",
-               "verify-a-ticket, machine type Workspace default (Standard), returns to Build at most 2 times, time limit 90 minutes"
+               "#stage-entry-1 summary",
+               "On changes requested: return to Build, at most 2 returns"
              )
+
+      assert has_element?(view, "#stage-entry-1-time-limit-line", "Time limit: 90 minutes")
 
       {:ok, _} = TimeLimits.delete_limit(scope, :workspace, "verify-a-ticket")
       {:ok, view, _html} = live(conn, path)
@@ -3843,12 +4454,12 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       assert has_element?(
                view,
-               "#stage-sequence li",
-               "verify-a-ticket, machine type Workspace default (Standard), returns to Build at most 2 times, time limit 180 minutes (default)"
+               "#stage-entry-1-time-limit-line",
+               "Time limit: 180 minutes (default)"
              )
     end
 
-    test "a saved return shows in a fresh mount: the select for the editor, the line for a member",
+    test "a saved return shows in a fresh mount: the select for the editor, disabled for a member",
          %{conn: conn, member: member, path: path, build: build, returning: returning} do
       returning.(nil)
       {:ok, view, _html} = live(conn, path)
@@ -3873,13 +4484,17 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       {:ok, read_only, _html} = live(member, path)
       select(read_only, "Verify")
-      line = read_only |> element("#stage-sequence li", "verify-a-ticket") |> render()
-      text = line |> LazyHTML.from_fragment() |> LazyHTML.text() |> String.trim()
 
-      # The workflow's mark (a check or a cross, with its words) follows the line.
-      assert String.starts_with?(
-               text,
-               "verify-a-ticket, machine type Workspace default (Standard), returns to Build at most 2 times"
+      assert has_element?(
+               read_only,
+               "select#stage-entry-1-return[disabled] option[value='#{build}'][selected]",
+               "Build"
+             )
+
+      assert has_element?(
+               read_only,
+               "#stage-entry-1 summary",
+               "On changes requested: return to Build, at most 2 returns"
              )
     end
 
@@ -3895,11 +4510,12 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       assert has_element?(
                view,
-               "#stage-sequence li",
-               "verify-a-ticket, #{@machine}, returns to Build at most 1 time"
+               "#stage-entry-1 summary",
+               "On changes requested: return to Build, at most 1 return"
              )
 
-      refute has_element?(view, "#stage-sequence li", "1 times")
+      refute has_element?(view, "#stage-entry-1 summary", "1 returns")
+      assert has_element?(view, ~s(#stage-entry-1-returns[disabled][value="1"]))
 
       assert Enum.at(steps(view, "Verify"), 1)["returns"] ==
                "Returns to Build, at most 1 time"
@@ -3955,11 +4571,11 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       assert has_element?(
                view,
-               "#stages-machine-read",
-               "Default machine type: Default (Standard)"
+               "select#stages-machine[disabled] option[value=default][selected]",
+               "Default (Standard)"
              )
 
-      for selector <- ~w(#stages-process-form #stages-trial #stages-save) do
+      for selector <- ~w(#stages-trial #stages-save) do
         refute has_element?(view, selector), selector
       end
 
@@ -3973,20 +4589,27 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       assert has_element?(
                view,
-               "#stage-panel",
-               "explore-a-ticket, machine type Workspace default (Standard)"
+               "select#stage-entry-0-workflow[disabled] option[selected]",
+               "explore-a-ticket"
+             )
+
+      assert has_element?(
+               view,
+               "#stage-entry-0 summary",
+               "Machine type: Workspace default (Standard)"
              )
 
       assert has_element?(view, "#stages-version", "Version 1, current.")
       refute has_element?(view, "#stages-version", "Editing")
-      assert has_element?(view, "#stage-gate", "A member approves")
+      assert has_element?(view, "#stage-gate-kind-0[checked][disabled]")
       refute has_element?(view, "#stage-panel", "Gate: a member approves")
 
       for selector <-
-            ~w(#stage-form #stage-remove #stages-save #stages-save-trial #stages-process-form #stages-trial) do
+            ~w(#stage-remove #stages-save #stages-save-trial #stages-trial) do
         refute has_element?(view, selector), selector
       end
 
+      refute has_element?(view, "#stage-form[phx-change]")
       refute has_element?(view, ~s(button[phx-click="remove_stage"]))
 
       # A click or Enter on a card opens it, read-only.
@@ -3994,7 +4617,51 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert has_element?(view, "#stage-panel-title", "Build")
     end
 
-    test "reads a stage's description in full, with its line breaks; a stage without one has no row",
+    test "reads the Details tab's Default machine type in the owner's select, disabled, with no save",
+         %{conn: conn, member: member, path: path, scope: scope} do
+      machine_type_fixture(key: "large", name: "Large")
+      document = Processes.current(scope.workspace).document
+
+      {:ok, _version} =
+        Processes.save(scope, scope.workspace, Map.put(document, "machine", "large"))
+
+      {:ok, editor, _html} = live(conn, path <> "?tab=details")
+      {:ok, view, _html} = live(member, path <> "?tab=details")
+
+      chosen = fn view ->
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("#stages-process-form select option[selected]")
+        |> Enum.map(&{LazyHTML.attribute(&1, "value"), LazyHTML.text(&1)})
+      end
+
+      # The same field, with the same value and options, disabled.
+      assert [{["large"], _words}] = chosen.(view)
+      assert chosen.(view) == chosen.(editor)
+
+      options = fn view ->
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("#stages-process-form select option")
+        |> LazyHTML.attribute("value")
+      end
+
+      assert options.(view) == options.(editor)
+
+      assert has_element?(editor, "select#stages-machine:not([disabled])")
+      assert has_element?(view, "select#stages-machine[disabled]")
+      assert has_element?(view, "#stages-process-form", Inspector.machine_hint())
+
+      # A form that sends no change, and no save.
+      assert has_element?(editor, ~s(#stages-process-form[phx-change="edit_process"]))
+      refute has_element?(view, "#stages-process-form[phx-change]")
+      refute has_element?(view, "#stages-save")
+      refute has_element?(view, "#stages-machine-read")
+    end
+
+    test "reads a stage's description in full, with its line breaks, in the disabled field",
          %{member: conn, path: path, scope: scope} do
       text = "Turn the proposal into a plan for the storefront.\nA member checks the plan."
       document = Processes.default_document("software")
@@ -4008,23 +4675,24 @@ defmodule ApiaryWeb.StagesLiveTest do
       {:ok, _version} = Processes.save(scope, scope.workspace, %{document | "stages" => stages})
       {:ok, view, _html} = live(conn, path)
 
-      # Explore, first and selected, has none.
+      description = fn ->
+        [field] =
+          view
+          |> render()
+          |> LazyHTML.from_fragment()
+          |> LazyHTML.query("textarea#stage-description[disabled]")
+          |> Enum.to_list()
+
+        LazyHTML.text(field)
+      end
+
+      # Explore, first and selected, has none: the field is empty.
       assert has_element?(view, "#stage-panel-title", "Explore")
-      refute has_element?(view, "#stage-panel-description")
-      refute has_element?(view, "#stage-panel dt", "Description")
-
-      select(view, "Shape")
-      assert has_element?(view, "#stage-panel dt", "Description")
-
-      [row] =
-        view
-        |> render()
-        |> LazyHTML.from_fragment()
-        |> LazyHTML.query("#stage-panel-description.whitespace-pre-line")
-        |> Enum.to_list()
+      assert description.() == ""
 
       # The whole text, its line break kept, with no white space around it.
-      assert LazyHTML.text(row) == text
+      select(view, "Shape")
+      assert description.() == text
     end
 
     test "a save, an assign, a make current and a drop are refused", %{
@@ -4054,12 +4722,38 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert Repo.get!(WorkItem, item.id).process_version_id != trial.id
     end
 
-    test "sends an edit, and nothing changes", %{member: conn, path: path} do
+    test "each edit event is refused, and nothing changes", %{member: conn, path: path} do
       {:ok, view, _html} = live(conn, path)
-      render_hook(view, "add_stage", %{"at" => "1"})
-      render_hook(view, "reorder", %{"ids" => Enum.reverse(ids(view))})
-      render_hook(view, "move", %{"id" => hd(ids(view)), "by" => "1"})
+      drawn = canvas_view(view)
+      [first | _] = ids = ids(view)
+
+      edits = [
+        {"reorder", %{"ids" => Enum.reverse(ids)}},
+        {"move", %{"id" => first, "by" => "1"}},
+        {"add_stage", %{"at" => "1"}},
+        {"remove_stage", %{"id" => first}},
+        {"edit_stage", %{"stage" => %{"id" => first, "name" => "Renamed"}}},
+        {"edit_process", %{"process" => %{"machine" => "default"}}},
+        {"add_entry", %{}},
+        {"remove_entry", %{"at" => "0"}},
+        {"add_loop", %{}},
+        {"remove_loop", %{"at" => "0"}},
+        {"add_artifact", %{"key" => "inputs"}},
+        {"remove_artifact", %{"key" => "outputs", "at" => "0"}},
+        {"discard", %{}}
+      ]
+
+      # The list has every edit event the editor takes.
+      assert Editor.events() -- Enum.map(edits, &elem(&1, 0)) == []
+
+      for {event, params} <- edits do
+        assert render_hook(view, event, params) =~ "Only owners and admins can change the stages.",
+               event
+      end
+
+      assert canvas_view(view) == drawn
       assert names(view) == ~w(Explore Shape Build Verify Release)
+      refute has_element?(view, "#stages-dirty")
     end
   end
 
@@ -4877,7 +5571,7 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       assert has_element?(view, "#stages-check-clear", "Every workflow is declared")
 
-      # A member reads the same marks, beside each line of the sequence.
+      # A member reads the same marks, on each row of the sequence.
       %{user: user} = member_fixture(scope)
       {:ok, member, _html} = live(log_in_user(build_conn(), user), path)
       select(member, "Build")
@@ -4886,13 +5580,13 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       assert has_element?(
                member,
-               ~s{#stage-sequence li [data-mark="missing"]},
+               ~s{#stage-sequence [data-mark="missing"]},
                "Not in the harness"
              )
 
       assert has_element?(
                member,
-               ~s{#stage-sequence li [data-mark="listed"]},
+               ~s{#stage-sequence [data-mark="listed"]},
                "A stage can run it"
              )
     end
@@ -5013,7 +5707,9 @@ defmodule ApiaryWeb.StagesLiveTest do
         "gate" => %{"kind" => "person", "approvers" => %{"members" => [Ecto.UUID.generate()]}}
       }
 
-      assert Words.gate_value(gone, %{}) == "Former member approves"
+      assert Words.person_first(%{}, hd(gone["gate"]["approvers"]["members"])) ==
+               "Former member"
+
       assert Words.gate_line(gone, %{}) == "Gate: a former member approves"
     end
 

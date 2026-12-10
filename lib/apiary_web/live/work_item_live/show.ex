@@ -275,6 +275,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             number={@number}
             version_path={&ArtifactComponents.version_path(@current_scope, @number, &1)}
             recorded={@gate_recorded}
+            note={@gate_note}
             answers_path={answers_path(@current_scope, @number, @flow)}
             asking={@stage_asking}
             error={@stage_error}
@@ -765,6 +766,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            flow: nil,
            executions: nil,
            gate_recorded: [],
+           gate_note: [],
            artifacts: [],
            view: nil,
            frames: [],
@@ -1407,11 +1409,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     )
   end
 
-  # A Move back to a stage that is not an earlier one opens none: the act refuses it
-  # (`Workflow.decide/5`).
+  # A Move back to a stage that the card's list does not offer opens none: the act refuses
+  # it (`Workflow.decide/5`).
   defp stage_spend("stage_resolve", %{"how" => "move_back", "stage" => stage} = params, socket)
        when is_binary(stage) do
-    if Workflow.earlier?(socket.assigns.flow, stage) do
+    if Workflow.back?(socket.assigns.flow, stage) do
       ask_if_run("stage_resolve", params, socket, {:move_back, stage},
         title: gettext("Move back?"),
         action: gettext("Move back"),
@@ -1712,6 +1714,17 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           line = open_findings(refusal, :another_round)
 
           # The line goes under the Approve that was clicked: the step card's, or the gate's.
+          {:noreply,
+           if(step_card?(socket.assigns.flow, socket.assigns.item),
+             do: assign(socket, :confirm_error, line),
+             else: assign(socket, :move_error, line)
+           )}
+
+        # Nothing was written: the store's words, under the Approve that was clicked.
+        {:error, :store_unavailable} = refused ->
+          {:noreply, socket} = done(socket, refused)
+          line = store_error()
+
           {:noreply,
            if(step_card?(socket.assigns.flow, socket.assigns.item),
              do: assign(socket, :confirm_error, line),
@@ -2806,6 +2819,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
       {live_criteria, reads} = live_criteria(flow, artifacts, reads)
       note_criteria = note_criteria(flow, live_criteria, socket.assigns.stage_pick)
+      {gate_note, reads} = gate_note(row, flow, questions, artifacts, scope, reads)
 
       assign(socket,
         row: row,
@@ -2847,6 +2861,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         cancel: cancel(scope, socket.assigns.cancel),
         flow: flow,
         gate_recorded: gate_recorded(row, flow),
+        gate_note: gate_note,
         stored_reads: reads,
         live_criteria: live_criteria,
         note_criteria: note_criteria,
@@ -3882,6 +3897,89 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp gate_recorded(_row, _flow), do: []
 
+  # What runs changed since the last approval by a member at any gate of the take in
+  # (`Apiary.Stages.runs_since_approval/1`), as the stage card's lines
+  # (`GateChanges.note_lines/4`), each linked to its decision's row (`decision_path/4`), a
+  # criterion with its earlier and new text (`changed_criteria/4`). [] while the stage is
+  # not at its gate. Returns the lines and `reads`.
+  defp gate_note(
+         row,
+         %{state: :at_gate} = flow,
+         questions,
+         artifacts,
+         scope,
+         reads
+       ) do
+    case Enum.filter(questions, &match?(%{decision: %{changed: kind}} when kind != nil, &1)) do
+      [] ->
+        {[], reads}
+
+      changed ->
+        runs = Stages.runs_since_approval(row)
+        {compared, reads} = changed_criteria(row, changed, artifacts, reads)
+        path = &decision_path(&1, flow, scope, row.number)
+        {GateChanges.note_lines(changed, runs, compared, path), reads}
+    end
+  end
+
+  defp gate_note(_row, _flow, _questions, _artifacts, _scope, reads), do: {[], reads}
+
+  # The changes of each acceptance criteria artifact that the `about` of a question of
+  # `questions` is of, by the artifact's name: its newest version against the version a
+  # person approved (`Apiary.Stages.approved_and_newest/2`, `GateChanges.compare/2`'s
+  # `changes`), whatever the kind of the question's change; each document read once in
+  # `reads`. A name with no change has no entry. Returns the changes and `reads`.
+  defp changed_criteria(row, questions, artifacts, reads) do
+    names =
+      for %{about: %{"type" => "acceptance-criteria", "name" => name}} <- questions,
+          is_binary(name),
+          uniq: true,
+          do: name
+
+    Enum.reduce(names, {%{}, reads}, fn name, {compared, reads} ->
+      case criteria_changes(row, name, artifacts, reads) do
+        {[], reads} -> {compared, reads}
+        {changes, reads} -> {Map.put(compared, name, changes), reads}
+      end
+    end)
+  end
+
+  defp criteria_changes(row, name, artifacts, reads) do
+    with %{} = artifact <-
+           Enum.find(artifacts, &(&1.type == "acceptance-criteria" and &1.name == name)),
+         {%{public_id: before} = approved, %{public_id: now, withdrawn: false} = newest} <-
+           Stages.approved_and_newest(row, artifact) do
+      reads =
+        reads |> VerifyTab.stored_json(before, approved) |> VerifyTab.stored_json(now, newest)
+
+      case GateChanges.compare(
+             VerifyTab.criteria(reads[{:json, before}]),
+             VerifyTab.criteria(reads[{:json, now}])
+           ) do
+        {:ok, %{changes: changes}} -> {changes, reads}
+        :none -> {[], reads}
+      end
+    else
+      _none -> {[], reads}
+    end
+  end
+
+  # The address of the row of `question`'s decision in the Decisions frame on the tab of
+  # the stage whose run made it; a stage the process no longer has, or none, is Explore's,
+  # as the tabs group the questions (`StageTab`). nil where that stage has no tab.
+  defp decision_path(question, flow, scope, number) do
+    known = MapSet.new(flow.stages, & &1.id)
+
+    stage =
+      if MapSet.member?(known, question[:stage_id]), do: question.stage_id, else: flow.explore_id
+
+    key = StageTab.key(flow, stage)
+    frame = if key == :explore, do: "work-item-explore", else: "work-item-tab"
+
+    if StageTab.tab(flow, key),
+      do: tab_path(scope, number, key, flow) <> "##{frame}-decisions-decision-#{question.number}"
+  end
+
   # The versions the tab of the stage `stage_id` frames (`Apiary.Stages.gate_frames/3`): at
   # the current stage's gate, the set `load/1` read for the stage card (`gate_recorded/2`),
   # so a load reads it once.
@@ -3993,7 +4091,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp one_card?(_flow, _item), do: false
 
   # Today's step card, beside the stage card at Explore. While the stage is escalated after
-  # a run with no result, the block "What the run needs from you" says what happened and
+  # a run with no result, the block "What Qory needs from you" says what happened and
   # the escalation card offers Run another round: there the step card is not shown. Nor is
   # it at a proposal whose stage escalated. Confirm shows again once the stage reaches its
   # gate.
@@ -4002,12 +4100,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp step_card?(flow, item), do: not escalated?(flow, status(item))
 
   # Whether the stage is escalated after a run that stopped on a fault in Qory
-  # (`Apiary.Stages.StopCause.paused?/1`): the block "What the run needs from you" shows a
+  # (`Apiary.Stages.StopCause.paused?/1`): the block "What Qory needs from you" shows a
   # pause line and Run another round, with no note.
   defp paused?(%{state: :escalated, escalation: %{paused: true}}), do: true
   defp paused?(_flow), do: false
 
-  # Whether the page shows the block "What the run needs from you": while the live work
+  # Whether the page shows the block "What Qory needs from you": while the live work
   # item's stage is escalated, with an escalation row or none, and while it waits for
   # answers with an escalation that has points.
   defp needs?(%{ended: false, state: :escalated}), do: true
@@ -4022,7 +4120,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp waiting_points(_flow), do: 0
 
-  # Where the block "What the run needs from you" is: on this page, or, at Explore, on the
+  # Where the block "What Qory needs from you" is: on this page, or, at Explore, on the
   # Explore tab when the page shows another tab.
   defp needs_path(%{explore: true}, tab, scope, number) when tab != :explore,
     do: tab_path(scope, number, :explore) <> "#work-item-needs"
@@ -4204,7 +4302,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp answering?(can, item), do: can.act and item.status == :questions
 
   # Whether Run another round of the frame Open questions is the filled button. While the
-  # stage is escalated, the block "What the run needs from you" or the escalation card may
+  # stage is escalated, the block "What Qory needs from you" or the escalation card may
   # have the filled button: the block's Run another round where the stage offers only
   # another round (`StageComponents.another_round_first?/1`), else the card's next step
   # where the card shows one (`StageComponents.accept_shown?/1`). The frame's button is
@@ -4223,7 +4321,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # Whether a stage action beside or above the tabs is a filled button, so that the Thread
   # tab's Comment is a plain one: the escalation card's next step, the gate card's Approve
   # or the Request changes form, the step card's Run Explore again or Confirm, or Run
-  # another round of the block "What the run needs from you" above the tabs. The Thread tab
+  # another round of the block "What Qory needs from you" above the tabs. The Thread tab
   # shows neither the frame Open questions nor Explore's block, which is on Explore's tab
   # (`tab_filled?/1`).
   defp stage_filled?(assigns) do

@@ -374,4 +374,84 @@ defmodule ApiaryWeb.WorkItemLive.GateChangesTest do
     assert words(GateChanges.action(:request, :member, 1, [:changes])) ==
              "Check that this change to the acceptance criteria matches a member's request. If it does not, pick **Request changes**."
   end
+
+  describe "note_lines/4" do
+    # A page question with a run's decision: `changed` the kind, made by run `run`, its
+    # reason the record's sentence.
+    defp decided(number, changed, about, opts \\ []) do
+      %{
+        number: number,
+        text: "Question #{number}?",
+        about: about,
+        follows: [],
+        state: Keyword.get(opts, :state, :decided),
+        decision: %{
+          option: "A",
+          reason: "Sentence #{number}.",
+          run: Keyword.get(opts, :run, 7),
+          changed: changed
+        }
+      }
+    end
+
+    @ac2 %{"type" => "acceptance-criteria", "name" => "main", "item" => "ac-2"}
+    @ac3 %{"type" => "acceptance-criteria", "name" => "main", "item" => "ac-3"}
+    @change %{id: "ac-2", kind: :text, earlier: "Old.", new: "New."}
+    @other_change %{id: "ac-2", kind: :text, earlier: "Other old.", new: "Other new."}
+
+    defp lines(questions) do
+      compared = %{"main" => [@change], "mobile" => [@other_change]}
+      GateChanges.note_lines(questions, MapSet.new([7]), compared, fn q -> "#q#{q.number}" end)
+    end
+
+    test "one line per record of the runs given, with its sentence, in the questions' order" do
+      lines =
+        lines([
+          decided(1, "check", @ac3),
+          decided(2, "lock", %{"work_item" => true}),
+          decided(3, nil, @ac3),
+          decided(4, "check", @ac3, run: 3),
+          decided(5, "check", @ac3, state: :withdrawn)
+        ])
+
+      assert Enum.map(lines, &{&1.number, &1.text, &1.path, &1.change}) == [
+               {1, "Sentence 1.", "#q1", nil},
+               {2, "Sentence 2.", "#q2", nil}
+             ]
+    end
+
+    test "Earlier and New come from about, whatever the kind" do
+      for kind <- ["criterion", "check", "answer", "already_met", "lock"] do
+        assert [%{text: "Sentence 1.", change: @change}] = lines([decided(1, kind, @ac2)])
+        assert [%{change: nil}] = lines([decided(1, kind, @ac3)])
+      end
+    end
+
+    test "a record about a second criteria artifact shows that artifact's change" do
+      mobile = %{@ac2 | "name" => "mobile"}
+
+      assert [%{change: @change}, %{change: @other_change}, %{change: nil}] =
+               lines([
+                 decided(1, "criterion", @ac2),
+                 decided(2, "criterion", mobile),
+                 decided(3, "criterion", %{@ac2 | "name" => "tablet"})
+               ])
+    end
+
+    test "the list shows each record's sentence and no words of its own" do
+      html =
+        render_component(&GateChanges.note/1,
+          id: "note",
+          lines: lines([decided(1, "already_met", @ac3), decided(2, "lock", @ac3)])
+        )
+
+      assert html =~ "Sentence 1."
+      assert html =~ "Sentence 2."
+      refute html =~ "AC-3"
+    end
+
+    test "no line, no list" do
+      assert String.trim(render_component(&GateChanges.note/1, id: "note", lines: [])) == ""
+    end
+  end
 end
