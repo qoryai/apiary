@@ -37,7 +37,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   ## The stage track
 
   @doc """
-  The stages of the work item's process version, in order: those before the current
+  The stages of the version the work item is in, in order: those before the current
   stage done, the current one the current step (`aria-current="step"`), amber while it
   waits for a person.
   """

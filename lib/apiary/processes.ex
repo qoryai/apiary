@@ -51,9 +51,10 @@ defmodule Apiary.Processes do
 
   A workflow's overrides are its model choice in the workspace (level 4 of
   Apiary.ModelChoices) and its time limit in the workspace (Apiary.TimeLimits). They are
-  kept while the workspace's current version has the workflow, or a run of the workflow
-  has not ended (Apiary.Processes.kept_workflows/1): a claim reads a queued run's
-  settings, again after a lease lapses. When neither has it any more, they are deleted (Apiary.Processes.delete_leftovers/2):
+  kept while the workspace's current version or a trial has the workflow, or a run of the
+  workflow has not ended (Apiary.Processes.kept_workflows/1): a claim reads a queued run's
+  settings, again after a lease lapses. When none has it any more, they are deleted
+  (Apiary.Processes.delete_leftovers/2):
 
     * in the transaction of a save, a make current and a drop of a trial,
       under the workspace's row these hold, after the change, so the kept workflows
@@ -150,9 +151,13 @@ defmodule Apiary.Processes do
   alias Apiary.Organisations.Workspace
   alias Apiary.Processes.{Export, HarnessUpdate, TypeTemplate, TypeTemplates, Version}
   alias Apiary.Stacks.{Sources, Stack}
+  alias Apiary.Stages.{Escalation, GateDecision}
   alias Apiary.WorkItems.WorkItem
 
   @schema ["schemas", "process", "v1.schema.json"]
+  # Where the process dictionary keeps the version of the member's act that runs now
+  # (`in_version/2`).
+  @act_version {__MODULE__, :act_version}
 
   # A document over these is refused before the schema reads it (`Apiary.Kinds.Bounds`).
   # They leave room for the fields the schema does not list, which a save keeps.
@@ -1178,8 +1183,8 @@ defmodule Apiary.Processes do
 
   @doc false
   # kept_workflows/1 is the workflows whose overrides the workspace `workspace` (a
-  # workspace or its id) keeps (the moduledoc): those of its current version, and the
-  # workflow of each of its runs that has not ended, as a claim reads a queued run's
+  # workspace or its id) keeps (the moduledoc): those of its current version and its trials,
+  # and the workflow of each of its runs that has not ended, as a claim reads a queued run's
   # settings (`Apiary.Dispatches.RunSettings.hold/1`), and reads them again after a
   # lease lapses. The one answer to whether an override is kept; read without a lock.
   @spec kept_workflows(%Workspace{} | Ecto.UUID.t()) :: MapSet.t(String.t())
@@ -1196,7 +1201,8 @@ defmodule Apiary.Processes do
           select: r.workflow
       )
 
-    for %{} = stage <- List.wrap(current(workspace).document["stages"]),
+    for version <- [current(workspace) | trials(workspace)],
+        %{} = stage <- List.wrap(version.document["stages"]),
         workflow <- workflows(stage),
         is_binary(workflow),
         into: MapSet.new(running),
@@ -1572,28 +1578,84 @@ defmodule Apiary.Processes do
   end
 
   @doc """
-  version_for/1 is the version the work item is in: the trial its newest run of its take
-  in ran under, while that is still a trial, else its workspace's current version. The
-  work item stores none. A run that is not ended keeps the version it was claimed on
-  (`dispatch_runs.process_version_id`).
+  version_for/1 is the version the work item is in. In a member's act (`in_version/2`) it
+  is the act's. Elsewhere it is the trial its newest run of its take in ran under, while
+  that is still a trial and no member moved the work item on since, else its workspace's
+  current version. The work item stores none. A run that is not ended keeps the version it
+  was claimed on (`dispatch_runs.process_version_id`).
   """
   @spec version_for(%WorkItem{}) :: Version.t()
-  def version_for(%WorkItem{id: id, take_in: take_in, workspace_id: workspace_id}) do
-    newest =
-      take_in &&
-        Repo.one(
-          from r in DispatchRun,
-            left_join: v in Version,
-            on: v.id == r.process_version_id and v.workspace_id == ^workspace_id,
-            where: r.work_item_id == ^id and r.take_in == ^take_in,
-            order_by: [desc: r.attempt],
-            limit: 1,
-            select: v
-        )
+  def version_for(%WorkItem{workspace_id: workspace_id} = work_item) do
+    act_version(workspace_id) || trial_of(work_item) ||
+      current(Repo.get!(Workspace, workspace_id))
+  end
 
-    case newest do
-      %Version{status: :trial} = trial -> trial
-      _other -> current(Repo.get!(Workspace, workspace_id))
+  defp trial_of(%WorkItem{take_in: nil}), do: nil
+
+  defp trial_of(%WorkItem{id: id, take_in: take_in, workspace_id: workspace_id}) do
+    newest =
+      Repo.one(
+        from r in DispatchRun,
+          left_join: v in Version,
+          on: v.id == r.process_version_id and v.workspace_id == ^workspace_id,
+          where: r.work_item_id == ^id and r.take_in == ^take_in,
+          order_by: [desc: r.attempt],
+          limit: 1,
+          select: {v, r.inserted_at}
+      )
+
+    with {%Version{status: :trial} = trial, at} <- newest,
+         false <- moved_since?(id, at) do
+      trial
+    else
+      _none -> nil
+    end
+  end
+
+  # Whether a member decided at a gate, moved the work item or resolved an escalation after
+  # `at`: an act that started no run, as a run it started is the newest.
+  defp moved_since?(work_item_id, at) do
+    Repo.exists?(
+      from d in GateDecision,
+        where: d.work_item_id == ^work_item_id and d.inserted_at > ^at,
+        where: not is_nil(d.user_id)
+    ) or
+      Repo.exists?(
+        from e in Escalation,
+          where: e.work_item_id == ^work_item_id and e.resolved_at > ^at,
+          where: not is_nil(e.resolved_by_id)
+      )
+  end
+
+  @doc false
+  # in_version/2 runs `fun`, a member's act, such as `Apiary.Stages.approve/4` or a take in,
+  # or a read of what one starts, such as `Apiary.Stages.starts_in/4`, in `version`: the
+  # trial the member picked (`Apiary.Stages.pick/2`), or `:current`.
+  @spec in_version(Version.t() | :current, (-> result)) :: result when result: term
+  def in_version(version, fun) do
+    before = Process.put(@act_version, version)
+
+    try do
+      fun.()
+    after
+      if before, do: Process.put(@act_version, before), else: Process.delete(@act_version)
+    end
+  end
+
+  @doc false
+  # in_act?/0 is whether a member's act runs now (`in_version/2`).
+  @spec in_act?() :: boolean
+  def in_act?, do: Process.get(@act_version) != nil
+
+  @doc false
+  # act_version/1 is the version of the member's act that runs now (`in_version/2`), in the
+  # workspace `workspace_id`; nil outside one.
+  @spec act_version(Ecto.UUID.t()) :: Version.t() | nil
+  def act_version(workspace_id) do
+    case Process.get(@act_version) do
+      nil -> nil
+      %Version{workspace_id: ^workspace_id} = version -> version
+      _current -> current(Repo.get!(Workspace, workspace_id))
     end
   end
 
@@ -1766,6 +1828,25 @@ defmodule Apiary.Processes do
   @spec run_record(DispatchRun.t()) :: map | nil
   def run_record(%DispatchRun{harness_record: %{} = record}), do: record
   def run_record(%DispatchRun{process_version_id: id}), do: harness_template(id)
+
+  @doc """
+  run_number/1 is the number of the version that the run of the queue with the id `id` ran
+  under, or waits to; nil for a run with none, and with the workflow model off.
+  """
+  @spec run_number(Ecto.UUID.t() | nil) :: pos_integer | nil
+  def run_number(nil), do: nil
+
+  def run_number(id) do
+    if Apiary.Features.on?(:workflow_model) do
+      Repo.one(
+        from r in DispatchRun,
+          join: v in Version,
+          on: v.id == r.process_version_id,
+          where: r.id == ^id,
+          select: v.number
+      )
+    end
+  end
 
   @doc """
   harness_origin/1 is the version whose `template` `harness_template/1` returns for

@@ -255,6 +255,7 @@ defmodule Apiary.LatestProcessTest do
       {:ok, _version} = Processes.save(ctx.scope, ctx.workspace, document)
 
       work_item = reload(work_item)
+      assert Stages.confirmable(work_item, 1) == {:error, :stage_changed}
       assert %{state: :waiting_inputs, removed: true} = Stages.status(work_item, ctx.scope)
 
       assert {:error, _reason} =
@@ -279,6 +280,25 @@ defmodule Apiary.LatestProcessTest do
       assert %DispatchRun{state: :ended} = newest_run(work_item)
       assert %{removed: true} = Stages.status(reload(work_item), ctx.scope)
     end
+  end
+
+  test "a waiting run keeps its place in its stage, as its work item does", ctx do
+    work_item = taken_in_fixture(ctx.scope)
+    assert %DispatchRun{stage_entry: 0} = newest_run(work_item)
+    :ok = Processes.record_declared(ctx.workspace, ["explore-a-ticket", "prepare"])
+
+    document =
+      Map.update!(current(ctx).document, "stages", fn [explore | stages] ->
+        sequence = [%{"workflow" => "prepare"} | explore["sequence"]]
+        [%{explore | "sequence" => sequence} | stages]
+      end)
+
+    {:ok, _version} = Processes.save(ctx.scope, ctx.workspace, document)
+
+    assert %DispatchRun{state: :waiting, workflow: "explore-a-ticket", stage_entry: 1} =
+             newest_run(work_item)
+
+    assert %WorkItem{stage_entry: 1, stage_workflow: "explore-a-ticket"} = reload(work_item)
   end
 
   defp reject_stage(stages, id), do: Enum.reject(stages, &(&1["id"] == id))
@@ -339,6 +359,24 @@ defmodule Apiary.LatestProcessTest do
       assert newest_run(work_item).process_version_id == current(ctx).id
       {run, _commit} = claim!(ctx, work_item)
       assert run.process_version_id == current(ctx).id
+    end
+
+    test "keep it until a member moves the work item into a stage with no run", ctx do
+      work_item = taken_in_fixture(ctx.scope)
+      work_item = ended!(work_item, "escalate")
+      trial = trial!(ctx)
+
+      {:ok, _work_item} =
+        Stages.in_version(trial, fn -> move(ctx.scope, work_item, @explore) end)
+
+      work_item = ended!(work_item, "escalate")
+      assert Processes.version_for(work_item).id == trial.id
+
+      {:ok, _work_item} = move(ctx.scope, work_item, @build)
+      work_item = reload(work_item)
+      assert work_item.stage_id == @build
+      assert newest_run(work_item).process_version_id == trial.id
+      assert Processes.version_for(work_item).id == current(ctx).id
     end
 
     test "of a trial saved from the harness compose its commit", ctx do

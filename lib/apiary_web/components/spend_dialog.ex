@@ -138,7 +138,7 @@ defmodule ApiaryWeb.SpendDialog do
 
   # choose/2 is the confirmation with the field Process version: `current`, the act's in
   # the workspace's current version, chosen, and each `{number, confirmation}` of `trials`.
-  # A version whose act starts no run has nil. `current` as it is for no trial.
+  # `current` is nil where the act cannot be in that version, and as it is for no trial.
   @doc false
   @spec choose(t | nil, [{pos_integer, t}]) :: t | nil
   def choose(current, []), do: current
@@ -151,6 +151,11 @@ defmodule ApiaryWeb.SpendDialog do
 
     picked(versions, hd(versions))
   end
+
+  # without_run/1 is the confirmation `spend` of an act that starts no run.
+  @doc false
+  @spec without_run(t) :: t
+  def without_run(spend), do: %{spend | line: nil, lines: nil}
 
   # version/2 is the confirmation for the process version `value` picked in the dialog,
   # with the note and the ticks it has; as it is for any other value.

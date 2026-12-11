@@ -424,7 +424,7 @@ defmodule ApiaryWeb.WorkItemLive.View do
   defp other_stage?(_run, _ctx), do: false
 
   # Whether the run has a stage id. `other_stage?/2` reads Explore's stage only for such a
-  # run, and `context/4` reads that stage from the work item's process version.
+  # run, and `context/4` reads that stage from the version the work item is in.
   defp staged?(%{stage_id: stage_id}), do: is_binary(stage_id)
   defp staged?(_run), do: false
 

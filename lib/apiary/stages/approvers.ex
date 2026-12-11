@@ -4,12 +4,14 @@ defmodule Apiary.Stages.Approvers do
   # (`%{"members" => ids}`). `Apiary.Access` asks `allows?/2` for the actions only a
   # stage's approvers take on a work item at that stage; `Apiary.Stages` asks `listed/1`
   # and `listed?/2` for the gate it shows. This module reads the workflow model setting
-  # and the work item's process version (`Apiary.Processes.version_for/1`), and calls neither
-  # `Apiary.Access` nor `Apiary.Stages`, so both may call it.
+  # and the process version a person acts in (`Apiary.Processes.act_version/1`, else the
+  # workspace's current one), and calls neither `Apiary.Access` nor `Apiary.Stages`, so
+  # both may call it.
   @moduledoc false
 
   alias Apiary.Accounts.Scope
-  alias Apiary.{Features, Processes}
+  alias Apiary.{Features, Processes, Repo}
+  alias Apiary.Organisations.Workspace
   alias Apiary.Processes.Version
   alias Apiary.WorkItems.WorkItem
 
@@ -51,7 +53,7 @@ defmodule Apiary.Stages.Approvers do
 
   def listed?(nil, _stage), do: false
 
-  # The stage the work item is in, from its process version; nil for a work item the
+  # The stage the work item is in, in that version; nil for a work item the
   # runner did not place, or whose version has no such stage.
   defp stage(%WorkItem{stage_id: stage_id} = work_item) when is_binary(stage_id),
     do: Processes.stage(version(work_item), stage_id)
@@ -59,5 +61,8 @@ defmodule Apiary.Stages.Approvers do
   defp stage(%WorkItem{}), do: nil
 
   defp version(%WorkItem{process_version: %Version{} = version}), do: version
-  defp version(%WorkItem{} = work_item), do: Processes.version_for(work_item)
+
+  # A person acts in the version of their act, else in the workspace's current one.
+  defp version(%WorkItem{workspace_id: id}),
+    do: Processes.act_version(id) || Processes.current(Repo.get!(Workspace, id))
 end

@@ -368,6 +368,7 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
       assert has_element?(view, "#run-state", "Queued")
       refute has_element?(view, "#run-duration-line")
       assert text(view, "#rail-workflow") == "explore-a-ticket"
+      assert text(view, "#rail-process") == "Version 1"
       assert text(view, "#rail-machine-type") == "Standard standard"
       # A queued run has no image yet: no Image row.
       refute has_element?(view, "#run-image-row")

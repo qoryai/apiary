@@ -1150,6 +1150,30 @@ defmodule Apiary.Dispatches.HandoverTest do
       assert %DispatchRun{state: :waiting} = queue_run!(queued)
     end
 
+    test "a harness repository that cannot be read is sent at the pin of a walk of the last 10 minutes, and walked again after older ones",
+         ctx do
+      %{commit: at} = repository!()
+      recent = walked!(ctx, @repository, "main", at, ref_kind: :branch)
+      older = walked!(ctx, @repository, "main", at, ref_kind: :branch)
+      now = Dispatches.now()
+      walked_at = DateTime.add(now, -20, :minute)
+
+      Repo.update_all(from(h in RunHarness, where: h.dispatch_run_id == ^older.id),
+        set: [inserted_at: walked_at]
+      )
+
+      PublicGitServer.serve(%{}, answer: &Plug.Conn.send_resp(&1, 503, ""))
+
+      assert {:ok, %{run: run, documents: documents}} = Dispatches.claim(ctx.key, now)
+      assert {run.id, documents.harness.harness["extends"]["ref"]} == {recent.id, at}
+
+      assert Dispatches.claim(ctx.key, now) == {:ok, :none}
+      assert %RunHarness{state: :resolved, inserted_at: ^walked_at} = walk!(older)
+
+      assert Dispatches.claim(ctx.key, DateTime.add(now, 11, :minute)) == {:ok, :none}
+      assert %RunHarness{state: :pending} = walk!(older)
+    end
+
     test "a harness repository at a commit is sent at that commit", ctx do
       git = "https://code.example.com/acme/harness"
       commit = String.duplicate("cd", 20)

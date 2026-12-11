@@ -155,7 +155,6 @@ defmodule Apiary.Stages do
   @ignored_ends [:closed, :undone, :released, :superseded]
   # The ends one stage sweep reads at most (`sweep/3`).
   @stage_batch 100
-  @act_version {__MODULE__, :act_version}
   # The most bytes a session's result takes, encoded (`session_answer_limit/0`).
   @session_answer_bytes 1_048_576
 
@@ -297,15 +296,7 @@ defmodule Apiary.Stages do
   # `Apiary.Processes.version_for/1`.
   @doc false
   @spec in_version(Processes.Version.t() | :current, (-> result)) :: result when result: var
-  def in_version(version, fun) do
-    before = Process.put(@act_version, version)
-
-    try do
-      fun.()
-    after
-      if before, do: Process.put(@act_version, before), else: Process.delete(@act_version)
-    end
-  end
+  defdelegate in_version(version, fun), to: Processes
 
   # What a person's act that runs in its caller's transaction gives where the newest
   # questions cannot be read (`take_in/3`, `next_run/2`): the store's error.
@@ -485,10 +476,11 @@ defmodule Apiary.Stages do
           select: w.id
       )
 
-    for id <- ids do
-      id |> lock!() |> renew_waiting()
-      :ok = Apiary.Artifacts.Handover.sync(id)
-    end
+    # Every work item is held before anything else is, as a run's end and a member's act
+    # hold theirs first.
+    work_items = Enum.map(ids, &lock!/1)
+    Enum.each(work_items, &renew_waiting/1)
+    Enum.each(ids, &(:ok = Apiary.Artifacts.Handover.sync(&1)))
 
     :ok
   end
@@ -532,16 +524,27 @@ defmodule Apiary.Stages do
   end
 
   defp renew_waiting(work_item, run) do
+    # The work item is at its run's place.
+    work_item = %{
+      work_item
+      | stage_entry: run.stage_entry,
+        loop_entry: run.loop_entry,
+        stage_workflow: run.workflow
+    }
+
     with {:ok, version, stage} <- place(work_item),
-         {entry, loop_entry} = at when is_tuple(at) <-
-           Place.find(stage, {run.stage_entry, run.loop_entry}, run.workflow) do
-      machine = Runner.entry_at(stage, %{entry: entry, loop_entry: loop_entry})["machine"]
+         true <- kept_place?(work_item, stage) do
+      %{entry: entry, loop_entry: loop_entry, round: round} =
+        position = position(work_item, stage)
+
+      machine = Runner.entry_at(stage, position)["machine"]
+      place!(work_item, stage, work_item.stage_state, position)
 
       Dispatches.renew_stage(run, %{
         process_version_id: version.id,
         stage_entry: entry,
         loop_entry: loop_entry,
-        round: if(is_integer(loop_entry) == is_integer(run.loop_entry), do: run.round, else: 1),
+        round: round,
         machine_type:
           MachineTypes.run_key(
             machine || version.document["machine"] || "default",
@@ -549,13 +552,9 @@ defmodule Apiary.Stages do
           )
       })
     else
-      :none ->
+      false ->
         {:ok, version, stage} = place(work_item)
-        # Read before anything is written, as a questions file the store cannot read raises.
-        facts = facts(work_item, version, stage)
-        :ok = Dispatches.supersede(run)
-        {work_item, _run} = apply_event(work_item, version, stage, :resume, nil, facts)
-        tell_now(work_item)
+        restart(work_item, run, version, stage)
 
       {:removed, _version, _stage} ->
         :ok = Dispatches.supersede(run)
@@ -563,9 +562,27 @@ defmodule Apiary.Stages do
     end
 
     :ok
+  end
+
+  # The stage again, in place of `run`, whose workflow it runs no more. The facts are read
+  # before anything is written: where a questions file cannot be read, the run waits on,
+  # and the next claim renews it (`renew_run/1`).
+  defp restart(work_item, run, version, stage) do
+    case readable_facts(work_item, version, stage) do
+      nil ->
+        :ok
+
+      facts ->
+        :ok = Dispatches.supersede(run)
+        {work_item, _run} = apply_event(work_item, version, stage, :resume, nil, facts)
+        tell_now(work_item)
+    end
+  end
+
+  defp readable_facts(work_item, version, stage) do
+    facts(work_item, version, stage)
   rescue
-    # The run waits on, and the next claim renews it (`renew_run/1`).
-    Apiary.Stages.QuestionsUnreadable -> :ok
+    Apiary.Stages.QuestionsUnreadable -> nil
   end
 
   # run_ended_or_later/2 is `run_ended/2` for an end that is stored whatever the stage
@@ -938,8 +955,7 @@ defmodule Apiary.Stages do
   # without `shared_run`, and a run that no claim of a shared stage registered
   # (`claim_sessions!/3`); `{:error, :invalid_request}` for a report of another form;
   # `{:error, :run_ended}` for a run that ended, that the stage no longer runs, whose work
-  # item is placed in another process version whose stage is gone or has other entries
-  # than the run's, whose next entry has no settings the claim kept, or whose last step
+  # item is at another place of the stage than the session, whose next entry has no settings the claim kept, or whose last step
   # returned `:end`;
   # `{:error, :run_cancelled}` for a run that a member cancelled;
   # `{:error, :session_mismatch}` for a `session` lower than the newest the run reported;
@@ -1828,7 +1844,7 @@ defmodule Apiary.Stages do
           {:ok, Processes.Version.t() | nil} | {:error, {:no_workflow, String.t()}}
   def take_in_version(%Workspace{} = workspace) do
     if on?() do
-      version = act_version(workspace.id) || Processes.current(workspace)
+      version = Processes.act_version(workspace.id) || Processes.current(workspace)
 
       case version.document["stages"] do
         [first | _rest] ->
@@ -1861,7 +1877,7 @@ defmodule Apiary.Stages do
   @spec take_in_starts(Workspace.t(), String.t()) :: {:run, String.t() | nil} | :none
   def take_in_starts(%Workspace{} = workspace, item_id) when is_binary(item_id) do
     if on?() do
-      version = act_version(workspace.id) || Processes.current(workspace)
+      version = Processes.act_version(workspace.id) || Processes.current(workspace)
 
       case version.document["stages"] do
         [first | _rest] ->
@@ -1947,9 +1963,14 @@ defmodule Apiary.Stages do
         tell_now(work_item)
         {:ok, work_item}
       else
-        {:error, _refusal} = refused -> refused
-        :not_at_gate -> {:ok, work_item}
-        :not_placed -> {:ok, work_item}
+        {:error, _refusal} = refused ->
+          refused
+
+        :not_at_gate ->
+          {:ok, work_item}
+
+        :not_placed ->
+          if in_removed_stage?(work_item), do: {:error, :stage_changed}, else: {:ok, work_item}
       end
     end)
   end
@@ -2092,11 +2113,18 @@ defmodule Apiary.Stages do
   # confirmation calls it before it writes a row or broadcasts a change: a broadcast first
   # would show the workspace a confirmation that the gate then undoes. So it also refuses
   # with `{:error, :store_unavailable}` where the questions file cannot be read
-  # (`links_read/1`), which the approval that follows would refuse.
+  # (`links_read/1`), which the approval that follows would refuse, and with `{:error,
+  # :stage_changed}` in a stage the process has no more.
   @doc false
   @spec confirmable(WorkItem.t(), pos_integer) ::
-          :ok | {:error, Findings.refusal() | :store_unavailable}
-  def confirmable(%WorkItem{stage_state: :at_gate} = work_item, attempt) do
+          :ok | {:error, Findings.refusal() | :store_unavailable | :stage_changed}
+  def confirmable(%WorkItem{} = work_item, attempt) do
+    if on?() and in_removed_stage?(work_item),
+      do: {:error, :stage_changed},
+      else: gate_passable(work_item, attempt)
+  end
+
+  defp gate_passable(%WorkItem{stage_state: :at_gate} = work_item, attempt) do
     with true <- on?(),
          {:ok, _version, stage} <- placed(work_item),
          true <- stage["id"] == confirmed_stage_id(work_item, attempt) do
@@ -2106,7 +2134,7 @@ defmodule Apiary.Stages do
     end
   end
 
-  def confirmable(%WorkItem{}, _attempt), do: :ok
+  defp gate_passable(%WorkItem{}, _attempt), do: :ok
 
   # run_stage_id/2 is the stage a version that the run of the queue `run` pushes for
   # `work_item` is made in: the run's stage, or, for a run of Explore with no stage, one
@@ -2121,8 +2149,8 @@ defmodule Apiary.Stages do
   def run_stage_id(%DispatchRun{} = run, %WorkItem{} = work_item),
     do: if(explore_run?(run), do: explore_stage_id(work_item))
 
-  # explore_stage_id/1 is the id of Explore's stage in the work item's process version
-  # (`explore_stage_in/1`); nil for none.
+  # explore_stage_id/1 is the id of Explore's stage in the version the work item is
+  # in (`explore_stage_in/1`); nil for none.
   @doc false
   @spec explore_stage_id(WorkItem.t()) :: String.t() | nil
   def explore_stage_id(%WorkItem{} = work_item),
@@ -3917,7 +3945,7 @@ defmodule Apiary.Stages do
     Enum.find_value(version.document["tracks"] || [], id, &(&1["id"] == id && &1["name"]))
   end
 
-  # The names of the tracks the work item's process version declares, by id.
+  # The names of the tracks that the version the work item is in declares, by id.
   defp track_names(work_item),
     do:
       Map.new(Processes.version_for(work_item).document["tracks"] || [], &{&1["id"], &1["name"]})
@@ -4558,7 +4586,7 @@ defmodule Apiary.Stages do
         {work_item, run}
 
       {:return, stage_id}, {work_item, _run} ->
-        returned!(run_id, stage_id, position.entry)
+        returned!(run_id, stage_id, version, stage, position)
         :ok = runner_move!(work_item, version, stage["id"], stage_id)
         enter_locked(work_item, version, Processes.stage(version, stage_id))
 
@@ -4611,15 +4639,35 @@ defmodule Apiary.Stages do
   # entry, which is not the run's `stage_entry`. A return from a loop's body keeps the
   # loop's position; the body's entry is read from the run (`returned_places/1`). A
   # person's Request changes has no run, and counts none.
-  defp returned!(nil, _stage_id, _entry), do: :ok
+  defp returned!(nil, _stage_id, _version, _stage, _position), do: :ok
 
-  defp returned!(run_id, stage_id, entry) do
-    {1, _rows} =
-      Repo.update_all(from(d in DispatchRun, where: d.id == ^run_id),
-        set: [returned_to: stage_id, returned_entry: entry, returned_at: DateTime.utc_now()]
-      )
+  defp returned!(run_id, stage_id, version, stage, position) do
+    run = Repo.get!(DispatchRun, run_id)
+
+    run
+    |> Ecto.Changeset.change(
+      returned_to: stage_id,
+      returned_entry: entry_in_run(run, version, stage, position),
+      returned_at: DateTime.utc_now()
+    )
+    |> Repo.update!()
 
     :ok
+  end
+
+  # The sequence position of `position`, a place in `stage` of `version`, in the version
+  # `run` ran under, as `returns/3` reads it.
+  defp entry_in_run(%DispatchRun{process_version_id: id}, version, stage, position) do
+    at = {position.entry, position.loop_entry}
+
+    with %{id: other} = ran <- recorded_version(id, version),
+         true <- other != version.id,
+         %{} = ran_stage <- Processes.stage(ran, stage["id"]),
+         {entry, _loop_entry} <- Place.find(ran_stage, at, Place.workflow(stage, at)) do
+      entry
+    else
+      _same -> position.entry
+    end
   end
 
   # The move the stage runner writes where no person moved the work item: a run's return
@@ -4653,7 +4701,7 @@ defmodule Apiary.Stages do
   end
 
   @doc """
-  held_entries/3 is, for each stage of `stage_ids` in the work item's process version, the
+  held_entries/3 is, for each stage of `stage_ids` in the version the work item is in, the
   places of its workflow entries whose condition is not met now (`Runner.unmet/3`), read
   from today's data as the stage runner reads them at the stage (`condition_facts/7`): a
   `MapSet` of `{stage_id, entry, loop_entry}`, `loop_entry` nil outside a loop. Every
@@ -4786,8 +4834,8 @@ defmodule Apiary.Stages do
   # Explore's stage is a run of Explore (`explore_run?/1`), which covers a run with no
   # stage, or a run of a later workflow in the first stage of the run's process version
   # (`dispatch_runs.process_version_id`, `explore_stage_in/1`), as `explore_at_queue/4`
-  # places it, so a version made current after the claim changes nothing for the run. Only a run with no process
-  # version is placed in the work item's version (`explore_stage_id/1`).
+  # places it, so a version made current after the claim changes nothing for the run. Only
+  # a run with no process version is placed in the work item's (`explore_stage_id/1`).
   @doc false
   @spec input_track(DispatchRun.t(), WorkItem.t()) :: String.t() | nil
   def input_track(%DispatchRun{} = run, %WorkItem{} = work_item) do
@@ -6933,7 +6981,7 @@ defmodule Apiary.Stages do
   # approval would record now (`recorded_versions/4`, the set `approve_locked/7` lists).
   # At any other stage with a person's approval that counts, they are the versions the
   # newest such approval recorded, in its order; with none, the versions its gate shows. []
-  # for a stage the work item's process version does not have.
+  # for a stage the version does not have.
   @doc false
   @spec gate_frames(WorkItem.t(), Processes.Version.t(), String.t()) :: [
           %{type: String.t(), name: String.t(), version: Artifacts.Version.t()}
@@ -8124,20 +8172,10 @@ defmodule Apiary.Stages do
 
   ## Helpers
 
-  # The version a member's act reads and starts a run in (`in_version/2`, `by_member/1`),
-  # for a work item of the workspace; nil outside an act.
-  defp act_version(workspace_id) do
-    case Process.get(@act_version) do
-      nil -> nil
-      %Processes.Version{workspace_id: ^workspace_id} = version -> version
-      _current -> Processes.current(Repo.get!(Workspace, workspace_id))
-    end
-  end
-
   # `fun`, a member's act that can start a run, or a read of what it starts: in the version
   # the member picked (`in_version/2`), else in the workspace's current one.
   defp by_member(fun) do
-    if Process.get(@act_version), do: fun.(), else: in_version(:current, fun)
+    if Processes.in_act?(), do: fun.(), else: in_version(:current, fun)
   end
 
   # The version the work item is in (`Apiary.Processes.version_for/1`), in a member's act
@@ -8167,7 +8205,7 @@ defmodule Apiary.Stages do
   # As `placed/1`, with a stage that the version has no more as `{:removed, version,
   # stage}`: `stage` has its `id`, and its `name` in the newest version that has it.
   defp place(%WorkItem{stage_id: stage_id} = work_item) when is_binary(stage_id) do
-    version = act_version(work_item.workspace_id) || Processes.version_for(work_item)
+    version = Processes.version_for(work_item)
 
     case Processes.stage(version, stage_id) do
       nil -> {:removed, version, removed_stage(work_item)}
@@ -8176,6 +8214,8 @@ defmodule Apiary.Stages do
   end
 
   defp place(%WorkItem{}), do: :not_placed
+
+  defp in_removed_stage?(work_item), do: match?({:removed, _version, _stage}, place(work_item))
 
   defp removed_stage(%WorkItem{workspace_id: workspace_id, stage_id: stage_id}) do
     name =

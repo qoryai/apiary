@@ -52,13 +52,15 @@ defmodule Apiary.Harnesses.WalkJob do
   # it has a workflow, inside the caller's transaction. A run with no workflow ends there,
   # before it starts, as a failed walk ends it, and its row is failed. `target` is the
   # work item's (`Apiary.Lingo.Domain.target/0`), nil for none, or `:test` for a test
-  # work item's run. `{:ok, row}` or `{:error, reason}`.
-  @spec queue(DispatchRun.t(), Apiary.Lingo.Domain.target() | nil | :test) ::
+  # work item's run. `opts` are the job's. `{:ok, row}` or `{:error, reason}`.
+  @spec queue(DispatchRun.t(), Apiary.Lingo.Domain.target() | nil | :test, keyword) ::
           {:ok, RunHarness.t()} | {:error, term}
-  def queue(%DispatchRun{} = run, :test),
+  def queue(run, target, opts \\ [])
+
+  def queue(%DispatchRun{} = run, :test, _opts),
     do: Repo.insert(struct!(RunHarness, [dispatch_run_id: run.id] ++ Builtin.walked()))
 
-  def queue(%DispatchRun{} = run, target) do
+  def queue(%DispatchRun{} = run, target, opts) do
     workspace = Repo.get!(Workspace, run.workspace_id)
 
     case workflow(run, workspace, target) do
@@ -85,7 +87,7 @@ defmodule Apiary.Harnesses.WalkJob do
                  "workspace_id" => run.workspace_id,
                  "dispatch_run_id" => run.id
                }
-               |> new()
+               |> new(opts)
                |> Oban.insert() do
           {:ok, row}
         end
@@ -94,13 +96,13 @@ defmodule Apiary.Harnesses.WalkJob do
 
   @doc false
   # queue_again/2 walks the harness of `run`, a run of the queue that waits, again, inside
-  # the caller's transaction: its row is replaced, as `queue/2` writes it. A job that walks
-  # the row it had writes nothing, and walks the new one (`perform/2`).
+  # the caller's transaction: its row is replaced, as `queue/2` writes it, with a job of
+  # its own. A job that walks the row it had writes nothing.
   @spec queue_again(DispatchRun.t(), Apiary.Lingo.Domain.target() | nil | :test) ::
           {:ok, RunHarness.t()} | {:error, term}
   def queue_again(%DispatchRun{id: id} = run, target) do
     Repo.delete_all(from h in RunHarness, where: h.dispatch_run_id == ^id)
-    queue(run, target)
+    queue(run, target, unique: false)
   end
 
   # Hand-over: with the workflow model, a run of a stage walks the harness for the
@@ -169,32 +171,21 @@ defmodule Apiary.Harnesses.WalkJob do
           stage_run?: Apiary.Stages.run_workflow(run) != nil
         }
 
-        result =
-          case Walk.run(input) do
-            {:ok, walked} ->
-              write(row, resolved(walked, job.attempt))
+        case Walk.run(input) do
+          {:ok, walked} ->
+            write(row, resolved(walked, job.attempt))
 
-            {:failed, failure} ->
-              fail(id, failure, job.attempt, row.id)
+          {:failed, failure} ->
+            fail(id, failure, job.attempt, row.id)
 
-            {:retry, failure} when job.attempt >= job.max_attempts ->
-              fail(id, failure, job.attempt, row.id)
+          {:retry, failure} when job.attempt >= job.max_attempts ->
+            fail(id, failure, job.attempt, row.id)
 
-            {:retry, _failure} ->
-              write(row, attempts: job.attempt)
-              {:error, :adapter_unavailable}
-          end
-
-        if replaced?(row), do: {:snooze, 1}, else: result
+          {:retry, _failure} ->
+            write(row, attempts: job.attempt)
+            {:error, :adapter_unavailable}
+        end
     end
-  end
-
-  # Whether the run's harness is to be walked again since `row` was read (`queue_again/2`).
-  defp replaced?(%RunHarness{id: row_id, dispatch_run_id: id}) do
-    Repo.exists?(
-      from h in RunHarness,
-        where: h.dispatch_run_id == ^id and h.state == :pending and h.id != ^row_id
-    )
   end
 
   # The pending row of the run `id` while the run waits, the run, and its work item; nil

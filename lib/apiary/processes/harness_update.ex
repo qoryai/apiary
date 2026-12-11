@@ -64,6 +64,7 @@ defmodule Apiary.Processes.HarnessUpdate do
   alias Apiary.{Access, Artifacts, Audit, Features, Processes, Repo, Stacks}
   alias Apiary.Accounts.Scope
   alias Apiary.Artifacts.{TemplateTypes, Type}
+  alias Apiary.Dispatches.DispatchRun
   alias Apiary.Harnesses.Qory
   alias Apiary.Organisations.{Organisation, Workspace}
   alias Apiary.Processes.{TypeTemplate, Version}
@@ -824,13 +825,35 @@ defmodule Apiary.Processes.HarnessUpdate do
     with true <- chosen.git == git and same_harness?(in_use, chosen),
          false <- in_use["commit"] == head && in_use,
          {source, {kind, name}} <- version(workspace, chosen),
+         nil <- kept_record(source, workspace, head, in_use),
          {:ok, template} <- head_template(source, workspace, in_use, head),
          :ok <- types_check(template) do
       record(source, chosen, {kind, name}, head, template)
     else
+      {:kept, record} -> record
       %{"commit" => ^head} -> in_use
       _none -> nil
     end
+  end
+
+  # The record of a harness repository's commit `head` that an earlier run of the workspace
+  # keeps, so a commit is read once; the Qory harness's files are stored.
+  defp kept_record(:qory, _workspace, _head, _in_use), do: nil
+
+  defp kept_record(:repository, %Workspace{id: id}, head, in_use) do
+    record =
+      Repo.one(
+        from r in DispatchRun,
+          where: r.workspace_id == ^id,
+          where: fragment("?->>'commit'", r.harness_record) == ^head,
+          where: fragment("?->>'git'", r.harness_record) == ^in_use["git"],
+          where: fragment("?->>'module'", r.harness_record) == ^in_use["module"],
+          order_by: [desc: r.inserted_at],
+          limit: 1,
+          select: r.harness_record
+      )
+
+    if record, do: {:kept, record}
   end
 
   defp head_template(:qory, workspace, _in_use, head), do: qory_template(workspace, head)

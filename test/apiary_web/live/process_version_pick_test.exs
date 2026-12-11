@@ -93,6 +93,54 @@ defmodule ApiaryWeb.ProcessVersionPickTest do
     assert {run.workflow, run.process_version_id} == {"look-closer", trial.id}
   end
 
+  test "Confirm asks for a trial that starts a run, with no line for Current, which starts none",
+       ctx do
+    document =
+      Map.update!(Processes.current(ctx.scope.workspace).document, "stages", fn [
+                                                                                  explore,
+                                                                                  next | r
+                                                                                ] ->
+        [explore, %{next | "sequence" => [%{"workflow" => "look-closer"}]} | r]
+      end)
+
+    :ok = Processes.record_declared(ctx.scope.workspace, ["explore-a-ticket", "look-closer"])
+    {:ok, trial} = Processes.save(ctx.scope, ctx.scope.workspace, document, trial: true)
+    work_item = explore_gate_fixture(ctx.scope)
+    {:ok, view, _html} = live(ctx.conn, page(ctx.scope, work_item))
+    render_click(view, "confirm", %{"number" => "#{work_item.number}"})
+
+    assert has_element?(view, "#{@field} option[selected]", "Current")
+    refute has_element?(view, "#spend-dialog-line")
+
+    pick(view, @dialog, "#{trial.number}")
+    assert has_element?(view, "#spend-dialog-line", "look-closer")
+
+    view |> form(@dialog) |> render_submit()
+    run = newest_run(work_item)
+    assert {run.workflow, run.process_version_id} == {"look-closer", trial.id}
+  end
+
+  test "a work item in a stage the process no longer has is moved to another stage", ctx do
+    work_item = escalated!(ctx.scope)
+    [explore | stages] = Processes.current(ctx.scope.workspace).document["stages"]
+    stages = [%{explore | "id" => "st_aaaaaaaaaa", "name" => "Look"} | stages]
+    document = %{Processes.current(ctx.scope.workspace).document | "stages" => stages}
+    {:ok, _version} = Processes.save(ctx.scope, ctx.scope.workspace, document)
+
+    {:ok, view, _html} = live(ctx.conn, page(ctx.scope, work_item))
+    html = render(view)
+    assert html =~ "Its stage was removed. Move it to another stage."
+    refute html =~ "The ticket has no basket."
+
+    view
+    |> form("#work-item-stage-move", %{"stage" => "st_aaaaaaaaaa", "note" => "Look again."})
+    |> render_submit()
+
+    if has_element?(view, @dialog), do: view |> form(@dialog) |> render_submit()
+    assert %WorkItem{stage_id: "st_aaaaaaaaaa"} = Repo.get!(WorkItem, work_item.id)
+    assert newest_run(work_item).stage_id == "st_aaaaaaaaaa"
+  end
+
   test "a trial dropped while its dialog is open starts nothing", ctx do
     trial = trial!(ctx.scope)
     work_item = escalated!(ctx.scope)

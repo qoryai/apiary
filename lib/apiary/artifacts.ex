@@ -128,7 +128,7 @@ defmodule Apiary.Artifacts do
   # `{:invalid, {:kept, 0, {:not_open, point, question}}}`, `point` counted from 1: the run
   # pushes its questions first (`verdict_kept/4`). A verdict's `track`, which the format check
   # passed, is a track that the gate of the stage the version is made in offers, in the
-  # work item's process version, else
+  # work item's version, else
   # `{:invalid, {:track_not_offered, %{stage: name | nil, ids: offered, id: track}}}`. Then
   # a `passed` verdict made in a stage that owns an open blocking finding is
   # `{:open_blocking_findings, findings}` (`Apiary.Findings.gate/2`).
@@ -1577,7 +1577,7 @@ defmodule Apiary.Artifacts do
     with {:ok, text} <- File.read(file.staged.path),
          {:ok, %{} = document} <- Jason.decode(text),
          :ok <- track_offered(push_version(writer, held), fields.stage_id, document),
-         :ok <- passed_kept(held, fields.stage_id, document) do
+         :ok <- passed_kept(push_version(writer, held), held, fields.stage_id, document) do
       case answer_points(document) do
         [] -> :ok
         answers -> answers_open(held, answers)
@@ -1592,20 +1592,19 @@ defmodule Apiary.Artifacts do
   defp verdict_kept(_writer, _held, _artifact, _fields, _staged), do: :ok
 
   # The process version a push is read in: its run's, which a run finishes on, else the
-  # workspace's current one.
+  # one the work item is in.
   defp push_version(%{run: %DispatchRun{process_version_id: id}}, _held) when is_binary(id),
     do: Processes.get_version!(id)
 
   defp push_version(_writer, held), do: Processes.version_for(held)
 
-  # The stage `stage_id` of the work item's process version may pass, for the verdict
-  # `passed`.
-  defp passed_kept(held, stage_id, %{"verdict" => "passed"}) when is_binary(stage_id) do
-    stage = held |> Processes.version_for() |> Processes.stage(stage_id)
+  # The stage `stage_id` of `version` may pass, for the verdict `passed`.
+  defp passed_kept(version, held, stage_id, %{"verdict" => "passed"}) when is_binary(stage_id) do
+    stage = Processes.stage(version, stage_id)
     Findings.gate(held, stage || %{"id" => stage_id, "name" => nil})
   end
 
-  defp passed_kept(_held, _stage_id, _document), do: :ok
+  defp passed_kept(_version, _held, _stage_id, _document), do: :ok
 
   # The gate of the stage `stage_id` of the process version `version` offers the track of
   # the verdict, `%{"track" => %{"id" => id}}`; no stage, or a stage whose gate offers none,

@@ -1003,7 +1003,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   current and an update from the harness apply to every open work item at once: it keeps
   its stage, approvals, outputs, rounds and track, and its next run uses the newest
   process. A waiting run moves to it too. A run that a machine has finishes with what it
-  started with. Where an update removes the stage a work item is in, the work item reads
+  started with, and its page's Details show the version of its process. Where an update
+  removes the stage a work item is in, the work item reads
   “Its stage was removed. Move it to another stage.”
 - A run on a harness that follows a branch uses the branch's newest commit, read when a
   machine claims the run, also where the workspace's process is fixed. For a workspace

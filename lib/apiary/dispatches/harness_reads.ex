@@ -14,7 +14,7 @@ defmodule Apiary.Dispatches.HarnessReads do
   #
   # **The newest commit.** The Qory harness, the built-in harness and a harness repository
   # on a branch are read live, the first two from their public repository, a harness
-  # repository as a run's walk reads it (`Apiary.Harnesses.Walk.pin_base/3`). A base at a
+  # repository as a run's walk reads it (`Apiary.Harnesses.Walk.base_commit/3`). A base at a
   # tag or a commit is at the commit its pin records. A run of a harness repository whose
   # branch moved since its walk has its harness walked again
   # (`Apiary.Harnesses.WalkJob.queue_again/2`), and a later claim takes it. A run of a
@@ -41,8 +41,10 @@ defmodule Apiary.Dispatches.HarnessReads do
   #     `no_calls`): the claim's limit, not the host's. The run stays queued, with no
   #     failure recorded;
   #   * any other failure: the run ends at once;
-  #   * a harness repository's read that failed, at once or for 10 minutes: its harness is
-  #     walked again, and that walk ends the run with its own reason;
+  #   * a harness repository's read that failed as those that may pass do: a run whose
+  #     harness was walked in the last 10 minutes starts at that walk's commit. An older
+  #     walk is made again after 10 minutes of such failures, and after any other failure
+  #     at once: the run starts at its commit, or ends with the walk's own reason;
   #   * a run whose walk the claim did not read before its transaction, queued since:
   #     the run stays queued for the next claim, with no failure recorded.
   #
@@ -68,6 +70,8 @@ defmodule Apiary.Dispatches.HarnessReads do
   alias Apiary.{Processes, Repo}
   alias Apiary.WorkItems.WorkItem
 
+  require Logger
+
   @read_ms 10_000
   @read_requests 32
   @wait_seconds 600
@@ -76,12 +80,12 @@ defmodule Apiary.Dispatches.HarnessReads do
   @typedoc """
   What `prefetch/3` read: the commit of each address and ref it resolved, and of each base
   of a harness repository, for its organisation; and, for a workspace, the record of its
-  harness's newest commit (`Apiary.Processes.HarnessUpdate.head_record/3`).
+  harness's newest commit (`Apiary.Processes.HarnessUpdate.head_record/3`), or `:late`.
   """
   @type reads :: %{
           optional({String.t(), Qory.ref()} | {:repository, Ecto.UUID.t(), map}) =>
             {:ok, String.t()} | {:error, term} | {:failed, map} | {:retry, map},
-          optional({:record, Ecto.UUID.t()}) => map
+          optional({:record, Ecto.UUID.t()}) => map | :late
         }
 
   @typedoc """
@@ -137,7 +141,7 @@ defmodule Apiary.Dispatches.HarnessReads do
           select: r.id
       )
 
-    Enum.each(stale, &Apiary.Stages.renew_run/1)
+    for id <- stale, do: logged("a run was not renewed run=#{id}", &Apiary.Stages.renew_run/1, id)
   end
 
   defp read_all([]), do: %{}
@@ -154,19 +158,23 @@ defmodule Apiary.Dispatches.HarnessReads do
       end)
 
     # A repository past the claim's time is not read: its runs wait for a later claim.
-    for {:repository, organisation_id, base} = pair <- repositories,
+    # In any order, so a slow one does not take the time of the same others each time.
+    for {:repository, organisation_id, base} = pair <- Enum.shuffle(repositories),
         left = deadline - System.monotonic_time(:millisecond),
         left > 0,
         into: public do
       organisation = %Organisation{id: organisation_id}
-      {pair, Walk.pin_base(organisation, base, time_limit: left)}
+      {pair, Walk.base_commit(organisation, base, time_limit: left)}
     end
   end
 
   # Takes the workspaces of `pairs` to the commits `reads` has, once each. A failure is a
   # line in the log: the workspace's runs start under the version it has. The records of
-  # the commits that the workspaces' versions did not come from then, by workspace.
+  # the commits that the workspaces' versions did not come from then, by workspace. A
+  # workspace past the time of one claim's reads is `:late`: its runs wait for a later claim.
   defp follow(pairs, reads) do
+    deadline = System.monotonic_time(:millisecond) + read_env(:read_ms, @read_ms)
+
     heads =
       for {pair, walk, workspace_id} <- pairs,
           {:ok, commit} <- [Map.get(reads, pair)],
@@ -175,10 +183,37 @@ defmodule Apiary.Dispatches.HarnessReads do
 
     for {workspace_id, git, commit} <- heads,
         %Workspace{} = workspace <- [Repo.get(Workspace, workspace_id)],
-        :ok = HarnessUpdate.follow_head(workspace, git, commit),
-        %{} = record <- [HarnessUpdate.head_record(workspace, git, commit)],
+        record = followed(workspace, git, commit, deadline),
         into: %{},
         do: {{:record, workspace_id}, record}
+  end
+
+  defp followed(workspace, git, commit, deadline) do
+    if System.monotonic_time(:millisecond) < deadline do
+      logged(
+        "the harness was not read workspace=#{workspace.id}",
+        fn workspace ->
+          :ok = HarnessUpdate.follow_head(workspace, git, commit)
+          HarnessUpdate.head_record(workspace, git, commit)
+        end,
+        workspace
+      )
+    else
+      :late
+    end
+  end
+
+  # `fun` of `arg`; nil where it raises, with one line in the log, `words` first.
+  defp logged(words, fun, arg) do
+    fun.(arg)
+  rescue
+    exception ->
+      Logger.error(
+        "#{words} error=#{inspect(exception.__struct__)} " <>
+          "message=#{inspect(Exception.message(exception))}"
+      )
+
+      nil
   end
 
   @doc false
@@ -191,7 +226,9 @@ defmodule Apiary.Dispatches.HarnessReads do
     walk =
       Repo.one(from h in RunHarness, where: h.dispatch_run_id == ^id and h.state == :resolved)
 
-    case not stale?(run) && walk && read_of(walk, run) do
+    ready? = not stale?(run) and reads[{:record, run.workspace_id}] != :late
+
+    case ready? && walk && read_of(walk, run) do
       false -> :wait
       {:read, {:repository, _, _} = pair} -> at_head(run, walk, Map.fetch(reads, pair), now)
       {:read, pair} -> decided(walk, Map.fetch(reads, pair), now)
@@ -258,18 +295,30 @@ defmodule Apiary.Dispatches.HarnessReads do
           else: walk_again(run)
 
       {:ok, {:retry, _failure}} ->
-        unreachable = {:unreachable, PublicGit.request_seconds()}
+        unread(run, walk, now)
 
-        case decided(walk, {:ok, {:error, {:unreadable, unreachable, nil}}}, now) do
-          :wait -> :wait
-          _failed -> walk_again(run)
-        end
+      {:ok, {:failed, %{failure: failure}}}
+      when failure in [:rate_limited, :fetch_failed, :adapter_failed] ->
+        unread(run, walk, now)
 
       {:ok, {:failed, _failure}} ->
         walk_again(run)
 
       :error ->
         :wait
+    end
+  end
+
+  # A read that a later one can pass. A walk of the last 10 minutes read the repository:
+  # the run starts at the commit of its pin. An older one waits, and is walked again once
+  # the reads still fail after 10 minutes.
+  defp unread(run, walk, now) do
+    failed = {:error, {:unreadable, {:unreachable, PublicGit.request_seconds()}, nil}}
+
+    cond do
+      DateTime.diff(now, walk.inserted_at) < @wait_seconds -> :none
+      decided(walk, {:ok, failed}, now) == :wait -> :wait
+      true -> walk_again(run)
     end
   end
 

@@ -71,7 +71,7 @@ defmodule ApiaryWeb.ArtifactLive.Load do
       %Type{name: name, base_view: :file, size_limit: 0, max_files: 1}
   end
 
-  # stage_name/2 is the name of the stage `stage_id` in the work item's process version,
+  # stage_name/2 is the name of the stage `stage_id` in the version the work item is in,
   # the id itself where the version has no such stage, nil for none.
   @doc false
   @spec stage_name(Apiary.WorkItems.WorkItem.t(), String.t() | nil) :: String.t() | nil

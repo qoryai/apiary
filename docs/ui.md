@@ -246,8 +246,8 @@ place:
   passes on; for Switch the stage after the gate that recorded the track, or a later one
   where that stage passes on. Then, while the workspace has a trial process version, the
   field **Process version** for owners and admins (`process.edit`): "Current", chosen, or
-  "Trial 4". The line follows the pick, and a version in which the act starts no run is
-  not listed. Then the act's fields where it has them, such as its note,
+  "Trial 4". The line follows the pick: none where the act starts no run in Current. A
+  trial in which it starts none is not listed. Then the act's fields where it has them, such as its note,
   and Cancel with the act's name. Focus goes to Cancel, not to the act's button, so an
   Enter held down on the button that opened the dialog starts nothing. For a dialog whose
   first focus belongs on a field, set `focus` on `ApiaryWeb.SpendDialog.frame/1` to the
@@ -2290,7 +2290,8 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   a tenth; the CPU time as a duration, "12 s", "41 m 10 s", "5 h 00 m". When sessions of
   one run overlap, Peak memory shows the highest single peak. Both cover everything behind
   the session's wall. Run has Host, Workflow (where the run has one), Wall, Key, Machine
-  type, then Image. Machine type is the type the claim answer had, by the name of the
+  type, then Image. With `workflow_model`, Process follows Workflow: the version of the
+  workspace's process that the run ran under, "Version 4". Machine type is the type the claim answer had, by the name of the
   type that has its key, then the key in mono, the key alone where no type has it,
   absent for an answer without one; for a queued run, the type it is queued on. Image is
   shown for a run behind a wall: the image Qory Apiary gave the run, with "Built for
@@ -3008,6 +3009,9 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   no point; the rest of the card stays: the run it came from, Move back and Close.
   Explore pauses by the same rule. `harness_invalid` on the workspace's harness, and
   every other escalation, the round limit included, stay as above.
+- A work item whose stage the process no longer has waits: its stage reads "Waits for a
+  person", and the card has "Its stage was removed. Move it to another stage." with the
+  list **Move to** of every stage, a note and **Move**.
 
   A run that stopped on a fault in Qory is stored `failed` and reads Stopped wherever its
   state shows: on its page "Stopped · harness could not be used", with no "Continues in
@@ -3285,8 +3289,8 @@ A stage's tab on the work item's page shows the stage's outputs for people first
 a frame, the first one open (`ApiaryWeb.WorkItemComponents.stage_tab/1`). After them comes
 one folded section, "Agents' working documents (2)", with the number of frames in it and
 the line "What the agents wrote for their work. You can read it here; nothing in it needs
-you." It contains the frames of the types whose entry in `artifact_types` of the work item's
-process version has `audience: agents` (`Apiary.Processes.agent_types/1`, from the
+you." It contains the frames of the types whose entry in `artifact_types` of the process
+version the work item is in has `audience: agents` (`Apiary.Processes.agent_types/1`, from the
 version's harness record). Each frame inside is folded and opens as it does outside the
 section, and its version is read only when it opens.
 
@@ -3306,7 +3310,7 @@ The Executions tab, after the stage tabs and before Questions and Thread, at
 `/work/:number/executions`, shows where the work item has been and where it is
 (`ApiaryWeb.WorkItemLive.Executions`). It exists with `workflow_model`; without it the
 address opens the work item. It is the stages canvas in view-only mode, with no card to
-open, for the work item's process version. A gate that lists its approvers names them, as
+open, for the process version the work item is in. A gate that lists its approvers names them, as
 Workspace settings › Workflows does.
 
 - **Only the work item's track.** Each card shows the lane of the work item's track, with
@@ -3395,17 +3399,13 @@ label after the question, the stage of the run that asked it or reopened it last
 
 ## Notes to a stage's next run
 
-A work item whose stage the process no longer has waits: its stage reads "Waits for a
-person", and the card has "Its stage was removed. Move it to another stage." with the
-list **Move to** of every stage, a note and **Move**.
-
 A note that goes to a stage's next run is written in **Request changes** at the gate, in
 **Move back** while a stage waits for inputs, and under the points of "What Qory needs
 from you" while a stage waits for a person, but for a paused stage, which has no note (a
 run that stopped on a fault in Qory, above). Under **Note**, each of these forms has the
 group "Criteria this note changes" where the criteria are locked and the work item has
 acceptance criteria. The criteria are locked at a stage after the last stage, in the order
-of the work item's process version, whose outputs list `acceptance-criteria`
+of the process version, whose outputs list `acceptance-criteria`
 (`Apiary.Stages.NoteCriteria.locked?/2`); with no such stage they are locked nowhere. In
 the software factory that is Build and every stage after it: at Explore and Shape neither
 the forms nor the spend dialog show the group. The stage is the one whose run reads the

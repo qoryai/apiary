@@ -327,7 +327,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             item_noun={@source.item_noun}
             collection_noun={@source.collection_noun}
             queued={queued_run(@flow, @item)}
-            process_version={@flow && @flow.version}
             fold={@view.review_comments != []}
             now={@now}
           />
@@ -1270,8 +1269,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   defp picked_version(scope, params) do
-    case Integer.parse(params["process_version"] || "") do
-      {number, ""} -> Stages.pick(scope, number)
+    with number when is_binary(number) <- params["process_version"],
+         {number, ""} <- Integer.parse(number) do
+      Stages.pick(scope, number)
+    else
       _current -> nil
     end
   end
@@ -1279,8 +1280,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   ## The spends
 
   # The dialog of `spend/3`, with the field Process version while the workspace has a trial
-  # and the reader may pick one (`Apiary.Stages.pick/2`): the act's in the current version
-  # and in each trial, without a version in which it starts no run.
+  # and the reader may pick one (`Apiary.Stages.pick/2`): the current version and each trial
+  # in which the act starts a run. Where it starts none in the current version, that
+  # version's dialog has no line; it is left out where it has no such stage.
   defp asked(event, params, socket) do
     case trials(socket) do
       [] ->
@@ -1294,7 +1296,34 @@ defmodule ApiaryWeb.WorkItemLive.Show do
               spend = spend_in(trial, event, params, socket),
               do: {trial.number, spend}
 
-        SpendDialog.choose(spend_in(current, event, params, socket), trials)
+        SpendDialog.choose(
+          spend_in(current, event, params, socket) ||
+            no_run(current, event, params, trials, socket),
+          trials
+        )
+    end
+  end
+
+  # The dialog of an act that starts a run in a trial and none in `current`.
+  defp no_run(_current, _event, _params, [], _socket), do: nil
+
+  defp no_run(current, event, params, [{_number, spend} | _trials], socket) do
+    stage_id =
+      if event == "stage_move", do: params["stage"], else: stage_id_now(socket.assigns.flow)
+
+    cond do
+      is_binary(stage_id) and is_nil(Processes.stage(current, stage_id)) ->
+        nil
+
+      params["how"] == "accept" ->
+        SpendDialog.without_run(%{
+          spend
+          | title: StageComponents.accept_title(nil),
+            action: StageComponents.accept_label(nil)
+        })
+
+      true ->
+        SpendDialog.without_run(spend)
     end
   end
 
@@ -2969,7 +2998,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
-  # The harness record of the work item's process version, `{version_id, record}`
+  # The harness record of the version the work item is in, `{version_id, record}`
   # (`Processes.harness_template/1`): read once for each version, as a version that a
   # person saved reads it from the version it was based on.
   defp harness({id, _record} = kept, %Processes.Version{id: id}), do: kept
@@ -4181,6 +4210,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # Whether the page shows the block "What Qory needs from you": while the live work
   # item's stage is escalated, with an escalation row or none, and while it waits for
   # answers with an escalation that has points.
+  defp needs?(%{removed: true}), do: false
   defp needs?(%{ended: false, state: :escalated}), do: true
   defp needs?(%{ended: false, escalation: %{points: [_ | _]}}), do: true
 

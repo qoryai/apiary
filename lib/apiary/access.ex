@@ -1047,7 +1047,7 @@ defmodule Apiary.Access do
   a button for an action the reader may not take is not rendered. `can?/3` uses the scope
   as it was loaded, so a page may call it on every render. It reads the database in two
   cases, beyond whatever the edition's check (`c:Apiary.Edition.check/3`) reads: step 9
-  reads a work item's process version when the work item does not have it loaded, and an
+  reads the process version a person acts in when the work item does not have it loaded, and an
   instance action reads the instance organisation's id at most once per call, in a scope
   without the id, and not when the action's feature is off. A scope from `reload/2` has no
   such id, so `authorize/3` compares with the id as the database has it now. A
@@ -1618,7 +1618,7 @@ defmodule Apiary.Access do
 
   @doc """
   The answer of `authorize/3`, with its reason, from the scope as it is, without a read of
-  the scope. Step 9 of the moduledoc reads a work item's process version when the work
+  the scope. Step 9 of the moduledoc reads the process version a person acts in when the work
   item does not have it loaded, and an instance action reads the instance organisation's
   id at most once, in a scope without the id, and not when the action's feature is off;
   the edition's check (`c:Apiary.Edition.check/3`) may read too. For a context function

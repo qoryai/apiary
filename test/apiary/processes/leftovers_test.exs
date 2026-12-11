@@ -114,6 +114,12 @@ defmodule Apiary.Processes.LeftoversTest do
     {Repo.reload!(work_item), run}
   end
 
+  # The trial that `run` runs under, dropped.
+  defp drop!(scope, %DispatchRun{process_version_id: id}) do
+    {:ok, trial} = Processes.drop_trial(scope, Processes.get_version!(id))
+    trial
+  end
+
   # The work item's runs, the oldest first.
   defp runs(%WorkItem{id: id}),
     do: Repo.all(from r in DispatchRun, where: r.work_item_id == ^id, order_by: r.attempt)
@@ -169,7 +175,7 @@ defmodule Apiary.Processes.LeftoversTest do
     assert time_limit(scope) == nil
   end
 
-  test "a trial's run that waits keeps the overrides and uses them; a close deletes them",
+  test "a trial keeps the overrides and its run that waits uses them; the drop deletes them",
        %{scope: scope, provider: provider} do
     # A run takes a workflow's choice over the workspace's default.
     {:ok, _default} =
@@ -193,9 +199,7 @@ defmodule Apiary.Processes.LeftoversTest do
     %{id: choice_id} = choice(scope)
     {:ok, _closed} = WorkItems.close(scope, work_item)
 
-    # The close leaves the delete to the job, which runs once it commits.
-    assert %ModelChoice{} = choice(scope)
-
+    # The close enqueues the job, which deletes nothing the trial keeps.
     assert_enqueued(
       worker: LeftoversJob,
       args: %{"organisation_id" => scope.organisation.id, "workspace_id" => scope.workspace.id}
@@ -203,12 +207,14 @@ defmodule Apiary.Processes.LeftoversTest do
 
     assert %{failure: 0, success: success} = Oban.drain_queue(queue: :default)
     assert success >= 1
+    assert %ModelChoice{} = choice(scope)
 
+    drop!(scope, queued)
     assert choice(scope) == nil
     assert time_limit(scope) == nil
 
-    # The job deletes as the instance.
-    assert [%Entry{actor_kind: :instance, actor_id: nil} = entry] = removals(choice_id)
+    assert [%Entry{actor_id: actor_id} = entry] = removals(choice_id)
+    assert actor_id == scope.user.id
     assert entry.details["change"] == "choice_removed"
   end
 
@@ -296,10 +302,8 @@ defmodule Apiary.Processes.LeftoversTest do
       %{work_item: Repo.reload!(work_item), queued: queued, key: place.key}
     end
 
-    test "keeps the overrides until it ends before its handover, then the job deletes them",
+    test "that ends before its handover leaves the overrides to the trial, which keeps them",
          %{scope: scope, work_item: work_item, queued: queued} do
-      %{id: choice_id} = choice(scope)
-
       # A held run whose environment build failed ends while it waits, its work item open:
       # the build was for the architecture of the run's machine.
       arch = DispatchRun.arch(Repo.reload!(queued), Apiary.MachineTypes.default_type())
@@ -328,17 +332,22 @@ defmodule Apiary.Processes.LeftoversTest do
       )
 
       assert %{failure: 0} = Oban.drain_queue(queue: :default)
+      assert %ModelChoice{} = choice(scope)
+
+      drop!(scope, queued)
       assert choice(scope) == nil
       assert time_limit(scope) == nil
-      assert [%Entry{actor_kind: :instance}] = removals(choice_id)
     end
 
-    test "keeps the overrides while it is handed over, until it ends",
+    test "keeps the overrides of a dropped trial while it is handed over, until it ends",
          %{scope: scope, work_item: work_item, queued: queued, key: key} do
       %{dispatch_run: %DispatchRun{state: :handed_over}} =
         handed_over(scope, key, queued, %{})
 
-      # A save while the run is handed over keeps them.
+      %{id: choice_id} = choice(scope)
+
+      # A drop of its trial, and a save, while the run is handed over keep them.
+      drop!(scope, queued)
       explore!(scope, ["shape-a-ticket", "write-a-brief"])
       assert %{failure: 0} = Oban.drain_queue(queue: :default)
       assert %ModelChoice{} = choice(scope)
@@ -356,6 +365,9 @@ defmodule Apiary.Processes.LeftoversTest do
       assert %{failure: 0} = Oban.drain_queue(queue: :default)
       assert choice(scope) == nil
       assert time_limit(scope) == nil
+
+      # The job deletes as the instance.
+      assert [%Entry{actor_kind: :instance, actor_id: nil}] = removals(choice_id)
     end
   end
 
@@ -412,16 +424,14 @@ defmodule Apiary.Processes.LeftoversTest do
     end
   end
 
-  test "an undo deletes, through the job, what only the work item's run kept",
+  test "an undo enqueues the job, which deletes nothing that a trial keeps",
        %{scope: scope, provider: provider} do
-    # Only the trial's run runs write-a-brief.
+    # Only the trial runs write-a-brief.
     {work_item, _run} = in_trial!(scope, ["write-a-brief"])
     override!(scope, provider, "write-a-brief")
     explore!(scope, ["shape-a-ticket"])
-    assert %ModelChoice{} = choice(scope, "write-a-brief")
 
     {:ok, _undone} = WorkItems.undo(scope, Repo.reload!(work_item))
-    assert %ModelChoice{} = choice(scope, "write-a-brief")
 
     assert_enqueued(
       worker: LeftoversJob,
@@ -429,8 +439,8 @@ defmodule Apiary.Processes.LeftoversTest do
     )
 
     assert %{failure: 0} = Oban.drain_queue(queue: :default)
-    assert choice(scope, "write-a-brief") == nil
-    assert time_limit(scope, "write-a-brief") == nil
+    assert %ModelChoice{} = choice(scope, "write-a-brief")
+    assert %TimeLimit{minutes: 45} = time_limit(scope, "write-a-brief")
   end
 
   # The workspace's process with Explore's sequence set to `workflows`, as a document.
@@ -447,7 +457,7 @@ defmodule Apiary.Processes.LeftoversTest do
     Map.put(document, "stages", stages)
   end
 
-  test "a trial keeps nothing, and its make current deletes what the old version kept",
+  test "a make current deletes what only the old version kept",
        %{scope: scope, provider: provider} do
     override!(scope, provider)
 
@@ -463,7 +473,7 @@ defmodule Apiary.Processes.LeftoversTest do
     assert time_limit(scope) == nil
   end
 
-  test "a make current keeps the overrides of a workflow the trial adds",
+  test "a save and a make current keep the overrides of a workflow the trial adds",
        %{scope: scope, provider: provider} do
     {:ok, trial} =
       Processes.save(
@@ -475,12 +485,15 @@ defmodule Apiary.Processes.LeftoversTest do
 
     override!(scope, provider, "write-a-brief")
 
+    explore!(scope, ["shape-a-ticket"])
+    assert %ModelChoice{} = choice(scope, "write-a-brief")
+
     {:ok, _current} = Processes.make_current(scope, trial)
     assert %ModelChoice{} = choice(scope, "write-a-brief")
     assert %TimeLimit{minutes: 45} = time_limit(scope, "write-a-brief")
   end
 
-  test "a drop of a trial deletes what only its run kept", %{
+  test "a drop of a trial deletes what only the trial kept", %{
     scope: scope,
     provider: provider
   } do

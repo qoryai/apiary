@@ -17604,7 +17604,7 @@ msgstr ""
 msgid "Previous picture"
 msgstr ""
 
-#: lib/apiary_web/components/work_item_components.ex
+#: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Process"
 msgstr ""
@@ -25485,6 +25485,7 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/policy_live/show.ex
 #: lib/apiary_web/live/policy_live/views.ex
+#: lib/apiary_web/live/run_live/show.ex
 #: lib/apiary_web/live/target_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Version %{version}"

@@ -245,27 +245,35 @@ defmodule Apiary.AccessApproversTest do
     end
   end
 
-  test "a work item with its process version loaded is answered from it", %{
+  test "a trial's approvers decide in an act of the trial alone", %{scope: scope, member: member} do
+    explore_approvers!(scope, %{"members" => [scope.user.id]})
+    work_item = proposed!(scope)
+    document = Apiary.Processes.current(scope.workspace).document
+
+    document =
+      Map.update!(document, "stages", fn [explore | stages] ->
+        [put_in(explore, ["gate", "approvers"], %{"members" => [member.user.id]}) | stages]
+      end)
+
+    {:ok, trial} = Apiary.Processes.save(scope, scope.workspace, document, trial: true)
+
+    refute Access.can?(member, :"work_item.confirm", work_item)
+
+    Apiary.Stages.in_version(trial, fn ->
+      assert Access.can?(member, :"work_item.confirm", work_item)
+      refute Access.can?(scope, :"work_item.confirm", work_item)
+    end)
+  end
+
+  test "a stage's approvers are those of the current process version", %{
     scope: scope,
     member: member
   } do
     explore_approvers!(scope, %{"members" => [scope.user.id]})
-    work_item = scope |> proposed!() |> Repo.preload(:process_version)
+    work_item = proposed!(scope)
 
-    # The loaded version, changed in memory only: Explore's gate lists the member, not the
-    # owner. The stored version lists the owner, so only an answer that reads the loaded
-    # one allows the member and refuses the owner.
-    stages =
-      Enum.map(work_item.process_version.document["stages"], fn
-        %{"id" => @explore} = stage ->
-          put_in(stage, ["gate", "approvers"], %{"members" => [member.user.id]})
-
-        stage ->
-          stage
-      end)
-
-    work_item =
-      put_in(work_item.process_version.document["stages"], stages)
+    # A later save, whose Explore lists the member and not the owner.
+    explore_approvers!(scope, %{"members" => [member.user.id]})
 
     for action <- @approver_actions do
       assert Access.can?(member, action, work_item), "#{action}"
