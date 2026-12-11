@@ -986,10 +986,12 @@ defmodule ApiaryWeb.WorkspaceLive.Overview do
   defp refresh_runs(socket), do: socket
 
   # A run of a message, with whether it stopped on a fault in Qory, which reads Stopped
-  # (`Apiary.Stages.StopCause.run_paused?/1`): read only for a run that exited with
-  # `harness_invalid`.
-  defp marked(%Run{exit_reason: "harness_invalid"} = run),
-    do: %{run | qory_paused: Apiary.Stages.StopCause.run_paused?(run)}
+  # (`Apiary.Stages.StopCause.run_paused?/1`), as does one whose provider refused every
+  # model key: read only for a run that exited with `harness_invalid` or
+  # `model_key_unauthorized`.
+  defp marked(%Run{exit_reason: reason} = run)
+       when reason in ~w(harness_invalid model_key_unauthorized),
+       do: %{run | qory_paused: Apiary.Stages.StopCause.run_paused?(run)}
 
   defp marked(run), do: run
 

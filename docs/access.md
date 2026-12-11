@@ -975,7 +975,9 @@ for each other and never on each other at once:
    older one, so a report for that token marks nothing. A refresh keeps `value_set_at`, so a run's copy of the key stays the
    key's value across refreshes, and a new sign-in changes it; a refresh changes the
    sign-in time, which tells a run that has the current token from one that has an older
-   one. The renewal after a 401 serves a token newer than the run's copy as it is. A key
+   one. The renewal after a 401 serves a token newer than the run's copy as it is; for
+   the stored token it writes `renewal_asked_at` on the sign-in's row, in one conditional
+   `UPDATE` with no other lock, and a claim gives the key to no run until a refresh ends. A key
    whose provider rejected its value (`model_key_rejections`) is refused by the same
    function.
    A run's page that says why the run waits reads a sign-in's row alone

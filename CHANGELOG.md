@@ -3915,6 +3915,22 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+<!-- feature: factory, secrets -->
+- A run whose model provider refuses its sign-in stops, and the run that continues it
+  starts only after the sign-in is renewed. Until then it starts on another free key, or
+  reads "Starts after <key> is signed in again." Before, it started at once with the
+  refused sign-in and stopped again.
+- A run whose every model key the provider refused reads "Stopped · access refused", on
+  its page, in the lists of runs, on the work item's Explore tab and in the stage's list
+  of runs, and counts as stopped, not as ended badly. No run continues it. Before, it
+  read Failed with "model key unauthorized". The work item's escalation reads "Access
+  was refused for <names>. Sign in again or set a new value.", with each key's label, or
+  its provider's name for a key without one, or "Access was refused." with no name to
+  show. Before, it read "The run stopped: it ended without a result."
+- A queued run that waits for a sign-in whose provider rejected its token reads "Starts
+  after <key> is signed in again." Before, it read "Starts after <key> has a new value."
+<!-- /feature -->
+
 <!-- feature: workflow_model -->
 - After a member answers an escalation of a stage, a return key there has its full
   `limit` again: only the returns after the answer count. Before, after **Move back** from
@@ -4419,6 +4435,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+- `model_key_logins` (20261210150000): a nullable column `renewal_asked_at`, when a
+  run's gateway first asked to renew the sign-in after its provider returned 401. Nil
+  for every sign-in there is. Rolled back, the column is dropped.
 <!-- feature: factory -->
 - `run_credentials` (20261210090000): in each row, every item of `apply` and of
   `issued_apply` with `push_ref` gets `push_refs`, a list of that one ref, and loses

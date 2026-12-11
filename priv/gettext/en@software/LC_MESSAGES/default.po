@@ -5002,6 +5002,16 @@ msgstr ""
 msgid "Access key revoked"
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Access was refused for %{names}. Sign in again or set a new value."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Access was refused."
+msgstr ""
+
 #: lib/apiary_web/live/stages_live/inspector.ex
 #, elixir-autogen, elixir-format
 msgid "Access: %{level} (set by the harness)"

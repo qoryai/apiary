@@ -188,6 +188,72 @@ defmodule Apiary.Dispatches.PauseTest do
     assert id == next.id
   end
 
+  test "a run with one key that paused with model_key_switch is continued", ctx do
+    {:ok, provider} =
+      Connections.create_provider(ctx.scope, %{
+        provider: "anthropic",
+        keys: [%{value_id: "only", value: "sk-ant-fixture-only-0123456789"}]
+      })
+
+    given = %{ctx.given | provider_connection_id: provider.id}
+    %{dispatch_run: dispatch_run, run: run} = handed_over_fixture(ctx.scope, ctx.key, given)
+    exit!(run, %{@paused | "reason" => "model_key_switch"})
+
+    assert %Run{state: "paused", exit_reason: "model_key_switch"} =
+             paused = Repo.get!(Run, run.id)
+
+    assert runs_of(dispatch_run.work_item_id) == [{1, :ended, :run_ended}, {2, :waiting, nil}]
+
+    next = run_of(dispatch_run.work_item_id, 2)
+    number = registered(next).number
+
+    assert paused
+           |> Pause.of_run()
+           |> ApiaryWeb.PauseWords.line(nil)
+           |> ApiaryWeb.RichText.plain_text() ==
+             "Stopped · access refused · Continues in run #{number}"
+
+    assert {:ok, %{run: %DispatchRun{id: id}}} = walked_claim(ctx.key, next.report_wait_until)
+    assert id == next.id
+  end
+
+  test "a run whose every key was refused is not continued", ctx do
+    %{dispatch_run: dispatch_run, run: run} = handed_over_fixture(ctx.scope, ctx.key, ctx.given)
+    exit!(run, %{"state" => "failed", "reason" => "model_key_unauthorized", "exit_code" => 1})
+
+    assert %Run{state: "failed", exit_reason: "model_key_unauthorized"} = Repo.get!(Run, run.id)
+    assert runs_of(dispatch_run.work_item_id) == [{1, :ended, :run_ended}]
+  end
+
+  test "a refused run has a reason unless a member cancelled it or it was lost for silence",
+       ctx do
+    %{run: run} = handed_over_fixture(ctx.scope, ctx.key, ctx.given)
+    exit!(run, %{"state" => "failed", "reason" => "model_key_unauthorized", "exit_code" => 1})
+
+    # The three reads of a refused run agree: the pause record, the run that is read, and
+    # the condition of the lists.
+    reads = fn ->
+      row = Repo.get!(Run, run.id)
+
+      {Map.has_key?(Pause.of([run.id]), run.id), Apiary.Stages.StopCause.refused?(row),
+       Apiary.Stages.StopCause.run_paused?(row)}
+    end
+
+    assert reads.() == {true, true, true}
+    assert %{reason: "model_key_unauthorized", number: nil} = Pause.of([run.id])[run.id]
+
+    update = &Repo.update_all(from(r in Run, where: r.id == ^run.id), set: &1)
+
+    update.(cancel_requested_at: DateTime.utc_now())
+    assert reads.() == {false, false, false}
+
+    update.(cancel_requested_at: nil, state: "lost", silenced_at: DateTime.utc_now())
+    assert reads.() == {false, false, false}
+
+    update.(silenced_at: nil)
+    assert reads.() == {true, true, true}
+  end
+
   test "the continuation of a run paused at the limit has no report window", ctx do
     %{dispatch_run: dispatch_run, run: run} = handed_over_fixture(ctx.scope, ctx.key, ctx.given)
     exit!(run, @paused)

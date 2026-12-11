@@ -5105,6 +5105,27 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       refute has_element?(lv, "#run-reason", "model key")
     end
 
+    test "a run whose every model key was refused reads Stopped, with no run that continues it",
+         %{conn: conn, scope: scope} do
+      run =
+        projected(scope, [
+          {1, "run.started", started_data()},
+          {2, "run.exited", %{"state" => "failed", "reason" => "model_key_unauthorized"}}
+        ])
+
+      assert %Runs.Run{state: "failed", exit_reason: "model_key_unauthorized"} =
+               Repo.get!(Runs.Run, run.id)
+
+      {:ok, lv, _html} =
+        live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}")
+
+      assert has_element?(lv, "#run-state", "Stopped")
+      refute has_element?(lv, "#run-state", "Failed")
+      assert has_element?(lv, "#run-reason", "access refused")
+      refute has_element?(lv, "#run-reason", "model key")
+      refute render(lv) =~ "Continues in run"
+    end
+
     test "a run that ended well says nothing more", %{conn: conn, scope: scope} do
       run =
         projected(scope, [

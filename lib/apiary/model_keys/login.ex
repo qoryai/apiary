@@ -92,6 +92,19 @@ defmodule Apiary.ModelKeys.Login do
   failure in a row up to 10 minutes; the caller gets the old token while it is valid, else
   `{:error, :unavailable}`.
 
+  ## A renewal after a 401
+
+  A run's gateway asks to renew a key after the provider returned 401 to it
+  (`access_token/3`, `recover: true`). The first such call for the stored token writes
+  `renewal_asked_at`, and the sign-in is renewing until a token is stored after that
+  time, or the sign-in is `sign_in_needed`. While it is renewing, a claim gives the key to
+  no run (`status/2`), so the run that continues the stopped run starts on another key or
+  waits. A renewal's refresh starts at most once in 5 minutes per sign-in. When the
+  gateway's call came inside those 5 minutes and no gateway calls again, the claim that
+  finds the sign-in due after them starts the refresh (the job `LoginRefreshJob`), with
+  the reason `unauthorized_recovery`. No mark is written where `Apiary.Access` does not
+  allow a refresh.
+
   A refresh whose new access token has no account id (`account?/2`) keeps the stored
   sign-in, drops the new tokens and leaves the login `sign_in_needed` with the cause
   `no_account`, in one transaction, so a page and a claim read the same state from the row.
@@ -213,6 +226,10 @@ defmodule Apiary.ModelKeys.Login do
     field :generation, :integer, default: 1
     field :lease_id, :binary_id
     field :lease_until, :utc_datetime_usec
+    # When a run's gateway first asked to renew the stored token after the provider's 401
+    # (`access_token/3`, `recover: true`). The sign-in is renewing while this is later than
+    # the token's time (`renewing?/1`).
+    field :renewal_asked_at, :utc_datetime_usec
     field :updated_at, :utc_datetime_usec
   end
 
@@ -435,6 +452,7 @@ defmodule Apiary.ModelKeys.Login do
       failing_since: nil,
       lease_id: nil,
       lease_until: nil,
+      renewal_asked_at: nil,
       updated_at: now
     ]
 
@@ -525,6 +543,13 @@ defmodule Apiary.ModelKeys.Login do
     * `{:retry, retry_at}`: it expires before that time, and the last refresh failed for a
       reason that may pass; the next call is at `retry_at`;
     * `:due`: it expires before that time and no refresh runs or waits: one has to start.
+
+  A sign-in that is renewing (the provider returned 401 to the stored token and a run's
+  gateway asked to renew it, `access_token/3` with `recover: true`) is never `:ready`,
+  whatever its expiry: it is `:refreshing` while a refresh holds the lease, `{:retry,
+  at}` until the next refresh may start (the later of `retry_at` and the end of the 5
+  minutes between two renewals after a 401), then `:due`. A refresh that stores a new
+  token, a refusal that leaves the sign-in `:sign_in_needed`, and a new sign-in end it.
   """
   @type status :: :ready | :sign_in_needed | :refreshing | {:retry, DateTime.t()} | :due
 
@@ -534,9 +559,10 @@ defmodule Apiary.ModelKeys.Login do
   access token expires at or after `expires_before:` (a time; none means any token is
   ready), when its expiry is unknown, or when the sign-in or its last refresh is less than
   60 seconds old, since a token that is as new as the provider gives is as good as it
-  gets; else `:refreshing`, `{:retry, retry_at}` or `:due`, in that order. `now:` is the
-  clock, the database's by default, and `expires_at:` replaces the row's expiry, for an
-  expiry read from the token.
+  gets; else `:refreshing`, `{:retry, retry_at}` or `:due`, in that order. A sign-in that
+  is renewing is read before the expiry (`t:status/0`). `now:` is the clock, the
+  database's by default, and `expires_at:` replaces the row's expiry, for an expiry read
+  from the token.
   """
   @spec status(t, keyword) :: status
   def status(%__MODULE__{} = row, opts \\ []) do
@@ -545,6 +571,7 @@ defmodule Apiary.ModelKeys.Login do
 
     cond do
       row.state == "sign_in_needed" -> :sign_in_needed
+      renewing?(row) -> renewal_status(row, now)
       not expiring?(expires_at, opts[:expires_before]) -> :ready
       new?(row, now) -> :ready
       future?(row.lease_until, now) -> :refreshing
@@ -552,6 +579,33 @@ defmodule Apiary.ModelKeys.Login do
       true -> :due
     end
   end
+
+  # Whether the sign-in is renewing: a run's gateway asked to renew the stored token after
+  # the provider's 401 (`renewal_asked_at`, `mark_renewal/2`), and no token was stored
+  # since. A refresh's new token and a new sign-in are later than the mark, so they end it
+  # with no write; a refusal ends it with the state `sign_in_needed`.
+  defp renewing?(%__MODULE__{state: "signed_in", renewal_asked_at: %DateTime{} = asked_at} = row),
+    do: DateTime.compare(asked_at, token_time(row)) == :gt
+
+  defp renewing?(%__MODULE__{}), do: false
+
+  # The status of a sign-in that is renewing (`t:status/0`). Nothing but a refresh ends
+  # the wait, and the claim that reads `:due` starts one (`LoginRefreshJob`), so a run
+  # waits for a new token or a refusal also when no gateway asks again.
+  defp renewal_status(%__MODULE__{} = row, now) do
+    next = latest(row.retry_at, recovery_from(row))
+
+    cond do
+      future?(row.lease_until, now) -> :refreshing
+      future?(next, now) -> {:retry, next}
+      true -> :due
+    end
+  end
+
+  # When the next renewal after a 401 may start: 5 minutes after the last refresh (the
+  # sign-in, before the first) or the last failed one, whichever is later (`decide/3`).
+  defp recovery_from(%__MODULE__{} = row),
+    do: DateTime.add(latest(token_time(row), row.last_failure), @recovery_gap_seconds)
 
   defp expiring?(%DateTime{} = expires_at, %DateTime{} = before),
     do: DateTime.compare(expires_at, before) == :lt
@@ -797,6 +851,7 @@ defmodule Apiary.ModelKeys.Login do
   # minutes (the last refresh, or the last failed one, counts), and a caller inside those 5
   # minutes gets `{:error, :unavailable}`. A caller that waited for another caller's refresh
   # or failure, begun after this call started, gets that refresh's token, or the same refusal.
+  # The first such call for the stored token marks the sign-in as renewing (`mark_renewal/2`).
   # With `newer_than:` (a time, the sign-in time of the token the run has,
   # `Apiary.ModelKeys.Copy`), a login whose sign-in or last refresh is later than that holds
   # a token newer than the run's: the 401 was for the older token, and the call is decided as
@@ -1133,7 +1188,7 @@ defmodule Apiary.ModelKeys.Login do
   # a `retry_at` holds. A login not refreshed yet (just signed in) is never held.
   defp decide(%__MODULE__{} = row, now, %{recover: false, trigger: trigger} = ctx) do
     case due_reason(row, now, trigger) || ending_before(row, ctx.expires_before) do
-      nil -> :fresh
+      nil -> if recovery_due?(row, now), do: {:due, "unauthorized_recovery"}, else: :fresh
       reason -> if recently_refreshed?(row, now), do: :held, else: {:due, reason}
     end
   end
@@ -1148,7 +1203,7 @@ defmodule Apiary.ModelKeys.Login do
   # last failed one are `refreshed_at` and `last_failure`: a refresh that works clears
   # `last_failure`.
   defp decide(%__MODULE__{} = row, now, %{recover: true, started: started}) do
-    last = latest(row.refreshed_at || row.signed_in_at, row.last_failure)
+    last = latest(token_time(row), row.last_failure)
 
     cond do
       last != nil and DateTime.compare(last, started) == :gt ->
@@ -1156,13 +1211,19 @@ defmodule Apiary.ModelKeys.Login do
           do: :refreshed,
           else: :blocked
 
-      last != nil and DateTime.compare(last, DateTime.add(now, -@recovery_gap_seconds)) == :gt ->
+      future?(recovery_from(row), now) ->
         :blocked
 
       true ->
         {:due, "unauthorized_recovery"}
     end
   end
+
+  # A sign-in that is renewing (`renewing?/1`) is due for the renewal's refresh once the 5
+  # minutes between two renewals have passed, whoever calls: the job of a claim that
+  # waits for it (`LoginRefreshJob`), or another run's request.
+  defp recovery_due?(%__MODULE__{} = row, now),
+    do: renewing?(row) and not future?(recovery_from(row), now)
 
   # Whether the stored token is newer than the one the run has.
   defp newer?(_row, nil), do: false
@@ -1213,6 +1274,8 @@ defmodule Apiary.ModelKeys.Login do
         ctx =
           if ctx.recover and newer?(row, ctx.newer_than), do: %{ctx | recover: false}, else: ctx
 
+        ctx = mark_renewal(ctx, row)
+
         case decide(row, now, ctx) do
           :fresh -> serve(ctx)
           :refreshed -> serve(ctx)
@@ -1223,6 +1286,42 @@ defmodule Apiary.ModelKeys.Login do
     end
   end
 
+  # A renewal after a 401 for the stored token marks the sign-in as renewing
+  # (`renewing?/1`), once: `renewal_asked_at` is the database's clock at the first such
+  # call for the token. A claim then gives the key to no run until a refresh ends
+  # (`status/2`). The write is for the token the row had when it was read: a refresh or a
+  # new sign-in that committed since leaves no mark. No mark for a token made after this
+  # call started: the 401 was for an older one, also when the call has no `newer_than:`.
+  # No mark where `Apiary.Access` does not allow a refresh, since nothing would end it;
+  # a mark written before Access stopped allowing it is cleared (`end_renewal/1`).
+  defp mark_renewal(%{recover: true} = ctx, %__MODULE__{} = row) do
+    cond do
+      renewing?(row) ->
+        ctx
+
+      DateTime.compare(token_time(row), ctx.started) == :gt ->
+        ctx
+
+      ctx.allowed or refresh_allowed?(ctx.provider) ->
+        Repo.update_all(
+          from(l in __MODULE__,
+            where: l.secret_value_id == ^row.secret_value_id and l.state == "signed_in",
+            where:
+              fragment("coalesce(?, ?) = ?", l.refreshed_at, l.signed_in_at, ^token_time(row)),
+            update: [set: [renewal_asked_at: fragment("timezone('utc', clock_timestamp())")]]
+          ),
+          []
+        )
+
+        %{ctx | allowed: true}
+
+      true ->
+        ctx
+    end
+  end
+
+  defp mark_renewal(ctx, _row), do: ctx
+
   # Calls `Apiary.Access` to check whether the instance may refresh a sign-in of the
   # provider's organisation (`model_key.refresh`, which needs the `secrets` feature), before
   # the lease is taken. When Access does not allow it, no call is made and no entry is
@@ -1232,9 +1331,27 @@ defmodule Apiary.ModelKeys.Login do
   defp refresh_allowed(%{allowed: true} = ctx), do: lease(ctx)
 
   defp refresh_allowed(ctx) do
-    if refresh_allowed?(ctx.provider),
-      do: lease(%{ctx | allowed: true}),
-      else: stored_while_valid(ctx, now(ctx))
+    if refresh_allowed?(ctx.provider) do
+      lease(%{ctx | allowed: true})
+    else
+      end_renewal(ctx)
+      stored_while_valid(ctx, now(ctx))
+    end
+  end
+
+  # No refresh is allowed, so none ends a renewal after a 401: the mark is cleared, and
+  # the sign-in reads by its expiry again (`status/2`).
+  defp end_renewal(%{id: id}) do
+    with {:ok, id} <- Ecto.UUID.cast(id) do
+      Repo.update_all(
+        from(l in __MODULE__,
+          where: l.secret_value_id == ^id and not is_nil(l.renewal_asked_at)
+        ),
+        set: [renewal_asked_at: nil]
+      )
+    end
+
+    :ok
   end
 
   # The row of the key's sign-in, if the key is a value of the provider's secret.

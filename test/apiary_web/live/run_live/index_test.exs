@@ -597,6 +597,29 @@ defmodule ApiaryWeb.RunLive.IndexTest do
       assert render(view) =~ "Heartbeats are due every 30 s."
     end
 
+    test "a run that ends as its provider refused every model key reads Stopped in place",
+         %{conn: conn, scope: scope} do
+      run = started_run(scope, shop(), ago: 5)
+      view = open(conn, scope)
+      assert text(view, row(run)) =~ "Running"
+
+      {1, _rows} =
+        Repo.update_all(from(r in Apiary.Runs.Run, where: r.id == ^run.id),
+          set: [
+            state: "failed",
+            exit_state: "failed",
+            exit_reason: "model_key_unauthorized",
+            reason: "model_key_unauthorized",
+            exited_at: DateTime.utc_now()
+          ]
+        )
+
+      Runs.broadcast_changed(Repo.reload!(run))
+
+      assert text(view, row(run)) =~ "Stopped"
+      refute text(view, row(run)) =~ "Failed"
+    end
+
     test "lost runs keep at least", %{conn: conn, scope: scope} do
       lost = started_run(scope, %{}, ago: 4000, heartbeat: {3000, 2490, 30})
       Liveness.check()

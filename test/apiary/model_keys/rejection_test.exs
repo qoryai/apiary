@@ -568,7 +568,7 @@ defmodule Apiary.ModelKeys.RejectionTest do
       reject!(ctx, login_key(ctx, token_time(ctx)))
 
       assert [_row] = rows(ctx.login)
-      assert %{blocked: :new_key} = claim_key(ctx.subscription, "login")
+      assert %{blocked: :sign_in} = claim_key(ctx.subscription, "login")
     end
 
     test "a 401 on the token the run has, a refreshed one, marks the key", ctx do
@@ -700,7 +700,7 @@ defmodule Apiary.ModelKeys.RejectionTest do
 
       assert [_row] = rows(ctx.values["main"])
       assert [_row] = rows(ctx.login)
-      assert %{blocked: :new_key} = claim_key(ctx.subscription, "login")
+      assert %{blocked: :sign_in} = claim_key(ctx.subscription, "login")
     end
 
     test "after a refresh, a 401 on the older token marks nothing and on the newer one marks it",

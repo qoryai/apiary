@@ -6,6 +6,7 @@ defmodule ApiaryWeb.TargetLive.ShowTest do
   """
   use ApiaryWeb.ConnCase, async: true
 
+  import Ecto.Query, only: [from: 2]
   import Phoenix.LiveViewTest
   import Apiary.OrganisationsFixtures
   import Apiary.RunEventsFixtures
@@ -145,6 +146,31 @@ defmodule ApiaryWeb.TargetLive.ShowTest do
 
     assert has_element?(view, "#target-about", "ci-02")
     assert has_element?(view, "#target-about", "claude 2.1.0")
+  end
+
+  test "a run that ends as its provider refused every model key reads Stopped in place", %{
+    conn: conn,
+    path: path,
+    last: last
+  } do
+    view = open(conn, path)
+
+    {1, _rows} =
+      Apiary.Repo.update_all(from(r in Apiary.Runs.Run, where: r.id == ^last.id),
+        set: [
+          state: "failed",
+          exit_state: "failed",
+          exit_reason: "model_key_unauthorized",
+          reason: "model_key_unauthorized",
+          exited_at: DateTime.utc_now()
+        ]
+      )
+
+    send(view.pid, {:run_changed, Apiary.Repo.get!(Apiary.Runs.Run, last.id)})
+    row = view |> element("#target-last-runs-#{last.id}") |> render()
+
+    assert row =~ "Stopped"
+    refute row =~ "Failed"
   end
 
   test "a run of the target that changes shows in place; a new one is counted", %{

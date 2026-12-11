@@ -72,6 +72,7 @@ defmodule Apiary.Runs.Waiting do
   alias Apiary.Nodes.Node
   alias Apiary.Organisations.Workspace
   alias Apiary.Runs.ProviderCredential
+  alias Apiary.Secrets.Value
   alias Apiary.WorkItems.WorkItem
 
   @typedoc "Why a queued run waits (the moduledoc)."
@@ -219,6 +220,34 @@ defmodule Apiary.Runs.Waiting do
     if provider.organisation_id == queued.organisation_id do
       {row_id, identity} = Identity.ref(provider, value_id) || {nil, provider.name}
       {kind, provider.public_id, %{id: row_id, identity: identity}}
+    end
+  end
+
+  @doc false
+  # key_names/2 is the names of the model keys of the registered run `run_id`, in the
+  # keys' order, each once, for a text that is stored and that agents read: a key's label,
+  # else its provider's name, never its identity line, which can have an email or the end
+  # of a value. A key of a provider of another organisation than `organisation_id`, the
+  # run's, or of a provider deleted since, has no name here.
+  @spec key_names(Ecto.UUID.t(), Ecto.UUID.t()) :: [String.t()]
+  def key_names(run_id, organisation_id) do
+    rows = ProviderCredential.rows(%{id: run_id})
+    ids = rows |> Enum.map(& &1.connection_id) |> Enum.reject(&is_nil/1)
+
+    providers =
+      from(c in Connection, where: c.id in ^ids and c.organisation_id == ^organisation_id)
+      |> Repo.all()
+      |> Map.new(&{&1.id, &1})
+
+    value_ids = rows |> Enum.map(& &1.secret_value_id) |> Enum.reject(&is_nil/1)
+
+    labels =
+      from(v in Value, where: v.id in ^value_ids, select: {v.id, v.label})
+      |> Repo.all()
+      |> Map.new()
+
+    for row <- rows, provider = providers[row.connection_id], uniq: true do
+      Identity.display_name(labels[row.secret_value_id], provider.name)
     end
   end
 

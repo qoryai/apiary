@@ -1895,8 +1895,9 @@ defmodule ApiaryWeb.RunPageComponents do
   @doc "The source of a policy in words, for Details too."
   def policy_source_words(source), do: policy_source(source)
 
-  defp session_reason(reason) when reason in ~w(model_key_limit model_key_switch),
-    do: RunComponents.reason_words(%{reason: reason})
+  defp session_reason(reason)
+       when reason in ~w(model_key_limit model_key_switch model_key_unauthorized),
+       do: RunComponents.reason_words(%{reason: reason})
 
   defp session_reason(reason), do: ExternalText.present(reason)
 

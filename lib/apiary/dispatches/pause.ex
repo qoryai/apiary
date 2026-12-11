@@ -5,6 +5,8 @@ defmodule Apiary.Dispatches.Pause do
   # gateway ended at its model keys' limit (`Apiary.Runs.Run.paused?/1`), and the run that
   # continues it (`Apiary.Dispatches.requeue_for_pause/3`).
   #
+  # A run whose provider refused every model key it had (`failed` with
+  # `model_key_unauthorized`) is in the map too, with no run that continues it.
   # `of/1` is, for each paused run of `run_ids` (`runs.id`), `%{reason: code | nil, number:
   # n | nil, workspace_id: id | nil}`: why the run ended (`runs.exit_reason`, such as
   # `model_key_limit` or `model_key_switch`), and the run number and workspace of the run
@@ -12,11 +14,12 @@ defmodule Apiary.Dispatches.Pause do
   # continues, such as a run whose work item left Explore. Any other run is not in the map.
   # `of_public_ids/1` is the same by the runs' public ids (`rn_…`).
 
-  import Ecto.Query, only: [from: 2]
+  import Ecto.Query, only: [dynamic: 2, from: 2]
 
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Repo
   alias Apiary.Runs.Run
+  alias Apiary.Stages.StopCause
 
   @type t :: %{
           reason: String.t() | nil,
@@ -35,13 +38,17 @@ defmodule Apiary.Dispatches.Pause do
   defp read(key, values) do
     Repo.all(
       from r in Run,
+        as: :run,
         left_join: d in DispatchRun,
         on: d.id == r.dispatch_run_id,
         left_join: c in DispatchRun,
         on: c.continues_id == d.id,
         left_join: next in Run,
         on: next.dispatch_run_id == c.id,
-        where: field(r, ^key) in ^Enum.uniq(values) and r.state == "paused",
+        where: field(r, ^key) in ^Enum.uniq(values),
+        # A run that exited failed as its provider refused every model key it had: stored
+        # failed, it reads Stopped with its reason, as a paused run that no run continues.
+        where: ^dynamic([run: r], r.state == "paused" or ^StopCause.refused_condition()),
         select:
           {field(r, ^key),
            %{reason: r.exit_reason, number: next.number, workspace_id: next.workspace_id}}

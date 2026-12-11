@@ -463,9 +463,12 @@ defmodule Apiary.ModelKeys do
 
   @typedoc """
   Why a key is not given to a run, nil for a key that is: `:new_key`, its provider rejected
-  the value (`Apiary.ModelKeys.Rejection`); `:sign_in`, its sign-in needs a new one;
+  the value (`Apiary.ModelKeys.Rejection`); `:sign_in`, its sign-in needs a new one, or
+  its provider rejected the sign-in's token (a sign-in with a row of
+  `Apiary.ModelKeys.Rejection`);
   `:due`, `:refreshing` or `{:retry, retry_at}`, its access token expires before the end of
-  the run's time limit and the refresh has not started, runs, or waits for `retry_at`
+  the run's time limit, or its sign-in is renewing after the provider's 401, and the
+  refresh has not started, runs, or waits for `retry_at`
   (`Apiary.ModelKeys.Login.status/2`). A key in cooldown is not blocked: the order has it.
   """
   @type blocked ::
@@ -546,14 +549,18 @@ defmodule Apiary.ModelKeys do
         cooldown_until: cooldown_end(key_states, percent, windows, now),
         pause_seconds: pause_seconds(provider, setting),
         use_up_to_percent: percent,
-        blocked: blocked(MapSet.member?(rejected, value.id), Map.get(logins, value.id, :ready))
+        blocked: blocked(MapSet.member?(rejected, value.id), Map.get(logins, value.id))
       })
     end
   end
 
   def claim_keys(%Connection{}, _now, _opts), do: []
 
-  defp blocked(true, _login), do: :new_key
+  # A key with no sign-in has no status (nil). A sign-in whose provider rejected its
+  # token needs a new sign-in, as one whose refresh was refused does.
+  defp blocked(true, nil), do: :new_key
+  defp blocked(true, _login), do: :sign_in
+  defp blocked(false, nil), do: nil
   defp blocked(false, :ready), do: nil
   defp blocked(false, :sign_in_needed), do: :sign_in
   defp blocked(false, status), do: status
@@ -662,9 +669,10 @@ defmodule Apiary.ModelKeys do
   or its provider rejected its value and the key's value is the one that was rejected
   (`Apiary.ModelKeys.Rejection`). A sign-in that expires before the run's time limit ends
   is not in this condition: the time limit is the claim's to read
-  (the claim's run settings). A provider that is gone, or has no keys, is not
-  cooling, so the claim takes the run and ends it as it would without a cooldown. The
-  condition reads every key of every provider of the run.
+  (the claim's run settings). Nor is a sign-in that is renewing after a 401: the claim
+  that reads it starts its refresh once that is due. A provider that is gone, or has no
+  keys, is not cooling, so the claim takes the run and ends it as it would without a
+  cooldown. The condition reads every key of every provider of the run.
 
   With `except:`, a list of provider row ids, those providers count as cooling. A claim
   sets it to the providers whose settings check stopped earlier in that claim.

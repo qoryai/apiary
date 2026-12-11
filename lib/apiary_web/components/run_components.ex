@@ -485,9 +485,13 @@ defmodule ApiaryWeb.RunComponents do
   defp words_of("run_api_failed", _run), do: gettext("lost contact")
 
   # A paused run's gateway ended it at its model keys' limit, or as the provider refused a
-  # key while another key of the run is usable (`Apiary.Runs.Run.paused_states/0`).
+  # key that the run still has or whose sign-in is renewing
+  # (`Apiary.Runs.Run.paused_states/0`). A run whose every key the provider refused is
+  # stored failed and reads Stopped (`Apiary.Stages.StopCause.paused_condition/0`).
   defp words_of("model_key_limit", _run), do: gettext("usage limit")
-  defp words_of("model_key_switch", _run), do: gettext("access refused")
+
+  defp words_of(reason, _run) when reason in ~w(model_key_switch model_key_unauthorized),
+    do: gettext("access refused")
 
   defp words_of("run_closed", _run), do: nil
   defp words_of(code, _run), do: String.replace(code, "_", " ")

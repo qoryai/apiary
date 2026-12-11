@@ -670,8 +670,14 @@ defmodule Apiary.WorkItems.ExploreView do
       current: current,
       current_runs: current_runs(work_item, current),
       waiting: waiting || nil,
-      # Why each paused run paused, in one read for every run of the work item.
-      pauses: Pause.of(for(%{run: %{id: id, state: "paused"}} <- steps, do: id)),
+      # Why each paused run paused, in one read for every run of the work item. A run whose
+      # provider refused every model key has a reason too (`Apiary.Dispatches.Pause`).
+      pauses:
+        Pause.of(
+          for %{run: %{id: id} = run} <- steps,
+              run.state == "paused" or StopCause.refused?(run),
+              do: id
+        ),
       # Each waiting run's wait on its model keys (`Apiary.Runs.Waiting.starts_all/2`), by
       # its run of the queue's id, in one read.
       starts:
@@ -681,12 +687,19 @@ defmodule Apiary.WorkItems.ExploreView do
       stopped_by: stopped_by_all(steps),
       # The runs that stopped on a fault in Qory, which read Stopped
       # (`Apiary.Stages.StopCause.paused_all/1`), by their run of the queue's id: read only
-      # where a run exited with `harness_invalid`.
+      # where a run exited with `harness_invalid`. With them, the runs whose provider
+      # refused every model key (`Apiary.Stages.StopCause.refused?/1`).
       qory_paused:
         StopCause.paused_all(
           for %{run: %Apiary.Runs.Run{exit_reason: "harness_invalid"} = run, dispatch_run: queued} <-
                 steps,
               do: {run, queued}
+        )
+        |> MapSet.union(
+          for %{run: %Apiary.Runs.Run{} = run, dispatch_run: queued} <- steps,
+              StopCause.refused?(run),
+              into: MapSet.new(),
+              do: queued.id
         )
     }
   end

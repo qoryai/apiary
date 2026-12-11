@@ -2248,6 +2248,33 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       end
     end
 
+    test "a shared run whose every model key was refused reads stopped, line and row", %{
+      conn: conn,
+      scope: scope
+    } do
+      {work_item, run, registered} = shared_build!(scope, looped())
+      :ok = to_round_2!(run)
+
+      registered
+      |> Ecto.Changeset.change(
+        state: "failed",
+        exit_state: "failed",
+        exit_reason: "model_key_unauthorized",
+        reason: "model_key_unauthorized"
+      )
+      |> Repo.update!()
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
+
+      assert [line | rows] = fold_rows(view)
+
+      assert line ==
+               "Attempt 3 (Run #{registered.number}) · 4 workflows · round 2 of 3 · stopped"
+
+      assert List.last(rows) == "implement-changes · round 2 · stopped"
+      refute render(view) =~ "a problem in Qory"
+    end
+
     test "a shared run with no loop reads its round, and a session row no round", %{
       conn: conn,
       scope: scope

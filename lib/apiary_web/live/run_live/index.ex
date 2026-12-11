@@ -1183,11 +1183,12 @@ defmodule ApiaryWeb.RunLive.Index do
 
   # A row's run as it changed, if it did. A run that stopped on a fault in Qory keeps
   # reading Stopped (`Apiary.Stages.StopCause.run_paused?/1`), read only for a run that
-  # exited with `harness_invalid`.
+  # exited with `harness_invalid` or `model_key_unauthorized`.
   defp changed_row(nil, run), do: run
 
-  defp changed_row(%Run{exit_reason: "harness_invalid"} = changed, _run),
-    do: %{changed | qory_paused: Apiary.Stages.StopCause.run_paused?(changed)}
+  defp changed_row(%Run{exit_reason: reason} = changed, _run)
+       when reason in ~w(harness_invalid model_key_unauthorized),
+       do: %{changed | qory_paused: Apiary.Stages.StopCause.run_paused?(changed)}
 
   defp changed_row(changed, _run), do: changed
 

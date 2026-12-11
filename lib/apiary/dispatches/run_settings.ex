@@ -1053,7 +1053,8 @@ defmodule Apiary.Dispatches.RunSettings do
   # without a lock, for the run's page, which shows why the run waits
   # (`Apiary.Runs.Waiting`). Nil for a run that has no run settings, and for one whose
   # workspace or work item is gone or whose limits cannot be read: a page render never
-  # raises, and without a horizon only a sign-in that needs a new one counts.
+  # raises, and without a horizon a sign-in counts that needs a new one or is renewing
+  # after a 401, not one whose token expires.
   @spec horizon_for(DispatchRun.t(), DateTime.t()) :: DateTime.t() | nil
   def horizon_for(
         %DispatchRun{step: @step, workspace_id: workspace_id, work_item_id: id} = run,

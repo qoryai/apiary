@@ -52,8 +52,9 @@ defmodule Apiary.Dispatches do
   # `requeue_for_pause(dispatch_run, paused_until, report_wait_until)` writes, inside the
   # caller's transaction, in which the work item is locked `FOR UPDATE`, the run that
   # continues a run whose exit paused it (`Apiary.Dispatches.RunEnd`): at its model keys'
-  # limit, or with `model_key_switch`, where Forager ended a session on a key that is out
-  # while another key of the run is usable. The continuation is waiting, at the paused
+  # limit, or with `model_key_switch`, where Forager ended a session whose key the
+  # provider refused, while another key of the run is usable or the key's sign-in is
+  # renewing. The continuation is waiting, at the paused
   # run's place in its work item's process, with its `attempt` and its `of` one more each,
   # so the take in loses no attempt, its `queued_at` the paused run's, so it keeps the
   # paused run's place in the queue, `continues_id` the paused run, and
