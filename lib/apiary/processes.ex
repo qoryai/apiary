@@ -2028,8 +2028,10 @@ defmodule Apiary.Processes do
            {:ok, trial} <- held_trial(trial),
            {:ok, version} <- trial |> Ecto.Changeset.change(status: :dropped) |> Repo.update(),
            {:ok, _entry} <- record(scope, workspace, version, "drop_trial", %{}),
-           :ok <- delete_leftovers(scope, workspace),
-           :ok <- Apiary.Stages.renew_items(workspace.id) do
+           :ok <- Apiary.Stages.renew_items(workspace.id),
+           # The waiting runs of the trial are on the current version now, and keep none of
+           # its overrides.
+           :ok <- delete_leftovers(scope, workspace) do
         {:ok, version}
       end
     end)

@@ -41,10 +41,10 @@ defmodule Apiary.Dispatches.HarnessReads do
   #     `no_calls`): the claim's limit, not the host's. The run stays queued, with no
   #     failure recorded;
   #   * any other failure: the run ends at once;
-  #   * a harness repository's read that failed as those that may pass do: a run whose
-  #     harness was walked in the last 10 minutes starts at that walk's commit. An older
-  #     walk is made again after 10 minutes of such failures, and after any other failure
-  #     at once: the run starts at its commit, or ends with the walk's own reason;
+  #   * a harness repository's read that failed: a run whose harness was walked in the last
+  #     10 minutes starts at that walk's commit. An older walk is made again, after 10
+  #     minutes of failures that may pass, and at once after any other: the run starts at
+  #     its commit, or ends with the walk's own reason;
   #   * a run whose walk the claim did not read before its transaction, queued since:
   #     the run stays queued for the next claim, with no failure recorded.
   #
@@ -302,21 +302,24 @@ defmodule Apiary.Dispatches.HarnessReads do
         unread(run, walk, now)
 
       {:ok, {:failed, _failure}} ->
-        walk_again(run)
+        if walked_lately?(walk, now), do: :none, else: walk_again(run)
 
       :error ->
         :wait
     end
   end
 
-  # A read that a later one can pass. A walk of the last 10 minutes read the repository:
-  # the run starts at the commit of its pin. An older one waits, and is walked again once
-  # the reads still fail after 10 minutes.
+  # A walk of the last 10 minutes read the repository: where the claim's read fails, the
+  # run starts at the commit of the walk's pin, so a read that always fails holds no run.
+  defp walked_lately?(walk, now), do: DateTime.diff(now, walk.inserted_at) < @wait_seconds
+
+  # A read that a later one can pass. A run whose walk is older waits, and is walked again
+  # once the reads still fail after 10 minutes.
   defp unread(run, walk, now) do
     failed = {:error, {:unreadable, {:unreachable, PublicGit.request_seconds()}, nil}}
 
     cond do
-      DateTime.diff(now, walk.inserted_at) < @wait_seconds -> :none
+      walked_lately?(walk, now) -> :none
       decided(walk, {:ok, failed}, now) == :wait -> :wait
       true -> walk_again(run)
     end

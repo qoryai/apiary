@@ -1174,6 +1174,30 @@ defmodule Apiary.Dispatches.HandoverTest do
       assert %RunHarness{state: :pending} = walk!(older)
     end
 
+    test "a harness repository whose read always fails is walked again once, then sent at that walk's pin",
+         ctx do
+      %{commit: at} = repository!()
+      queued = walked!(ctx, @repository, "gone", at, ref_kind: :branch)
+      now = Dispatches.now()
+
+      Repo.update_all(from(h in RunHarness, where: h.dispatch_run_id == ^queued.id),
+        set: [inserted_at: DateTime.add(now, -20, :minute)]
+      )
+
+      # The repository has no branch `gone`.
+      assert Dispatches.claim(ctx.key, now) == {:ok, :none}
+      assert %RunHarness{state: :pending} = walk!(queued)
+
+      walk_resolved!(queued,
+        origin: :setting,
+        document: %{"extends" => %{"git" => @repository, "ref" => "gone", "stack" => "software"}},
+        pins: [%{"git" => @repository, "ref" => "gone", "at" => at}]
+      )
+
+      assert {:ok, %{run: run}} = Dispatches.claim(ctx.key, now)
+      assert run.id == queued.id
+    end
+
     test "a harness repository at a commit is sent at that commit", ctx do
       git = "https://code.example.com/acme/harness"
       commit = String.duplicate("cd", 20)
