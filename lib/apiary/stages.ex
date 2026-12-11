@@ -1406,11 +1406,32 @@ defmodule Apiary.Stages do
   # one a claim ended, whose sessions an earlier claim that lapsed kept. The number is the
   # run's, as the next-session request and the run page have it: the newest agent session
   # the run's events started, else the newest session record once retention deleted the
-  # events, else Qory Apiary's `sequence` for a run with neither. An agent hook's session
-  # takes a number with no request, so the numbers and `sequence` can differ.
+  # events, else Qory Apiary's `sequence` of the newest session whose end the run
+  # reported, for a run with neither. An agent hook's session takes a number with no
+  # request, so the numbers and `sequence` can differ. Nil too for a run that started,
+  # recorded and reported no session: it ended before its first session
+  # (`awaited_first_session?/1`).
   @doc false
   @spec ended_after_session(DispatchRun.t()) :: pos_integer | nil
-  def ended_after_session(%DispatchRun{id: id} = run) when is_binary(id) do
+  def ended_after_session(%DispatchRun{} = run) do
+    case last_session(run) do
+      {:kept, number} -> number
+      :none -> nil
+    end
+  end
+
+  # awaited_first_session?/1 says whether `run` ran, kept a session and ended before it
+  # reported or started one: its request before the first session is the only one it can
+  # have sent (`next_session/2`, session 0). `ended_after_session/1` is nil for it, as for
+  # a run that kept no session.
+  @doc false
+  @spec awaited_first_session?(DispatchRun.t()) :: boolean
+  def awaited_first_session?(%DispatchRun{} = run), do: last_session(run) == {:kept, nil}
+
+  # Whether `run` ran and kept a session, and the number of the last session it ran:
+  # `{:kept, number}`, `number` nil for a run that neither started a session in its
+  # events, has a session record nor reported a session's end; `:none` for any other run.
+  defp last_session(%DispatchRun{id: id} = run) when is_binary(id) do
     ran? =
       Repo.exists?(
         from d in Apiary.Dispatches.Dispatch,
@@ -1418,16 +1439,22 @@ defmodule Apiary.Stages do
       ) or
         Repo.exists?(from r in Run, where: r.dispatch_run_id == ^id and not is_nil(r.started_at))
 
-    # A run of a stage without `shared_run` has one entry, and no number to show.
-    if ran? and shared_stage(run) != nil do
-      case newest_session(run) do
-        %Session{sequence: sequence} -> started_session(id) || recorded_session(id) || sequence
-        nil -> nil
-      end
-    end
+    if ran? and newest_session(run) != nil,
+      do: {:kept, started_session(id) || recorded_session(id) || reported_sequence(id)},
+      else: :none
   end
 
-  def ended_after_session(%DispatchRun{}), do: nil
+  defp last_session(%DispatchRun{}), do: :none
+
+  # Qory Apiary's `sequence` of the newest session of the run of the queue `id` whose end
+  # the run reported; nil for none.
+  defp reported_sequence(id),
+    do:
+      Repo.one(
+        from s in Session,
+          where: s.dispatch_run_id == ^id and s.sequence >= 1 and not is_nil(s.forager_session),
+          select: max(s.sequence)
+      )
 
   # The number of the newest agent session that the events of the run of the queue `id`
   # started (`dev.qory.session.started` with no `bare: true`); nil for none.

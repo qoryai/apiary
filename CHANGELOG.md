@@ -35,6 +35,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `forager_session` be 0 for the stored answer (20261209120000), and add
   `artifact_versions.draft_version`, which nothing fills yet (20261209120500). They
   change no row. Rolled back, the first deletes the stored answers.
+- A run that qory closes with `next_session_failed` before its first session started
+  reads “The run stopped: Qory Apiary refused or did not answer the request to start
+  session 1.”
 <!-- /feature -->
 <!-- feature: factory -->
 - A stage of a process can have `hands_over: true`. From the first stage with it on, a

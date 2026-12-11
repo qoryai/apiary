@@ -1312,7 +1312,24 @@ defmodule Apiary.Stages.SharedRunTest do
           set: [started_at: DateTime.utc_now()]
         )
 
+      # The run started no session yet: it ended before its first session, and did not
+      # start it.
+      assert Stages.ended_after_session(run) == nil
+      assert Stages.awaited_first_session?(run)
+
+      assert Apiary.Stages.StopCause.text(run, reload(work_item)) =~
+               "The run did not start, because the work item's ticket is no longer in Qory Apiary."
+
+      # Its events start session 1. The step after it could not form the next input, so
+      # the report of session 1 was not stored.
+      registered = Repo.get_by!(Run, dispatch_run_id: run.id)
+
+      Apiary.RunEventsFixtures.events_fixture(registered, [
+        {1, "session.started", Apiary.RunEventsFixtures.session_started_data()}
+      ])
+
       assert Stages.ended_after_session(run) == 1
+      refute Stages.awaited_first_session?(run)
 
       assert Apiary.Stages.StopCause.text(run, reload(work_item)) ==
                "The work item's ticket is no longer in Qory Apiary, so the run ended after session 1.\n" <>
