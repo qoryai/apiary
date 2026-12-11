@@ -373,6 +373,19 @@ defmodule Apiary.Processes do
   def qory_workflow_names(%{choice: :qory}), do: %{}
 
   @doc """
+  qory_workflow_name/3 is the name the stack of `qory_workflows/1` declares for the
+  workflow `id` (Apiary.Harnesses.Reader.workflow_name/2), at the same commit; nil for
+  none.
+  """
+  @spec qory_workflow_name(%{choice: :qory, stack: String.t() | nil}, %Workspace{}, String.t()) ::
+          String.t() | nil
+  def qory_workflow_name(%{choice: :qory, stack: stack} = chosen, %Workspace{}, id)
+      when is_binary(stack),
+      do: Qory.workflow_name(Qory.chosen_commit(chosen), stack, id)
+
+  def qory_workflow_name(%{choice: :qory}, %Workspace{}, _id), do: nil
+
+  @doc """
   validate/1 checks `document` against the schema (`priv/schemas/process/v1.schema.json`)
   and the rules it cannot say: every stage id and every stage name once, the stage of each
   workflow entry's `return` the entry's stage or one before it, and in a loop the entry's
@@ -2452,45 +2465,20 @@ defmodule Apiary.Processes do
   end
 
   @doc """
-  workflow_names/1 is the name each workflow the workspace knows gives, by id: for a
-  workspace on the Qory harness, `qory_workflow_names/1`; the names of the workspace's
-  snapshot (`declared_snapshot/1`); and the name kept with the workflow saved on the
-  workspace's Harness page. A workflow the harness no longer lists has no name.
-  `workflow_name/2` reads it.
+  saved_workflow_names/1 is the name kept with each workflow saved on the workspace's
+  Harness page, at the workspace or a target of it, by id.
   """
-  @spec workflow_names(%Workspace{}) :: %{String.t() => String.t()}
-  def workflow_names(%Workspace{id: id, organisation_id: organisation_id} = workspace) do
-    saved =
+  @spec saved_workflow_names(%Workspace{}) :: %{String.t() => String.t()}
+  def saved_workflow_names(%Workspace{id: id, organisation_id: organisation_id}) do
+    Map.new(
       Repo.all(
         from s in Stack,
           where: s.organisation_id == ^organisation_id and s.workspace_id == ^id,
           where: not is_nil(s.workflow) and not is_nil(s.workflow_name),
           select: {s.workflow, s.workflow_name}
       )
-
-    harness =
-      case Sources.chosen(workspace) do
-        %{choice: :qory} = qory -> qory_workflow_names(qory)
-        _repository -> %{}
-      end
-
-    snapshot =
-      case declared_snapshot(workspace) do
-        %{workflow_names: names} -> names
-        nil -> %{}
-      end
-
-    saved |> Map.new() |> Map.merge(snapshot) |> Map.merge(harness)
+    )
   end
-
-  @doc """
-  workflow_name/2 is the name a person sees for the workflow `id`: its name in `names`,
-  as `workflow_names/1` gives them, else the id, for a workflow the harness no longer
-  lists.
-  """
-  @spec workflow_name(%{String.t() => String.t()}, String.t()) :: String.t()
-  def workflow_name(names, id) when is_map(names) and is_binary(id),
-    do: Map.get(names, id, id)
 
   @doc """
   declared_workflows/1 is the names of the workflows the workspace may place in a stage,

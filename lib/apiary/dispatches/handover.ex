@@ -242,7 +242,6 @@ defmodule Apiary.Dispatches.Handover do
     Gateways,
     InstanceConfig,
     Nodes,
-    Processes,
     Repo,
     Runs,
     Targets,
@@ -1397,7 +1396,7 @@ defmodule Apiary.Dispatches.Handover do
          {:resolved, {:ok, variables}} <-
            {:resolved, resolved(dispatch_run, workspace, target, own)},
          {:inputs, {:ok, inputs}} <- {:inputs, inputs.(domain)} do
-      about = about(dispatch_run, harness, work_item, Processes.workflow_names(workspace))
+      about = about(dispatch_run, harness, work_item, Apiary.Stages.workflow_names(workspace))
       :ok = About.validate(about)
 
       {:ok,
@@ -1597,7 +1596,7 @@ defmodule Apiary.Dispatches.Handover do
   # The run's kind, and for a run of a work item its work item by its public id: nothing
   # of its ticket's text. The kind is the workflow the run runs, the one its documents
   # have (`harness`, else its stage entry's), by its name in `names`
-  # (`Apiary.Processes.workflow_name/2`), which the run page shows; for a run with no
+  # (`Apiary.Stages.workflow_name/2`), which the run page shows; for a run with no
   # workflow, its step (`about_kind/3`).
   defp about(%DispatchRun{} = dispatch_run, harness, nil, names),
     do: %{"kind" => about_kind(dispatch_run, harness, names)}
@@ -1609,10 +1608,10 @@ defmodule Apiary.Dispatches.Handover do
     }
 
   defp about_kind(_dispatch_run, %{workflow: workflow}, names) when is_binary(workflow),
-    do: Processes.workflow_name(names, workflow)
+    do: Apiary.Stages.workflow_name(names, workflow)
 
   defp about_kind(%DispatchRun{workflow: workflow}, _harness, names) when is_binary(workflow),
-    do: Processes.workflow_name(names, workflow)
+    do: Apiary.Stages.workflow_name(names, workflow)
 
   defp about_kind(%DispatchRun{step: step}, _harness, _names), do: step
 

@@ -2097,16 +2097,16 @@ defmodule Apiary.Stages.StopCause do
   @doc false
   # named_detail/2 is `detail` of a shared run's check (`Apiary.Stages.shared_access/1`,
   # `Apiary.Stages.shared_models/1`) with each workflow's id replaced by its name in the
-  # workspace of `run` (`Apiary.Processes.workflow_name/2`); any other value as it is.
+  # workspace of `run` (`Apiary.Stages.workflow_name/2`); any other value as it is.
   @spec named_detail(term, term) :: term
   def named_detail(detail, %DispatchRun{workspace_id: id}) when is_tuple(detail) do
     names =
       case id && Repo.get(Workspace, id) do
-        %Workspace{} = workspace -> Processes.workflow_names(workspace)
+        %Workspace{} = workspace -> Apiary.Stages.workflow_names(workspace)
         nil -> %{}
       end
 
-    name = &Processes.workflow_name(names, &1)
+    name = &Apiary.Stages.workflow_name(names, &1)
 
     case detail do
       {:access, workflow, level, other} ->

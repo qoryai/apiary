@@ -89,7 +89,7 @@ defmodule ApiaryWeb.StagesLive.Index do
         declared: Processes.declared_workflows(workspace),
         declared_access: Processes.declared_access(workspace),
         snapshot: Processes.declared_snapshot(workspace),
-        workflow_names: Processes.workflow_names(workspace),
+        workflow_names: Apiary.Stages.workflow_names(workspace),
         harness_source: nil,
         declared_error: nil,
         types: Apiary.Artifacts.types(workspace),
@@ -158,7 +158,7 @@ defmodule ApiaryWeb.StagesLive.Index do
        declared: Processes.declared_workflows(workspace),
        declared_access: Processes.declared_access(workspace),
        snapshot: Processes.declared_snapshot(workspace),
-       workflow_names: Processes.workflow_names(workspace),
+       workflow_names: Apiary.Stages.workflow_names(workspace),
        declared_error: nil
      )
      |> refresh()}

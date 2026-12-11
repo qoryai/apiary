@@ -109,7 +109,7 @@ defmodule ApiaryWeb.StagesLive.Editor do
     case stage && Draft.loop_blocker(stage, at(at)) do
       workflow when is_binary(workflow) ->
         name =
-          Apiary.Processes.workflow_name(Map.get(socket.assigns, :workflow_names, %{}), workflow)
+          Apiary.Stages.workflow_name(Map.get(socket.assigns, :workflow_names, %{}), workflow)
 
         socket |> assign(save_errors: [Words.loop_kept(name)], notice: nil) |> refresh.()
 

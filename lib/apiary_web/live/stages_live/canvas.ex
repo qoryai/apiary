@@ -28,7 +28,7 @@ defmodule ApiaryWeb.StagesLive.Canvas do
 
   use ApiaryWeb, :html
 
-  alias Apiary.Processes
+  alias Apiary.Stages
   alias ApiaryWeb.StagesLive.Words
 
   attr :id, :string, required: true
@@ -106,7 +106,7 @@ defmodule ApiaryWeb.StagesLive.Canvas do
   # none), its lanes (`Words.card_lanes/3`), and lines, as text, with `offers`, the
   # tracks its gate offers (nil for none). `opts`: `selected`, `people`, `alerts`, `marks`
   # and `selectable`, as the component's attributes, and `names`, the name of each
-  # workflow by id (`Apiary.Processes.workflow_names/1`).
+  # workflow by id (`Stages.workflow_names/1`).
   def view(document, mode, opts \\ []) when mode in [:edit, :view] do
     people = Keyword.get(opts, :people, %{})
     alerts = Keyword.get(opts, :alerts, %{})
@@ -158,8 +158,7 @@ defmodule ApiaryWeb.StagesLive.Canvas do
     for id <- workflow_ids(stage), into: %{} do
       listed? = id in listed
 
-      {id,
-       %{listed: listed?, label: Words.mark_label(Processes.workflow_name(names, id), listed?)}}
+      {id, %{listed: listed?, label: Words.mark_label(Stages.workflow_name(names, id), listed?)}}
     end
   end
 

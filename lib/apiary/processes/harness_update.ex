@@ -97,7 +97,7 @@ defmodule Apiary.Processes.HarnessUpdate do
       `commit`, by name; for a harness repository, a second read of the source at that
       commit, none where that read fails;
     * `names`: the name each workflow gives, by id: the workspace's
-      (`Apiary.Processes.workflow_names/1`), and for the Qory harness those of the
+      (`Apiary.Stages.workflow_names/1`), and for the Qory harness those of the
       template's stack at `commit` over them;
     * `refused`: the errors of `Apiary.Processes.validate/3` with `levels` and the
       workspace's model choices (`Apiary.Processes.workspace_models/2`) for a stage with
@@ -525,11 +525,12 @@ defmodule Apiary.Processes.HarnessUpdate do
   defp names(workspace, :qory, commit, template),
     do:
       Map.merge(
-        Processes.workflow_names(workspace),
+        Apiary.Stages.workflow_names(workspace),
         Qory.workflow_names(commit, Map.get(template, :stack))
       )
 
-  defp names(workspace, :repository, _commit, _template), do: Processes.workflow_names(workspace)
+  defp names(workspace, :repository, _commit, _template),
+    do: Apiary.Stages.workflow_names(workspace)
 
   # The errors of a stage with `shared_run: true` whose workflows would run with different
   # access under `levels`, or whose model choices in the workspace do not fit one run, as a

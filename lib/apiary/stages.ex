@@ -1990,6 +1990,53 @@ defmodule Apiary.Stages do
   defp lower_level(one, other),
     do: Enum.min_by([one, other], fn level -> Enum.find_index(@levels, &(&1 == level)) end)
 
+  # workflow_names/1 is the name of each workflow the workspace knows, by id, for a page
+  # that names many: the name kept with the workflow saved on the Harness page
+  # (`Apiary.Processes.saved_workflow_names/1`), over it the names of the workspace's
+  # snapshot (`Apiary.Processes.declared_snapshot/1`), and over those, on the Qory
+  # harness, the names its stack declares (`Apiary.Processes.qory_workflow_names/1`). A
+  # workflow the harness no longer lists has none. `workflow_name/2` reads it.
+  @doc false
+  @spec workflow_names(Workspace.t()) :: %{String.t() => String.t()}
+  def workflow_names(%Workspace{} = workspace) do
+    harness =
+      case Sources.chosen(workspace) do
+        %{choice: :qory} = qory -> Processes.qory_workflow_names(qory)
+        _other -> %{}
+      end
+
+    snapshot =
+      case Processes.declared_snapshot(workspace) do
+        %{workflow_names: names} -> names
+        nil -> %{}
+      end
+
+    workspace
+    |> Processes.saved_workflow_names()
+    |> Map.merge(snapshot)
+    |> Map.merge(harness)
+  end
+
+  # workflow_name/2 is the name a page shows for `workflow`: the name the workspace's
+  # harness declares for it, the Qory harness's first
+  # (`Apiary.Processes.qory_workflow_name/3`), else `workflow` itself, for a workflow the
+  # harness no longer lists. Given the names of `workflow_names/1` in place of the
+  # workspace, it reads them. It writes nothing.
+  @doc false
+  @spec workflow_name(Workspace.t() | %{String.t() => String.t()}, String.t()) :: String.t()
+  def workflow_name(%Workspace{} = workspace, workflow) when is_binary(workflow) do
+    named =
+      case Sources.chosen(workspace) do
+        %{choice: :qory} = qory -> Processes.qory_workflow_name(qory, workspace, workflow)
+        _other -> nil
+      end
+
+    named || workflow_name(workflow_names(workspace), workflow)
+  end
+
+  def workflow_name(names, workflow) when is_map(names) and is_binary(workflow),
+    do: Map.get(names, workflow, workflow)
+
   # run_workflow/1 is the workflow a run of a stage starts, its `workflow`, with the
   # workflow model on: the name its harness walk, its documents, its time limits and its
   # model choice are read by. nil for a run the stage runner did not queue, or with the

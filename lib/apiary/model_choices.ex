@@ -177,7 +177,7 @@ defmodule Apiary.ModelChoices do
 
   @typedoc """
   A place as a refusal names it: its `level`, the `workspace`'s name, the `target`'s name
-  and the `workflow`'s name (`Apiary.Processes.workflow_name/2`).
+  and the `workflow`'s name (`Apiary.Stages.workflow_name/2`).
   """
   @type named_place :: %{
           level: ModelChoice.level(),
@@ -1910,14 +1910,14 @@ defmodule Apiary.ModelChoices do
         rows
       end
 
-    # The name each workflow gives in its workspace (`Apiary.Processes.workflow_names/1`),
+    # The name each workflow gives in its workspace (`Apiary.Stages.workflow_names/1`),
     # read once per workspace.
     names =
       for %{choice: %{workflow: workflow}, workspace_row: %Workspace{id: id} = w} <- rows,
           is_binary(workflow),
           uniq: true,
           into: %{},
-          do: {id, Apiary.Processes.workflow_names(w)}
+          do: {id, Apiary.Stages.workflow_names(w)}
 
     rows
     |> Enum.map(fn %{choice: choice} = row ->
@@ -1927,7 +1927,7 @@ defmodule Apiary.ModelChoices do
         target: row.target,
         workflow:
           choice.workflow &&
-            Apiary.Processes.workflow_name(
+            Apiary.Stages.workflow_name(
               Map.get(names, choice.workspace_id, %{}),
               choice.workflow
             )

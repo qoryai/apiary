@@ -41,7 +41,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
 
   import Ecto.Query, only: [from: 2]
 
-  alias Apiary.{Organisations, Processes, Repo, Stages}
+  alias Apiary.{Organisations, Repo, Stages}
   alias Apiary.Runs.{Preparation, Record, Run, Waiting}
   alias Apiary.Stages.Runner
   alias Apiary.WorkItems.State
@@ -77,7 +77,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   # `outside`, the box of the standalone workflows. The runs are `flow.all_runs`, as
   # `Workflow.page/2` read them, and `people` the names of the gates' members
   # (`people/2`), read here for nil. Each workflow shows its name, `flow.workflow_names`
-  # (`Apiary.Processes.workflow_names/1`), else its id.
+  # (`Stages.workflow_names/1`), else its id.
   @spec view(Apiary.Accounts.Scope.t(), struct, map, map | nil) :: map
   def view(scope, row, flow, people \\ nil) do
     document = flow.document || %{}
@@ -287,7 +287,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
 
         %{
           workflow: name,
-          name: Processes.workflow_name(names, name),
+          name: Stages.workflow_name(names, name),
           state: Atom.to_string(state),
           word: word,
           current: current != nil and current.workflow == name and standalone?.(current),
@@ -645,6 +645,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
 
         step
         |> Map.merge(%{keys: only.(keys), workflows: only.(names)})
+        |> Map.merge(Map.new(Map.take(step, [:names]), fn {key, list} -> {key, only.(list)} end))
         |> kept_returns(only)
         |> Map.delete(:shown_round)
     end

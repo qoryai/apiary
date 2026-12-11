@@ -27,7 +27,7 @@ defmodule ApiaryWeb.ActivityLive do
   use ApiaryWeb, :live_view
   on_mount {ApiaryWeb.Access, :"audit.read"}
 
-  alias Apiary.{Access, Audit, Features, Organisations, Processes}
+  alias Apiary.{Access, Audit, Features, Organisations, Stages}
   alias ApiaryWeb.Activity.{Actor, Describer}
 
   # A page past the last is said to be empty; one this far is not read at all.
@@ -427,21 +427,21 @@ defmodule ApiaryWeb.ActivityLive do
   ## One row
 
   # The workflow names of each workspace in use that an entry with a workflow is in
-  # (`Apiary.Processes.workflow_names/1`), by the workspace's id: read once per page.
+  # (`Stages.workflow_names/1`), by the workspace's id: read once per page.
   defp workflow_names(entries, workspaces) do
     for %{workspace_id: id, details: %{"workflow" => workflow}} <- entries,
         is_binary(workflow),
         workspace = workspaces[id],
         uniq: true,
         into: %{},
-        do: {id, Processes.workflow_names(workspace)}
+        do: {id, Stages.workflow_names(workspace)}
   end
 
   # An entry's details with its workflow's name in place of its id, so the describers say
-  # the name (`Apiary.Processes.workflow_name/2`); a workflow the harness no longer lists
+  # the name (`Stages.workflow_name/2`); a workflow the harness no longer lists
   # keeps its id.
   defp named_workflow(%{"workflow" => workflow} = details, names) when is_binary(workflow),
-    do: Map.put(details, "workflow", Processes.workflow_name(names, workflow))
+    do: Map.put(details, "workflow", Stages.workflow_name(names, workflow))
 
   defp named_workflow(details, _names), do: details
 

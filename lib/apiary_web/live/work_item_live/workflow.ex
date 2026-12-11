@@ -247,21 +247,21 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       ended: false,
       can_decide: can_decide,
       # The name each workflow the workspace's harness lists gives, by id
-      # (`Apiary.Processes.workflow_names/1`).
+      # (`Apiary.Stages.workflow_names/1`).
       workflow_names: names
     }
   end
 
-  # The names of the workflows of the scope's workspace (`Apiary.Processes.workflow_names/1`).
+  # The names of the workflows of the scope's workspace (`Apiary.Stages.workflow_names/1`).
   defp workflow_names(%Scope{workspace: %Apiary.Organisations.Workspace{} = workspace}),
-    do: Processes.workflow_names(workspace)
+    do: Apiary.Stages.workflow_names(workspace)
 
   defp workflow_names(_scope), do: %{}
 
   # The entry an accept starts, as `Apiary.Stages.status/2` gives it: the entry's name in
   # the process, else its workflow's id, which reads as the workflow's name.
   defp named(nil, _names), do: nil
-  defp named(entry, names), do: Processes.workflow_name(names, entry)
+  defp named(entry, names), do: Apiary.Stages.workflow_name(names, entry)
 
   # Who decides the escalation of `stage`, for a reader who may not
   # (`ApiaryWeb.WorkItemLive.StageComponents.approver_line/3`): the sentence that takes the
@@ -429,7 +429,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
         stage_id: run.stage_id,
         path: nil,
         workflow: run.workflow,
-        workflow_name: run.workflow && Processes.workflow_name(names, run.workflow),
+        workflow_name: run.workflow && Apiary.Stages.workflow_name(names, run.workflow),
         round: run.round,
         shows: shows(run, asked),
         paused: nil,
@@ -779,7 +779,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     Map.put(
       escalation,
       :entry,
-      workflow && ((named && get(named, :name)) || Processes.workflow_name(names, workflow))
+      workflow && ((named && get(named, :name)) || Apiary.Stages.workflow_name(names, workflow))
     )
   end
 

@@ -1464,7 +1464,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp stage_spend("stage_resolve", %{"how" => "accept"} = params, socket) do
     case Stages.accept_starts(socket.assigns.row) do
       %{entry: entry, run: {:run, _workflow, _stage} = run, approves: approves} ->
-        entry = entry && Processes.workflow_name(socket.assigns.flow.workflow_names, entry)
+        entry = entry && Apiary.Stages.workflow_name(socket.assigns.flow.workflow_names, entry)
         line = workflow_line(socket, run)
         # An accept that approves the stage closes the note: its ticks limit no run.
         criteria = if approves, do: [], else: socket.assigns.note_criteria
@@ -3138,7 +3138,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp sessions_of(_view, _names), do: {%{}, %{}}
 
   defp session_name(names, %{workflow: workflow}) when is_binary(workflow),
-    do: Processes.workflow_name(names, workflow)
+    do: Apiary.Stages.workflow_name(names, workflow)
 
   defp session_name(_names, _session), do: nil
 

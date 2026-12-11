@@ -310,7 +310,7 @@ defmodule ApiaryWeb.HarnessUpdateComponents do
        do:
          gettext(
            "Ask whoever keeps the harness to give %{workflow} %{other} access, or to move it to a separate stage. %{workflow} runs with %{level} access, because its harness sets %{level}.",
-           workflow: Processes.workflow_name(Map.get(update, :names, %{}), workflow),
+           workflow: Apiary.Stages.workflow_name(Map.get(update, :names, %{}), workflow),
            other: other,
            level: level
          )

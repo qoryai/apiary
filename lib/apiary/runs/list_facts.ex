@@ -12,7 +12,7 @@ defmodule Apiary.Runs.ListFacts do
   #
   #   * `workflow`: the name of the workflow the claim handed to the machine, its harness
   #     walk's `workflow`, as the workspace's harness names it
-  #     (`Apiary.Processes.workflow_name/2`), else its id, only while that walk is
+  #     (`Apiary.Stages.workflow_name/2`), else its id, only while that walk is
   #     resolved with the origin `:file`,
   #     `:setting` or `:builtin` (`Apiary.Dispatches.Handover`, the harness members); nil
   #     for every other run: a run of the step `prebuild`, which has no walk, a walk
@@ -114,14 +114,14 @@ defmodule Apiary.Runs.ListFacts do
 
     stages = stage_names(rows)
     events = events(rows)
-    names = Processes.workflow_names(workspace)
+    names = Apiary.Stages.workflow_names(workspace)
 
     Map.new(rows, fn row ->
       workflow = workflow(row)
 
       {row.run_id,
        %{
-         workflow: workflow && Processes.workflow_name(names, workflow),
+         workflow: workflow && Apiary.Stages.workflow_name(names, workflow),
          stage: stage(row, stages, workflow),
          work_item: work_item(row),
          started_by: started_by(row, stages, Map.get(events, row.work_item_id, []))

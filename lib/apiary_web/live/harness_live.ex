@@ -1162,7 +1162,7 @@ defmodule ApiaryWeb.HarnessLive do
 
   # The name the stack gives the workflow `id`, else the id.
   defp option_name(stack, id),
-    do: Apiary.Processes.workflow_name(Map.get(stack, :names, %{}), id)
+    do: Apiary.Stages.workflow_name(Map.get(stack, :names, %{}), id)
 
   defp no_workflow?(stacks), do: Enum.all?(stacks, &(&1.workflows == []))
 

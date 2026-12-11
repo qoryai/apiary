@@ -3516,7 +3516,7 @@ the Activity page's.
   owner's Delete account, is disabled and the page says why beside it.
 - The page says what the record says and infers nothing. A value the record lacks reads
   "n/a"; a key that never posted says so.
-- A workflow shows by the name its harness gives it (`Apiary.Processes.workflow_name/2`),
+- A workflow shows by the name its harness gives it (`Apiary.Stages.workflow_name/2`),
   never in the mono font. Only a workflow the harness no longer lists shows its id.
 
 ## Accessibility

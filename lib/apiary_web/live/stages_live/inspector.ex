@@ -25,7 +25,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
 
   import ApiaryWeb.PolicyComponents, only: [sect: 1]
 
-  alias Apiary.Processes
+  alias Apiary.Stages
   alias Apiary.Stages.Runner
   alias Apiary.TimeLimits
   alias ApiaryWeb.{MachineTypeWords, ModelTiers}
@@ -68,7 +68,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
   attr :names, :map,
     default: %{},
     doc:
-      "the name of each workflow by id (`Apiary.Processes.workflow_names/1`); a workflow with none shows its id"
+      "the name of each workflow by id (`Stages.workflow_names/1`); a workflow with none shows its id"
 
   attr :types, :list, required: true
   attr :members, :list, required: true
@@ -553,7 +553,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
           phx-value-loop={@remove["loop"]}
           aria-label={
             gettext("Remove %{workflow}",
-              workflow: Processes.workflow_name(@names, @entry["workflow"] || "")
+              workflow: Stages.workflow_name(@names, @entry["workflow"] || "")
             )
           }
         >
@@ -633,7 +633,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
             id={"#{@id}-missing"}
             may={@may}
             key={@missing}
-            workflow={Processes.workflow_name(@names, @entry["workflow"] || "")}
+            workflow={Stages.workflow_name(@names, @entry["workflow"] || "")}
             fallback={MachineTypeWords.fallback_name(@machine_types, @machine)}
             harness={@harness}
             from_update={@from_update}
@@ -1334,7 +1334,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
         true -> listed ++ [workflow]
       end
 
-    options = for id <- ids, do: {Processes.workflow_name(names, id), id}
+    options = for id <- ids, do: {Stages.workflow_name(names, id), id}
     if workflow in [nil, ""], do: [{"", ""} | options], else: options
   end
 

@@ -43,10 +43,11 @@ defmodule ApiaryWeb.StagesLive.Words do
   # condition skips has no lane. A stage before any such gate has one lane, with `tracks`
   # nil, of the steps that run while no track is chosen.
   #
-  # A step is a workflow, by its id (`workflow`) and its name in `names` (`name`,
-  # `Apiary.Processes.workflow_name/2`), with `returns`, the line of its return to an
-  # earlier stage, where it has one; or a loop, with its label, its workflows' ids and
-  # names and their returns (`put_loop_returns/4`). Text only. Only a condition on
+  # A step is a workflow, by its id (`workflow`) and, where it differs, its name in
+  # `names` (`name`, `Apiary.Stages.workflow_name/2`), with `returns`, the line of its
+  # return to an earlier stage, where it has one; or a loop, with its label, its
+  # workflows' ids, their names where one differs (`names`) and their returns
+  # (`put_loop_returns/4`). Text only. Only a condition on
   # a track decides a lane's steps, as `Apiary.Stages.Runner.unmet/3` reads it: a step with
   # a condition on an input is in every lane.
   @doc false
@@ -97,23 +98,33 @@ defmodule ApiaryWeb.StagesLive.Words do
             ngettext("at most %{number} round", "at most %{number} rounds", rounds,
               number: rounds
             ),
-          workflows: Enum.map(entries, &to_string(&1["workflow"])),
-          names: Enum.map(entries, &workflow_name(names, &1))
+          workflows: Enum.map(entries, &to_string(&1["workflow"]))
         }
+        |> put_names(Enum.map(entries, &workflow_name(names, &1)))
         |> put_loop_returns(entries, stage, names)
         |> put_keys(entries)
     end
   end
 
   defp step(entry, stage, doc, _track, names) do
-    %{workflow: to_string(entry["workflow"]), name: workflow_name(names, entry)}
+    %{workflow: to_string(entry["workflow"])}
+    |> put_names([workflow_name(names, entry)])
     |> put_returns(earlier_return(entry, stage, doc))
     |> put_key(entry["key"])
   end
 
+  # A step's names, `name` of a workflow and `names` of a loop's, only where one differs
+  # from its id: the card shows the id where there is none.
+  defp put_names(%{workflow: id} = step, [name]) when name != id, do: Map.put(step, :name, name)
+
+  defp put_names(%{workflows: ids} = step, names) when names != ids,
+    do: Map.put(step, :names, names)
+
+  defp put_names(step, _names), do: step
+
   # The name of an entry's workflow in `names`, else its id.
   defp workflow_name(names, entry),
-    do: Processes.workflow_name(names, to_string(entry["workflow"]))
+    do: Apiary.Stages.workflow_name(names, to_string(entry["workflow"]))
 
   defp put_key(map, key) when is_binary(key), do: Map.put(map, :key, key)
   defp put_key(map, _key), do: map
@@ -299,7 +310,7 @@ defmodule ApiaryWeb.StagesLive.Words do
   # its handover line, its description, each lane with its tracks, workflows, loops and returns, its gate and
   # the tracks it offers, each in full. A card with no workflow on any lane reads "No
   # workflow" once, as it shows it. `lanes` are the card's lanes where the page drew others
-  # than `card_lanes/2`'s, such as a work item's track alone; nil for those.
+  # than `card_lanes/3`'s, such as a work item's track alone; nil for those.
   @doc false
   def card_label(stage, people, doc \\ nil, lanes \\ nil) do
     lanes = lanes || card_lanes(stage, doc)
@@ -415,7 +426,7 @@ defmodule ApiaryWeb.StagesLive.Words do
   # with the time of that read; before the first read, that it has not been read. The
   # Qory harness is never read: `qory`, the workflows of its stack, with no time. A stack
   # with none, `core`, reads as any harness that listed none. Each workflow reads as its
-  # name in `names` (`Apiary.Processes.workflow_name/2`).
+  # name in `names` (`Apiary.Stages.workflow_name/2`).
   @doc false
   def workflows_line(snapshot, qory, names \\ %{})
 
@@ -434,7 +445,7 @@ defmodule ApiaryWeb.StagesLive.Words do
 
   def workflows_line(nil, _qory, _names), do: not_read()
 
-  defp joined(ids, names), do: Enum.map_join(ids, ", ", &Processes.workflow_name(names, &1))
+  defp joined(ids, names), do: Enum.map_join(ids, ", ", &Apiary.Stages.workflow_name(names, &1))
 
   # Before the first read of the harness: the canvas shows no marks, and no stage waits
   # for a workflow.
@@ -645,7 +656,7 @@ defmodule ApiaryWeb.StagesLive.Words do
 
   # Why a save was refused: `:forbidden`, or an error of `Apiary.Processes.validate/1`,
   # `%{path, error, detail}`, with the place in the document as JSV writes it. A workflow
-  # reads as its name in `names` (`Apiary.Processes.workflow_name/2`).
+  # reads as its name in `names` (`Apiary.Stages.workflow_name/2`).
   @doc false
   def refusal(error, doc, names \\ %{})
 
@@ -679,7 +690,7 @@ defmodule ApiaryWeb.StagesLive.Words do
       {:workflow, workflow} ->
         gettext(
           "Remove the condition on %{workflow} in %{stage}, or add an earlier stage that makes %{type}.",
-          workflow: Processes.workflow_name(names, workflow),
+          workflow: Apiary.Stages.workflow_name(names, workflow),
           stage: stage,
           type: type
         )
@@ -738,7 +749,7 @@ defmodule ApiaryWeb.StagesLive.Words do
       {:workflow, workflow} ->
         gettext(
           "Remove the condition on %{workflow} in %{stage}, or let an earlier stage offer the track %{track} at its gate.",
-          workflow: Processes.workflow_name(names, workflow),
+          workflow: Apiary.Stages.workflow_name(names, workflow),
           stage: stage,
           track: track
         )
@@ -780,7 +791,7 @@ defmodule ApiaryWeb.StagesLive.Words do
       {:workflow, workflow} ->
         gettext(
           "Keep one condition on %{workflow} in %{stage}: remove its when or its unless.",
-          workflow: Processes.workflow_name(names, workflow),
+          workflow: Apiary.Stages.workflow_name(names, workflow),
           stage: stage
         )
 
@@ -831,7 +842,7 @@ defmodule ApiaryWeb.StagesLive.Words do
       do:
         gettext(
           "Choose a model for %{workflow}. Without one, it runs on %{runtime}, and this stage's runs can start on %{provider}, which %{runtime} cannot use.",
-          workflow: Processes.workflow_name(names, workflow),
+          workflow: Apiary.Stages.workflow_name(names, workflow),
           runtime: runtime,
           provider: provider
         )
@@ -844,7 +855,7 @@ defmodule ApiaryWeb.StagesLive.Words do
     do:
       gettext(
         "Choose a model for %{first}, or remove the model choices of the later workflows. Without a model, %{first} runs on the machine's local model provider credential, so later workflows get no model provider credential.",
-        first: Processes.workflow_name(names, first)
+        first: Apiary.Stages.workflow_name(names, first)
       )
 
   def refusal(
@@ -855,7 +866,7 @@ defmodule ApiaryWeb.StagesLive.Words do
       do:
         gettext(
           "Add a model key to %{provider}, or choose a model of another provider for %{workflow}. %{provider} has no model key.",
-          workflow: Processes.workflow_name(names, workflow),
+          workflow: Apiary.Stages.workflow_name(names, workflow),
           provider: provider
         )
 
@@ -870,10 +881,10 @@ defmodule ApiaryWeb.StagesLive.Words do
       do:
         gettext(
           "Choose a model for %{workflow} that uses the %{api} API of %{provider}, as %{earlier} does, or a model of another provider. One run uses one API of each provider.",
-          workflow: Processes.workflow_name(names, workflow),
+          workflow: Apiary.Stages.workflow_name(names, workflow),
           api: api,
           provider: provider,
-          earlier: Processes.workflow_name(names, earlier)
+          earlier: Apiary.Stages.workflow_name(names, earlier)
         )
 
   # A stage with `shared_run: true` whose workflows use more than 6 model providers.
@@ -896,7 +907,7 @@ defmodule ApiaryWeb.StagesLive.Words do
       {:access, workflow, level, other} ->
         gettext(
           "Move %{workflow} to a separate stage in Workspace settings › Workflows, or ask whoever keeps the harness to give it %{other} access. %{workflow} runs with %{level} access, because its harness sets %{level}.",
-          workflow: Processes.workflow_name(names, workflow),
+          workflow: Apiary.Stages.workflow_name(names, workflow),
           level: level,
           other: other
         )
