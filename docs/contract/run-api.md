@@ -1297,16 +1297,8 @@ A run of a stage with `shared_run: true` runs the stage's workflows one after th
 sessions of one run. After each session that did not pause, qory sends this request from
 the run's host, never from a container, over the gateway's link; the gateway sends it here
 signed with its access key, as every request of the run API. The run's documents have
-`shared_run` true.
-
-The documents also have `shared_run` true for every run of a work item that has a change
-request, at any stage but Explore: an open change request that a run opened. A stage
-without `shared_run: true` still runs one workflow entry in each run: the answer after
-the run's session is the end, the run's end steps the stage, and the stage's next entry
-gets a run of its own. A change request that opens or ends during a run changes nothing
-for that run.
-
-The body, at most 4 KiB, is `next-session-request.schema.json` of the run contract:
+`shared_run` true. The body, at most 4 KiB, is `next-session-request.schema.json` of the
+run contract:
 
 ```json
 {"session": 1, "state": "succeeded", "reason": null}
@@ -1336,9 +1328,7 @@ session, with `session` 0 and `state` and `reason` null:
 - The answer is the session the claim recorded, in the body of a next session below:
   `session` 1, the `workflow` of the documents, and the settings of its entry as the
   claim kept them, with `inputs` formed at the request. Nothing steps, and the run's
-  backstop stays the claim's. For a run of a stage without `shared_run: true`, the claim
-  kept no model choice, so the answer has no `model_choice` and no
-  `model_provider_credential_name`.
+  backstop stays the claim's.
 - Qory Apiary stores the answer with the request's `base` and `base_version`. A repeat
   gets the same body, byte for byte, also after a session of the run ended. A new claim
   of a run that reported no session forgets the answer.
@@ -1350,11 +1340,8 @@ session, with `session` 0 and `state` and `reason` null:
 - A run that sends no request with `session` 0 runs as before: the documents are its
   first session.
 
-For a session that ended in a run of a stage without `shared_run: true`, Qory Apiary
-stores the report and returns `{"next": "end"}`, and steps nothing: the run's end steps
-the stage, as for a run with no `shared_run`. For a run of a stage with
-`shared_run: true`, Qory Apiary steps the stage on the session's end as on the end of a
-run of a stage that does not share its run: the open questions of the run's take in, else the newest
+Qory Apiary steps the stage on the session's end as on the end of a run of a stage that
+does not share its run: the open questions of the run's take in, else the newest
 `verdict` version the run stored after the previous step, else, for `failed` or
 `cancelled`, a run that stopped without a result. A verdict other than `escalate` from a
 `failed` or `cancelled` session does not count: the stage escalates with "The run

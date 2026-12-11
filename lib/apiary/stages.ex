@@ -630,8 +630,7 @@ defmodule Apiary.Stages do
   # session_flags/2 is what the documents of `run`, a run of the queue of a stage, have of
   # its stage and its entry (`Apiary.Dispatches.Handover`), for the access level the claim
   # computed for it (`level`, `Apiary.Runs.RunCredentials.run_access/1`): `shared_run`,
-  # true where the stage has `shared_run: true` and for every run of a work item that has
-  # a change request (`change_request_run?/1`), the rule that `next_session/2` takes
+  # true where the stage has `shared_run: true`, the rule that `next_session/2` takes
   # requests by; and `type_settings`, the type settings of the workspace's domain for the
   # run's entry (`type_settings/4`), nil for a domain whose runs have none. False and nil
   # for a run the stage runner did not queue.
@@ -654,7 +653,7 @@ defmodule Apiary.Stages do
         workspace = Repo.get!(Workspace, run.workspace_id)
 
         %{
-          shared_run: shared_stage(run) != nil or change_request_run?(run),
+          shared_run: shared_stage(run) != nil,
           type_settings:
             type_settings(workspace, Enum.at(stage["sequence"] || [], entry), nil, level)
         }
@@ -663,7 +662,7 @@ defmodule Apiary.Stages do
 
   def session_flags(%DispatchRun{}, _level), do: %{shared_run: false, type_settings: nil}
 
-  # claim_sessions!/4 keeps, at the claim of `run`, a run of the queue of a stage with
+  # claim_sessions!/3 keeps, at the claim of `run`, a run of the queue of a stage with
   # `shared_run: true` (`shared_stage/1`), what its later sessions read, inside the
   # caller's transaction, which holds the run and wrote its run record
   # (`Apiary.Dispatches.Handover`):
@@ -688,21 +687,17 @@ defmodule Apiary.Stages do
   #     with the run's workflow. The sessions of an earlier claim of the run that no
   #     report reached are replaced, as a run whose lease lapsed is claimed again.
   #
-  # A run of a stage without `shared_run` whose documents have `shared_run` true
-  # (`shared?`, as the claim formed them, `session_flags/2`: its work item has a change
-  # request) keeps the same of the one entry it runs, and its first session. Nothing for
-  # any other run.
+  # Nothing for any other run.
   @doc false
   @spec claim_sessions!(
           DispatchRun.t(),
           %{optional(String.t()) => pos_integer},
-          %{optional(String.t()) => %{String.t() => map | String.t()}},
-          boolean
+          %{optional(String.t()) => %{String.t() => map | String.t()}}
         ) :: :ok
-  def claim_sessions!(%DispatchRun{} = run, limits, models \\ %{}, shared? \\ false)
-      when is_map(limits) and is_map(models) and is_boolean(shared?) do
-    case claimed_entries(run, shared?) do
-      [] ->
+  def claim_sessions!(%DispatchRun{} = run, limits, models \\ %{})
+      when is_map(limits) and is_map(models) do
+    case shared_stage(run) && workflow_entries(shared_stage(run)) do
+      entries when entries in [nil, []] ->
         :ok
 
       entries ->
@@ -762,28 +757,6 @@ defmodule Apiary.Stages do
         )
 
         :ok
-    end
-  end
-
-  # The workflow entries whose settings the claim of `run` keeps, each `{place, entry,
-  # loop_entry}`: those of a stage with `shared_run: true`; the run's one entry for a run
-  # of any other stage whose documents have `shared_run` true (`shared?`); else none.
-  defp claimed_entries(run, shared?) do
-    case shared_stage(run) do
-      nil ->
-        if shared? and change_request_stage(run) do
-          place = session_place(run.stage_entry, run.loop_entry)
-
-          run
-          |> change_request_stage()
-          |> workflow_entries()
-          |> Enum.filter(fn {at, _entry, _loop_entry} -> at == place end)
-        else
-          []
-        end
-
-      stage ->
-        workflow_entries(stage)
     end
   end
 
@@ -952,38 +925,6 @@ defmodule Apiary.Stages do
 
   defp shared_stage(%DispatchRun{}), do: nil
 
-  # Whether the work item of `run`, a run of the queue of a stage other than Explore, has
-  # a change request: an open one that a run opened (`Apiary.ChangeRequests`). The
-  # documents of such a run have `shared_run` true whatever its stage (`session_flags/2`):
-  # it sends the request before its first session and after each session
-  # (`next_session/2`). At a stage without `shared_run`, the run still runs one entry of
-  # the stage, and the stage's next entry gets a run of today.
-  defp change_request_run?(%DispatchRun{work_item_id: work_item_id} = run) do
-    change_request_stage(run) != nil and
-      Repo.exists?(
-        from c in Apiary.ChangeRequests.ChangeRequest,
-          where: c.work_item_id == ^work_item_id and c.origin == :run and c.state == :open
-      )
-  end
-
-  # The stage of `run`, a run of the queue that the stage runner queued for a workflow
-  # entry of a stage other than Explore; nil for any other run.
-  defp change_request_stage(
-         %DispatchRun{
-           step: "workflow",
-           work_item_id: work_item_id,
-           stage_id: stage_id,
-           process_version_id: version_id,
-           stage_entry: entry
-         } = run
-       )
-       when is_binary(work_item_id) and is_binary(stage_id) and is_binary(version_id) and
-              is_integer(entry) do
-    if not explore_run?(run), do: Processes.stage(Processes.get_version!(version_id), stage_id)
-  end
-
-  defp change_request_stage(%DispatchRun{}), do: nil
-
   # next_session/2 steps the stage runner on the end of a session of `run`, a run of the
   # queue (or its id) of a stage with `shared_run: true` (`Apiary.Processes.shared_run?/1`),
   # whose entries run as sessions of that one run, and records the session
@@ -1016,9 +957,7 @@ defmodule Apiary.Stages do
   # A `report` with `session` 0, and `state` and `reason` nil, is the request before the
   # first session: its result is `{:session, first}`, the session the claim recorded, and
   # nothing steps (`first_session/5`). A `report` may have `draft_version`, `base` and
-  # `base_version`, which are kept with the session. For a run of a stage without
-  # `shared_run` whose work item has a change request, the result of a session's end is
-  # `:end`, and nothing steps (`entry_ended/2`).
+  # `base_version`, which are kept with the session.
   #
   # The step is recorded with its result, and a repeat for the same `session` returns
   # that result and steps nothing. A step that queues the next session moves the run's
@@ -1026,7 +965,7 @@ defmodule Apiary.Stages do
   # and margin, under the work item's lock (`Apiary.Dispatches.RunEnd.extend/3`).
   # Errors, with nothing written:
   # `{:error, :not_found}` for an unknown run, a run the stage runner did not queue, and a
-  # run that no claim kept sessions for (`claim_sessions!/4`): one of a stage without
+  # run that no claim kept sessions for (`claim_sessions!/3`): one of a stage without
   # `shared_run` whose work item had no change request;
   # `{:error, :invalid_request}` for a report of another form;
   # `{:error, :run_ended}` for a run that ended, that the stage no longer runs, whose work
@@ -1085,7 +1024,7 @@ defmodule Apiary.Stages do
   # next_session_check/1 runs the checks of the run of a next-session request of `run`, a
   # run of the queue (or its id), which come before its body is read, in the run
   # contract's order: `{:error, :not_found}` for an unknown run, a run the stage runner did
-  # not queue, and a run that no claim kept sessions for (`claim_sessions!/4`);
+  # not queue, and a run that no claim kept sessions for (`claim_sessions!/3`);
   # then `{:error, :run_ended}` or `{:error, :run_cancelled}` for a run that ended or that
   # a member cancelled; then `{:error, :run_ended, newest}` for a run whose stage no
   # longer runs it or whose last step returned `:end`. `newest` is the number of the newest
@@ -1137,7 +1076,6 @@ defmodule Apiary.Stages do
          {:ok, pending} <- pending_session(pending, work_item, stage) do
       cond do
         number == 0 -> first_session(work_item, run, settings, pending, report)
-        shared_stage(run) == nil -> entry_ended(pending, report)
         true -> stage_step(work_item, run, {version, stage}, settings, pending, report)
       end
     else
@@ -1173,16 +1111,6 @@ defmodule Apiary.Stages do
 
       {:ok, %{result: response(stored)}}
     end
-  end
-
-  # The end of the session of a run of a stage without `shared_run`, whose documents have
-  # `shared_run` true for its work item's change request (`change_request_run?/1`): the
-  # run ran its one entry, so the answer is the end, and the stage's next entry gets a run
-  # of today. The report is kept and nothing steps: the run's end steps the stage
-  # (`run_ended/2`), so the row has no `response`.
-  defp entry_ended(pending, report) do
-    pending |> Ecto.Changeset.change(reported(report)) |> Repo.update!()
-    {:ok, %{result: :end}}
   end
 
   defp stage_step(work_item, run, {version, stage}, settings, pending, report) do
@@ -1238,12 +1166,12 @@ defmodule Apiary.Stages do
     ]
   end
 
-  # The run of the queue `id`, once a claim kept sessions for it (`claim_sessions!/4`): a
-  # run of a stage with `shared_run: true`, or of a work item with a change request.
+  # The run of the queue `id`, once a claim kept sessions for it (`claim_sessions!/3`): a
+  # run of a stage with `shared_run: true`.
   defp session_run(id) do
     with {:ok, id} <- Ecto.UUID.cast(id),
          %DispatchRun{} = run <- Repo.get(DispatchRun, id),
-         %{} <- shared_stage(run) || change_request_stage(run) do
+         %{} <- shared_stage(run) do
       {:ok, run}
     else
       _other -> {:error, :not_found}
@@ -1485,8 +1413,7 @@ defmodule Apiary.Stages do
   # session recorded is one that no claim registered. The request before the first
   # session, `number` 0, gets the answer it got before (`first`, `first_answer/1`); with
   # none, it is a mismatch once the run reported a session, else it steps on the claim's
-  # session. The stored result of a session whose end stepped nothing is the end
-  # (`entry_ended/2`).
+  # session.
   defp reported(sessions, number, first) do
     newest = newest_reported(sessions)
 
@@ -1495,7 +1422,7 @@ defmodule Apiary.Stages do
         {:stored, first.response}
 
       newest && number == newest.forager_session ->
-        {:stored, newest.response || %{"next" => "end"}}
+        {:stored, newest.response}
 
       newest && number < newest.forager_session ->
         {:error, :session_mismatch}
@@ -4323,8 +4250,7 @@ defmodule Apiary.Stages do
 
   # The `rows` of the runs of a stage with `shared_run: true` (`shared_stage/1`), `run`
   # giving a row's run of the queue: the sessions that the pages and the stage's counts
-  # read. A run of any other stage has rows only for its next-session requests
-  # (`change_request_run?/1`), and reads as a run with no sessions.
+  # read. A run of any other stage reads as a run with no sessions.
   defp of_shared_stages(rows, run) do
     {kept, _shared} =
       Enum.reduce(rows, {[], %{}}, fn row, {kept, shared} ->

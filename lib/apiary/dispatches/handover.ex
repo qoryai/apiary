@@ -163,9 +163,7 @@ defmodule Apiary.Dispatches.Handover do
   # `type_settings`, the type settings of the workspace's domain, where the domain has
   # type settings. For a run of a stage with `shared_run: true`, the claim keeps the settings
   # of each entry of the stage on the run it registers and writes the run's first session
-  # (`Apiary.Stages.claim_sessions!/4`), which each later session reads; for a run of any
-  # other stage whose documents have `shared_run` true, as its work item has a change
-  # request, it keeps the same of the run's one entry. Its input is
+  # (`Apiary.Stages.claim_sessions!/3`), which each later session reads. Its input is
   # formed with the name of the workspace's domain (`Apiary.Lingo.Domain.name/1`) and the
   # run's target, or none for an explore run whose work item has none, and takes what the
   # rest of the run's documents leave of their limit: it leaves out its oldest comments
@@ -491,8 +489,7 @@ defmodule Apiary.Dispatches.Handover do
             Apiary.Stages.claim_sessions!(
               locked.run,
               time_limits(locked),
-              session_models(formed),
-              shared_run?(formed)
+              session_models(formed)
             )
 
           lifetime = keep_lifetime(locked)
@@ -1071,10 +1068,6 @@ defmodule Apiary.Dispatches.Handover do
   # The runtimes and models of the later sessions of a shared run as the claim formed
   # them (`RunSettings.build/2`): every shared run has them; none for a run with no run
   # settings.
-  # Whether the documents the claim formed have `shared_run` true (`session_members/3`).
-  defp shared_run?(%{answer: answer}),
-    do: List.keymember?(Map.get(answer, :session, []), "shared_run", 0)
-
   defp session_models(%{settings: %{sessions: sessions}}), do: sessions
   defp session_models(_formed), do: %{}
 

@@ -2894,20 +2894,6 @@ defmodule Apiary.Stages.SharedRunTest do
        Stages.newest_session(run).sequence}
     end
 
-    # A work item at Build, whose stage has no `shared_run`, with a change request, and
-    # its run of Build claimed as its documents say.
-    defp at_build_with_change_request!(scope) do
-      passed = fn run, _registered -> verdict!(run, "passed") end
-      work_item = scope |> taken_in_fixture() |> end_run!(passed)
-      change_request = Apiary.DeliveryFixtures.change_request_fixture(work_item)
-      run = newest_run(work_item)
-      walk!(run, :read)
-      assert %{shared_run: true} = Stages.session_flags(run, :read)
-      registered = Apiary.RunEventsFixtures.run_fixture(scope, %{dispatch_run_id: run.id})
-      {:ok, :ok} = Repo.transact(fn -> {:ok, Stages.claim_sessions!(run, %{}, %{}, true)} end)
-      {work_item, run, change_request, registered}
-    end
-
     test "answers the session the claim recorded, keeps the answer for a repeat, and steps nothing",
          %{scope: scope} do
       save!(scope, [build(workflows(~w(plan-the-build write-acceptance-checks)))])
@@ -3038,106 +3024,6 @@ defmodule Apiary.Stages.SharedRunTest do
 
       assert {[], nil} = Stages.sweep(DateTime.utc_now(), nil)
       assert %WorkItem{stage_state: :running} = reload(work_item)
-    end
-  end
-
-  describe "a run of a work item with a change request, at a stage without shared_run" do
-    setup %{scope: scope} do
-      save_after_plan!(
-        scope,
-        stage(@build, "Build", workflows(~w(plan-the-build write-acceptance-checks)))
-      )
-
-      :ok
-    end
-
-    test "has shared_run in its documents, but not without a change request or in Explore", %{
-      scope: scope
-    } do
-      work_item = taken_in_fixture(scope)
-      explore = newest_run(work_item)
-
-      Apiary.DeliveryFixtures.change_request_fixture(work_item,
-        state: :closed,
-        ended_at: DateTime.utc_now()
-      )
-
-      assert %{shared_run: false} = Stages.session_flags(explore, :read)
-      Apiary.DeliveryFixtures.change_request_fixture(work_item)
-      assert %{shared_run: false} = Stages.session_flags(explore, :read)
-
-      {_work_item, run} = at_build!(scope)
-      assert %{shared_run: false} = Stages.session_flags(run, :read)
-      assert sessions(run) == []
-      assert report(run, 1) == {:error, :not_found}
-      assert before_first(run) == {:error, :not_found}
-    end
-
-    test "runs one entry in each run, whether or not the run sends the request before the first session",
-         %{scope: scope} do
-      for new? <- [false, true] do
-        {work_item, run, change_request, registered} = at_build_with_change_request!(scope)
-
-        # The claim keeps the run's one entry, and no model of a later session.
-        assert %{"0" => %{"workflow" => "plan-the-build"} = kept} = session_settings(run)
-        assert map_size(session_settings(run)) == 1
-        refute Map.has_key?(kept, "model_choice")
-
-        if new? do
-          assert {:session, %{session: 1, workflow: "plan-the-build"} = first} =
-                   before_first(run, %{base: "merged", base_version: @base_version})
-
-          assert first.time_limit_minutes == kept["time_limit_minutes"]
-          assert before_first(run) == {:session, first}
-        end
-
-        # The change request closes during the run: the run's requests go on.
-        change_request
-        |> Ecto.Changeset.change(state: :closed, ended_at: DateTime.utc_now())
-        |> Repo.update!()
-
-        # The session's end is the end of the run, and steps nothing.
-        :ok = verdict!(run, "passed")
-
-        assert Stages.next_session(run, %{
-                 session: 1,
-                 state: "succeeded",
-                 reason: nil,
-                 draft_version: "0123456789abcdef0123456789abcdef01234567",
-                 base: "current",
-                 base_version: @base_version
-               }) == :end
-
-        assert report(run, 1) == :end
-        assert report(run, 2) == {:error, :run_ended}
-        assert Stages.next_session_check(run) == {:error, :run_ended, 1}
-        assert %WorkItem{stage_state: :running, stage_entry: 0} = reload(work_item)
-
-        assert %Session{
-                 sequence: 1,
-                 forager_session: 1,
-                 state: "succeeded",
-                 response: nil,
-                 verdict_number: nil,
-                 draft_version: "0123456789abcdef0123456789abcdef01234567",
-                 base: "current"
-               } = List.last(sessions(run))
-
-        # No page or count reads a session of the run.
-        assert Stages.run_sessions([registered.public_id]) == %{}
-        assert Stages.ended_after_session(Repo.reload!(run)) == nil
-
-        # The run's end steps the stage as today: the next entry gets a run.
-        work_item = end_run!(work_item, nil)
-        assert %WorkItem{stage_state: :running, stage_entry: 1} = work_item
-
-        assert [_plan, %DispatchRun{id: id}, %DispatchRun{workflow: "write-acceptance-checks"}] =
-                 runs(work_item)
-
-        assert id == run.id
-        assert escalations(work_item) == []
-        assert Stages.run_sessions([registered.public_id]) == %{}
-      end
     end
   end
 end
