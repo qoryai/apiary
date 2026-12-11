@@ -814,6 +814,13 @@ test("the box of the standalone workflows draws its title, each workflow with it
   for (const word of ["Standalone workflows", "triage-review", "Passed", "Ran 1 time", "Run 10 · round 1"])
     assert.ok(all.includes(word), word)
   assert.equal(find(card, node => node.type === "a").props.href, ran.path)
+
+  // A workflow with a name shows it in place of its id.
+  const [item] = executions.outside.workflows
+  const named = layout({...executions, outside: {...executions.outside, workflows: [{...item, name: "Sort feedback"}]}})
+  const shown = texts(outsideCard(h, {data: named.nodes.find(node => node.type === "outside").data}))
+  assert.ok(shown.includes("Sort feedback"))
+  assert.ok(!shown.includes("triage-review"))
 })
 
 test("each workflow's state line adds to a card's estimated height", () => {
@@ -892,4 +899,33 @@ test("a canvas with data-follow draws each new data-view once; one without ignor
   canvas.follow(settings)
   assert.equal(drawn.length, 1)
   assert.deepEqual(settings.view, {stages: []})
+})
+
+test("a workflow's name, and each of a loop's, reach the card, which shows the name in place of the id", () => {
+  const named = {
+    ...view,
+    stages: [
+      {
+        ...view.stages[1],
+        lanes: oneLane([
+          {workflow: "plan-it", name: "Plan it"},
+          {loop: "at most 2 rounds", workflows: ["make-it", "check-it"], names: ["Make it", "Check it"]},
+        ]),
+      },
+    ],
+  }
+  const [stage] = stages(named)
+  assert.deepEqual(stage.data.lanes[0].sequence, [
+    {workflow: "plan-it", name: "Plan it"},
+    {loop: "at most 2 rounds", workflows: ["make-it", "check-it"], names: ["Make it", "Check it"]},
+  ])
+
+  const card = drawn(stage.data)
+  const shown = texts(card)
+  for (const name of ["Plan it", "Make it", "Check it"]) assert.ok(shown.includes(name), name)
+  for (const id of ["plan-it", "make-it", "check-it"]) assert.ok(!shown.includes(id), id)
+
+  // A loop's names that do not match its workflows are dropped: the card shows the ids.
+  const odd = {...named, stages: [{...named.stages[0], lanes: oneLane([{loop: "x", workflows: ["a"], names: []}])}]}
+  assert.deepEqual(stages(odd)[0].data.lanes[0].sequence, [{loop: "x", workflows: ["a"]}])
 })
