@@ -1831,7 +1831,7 @@ defmodule Apiary.Processes do
   composes: the one kept at its claim, else the one of its process version
   (`harness_template/1`). Nil for none.
   """
-  @spec run_record(DispatchRun.t()) :: map | nil
+  @spec run_record(%DispatchRun{}) :: map | nil
   def run_record(%DispatchRun{harness_record: %{} = record}), do: record
   def run_record(%DispatchRun{process_version_id: id}), do: harness_template(id)
 
