@@ -154,12 +154,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the server too. A type that an older process version in use marks `deliver` stays
   locked. A run cannot withdraw a name of a type that its harness or the workspace's
   current process version marks `deliver`: the run API returns `422`
-  `type_not_withdrawable`. No version saved earlier is changed: a version saved before this change has `submit` and no
-  delivered entries in its template record, so it locks no type. A type is locked only
-  by a version saved later from a template whose entry of that type has `deliver`. A
-  run's version of a delivered type is checked against the `json_schema` of the type's
-  entry in the run's harness, not against the workspace's type, so two runs on two
-  harness versions each use their version's schema.
+  `type_not_withdrawable`. No version saved earlier is changed: a version saved before
+  this change has `submit` and no delivered entries in its template record, so it locks
+  no type. A type is locked only by a version saved later from a template whose entry of
+  that type has `deliver`. A run's version of a delivered type is checked against the
+  `json_schema` of the type's entry in the run's harness, not against the workspace's
+  type, so two runs on two harness versions each use their version's schema.
 - The JSON Schema of a custom structured type may refer to the primitives of the harness,
   `https://qory.dev/contracts/harness/v1/primitives.schema.json#/$defs/<name>`, as the
   type `pull-request` of the Qory harness does. Qory Apiary keeps a copy of qory's
@@ -4057,14 +4057,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   in place when the panel beside the canvas is longer than the window: only the canvas and
   the panel scroll. Before, the window scrolled the page up and showed an empty area below.
 - A run's version of a custom structured type that the harness defines with a JSON Schema
-  is checked against the schema in the run's harness, as a delivered type's is. Before, every run was checked
-  against the workspace's type, which Update from harness does not change, so a run's
-  version of the new shape was refused. On the Artifact types page such a type shows Set
-  by the harness and has no Edit and no Delete. A type made on that page is checked
-  against its row and can be edited, as before. Under the table, one line covers every
-  type the harness sets, with a link to Harness settings: "Set by the harness. To change
-  it, change the harness, then use Update from harness." Before, the page showed a line
-  for each such type.
+  is checked against the schema in the run's harness, as a delivered type's is. Before,
+  every run was checked against the workspace's type, which Update from harness does not
+  change, so a run's version of the new shape was refused. On the Artifact types page
+  such a type shows Set by the harness and has no Edit and no Delete. A type made on
+  that page is checked against its row and can be edited, as before. Under the table,
+  one line covers every type the harness sets, with a link to Harness settings: "Set by
+  the harness. To change it, change the harness, then use Update from harness." Before,
+  the page showed a line for each such type.
 - A version or a verdict that a session of a shared run sent, and that arrived after the
   run's next session started, has the workflow of the session that sent it.
 - A failed output check that starts a loop again counts as that loop's next round, so two
@@ -4935,9 +4935,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   keep the workspace's policy.
 - `workspaces` (20261108140000): a nullable column `keep_process_latest`, the switch
   Keep the process at the latest. Empty means on, and off where the first process version
-  is a version of the workspace type that an instance admin saved. The migration sets it off for each
-  workspace whose current process version a person saved, and for each workspace whose
-  first process version an instance admin saved, and changes no other row.
+  is a version of the workspace type that an instance admin saved. The migration sets it
+  off for each workspace whose current process version a person saved, and for each
+  workspace whose first process version an instance admin saved, and changes no other
+  row.
 - `dispatches` (20261108130000): a nullable column `late_machine_at`, the last time a
   machine showed up for a claim that takes none. It changes no row.
 - `runs` (20261108120100): an index in the order of the run list, `GET /v1/runs`, built
