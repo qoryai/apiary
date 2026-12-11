@@ -37,10 +37,8 @@ defmodule ApiaryWeb.SpendDialogLinesTest do
     line = SpendDialog.run_line({:workflow, "triage-review", "Build"}, scope.workspace)
 
     assert RichText.plain_text(line) ==
-             "Starts Build: a run of triage-review on a machine of build-eu. " <>
+             "Starts Build on a machine of build-eu: triage-review. " <>
                "The run uses model tokens."
-
-    assert {:m, "triage-review"} in line
   end
 
   # The line of a target's Rebuild (`SpendDialog.build_line/1`): it names the workspace

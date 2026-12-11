@@ -1609,7 +1609,12 @@ defmodule Apiary.Stacks.SourcesTest do
       assert stored.harness ==
                "extends:\n  git: \"#{@harness}\"\n  ref: \"HEAD\"\n  stack: \"triage\"\n"
 
-      assert Sources.current(ctx.scope.workspace) == %{workflow: "triage", base: ctx.base}
+      assert Sources.current(ctx.scope.workspace) == %{
+               workflow: "triage",
+               name: "triage",
+               base: ctx.base
+             }
+
       assert Stacks.workflow_for(ctx.scope.workspace, nil) == "triage"
 
       # With no choice, the walk takes the Qory harness, not the row's document.

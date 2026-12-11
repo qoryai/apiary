@@ -1594,11 +1594,11 @@ defmodule Apiary.ProcessesTest do
                workflow_names: %{"implement" => "Implement plan"}
              } = Processes.declared_snapshot(scope.workspace)
 
-      assert Processes.workflow_names(scope.workspace) == %{"implement" => "Implement plan"}
+      assert Apiary.Stages.workflow_names(scope.workspace) == %{"implement" => "Implement plan"}
 
       # A read that no longer lists a workflow drops its name.
       :ok = Processes.record_declared(scope.workspace, ["review"])
-      assert Processes.workflow_names(scope.workspace) == %{}
+      assert Apiary.Stages.workflow_names(scope.workspace) == %{}
     end
 
     test "a snapshot kept before the levels were has no level for its names" do
@@ -1639,11 +1639,11 @@ defmodule Apiary.ProcessesTest do
           "gone" => %{access: :read, name: "Gone"}
         })
 
-      names = Processes.workflow_names(scope.workspace)
+      names = Apiary.Stages.workflow_names(scope.workspace)
       assert names == %{"explore-a-ticket" => "Analyze request", "gone" => "Gone"}
-      assert Processes.workflow_name(names, "explore-a-ticket") == "Analyze request"
+      assert Apiary.Stages.workflow_name(names, "explore-a-ticket") == "Analyze request"
       # A workflow the harness no longer lists keeps its id.
-      assert Processes.workflow_name(names, "unlisted") == "unlisted"
+      assert Apiary.Stages.workflow_name(names, "unlisted") == "unlisted"
     end
 
     test "on the Qory harness come from the stack the workspace recorded, not the definition's" do

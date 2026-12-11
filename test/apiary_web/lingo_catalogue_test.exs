@@ -50,7 +50,7 @@ defmodule ApiaryWeb.LingoCatalogueTest do
     "Read the inputs below, then approve.",
     "Reference",
     "Revisions",
-    "Runs %{entry} again with your note. Use it when the run changed more than the work item asks.",
+    "%{entry} runs again with your note. Use it when the run changed more than the work item asks.",
     "Set a version that exists in the workspace's harness settings. %{url} has no %{ref}.",
     "Set a version that exists. %{url} has no tag or version %{ref}.",
     "Set a version that exists. %{url} has no version %{ref}.",

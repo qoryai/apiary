@@ -3167,7 +3167,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       for {cause, detail, body} <- [
             {:model_choice_missing, missing,
-             "Choose a model for workflow write-acceptance-checks. Without one it runs on Claude Code, and this stage's runs can start on Storefront keys, which Claude Code cannot use."},
+             "Choose a model for write-acceptance-checks. Without one, it runs on Claude Code, and this stage's runs can start on Storefront keys, which Claude Code cannot use."},
             {:model_choice_missing, nil, missing_again},
             {:model_choice_missing, too_many, missing_again},
             {:too_many_providers, too_many,
@@ -3209,11 +3209,11 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       for {detail, body} <- [
             {machine,
-             "Choose a model for workflow plan-the-build, or remove the model choices of the later workflows. Without a model, plan-the-build runs on the machine's local model provider credential, so later workflows get no model provider credential."},
+             "Choose a model for plan-the-build, or remove the model choices of the later workflows. Without a model, plan-the-build runs on the machine's local model provider credential, so later workflows get no model provider credential."},
             {no_key,
-             "Add a model key to Checkout keys, or choose a model of another provider for workflow write-acceptance-checks. Checkout keys has no model key."},
+             "Add a model key to Checkout keys, or choose a model of another provider for write-acceptance-checks. Checkout keys has no model key."},
             {other_api,
-             "Choose a model for workflow write-acceptance-checks that uses the Anthropic Messages API of Northwind keys, as workflow plan-the-build does, or a model of another provider. One run uses one API of each provider."},
+             "Choose a model for write-acceptance-checks that uses the Anthropic Messages API of Northwind keys, as plan-the-build does, or a model of another provider. One run uses one API of each provider."},
             {nil, again},
             {{:too_many_providers, 7, for(n <- 1..7, do: "Northwind #{n}")}, again}
           ] do
