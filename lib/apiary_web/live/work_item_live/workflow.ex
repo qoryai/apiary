@@ -1193,14 +1193,36 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     with :ok <- Access.authorize(scope, :"gate.approve", row),
          {:ok, action} <- checked(action, page) do
       case action do
-        {:approve, note} -> Stages.approve(scope, row, note, expect)
-        {:approve, note, track} -> Stages.approve(scope, row, note, [track: track] ++ expect)
-        {:request_changes, note, av} -> Stages.request_changes(scope, row, note, av, expect)
-        {:resolve, how, note} -> Stages.resolve_escalation(scope, row, how, note, expect)
-        {:move, stage_id, note} -> Stages.move(scope, row, stage_id, note, expect)
+        {:approve, note} ->
+          Stages.approve(scope, row, note, expect)
+
+        {:approve, note, track} ->
+          Stages.approve(scope, row, note, [track: track] ++ expect)
+
+        {:request_changes, note, av} ->
+          Stages.request_changes(scope, row, note, av, expect)
+
+        {:resolve, :accept, note} ->
+          Stages.resolve_escalation(
+            scope,
+            row,
+            :accept,
+            note,
+            expect ++ [start: shown_start(page)]
+          )
+
+        {:resolve, how, note} ->
+          Stages.resolve_escalation(scope, row, how, note, expect)
+
+        {:move, stage_id, note} ->
+          Stages.move(scope, row, stage_id, note, expect)
       end
     end
   end
+
+  # What the card's accept button said it starts, nil for Accept as it is.
+  defp shown_start(%{escalation: %{start: start}}), do: start
+  defp shown_start(_page), do: nil
 
   # An action the page offered: a move back only to an earlier stage, a Request changes
   # only about a version at the gate.

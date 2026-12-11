@@ -313,4 +313,26 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
 
     assert {:running, 3, 0, "implement-changes", _round} = place(work_item)
   end
+
+  test "an accept whose card named another start changes nothing", %{scope: scope} do
+    work_item = escalated!(scope)
+    before = newest_run(work_item)
+
+    assert {:error, :stage_changed} =
+             Stages.resolve_escalation(scope, reload(work_item), :accept, nil,
+               expect_stage: @build,
+               start: "write-acceptance-checks"
+             )
+
+    assert newest_run(work_item).id == before.id
+    assert {:escalated, 2, nil, "write-acceptance-checks", _round} = place(work_item)
+
+    assert {:ok, _work_item} =
+             Stages.resolve_escalation(scope, reload(work_item), :accept, nil,
+               expect_stage: @build,
+               start: "implement-changes"
+             )
+
+    assert %DispatchRun{workflow: "implement-changes"} = newest_run(work_item)
+  end
 end

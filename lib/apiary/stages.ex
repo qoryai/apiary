@@ -226,9 +226,16 @@ defmodule Apiary.Stages do
   required. An action on a work item that is no longer in that stage, or that names
   none, changes nothing and returns `{:error, :stage_changed}`. `track` is the id of the
   track an approval chooses (`approve/4`, `confirmed/3`); nil, or no `track`, for the
-  default.
+  default. `start` is what the card's accept said it starts (`accept_entry` of
+  `status/2`, nil for Accept as it is): an accept that would start another entry now is
+  refused with `{:error, :stage_changed}` (`resolve_escalation/5`).
   """
-  @type expect :: [expect_stage: String.t(), track: String.t() | nil, criteria: [String.t()]]
+  @type expect :: [
+          expect_stage: String.t(),
+          track: String.t() | nil,
+          criteria: [String.t()],
+          start: String.t() | nil
+        ]
 
   # on?/0 is whether the workflow model is on for the instance.
   @doc false
@@ -2618,6 +2625,7 @@ defmodule Apiary.Stages do
              {:ok, criteria} <-
                escalation_criteria(work_item, note, opts, version, stage, escalation, resolution),
              escalation = %{escalation | criteria: criteria},
+             :ok <- shown_start(work_item, resolution, opts),
              :ok <- resolution_checks(work_item, version, stage, resolution),
              :ok <- accept_findings(scope, work_item, stage, resolution),
              {:ok, work_item} <-
@@ -2709,6 +2717,20 @@ defmodule Apiary.Stages do
     do: Findings.accept_open(work_item, stage["id"], scope.user.id)
 
   defp accept_findings(_scope, _work_item, _stage, _resolution), do: :ok
+
+  # An accept starts only what the person's card said it starts (`start`: the entry, nil
+  # for Accept as it is), read now under the work item's lock as the card reads it
+  # (`status/2`); else nothing changes and the page reads the stage again.
+  defp shown_start(work_item, :accept, opts) do
+    with {:ok, shown} <- Keyword.fetch(opts, :start),
+         %{accept_entry: now} when now != shown <- status(work_item) do
+      {:error, :stage_changed}
+    else
+      _same -> :ok
+    end
+  end
+
+  defp shown_start(_work_item, _resolution, _opts), do: :ok
 
   # An accept passes the stage, so it is refused while the stage owns an open blocking
   # finding. One that passes a gate `none` is the approval, recorded with the member
