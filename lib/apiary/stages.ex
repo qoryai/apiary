@@ -1135,7 +1135,7 @@ defmodule Apiary.Stages do
   # request, which sends the merged base, is not refused as `base_changed`.
   defp merged_base(work_item, run, %{base: "merged", base_version: base})
        when is_binary(base) do
-    target_id = Apiary.Runs.Target.dispatched_id(run.workspace_id, run.id)
+    target_id = Apiary.Runs.Target.dispatched_id(work_item.workspace_id, run.id)
     Apiary.Findings.replace_base(work_item, target_id, base)
   end
 

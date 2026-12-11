@@ -98,7 +98,7 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
               {"state", text(get(status, :state))},
               {"criteria_locked", Boundary.criteria_locked?(document, stage_id)}
             ])},
-           {"stages", stage_ids(document)},
+           {"stages", stage_ids(dispatch_run.process_version_id && document)},
            {"inputs", Enum.map(Boundary.inputs(work_item, dispatch_run) || [], &input/1)},
            {"outputs", Enum.map(get(status, :outputs) || [], &output/1)},
            {"verdict", verdict},

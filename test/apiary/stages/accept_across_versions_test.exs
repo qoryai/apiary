@@ -188,14 +188,39 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
   test "a run that waits beside a stage that waits for a person does not move the work item",
        %{scope: scope} do
     work_item = escalated!(scope, false)
+    waiting = newest_run(work_item)
     assert accept_entry(work_item) == "implement-changes"
 
-    save!(scope, sequence_b())
-    # The work item keeps its place; only the waiting run moved.
+    version_b = save!(scope, sequence_b())
+    # The work item keeps its place; only the waiting run moved, to B's place of its
+    # workflow.
     assert {:escalated, 2, nil, "write-acceptance-checks", _round} = place(work_item)
+
+    assert %DispatchRun{state: :waiting, stage_entry: 1, loop_entry: 0} =
+             renewed = Repo.get!(DispatchRun, waiting.id)
+
+    assert renewed.process_version_id == version_b.id
     assert accept_entry(work_item) == "implement-changes"
 
     :ok = accept!(scope, work_item)
     assert %DispatchRun{workflow: "implement-changes"} = newest_run(work_item)
+  end
+
+  test "a run that waits beside a stage that waits for a person, whose workflow the version drops, is superseded",
+       %{scope: scope} do
+    work_item = escalated!(scope, false)
+    waiting = newest_run(work_item)
+
+    # A version with no plan-the-build, the waiting run's workflow.
+    save!(scope, List.delete_at(sequence_b(), 1))
+
+    assert %DispatchRun{state: :ended, end_cause: :superseded} =
+             Repo.get!(DispatchRun, waiting.id)
+
+    # The stage still waits for a person, at the same workflow.
+    assert {:escalated, _entry, _loop_entry, "write-acceptance-checks", _round} =
+             place(work_item)
+
+    assert accept_entry(work_item) == "implement-changes"
   end
 end

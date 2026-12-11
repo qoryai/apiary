@@ -31,13 +31,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   workflow of the documents, and a repeat gets the same answer. Qory Apiary keeps
   `draft_version`, `base` and `base_version` of each next-session request with the
   session. A request with `base` `merged` replaces the base of the findings of the work
-  item's take in on the run's target with its `base_version`. It refuses a `base_version` that the base of the
-  findings could not store, with `400` `invalid_request`. A run that sends none of this
-  works as before.
-  The migrations add three columns to `shared_run_sessions` and let its `sequence` and
-  `forager_session` be 0 for the stored answer (20261209120000), and add
-  `artifact_versions.draft_version`, which nothing fills yet (20261209120500). They
-  change no row. Rolled back, the first deletes the stored answers.
+  item's take in on the run's target with its `base_version`. It refuses a
+  `base_version` that the base of the findings could not store, with `400`
+  `invalid_request`. A run that sends none of this works as before.
 - A run that qory closes with `next_session_failed` before its first session started
   reads “The run stopped: Qory Apiary refused or did not answer the request to start
   session 1.”
@@ -4461,6 +4457,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Migrations
 
 <!-- feature: workflow_model -->
+- `shared_run_sessions` (20261209120000): nullable columns `draft_version`, `base` and
+  `base_version`, what a run's next-session request says of its change request and its
+  base, and `sequence` and `forager_session` may be 0, for the stored answer to the
+  request before the first session. It changes no row. Rolled back, the stored answers
+  and the rows of runs whose stage has no `shared_run: true` are deleted, and the
+  columns are dropped.
+- `artifact_versions` (20261209120500): a nullable column `draft_version`, which nothing
+  fills yet. It changes no row. Rolled back, the column is dropped.
 - `dispatch_runs` (20261211120100): a nullable column `harness_record`, what Qory Apiary
   reads of the harness commit a run uses, where the run's process version came from
   another commit. It changes no row.
