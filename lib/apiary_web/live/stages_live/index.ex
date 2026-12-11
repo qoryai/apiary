@@ -89,6 +89,7 @@ defmodule ApiaryWeb.StagesLive.Index do
         declared: Processes.declared_workflows(workspace),
         declared_access: Processes.declared_access(workspace),
         snapshot: Processes.declared_snapshot(workspace),
+        workflow_names: Processes.workflow_names(workspace),
         harness_source: nil,
         declared_error: nil,
         types: Apiary.Artifacts.types(workspace),
@@ -157,6 +158,7 @@ defmodule ApiaryWeb.StagesLive.Index do
        declared: Processes.declared_workflows(workspace),
        declared_access: Processes.declared_access(workspace),
        snapshot: Processes.declared_snapshot(workspace),
+       workflow_names: Processes.workflow_names(workspace),
        declared_error: nil
      )
      |> refresh()}
@@ -253,7 +255,8 @@ defmodule ApiaryWeb.StagesLive.Index do
       selected: assigns.selected,
       people: assigns.people,
       alerts: canvas_alerts(assigns),
-      marks: marks(assigns)
+      marks: marks(assigns),
+      names: assigns.workflow_names
     )
   end
 
@@ -815,6 +818,7 @@ defmodule ApiaryWeb.StagesLive.Index do
                 stages={@draft["stages"]}
                 declared={@declared}
                 declared_access={@declared_access}
+                names={@workflow_names}
                 types={@types}
                 members={@members}
                 people={@people}
@@ -873,7 +877,9 @@ defmodule ApiaryWeb.StagesLive.Index do
               </.link>
             </p>
             <div id="stages-workflows" class="grid gap-1 text-[13.5px]/5">
-              <p id="stages-workflows-list">{Words.workflows_line(@snapshot, @qory_workflows)}</p>
+              <p id="stages-workflows-list">
+                {Words.workflows_line(@snapshot, @qory_workflows, @workflow_names)}
+              </p>
               <p :if={@declared_error} id="stages-workflows-error" class="text-error">
                 <.rich text={Words.read_failed(@declared_error, @snapshot)} />
               </p>

@@ -28,6 +28,7 @@ defmodule ApiaryWeb.StagesLive.Canvas do
 
   use ApiaryWeb, :html
 
+  alias Apiary.Processes
   alias ApiaryWeb.StagesLive.Words
 
   attr :id, :string, required: true
@@ -102,13 +103,15 @@ defmodule ApiaryWeb.StagesLive.Canvas do
   # view/3 is what the canvas draws for `document` in `mode`: each stage's name, its
   # description (nil for none), its line for a track that skips it (`Words.card_condition/2`,
   # nil for none), its line for the handover for review (`Words.hands_over/1`, nil for
-  # none), its lanes (`Words.card_lanes/2`), and lines, as text, with `offers`, the
+  # none), its lanes (`Words.card_lanes/3`), and lines, as text, with `offers`, the
   # tracks its gate offers (nil for none). `opts`: `selected`, `people`, `alerts`, `marks`
-  # and `selectable`, as the component's attributes.
+  # and `selectable`, as the component's attributes, and `names`, the name of each
+  # workflow by id (`Apiary.Processes.workflow_names/1`).
   def view(document, mode, opts \\ []) when mode in [:edit, :view] do
     people = Keyword.get(opts, :people, %{})
     alerts = Keyword.get(opts, :alerts, %{})
     listed = Keyword.get(opts, :marks)
+    names = Keyword.get(opts, :names, %{})
     stages = document["stages"] || []
 
     %{
@@ -122,16 +125,18 @@ defmodule ApiaryWeb.StagesLive.Canvas do
         end,
       stages:
         for stage <- stages do
+          lanes = Words.card_lanes(stage, document, names)
+
           %{
             id: stage["id"],
             name: stage["name"],
             description: Words.description(stage),
-            label: Words.card_label(stage, people, document),
-            lanes: Words.card_lanes(stage, document),
+            label: Words.card_label(stage, people, document, lanes),
+            lanes: lanes,
             gate: Words.gate_line(stage, people),
             add: Words.add_after(stage["name"]),
             alerts: Map.get(alerts, stage["id"], []),
-            marks: marks(stage, listed)
+            marks: marks(stage, listed, names)
           }
           |> put_words(:condition, Words.card_condition(stage, document))
           |> put_words(:hands_over, Words.hands_over(stage))
@@ -145,18 +150,20 @@ defmodule ApiaryWeb.StagesLive.Canvas do
   defp put_words(map, _key, nil), do: map
   defp put_words(map, key, text), do: Map.put(map, key, text)
 
-  # Each workflow of the stage by name, with whether the harness lists it and its label;
-  # none with no list.
-  defp marks(_stage, nil), do: %{}
+  # Each workflow of the stage by id, with whether the harness lists it and its label,
+  # which names it; none with no list.
+  defp marks(_stage, nil, _names), do: %{}
 
-  defp marks(stage, listed) do
-    for name <- workflow_names(stage), into: %{} do
-      listed? = name in listed
-      {name, %{listed: listed?, label: Words.mark_label(name, listed?)}}
+  defp marks(stage, listed, names) do
+    for id <- workflow_ids(stage), into: %{} do
+      listed? = id in listed
+
+      {id,
+       %{listed: listed?, label: Words.mark_label(Processes.workflow_name(names, id), listed?)}}
     end
   end
 
-  defp workflow_names(stage) do
+  defp workflow_ids(stage) do
     Enum.flat_map(stage["sequence"] || [], fn
       %{"loop" => %{"body" => body}} -> Enum.map(body, &to_string(&1["workflow"]))
       entry -> [to_string(entry["workflow"])]

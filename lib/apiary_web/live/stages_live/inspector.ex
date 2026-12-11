@@ -25,6 +25,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
 
   import ApiaryWeb.PolicyComponents, only: [sect: 1]
 
+  alias Apiary.Processes
   alias Apiary.Stages.Runner
   alias Apiary.TimeLimits
   alias ApiaryWeb.{MachineTypeWords, ModelTiers}
@@ -63,6 +64,11 @@ defmodule ApiaryWeb.StagesLive.Inspector do
     default: %{},
     doc:
       "the access level each workflow the harness lists declares, by name; a workflow with none has no Access line"
+
+  attr :names, :map,
+    default: %{},
+    doc:
+      "the name of each workflow by id (`Apiary.Processes.workflow_names/1`); a workflow with none shows its id"
 
   attr :types, :list, required: true
   attr :members, :list, required: true
@@ -250,6 +256,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
                       return_errors={List.wrap(@rounds_errors["#{i}-#{j}"])}
                       declared={@declared}
                       declared_access={@declared_access}
+                      names={@names}
                       machine={@machine}
                       machine_types={@machine_types}
                       marks={@marks}
@@ -283,6 +290,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
                   return_errors={List.wrap(@rounds_errors[to_string(i)])}
                   declared={@declared}
                   declared_access={@declared_access}
+                  names={@names}
                   machine={@machine}
                   machine_types={@machine_types}
                   marks={@marks}
@@ -471,6 +479,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
   attr :stage_id, :string, required: true
   attr :declared, :list, required: true
   attr :declared_access, :map, required: true
+  attr :names, :map, required: true
   attr :machine, :string, required: true
   attr :machine_types, :list, required: true
   attr :marks, :list, required: true
@@ -521,8 +530,8 @@ defmodule ApiaryWeb.StagesLive.Inspector do
             value={@entry["workflow"] || ""}
             aria-label={gettext("Workflow")}
             errors={@errors}
-            options={workflow_options(@declared, @entry["workflow"])}
-            class="w-full font-mono"
+            options={workflow_options(@declared, @entry["workflow"], @names)}
+            class="w-full"
             disabled={not @may}
           />
         </div>
@@ -542,7 +551,11 @@ defmodule ApiaryWeb.StagesLive.Inspector do
           phx-click="remove_entry"
           phx-value-at={@remove["at"]}
           phx-value-loop={@remove["loop"]}
-          aria-label={gettext("Remove %{workflow}", workflow: @entry["workflow"])}
+          aria-label={
+            gettext("Remove %{workflow}",
+              workflow: Processes.workflow_name(@names, @entry["workflow"] || "")
+            )
+          }
         >
           {gettext("Remove")}
         </.button>
@@ -620,7 +633,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
             id={"#{@id}-missing"}
             may={@may}
             key={@missing}
-            workflow={@entry["workflow"]}
+            workflow={Processes.workflow_name(@names, @entry["workflow"] || "")}
             fallback={MachineTypeWords.fallback_name(@machine_types, @machine)}
             harness={@harness}
             from_update={@from_update}
@@ -1269,7 +1282,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
   # The notice of a workflow entry whose key no machine type has. On a workspace type's
   # process, which no `process.yaml` of a workspace made, the line of the closed row. A
   # reader who may not pick a type reads only its last sentence, the type the runs start
-  # on: the step, "Pick a machine type for make-mockups.", is the editor's, and the line
+  # on: the step, "Draft the page: pick a machine type.", is the editor's, and the line
   # above says that no type has the key.
   defp missing_machine(%{harness: :qory} = assigns) do
     ~H"""
@@ -1294,7 +1307,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
       <.icon name="hero-exclamation-triangle-micro" class="mt-px size-4" />
       <p class="min-w-0 [overflow-wrap:anywhere]">
         <strong :if={@may} class="font-semibold">
-          {gettext("Pick a machine type for %{workflow}.", workflow: @workflow)}
+          {gettext("%{workflow}: pick a machine type.", workflow: @workflow)}
         </strong>
         <.rich :if={@may} text={Words.machine_missing(@key, @from_update)} />
         {Words.machine_fallback(@workflow, @fallback, @may)}
@@ -1306,19 +1319,23 @@ defmodule ApiaryWeb.StagesLive.Inspector do
   defp listed?(_entry, nil), do: false
   defp listed?(entry, marks), do: entry["workflow"] in marks
 
-  # The options of a workflow's field: the listed workflows in alphabetical order, then the
-  # entry's workflow when the list does not have it, so the field shows the entry's name.
-  # An entry with no workflow gets an empty option first, selected, so the field shows no
-  # name; a change of another field sends "", which keeps the entry without one
-  # (`ApiaryWeb.StagesLive.Editor`).
-  defp workflow_options(declared, workflow) do
+  # The options of a workflow's field, each its name in `names` with its id as the value:
+  # the listed workflows in alphabetical order of their ids, then the entry's workflow when
+  # the list does not have it, so the field shows it. An entry with no workflow gets an
+  # empty option first, selected, so the field shows none; a change of another field sends
+  # "", which keeps the entry without one (`ApiaryWeb.StagesLive.Editor`).
+  defp workflow_options(declared, workflow, names) do
     listed = declared |> Enum.uniq() |> Enum.sort()
 
-    cond do
-      workflow in [nil, ""] -> [{"", ""} | listed]
-      workflow in listed -> listed
-      true -> listed ++ [workflow]
-    end
+    ids =
+      cond do
+        workflow in [nil, ""] -> listed
+        workflow in listed -> listed
+        true -> listed ++ [workflow]
+      end
+
+    options = for id <- ids, do: {Processes.workflow_name(names, id), id}
+    if workflow in [nil, ""], do: [{"", ""} | options], else: options
   end
 
   attr :key, :string, required: true
