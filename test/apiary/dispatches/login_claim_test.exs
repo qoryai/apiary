@@ -213,6 +213,24 @@ defmodule Apiary.Dispatches.LoginClaimTest do
       refute_enqueued(worker: LoginRefreshJob)
     end
 
+    test "as its provider rejected its token: the run waits for a new sign-in", ctx do
+      provider = provider!(ctx, [{"main", []}])
+      rejected!(provider, "main")
+      queued = queued!(ctx)
+
+      assert {:ok, :none} = claim(ctx)
+      waiting = waiting!(queued, provider)
+      assert {:sign_in, _public_id, %{id: key_id}} = reason = Waiting.reason(waiting)
+      assert key_id == value(provider, "main").id
+
+      assert reason
+             |> ApiaryWeb.PreparationComponents.starts_words(nil)
+             |> ApiaryWeb.RichText.plain_text() =~ ~r/\AStarts after .+ is signed in again\.\z/
+
+      assert requests() == []
+      refute_enqueued(worker: LoginRefreshJob)
+    end
+
     test "has another key of the provider: the run moves to it", ctx do
       provider = provider!(ctx, [{"main", []}, {"spare", [tag: "b"]}])
       sign_in_needed!(provider, "main")
@@ -382,6 +400,279 @@ defmodule Apiary.Dispatches.LoginClaimTest do
 
       assert {:ok, %{registered: run}} = claim(ctx)
       assert value_ids(Repo.get!(Run, run.id)) == ["main"]
+    end
+  end
+
+  describe "a sign-in that the provider refused with 401 while a run had it" do
+    # The run on the provider's key `main` stops as its gateway does after a 401 it passed
+    # on (`paused` with `model_key_switch`), after the gateway asked to renew the key.
+    # The sign-in is younger than 5 minutes, so that renewal makes no refresh. Returns the
+    # run that continues it, its report window over.
+    defp refused!(ctx, provider) do
+      queued = queued!(ctx)
+      %{run: run, dispatch_run: dispatch_run} = handed_over(ctx.scope, ctx.key, queued, %{})
+      assert {:error, :unavailable} = renew(provider, "main")
+
+      event_fixture(run, 9, "run.exited", %{
+        "state" => "paused",
+        "reason" => "model_key_switch",
+        "exit_code" => 143
+      })
+
+      assert {:ok, %Run{state: "paused"}} = Projector.project(run)
+
+      continuation =
+        Repo.get_by!(DispatchRun, work_item_id: dispatch_run.work_item_id, attempt: 2)
+
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^continuation.id),
+          set: [report_wait_until: nil]
+        )
+
+      Repo.get!(DispatchRun, continuation.id)
+    end
+
+    # The renewal a run's gateway asks for after the provider's 401 to the key.
+    defp renew(provider, name) do
+      Login.access_token(provider, value(provider, name).id,
+        trigger: {:run, "rn_refused"},
+        recover: true
+      )
+    end
+
+    test "its continuation waits while the key is renewing, and starts on the new token", ctx do
+      provider = provider!(ctx, [{"main", [expires_in: 4 * 3600]}])
+      continuation = refused!(ctx, provider)
+
+      assert {:ok, :none} = claim(ctx)
+      assert %DispatchRun{state: :waiting} = Repo.get!(DispatchRun, continuation.id)
+      assert {:refreshing, _public_id, %{id: key_id}} = Waiting.reason(continuation)
+      assert key_id == value(provider, "main").id
+
+      assert continuation
+             |> Waiting.reason()
+             |> ApiaryWeb.PreparationComponents.starts_words(nil)
+             |> ApiaryWeb.RichText.plain_text() =~ ~r/\AStarts after .+ is signed in again\.\z/
+
+      # Inside the 5 minutes no refresh starts: no call and no job.
+      assert requests() == []
+      refute_enqueued(worker: LoginRefreshJob)
+
+      # The gateway asks again once the 5 minutes have passed, and the refresh works.
+      aged!(provider, "main")
+      assert {:ok, _token, _expires_at} = renew(provider, "main")
+      assert [%{"refresh_reason" => "unauthorized_recovery"}] = requests()
+
+      assert {:ok, %{registered: next}} = claim(ctx)
+      assert value_ids(Repo.get!(Run, next.id)) == ["main"]
+    end
+
+    test "its continuation waits for a new sign-in after the provider refuses the refresh",
+         ctx do
+      provider = provider!(ctx, [{"main", [expires_in: 4 * 3600]}])
+      continuation = refused!(ctx, provider)
+
+      Req.Test.stub(LoginRefresh, fn conn ->
+        conn
+        |> Plug.Conn.put_status(400)
+        |> Req.Test.json(%{"error" => "invalid_grant"})
+      end)
+
+      aged!(provider, "main")
+      assert {:error, :sign_in_needed} = renew(provider, "main")
+
+      assert {:ok, :none} = claim(ctx)
+      assert {:sign_in, _public_id, %{id: key_id}} = Waiting.reason(continuation)
+      assert key_id == value(provider, "main").id
+      refute_enqueued(worker: LoginRefreshJob)
+    end
+
+    test "the claim starts the refresh when the 5 minutes pass and no gateway asks again",
+         ctx do
+      provider = provider!(ctx, [{"main", [expires_in: 4 * 3600]}])
+      aged!(provider, "main")
+
+      # The renewal's refresh failed 2 minutes ago, so the gateway's next renewal made no
+      # refresh, and the run stopped.
+      {1, _rows} =
+        Repo.update_all(
+          from(l in Login, where: l.secret_value_id == ^value(provider, "main").id),
+          set: [last_failure: DateTime.add(DateTime.utc_now(), -120), failures: 1]
+        )
+
+      continuation = refused!(ctx, provider)
+
+      assert {:ok, :none} = claim(ctx)
+      assert {:refreshing, _public_id, _key} = Waiting.reason(continuation)
+      refute_enqueued(worker: LoginRefreshJob)
+
+      # 5 minutes after the failed refresh.
+      {1, _rows} =
+        Repo.update_all(
+          from(l in Login, where: l.secret_value_id == ^value(provider, "main").id),
+          set: [last_failure: DateTime.add(DateTime.utc_now(), -400)]
+        )
+
+      assert {:ok, :none} = claim(ctx)
+      assert {:refreshing, _public_id, _key} = Waiting.reason(continuation)
+      assert requests() == []
+      assert_enqueued(worker: LoginRefreshJob)
+
+      assert %{success: 1} = Oban.drain_queue(queue: :default, with_safety: false)
+      assert [%{"refresh_reason" => "unauthorized_recovery"}] = requests()
+
+      assert {:ok, %{registered: next}} = claim(ctx)
+      assert value_ids(Repo.get!(Run, next.id)) == ["main"]
+      assert requests() == []
+    end
+
+    test "its continuation starts on another key of the provider that is free", ctx do
+      provider = provider!(ctx, [{"main", [expires_in: 4 * 3600]}])
+      continuation = refused!(ctx, provider)
+
+      {:ok, _provider} =
+        Connections.add_provider_key(ctx.scope, provider, %{
+          value_id: "spare",
+          value: device_login(tokens: login_tokens(expires_in: 4 * 3600, tag: "spare"))
+        })
+
+      assert {:ok, %{run: %DispatchRun{id: id}, registered: next}} = claim(ctx)
+      assert id == continuation.id
+      assert value_ids(Repo.get!(Run, next.id)) == ["spare"]
+      assert requests() == []
+    end
+
+    test "a renewal that began before the stored token was made leaves the key free", ctx do
+      provider = provider!(ctx, [{"main", [expires_in: 4 * 3600]}])
+      id = value(provider, "main").id
+
+      # The run's token time is unknown (no `newer_than:`), and a refresh or a new
+      # sign-in stored the token after the call began.
+      assert {:error, :unavailable} =
+               Login.access_token(provider, id,
+                 trigger: {:run, "rn_refused"},
+                 recover: true,
+                 now: DateTime.add(DateTime.utc_now(), -60)
+               )
+
+      assert %Login{renewal_asked_at: nil} = Repo.get!(Login, id)
+      assert Login.statuses(provider, [id]) == %{id => :ready}
+    end
+
+    test "a renewal that serves a newer token than the run's leaves the key free", ctx do
+      provider = provider!(ctx, [{"main", [expires_in: 4 * 3600]}])
+      id = value(provider, "main").id
+      older = DateTime.add(DateTime.utc_now(), -60)
+
+      assert {:ok, _token, _expires_at} =
+               Login.access_token(provider, id,
+                 trigger: {:run, "rn_refused"},
+                 recover: true,
+                 newer_than: older
+               )
+
+      assert %Login{renewal_asked_at: nil} = Repo.get!(Login, id)
+      assert Login.statuses(provider, [id]) == %{id => :ready}
+    end
+  end
+
+  describe "a run whose provider refused every key it had" do
+    # The run of `queued` exits as its gateway ends it when every key is refused. Returns
+    # why it stopped, as the work item's escalation stores it.
+    defp stop_text!(ctx, queued, before_text \\ fn -> :ok end) do
+      %{run: run, dispatch_run: dispatch_run} = handed_over(ctx.scope, ctx.key, queued, %{})
+
+      event_fixture(run, 9, "run.exited", %{
+        "state" => "failed",
+        "reason" => "model_key_unauthorized",
+        "exit_code" => 1
+      })
+
+      assert {:ok, %Run{state: "failed"}} = Projector.project(run)
+      before_text.()
+
+      Apiary.Stages.StopCause.text(
+        Repo.get!(DispatchRun, dispatch_run.id),
+        Repo.get!(Apiary.WorkItems.WorkItem, dispatch_run.work_item_id)
+      )
+    end
+
+    test "stopped with the provider's name, once, for keys without a label", ctx do
+      provider =
+        provider!(ctx, [
+          {"main", [expires_in: 4 * 3600, tag: "north"]},
+          {"spare", [expires_in: 4 * 3600, tag: "south"]}
+        ])
+
+      assert stop_text!(ctx, queued!(ctx)) ==
+               "Access was refused for #{provider.name}. Sign in again or set a new value."
+    end
+
+    test "stopped with no name for a provider deleted since", ctx do
+      provider = provider!(ctx, [{"main", [expires_in: 4 * 3600]}])
+
+      text =
+        stop_text!(ctx, queued!(ctx), fn ->
+          Repo.delete_all(
+            from c in "model_choices", where: c.connection_id == type(^provider.id, :binary_id)
+          )
+
+          Repo.delete_all(from c in Apiary.Connections.Connection, where: c.id == ^provider.id)
+        end)
+
+      assert text == "Access was refused."
+    end
+
+    test "stopped with the labels of its two keys", ctx do
+      provider =
+        provider!(ctx, [
+          {"main", [expires_in: 4 * 3600, tag: "north"]},
+          {"spare", [expires_in: 4 * 3600, tag: "south"]}
+        ])
+
+      for {value_id, label} <- [{"main", "Team sign-ins"}, {"spare", "Night runs"}] do
+        Repo.update_all(from(v in Value, where: v.id == ^value(provider, value_id).id),
+          set: [label: label]
+        )
+      end
+
+      queued = queued!(ctx)
+      text = stop_text!(ctx, queued)
+
+      # In the order of the run's keys.
+      run = Repo.get_by!(Run, dispatch_run_id: queued.id)
+
+      names =
+        Repo.all(
+          from k in Apiary.Runs.ModelKey,
+            join: v in Value,
+            on: v.id == k.secret_value_id,
+            where: k.run_id == ^run.id,
+            order_by: k.position,
+            select: v.label
+        )
+
+      assert length(names) == 2
+
+      assert text ==
+               "Access was refused for #{Enum.join(names, ", ")}. " <>
+                 "Sign in again or set a new value."
+
+      # A provider of another organisation than the run's gives no name.
+      assert Waiting.key_names(run.id, Ecto.UUID.generate()) == []
+    end
+
+    test "stopped with the provider's name for a key deleted since", ctx do
+      provider = provider!(ctx, [{"main", [expires_in: 4 * 3600]}])
+      id = value(provider, "main").id
+
+      text =
+        stop_text!(ctx, queued!(ctx), fn ->
+          Repo.delete_all(from v in Value, where: v.id == ^id)
+        end)
+
+      assert text ==
+               "Access was refused for #{provider.name}. Sign in again or set a new value."
     end
   end
 

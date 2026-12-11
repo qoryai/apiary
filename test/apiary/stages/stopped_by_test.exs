@@ -436,6 +436,20 @@ defmodule Apiary.Stages.StoppedByTest do
       end
     end
 
+    test "a run whose provider refused every model key reads Stopped, and its stage does not pause",
+         ctx do
+      {refused, dispatch_run, _work_item} = ended!(ctx, :instance, "model_key_unauthorized")
+      {cancelled, _dispatch_run, _work_item} = ended!(ctx, :instance, "model_key_unauthorized")
+
+      cancelled
+      |> Ecto.Changeset.change(cancel_requested_at: DateTime.utc_now())
+      |> Repo.update!()
+
+      assert StopCause.run_paused?(Repo.get!(Run, refused.id))
+      refute StopCause.run_paused?(Repo.get!(Run, cancelled.id))
+      refute StopCause.paused?(Repo.get!(DispatchRun, dispatch_run.id))
+    end
+
     test "a run that stopped on a fault in Qory is in the Stopped family of the runs list",
          ctx do
       {paused, dispatch_run, _work_item} = ended!(ctx, :instance, "harness_invalid")

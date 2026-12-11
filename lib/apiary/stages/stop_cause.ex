@@ -251,40 +251,73 @@ defmodule Apiary.Stages.StopCause do
   end
 
   @doc false
-  # paused_condition/0 is `paused?/2` as a query's condition on a registered run, bound as
-  # `:run`, the registered run of its run of the queue: it exited failed with
-  # `harness_invalid`, was not lost for its silence, and no member cancelled it; its run
-  # of the queue ended by its exit with no result with an error; and its harness walk is
-  # the built-in harness, or the Qory harness of the workspace's type (resolved from the
-  # setting, with no stack and not hidden). Keep the two together: a test compares them
-  # on the same runs. Such a run is stored failed and reads Stopped. The condition is
-  # never null, so `not` of it keeps every other run.
+  # paused_condition/0 is the condition, on a registered run bound as `:run`, that a run
+  # stored failed reads Stopped. It is never null, so `not` of it keeps every other run.
+  # Two kinds of run meet it:
+  #
+  #   * A run that stopped on a fault in Qory, `paused?/2` as a condition: it exited
+  #     failed with `harness_invalid`, was not lost for its silence, and no member
+  #     cancelled it; its run of the queue ended by its exit with no result with an
+  #     error; and its harness walk is the built-in harness, or the Qory harness of the
+  #     workspace's type (resolved from the setting, with no stack and not hidden). A test
+  #     compares this part with `paused?/2` on the same runs.
+  #   * A run whose provider refused every model key it had (`refused_condition/0`). Its
+  #     stage does not pause, since the fault is not in Qory, so `paused?/2` is false.
   @spec paused_condition() :: Ecto.Query.dynamic_expr()
   def paused_condition do
     dynamic(
       [run: r],
-      coalesce(r.exit_state, "") == "failed" and
-        coalesce(r.exit_reason, "") == "harness_invalid" and
-        (not is_nil(r.registered_at) or not is_nil(r.node_id)) and
-        is_nil(r.cancel_requested_at) and not (r.state == "lost" and not is_nil(r.silenced_at)) and
-        exists(
-          from d in DispatchRun,
-            where:
-              d.id == parent_as(:run).dispatch_run_id and d.end_cause == :run_ended and
-                (is_nil(d.result_outcome) or d.result_outcome != :error),
-            select: 1
-        ) and
-        exists(
-          from h in RunHarness,
-            where:
-              h.dispatch_run_id == parent_as(:run).dispatch_run_id and
-                (h.origin == :builtin or
-                   (h.state == :resolved and h.origin == :setting and is_nil(h.stack_id) and
-                      not h.harness_hidden)),
-            select: 1
-        )
+      ^refused_condition() or
+        (coalesce(r.exit_state, "") == "failed" and
+           is_nil(r.cancel_requested_at) and
+           not (r.state == "lost" and not is_nil(r.silenced_at)) and
+           (coalesce(r.exit_reason, "") == "harness_invalid" and
+              (not is_nil(r.registered_at) or not is_nil(r.node_id)) and
+              exists(
+                from d in DispatchRun,
+                  where:
+                    d.id == parent_as(:run).dispatch_run_id and d.end_cause == :run_ended and
+                      (is_nil(d.result_outcome) or d.result_outcome != :error),
+                  select: 1
+              ) and
+              exists(
+                from h in RunHarness,
+                  where:
+                    h.dispatch_run_id == parent_as(:run).dispatch_run_id and
+                      (h.origin == :builtin or
+                         (h.state == :resolved and h.origin == :setting and is_nil(h.stack_id) and
+                            not h.harness_hidden)),
+                  select: 1
+              )))
     )
   end
+
+  @doc false
+  # refused_condition/0 is the condition, on a registered run bound as `:run`, that the
+  # run stopped as its provider refused every model key it had: it exited failed with
+  # `model_key_unauthorized`, was not lost for its silence, and no member cancelled it.
+  # Never null. `refused?/1` is the same of a run that is read; a test compares the two.
+  @spec refused_condition() :: Ecto.Query.dynamic_expr()
+  def refused_condition do
+    dynamic(
+      [run: r],
+      coalesce(r.exit_state, "") == "failed" and
+        coalesce(r.exit_reason, "") == "model_key_unauthorized" and
+        is_nil(r.cancel_requested_at) and not (r.state == "lost" and not is_nil(r.silenced_at))
+    )
+  end
+
+  @doc false
+  # refused?/1 is whether the registered run `registered` stopped as the provider refused
+  # every model key it had, the second kind of run of `paused_condition/0`, from the run's
+  # columns alone: for a list that has the runs and reads only the word Stopped.
+  @spec refused?(map | nil) :: boolean
+  def refused?(%{exit_state: "failed", exit_reason: "model_key_unauthorized"} = registered),
+    do:
+      not Run.cancel_requested?(registered) and
+        not (registered.state == "lost" and not is_nil(registered.silenced_at))
+
+  def refused?(_registered), do: false
 
   @doc false
   # run_paused?/1 is `paused_condition/0` of the registered run `run`, in one read, for a
@@ -611,6 +644,27 @@ defmodule Apiary.Stages.StopCause do
   defp timed_out_or_no_result(%{reason: reason}, run, work_item)
        when reason in ~w(next_session_failed outputs_invalid run_api_failed),
        do: end_code(reason, run, work_item)
+
+  # A run whose provider refused every model key it had: the keys by their names
+  # (`Apiary.Runs.Waiting.key_names/2`), and what a person does, or, with no name to show,
+  # only that access was refused. The line is the whole point.
+  defp timed_out_or_no_result(
+         %{exit_state: "failed", exit_reason: "model_key_unauthorized", id: id},
+         run,
+         _work_item
+       ) do
+    names = Apiary.Runs.Waiting.key_names(id, run.organisation_id)
+
+    {:whole,
+     in_default_locale(fn ->
+       if names == [],
+         do: gettext("Access was refused."),
+         else:
+           gettext("Access was refused for %{names}. Sign in again or set a new value.",
+             names: Enum.join(names, ", ")
+           )
+     end)}
+  end
 
   # The run that built its target's environment, and failed (`failed_build?/2`): the line
   # of the runs held on it (`build_failed/2`), with this run's number. A run whose agent

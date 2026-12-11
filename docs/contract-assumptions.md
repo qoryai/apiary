@@ -1228,7 +1228,11 @@ provider alone, under the value id the key has at the request: a key renamed sin
 claim is revealed, and a request for a key deleted since fails. For a key of a provider
 with an `oauth_refresh` it seals the key's access token with `expires_at`, and, for a key
 the request lists in `unauthorized`, renews it first with the refresh reason
-`unauthorized_recovery`, at most once in 5 minutes per sign-in; an access token with no
+`unauthorized_recovery`, at most once in 5 minutes per sign-in. From that request until a
+refresh stores a new token or the sign-in needs a new one, the sign-in is renewing and a
+claim gives the key to no run: a queued run starts on another key, or waits, and its
+claim starts the refresh once the 5 minutes have passed
+(`Apiary.ModelKeys.Login`, `renewal_asked_at`). An access token with no
 account id, the claim named by the API's `auth.account_claim`, is refused as
 `credential_unavailable`. The checks of a provider run for each provider of the keys in
 the request, and one failure fails the whole request. A run claimed before runs kept their
@@ -1858,7 +1862,10 @@ A run is in one of seven states, in five families (`Apiary.Runs.Run.states/0`,
 | `lost` | Lost | Ended badly | from an exit, yes; from the lost-run check, no (Liveness) |
 
 A run stored `failed` that stopped on a fault in Qory (`Apiary.Stages.StopCause.paused?/1`)
-reads Stopped too, in the Stopped family, and keeps its stored state `failed`.
+reads Stopped too, in the Stopped family, and keeps its stored state `failed`. So does a
+run that exited `failed` with `model_key_unauthorized`, as the provider refused every
+model key it had: it reads "Stopped · access refused", no run continues it, and its
+stage does not pause (`Apiary.Stages.StopCause.paused_condition/0`).
 
 The fold maps an exit to a state by the first rule that applies
 (`Apiary.Runs.Fold.exit_state/2`):
@@ -1875,8 +1882,9 @@ The fold maps an exit to a state by the first rule that applies
    reason changes nothing, as an unknown reason does, and `paused` with a reason other
    than `model_key_limit` or `model_key_switch`, or none, is read as an unknown `state`;
    the rules below apply, and the fold logs one line. `paused` with `model_key_switch` is
-   Stopped too: the gateway ended a Codex session on a key that is out while another key
-   of the run is usable, and the run that continues it resumes that session.
+   Stopped too: the gateway ended a session whose key the provider refused, while another
+   key of the run is usable or the key's sign-in is renewing, and the run that continues
+   it resumes that session.
 
    A run of a workspace's queue that pushed its questions or a proposal during the run,
    not during an earlier attempt, and then paused, is Completed instead, with no reason:
@@ -1914,7 +1922,8 @@ Forager's codes, and the words Qory Apiary says for each
 | `run_closed` | nothing: the session's record alone holds it, the gateway's `410` to a run already ended there | by its `state` | none |
 | `no_session` | the run was closed with no session started, after its host work failed, such as a fetch or a compose; `exit_code` is `-1` | Failed | no session: the code, its `_` read as a space |
 | `model_key_limit` | every model key of the run was at its limit, and the session stopped the runtime; written on `dev.qory.session.exited` and on `dev.qory.run.exited`, with `paused` | Stopped with `paused`, and with `cancelled` from a gateway of the earlier contract; by its `state` with another | usage limit |
-| `model_key_switch` | a Codex session's key was out while another key of the run was usable, and the gateway ended the session; the run that continues it resumes that session; written with `paused` | Stopped with `paused`; by its `state` with another | access refused |
+| `model_key_switch` | the provider refused a key of the session with 401 while another key of the run was usable or the key's sign-in was renewing, and the gateway ended the session; the run that continues it resumes that session, and waits while the key's sign-in is renewing; written with `paused` | Stopped with `paused`; by its `state` with another | access refused |
+| `model_key_unauthorized` | the provider refused every model key of the run with 401, and none can be renewed; written with `failed`, and no run continues it | Stopped with `failed`; by its `state` with another | access refused |
 
 A record written before may hold an old name, read in these words:
 
@@ -2434,9 +2443,9 @@ The contract has not fixed these; Qory Apiary chose, and Forager should match:
   exit by its state, with no pause and no continuation, and logs one line; an exit
   `paused` with a reason other than `model_key_limit` or `model_key_switch`, or none, is
   read as one of an unknown state, with one
-  line too. The contract also writes `model_key_switch` with `paused`, for a Codex run
-  whose key is out while another key is usable; Qory Apiary reads that pair as Stopped
-  as well.
+  line too. The contract also writes `model_key_switch` with `paused`, for a run whose
+  provider refused a key while another key is usable or the key's sign-in is renewing;
+  Qory Apiary reads that pair as Stopped as well.
 - Model keys: the contract has the gateway send its last report within 10 seconds of the
   run's end. Qory Apiary records a report that arrives at most 60 seconds after the run
   ended, by the server's clock, at the first arrival of its `dev.qory.run.exited` or

@@ -2220,6 +2220,8 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   rail's. A run that ended badly (Failed or Lost) shows how under the meta line, after
   "How it ended". A paused run reads Stopped, with why it ended beside it, "usage limit"
   (`model_key_limit`) or "access refused" (`model_key_switch`): "Stopped · usage limit".
+  A run whose every model key the provider refused (`failed` with
+  `model_key_unauthorized`) reads "Stopped · access refused" too, and no run continues it.
   Where a run continues it, its "How it ended" line reads "Continues in run 15", the
   number a link to that run's page, with no "Jump to it" (`ApiaryWeb.PauseWords`). The
   line stays when that run was cancelled. A paused run that no run continues has no such
@@ -2431,8 +2433,8 @@ Forager claimed for the run, when it claimed one, under "Machine id".
        "14:00" on the reader's day, "Fri 14:00" on one of the next six days, else "26
        Sept, 14:00".
      - "Starts after Team sign-ins is signed in again." while it waits for a key's
-       sign-in: a new sign-in, a refresh of the sign-in, or that refresh once the server
-       starts again.
+       sign-in: a new sign-in, also after the provider rejected the sign-in's token, a
+       refresh of the sign-in, or that refresh once the server starts again.
      - "Starts after Night runs has a new value." while it waits for a key's new value.
 
      The key's name, its label or else its identity line, is a link to the key's edit
@@ -3012,6 +3014,17 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   badly, and a target's counts leave it out of ended badly. These lists use
   `Apiary.Stages.StopCause.paused_condition/0`, the rule of `paused?/1` as a query
   condition. The diagnostics API keeps the stored state `failed`.
+
+  A run whose every model key the provider refused, `failed` with
+  `model_key_unauthorized`, reads Stopped in the same places, "Stopped · access refused",
+  and on the work item's Explore tab; `paused_condition/0` takes it too. Its row in the
+  stage's list of runs reads "Stopped · access refused" (`Apiary.Dispatches.Pause`). Its
+  stage does not pause: the work item keeps its escalation, whose point reads "Access
+  was refused for Team sign-ins. Sign in again or set a new value.", with the names of
+  the run's model keys, each once, joined with commas
+  (`Apiary.Runs.Waiting.key_names/2`): a key's label, else its provider's name. A key of
+  a provider that is deleted or of another organisation has none; with no name the point
+  reads "Access was refused."
 
   A cause that names the target reads "it ended without a result." for a work item with
   no target.

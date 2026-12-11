@@ -2,11 +2,13 @@ defmodule Apiary.ModelKeys.LoginRefreshJob do
   @moduledoc false
 
   # Refreshes one sign-in in the background, for a claim that found its access token
-  # expiring before the end of a run's time limit (`Apiary.ModelKeys.claim_keys/3`,
-  # `blocked: :due`). The claim calls no provider: it enqueues this job, and the run waits
-  # for it (`Apiary.Runs.Waiting`). The job calls `Apiary.ModelKeys.Login.access_token/3`
-  # with `expires_before:` the time the claim gave, with the refresh reason of a sweep
-  # (`proactive_expiry`), so the one refresh call a sign-in has is the lease's, and a
+  # expiring before the end of a run's time limit, or its renewal after a 401 due
+  # (`Apiary.ModelKeys.claim_keys/3`, `blocked: :due`). The claim calls no provider: it
+  # enqueues this job, and the run waits for it (`Apiary.Runs.Waiting`). The job calls
+  # `Apiary.ModelKeys.Login.access_token/3` with `expires_before:` the time the claim
+  # gave, with the refresh reason of a sweep (`proactive_expiry`), or, for a sign-in
+  # that is renewing after a 401 and whose token does not expire before that time,
+  # `unauthorized_recovery`, so the one refresh call a sign-in has is the lease's, and a
   # second job for the same key waits for it or finds the token fresh. The job holds no
   # token: its arguments are the key's row id and a time, and a failure is logged by its
   # kind alone. A refresh that fails leaves the key with `retry_at`, which a later claim

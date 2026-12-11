@@ -2404,6 +2404,29 @@ defmodule ApiaryWeb.WorkspaceLive.OverviewTest do
   end
 
   describe "live" do
+    test "a run that ends as its provider refused every model key reads Stopped in place",
+         %{conn: conn, scope: scope} do
+      run = started_run(scope, shop(), ago: 600)
+      view = open(conn, scope)
+
+      {1, _rows} =
+        Repo.update_all(from(r in Run, where: r.id == ^run.id),
+          set: [
+            state: "failed",
+            exit_state: "failed",
+            exit_reason: "model_key_unauthorized",
+            reason: "model_key_unauthorized",
+            exited_at: DateTime.utc_now()
+          ]
+        )
+
+      send(view.pid, {:run_changed, Repo.get!(Run, run.id)})
+      render_async(view, 5_000)
+
+      assert text(view, "#active-#{run.target_id}") =~ "Stopped"
+      refute text(view, "#active-#{run.target_id}") =~ "Failed"
+    end
+
     test "a cancelling run that is lost and may still attach stays among the alive runs",
          %{conn: conn, scope: scope} do
       run = started_run(scope, shop(), ago: 600)

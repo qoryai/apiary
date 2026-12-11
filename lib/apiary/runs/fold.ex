@@ -240,8 +240,8 @@ defmodule Apiary.Runs.Fold do
   @lost_reasons ~w(session_lost gateway_lost)
   # The reason of an exit at the run's model keys' limit: with the state `paused`, the run
   # paused (`exit_state/2`). So did a run that Forager ended `paused` with
-  # `model_key_switch`: a Codex session's key was out and another key of the run is
-  # usable.
+  # `model_key_switch`: the provider refused a key, and another key of the run is usable
+  # or the key's sign-in is renewing.
   @paused_reason "model_key_limit"
   @switch_reason "model_key_switch"
   @paused_reasons [@paused_reason, @switch_reason]
@@ -762,8 +762,9 @@ defmodule Apiary.Runs.Fold do
        `model_key_limit` alone: with another state the reason changes nothing, as an
        unknown reason does, and `paused` with another reason, or none, is read as an
        unknown state; the fold logs one line for each. `paused` with `model_key_switch`
-       is paused too: Forager ended a Codex session on a key that is out while another
-       key of the run is usable, and a continuation goes on with that key.
+       is paused too: Forager ended a session whose key the provider refused, while
+       another key of the run is usable or the key's sign-in is renewing, and a
+       continuation goes on with the run's work.
     2. `failed` with `session_lost` or `gateway_lost` is lost: nobody knows how it ended.
     3. The state decides: `succeeded` is completed, `failed` failed, `cancelled` cancelled.
     4. Without a state, which the contract requires, `session_lost` and `gateway_lost` are

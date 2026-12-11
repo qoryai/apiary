@@ -5,6 +5,7 @@ defmodule Apiary.ModelKeys.LoginRefreshFeaturesTest do
   use Apiary.DataCase, async: false
 
   import Apiary.ModelKeysFixtures
+  import Ecto.Query, only: [from: 2]
   import Apiary.OrganisationsFixtures
 
   alias Apiary.Audit.Entry
@@ -69,5 +70,48 @@ defmodule Apiary.ModelKeys.LoginRefreshFeaturesTest do
              {:error, :unavailable}
 
     refute_received :requested
+  end
+
+  @tag with_features: [:observability, :security]
+  test "without secrets, a renewal after a 401 leaves no mark" do
+    %{scope: scope} = sign_up_fixture()
+    {provider, _tokens} = due_login!(scope, [:observability, :security], 4 * 3600)
+    value = key_value!(provider, "main")
+    stub!()
+
+    assert Login.access_token(provider, value.id, trigger: {:run, "run-1"}, recover: true) ==
+             {:error, :unavailable}
+
+    refute_received :requested
+    assert %Login{renewal_asked_at: nil} = Repo.get!(Login, value.id)
+    assert Login.statuses(provider, [value.id]) == %{value.id => :ready}
+  end
+
+  @tag with_features: [:observability, :security]
+  test "without secrets, the refresh of a sign-in marked as renewing clears the mark" do
+    %{scope: scope} = sign_up_fixture()
+    {provider, _tokens} = due_login!(scope, [:observability, :security], 4 * 3600)
+    value = key_value!(provider, "main")
+    stub!()
+
+    # The mark was written while a refresh was allowed, over 5 minutes after the sign-in.
+    {1, _rows} =
+      Repo.update_all(from(l in Login, where: l.secret_value_id == ^value.id),
+        set: [
+          signed_in_at: DateTime.add(DateTime.utc_now(), -3600),
+          renewal_asked_at: DateTime.add(DateTime.utc_now(), -600)
+        ]
+      )
+
+    assert Login.statuses(provider, [value.id]) == %{value.id => :due}
+
+    assert Login.refresh(provider, value.id,
+             trigger: :schedule,
+             expires_before: DateTime.add(DateTime.utc_now(), 3600)
+           ) == :ok
+
+    refute_received :requested
+    assert %Login{renewal_asked_at: nil} = Repo.get!(Login, value.id)
+    assert Login.statuses(provider, [value.id]) == %{value.id => :ready}
   end
 end

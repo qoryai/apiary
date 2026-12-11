@@ -8492,6 +8492,32 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, row, "ended without a verdict")
     end
 
+    test "a run whose every model key was refused reads Stopped and access refused, with no pause line",
+         %{conn: conn, scope: scope} do
+      work_item = shape_gate_on!(scope, [])
+      {refused, _dispatch_run} = ended_run!(work_item, @shape, "failed")
+
+      refused
+      |> Ecto.Changeset.change(
+        exit_state: "failed",
+        exit_reason: "model_key_unauthorized",
+        reason: "model_key_unauthorized"
+      )
+      |> Repo.update!()
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      row = "div#work-item-record-#{refused.number}.q-xp-runrow"
+      items = texts(view, "#{row} .q-xp-it")
+
+      assert items |> Enum.drop_while(&(&1 != "Stopped")) |> Enum.take(2) == [
+               "Stopped",
+               "access refused"
+             ]
+
+      refute render(view) =~ "a problem in Qory"
+      refute render(view) =~ "Continues in run"
+    end
+
     test "the run that continues a paused run reads Queued and when it starts, in the stage and in its row",
          %{conn: conn, scope: scope} do
       work_item = shape_gate_on!(scope, [])

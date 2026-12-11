@@ -1915,11 +1915,14 @@ defmodule ApiaryWeb.RunLive.Show do
   defp assign_run(socket, %Run{} = run) do
     scope = socket.assigns.current_scope
 
-    # A run that stopped on a fault in Qory reads Stopped (`StopCause.run_paused?/1`): read
-    # only for a run that exited with `harness_invalid`.
+    # A run that stopped on a fault in Qory, or as the provider refused every model key it
+    # had, reads Stopped (`StopCause.run_paused?/1`): read only for a run that exited with
+    # `harness_invalid` or `model_key_unauthorized`.
     run = %{
       run
-      | qory_paused: run.exit_reason == "harness_invalid" and StopCause.run_paused?(run)
+      | qory_paused:
+          run.exit_reason in ~w(harness_invalid model_key_unauthorized) and
+            StopCause.run_paused?(run)
     }
 
     socket

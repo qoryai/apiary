@@ -439,6 +439,25 @@ defmodule Apiary.WorkItems.ExploreViewTest do
                WorkItems.explore(ctx.scope, ctx.work_item)
     end
 
+    test "a run whose provider refused every model key has qory_paused and its reason", ctx do
+      explore_run_fixture(ctx.work_item,
+        run: %{
+          state: "failed",
+          exit_state: "failed",
+          exit_reason: "model_key_unauthorized",
+          reason: "model_key_unauthorized"
+        }
+      )
+
+      assert %{run: %{state: :failed, qory_paused: true, paused: pause}} =
+               WorkItems.explore(ctx.scope, ctx.work_item)
+
+      assert %{reason: "model_key_unauthorized", number: nil} = pause
+
+      assert pause |> ApiaryWeb.PauseWords.line(nil) |> ApiaryWeb.RichText.plain_text() ==
+               "Stopped · access refused"
+    end
+
     test "any other run has no read_needs", ctx do
       explore_run_fixture(ctx.work_item, run: %{state: "failed", reason: "no_longer_needed"})
 

@@ -287,10 +287,12 @@ defmodule ApiaryWeb.TargetLive.Show do
   def handle_info(_message, socket), do: {:noreply, socket}
 
   # A changed run as its row reads it: one that stopped on a fault in Qory reads Stopped
-  # (`Apiary.Stages.StopCause.run_paused?/1`), read only for a run that exited with
-  # `harness_invalid`.
-  defp paused_row(%Apiary.Runs.Run{exit_reason: "harness_invalid"} = run),
-    do: %{run | qory_paused: Apiary.Stages.StopCause.run_paused?(run)}
+  # (`Apiary.Stages.StopCause.run_paused?/1`), and so does one whose provider refused
+  # every model key; read only for a run that exited with `harness_invalid` or
+  # `model_key_unauthorized`.
+  defp paused_row(%Apiary.Runs.Run{exit_reason: reason} = run)
+       when reason in ~w(harness_invalid model_key_unauthorized),
+       do: %{run | qory_paused: Apiary.Stages.StopCause.run_paused?(run)}
 
   defp paused_row(run), do: run
 

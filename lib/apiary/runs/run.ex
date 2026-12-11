@@ -193,8 +193,9 @@ defmodule Apiary.Runs.Run do
     # ends such a run that paused completed, with its result and no continuation.
     field :result_pushed, :boolean, virtual: true, default: false
 
-    # Whether the run stopped on a fault in Qory (`Apiary.Stages.StopCause.paused_condition/0`):
-    # stored failed, it reads Stopped. Not stored: a list selects it with the run.
+    # Whether the run stopped on a fault in Qory, or as the provider refused every model
+    # key it had (`Apiary.Stages.StopCause.paused_condition/0`): stored failed, it reads
+    # Stopped. Not stored: a list selects it with the run.
     field :qory_paused, :boolean, virtual: true, default: false
 
     # The run settings Qory wrote for a run of a workspace's queue when it registered it
@@ -496,7 +497,8 @@ defmodule Apiary.Runs.Run do
   @doc """
   The states of a run that paused: its gateway ended it with the reason
   `model_key_limit`, as every model key it had was at its limit, or `model_key_switch`,
-  as a Codex session's key was out while another key of the run is usable, and its work
+  as the provider refused a key while the run has another usable key or the key's sign-in
+  is renewing, and its work
   goes on in the run that continues it, which the end of the paused run queues. Not a failure, and
   never a person's cancel.
   """
