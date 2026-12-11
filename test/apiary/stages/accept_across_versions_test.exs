@@ -28,10 +28,10 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
   defp sequence_a do
     [
       loop([%{"workflow" => "triage-review", "when" => %{"feedback" => "new"}}], 1),
-      %{"workflow" => "plan-the-build"},
-      %{"workflow" => "write-acceptance-checks"},
-      loop(workflows(~w(implement-changes review-changes))),
-      loop(workflows(~w(make-a-small-change review-a-small-change)), 2)
+      slow(%{"workflow" => "plan-the-build"}),
+      slow(%{"workflow" => "write-acceptance-checks"}),
+      slow(loop(workflows(~w(implement-changes review-changes)))),
+      fast(loop(workflows(~w(make-a-small-change review-a-small-change)), 2))
     ]
   end
 
@@ -39,20 +39,30 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
   defp sequence_b do
     [
       loop([%{"workflow" => "triage-review", "when" => %{"feedback" => "new"}}]),
-      loop(workflows(["plan-the-build"])),
-      loop([
-        %{
-          "workflow" => "write-acceptance-checks",
-          "return" => %{"stage" => @build, "limit" => 2}
-        }
-      ]),
-      loop([
-        %{"workflow" => "implement-changes"},
-        %{"workflow" => "review-changes", "return" => %{"stage" => @build, "limit" => 2}}
-      ]),
-      loop(workflows(~w(make-a-small-change review-a-small-change)), 2)
+      slow(loop(workflows(["plan-the-build"]))),
+      slow(
+        loop([
+          %{
+            "workflow" => "write-acceptance-checks",
+            "return" => %{"stage" => @build, "limit" => 2}
+          }
+        ])
+      ),
+      slow(
+        loop([
+          %{"workflow" => "implement-changes"},
+          %{"workflow" => "review-changes", "return" => %{"stage" => @build, "limit" => 2}}
+        ])
+      ),
+      fast(loop(workflows(~w(make-a-small-change review-a-small-change)), 2))
     ]
   end
+
+  # The harness has `unless: {track: fast-track}` and `when: {track: fast-track}` here;
+  # with no track recorded they keep each entry but the fast track's, which no accept
+  # here reaches, so the test leaves them out.
+  defp slow(entry), do: entry
+  defp fast(entry), do: entry
 
   defp save!(scope, sequence) do
     build = %{
@@ -65,7 +75,12 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
       "gate" => %{"kind" => "none"}
     }
 
-    document = %{"schema" => "qory.process/v1", "machine" => "default", "stages" => [build]}
+    document = %{
+      "schema" => "qory.process/v1",
+      "machine" => "default",
+      "stages" => [build]
+    }
+
     {:ok, version} = Processes.save(scope, scope.workspace, document)
     version
   end
@@ -222,5 +237,80 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
              place(work_item)
 
     assert accept_entry(work_item) == "implement-changes"
+  end
+
+  # Run 26 of the report: write-acceptance-checks is paused twice at the model keys' limit
+  # and continued; the second continuation escalates with points. Then the process
+  # version where the workflow sits in a loop becomes current, and a member accepts.
+  test "paused twice and continued, escalated, B current: the accept starts what the card names",
+       %{scope: scope} do
+    save!(scope, sequence_a())
+    work_item = taken_in_fixture(scope)
+    run = claim!(newest_run(work_item))
+
+    :ok = verdict!(run, %{"verdict" => "passed"})
+    assert {:session, %{workflow: "write-acceptance-checks"}} = report(run, 1)
+
+    pause! = fn paused ->
+      {:ok, continuation} =
+        Repo.transact(fn ->
+          paused
+          |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+          |> Repo.update!()
+          |> Apiary.Dispatches.requeue_for_pause(nil, nil)
+        end)
+
+      claim!(continuation)
+    end
+
+    second = pause!.(run)
+    third = pause!.(second)
+
+    assert %DispatchRun{workflow: "write-acceptance-checks", attempt: 3} = third
+
+    :ok =
+      verdict!(third, %{
+        "verdict" => "escalate",
+        "points" => [
+          %{"text" => "One check fails.", "action" => "run_again"},
+          %{"text" => "Another check fails.", "action" => "run_again"},
+          %{"text" => "A third check fails.", "action" => "run_again"}
+        ]
+      })
+
+    assert report(third, 1) == :end
+
+    {1, _rows} =
+      Repo.update_all(from(d in DispatchRun, where: d.id == ^third.id),
+        set: [state: :ended, end_cause: :run_ended]
+      )
+
+    assert {:escalated, _entry, _loop_entry, "write-acceptance-checks", _round} =
+             place(work_item)
+
+    card = accept_entry(work_item)
+    save!(scope, sequence_b())
+    assert accept_entry(work_item) == card
+
+    :ok = accept!(scope, work_item)
+    assert %DispatchRun{workflow: ^card} = newest_run(work_item)
+  end
+
+  test "the accept queued under A, B current at the claim: the claim's renewal keeps the entry",
+       %{scope: scope} do
+    work_item = escalated!(scope)
+    assert accept_entry(work_item) == "implement-changes"
+
+    :ok = accept!(scope, work_item)
+    queued = newest_run(work_item)
+    save!(scope, sequence_b())
+
+    # The claim renews a run of a past version (`Apiary.Stages.renew_run/1`).
+    :ok = Stages.renew_run(queued.id)
+
+    assert %DispatchRun{state: :waiting, workflow: "implement-changes", stage_entry: 3} =
+             Repo.get!(DispatchRun, queued.id)
+
+    assert {:running, 3, 0, "implement-changes", _round} = place(work_item)
   end
 end
