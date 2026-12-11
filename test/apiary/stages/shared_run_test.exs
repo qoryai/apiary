@@ -2894,6 +2894,41 @@ defmodule Apiary.Stages.SharedRunTest do
        Stages.newest_session(run).sequence}
     end
 
+    test "a request with a merged base replaces the base of the findings on the run's target",
+         %{scope: scope} do
+      save!(scope, [build(workflows(~w(plan-the-build write-acceptance-checks)))])
+      {work_item, run} = taken_in!(scope)
+
+      :ok =
+        Apiary.Runs.Target.insert_new(work_item.organisation_id, work_item.workspace_id, [
+          WorkItem.target(work_item)
+        ])
+
+      target_id = Apiary.Runs.Target.dispatched_id(work_item.workspace_id, run.id)
+      assert is_binary(target_id)
+      bases = fn -> for b <- Apiary.Findings.bases(reload(work_item), target_id), do: b.base end
+
+      # A base that is current replaces nothing.
+      assert {:session, _first} =
+               before_first(run, %{base: "current", base_version: @base_version})
+
+      assert bases.() == []
+
+      :ok = verdict!(run, "passed")
+      merged = String.duplicate("b", 40)
+
+      assert {:session, %{session: 2}} =
+               Stages.next_session(run, %{
+                 session: 1,
+                 state: "succeeded",
+                 reason: nil,
+                 base: "merged",
+                 base_version: merged
+               })
+
+      assert bases.() == [merged]
+    end
+
     test "answers the session the claim recorded, keeps the answer for a repeat, and steps nothing",
          %{scope: scope} do
       save!(scope, [build(workflows(~w(plan-the-build write-acceptance-checks)))])

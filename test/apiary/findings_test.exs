@@ -234,6 +234,31 @@ defmodule Apiary.FindingsTest do
       assert kinds(ctx, 1) == ~w(raised repeated)
     end
 
+    test "a merged base replaces the stored base; with none stored, it becomes the base",
+         ctx do
+      merged = String.duplicate("c", 40)
+
+      # With none stored.
+      assert Findings.replace_base(ctx.work_item, ctx.target_id, @base) == :ok
+      assert [%Base{base: @base}] = Findings.bases(ctx.work_item, ctx.target_id)
+
+      assert {:ok, _} =
+               post(ctx, [raise_event(ctx, "r1")], [%{target_id: ctx.target_id, base: @base}])
+
+      # The run merged the base: the merged version is the base, and the old one changed.
+      assert Findings.replace_base(ctx.work_item, ctx.target_id, merged) == :ok
+      assert [%Base{base: ^merged}] = Findings.bases(ctx.work_item, ctx.target_id)
+
+      assert {:ok, _} =
+               post(ctx, [event(ctx, "repeat", 1)], [%{target_id: ctx.target_id, base: merged}])
+
+      assert post(ctx, [event(ctx, "repeat", 1)], [%{target_id: ctx.target_id, base: @base}]) ==
+               {:error, :base_changed}
+
+      # No target: nothing is stored.
+      assert Findings.replace_base(ctx.work_item, nil, @base) == :ok
+    end
+
     test "the database keeps one base per work item, take in and target", ctx do
       row = %Base{
         organisation_id: ctx.work_item.organisation_id,

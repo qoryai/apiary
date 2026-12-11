@@ -128,6 +128,41 @@ defmodule Apiary.Findings do
   end
 
   @doc """
+  Replaces the base of the current take in of `work_item` on the target `target_id` with
+  `base`, the base version that a run reports after it merged the base into its work
+  branch (a next-session request with `base` `merged`), inside the caller's transaction,
+  which holds the work item. With no base stored, `base` becomes the base. `:ok`, also
+  for no target.
+  """
+  @spec replace_base(WorkItem.t(), Ecto.UUID.t() | nil, String.t()) :: :ok
+  def replace_base(%WorkItem{}, nil, _base), do: :ok
+
+  def replace_base(%WorkItem{} = work_item, target_id, base) when is_binary(base) do
+    case Repo.update_all(
+           from(b in Base,
+             where: b.work_item_id == ^work_item.id and b.take_in == ^work_item.take_in,
+             where: b.target_id == ^target_id
+           ),
+           set: [base: base]
+         ) do
+      {0, _rows} ->
+        Repo.insert!(%Base{
+          organisation_id: work_item.organisation_id,
+          work_item_id: work_item.id,
+          take_in: work_item.take_in,
+          target_id: target_id,
+          base: base,
+          inserted_at: DateTime.utc_now()
+        })
+
+        :ok
+
+      {_count, _rows} ->
+        :ok
+    end
+  end
+
+  @doc """
   The open findings that the stage `stage_id` owns in the current take in of `work_item`,
   on every target, blocking ones first, then by number: `%{number, severity, point, fix}`.
   """

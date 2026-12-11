@@ -1319,8 +1319,11 @@ run contract:
 - `draft_version`, `base` and `base_version`: optional. Qory Apiary checks their form and
   refuses a request outside it with `400` `invalid_request`: each version is 1 to 256
   characters with no line feed, and `base` is `current`, `merged` or `conflicted`. It
-  stores them with the session whose end the request reports, and acts on none of them:
-  a `merged` request does not replace the base of the findings. A `base_version` that the
+  stores them with the session whose end the request reports. A request with `base`
+  `merged` and a `base_version` replaces the base of the findings of the work item's take
+  in on the run's target with that version, so the run's next findings request sends the
+  merged base; with no base stored, the version becomes the base. Qory Apiary acts on
+  nothing else of the three. A `base_version` that the
   base of the findings could not store is `400` `invalid_request` with `names`
   `["base_version"]`: it is 1 to 255 of the letters, digits, `.`, `_`, `/` and `-` of the
   documents' `target_version`.

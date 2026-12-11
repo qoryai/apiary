@@ -1109,6 +1109,8 @@ defmodule Apiary.Stages do
          {:step, pending} <- reported(sessions, number, first_answer(run)),
          {:ok, version, stage} <- session_stage(work_item, run),
          {:ok, pending} <- pending_session(pending, work_item, stage) do
+      :ok = merged_base(work_item, run, report)
+
       cond do
         number == 0 -> first_session(work_item, run, settings, pending, report)
         true -> stage_step(work_item, run, {version, stage}, settings, pending, report)
@@ -1118,6 +1120,18 @@ defmodule Apiary.Stages do
       {:error, _reason} = refused -> refused
     end
   end
+
+  # A request with `base` `merged` reports that the run merged the base into its work
+  # branch: its `base_version` replaces the base of the findings of the work item's take in
+  # on the run's target (`Apiary.Findings.replace_base/3`), so the run's next findings
+  # request, which sends the merged base, is not refused as `base_changed`.
+  defp merged_base(work_item, run, %{base: "merged", base_version: base})
+       when is_binary(base) do
+    target_id = Apiary.Runs.Target.dispatched_id(run.workspace_id, run.id)
+    Apiary.Findings.replace_base(work_item, target_id, base)
+  end
+
+  defp merged_base(_work_item, _run, _report), do: :ok
 
   # The request before the first session: the answer is the session the claim recorded,
   # with the settings of its entry as the claim kept them, so the run starts on the
