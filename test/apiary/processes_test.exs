@@ -1577,6 +1577,30 @@ defmodule Apiary.ProcessesTest do
                Processes.declared_snapshot(scope.workspace)
     end
 
+    test "keep the name each workflow gives, and none for a workflow that gives none" do
+      %{scope: scope} = sign_up_fixture()
+      repository_harness!(scope, scope.workspace.id)
+
+      declared = %{
+        "implement" => %{access: :write, name: "Implement plan"},
+        "review" => %{access: :read, name: nil}
+      }
+
+      assert Processes.record_declared(scope.workspace, declared) == :ok
+
+      assert %{
+               names: ["implement", "review"],
+               access: %{"implement" => :write, "review" => :read},
+               workflow_names: %{"implement" => "Implement plan"}
+             } = Processes.declared_snapshot(scope.workspace)
+
+      assert Processes.workflow_names(scope.workspace) == %{"implement" => "Implement plan"}
+
+      # A read that no longer lists a workflow drops its name.
+      :ok = Processes.record_declared(scope.workspace, ["review"])
+      assert Processes.workflow_names(scope.workspace) == %{}
+    end
+
     test "a snapshot kept before the levels were has no level for its names" do
       %{scope: scope} = sign_up_fixture()
       repository_harness!(scope, scope.workspace.id)
@@ -1603,7 +1627,23 @@ defmodule Apiary.ProcessesTest do
       assert Processes.declared_access(scope.workspace) == %{"explore-a-ticket" => :read}
 
       assert Sources.chosen_declared(scope, scope.workspace) ==
-               {:ok, %{"explore-a-ticket" => :read}}
+               {:ok, %{"explore-a-ticket" => %{access: :read, name: "Analyze request"}}}
+    end
+
+    test "on the Qory harness have the names of the stack's files, over the snapshot's" do
+      %{scope: scope} = sign_up_fixture()
+
+      :ok =
+        Processes.record_declared(scope.workspace, %{
+          "explore-a-ticket" => %{access: :read, name: "Old name"},
+          "gone" => %{access: :read, name: "Gone"}
+        })
+
+      names = Processes.workflow_names(scope.workspace)
+      assert names == %{"explore-a-ticket" => "Analyze request", "gone" => "Gone"}
+      assert Processes.workflow_name(names, "explore-a-ticket") == "Analyze request"
+      # A workflow the harness no longer lists keeps its id.
+      assert Processes.workflow_name(names, "unlisted") == "unlisted"
     end
 
     test "on the Qory harness come from the stack the workspace recorded, not the definition's" do

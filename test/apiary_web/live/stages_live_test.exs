@@ -4828,7 +4828,7 @@ defmodule ApiaryWeb.StagesLiveTest do
             verify: {access: write}
             capture-demos: {access: write-no-push}
             implement: {access: write-no-push}
-            explore-a-ticket: {access: read}
+            explore-a-ticket: {name: Analyze request, access: read}
           """
 
       files = Map.put(@files, {"R_harness", "stacks/other/qory-stack.yaml"}, stack)
@@ -4984,7 +4984,11 @@ defmodule ApiaryWeb.StagesLiveTest do
       Apiary.QoryHarnessFixture.files()
       |> Map.update!(
         "stacks/software/qory-stack.yaml",
-        &String.replace(&1, "workflows:\n  explore-a-ticket: {access: read}\n", "workflows: {}\n")
+        &String.replace(
+          &1,
+          "workflows:\n  explore-a-ticket: {name: Analyze request, access: read}\n",
+          "workflows: {}\n"
+        )
       )
       |> Apiary.QoryHarnessFixture.serve!()
 
@@ -5027,7 +5031,11 @@ defmodule ApiaryWeb.StagesLiveTest do
       Apiary.QoryHarnessFixture.files()
       |> Map.update!(
         "stacks/software/qory-stack.yaml",
-        &String.replace(&1, "workflows:\n  explore-a-ticket: {access: read}\n", "workflows: {}\n")
+        &String.replace(
+          &1,
+          "workflows:\n  explore-a-ticket: {name: Analyze request, access: read}\n",
+          "workflows: {}\n"
+        )
       )
       |> Apiary.QoryHarnessFixture.serve!()
 
@@ -5288,8 +5296,8 @@ defmodule ApiaryWeb.StagesLiveTest do
           fn stack ->
             String.replace(
               stack,
-              "  explore-a-ticket: {access: read}\n",
-              "  chart-a-ticket: {access: read}\n  explore-a-ticket: {access: read}\n"
+              "  explore-a-ticket: {name: Analyze request, access: read}\n",
+              "  chart-a-ticket: {access: read}\n  explore-a-ticket: {name: Analyze request, access: read}\n"
             )
           end
         )

@@ -3619,7 +3619,7 @@ defmodule Apiary.Harnesses.WalkTest do
          ctx do
       serve([ctx.run],
         covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
-        files: declaring("  explore-a-ticket: {access: read}\n")
+        files: declaring("  explore-a-ticket: {name: Analyze request, access: read}\n")
       )
 
       ctx = moved_to(ctx, repository_template!(ctx))
@@ -3657,7 +3657,7 @@ defmodule Apiary.Harnesses.WalkTest do
          ctx do
       serve([ctx.run],
         covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
-        files: declaring("  explore-a-ticket: {access: read}\n")
+        files: declaring("  explore-a-ticket: {name: Analyze request, access: read}\n")
       )
 
       ctx = moved_to(ctx, repository_template!(ctx))
@@ -3694,7 +3694,7 @@ defmodule Apiary.Harnesses.WalkTest do
     end
 
     test "a row of its workflow that records write does not raise a declared read", ctx do
-      declared!(ctx, "  explore-a-ticket: {access: read}\n")
+      declared!(ctx, "  explore-a-ticket: {name: Analyze request, access: read}\n")
       recording(ctx, "explore-a-ticket", :write)
 
       assert walked_level(queued(ctx)) == :read
@@ -3712,7 +3712,7 @@ defmodule Apiary.Harnesses.WalkTest do
     end
 
     test "two rows of other workflows leave it its walk", ctx do
-      declared!(ctx, "  explore-a-ticket: {access: read}\n")
+      declared!(ctx, "  explore-a-ticket: {name: Analyze request, access: read}\n")
       recording(ctx, "review", :write)
       recording(ctx, "lint", :write)
       run = queued(ctx)

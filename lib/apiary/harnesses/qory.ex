@@ -460,6 +460,25 @@ defmodule Apiary.Harnesses.Qory do
 
   def workflow_levels(_commit, nil), do: %{}
 
+  @doc false
+  # workflow_names/2 is the name each workflow the stack `stack` lists at `commit` gives
+  # (`Apiary.Harnesses.Reader.workflow_names/1`), by id; empty for a stack it does not
+  # export, and for a commit with no files kept.
+  @spec workflow_names(String.t() | nil, String.t() | nil) :: %{String.t() => String.t()}
+  def workflow_names(commit, stack) when is_binary(stack) do
+    decoded(commit, {:workflow_names, stack}, fn files, exports ->
+      with true <- stack in valid_stacks(exports),
+           content when is_binary(content) <- Map.get(files, Reader.stack_file(exports, stack)),
+           {:ok, %{workflows: workflows}} <- Reader.stack(content) do
+        Reader.workflow_names(workflows)
+      else
+        _none -> %{}
+      end
+    end) || %{}
+  end
+
+  def workflow_names(_commit, nil), do: %{}
+
   # What `decode` makes of the files of `commit` and their exports, kept by commit; nil
   # for a commit with no files kept.
   defp decoded(commit, key, decode) when is_binary(commit) do

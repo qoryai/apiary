@@ -222,12 +222,17 @@ defmodule Apiary.Stacks.Sources do
   """
   @type start :: %{source: source, commit: String.t(), template: template}
 
-  @typedoc "A stack of a source: its export name, nil for none, the base a document extends, and its workflows."
+  @typedoc """
+  A stack of a source: its export name, nil for none, the base a document extends, its
+  workflows by id, and the access level and the name each workflow declares, by id
+  (`Apiary.Harnesses.Reader.workflow_names/1`).
+  """
   @type stack :: %{
           name: String.t() | nil,
           base: map,
           workflows: [String.t()],
-          access: %{String.t() => :read | :write_no_push | :write}
+          access: %{String.t() => :read | :write_no_push | :write},
+          names: %{String.t() => String.t()}
         }
 
   @typedoc """
@@ -818,12 +823,15 @@ defmodule Apiary.Stacks.Sources do
       |> Enum.take(@max_stacks)
       |> Enum.reduce_while([], fn stack, read ->
         case workflows(location, stack.file, version, deadline) do
-          {:ok, access} ->
+          {:ok, workflows} ->
+            access = Reader.workflow_levels(workflows)
+
             listed = %{
               name: stack.name,
               base: base(source, stack),
               workflows: access |> Map.keys() |> Enum.sort(),
-              access: access
+              access: access,
+              names: Reader.workflow_names(workflows)
             }
 
             {:cont, [listed | read]}
@@ -1321,8 +1329,7 @@ defmodule Apiary.Stacks.Sources do
     end
   end
 
-  # The workflows of the stack file `file` at `location`, read at `at`, with the access
-  # level each declares, by name.
+  # The `workflows` mapping of the stack file `file` at `location`, read at `at`.
   defp workflows(location, file, at, deadline) do
     case read_file(location, file, at, deadline) do
       {:ok, nil, _version} ->
@@ -1330,7 +1337,7 @@ defmodule Apiary.Stacks.Sources do
 
       {:ok, content, _version} ->
         case Reader.stack(content) do
-          {:ok, %{workflows: workflows}} -> {:ok, Reader.workflow_levels(workflows)}
+          {:ok, %{workflows: workflows}} -> {:ok, workflows}
           {:error, reason} -> {:error, refused_file(file, reason)}
         end
 
@@ -1385,10 +1392,12 @@ defmodule Apiary.Stacks.Sources do
   ## The workspace's document
 
   @doc false
-  # current/1 is the workflow the workspace's runs take at the workspace level and the
-  # base its document there extends: `%{workflow, base}`, `base` nil for a document with
-  # no `extends`; nil where the workspace has no such row, or more than one.
-  @spec current(Workspace.t()) :: %{workflow: String.t(), base: map | nil} | nil
+  # current/1 is the workflow the workspace's runs take at the workspace level, the name
+  # kept with it, and the base its document there extends: `%{workflow, name, base}`,
+  # `name` the workflow's id where none was kept, `base` nil for a document with no
+  # `extends`; nil where the workspace has no such row, or more than one.
+  @spec current(Workspace.t()) ::
+          %{workflow: String.t(), name: String.t(), base: map | nil} | nil
   def current(%Workspace{id: id, organisation_id: organisation_id}) do
     Repo.all(
       from s in Stack,
@@ -1397,14 +1406,14 @@ defmodule Apiary.Stacks.Sources do
         limit: 2
     )
     |> case do
-      [%Stack{workflow: workflow, harness: harness}] ->
+      [%Stack{workflow: workflow, workflow_name: name, harness: harness}] ->
         base =
           case is_binary(harness) && Reader.document(harness) do
             {:ok, %{"extends" => %{} = base}} -> base
             _none -> nil
           end
 
-        %{workflow: workflow, base: base}
+        %{workflow: workflow, name: name || workflow, base: base}
 
       _none_or_several ->
         nil
@@ -1412,13 +1421,14 @@ defmodule Apiary.Stacks.Sources do
   end
 
   @doc false
-  # save/3 stores the workspace-level document of the scope's workspace that extends
-  # `base`, with `workflow` (`harness.save`; the moduledoc). `{:ok, stack}`; `{:error,
-  # :forbidden}` or `{:error, :not_found}` from the access check, asked first; `{:error,
-  # :invalid}` for no base or no workflow; or `{:error, changeset}` from the save rules.
-  @spec save(Scope.t(), map | nil, String.t() | nil) ::
+  # save/4 stores the workspace-level document of the scope's workspace that extends
+  # `base`, with `workflow` and the name its stack gives it, nil for none (`harness.save`;
+  # the moduledoc). `{:ok, stack}`; `{:error, :forbidden}` or `{:error, :not_found}` from
+  # the access check, asked first; `{:error, :invalid}` for no base or no workflow; or
+  # `{:error, changeset}` from the save rules.
+  @spec save(Scope.t(), map | nil, String.t() | nil, String.t() | nil) ::
           {:ok, Stack.t()} | {:error, Ecto.Changeset.t() | Access.reason() | :invalid}
-  def save(%Scope{workspace: %Workspace{} = workspace} = scope, base, workflow) do
+  def save(%Scope{workspace: %Workspace{} = workspace} = scope, base, workflow, name \\ nil) do
     with :ok <- Access.authorize(scope, :"harness.save", workspace),
          true <- is_map(base) and is_binary(workflow) do
       Repo.transact(fn ->
@@ -1441,7 +1451,9 @@ defmodule Apiary.Stacks.Sources do
           end
         end
 
-        Stacks.put_stack(scope, {:workspace, workspace, workflow}, document(base))
+        Stacks.put_stack(scope, {:workspace, workspace, workflow}, document(base),
+          workflow_name: name
+        )
       end)
     else
       false -> {:error, :invalid}
@@ -1543,35 +1555,61 @@ defmodule Apiary.Stacks.Sources do
 
   @doc false
   # chosen_declared/2 is the workflows the harness the workspace chose lists, with the
-  # access level each declares, read as the scope's person (`chosen_source/1`, `read/2`):
-  # of its stack, or of every stack where the choice has none. The Qory harness
-  # is not read: its workflows are those of its stored files
+  # access level and the name each declares, read as the scope's person
+  # (`chosen_source/1`, `read/2`): of its stack, or of every stack where the choice has
+  # none. The Qory harness is not read: its workflows are those of its stored files
   # (`Apiary.Processes.qory_workflows/1`). The Workflows page, the Harness page and Check
   # again on a work item keep the result as the snapshot
-  # (`Apiary.Processes.record_declared/2`). `{:ok, %{name => level}}`, or the read's
-  # `{:error, reason}`.
+  # (`Apiary.Processes.record_declared/2`). `{:ok, %{id => %{access: level, name: name}}}`,
+  # `name` nil for a workflow that gives none, or the read's `{:error, reason}`.
   @spec chosen_declared(Scope.t(), Workspace.t()) ::
-          {:ok, %{String.t() => :read | :write_no_push | :write}} | {:error, term}
+          {:ok,
+           %{
+             String.t() => %{
+               access: :read | :write_no_push | :write,
+               name: String.t() | nil
+             }
+           }}
+          | {:error, term}
   def chosen_declared(%Scope{} = scope, %Workspace{} = workspace) do
     case chosen(workspace) do
       %{choice: :qory} = qory ->
-        {:ok, Apiary.Processes.qory_workflow_levels(qory)}
+        {:ok,
+         declared(
+           Apiary.Processes.qory_workflow_levels(qory),
+           Apiary.Processes.qory_workflow_names(qory)
+         )}
 
       _repository ->
         with {:ok, source, stack} <- chosen_source(workspace),
              {:ok, stacks} <- read(scope, source) do
-          {:ok, levels_of(stacks, stack)}
+          {:ok, declared(levels_of(stacks, stack), names_of(stacks, stack))}
         end
     end
   end
 
+  defp declared(levels, names),
+    do: Map.new(levels, fn {id, level} -> {id, %{access: level, name: Map.get(names, id)}} end)
+
   @doc false
-  # chosen_workflows/2 is the workflow names `chosen_declared/2` lists, sorted:
-  # `{:ok, names}`, or the read's `{:error, reason}`.
+  # chosen_workflows/2 is the workflow ids `chosen_declared/2` lists, sorted:
+  # `{:ok, ids}`, or the read's `{:error, reason}`.
   @spec chosen_workflows(Scope.t(), Workspace.t()) :: {:ok, [String.t()]} | {:error, term}
   def chosen_workflows(%Scope{} = scope, %Workspace{} = workspace) do
-    with {:ok, levels} <- chosen_declared(scope, workspace),
-         do: {:ok, levels |> Map.keys() |> Enum.sort()}
+    with {:ok, declared} <- chosen_declared(scope, workspace),
+         do: {:ok, declared |> Map.keys() |> Enum.sort()}
+  end
+
+  @doc false
+  # names_of/2 is the name each workflow of `stacks`, as `read/2` returns them, gives, by
+  # id: of the stack named `stack`, or of every stack for nil. Where two stacks name one
+  # workflow, the first stack in the order of their names gives its name.
+  @spec names_of([map], String.t() | nil) :: %{String.t() => String.t()}
+  def names_of(stacks, stack) do
+    stacks
+    |> Enum.filter(&(is_nil(stack) or &1.name == stack))
+    |> Enum.reverse()
+    |> Enum.reduce(%{}, &Map.merge(&2, Map.get(&1, :names, %{})))
   end
 
   @doc false

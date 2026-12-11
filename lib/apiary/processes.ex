@@ -361,6 +361,18 @@ defmodule Apiary.Processes do
   def qory_workflow_levels(%{choice: :qory}), do: %{}
 
   @doc """
+  qory_workflow_names/1 is the name each workflow of `qory_workflows/1` gives
+  (Apiary.Harnesses.Reader.workflow_names/1), by id, given the harness as
+  Apiary.Stacks.Sources.chosen/1 returns it.
+  """
+  @spec qory_workflow_names(%{choice: :qory, stack: String.t() | nil}) ::
+          %{String.t() => String.t()}
+  def qory_workflow_names(%{choice: :qory, stack: stack} = chosen) when is_binary(stack),
+    do: Qory.workflow_names(Qory.chosen_commit(chosen), stack)
+
+  def qory_workflow_names(%{choice: :qory}), do: %{}
+
+  @doc """
   validate/1 checks `document` against the schema (`priv/schemas/process/v1.schema.json`)
   and the rules it cannot say: every stage id and every stage name once, the stage of each
   workflow entry's `return` the entry's stage or one before it, and in a loop the entry's
@@ -2335,21 +2347,22 @@ defmodule Apiary.Processes do
   @doc """
   record_declared/2 keeps `declared` as the workflows the workspace's harness lists now:
   it replaces the workflows the workspace kept, with the time of this call
-  (`declared_snapshot/1`). `declared` is the names, or a map of each name to the access
-  level it declares, as Apiary.Stacks.Sources.chosen_declared/2 returns it for the
-  workspace's harness: its choice, else the harness the organisation shares, else the Qory
-  harness, whose workflows are `qory_workflows/1`, with no read. A name given with no
-  level declares `:read`. The Workflows page calls it on open, Workspace settings ›
+  (`declared_snapshot/1`). `declared` is the ids, a map of each id to the access level it
+  declares, or a map of each id to `%{access: level, name: name}`, as
+  Apiary.Stacks.Sources.chosen_declared/2 returns it for the workspace's harness: its
+  choice, else the harness the organisation shares, else the Qory harness, whose
+  workflows are `qory_workflows/1`, with no read. An id given with no level declares
+  `:read`; one given with no name keeps none. The Workflows page calls it on open, Workspace settings ›
   Harness on open and after a harness choice is saved, and Check again on a work item; a
   saved workflow does not change it. Each name is kept once, sorted, at most 1,000. `:ok`.
   """
-  @spec record_declared(%Workspace{}, [String.t()] | %{String.t() => atom}) :: :ok
+  @spec record_declared(%Workspace{}, [String.t()] | %{String.t() => atom | map}) :: :ok
   def record_declared(%Workspace{id: id, organisation_id: organisation_id}, declared)
       when is_list(declared) or is_map(declared) do
-    levels =
+    entries =
       declared
-      |> declared_levels()
-      |> Enum.filter(fn {name, _level} -> is_binary(name) end)
+      |> declared_entries()
+      |> Enum.filter(fn {name, _level, _title} -> is_binary(name) end)
       |> Enum.sort()
       |> Enum.take(@max_declared)
 
@@ -2360,8 +2373,11 @@ defmodule Apiary.Processes do
           where: w.organisation_id == type(^organisation_id, :binary_id)
         ),
         set: [
-          declared_workflows: Enum.uniq(Enum.map(levels, &elem(&1, 0))),
-          declared_access: Map.new(levels, fn {name, level} -> {name, level_text(level)} end),
+          declared_workflows: Enum.uniq(Enum.map(entries, &elem(&1, 0))),
+          declared_access:
+            Map.new(entries, fn {name, level, _title} -> {name, level_text(level)} end),
+          declared_names:
+            for({name, _level, title} <- entries, is_binary(title), into: %{}, do: {name, title}),
           declared_workflows_read_at: DateTime.utc_now()
         ]
       )
@@ -2369,8 +2385,16 @@ defmodule Apiary.Processes do
     :ok
   end
 
-  defp declared_levels(names) when is_list(names), do: Enum.map(names, &{&1, :read})
-  defp declared_levels(levels) when is_map(levels), do: Map.to_list(levels)
+  defp declared_entries(names) when is_list(names), do: Enum.map(names, &{&1, :read, nil})
+
+  defp declared_entries(declared) when is_map(declared) do
+    for {name, value} <- declared do
+      case value do
+        %{access: level} = entry -> {name, level, Map.get(entry, :name)}
+        level -> {name, level, nil}
+      end
+    end
+  end
 
   defp level_text(:write), do: "write"
   defp level_text(:write_no_push), do: "write-no-push"
@@ -2382,15 +2406,21 @@ defmodule Apiary.Processes do
 
   @doc """
   declared_snapshot/1 is the workflows the workspace kept at the last `record_declared/2`:
-  `%{names: names, access: levels, read_at: time}`, `levels` the access level each name
-  declares, or nil before the first. It covers only the workspace's harness as
+  `%{names: ids, access: levels, workflow_names: names, read_at: time}`, `levels` the
+  access level and `names` the name each id declares, or nil before the first. It covers only the workspace's harness as
   Apiary.Stacks.Sources.chosen_declared/2 finds it (the choice, else the harness the
   organisation shares, else the Qory harness): not a harness file of a repository, and not
   the stack chosen for a target. A snapshot kept before the levels were kept has no level
   for its names, and `access` is empty.
   """
   @spec declared_snapshot(%Workspace{}) ::
-          %{names: [String.t()], access: %{String.t() => atom}, read_at: DateTime.t()} | nil
+          %{
+            names: [String.t()],
+            access: %{String.t() => atom},
+            workflow_names: %{String.t() => String.t()},
+            read_at: DateTime.t()
+          }
+          | nil
   def declared_snapshot(%Workspace{id: id}) do
     Repo.one(
       from w in "workspaces",
@@ -2398,6 +2428,7 @@ defmodule Apiary.Processes do
         select: %{
           names: w.declared_workflows,
           access: w.declared_access,
+          workflow_names: w.declared_names,
           read_at: type(w.declared_workflows_read_at, :utc_datetime_usec)
         }
     )
@@ -2405,18 +2436,61 @@ defmodule Apiary.Processes do
       nil ->
         nil
 
-      %{names: names, access: access} = snapshot ->
+      %{names: names, access: access, workflow_names: titles} = snapshot ->
         access = access || %{}
+        titles = titles || %{}
 
         %{
           snapshot
           | access:
               for name <- names, Map.has_key?(access, name), into: %{} do
                 {name, level_atom(access[name])}
-              end
+              end,
+            workflow_names: Map.take(titles, names)
         }
     end
   end
+
+  @doc """
+  workflow_names/1 is the name each workflow the workspace knows gives, by id: for a
+  workspace on the Qory harness, `qory_workflow_names/1`; the names of the workspace's
+  snapshot (`declared_snapshot/1`); and the name kept with the workflow saved on the
+  workspace's Harness page. A workflow the harness no longer lists has no name.
+  `workflow_name/2` reads it.
+  """
+  @spec workflow_names(%Workspace{}) :: %{String.t() => String.t()}
+  def workflow_names(%Workspace{id: id, organisation_id: organisation_id} = workspace) do
+    saved =
+      Repo.all(
+        from s in Stack,
+          where: s.organisation_id == ^organisation_id and s.workspace_id == ^id,
+          where: not is_nil(s.workflow) and not is_nil(s.workflow_name),
+          select: {s.workflow, s.workflow_name}
+      )
+
+    harness =
+      case Sources.chosen(workspace) do
+        %{choice: :qory} = qory -> qory_workflow_names(qory)
+        _repository -> %{}
+      end
+
+    snapshot =
+      case declared_snapshot(workspace) do
+        %{workflow_names: names} -> names
+        nil -> %{}
+      end
+
+    saved |> Map.new() |> Map.merge(snapshot) |> Map.merge(harness)
+  end
+
+  @doc """
+  workflow_name/2 is the name a person sees for the workflow `id`: its name in `names`,
+  as `workflow_names/1` gives them, else the id, for a workflow the harness no longer
+  lists.
+  """
+  @spec workflow_name(%{String.t() => String.t()}, String.t()) :: String.t()
+  def workflow_name(names, id) when is_map(names) and is_binary(id),
+    do: Map.get(names, id, id)
 
   @doc """
   declared_workflows/1 is the names of the workflows the workspace may place in a stage,

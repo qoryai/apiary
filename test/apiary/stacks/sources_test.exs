@@ -38,7 +38,7 @@ defmodule Apiary.Stacks.SourcesTest do
   @public "https://code.example.com/example-org/public-harness"
 
   @stack "modules:\n  - name: core\n    source: {path: modules/core}\n"
-  @workflows "workflows:\n  triage: {}\n  fix:\n    access: write\n"
+  @workflows "workflows:\n  triage: {name: Sort feedback}\n  fix:\n    access: write\n"
 
   @template_source Path.expand("../../fixtures/harness/v1/sources/factory", __DIR__)
   # A commit's full id, for an adapter's reads.
@@ -402,7 +402,7 @@ defmodule Apiary.Stacks.SourcesTest do
       assert {:error, {:limited, _seconds}} = Sources.exports(ctx.scope, harness)
     end
 
-    test "reading one gives its workflows, the level each declares and the base a document extends",
+    test "reading one gives its workflows, the level and the name each declares and the base a document extends",
          ctx do
       serve_calls([ctx.adapter], covered: ctx.covered, files: @files)
       [_app, source] = Sources.repositories(ctx.scope)
@@ -413,8 +413,22 @@ defmodule Apiary.Stacks.SourcesTest do
                name: "triage",
                base: %{"git" => @harness, "ref" => "HEAD", "stack" => "triage"},
                workflows: ["fix", "triage"],
-               access: %{"fix" => :write, "triage" => :read}
+               access: %{"fix" => :write, "triage" => :read},
+               names: %{"triage" => "Sort feedback"}
              }
+    end
+
+    test "names_of/2 takes the name the first stack gives a workflow", _ctx do
+      stacks = [
+        %{name: "a", names: %{"fix" => "Fix it", "plan" => "Plan it"}},
+        %{name: "b", names: %{"fix" => "Fix again", "review" => "Review it"}}
+      ]
+
+      assert Sources.names_of(stacks, nil) ==
+               %{"fix" => "Fix it", "plan" => "Plan it", "review" => "Review it"}
+
+      assert Sources.names_of(stacks, "b") == %{"fix" => "Fix again", "review" => "Review it"}
+      assert Sources.names_of(stacks, "missing") == %{}
     end
 
     test "levels_of/2 takes the lower level of a workflow two stacks list", _ctx do
@@ -485,7 +499,8 @@ defmodule Apiary.Stacks.SourcesTest do
                name: nil,
                base: %{"git" => @team, "ref" => "v1"},
                workflows: ["review"],
-               access: %{"review" => :read}
+               access: %{"review" => :read},
+               names: %{}
              }
     end
 
