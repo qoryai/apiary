@@ -523,22 +523,27 @@ defmodule Apiary.Stages do
     if run, do: renew_waiting(work_item, run), else: :ok
   end
 
+  # The work item is placed at its run's place only while its stage runs that run: a run
+  # that waits beside a stage that waits for a person, such as the continuation of a
+  # paused run, moves only itself, and where the version does not run its workflow it is
+  # superseded, with the stage left as it is.
   defp renew_waiting(work_item, run) do
-    # The work item is at its run's place.
-    work_item = %{
+    running? = work_item.stage_state == :running
+
+    at_run = %{
       work_item
       | stage_entry: run.stage_entry,
         loop_entry: run.loop_entry,
         stage_workflow: run.workflow
     }
 
-    with {:ok, version, stage} <- place(work_item),
-         true <- kept_place?(work_item, stage) do
+    with {:ok, version, stage} <- place(at_run),
+         true <- kept_place?(at_run, stage) do
       %{entry: entry, loop_entry: loop_entry, round: round} =
-        position = position(work_item, stage)
+        position = position(at_run, stage)
 
       machine = Runner.entry_at(stage, position)["machine"]
-      place!(work_item, stage, work_item.stage_state, position)
+      if running?, do: place!(at_run, stage, at_run.stage_state, position)
 
       Dispatches.renew_stage(run, %{
         process_version_id: version.id,
@@ -552,9 +557,12 @@ defmodule Apiary.Stages do
           )
       })
     else
+      false when running? ->
+        {:ok, version, stage} = place(at_run)
+        restart(at_run, run, version, stage)
+
       false ->
-        {:ok, version, stage} = place(work_item)
-        restart(work_item, run, version, stage)
+        :ok = Dispatches.supersede(run)
 
       {:removed, _version, _stage} ->
         :ok = Dispatches.supersede(run)
