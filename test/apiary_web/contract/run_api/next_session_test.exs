@@ -474,6 +474,7 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
                Repo.get!(DispatchRun, ctx.dispatch_run.id)
     end
 
+    @tag :contract
     test "the contract's requests before the first session get the claim's session, the same at a repeat",
          ctx do
       run = Repo.get!(DispatchRun, ctx.dispatch_run.id)
@@ -513,6 +514,7 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
       assert request(ctx, File.read!(Path.join(@run_fixtures, plain))).resp_body == conn.resp_body
     end
 
+    @tag :contract
     test "a request before the first session after a reported session, never answered, is 409 session_mismatch",
          ctx do
       :ok = verdict!(ctx, "passed")
@@ -531,6 +533,7 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
       assert sessions(ctx) == stored
     end
 
+    @tag :contract
     test "a base_version that the base of the findings could not store is 400, and writes nothing",
          ctx do
       stored = sessions(ctx)
