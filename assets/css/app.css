@@ -4688,7 +4688,6 @@
   .q-rl-wf-name {
     display: block;
     color: var(--color-base-content);
-    font-family: var(--font-mono);
     font-size: 0.8125rem;
     line-height: 1.25rem;
   }

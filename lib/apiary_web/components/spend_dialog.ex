@@ -39,6 +39,7 @@ defmodule ApiaryWeb.SpendDialog do
   use ApiaryWeb, :html
 
   alias Apiary.Organisations.Workspace
+  alias Apiary.Processes
   alias Apiary.WorkspaceSetup
   alias ApiaryWeb.WorkItemLive.StageComponents
 
@@ -258,10 +259,9 @@ defmodule ApiaryWeb.SpendDialog do
   @spec run_line({:workflow, String.t(), String.t()} | {:stage, String.t()}, Workspace.t()) ::
           term
   def run_line({:workflow, workflow, stage}, %Workspace{} = workspace) do
-    rich_gettext(
-      "Starts %{stage}: a run of %{workflow} on %{machine}. The run uses model tokens.",
+    gettext("Starts %{stage} on %{machine}: %{workflow}. The run uses model tokens.",
       stage: stage,
-      workflow: {:m, workflow},
+      workflow: Processes.workflow_name(Processes.workflow_names(workspace), workflow),
       machine: machine(workspace)
     )
   end
@@ -282,10 +282,9 @@ defmodule ApiaryWeb.SpendDialog do
           term | nil
   def take_in_line(action, {:run, workflow}, %Workspace{} = workspace)
       when is_binary(workflow) do
-    rich_gettext(
-      "%{action} starts a run of %{workflow} on %{machine}. The run uses model tokens.",
+    gettext("%{action} starts a run on %{machine}: %{workflow}. The run uses model tokens.",
       action: action,
-      workflow: {:m, workflow},
+      workflow: Processes.workflow_name(Processes.workflow_names(workspace), workflow),
       machine: machine(workspace)
     )
   end

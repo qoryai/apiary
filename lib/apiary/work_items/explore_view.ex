@@ -860,16 +860,17 @@ defmodule Apiary.WorkItems.ExploreView do
       ended_after_session: ended_after_session(step.dispatch_run),
       # For a run that ended before it started as its stage's workflows would run with
       # access levels that one run cannot have, the difference as the run's harness
-      # resolves the levels (`Apiary.Stages.shared_access/1`); nil for none.
-      shared_access: shared_access(step.dispatch_run),
+      # resolves the levels (`Apiary.Stages.shared_access/1`), each workflow by its name;
+      # nil for none.
+      shared_access: StopCause.named_detail(shared_access(step.dispatch_run), step.dispatch_run),
       # For a run that ended before it started as its stage's model choices did not fit
       # the one run, the fault as the choices are now (`Apiary.Stages.shared_models/1`):
       # `{:model_choice_missing, workflow, runtime, provider}`, `{:too_many_providers,
       # count, providers}`, `{:session_key_missing, :machine, first}`,
       # `{:session_key_missing, :no_key, workflow, provider}` or
-      # `{:session_key_missing, :other_api, workflow, api, provider, earlier}`; nil for
-      # none.
-      shared_models: shared_models(step.dispatch_run),
+      # `{:session_key_missing, :other_api, workflow, api, provider, earlier}`, each
+      # workflow by its name; nil for none.
+      shared_models: StopCause.named_detail(shared_models(step.dispatch_run), step.dispatch_run),
       # Why a build of the target's environment stopped the run: for a run held on the
       # build, which failed, the run that built (`Apiary.Stages.StopCause.build_run/2`),
       # its number and exit, with no number where none is found; for the run that built,

@@ -2,7 +2,7 @@ defmodule ApiaryWeb.HarnessLive do
   # Workspace settings › Harness (`/:org/:workspace/settings/harness`), with the
   # `factory` feature: the workspace's harness choice (`Apiary.Stacks.Sources.choose/3`),
   # and the workflow the workspace's runs follow, stored as the workspace-level document
-  # for that workflow (`Apiary.Stacks.Sources.save/3`). A run's workflow comes from the
+  # for that workflow (`Apiary.Stacks.Sources.save/4`). A run's workflow comes from the
   # rows with a workflow, this one among them, whatever the choice. The walk reads no
   # document of a row with a workflow (`Apiary.Harnesses.Walk`), so Save sets which
   # workflow the runs follow, and the harness choices set which harness they use. The
@@ -397,18 +397,18 @@ defmodule ApiaryWeb.HarnessLive do
 
   def handle_event("save", %{"workflow" => params}, socket) when is_map(params) do
     %{current_scope: scope} = socket.assigns
-    {base, workflow} = chosen(socket.assigns, Map.get(params, "workflow", ""))
+    {base, workflow, name} = chosen(socket.assigns, Map.get(params, "workflow", ""))
 
-    case Sources.save(scope, base, workflow) do
+    case Sources.save(scope, base, workflow, name) do
       {:ok, _stack} ->
         {:noreply,
          socket
          |> assign(current: Sources.current(scope.workspace), save_error: nil)
          |> put_flash(
            :info,
-           gettext("Saved. Runs of %{workspace} now follow the workflow %{workflow}.",
+           gettext("Saved. Workflow for %{workspace}'s runs: %{workflow}.",
              workspace: scope.workspace.name,
-             workflow: workflow
+             workflow: name || workflow
            )
          )}
 
@@ -546,20 +546,21 @@ defmodule ApiaryWeb.HarnessLive do
   defp save_words(:forbidden, _update), do: StagesWords.refusal(:forbidden, nil)
   defp save_words(_reason, _update), do: gettext("Nothing was changed. Try again.")
 
-  # The base and the workflow name of the option `value`, `<stack index>/<workflow>`,
-  # among the stacks read for the chosen source; nil and nil for none.
+  # The base, the workflow id and the workflow's name of the option `value`, `<stack
+  # index>/<workflow>`, among the stacks read for the chosen source, the name nil where
+  # the stack gives none; nil, nil and nil for none.
   defp chosen(%{stacks: [_ | _] = stacks}, value) when is_binary(value) do
-    with [index, name] <- String.split(value, "/", parts: 2),
+    with [index, id] <- String.split(value, "/", parts: 2),
          {index, ""} <- Integer.parse(index),
-         %{base: base, workflows: workflows} <- Enum.at(stacks, index),
-         true <- name in workflows do
-      {base, name}
+         %{base: base, workflows: workflows} = stack <- Enum.at(stacks, index),
+         true <- id in workflows do
+      {base, id, Map.get(Map.get(stack, :names, %{}), id)}
     else
-      _none -> {nil, nil}
+      _none -> {nil, nil, nil}
     end
   end
 
-  defp chosen(_assigns, _value), do: {nil, nil}
+  defp chosen(_assigns, _value), do: {nil, nil, nil}
 
   # The first refusal of the save rules, in their words.
   defp save_refusal(errors) do
@@ -1150,14 +1151,18 @@ defmodule ApiaryWeb.HarnessLive do
   defp workflow_options(nil), do: []
 
   defp workflow_options([stack]),
-    do: for(name <- stack.workflows, do: {name, "0/" <> name})
+    do: for(id <- stack.workflows, do: {option_name(stack, id), "0/" <> id})
 
   defp workflow_options(stacks) do
     for {stack, index} <- Enum.with_index(stacks), stack.workflows != [] do
       {stack.name || "qory-stack.yaml",
-       for(name <- stack.workflows, do: {name, "#{index}/#{name}"})}
+       for(id <- stack.workflows, do: {option_name(stack, id), "#{index}/#{id}"})}
     end
   end
+
+  # The name the stack gives the workflow `id`, else the id.
+  defp option_name(stack, id),
+    do: Apiary.Processes.workflow_name(Map.get(stack, :names, %{}), id)
 
   defp no_workflow?(stacks), do: Enum.all?(stacks, &(&1.workflows == []))
 
@@ -1173,10 +1178,10 @@ defmodule ApiaryWeb.HarnessLive do
         "Qory Apiary could not read the linked repositories. Reload the page to try again."
       )
 
-  defp current_words(%{workflow: workflow}, workspace),
+  defp current_words(%{name: name}, workspace),
     do:
-      gettext("Runs of %{workspace} follow the workflow %{workflow}.",
+      gettext("Workflow for %{workspace}'s runs: %{workflow}.",
         workspace: workspace,
-        workflow: workflow
+        workflow: name
       )
 end

@@ -957,7 +957,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       <p :if={@escalation.run} id={"#{@id}-run"} class="text-xs opacity-70">
         {gettext("From attempt %{attempt} · %{workflow}",
           attempt: Format.number(@escalation.run.number),
-          workflow: @escalation.run.workflow || ""
+          workflow: @escalation.run[:workflow_name] || ""
         )}
       </p>
       <form
@@ -1036,7 +1036,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # `run_stopped` or `check_failed`), with no switch offered, not paused, and every point
   # is `run_again` with no fix line. Then Run another round in the block "What Qory
   # needs from you" is the page's one filled button, and the card's accept (Accept as it
-  # is, or Start and the entry) is a plain one, as Move back and Close are. Elsewhere, as
+  # is, or the entry's name) is a plain one, as Move back and Close are. Elsewhere, as
   # where a round or return limit's fix line names the card's buttons, the card's accept
   # is the filled button.
   @doc false
@@ -1076,7 +1076,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   def block_filled?(page), do: page.can_decide == true and another_round_first?(page)
 
   # accept_shown?/1 is whether the escalation card of the escalated `page` shows its accept
-  # button (Accept as it is, or Start and the entry): to a reader who may decide, where
+  # button (Accept as it is, or the entry's name): to a reader who may decide, where
   # `Workflow.accept?/2` is true, as `escalation_card/1` reads it.
   @doc false
   @spec accept_shown?(map) :: boolean
@@ -1096,18 +1096,18 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     page.can_decide == true and accept == true
   end
 
-  # accept_label/1 is the label of the escalation card's accept button: Start and the
+  # accept_label/1 is the label of the escalation card's accept button: the name of the
   # entry that the accept starts (`start`, `ApiaryWeb.WorkItemLive.Workflow`), else
   # Accept as it is. accept_title/1 is the title of its spend dialog.
   @doc false
   @spec accept_label(String.t() | nil) :: String.t()
   def accept_label(nil), do: gettext("Accept as it is")
-  def accept_label(start), do: gettext("Start %{workflow}", workflow: start)
+  def accept_label(start), do: start
 
   @doc false
   @spec accept_title(String.t() | nil) :: String.t()
   def accept_title(nil), do: gettext("Accept as it is?")
-  def accept_title(start), do: gettext("Start %{workflow}?", workflow: start)
+  def accept_title(start), do: gettext("%{workflow}?", workflow: start)
 
   # What Move back to `stage` runs, beside a switch: the stage again, or for the first time
   # in the take in where the work item's track passed it over (`page.stage_skips`), and at
@@ -1330,7 +1330,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         class="text-xs opacity-70"
       >
         {gettext(
-          "Runs %{entry} again with your note. Use it when the run changed more than the work item asks.",
+          "%{entry} runs again with your note. Use it when the run changed more than the work item asks.",
           entry: @entry
         )}
       </p>
@@ -1581,7 +1581,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   defp run_words(run) do
     rich_gettext("%{attempt} · %{workflow} · round %{round} · %{verdict}",
       attempt: WorkItemComponents.attempt_words(run),
-      workflow: run.workflow || "",
+      workflow: run[:workflow_name] || run.workflow || "",
       round: Format.number(run.round || 1),
       verdict: verdict_word(run, "text-info-soft-content")
     )
@@ -1598,7 +1598,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
         do: PauseWords.parts(run.paused, run.paused_path),
         else: [verdict_word(run, running_class)]
 
-    [run.workflow, run.round && gettext("round %{round}", round: Format.number(run.round))]
+    [
+      run.workflow && (run[:workflow_name] || run.workflow),
+      run.round && gettext("round %{round}", round: Format.number(run.round))
+    ]
     |> Kernel.++(verdict)
     |> Enum.reject(&(&1 in [nil, ""]))
   end

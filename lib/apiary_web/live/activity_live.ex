@@ -27,7 +27,7 @@ defmodule ApiaryWeb.ActivityLive do
   use ApiaryWeb, :live_view
   on_mount {ApiaryWeb.Access, :"audit.read"}
 
-  alias Apiary.{Access, Audit, Features, Organisations}
+  alias Apiary.{Access, Audit, Features, Organisations, Processes}
   alias ApiaryWeb.Activity.{Actor, Describer}
 
   # A page past the last is said to be empty; one this far is not read at all.
@@ -299,10 +299,11 @@ defmodule ApiaryWeb.ActivityLive do
     if filters == socket.assigns.filters do
       scope = socket.assigns.current_scope
       workspaces = Map.new(socket.assigns.workspaces, &{&1.id, &1})
+      workflows = workflow_names(page.entries, workspaces)
 
       {:noreply,
        assign(socket,
-         rows: Enum.map(page.entries, &row(&1, names, scope, workspaces)),
+         rows: Enum.map(page.entries, &row(&1, names, scope, workspaces, workflows)),
          more?: page.more?,
          loading: false,
          load_error: false
@@ -425,10 +426,30 @@ defmodule ApiaryWeb.ActivityLive do
 
   ## One row
 
+  # The workflow names of each workspace in use that an entry with a workflow is in
+  # (`Apiary.Processes.workflow_names/1`), by the workspace's id: read once per page.
+  defp workflow_names(entries, workspaces) do
+    for %{workspace_id: id, details: %{"workflow" => workflow}} <- entries,
+        is_binary(workflow),
+        workspace = workspaces[id],
+        uniq: true,
+        into: %{},
+        do: {id, Processes.workflow_names(workspace)}
+  end
+
+  # An entry's details with its workflow's name in place of its id, so the describers say
+  # the name (`Apiary.Processes.workflow_name/2`); a workflow the harness no longer lists
+  # keeps its id.
+  defp named_workflow(%{"workflow" => workflow} = details, names) when is_binary(workflow),
+    do: Map.put(details, "workflow", Processes.workflow_name(names, workflow))
+
+  defp named_workflow(details, _names), do: details
+
   # `workspaces` are those in use, whose pages a subject links to; a workspace marked for
   # deletion is named, from `names`, and linked to nowhere. The words are the describers'
-  # (`ApiaryWeb.Activity.Describer`): the edition's first, then the core's.
-  defp row(entry, names, scope, workspaces) do
+  # (`ApiaryWeb.Activity.Describer`): the edition's first, then the core's. `workflows` are
+  # the workflow names of each workspace (`workflow_names/2`).
+  defp row(entry, names, scope, workspaces, workflows) do
     describers = Describer.describers()
     action = Audit.action(entry)
     workspace = entry.workspace_id && workspaces[entry.workspace_id]
@@ -445,7 +466,12 @@ defmodule ApiaryWeb.ActivityLive do
       place: if(entry.subject_kind != "workspace", do: place),
       change:
         describers
-        |> first(:change, [action, entry.before || %{}, entry.after || %{}, entry.details || %{}])
+        |> first(:change, [
+          action,
+          entry.before || %{},
+          entry.after || %{},
+          named_workflow(entry.details || %{}, Map.get(workflows, entry.workspace_id, %{}))
+        ])
         |> List.wrap()
     }
   end
