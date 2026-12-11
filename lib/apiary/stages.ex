@@ -980,7 +980,8 @@ defmodule Apiary.Stages do
   # A `report` with `session` 0, and `state` and `reason` nil, is the request before the
   # first session: its result is `{:session, first}`, the session the claim recorded, and
   # nothing steps (`first_session/5`). A `report` may have `draft_version`, `base` and
-  # `base_version`, which are kept with the session.
+  # `base_version`, which are kept with the session; `draft_version` is also kept on the
+  # verdict that the session pushed.
   #
   # The step is recorded with its result, and a repeat for the same `session` returns
   # that result and steps nothing. A step that queues the next session moves the run's
