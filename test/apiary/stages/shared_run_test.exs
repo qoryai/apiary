@@ -1312,7 +1312,24 @@ defmodule Apiary.Stages.SharedRunTest do
           set: [started_at: DateTime.utc_now()]
         )
 
+      # The run started no session yet: it ended before its first session, and did not
+      # start it.
+      assert Stages.ended_after_session(run) == nil
+      assert Stages.awaited_first_session?(run)
+
+      assert Apiary.Stages.StopCause.text(run, reload(work_item)) =~
+               "The run did not start, because the work item's ticket is no longer in Qory Apiary."
+
+      # Its events start session 1. The step after it could not form the next input, so
+      # the report of session 1 was not stored.
+      registered = Repo.get_by!(Run, dispatch_run_id: run.id)
+
+      Apiary.RunEventsFixtures.events_fixture(registered, [
+        {1, "session.started", Apiary.RunEventsFixtures.session_started_data()}
+      ])
+
       assert Stages.ended_after_session(run) == 1
+      refute Stages.awaited_first_session?(run)
 
       assert Apiary.Stages.StopCause.text(run, reload(work_item)) ==
                "The work item's ticket is no longer in Qory Apiary, so the run ended after session 1.\n" <>
@@ -2858,5 +2875,203 @@ defmodule Apiary.Stages.SharedRunTest do
     refute Enum.any?(runs(work_item), &(&1.workflow == "triage-review"))
     assert length(sessions(build_run)) == 2
     assert %WorkItem{stage_id: @verify, stage_state: :running} = reload(work_item)
+  end
+
+  describe "the request before the first session" do
+    @base_version "89abcdef0123456789abcdef0123456789abcdef"
+
+    defp before_first(run, more \\ %{}),
+      do: Stages.next_session(run, Map.merge(%{session: 0, state: nil, reason: nil}, more))
+
+    # What the pages read of the sessions of `run`, registered as `registered`.
+    defp shown(run, registered) do
+      rows =
+        for session <-
+              Map.get(Stages.run_sessions([registered.public_id]), registered.public_id, []),
+            do: Map.take(session, [:sequence, :workflow, :round, :state, :forager_session])
+
+      {rows, length(Map.get(Stages.session_rows_by_dispatch_run([run.id]), run.id, [])),
+       Stages.newest_session(run).sequence}
+    end
+
+    test "a request with a merged base replaces the base of the findings on the run's target",
+         %{scope: scope} do
+      save!(scope, [build(workflows(~w(plan-the-build write-acceptance-checks)))])
+      {work_item, run} = taken_in!(scope)
+
+      :ok =
+        Apiary.Runs.Target.insert_new(work_item.organisation_id, work_item.workspace_id, [
+          WorkItem.target(work_item)
+        ])
+
+      target_id = Apiary.Runs.Target.dispatched_id(work_item.workspace_id, run.id)
+      assert is_binary(target_id)
+      bases = fn -> for b <- Apiary.Findings.bases(reload(work_item), target_id), do: b.base end
+
+      # A base that is current replaces nothing.
+      assert {:session, _first} =
+               before_first(run, %{base: "current", base_version: @base_version})
+
+      assert bases.() == []
+
+      :ok = verdict!(run, "passed")
+      merged = String.duplicate("b", 40)
+
+      assert {:session, %{session: 2}} =
+               Stages.next_session(run, %{
+                 session: 1,
+                 state: "succeeded",
+                 reason: nil,
+                 base: "merged",
+                 base_version: merged
+               })
+
+      assert bases.() == [merged]
+    end
+
+    test "answers the session the claim recorded, keeps the answer for a repeat, and steps nothing",
+         %{scope: scope} do
+      save!(scope, [build(workflows(~w(plan-the-build write-acceptance-checks)))])
+      {work_item, run} = taken_in!(scope)
+      placed = reload(work_item)
+      backstop = Repo.get_by!(Run, dispatch_run_id: run.id).backstop_at
+
+      assert {:session, %{session: 1, workflow: "plan-the-build", inputs: %{}} = first} =
+               before_first(run, %{base: "merged", base_version: @base_version})
+
+      assert first.time_limit_minutes == session_settings(run)["0"]["time_limit_minutes"]
+      assert reload(work_item) == placed
+      assert Repo.get_by!(Run, dispatch_run_id: run.id).backstop_at == backstop
+
+      assert [
+               %Session{sequence: 0, forager_session: 0, state: nil, verdict_number: nil} = zero,
+               %Session{sequence: 1, forager_session: nil, response: nil}
+             ] = sessions(run)
+
+      assert %{base: "merged", base_version: @base_version, draft_version: nil} = zero
+      assert %{"next" => "session", "session" => 1} = zero.response
+
+      # A repeat gets the stored answer, whatever it says of the base, and writes nothing.
+      assert before_first(run, %{base: "current"}) == {:session, first}
+      assert sessions(run) == [zero | tl(sessions(run))]
+
+      # The session's end steps the stage, and keeps what the request says of the change
+      # request and the base.
+      :ok = verdict!(run, "passed")
+
+      assert {:session, %{session: 2, workflow: "write-acceptance-checks"}} =
+               Stages.next_session(run, %{
+                 session: 1,
+                 state: "succeeded",
+                 reason: nil,
+                 draft_version: "0123456789abcdef0123456789abcdef01234567",
+                 base: "conflicted",
+                 base_version: @base_version
+               })
+
+      assert [^zero, %Session{sequence: 1} = one, %Session{sequence: 2}] = sessions(run)
+
+      assert %{
+               forager_session: 1,
+               draft_version: "0123456789abcdef0123456789abcdef01234567",
+               base: "conflicted",
+               base_version: @base_version
+             } = one
+
+      # After a reported session, the answered request still gets its answer.
+      assert before_first(run) == {:session, first}
+      assert Stages.next_session_check(run) == :ok
+    end
+
+    test "is a mismatch after a reported session when it was never answered, and an error with a state",
+         %{scope: scope} do
+      save!(scope, [build(workflows(~w(plan-the-build write-acceptance-checks)))])
+      {_work_item, run} = taken_in!(scope)
+
+      assert Stages.next_session(run, %{session: 0, state: "succeeded", reason: nil}) ==
+               {:error, :invalid_request}
+
+      assert Stages.next_session(run, %{session: 0, state: nil, reason: "timeout"}) ==
+               {:error, :invalid_request}
+
+      # A version of the base that the base of the findings could not store.
+      for number <- [0, 1], state = if(number == 0, do: nil, else: "succeeded") do
+        assert Stages.next_session(run, %{
+                 session: number,
+                 state: state,
+                 reason: nil,
+                 base: "merged",
+                 base_version: "main branch"
+               }) == {:error, :invalid_request, "base_version"}
+      end
+
+      assert [%Session{sequence: 1, forager_session: nil}] = sessions(run)
+
+      :ok = verdict!(run, "passed")
+      assert {:session, %{session: 2}} = report(run, 1)
+      assert before_first(run) == {:error, :session_mismatch}
+      assert [%Session{sequence: 1}, %Session{sequence: 2}] = sessions(run)
+    end
+
+    test "a run that sends it shows the same sessions as a run that sends none", %{scope: scope} do
+      save!(scope, [build(workflows(~w(plan-the-build write-acceptance-checks)))])
+
+      [older, newer] =
+        for new? <- [false, true] do
+          {_work_item, run} = taken_in!(scope)
+          registered = registered!(scope, run)
+          if new?, do: assert({:session, %{session: 1}} = before_first(run, %{base: "current"}))
+          :ok = verdict!(run, "passed")
+          assert {:session, %{session: 2}} = report(run, 1)
+          shown(run, registered)
+        end
+
+      assert {[%{sequence: 1, state: "succeeded"}, %{sequence: 2, state: nil}], 2, 2} = older
+      assert newer == older
+    end
+
+    test "a later claim replaces the answer until a session of the run ended", %{scope: scope} do
+      save!(scope, [build(workflows(~w(plan-the-build write-acceptance-checks)))])
+      {_work_item, run} = taken_in!(scope)
+
+      assert {:session, %{session: 1}} = before_first(run)
+      claim!(run)
+      assert [%Session{sequence: 1}] = sessions(run)
+
+      assert {:session, %{session: 1}} = before_first(run)
+      :ok = verdict!(run, "passed")
+      assert {:session, %{session: 2}} = report(run, 1)
+      claim!(run)
+      assert [%Session{sequence: 0}, %Session{sequence: 1, forager_session: 1}] = sessions(run)
+    end
+
+    test "a run whose answer was the end does not stop its stage", %{scope: scope} do
+      save!(scope, [build(workflows(~w(plan-the-build write-acceptance-checks)))])
+      {work_item, run} = taken_in!(scope)
+
+      # Nothing answers the end before the first session yet, so the row is written here.
+      Repo.insert!(%Session{
+        organisation_id: run.organisation_id,
+        workspace_id: run.workspace_id,
+        dispatch_run_id: run.id,
+        sequence: 0,
+        forager_session: 0,
+        stage_entry: 0,
+        round: 1,
+        workflow: run.workflow,
+        response: %{"next" => "end"}
+      })
+
+      assert before_first(run) == :end
+
+      work_item = end_run!(work_item, nil)
+      assert %WorkItem{stage_state: :running, stage_entry: 0} = work_item
+      assert escalations(work_item) == []
+      assert [%DispatchRun{id: id}] = runs(work_item)
+      assert id == run.id
+
+      assert {[], nil} = Stages.sweep(DateTime.utc_now(), nil)
+      assert %WorkItem{stage_state: :running} = reload(work_item)
+    end
   end
 end

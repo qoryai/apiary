@@ -920,7 +920,18 @@ defmodule Apiary.Stages.StopCause do
   defp end_code("next_session_failed", run, _work_item) do
     case Apiary.Stages.ended_after_session(run) do
       nil ->
-        {:one, @no_result}
+        # The request before the first session failed: no session ran.
+        if Apiary.Stages.awaited_first_session?(run) do
+          {:one,
+           in_default_locale(fn ->
+             gettext(
+               "Qory Apiary refused or did not answer the request to start session %{next}.",
+               next: 1
+             )
+           end)}
+        else
+          {:one, @no_result}
+        end
 
       n ->
         {:one,

@@ -434,13 +434,14 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
     exception -> unavailable(conn, exception)
   end
 
-  # The next-session request of a run of a stage whose workflows run as sessions of one
-  # run, sent after each session that did not pause (`Apiary.Stages.next_session/2`):
+  # The next-session request of a run whose documents have `shared_run` true, sent before
+  # its first session, with `session` 0, and after each session that did not pause
+  # (`Apiary.Stages.next_session/2`):
   # `200` with the next session, `{"next": "session", ...}` without the members that are
   # nil, or `{"next": "end"}`, at most 1 MiB. The refusals follow the run contract's
   # `next-session-refusal.schema.json`, the run's checks before the request's
-  # (`Apiary.Stages.next_session_check/1`): a run of Explore or of a stage without
-  # `shared_run` is `404` `not_found`; a run that has ended, that a member cancelled, whose
+  # (`Apiary.Stages.next_session_check/1`): a run whose documents have no `shared_run`
+  # is `404` `not_found`; a run that has ended, that a member cancelled, whose
   # stage no longer runs it, or whose last step returned the end is `409` `run_ended`;
   # then a body over 4 KiB `413` `payload_too_large`; then a body outside the run
   # contract's request `400` `invalid_request`; then what the step returns: a session
@@ -494,7 +495,8 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   # The report a next-session request sends, after the run's checks: a `404` of the run
   # first, then a run that ended or that a member cancelled, then a stage that no longer
   # runs the run or whose last step returned the end, where only a valid repeat of the
-  # newest reported session passes on, to get its stored answer; then the body.
+  # newest reported session, or of an answered request before the first session, passes
+  # on, to get its stored answer; then the body.
   defp session_report(run, raw_body) do
     case Apiary.Stages.next_session_check(run.dispatch_run) do
       {:error, :not_found} = not_found ->
@@ -503,10 +505,17 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
       checked ->
         with :ok <- live(run) do
           case {checked, Body.next_session(raw_body)} do
-            {:ok, read} -> read
-            {{:error, :run_ended, newest}, {:ok, %{session: newest}} = repeat} -> repeat
-            {{:error, :run_ended, _newest}, _read} -> {:error, :run_ended}
-            {{:error, _reason} = refused, _read} -> refused
+            {:ok, read} ->
+              read
+
+            {{:error, :run_ended, repeats}, {:ok, %{session: n}} = repeat} ->
+              if n in repeats, do: repeat, else: {:error, :run_ended}
+
+            {{:error, :run_ended, _repeats}, _read} ->
+              {:error, :run_ended}
+
+            {{:error, _reason} = refused, _read} ->
+              refused
           end
         end
     end
@@ -519,6 +528,7 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   end
 
   defp stepped(_run, {:error, _cause} = error), do: error
+  defp stepped(_run, {:error, :invalid_request, _member} = error), do: error
   defp stepped(_run, next), do: {:ok, next}
 
   defp unformed_message(:ticket_gone),

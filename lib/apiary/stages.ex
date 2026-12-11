@@ -523,22 +523,27 @@ defmodule Apiary.Stages do
     if run, do: renew_waiting(work_item, run), else: :ok
   end
 
+  # The work item is placed at its run's place only while its stage runs that run: a run
+  # that waits beside a stage that waits for a person, such as the continuation of a
+  # paused run, moves only itself, and where the version does not run its workflow it is
+  # superseded, with the stage left as it is.
   defp renew_waiting(work_item, run) do
-    # The work item is at its run's place.
-    work_item = %{
+    running? = work_item.stage_state == :running
+
+    at_run = %{
       work_item
       | stage_entry: run.stage_entry,
         loop_entry: run.loop_entry,
         stage_workflow: run.workflow
     }
 
-    with {:ok, version, stage} <- place(work_item),
-         true <- kept_place?(work_item, stage) do
+    with {:ok, version, stage} <- place(at_run),
+         true <- kept_place?(at_run, stage) do
       %{entry: entry, loop_entry: loop_entry, round: round} =
-        position = position(work_item, stage)
+        position = position(at_run, stage)
 
       machine = Runner.entry_at(stage, position)["machine"]
-      place!(work_item, stage, work_item.stage_state, position)
+      if running?, do: place!(at_run, stage, at_run.stage_state, position)
 
       Dispatches.renew_stage(run, %{
         process_version_id: version.id,
@@ -552,9 +557,12 @@ defmodule Apiary.Stages do
           )
       })
     else
+      false when running? ->
+        {:ok, version, stage} = place(at_run)
+        restart(at_run, run, version, stage)
+
       false ->
-        {:ok, version, stage} = place(work_item)
-        restart(work_item, run, version, stage)
+        :ok = Dispatches.supersede(run)
 
       {:removed, _version, _stage} ->
         :ok = Dispatches.supersede(run)
@@ -631,7 +639,7 @@ defmodule Apiary.Stages do
   # its stage and its entry (`Apiary.Dispatches.Handover`), for the access level the claim
   # computed for it (`level`, `Apiary.Runs.RunCredentials.run_access/1`): `shared_run`,
   # true where the stage has `shared_run: true`, the rule that `next_session/2` takes
-  # reports by; and `type_settings`, the type settings of the workspace's domain for the
+  # requests by; and `type_settings`, the type settings of the workspace's domain for the
   # run's entry (`type_settings/4`), nil for a domain whose runs have none. False and nil
   # for a run the stage runner did not queue.
   @doc false
@@ -696,17 +704,16 @@ defmodule Apiary.Stages do
         ) :: :ok
   def claim_sessions!(%DispatchRun{} = run, limits, models \\ %{})
       when is_map(limits) and is_map(models) do
-    case shared_stage(run) do
-      nil ->
+    case claimed_entries(run, models) do
+      {[], _models} ->
         :ok
 
-      stage ->
+      {entries, models} ->
         level = Apiary.Runs.RunCredentials.run_access(run)
         workspace = Repo.get!(Workspace, run.workspace_id)
 
         settings =
-          Map.new(workflow_entries(stage), fn {place, entry, loop_entry} ->
-            workflow = entry["workflow"]
+          Map.new(entries, fn {place, workflow, entry, loop_entry} ->
             minutes = session_minutes(run, limits, workflow)
 
             {place,
@@ -735,6 +742,14 @@ defmodule Apiary.Stages do
               where: is_nil(s.response)
           )
 
+        # The answer to the request before the first session is the claim's: one that an
+        # earlier claim got goes, unless a session of the run ended since.
+        if newest_reported(sessions(run)) == nil,
+          do:
+            Repo.delete_all(
+              from s in Session, where: s.dispatch_run_id == ^run.id and s.sequence == 0
+            )
+
         insert_session!(
           run,
           1,
@@ -749,6 +764,22 @@ defmodule Apiary.Stages do
         )
 
         :ok
+    end
+  end
+
+  # The workflow entries whose settings the claim of `run` keeps, each `{place, workflow,
+  # entry, loop_entry}`, with the models of their workflows: those of a stage with
+  # `shared_run: true`, with `models`; else none.
+  defp claimed_entries(run, models) do
+    case shared_stage(run) do
+      nil ->
+        {[], models}
+
+      stage ->
+        {for(
+           {place, entry, loop_entry} <- workflow_entries(stage),
+           do: {place, entry["workflow"], entry, loop_entry}
+         ), models}
     end
   end
 
@@ -946,19 +977,28 @@ defmodule Apiary.Stages do
   # each nil where the claim kept none. With no `model_provider_credential_name`, the
   # session joins with the group of the run's default model provider credential.
   #
+  # A `report` with `session` 0, and `state` and `reason` nil, is the request before the
+  # first session: its result is `{:session, first}`, the session the claim recorded, and
+  # nothing steps (`first_session/5`). A `report` may have `draft_version`, `base` and
+  # `base_version`, which are kept with the session.
+  #
   # The step is recorded with its result, and a repeat for the same `session` returns
   # that result and steps nothing. A step that queues the next session moves the run's
   # backstop to the time the result was recorded and the next session's setup, time limit
   # and margin, under the work item's lock (`Apiary.Dispatches.RunEnd.extend/3`).
   # Errors, with nothing written:
-  # `{:error, :not_found}` for an unknown run, a run of Explore, a run of a stage
-  # without `shared_run`, and a run that no claim of a shared stage registered
-  # (`claim_sessions!/3`); `{:error, :invalid_request}` for a report of another form;
+  # `{:error, :not_found}` for an unknown run, a run the stage runner did not queue, and a
+  # run that no claim kept sessions for (`claim_sessions!/3`): one of a stage without
+  # `shared_run`;
+  # `{:error, :invalid_request}` for a report of another form, and
+  # `{:error, :invalid_request, "base_version"}` for a `base_version` that does not fit
+  # the stored base of the findings (`base_fits?/1`);
   # `{:error, :run_ended}` for a run that ended, that the stage no longer runs, whose work
   # item is at another place of the stage than the session, whose next entry has no
   # settings the claim kept, or whose last step returned `:end`;
   # `{:error, :run_cancelled}` for a run that a member cancelled;
-  # `{:error, :session_mismatch}` for a `session` lower than the newest the run reported;
+  # `{:error, :session_mismatch}` for a `session` lower than the newest the run reported,
+  # but a repeat of an answered request before the first session;
   # `{:error, :unavailable}` when the store cannot read the verdict's or the questions'
   # file; and `{:error, :ticket_gone}` or `{:error, :inputs_invalid}` for inputs that
   # cannot be formed (`Apiary.Dispatches.Inputs.explore/4`), or that do not fit the
@@ -967,6 +1007,7 @@ defmodule Apiary.Stages do
   @spec next_session(DispatchRun.t() | Ecto.UUID.t(), map) ::
           {:session, map}
           | :end
+          | {:error, :invalid_request, String.t()}
           | {:error,
              :not_found
              | :invalid_request
@@ -979,20 +1020,26 @@ defmodule Apiary.Stages do
   def next_session(%DispatchRun{id: id}, report), do: next_session(id, report)
 
   def next_session(id, %{session: number, state: state} = report)
-      when is_binary(id) and is_integer(number) and number >= 1 and state in @session_states do
+      when is_binary(id) and is_integer(number) and
+             ((number >= 1 and state in @session_states) or (number == 0 and is_nil(state))) do
     reason = Map.get(report, :reason)
 
-    if is_nil(reason) or is_binary(reason) do
-      case Repo.transact(fn -> session_step(id, number, state, reason) end) do
-        {:ok, response} ->
-          Dispatches.broadcast(Map.get(response, :told, []))
-          response.result
+    cond do
+      not (is_nil(reason) or (is_binary(reason) and number >= 1)) ->
+        {:error, :invalid_request}
 
-        {:error, _reason} = refused ->
-          refused
-      end
-    else
-      {:error, :invalid_request}
+      not base_fits?(report[:base_version]) ->
+        {:error, :invalid_request, "base_version"}
+
+      true ->
+        case Repo.transact(fn -> session_step(id, report) end) do
+          {:ok, response} ->
+            Dispatches.broadcast(Map.get(response, :told, []))
+            response.result
+
+          {:error, _reason} = refused ->
+            refused
+        end
     end
   rescue
     _unreadable in [
@@ -1005,14 +1052,24 @@ defmodule Apiary.Stages do
 
   def next_session(_run, _report), do: {:error, :invalid_request}
 
+  # Whether `base_version` of a next-session request fits the stored base of the findings
+  # (`ApiaryWeb.Contract.RunApi.FindingsBody`): 1 to 255 of the letters, digits, `.`, `_`,
+  # `/` and `-` of the documents' `target_version`. The request's reader takes any version
+  # of 1 to 256 characters, as the request's schema does.
+  defp base_fits?(nil), do: true
+
+  defp base_fits?(version),
+    do: is_binary(version) and Regex.match?(~r/\A[A-Za-z0-9._\/-]{1,255}\z/, version)
+
   # next_session_check/1 runs the checks of the run of a next-session request of `run`, a
   # run of the queue (or its id), which come before its body is read, in the run
-  # contract's order: `{:error, :not_found}` for an unknown run, a run of Explore, a run of
-  # a stage without `shared_run`, and a run that no claim of a shared stage registered;
+  # contract's order: `{:error, :not_found}` for an unknown run, a run the stage runner did
+  # not queue, and a run that no claim kept sessions for (`claim_sessions!/3`);
   # then `{:error, :run_ended}` or `{:error, :run_cancelled}` for a run that ended or that
-  # a member cancelled; then `{:error, :run_ended, newest}` for a run whose stage no
-  # longer runs it or whose last step returned `:end`. `newest` is the number of the newest
-  # session the run reported, nil for none: a report of that session is a repeat, for
+  # a member cancelled; then `{:error, :run_ended, repeats}` for a run whose stage no
+  # longer runs it or whose last step returned `:end`. `repeats` has the number of the
+  # newest session the run reported, and 0 for an answered request before the first
+  # session: a report with one of these is a repeat, for
   # which next_session/2 returns the stored result, so that a lost answer does not end the
   # run another way. Else `:ok`. It reads without the work item's lock, and next_session/2
   # checks all of it again under the lock.
@@ -1020,11 +1077,11 @@ defmodule Apiary.Stages do
   @spec next_session_check(DispatchRun.t() | Ecto.UUID.t()) ::
           :ok
           | {:error, :not_found | :run_ended | :run_cancelled}
-          | {:error, :run_ended, pos_integer | nil}
+          | {:error, :run_ended, [non_neg_integer]}
   def next_session_check(%DispatchRun{id: id}), do: next_session_check(id)
 
   def next_session_check(id) when is_binary(id) do
-    with {:ok, run} <- shared_run(id),
+    with {:ok, run} <- session_run(id),
          {:ok, _settings} <- session_settings(run),
          [_ | _] = sessions <- sessions(run),
          :ok <- run_live(run) do
@@ -1036,8 +1093,11 @@ defmodule Apiary.Stages do
         :ok
       else
         _ended ->
-          newest = newest_reported(sessions)
-          {:error, :run_ended, newest && newest.forager_session}
+          {:error, :run_ended,
+           for(
+             %Session{forager_session: n} <- [newest_reported(sessions), first_answer(run)],
+             do: n
+           )}
       end
     else
       [] -> {:error, :not_found}
@@ -1045,56 +1105,23 @@ defmodule Apiary.Stages do
     end
   end
 
-  defp session_step(id, number, state, reason) do
+  defp session_step(id, %{session: number} = report) do
     :ok = MachineTypes.hold()
 
-    with {:ok, run} <- shared_run(id),
+    with {:ok, run} <- session_run(id),
          work_item = lock!(run.work_item_id),
          run = Repo.get!(DispatchRun, id),
          :ok <- run_live(run),
          {:ok, settings} <- session_settings(run),
          sessions = sessions(run),
-         {:step, pending} <- reported(sessions, number),
+         {:step, pending} <- reported(sessions, number, first_answer(run)),
          {:ok, version, stage} <- session_stage(work_item, run),
          {:ok, pending} <- pending_session(pending, work_item, stage) do
-      previous = sessions |> Enum.map(& &1.verdict_number) |> Enum.reject(&is_nil/1)
-      {result, seen} = session_result(work_item, run, state, Enum.max(previous, fn -> nil end))
+      :ok = merged_base(work_item, run, report)
 
-      judges = %{judges: run_judges?(run.id, pending.workflow)}
-      event = {:run, result}
-      outcome = step(work_item, stage, event, Map.merge(facts(work_item, version, stage), judges))
-
-      # A run goes on, session after session, in the version it was claimed on. Once its
-      # sessions end, the workspace's current version decides.
-      {work_item, next} =
-        if Enum.any?(outcome.actions, &match?({:queue, _spec}, &1)),
-          do: apply_outcome(work_item, version, stage, outcome, run.id, nil, :session),
-          else: {ended(work_item, event, run.id, judges), nil}
-
-      with {:ok, stored} <- session_response(next, work_item, run, settings, pending) do
-        answered =
-          pending
-          |> Ecto.Changeset.change(
-            forager_session: number,
-            state: state,
-            reason: reason,
-            verdict_number: seen,
-            response: stored
-          )
-          |> Repo.update!()
-
-        if next_session = session_spec(next) do
-          insert_session!(run, pending.sequence + 1, next_session)
-
-          :ok =
-            Apiary.Dispatches.RunEnd.extend(
-              run.id,
-              stored["time_limit_minutes"],
-              answered.updated_at
-            )
-        end
-
-        {:ok, %{result: response(stored), told: told(work_item)}}
+      cond do
+        number == 0 -> first_session(work_item, run, settings, pending, report)
+        true -> stage_step(work_item, run, {version, stage}, settings, pending, report)
       end
     else
       {:stored, stored} -> {:ok, %{result: response(stored)}}
@@ -1102,9 +1129,103 @@ defmodule Apiary.Stages do
     end
   end
 
-  # The run of the queue `id`, once it is a run of a stage with `shared_run: true`
-  # (`shared_stage/1`).
-  defp shared_run(id) do
+  # A request with `base` `merged` reports that the run merged the base into its work
+  # branch: its `base_version` replaces the base of the findings of the work item's take in
+  # on the run's target (`Apiary.Findings.replace_base/3`), so the run's next findings
+  # request, which sends the merged base, is not refused as `base_changed`.
+  defp merged_base(work_item, run, %{base: "merged", base_version: base})
+       when is_binary(base) do
+    target_id = Apiary.Runs.Target.dispatched_id(work_item.workspace_id, run.id)
+    Apiary.Findings.replace_base(work_item, target_id, base)
+  end
+
+  defp merged_base(_work_item, _run, _report), do: :ok
+
+  # The request before the first session: the answer is the session the claim recorded,
+  # with the settings of its entry as the claim kept them, so the run starts on the
+  # workflow of its documents. Nothing steps, and the run's backstop stays the claim's.
+  # The answer is kept with the request's `base` and `base_version` on a row of its own,
+  # `sequence` 0 (`Apiary.Stages.Session`), which is no session of the run.
+  defp first_session(work_item, run, settings, pending, report) do
+    spec = %{
+      workflow: pending.workflow,
+      entry: pending.stage_entry,
+      loop_entry: pending.loop_entry,
+      round: pending.round
+    }
+
+    with {:ok, entry} <- entry_settings(settings, spec),
+         {:ok, stored} <- session_answer(work_item, run, pending.sequence, spec, entry) do
+      run
+      |> insert_session!(0, spec)
+      |> Ecto.Changeset.change(
+        forager_session: 0,
+        base: report[:base],
+        base_version: report[:base_version],
+        response: stored
+      )
+      |> Repo.update!()
+
+      {:ok, %{result: response(stored)}}
+    end
+  end
+
+  defp stage_step(work_item, run, {version, stage}, settings, pending, report) do
+    sessions = sessions(run)
+    previous = sessions |> Enum.map(& &1.verdict_number) |> Enum.reject(&is_nil/1)
+
+    {result, seen} =
+      session_result(work_item, run, report.state, Enum.max(previous, fn -> nil end))
+
+    judges = %{judges: run_judges?(run.id, pending.workflow)}
+    event = {:run, result}
+    outcome = step(work_item, stage, event, Map.merge(facts(work_item, version, stage), judges))
+
+    # A run goes on, session after session, in the version it was claimed on. Once its
+    # sessions end, the workspace's current version decides.
+    {work_item, next} =
+      if Enum.any?(outcome.actions, &match?({:queue, _spec}, &1)),
+        do: apply_outcome(work_item, version, stage, outcome, run.id, nil, :session),
+        else: {ended(work_item, event, run.id, judges), nil}
+
+    with {:ok, stored} <- session_response(next, work_item, run, settings, pending) do
+      answered =
+        pending
+        |> Ecto.Changeset.change(
+          Keyword.merge(reported(report), verdict_number: seen, response: stored)
+        )
+        |> Repo.update!()
+
+      if next_session = session_spec(next) do
+        insert_session!(run, pending.sequence + 1, next_session)
+
+        :ok =
+          Apiary.Dispatches.RunEnd.extend(
+            run.id,
+            stored["time_limit_minutes"],
+            answered.updated_at
+          )
+      end
+
+      {:ok, %{result: response(stored), told: told(work_item)}}
+    end
+  end
+
+  # What a row keeps of the request that reports its session's end.
+  defp reported(report) do
+    [
+      forager_session: report.session,
+      state: report.state,
+      reason: Map.get(report, :reason),
+      draft_version: report[:draft_version],
+      base: report[:base],
+      base_version: report[:base_version]
+    ]
+  end
+
+  # The run of the queue `id`, once a claim kept sessions for it (`claim_sessions!/3`): a
+  # run of a stage with `shared_run: true`.
+  defp session_run(id) do
     with {:ok, id} <- Ecto.UUID.cast(id),
          %DispatchRun{} = run <- Repo.get(DispatchRun, id),
          %{} <- shared_stage(run) do
@@ -1128,8 +1249,20 @@ defmodule Apiary.Stages do
   defp run_live(run),
     do: if(Cancel.dispatch_run_cancelled?(run), do: {:error, :run_cancelled}, else: :ok)
 
-  defp sessions(%DispatchRun{id: id}),
-    do: Repo.all(from s in Session, where: s.dispatch_run_id == ^id, order_by: s.sequence)
+  # The sessions of the run, in order, without the answer to the request before the first
+  # (`first_answer/1`).
+  defp sessions(%DispatchRun{id: id}) do
+    Repo.all(
+      from s in Session,
+        where: s.dispatch_run_id == ^id and s.sequence >= 1,
+        order_by: s.sequence
+    )
+  end
+
+  # The row that keeps the answer to the run's request before its first session
+  # (`first_session/5`); nil for a run that sent none.
+  defp first_answer(%DispatchRun{id: id}),
+    do: Repo.one(from s in Session, where: s.dispatch_run_id == ^id and s.sequence == 0)
 
   # newest_session/1 is the newest session of `run`, a run of the queue of a stage with
   # `shared_run: true` (`Apiary.Stages.Session`): the session the run is in, or ended
@@ -1140,7 +1273,7 @@ defmodule Apiary.Stages do
   def newest_session(%DispatchRun{id: id}) when is_binary(id) do
     Repo.one(
       from s in Session,
-        where: s.dispatch_run_id == ^id,
+        where: s.dispatch_run_id == ^id and s.sequence >= 1,
         order_by: [desc: s.sequence],
         limit: 1
     )
@@ -1231,7 +1364,7 @@ defmodule Apiary.Stages do
   def session_rows_by_dispatch_run(dispatch_run_ids) when is_list(dispatch_run_ids) do
     Repo.all(
       from s in Session,
-        where: s.dispatch_run_id in ^Enum.uniq(dispatch_run_ids),
+        where: s.dispatch_run_id in ^Enum.uniq(dispatch_run_ids) and s.sequence >= 1,
         order_by: [asc: s.dispatch_run_id, desc: s.sequence]
     )
     |> Enum.group_by(& &1.dispatch_run_id)
@@ -1258,11 +1391,32 @@ defmodule Apiary.Stages do
   # one a claim ended, whose sessions an earlier claim that lapsed kept. The number is the
   # run's, as the next-session request and the run page have it: the newest agent session
   # the run's events started, else the newest session record once retention deleted the
-  # events, else Qory Apiary's `sequence` for a run with neither. An agent hook's session
-  # takes a number with no request, so the numbers and `sequence` can differ.
+  # events, else Qory Apiary's `sequence` of the newest session whose end the run
+  # reported, for a run with neither. An agent hook's session takes a number with no
+  # request, so the numbers and `sequence` can differ. Nil too for a run that started,
+  # recorded and reported no session: it ended before its first session
+  # (`awaited_first_session?/1`).
   @doc false
   @spec ended_after_session(DispatchRun.t()) :: pos_integer | nil
-  def ended_after_session(%DispatchRun{id: id} = run) when is_binary(id) do
+  def ended_after_session(%DispatchRun{} = run) do
+    case last_session(run) do
+      {:kept, number} -> number
+      :none -> nil
+    end
+  end
+
+  # awaited_first_session?/1 says whether `run` ran, kept a session and ended before it
+  # reported or started one: its request before the first session is the only one it can
+  # have sent (`next_session/2`, session 0). `ended_after_session/1` is nil for it, as for
+  # a run that kept no session.
+  @doc false
+  @spec awaited_first_session?(DispatchRun.t()) :: boolean
+  def awaited_first_session?(%DispatchRun{} = run), do: last_session(run) == {:kept, nil}
+
+  # Whether `run` ran and kept a session, and the number of the last session it ran:
+  # `{:kept, number}`, `number` nil for a run that neither started a session in its
+  # events, has a session record nor reported a session's end; `:none` for any other run.
+  defp last_session(%DispatchRun{id: id} = run) when is_binary(id) do
     ran? =
       Repo.exists?(
         from d in Apiary.Dispatches.Dispatch,
@@ -1270,15 +1424,22 @@ defmodule Apiary.Stages do
       ) or
         Repo.exists?(from r in Run, where: r.dispatch_run_id == ^id and not is_nil(r.started_at))
 
-    if ran? do
-      case newest_session(run) do
-        %Session{sequence: sequence} -> started_session(id) || recorded_session(id) || sequence
-        nil -> nil
-      end
-    end
+    if ran? and newest_session(run) != nil,
+      do: {:kept, started_session(id) || recorded_session(id) || reported_sequence(id)},
+      else: :none
   end
 
-  def ended_after_session(%DispatchRun{}), do: nil
+  defp last_session(%DispatchRun{}), do: :none
+
+  # Qory Apiary's `sequence` of the newest session of the run of the queue `id` whose end
+  # the run reported; nil for none.
+  defp reported_sequence(id),
+    do:
+      Repo.one(
+        from s in Session,
+          where: s.dispatch_run_id == ^id and s.sequence >= 1 and not is_nil(s.forager_session),
+          select: max(s.sequence)
+      )
 
   # The number of the newest agent session that the events of the run of the queue `id`
   # started (`dev.qory.session.started` with no `bare: true`); nil for none.
@@ -1306,11 +1467,17 @@ defmodule Apiary.Stages do
   # What a report of the session `number` does: a repeat of the newest session the run
   # reported returns that step's result; an older one is a mismatch; a newer one steps on
   # the session the run is in, the first with no report recorded yet. A run with no
-  # session recorded is one that no claim of a shared stage registered.
-  defp reported(sessions, number) do
+  # session recorded is one that no claim registered. The request before the first
+  # session, `number` 0, gets the answer it got before (`first`, `first_answer/1`); with
+  # none, it is a mismatch once the run reported a session, else it steps on the claim's
+  # session.
+  defp reported(sessions, number, first) do
     newest = newest_reported(sessions)
 
     cond do
+      number == 0 and first != nil ->
+        {:stored, first.response}
+
       newest && number == newest.forager_session ->
         {:stored, newest.response}
 
@@ -1435,7 +1602,7 @@ defmodule Apiary.Stages do
   # inputs that cannot fit with every comment left out are `{:error, :inputs_invalid}`.
   defp session_response({:session, spec}, work_item, run, settings, pending) do
     with {:ok, entry} <- entry_settings(settings, spec),
-         do: session_answer(work_item, run, pending, spec, entry)
+         do: session_answer(work_item, run, pending.sequence + 1, spec, entry)
   end
 
   defp session_response(_end, _work_item, _run, _settings, _pending),
@@ -1454,14 +1621,14 @@ defmodule Apiary.Stages do
     end
   end
 
-  defp session_answer(work_item, run, pending, spec, entry) do
+  defp session_answer(work_item, run, sequence, spec, entry) do
     workspace = Repo.get!(Workspace, work_item.workspace_id)
 
     target = WorkItem.target(work_item)
 
     stored = %{
       "next" => "session",
-      "session" => pending.sequence + 1,
+      "session" => sequence,
       "workflow" => spec.workflow,
       "model_choice" => entry["model_choice"],
       "model_provider_credential_name" => entry["model_provider_credential_name"],
@@ -1552,6 +1719,10 @@ defmodule Apiary.Stages do
           where: r.state == :ended and r.step == "workflow",
           where: r.end_cause not in ^@ignored_ends,
           where: not (r.end_cause == :run_ended and is_nil(r.result_outcome)),
+          where:
+            not exists(
+              from s in ended_before_first(), where: s.dispatch_run_id == parent_as(:run).id
+            ),
           # Read through the partial index `work_items_exploring_running_index`.
           where: w.state == :exploring and w.stage_state == :running,
           where: w.take_in == r.take_in and (is_nil(r.stage_id) or r.stage_id == w.stage_id),
@@ -4069,13 +4240,15 @@ defmodule Apiary.Stages do
           on: r.dispatch_run_id == s.dispatch_run_id,
           join: d in DispatchRun,
           on: d.id == s.dispatch_run_id,
-          where: r.public_id in ^ids,
+          where: r.public_id in ^ids and s.sequence >= 1,
           order_by: [s.dispatch_run_id, s.sequence],
           select:
             {r.public_id, s,
              {d.end_cause,
-              %{exit_state: r.exit_state, cancel_requested_at: r.cancel_requested_at}}}
+              %{exit_state: r.exit_state, cancel_requested_at: r.cancel_requested_at}}, d}
       )
+      |> of_shared_stages(&elem(&1, 3))
+      |> Enum.map(&Tuple.delete_at(&1, 3))
 
     # How each run stopped (`run_stop/2`), by public id.
     stops =
@@ -4130,6 +4303,21 @@ defmodule Apiary.Stages do
          |> Map.merge(%{own_verdict: verdict, forager_session: session.forager_session})
        end}
     end)
+  end
+
+  # The `rows` of the runs of a stage with `shared_run: true` (`shared_stage/1`), `run`
+  # giving a row's run of the queue: the sessions that the pages and the stage's counts
+  # read. A run of any other stage reads as a run with no sessions.
+  defp of_shared_stages(rows, run) do
+    {kept, _shared} =
+      Enum.reduce(rows, {[], %{}}, fn row, {kept, shared} ->
+        dispatch_run = run.(row)
+        key = {dispatch_run.process_version_id, dispatch_run.stage_id}
+        shared = Map.put_new_lazy(shared, key, fn -> shared_stage(dispatch_run) != nil end)
+        {if(shared[key], do: [row | kept], else: kept), shared}
+      end)
+
+    Enum.reverse(kept)
   end
 
   # shared_sequences/1 is, by public id, the sequence of the stage of each of the
@@ -5551,7 +5739,7 @@ defmodule Apiary.Stages do
 
     ended_in =
       from(s in Session,
-        where: s.dispatch_run_id in ^ids,
+        where: s.dispatch_run_id in ^ids and s.sequence >= 1,
         distinct: s.dispatch_run_id,
         order_by: [asc: s.dispatch_run_id, desc: s.sequence],
         select: {s.dispatch_run_id, s.loop_entry}
@@ -5851,8 +6039,20 @@ defmodule Apiary.Stages do
        do: :ignored
 
   defp run_result(work_item, %DispatchRun{} = run, context) do
-    run = %{run | explore: explore_run?(run)}
+    if Repo.exists?(from s in ended_before_first(), where: s.dispatch_run_id == ^run.id),
+      do: :ignored,
+      else: read_result(work_item, %{run | explore: explore_run?(run)}, context)
+  end
 
+  # The rows of the runs whose answer to the request before the first session was the
+  # end (`next_session/2`): no session of such a run ran, so its end has no result, and
+  # the stage runner ignores it as it does an end of `@ignored_ends`.
+  defp ended_before_first do
+    from s in Session,
+      where: s.sequence == 0 and fragment("?->>'next'", s.response) == "end"
+  end
+
+  defp read_result(work_item, %DispatchRun{} = run, context) do
     case run do
       %DispatchRun{explore: true} ->
         explore_result(work_item, run, context)
@@ -7793,9 +7993,11 @@ defmodule Apiary.Stages do
           left_join: r in subquery(Run.registered()),
           on: r.dispatch_run_id == d.id,
           where: d.work_item_id == ^work_item.id and d.stage_id == ^stage["id"],
+          where: s.sequence >= 1,
           order_by: [s.dispatch_run_id, s.sequence],
           select: {d, s, %{exit_state: r.exit_state, cancel_requested_at: r.cancel_requested_at}}
       )
+      |> of_shared_stages(&elem(&1, 0))
 
     shared = MapSet.new(sessions, fn {run, _session, _registered} -> run.id end)
 
@@ -7976,9 +8178,11 @@ defmodule Apiary.Stages do
           left_join: r in subquery(Run.registered()),
           on: r.dispatch_run_id == d.id,
           where: d.work_item_id == ^work_item.id and d.stage_id == ^stage["id"],
+          where: s.sequence >= 1,
           order_by: [s.dispatch_run_id, s.sequence],
           select: {d, s, %{exit_state: r.exit_state, cancel_requested_at: r.cancel_requested_at}}
       )
+      |> of_shared_stages(&elem(&1, 0))
 
     shared = MapSet.new(sessions, fn {run, _session, _registered} -> run.id end)
 

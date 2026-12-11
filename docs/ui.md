@@ -2942,8 +2942,9 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   match its type" or "lost contact" on its run page. The work item shows, after "The run
   stopped:" and with no fix, "after session 2, Qory Apiary refused or did not answer the
   request to start session 3." (2 is the last session the run reported; a run with no
-  session number shows "it ended without a result."), "before sending its work, because
-  the output walkthrough is missing or does not match its type." ("one of its outputs
+  session number shows "it ended without a result."; a run whose first session never
+  started shows "Qory Apiary refused or did not answer the request to start session
+  1."), "before sending its work, because the output walkthrough is missing or does not match its type." ("one of its outputs
   (walkthrough, decision-record)" for a stage with several outputs, "an output" when
   none is known), or "its machine lost its connection during the run. Nothing in
   acme/shop needs to change.".

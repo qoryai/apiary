@@ -17965,6 +17965,11 @@ msgstr ""
 msgid "Qory Apiary refreshed the sign-in of %{identity}"
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "Qory Apiary refused or did not answer the request to start session %{next}."
+msgstr ""
+
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "Qory Apiary removed its label from the %{item} and left its comment. To bring the work item back, use Take in again."

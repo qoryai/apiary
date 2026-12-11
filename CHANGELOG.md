@@ -25,6 +25,19 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   version of qory that opened it, `qory_version` of its `dev.qory.run.started`. A step
   that began before its event was written, such as the start of the machine, keeps the
   start Forager gives it in `started_at`, on the run page and in the diagnostics.
+<!-- feature: workflow_model -->
+- A run of a stage with `shared_run: true` may send the next-session request before its
+  first session, with `session` 0: the answer is the session the claim recorded, with the
+  workflow of the documents, and a repeat gets the same answer. Qory Apiary keeps
+  `draft_version`, `base` and `base_version` of each next-session request with the
+  session. A request with `base` `merged` replaces the base of the findings of the work
+  item's take in on the run's target with its `base_version`. It refuses a
+  `base_version` that the base of the findings could not store, with `400`
+  `invalid_request`. A run that sends none of this works as before.
+- A run that qory closes with `next_session_failed` before its first session started
+  reads “The run stopped: Qory Apiary refused or did not answer the request to start
+  session 1.”
+<!-- /feature -->
 <!-- feature: factory -->
 - A stage of a process can have `hands_over: true`. From the first stage with it on, a
   work item's change request is handed over for people to review. Every `change_request`
@@ -2358,6 +2371,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `already_met`: an optional member that the questions format now has, any kind of
   lower-case letters, digits and `_`.
 <!-- /feature -->
+<!-- feature: workflow_model -->
+- Each entry of `pushed_commits` in `GET work-item` has `stage_id`, the stage of the run
+  that reported the commit, or null for a run in no stage. `stages` has the stage ids of
+  the run's process version, in order.
+<!-- /feature -->
 
 ### Changed
 
@@ -4439,6 +4457,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Migrations
 
 <!-- feature: workflow_model -->
+- `shared_run_sessions` (20261209120000): nullable columns `draft_version`, `base` and
+  `base_version`, what a run's next-session request says of its change request and its
+  base, and `sequence` and `forager_session` may be 0, for the stored answer to the
+  request before the first session. It changes no row. Rolled back, the stored answers
+  and the rows of runs whose stage has no `shared_run: true` are deleted, and the
+  columns are dropped.
+- `artifact_versions` (20261209120500): a nullable column `draft_version`, which nothing
+  fills yet. It changes no row. Rolled back, the column is dropped.
 - `dispatch_runs` (20261211120100): a nullable column `harness_record`, what Qory Apiary
   reads of the harness commit a run uses, where the run's process version came from
   another commit. It changes no row.

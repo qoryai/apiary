@@ -8,6 +8,16 @@ defmodule Apiary.Stages.Session do
   # that end, so the next step reads only a newer one. `response` is the step's result, in
   # the form `next_session/2` returns it: `next` is `session`, with the next session's
   # members, or `end`. A row with a `response` is not written again.
+  #
+  # `draft_version`, `base` and `base_version` are those of the next-session request that
+  # reported the session's end, each nil where the request had none: the version of the
+  # change request the session worked on, and what the merge of the base after it did
+  # (`current`, `merged` or `conflicted`) with the base's version.
+  #
+  # The row with `sequence` 0 is no session: it keeps the answer to the request before the
+  # first session (`response`, the claim's session), with `forager_session` 0 and that
+  # request's `base` and `base_version`, so a repeat of the request gets the same answer.
+  # Every read of a run's sessions leaves it out.
   @moduledoc false
   use Ecto.Schema
 
@@ -27,6 +37,9 @@ defmodule Apiary.Stages.Session do
     field :reason, :string
     field :verdict_number, :integer
     field :response, :map
+    field :draft_version, :string
+    field :base, :string
+    field :base_version, :string
 
     belongs_to :organisation, Apiary.Organisations.Organisation
     belongs_to :workspace, Apiary.Organisations.Workspace

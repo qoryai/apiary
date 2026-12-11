@@ -246,6 +246,7 @@ Returns `200` with the work item snapshot:
   "run": {"id": "<run_id>", "number": 57, "workflow": "capture-demo", "round": 2},
   "stage": {"id": "st_...", "name": "Build", "slug": "build", "round": 2, "rounds": 3,
             "state": "running", "criteria_locked": true},
+  "stages": ["st_...", "st_..."],
   "inputs": [
     {"type": "acceptance-criteria", "required": true, "version": {"id": "av_...", "number": 2}}
   ],
@@ -269,7 +270,7 @@ Returns `200` with the work item snapshot:
   "pushed_commits": [
     {"collection": "R_1001", "system": "forge", "path": "acme/shop",
      "commit": "0123456789abcdef0123456789abcdef01234567", "run_id": "<run_id>",
-     "cancelled": false, "at": "2026-11-17T09:00:00Z"}
+     "stage_id": "st_...", "cancelled": false, "at": "2026-11-17T09:00:00Z"}
   ]
 }
 ```
@@ -416,6 +417,8 @@ Returns `200` with the work item snapshot:
   order. `collection` is the collection of the target of the run that reported the
   commit, as in `target.collection` of `GET findings`, recorded with the commit. `run_id`
   is the id of the run that reported the commit, as in `writer` of an artifact version.
+  `stage_id` is the stage that run ran at, null for a run in no stage: a run keeps its
+  stage after a member moves the work item.
   `cancelled` is true when a member cancelled that run, and false for a run that ended at
   its time limit, was released or lost its machine. `cancelled` is read
   when the work item is read, so a cancel after the report marks the run's earlier commits
@@ -430,6 +433,8 @@ Returns `200` with the work item snapshot:
   counts its runs apart from the others. A work item that moves into a workspace whose
   count is lower raises that count to the work item's highest number, so the workspace's
   numbers jump.
+- `stages` contains the stage ids of the run's process version, in the order of its
+  stages. The list is `[]`, never null, for a run with no process version.
 - `run.workflow` and `run.round` are null for a run that has neither.
 - `stage.round` is 1 again when a loop of the stage starts after **Run another round**,
   after answers that resolve an escalation, or after a failed check that follows an accept
@@ -1314,11 +1319,37 @@ run contract:
 - `draft_version`, `base` and `base_version`: optional. Qory Apiary checks their form and
   refuses a request outside it with `400` `invalid_request`: each version is 1 to 256
   characters with no line feed, and `base` is `current`, `merged` or `conflicted`. It
-  stores none of them.
+  stores them with the session whose end the request reports. A request with `base`
+  `merged` and a `base_version` replaces the base of the findings of the work item's take
+  in on the run's target with that version, so the run's next findings request sends the
+  merged base; with no base stored, the version becomes the base. Qory Apiary acts on
+  nothing else of the three. A `base_version` that the
+  base of the findings could not store is `400` `invalid_request` with `names`
+  `["base_version"]`: it is 1 to 255 of the letters, digits, `.`, `_`, `/` and `-` of the
+  documents' `target_version`.
 
-The contract's request with `session` 0, which has `state` and `reason` null, is read, and
-Qory Apiary refuses it with `400` `invalid_request` and `names` `["body"]`. This refusal is
-for now: it ends when Qory Apiary acts on session 0.
+A run whose documents have `shared_run` true may send the request before its first
+session, with `session` 0 and `state` and `reason` null:
+
+```json
+{"session": 0, "state": null, "reason": null, "base": "current",
+ "base_version": "89abcdef0123456789abcdef0123456789abcdef"}
+```
+
+- The answer is the session the claim recorded, in the body of a next session below:
+  `session` 1, the `workflow` of the documents, and the settings of its entry as the
+  claim kept them, with `inputs` formed at the request. Nothing steps, and the run's
+  backstop stays the claim's.
+- Qory Apiary stores the answer with the request's `base` and `base_version`. A repeat
+  gets the same body, byte for byte, also after a session of the run ended. A new claim
+  of a run that reported no session forgets the answer.
+- A request with `session` 0 that was never answered, after the run reported a session,
+  is `409` `session_mismatch`.
+- The stored answer is no session of the run: no page shows it and no count reads it.
+- A run whose answer to this request is the end ran no session, and the stage does not
+  act on the end of such a run. No request gets that answer yet.
+- A run that sends no request with `session` 0 runs as before: the documents are its
+  first session.
 
 Qory Apiary steps the stage on the session's end as on the end of a run of a stage that
 does not share its run: the open questions of the run's take in, else the newest
@@ -1412,20 +1443,21 @@ The checks follow the order of the run contract's refusals,
 the run's checks before the request's.
 
 1. Checks 1 to 3 of the order of checks.
-2. A run of a stage without `shared_run`, a run of Explore, and a run that no claim of
-   such a stage registered are `404` `not_found`.
+2. A run whose documents have no `shared_run`, and a run that no claim kept sessions for,
+   are `404` `not_found`.
 3. Check 4 of the order of checks.
 4. A run that the stage no longer runs, or whose last step returned `end`, is `409`
    `run_ended`. A valid repeat of the newest session the run reported gets its stored
-   answer instead.
+   answer instead, and so does a repeat of an answered request with `session` 0.
 5. A body over 4 KiB is `413` `payload_too_large`.
 6. A body outside the request's schema is `400` `invalid_request`. `names` contains the
    first member that failed, or `body` for a body that is not a JSON object. A member the
    schema does not define is ignored, unless `must_understand` lists it. A
-   `must_understand` that lists a member other than `session`, `state` and `reason` is
-   `400` `invalid_request` with `must_understand` in `names`.
+   `must_understand` that lists a member the request's schema does not define is
+   `400` `invalid_request` with `must_understand` in `names`. So is a `base_version` that
+   the base of the findings could not store, with `base_version` in `names`.
 7. A request for an older session than the newest one the run reported is `409`
-   `session_mismatch`.
+   `session_mismatch`, but for a repeat of an answered request with `session` 0.
 8. A store that cannot read the run's newest verdict or questions is `503`
    `unavailable`.
 

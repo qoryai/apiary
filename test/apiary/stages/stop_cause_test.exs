@@ -871,11 +871,9 @@ defmodule Apiary.Stages.StopCauseTest do
 
     # The run of `read_run/3`, closed with `reason`, in the stage Build of a saved process
     # whose stage declares `outputs`.
-    defp closed(scope, reason, outputs \\ []) do
-      document = %{
-        "schema" => "qory.process/v1",
-        "machine" => "default",
-        "stages" => [
+    defp closed(scope, reason, outputs \\ [], extra \\ %{}) do
+      stage =
+        Map.merge(
           %{
             "id" => @stage,
             "name" => "Build",
@@ -883,9 +881,11 @@ defmodule Apiary.Stages.StopCauseTest do
             "sequence" => [%{"workflow" => "capture-demo"}],
             "outputs" => outputs,
             "gate" => %{"kind" => "none"}
-          }
-        ]
-      }
+          },
+          extra
+        )
+
+      document = %{"schema" => "qory.process/v1", "machine" => "default", "stages" => [stage]}
 
       {:ok, version} = Apiary.Processes.save(scope, scope.workspace, document)
       {run, work_item} = read_run(scope, reason, nil)
@@ -951,6 +951,32 @@ defmodule Apiary.Stages.StopCauseTest do
 
       assert page_line(run, work_item) ==
                "The run stopped: after session 2, Qory Apiary refused or did not answer the request to start session 3."
+    end
+
+    test "next_session_failed: a run whose request before the first session failed",
+         %{scope: scope} do
+      {run, work_item} = closed(scope, "next_session_failed", [], %{"shared_run" => true})
+
+      {1, _rows} =
+        Repo.update_all(from(d in Apiary.Dispatches.DispatchRun, where: d.id == ^run.id),
+          set: [explore: false]
+        )
+
+      run = %{run | explore: false}
+
+      # The claim kept the first session; the run reported and started none.
+      ran_sessions!(run, [{1, nil}])
+      assert Apiary.Stages.ended_after_session(run) == nil
+
+      assert page_line(run, work_item) ==
+               "The run stopped: Qory Apiary refused or did not answer the request to start session 1."
+
+      # The same run, ended for its ticket or its input, did not start.
+      assert StopCause.text(%{run | end_cause: :ticket_gone}, work_item) =~
+               "The run did not start, because the work item's ticket is no longer in Qory Apiary."
+
+      assert StopCause.text(%{run | end_cause: :inputs_invalid}, work_item) =~
+               "The run did not start, because a value in the ticket or the work item breaks a rule"
     end
 
     test "next_session_failed: a run with no session has the line of a run with no result", %{

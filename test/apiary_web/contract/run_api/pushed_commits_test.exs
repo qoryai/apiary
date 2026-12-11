@@ -480,7 +480,7 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
                List.keyfind(values, "pushed_commits", 0)
 
       assert Enum.map(members, &elem(&1, 0)) ==
-               ~w(collection system path commit run_id cancelled at)
+               ~w(collection system path commit run_id stage_id cancelled at)
     end
 
     test "the collection is the one recorded with the commit, not the target's now", ctx do
@@ -557,14 +557,23 @@ defmodule ApiaryWeb.Contract.RunApi.PushedCommitsTest do
       assert Enum.uniq(Enum.map(entries, & &1["at"])) == ["2026-11-17T10:00:00Z"]
     end
 
-    test "a commit of another stage's run is listed in a later run's list", ctx do
+    test "a commit of another stage's run is listed, with the stage of that run", ctx do
       assert ctx.dispatch_run.stage_id != @other_stage
 
       shape = sibling(ctx, %{}, %{stage_id: @other_stage})
-      record!(ctx, shape, [%{path: "acme/shop", commit: @a}])
+      same = sibling(ctx, %{}, %{stage_id: ctx.dispatch_run.stage_id})
+      none = sibling(ctx, %{}, %{stage_id: nil})
+
+      for {run, commit} <- [{shape, @a}, {same, @b}, {none, @c}],
+          do: record!(ctx, run, [%{path: "acme/shop", commit: commit}])
 
       ctx = latest!(ctx)
-      assert [%{"commit" => @a, "cancelled" => false}] = listed(read(ctx, "/work-item"))
+      entries = listed(read(ctx, "/work-item"))
+
+      assert Map.new(entries, &{&1["commit"], &1["stage_id"]}) ==
+               %{@a => @other_stage, @b => ctx.dispatch_run.stage_id, @c => nil}
+
+      refute Enum.any?(entries, & &1["cancelled"])
     end
 
     test "leaves out the commits of another work item's runs", ctx do

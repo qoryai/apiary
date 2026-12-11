@@ -4826,7 +4826,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
     end
   end
 
-  describe "GET work-item stage.criteria_locked" do
+  describe "GET work-item stages and stage.criteria_locked" do
     @shape "st_p9w5cvh311"
     @build "st_6ns22c4pav"
 
@@ -4870,6 +4870,35 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
         )
 
       json_response(read(ctx, "/work-item"), 200)["stage"]["criteria_locked"]
+    end
+
+    test "stages has the stages of the run's process version, in their order", ctx do
+      stages = [{@shape, "Shape", []}, {@explore, "Explore", []}, {@build, "Build", []}]
+      older = process!(ctx, stages)
+      _current = process!(ctx, Enum.reverse(stages))
+
+      listed = fn work_item_fields, version_id ->
+        {1, _rows} =
+          Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
+            set: [updated_at: DateTime.utc_now()] ++ work_item_fields
+          )
+
+        {1, _rows} =
+          Repo.update_all(from(d in DispatchRun, where: d.id == ^ctx.dispatch_run.id),
+            set: [process_version_id: version_id]
+          )
+
+        json_response(read(ctx, "/work-item"), 200)["stages"]
+      end
+
+      none = [stage_id: nil, stage_state: nil, stage_round: nil, stage_entry: nil]
+      ids = [@shape, @explore, @build]
+
+      # The run's version, not the workspace's current one.
+      assert listed.([], older.id) == ids
+      # In no stage, the list is the same; for a run with no process version, it is empty.
+      assert listed.(none, older.id) == ids
+      assert listed.(none, nil) == []
     end
 
     test "is true only after the last stage whose outputs list the acceptance criteria", ctx do
