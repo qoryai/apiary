@@ -2382,6 +2382,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+- The runs list's first column is Run, the run's number alone ("29"), before State.
+
 <!-- feature: workflow_model -->
 - A member who cannot edit a workspace's process sees the editor's stage panel on
   Workspace settings › Workflows, with the same boxes, rows, folds and values, every field
@@ -3940,6 +3942,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- /feature -->
 
 ### Fixed
+
+- The runs list's Work item column no longer shrinks to an empty cell beside a long
+  target or workflow, with its header over the next one.
 
 <!-- feature: factory, secrets -->
 - A run whose model provider refuses its sign-in stops, and the run that continues it

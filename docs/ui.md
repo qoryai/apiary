@@ -992,10 +992,10 @@ version in force is exported; another version's path sends on to it.
   never both. The runs list shows its rail only where a run under the other filters has
   a target, or where a target is chosen; where every run is unassigned there is no rail.
 - **A run is one line** (`<.runs_table>` with `Apiary.Runs.list_facts/2`), in the
-  columns State, Run, Workflow, Work item, Started by, Runtime, Started, Duration and
+  columns Run, State, Workflow, Work item, Started by, Runtime, Started, Duration and
   Denied. The state is a dot and its word for every state, Completed included; Cancelled
-  shows its word muted and a grey dot. Run is the run's `rn_` id, the link to its page,
-  which covers the row. Workflow is the workflow the claim handed to the machine, in the
+  shows its word muted and a grey dot. Run is the run's number ("29"), the link to its page,
+  which covers the row; a screen reader hears "Run 29". Workflow is the workflow the claim handed to the machine, in the
   mono font (`explore-a-ticket`, `hello`): the run's harness walk's workflow, only while
   that walk is resolved from the target's harness file, a setting or the built-in
   harness; empty for any other run (a walk pending or failed, a walk that resolved to no
@@ -1019,8 +1019,8 @@ version in force is exported; another version's path sends on to it.
   is no Host column; the Host filter stays, and the Machine or pool column (from 1300 px)
   names the instance's Qory Pool. Where the table is narrow the columns give way in
   this order: Runtime below 1100 px, Target below 1000, Started by below 900, which then
-  shows muted under the work item. Below 640 px a run is a card: its id and its workflow
-  (the id, a middle dot and `explore-a-ticket`; nothing after the id for "n/a") and its state; its work
+  shows muted under the work item. Below 640 px a run is a card: its number and its workflow
+  (the number, a middle dot and `explore-a-ticket`; nothing after the number for "n/a") and its state; its work
   item; when it started and how long it ran; its denials when it has any. Another list of
   runs, such as a machine's recent runs, keeps the line it had: the title, else the id,
   the target after it, what the run is about under it, and Runtime and Host from 1150

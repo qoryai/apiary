@@ -4674,7 +4674,7 @@
     }
   }
 
-  /* The runs list's columns (`runs_table/1` with facts). State, Run, Workflow, Work
+  /* The runs list's columns (`runs_table/1` with facts). Run, State, Workflow, Work
      item, Started, Duration and Denied always show; how a run started joins from 900 px
      (under the work item, muted, until then), the target from 1000 and the runtime from
      1100, so they give way in the opposite order. The work item takes the room left
@@ -6109,7 +6109,7 @@
       display: none;
     }
 
-    /* The runs list's card: the run's id and its workflow, then the state; the work
+    /* The runs list's card: the run's number and its workflow, then the state; the work
        item; when it started and how long it ran; its denials. */
     .q-rl.q-rl-list tbody tr {
       grid-template-columns: auto minmax(0, 1fr) auto;
