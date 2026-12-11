@@ -1174,8 +1174,9 @@ defmodule Apiary.Stages do
     sessions = sessions(run)
     previous = sessions |> Enum.map(& &1.verdict_number) |> Enum.reject(&is_nil/1)
 
-    {result, seen} =
-      session_result(work_item, run, report.state, Enum.max(previous, fn -> nil end))
+    newest = Enum.max(previous, fn -> nil end)
+    {result, seen} = session_result(work_item, run, report.state, newest)
+    :ok = verdict_draft(run, seen, newest, report[:draft_version])
 
     judges = %{judges: run_judges?(run.id, pending.workflow)}
     event = {:run, result}
@@ -1210,6 +1211,15 @@ defmodule Apiary.Stages do
       {:ok, %{result: response(stored), told: told(work_item)}}
     end
   end
+
+  # The verdict that the session pushed, the run's verdict `seen` when it is newer than
+  # `newest`, keeps the version of the change request that the session worked on, as the
+  # request that reports the session's end has it.
+  defp verdict_draft(run, seen, newest, draft)
+       when is_integer(seen) and seen != newest and is_binary(draft),
+       do: Apiary.Stages.Artifacts.keep_draft_version(run, seen, draft)
+
+  defp verdict_draft(_run, _seen, _newest, _draft), do: :ok
 
   # What a row keeps of the request that reports its session's end.
   defp reported(report) do

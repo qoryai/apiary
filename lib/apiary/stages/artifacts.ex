@@ -91,6 +91,29 @@ defmodule Apiary.Stages.Artifacts do
     )
   end
 
+  # keep_draft_version/3 writes `draft_version` on the version `number` of the `verdict`
+  # artifact `main` that the run of the queue `run` pushed.
+  @doc false
+  @spec keep_draft_version(DispatchRun.t(), pos_integer, String.t()) :: :ok
+  def keep_draft_version(%DispatchRun{id: run_id, workspace_id: workspace_id}, number, draft)
+      when is_integer(number) and is_binary(draft) do
+    verdicts =
+      from a in Artifact,
+        where: a.workspace_id == ^workspace_id and a.type == "verdict" and a.name == "main",
+        select: a.id
+
+    {_count, nil} =
+      Repo.update_all(
+        from(v in Version,
+          where: v.run_id == ^run_id and v.number == ^number,
+          where: v.artifact_id in subquery(verdicts)
+        ),
+        set: [draft_version: draft]
+      )
+
+    :ok
+  end
+
   # versions/3 is every version of the work item's artifact of `type` and `name`, newest
   # first, each with its files in the order of their names; [] for none.
   @doc false

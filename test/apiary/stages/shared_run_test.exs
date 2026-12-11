@@ -2978,9 +2978,25 @@ defmodule Apiary.Stages.SharedRunTest do
                base_version: @base_version
              } = one
 
+      # The session's verdict keeps the version of the change request it was given on.
+      assert %{draft_version: "0123456789abcdef0123456789abcdef01234567"} =
+               Stages.Artifacts.newest_of_run(run, "verdict", "main")
+
       # After a reported session, the answered request still gets its answer.
       assert before_first(run) == {:session, first}
       assert Stages.next_session_check(run) == :ok
+
+      # A session that pushed no verdict writes it on none.
+      assert :end =
+               Stages.next_session(run, %{
+                 session: 2,
+                 state: "succeeded",
+                 reason: nil,
+                 draft_version: "89abcdef0123456789abcdef0123456789abcdef"
+               })
+
+      assert %{number: 1, draft_version: "0123456789abcdef0123456789abcdef01234567"} =
+               Stages.Artifacts.newest_of_run(run, "verdict", "main")
     end
 
     test "is a mismatch after a reported session when it was never answered, and an error with a state",
