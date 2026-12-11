@@ -771,12 +771,6 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   @spec accept?(boolean, list) :: boolean
   def accept?(result, switch), do: result == true and switch == []
 
-  # move_back?/1 is whether the escalation card of `page` shows Move back: where its list
-  # has a stage (`back_options/1`), also beside a switch.
-  @doc false
-  @spec move_back?(map) :: boolean
-  def move_back?(page), do: back_options(page) != []
-
   # back_options/1 is the stages of the escalation card's Move back list, in its order,
   # each `{stage, label}`: first the escalated stage, labelled "<Stage>, from the start",
   # where the return of the escalation names it (`return_to`: an entry's return to its
