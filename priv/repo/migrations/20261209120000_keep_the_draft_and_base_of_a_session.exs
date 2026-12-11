@@ -42,10 +42,30 @@ defmodule Apiary.Repo.Migrations.KeepTheDraftAndBaseOfASession do
 
   # Rolled back, the rows with `sequence` 0 are deleted, because the old checks refuse
   # them: a run that repeats its request before the first session then gets no stored
-  # answer. The three columns go with what they kept. The rows of the runs of a stage
-  # without `shared_run` stay, and read as sessions of those runs.
+  # answer. The three columns go with what they kept. The rows of the runs whose stage
+  # has no `shared_run: true` in the run's process version are deleted too: the code
+  # from before reads every row as a session, and reads such a run by its end.
   def down do
     execute "DELETE FROM shared_run_sessions WHERE sequence = 0"
+
+    execute """
+    DELETE FROM shared_run_sessions s
+    USING dispatch_runs d
+    WHERE d.id = s.dispatch_run_id
+      AND NOT EXISTS (
+        SELECT 1
+        FROM process_versions v,
+          jsonb_array_elements(
+            CASE
+              WHEN jsonb_typeof(v.document -> 'stages') = 'array' THEN v.document -> 'stages'
+              ELSE '[]'::jsonb
+            END
+          ) stage
+        WHERE v.id = d.process_version_id
+          AND stage ->> 'id' = d.stage_id
+          AND stage -> 'shared_run' = 'true'::jsonb
+      )
+    """
 
     drop constraint(:shared_run_sessions, :shared_run_sessions_base_check)
     drop constraint(:shared_run_sessions, :shared_run_sessions_forager_session_check)
