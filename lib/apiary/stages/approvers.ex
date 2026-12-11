@@ -4,8 +4,7 @@ defmodule Apiary.Stages.Approvers do
   # (`%{"members" => ids}`). `Apiary.Access` asks `allows?/2` for the actions only a
   # stage's approvers take on a work item at that stage; `Apiary.Stages` asks `listed/1`
   # and `listed?/2` for the gate it shows. This module reads the workflow model setting
-  # and the work item's process version (`Apiary.Processes.version_for/1`, which reads the
-  # workspace's current version for a work item with none), and calls neither
+  # and the work item's process version (`Apiary.Processes.version_for/1`), and calls neither
   # `Apiary.Access` nor `Apiary.Stages`, so both may call it.
   @moduledoc false
 

@@ -22,6 +22,11 @@ defmodule ApiaryWeb.SpendDialog do
   # closes. Escape and a click outside the box send `"spend_cancel"`.
   # LiveView disables the confirm button while its submit is in flight.
   #
+  # **The process version.** While the workspace has a trial, the dialog of an act that
+  # starts a run has the field Process version, Current or a trial, for a member who may
+  # pick one (`choose/2`). The page opens each version's confirmation and the dialog shows
+  # the picked one's, so its line follows the pick (`version/2`).
+  #
   # `frame/1` is the dialog with any body and width, for an action whose confirmation
   # shows more than a line and a note. With a `side`, it is the wide dialog: a box almost
   # as tall as the window, a head with the title and a close button (×), a body edge to
@@ -52,9 +57,12 @@ defmodule ApiaryWeb.SpendDialog do
   (`noted/2`). `criteria` is nil, or the acceptance criteria a note can tick
   (`options`, each `%{id:, text:}`) with the ids ticked (`ticked`) and the first locked
   stage from where the run starts, or nil where the run starts in a locked stage
-  (`locked_from`).
+  (`locked_from`). `versions` and `version` are the process versions to pick from and the
+  picked one (`choose/2`).
   """
   @type t :: %{
+          optional(:versions) => [%{value: String.t(), label: String.t(), spend: t}],
+          optional(:version) => String.t(),
           event: String.t(),
           params: map,
           title: String.t(),
@@ -128,6 +136,53 @@ defmodule ApiaryWeb.SpendDialog do
     )
   end
 
+  # choose/2 is the confirmation with the field Process version: `current`, the act's in
+  # the workspace's current version, chosen, and each `{number, confirmation}` of `trials`.
+  # A version whose act starts no run has nil. `current` as it is for no trial.
+  @doc false
+  @spec choose(t | nil, [{pos_integer, t}]) :: t | nil
+  def choose(current, []), do: current
+
+  def choose(current, trials) do
+    versions =
+      if(current, do: [%{value: "", label: current_label(), spend: current}], else: []) ++
+        for {number, spend} <- trials,
+            do: %{value: Integer.to_string(number), label: trial_label(number), spend: spend}
+
+    picked(versions, hd(versions))
+  end
+
+  # version/2 is the confirmation for the process version `value` picked in the dialog,
+  # with the note and the ticks it has; as it is for any other value.
+  @doc false
+  @spec version(t, term) :: t
+  def version(%{versions: versions} = spend, value) do
+    case Enum.find(versions, &(&1.value == value)) do
+      nil ->
+        spend
+
+      version ->
+        versions
+        |> picked(version)
+        |> noted(spend.note && spend.note.value)
+        |> ticked(spend.criteria && spend.criteria.ticked)
+    end
+  end
+
+  def version(spend, _value), do: spend
+
+  defp picked(versions, %{value: value, spend: spend}),
+    do: Map.merge(spend, %{versions: versions, version: value})
+
+  # current_label/0 and trial_label/1 are the choices of the field Process version.
+  @doc false
+  @spec current_label() :: String.t()
+  def current_label, do: gettext("Current")
+
+  @doc false
+  @spec trial_label(pos_integer) :: String.t()
+  def trial_label(number), do: gettext("Trial %{number}", number: number)
+
   # noted/2 is the confirmation with the note `value` typed in the dialog, and the line for
   # it where the confirmation has `lines`: `noted` for a note that is not blank, else
   # `plain`.
@@ -166,10 +221,16 @@ defmodule ApiaryWeb.SpendDialog do
   # take/2 is the open confirmation's event and the params to act with: the click's,
   # with the dialog's note over them where the dialog has a note field, and the
   # criteria ticked in the dialog where it shows them, [] for none, any other value as it
-  # came, for the act to refuse; nil while no confirmation is open.
+  # came, for the act to refuse, and the process version picked, `process_version`, where
+  # the dialog has the field; nil while no confirmation is open.
   @doc false
   @spec take(t | nil, map) :: {String.t(), map} | nil
   def take(nil, _params), do: nil
+
+  def take(%{versions: _versions, version: picked} = spend, dialog) do
+    {event, params} = spend |> Map.drop([:versions, :version]) |> take(dialog)
+    {event, Map.put(params, "process_version", dialog["process_version"] || picked)}
+  end
 
   def take(%{event: event, params: params, note: nil}, _dialog), do: {event, params}
 
@@ -283,9 +344,15 @@ defmodule ApiaryWeb.SpendDialog do
       return_to={@spend.return_to}
       describedby={@spend.line && "#{@id}-line"}
       top={@spend.top}
-      change={@spend[:lines] && "spend_note"}
+      change={(@spend[:lines] || @spend[:versions]) && "spend_note"}
     >
       <p :if={@spend.line} id={"#{@id}-line"}><.rich text={@spend.line} /></p>
+      <.version_input
+        :if={@spend[:versions]}
+        id={"#{@id}-version"}
+        versions={@spend.versions}
+        value={@spend.version}
+      />
       <.input
         :if={@spend.note}
         id={"#{@id}-note"}
@@ -306,6 +373,25 @@ defmodule ApiaryWeb.SpendDialog do
         locked_from={@spend.criteria.locked_from}
       />
     </.frame>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :versions, :list, required: true, doc: "the choices, each with its `value` and `label`"
+  attr :value, :string, required: true
+
+  # The field Process version of a dialog that starts a run (the moduledoc).
+  @doc false
+  def version_input(assigns) do
+    ~H"""
+    <.input
+      id={@id}
+      name="process_version"
+      type="select"
+      value={@value}
+      label={gettext("Process version")}
+      options={for version <- @versions, do: {version.label, version.value}}
+    />
     """
   end
 

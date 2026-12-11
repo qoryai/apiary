@@ -16,6 +16,10 @@ defmodule ApiaryWeb.BacklogLive.TakeIn do
   # (`"take_in_cancel"`), and the next press on the same ticket opens it with the same
   # text.
   #
+  # **The process version.** While the workspace has a trial, a reader who may pick one
+  # (`Apiary.Stages.pick/2`) has the field Process version: Current, chosen, or a trial.
+  # What starts follows the pick (`"take_in_change"`).
+  #
   # **Confirm** (`"take_in_confirm"`, `confirm/2`) takes the dialog first, so a second
   # submit finds none and a double click takes the ticket in once. It takes the ticket in
   # with the comment (`Apiary.WorkItems.take_in/3`, `take_in_again/3`): on success the page
@@ -31,7 +35,7 @@ defmodule ApiaryWeb.BacklogLive.TakeIn do
 
   import Phoenix.Component, only: [assign: 2, assign: 3, update: 3]
 
-  alias Apiary.{Access, Stages, WorkItems}
+  alias Apiary.{Access, Processes, Stages, WorkItems}
   alias Apiary.Sources.Backlog
   alias ApiaryWeb.{BacklogComponents, SpendDialog}
 
@@ -53,6 +57,7 @@ defmodule ApiaryWeb.BacklogLive.TakeIn do
     with :ok <- may(scope),
          %{} = ticket <- Backlog.get_ticket(scope, id) do
       kind = kind(event, ticket)
+      versions = versions(scope, kind, ticket)
 
       {:ok,
        assign(socket, :take_in, %{
@@ -62,17 +67,44 @@ defmodule ApiaryWeb.BacklogLive.TakeIn do
          comment: Map.get(socket.assigns.take_in_drafts, ticket.id, ""),
          errors: [],
          return_to: if(is_binary(return_to), do: return_to),
-         line:
-           SpendDialog.take_in_line(
-             BacklogComponents.take_in_action(kind),
-             Stages.take_in_starts(scope.workspace, ticket.id),
-             scope.workspace
-           )
+         versions: if(length(versions) > 1, do: versions),
+         version: "",
+         line: hd(versions).line
        })}
     else
       nil -> {:refused, :not_found}
       {:error, refusal} -> {:refused, refusal}
     end
+  end
+
+  # The current process version and each trial the reader may pick, with what the take in
+  # starts in it.
+  defp versions(scope, kind, ticket) do
+    trials =
+      if Stages.on?() and Access.can?(scope, :"process.edit", scope.workspace),
+        do: Processes.trials(scope.workspace),
+        else: []
+
+    current = %{value: "", label: SpendDialog.current_label(), line: line(scope, kind, ticket)}
+
+    [
+      current
+      | for trial <- trials do
+          %{
+            value: Integer.to_string(trial.number),
+            label: SpendDialog.trial_label(trial.number),
+            line: Stages.in_version(trial, fn -> line(scope, kind, ticket) end)
+          }
+        end
+    ]
+  end
+
+  defp line(scope, kind, ticket) do
+    SpendDialog.take_in_line(
+      BacklogComponents.take_in_action(kind),
+      Stages.take_in_starts(scope.workspace, ticket.id),
+      scope.workspace
+    )
   end
 
   defp may(scope) do
@@ -88,16 +120,26 @@ defmodule ApiaryWeb.BacklogLive.TakeIn do
   defp kind(_again, %{work_item: %{number: nil}}), do: :here
   defp kind(_again, _ticket), do: :again
 
-  # change/2 keeps the comment as typed, in the open dialog and for its ticket.
+  # change/2 keeps the comment as typed, in the open dialog and for its ticket, and the
+  # process version picked.
   @spec change(Phoenix.LiveView.Socket.t(), map) :: Phoenix.LiveView.Socket.t()
-  def change(%{assigns: %{take_in: %{} = ask}} = socket, %{"comment" => comment})
+  def change(%{assigns: %{take_in: %{} = ask}} = socket, %{"comment" => comment} = params)
       when is_binary(comment) do
     socket
-    |> assign(:take_in, %{ask | comment: comment})
+    |> assign(:take_in, picked(%{ask | comment: comment}, params["process_version"]))
     |> update(:take_in_drafts, &Map.put(&1, ask.ticket.id, comment))
   end
 
   def change(socket, _params), do: socket
+
+  defp picked(%{versions: [_ | _] = versions} = ask, value) do
+    case Enum.find(versions, &(&1.value == value)) do
+      nil -> ask
+      version -> %{ask | version: version.value, line: version.line}
+    end
+  end
+
+  defp picked(ask, _value), do: ask
 
   # cancel/1 closes the dialog; the comment stays kept.
   @spec cancel(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
@@ -116,14 +158,16 @@ defmodule ApiaryWeb.BacklogLive.TakeIn do
     scope = socket.assigns.current_scope
     comment = if is_binary(params["comment"]), do: params["comment"], else: ask.comment
     socket = socket |> assign(:take_in, nil) |> keep(ask.ticket.id, comment)
+    ask = picked(ask, params["process_version"])
     attrs = %{comment: comment}
 
-    result =
+    take_in = fn ->
       if ask.kind == :take_in,
         do: WorkItems.take_in(scope, ask.ticket.id, attrs),
         else: WorkItems.take_in_again(scope, ask.ticket.id, attrs)
+    end
 
-    case result do
+    case in_version(scope, ask.version, take_in) do
       {:ok, work_item} ->
         {:ok, update(socket, :take_in_drafts, &Map.delete(&1, ask.ticket.id)), work_item}
 
@@ -142,6 +186,17 @@ defmodule ApiaryWeb.BacklogLive.TakeIn do
   end
 
   def confirm(_socket, _params), do: :none
+
+  # The take in, in the trial picked: `:unsaved` for a version that is no trial any more.
+  defp in_version(_scope, "", take_in), do: take_in.()
+
+  defp in_version(scope, number, take_in) do
+    case Stages.pick(scope, String.to_integer(number)) do
+      {:ok, version} -> Stages.in_version(version, take_in)
+      {:error, :not_a_trial} -> {:error, :unsaved}
+      {:error, _reason} = refused -> refused
+    end
+  end
 
   defp keep(socket, id, comment), do: update(socket, :take_in_drafts, &Map.put(&1, id, comment))
 

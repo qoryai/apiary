@@ -20,26 +20,24 @@ defmodule Apiary.Processes do
   number}` as its `template` (`copy_default/1`). One made another way, before the process
   was kept or by a test that inserts it, gets that copy the first time `current/1` reads it.
 
-  A save (`save/4`) makes a new current version, and the version before it past; work
-  items taken in after it run under it, and every other work item stays on its version
-  (`version_for/1`). A save of edits turns off the workspace's switch that keeps the
+  A save (`save/4`) makes a new current version, and the version before it past. A work
+  item keeps no version: its next run takes the workspace's current one
+  (`version_for/1`), in the stage it is in, with its approvals and outputs as they are. A
+  run keeps the version it was claimed on, and finishes on it. A save of edits turns off the workspace's switch that keeps the
   process at the latest commit of its harness (`Apiary.Processes.HarnessUpdate`), which
   saves versions made from the harness (`save_harness/5`). Such a version keeps the
-  record of its harness commit in `template`, as version 1 of a template does; a run of a
-  work item composes the commit of its version (`harness_template/1`). A save with `trial: true` makes a trial instead, and leaves the
-  current version as it is: an owner or an admin assigns chosen work items to it
-  (`assign/3`), then makes it current (`make_current/2`) or drops it
-  (`drop_trial/2`), which moves its work items back to the current version. A work item
-  is assigned to a version only when that version has the work item's stage.
+  record of its harness commit in `template`, as version 1 of a template does. A run
+  composes the newest commit of the branch its harness follows, read at its claim
+  (Apiary.Dispatches.HarnessReads). A save with `trial: true` makes a trial instead, and
+  leaves the current version as it is: an owner or an admin makes it current
+  (`make_current/2`) or drops it (`drop_trial/2`).
 
   ## Who
 
   Every change asks `process.edit` (owners and admins), of the feature `workflow_model`,
   and leaves one entry of it in the audit trail, in its transaction: `details.change` is
-  `save`, `save_trial`, `make_current`, `drop_trial` or `assign`, with the version's
-  public id (`version_id`) and `number`. The entry of a save, a make current and a drop
-  is the workspace's; the entry of an assign is the work item's, with the version number
-  before and after. Reading asks no action, and neither does the copy of the default.
+  `save`, `save_trial`, `make_current` or `drop_trial`, with the version's public id
+  (`version_id`) and `number`, and is the workspace's. Reading asks no action, and neither does the copy of the default.
 
   ## Workflows and types
 
@@ -53,13 +51,11 @@ defmodule Apiary.Processes do
 
   A workflow's overrides are its model choice in the workspace (level 4 of
   Apiary.ModelChoices) and its time limit in the workspace (Apiary.TimeLimits). They are
-  kept while the workspace's current version has the workflow, the version of an open
-  work item does, or a run of the workflow has not ended
-  (Apiary.Processes.kept_workflows/1): a work item on an older version can still run it,
-  and a claim reads a queued run's settings, again after a lease lapses. When none of
-  these has it any more, they are deleted (Apiary.Processes.delete_leftovers/2):
+  kept while the workspace's current version has the workflow, or a run of the workflow
+  has not ended (Apiary.Processes.kept_workflows/1): a claim reads a queued run's
+  settings, again after a lease lapses. When neither has it any more, they are deleted (Apiary.Processes.delete_leftovers/2):
 
-    * in the transaction of a save, a make current, a drop of a trial and an assign,
+    * in the transaction of a save, a make current and a drop of a trial,
       under the workspace's row these hold, after the change, so the kept workflows
       include those of the version the change makes current;
     * after a work item is closed or undone, or a run of the workflow ends, by
@@ -324,7 +320,7 @@ defmodule Apiary.Processes do
   qory_workflows/1 is the workflows the stack of the template of the Qory harness lists
   at `commit` (Apiary.Harnesses.Qory.workflows/2), as the stored files have it: for what
   has no workspace, at the commit of `main`. Empty for a commit whose files are not kept.
-  A workspace's marks read `qory_workflows/2` with its harness choice.
+  A workspace's marks read it with its harness choice.
 
   Given the harness as Apiary.Stacks.Sources.chosen/1 returns it, it is the workflows the
   stack of a workspace on the Qory harness lists, at the version the choice has: the
@@ -348,43 +344,16 @@ defmodule Apiary.Processes do
   end
 
   @doc """
-  qory_workflows/2 is the workflows the stack of `workspace` on the Qory harness lists,
-  given its harness as Apiary.Stacks.Sources.chosen/1 returns it, as `qory_workflows/1`
-  has them for that choice, at the commit the runs of its current version compose
-  (Apiary.Processes.HarnessUpdate.in_use_commit/2) where its harness follows a branch:
-  a workflow that a later commit of the branch adds is listed once Update from harness,
-  or the switch Keep the process at the latest, saves a version from that commit.
+  qory_workflow_levels/1 is the access level each workflow of `qory_workflows/1` declares
+  (Apiary.Harnesses.Reader.workflow_access/2), by name, given the harness as
+  Apiary.Stacks.Sources.chosen/1 returns it.
   """
-  @spec qory_workflows(%{choice: :qory, stack: String.t() | nil}, %Workspace{}) ::
-          [String.t()]
-  def qory_workflows(%{choice: :qory, stack: stack} = chosen, %Workspace{} = workspace)
-      when is_binary(stack) do
-    case HarnessUpdate.in_use_commit(workspace, chosen) do
-      {:qory, commit} -> Qory.workflows(commit, stack)
-      _other -> qory_workflows(chosen)
-    end
-  end
-
-  def qory_workflows(%{choice: :qory}, %Workspace{}), do: []
-
-  @doc """
-  qory_workflow_levels/2 is the access level each workflow of `qory_workflows/2` declares
-  (Apiary.Harnesses.Reader.workflow_access/2), by name, at the same commit.
-  """
-  @spec qory_workflow_levels(%{choice: :qory, stack: String.t() | nil}, %Workspace{}) ::
+  @spec qory_workflow_levels(%{choice: :qory, stack: String.t() | nil}) ::
           %{String.t() => :read | :write_no_push | :write}
-  def qory_workflow_levels(%{choice: :qory, stack: stack} = chosen, %Workspace{} = workspace)
-      when is_binary(stack) do
-    commit =
-      case HarnessUpdate.in_use_commit(workspace, chosen) do
-        {:qory, commit} -> commit
-        _other -> Qory.chosen_commit(chosen)
-      end
+  def qory_workflow_levels(%{choice: :qory, stack: stack} = chosen) when is_binary(stack),
+    do: Qory.workflow_levels(Qory.chosen_commit(chosen), stack)
 
-    Qory.workflow_levels(commit, stack)
-  end
-
-  def qory_workflow_levels(%{choice: :qory}, %Workspace{}), do: %{}
+  def qory_workflow_levels(%{choice: :qory}), do: %{}
 
   @doc """
   validate/1 checks `document` against the schema (`priv/schemas/process/v1.schema.json`)
@@ -1209,27 +1178,12 @@ defmodule Apiary.Processes do
 
   @doc false
   # kept_workflows/1 is the workflows whose overrides the workspace `workspace` (a
-  # workspace or its id) keeps (the moduledoc): those of its current version, those of
-  # the version of each of its open work items (`:exploring`) that keeps one, and the
+  # workspace or its id) keeps (the moduledoc): those of its current version, and the
   # workflow of each of its runs that has not ended, as a claim reads a queued run's
   # settings (`Apiary.Dispatches.RunSettings.hold/1`), and reads them again after a
   # lease lapses. The one answer to whether an override is kept; read without a lock.
   @spec kept_workflows(%Workspace{} | Ecto.UUID.t()) :: MapSet.t(String.t())
   def kept_workflows(%Workspace{} = workspace) do
-    open =
-      from w in WorkItem,
-        where:
-          w.workspace_id == ^workspace.id and w.state == :exploring and
-            not is_nil(w.process_version_id),
-        select: w.process_version_id
-
-    held =
-      Repo.all(
-        from v in Version,
-          where: v.workspace_id == ^workspace.id and v.id in subquery(open),
-          select: v.document
-      )
-
     running =
       Repo.all(
         from r in DispatchRun,
@@ -1242,8 +1196,7 @@ defmodule Apiary.Processes do
           select: r.workflow
       )
 
-    for document <- [current(workspace).document | held],
-        %{} = stage <- List.wrap(document["stages"]),
+    for %{} = stage <- List.wrap(current(workspace).document["stages"]),
         workflow <- workflows(stage),
         is_binary(workflow),
         into: MapSet.new(running),
@@ -1619,15 +1572,35 @@ defmodule Apiary.Processes do
   end
 
   @doc """
-  version_for/1 is the version the work item runs under: the one it keeps, else its
-  workspace's current version.
+  version_for/1 is the version the work item is in: the trial its newest run of its take
+  in ran under, while that is still a trial, else its workspace's current version. The
+  work item stores none. A run that is not ended keeps the version it was claimed on
+  (`dispatch_runs.process_version_id`).
   """
   @spec version_for(%WorkItem{}) :: Version.t()
-  def version_for(%WorkItem{process_version_id: id}) when is_binary(id),
-    do: Repo.get!(Version, id)
+  def version_for(%WorkItem{id: id, take_in: take_in, workspace_id: workspace_id}) do
+    newest =
+      take_in &&
+        Repo.one(
+          from r in DispatchRun,
+            left_join: v in Version,
+            on: v.id == r.process_version_id and v.workspace_id == ^workspace_id,
+            where: r.work_item_id == ^id and r.take_in == ^take_in,
+            order_by: [desc: r.attempt],
+            limit: 1,
+            select: v
+        )
 
-  def version_for(%WorkItem{workspace_id: workspace_id}),
-    do: current(Repo.get!(Workspace, workspace_id))
+    case newest do
+      %Version{status: :trial} = trial -> trial
+      _other -> current(Repo.get!(Workspace, workspace_id))
+    end
+  end
+
+  @doc "trials/1 is the workspace's trial versions, the newest first."
+  @spec trials(%Workspace{}) :: [Version.t()]
+  def trials(%Workspace{} = workspace),
+    do: workspace |> list_versions() |> Enum.filter(&(&1.status == :trial))
 
   ## Changing the versions
 
@@ -1663,6 +1636,7 @@ defmodule Apiary.Processes do
            :ok <- Apiary.MachineTypes.hold(),
            {:ok, version} <- insert_version(scope, workspace, base, document, trial?, nil),
            :ok <- if(trial?, do: :ok, else: put_keep_latest(workspace, false)),
+           :ok <- if(trial?, do: :ok, else: Apiary.Stages.renew_items(workspace.id)),
            {:ok, _entry} <-
              record(scope, workspace, version, if(trial?, do: "save_trial", else: "save"), %{
                based_on: base.number
@@ -1727,6 +1701,7 @@ defmodule Apiary.Processes do
            :ok <- still_current(workspace, base),
            :ok <- changed_at(base, document, template),
            {:ok, version} <- insert_version(scope, workspace, base, document, trial?, template),
+           :ok <- if(trial?, do: :ok, else: Apiary.Stages.renew_items(workspace.id)),
            {:ok, _entry} <-
              record(scope, workspace, version, if(trial?, do: "save_trial", else: "save"), %{
                based_on: base.number,
@@ -1760,9 +1735,9 @@ defmodule Apiary.Processes do
   harness_template/1 is the record of the harness commit that `version` (a version or its
   row id) was made from: its `template` where that has a `commit`, else the `template` of
   the nearest version it was based on (`based_on_id`, then that version's, and so on)
-  that has one. Nil for none, as for a workspace made with no template. A run of a work
-  item on `version` composes that commit, where it is the commit of the harness the run
-  takes (Apiary.Dispatches.HarnessReads). A record found on a version it was based on
+  that has one. Nil for none, as for a workspace made with no template. A run composes the
+  newest commit of the branch its harness follows, which can be another one
+  (`run_record/1`). A record found on a version it was based on
   leaves out `submit`, so that only the version saved with the submit step has it
   (`Apiary.Processes.Version`).
   """
@@ -1782,6 +1757,15 @@ defmodule Apiary.Processes do
       nil -> nil
     end
   end
+
+  @doc """
+  run_record/1 is the record of the harness commit that the run of the queue `run`
+  composes: the one kept at its claim, else the one of its process version
+  (`harness_template/1`). Nil for none.
+  """
+  @spec run_record(DispatchRun.t()) :: map | nil
+  def run_record(%DispatchRun{harness_record: %{} = record}), do: record
+  def run_record(%DispatchRun{process_version_id: id}), do: harness_template(id)
 
   @doc """
   harness_origin/1 is the version whose `template` `harness_template/1` returns for
@@ -1899,8 +1883,7 @@ defmodule Apiary.Processes do
 
   @doc """
   make_current/2 makes the trial `trial` the workspace's current version, under
-  `process.edit`; the version that was current is past. Its work items stay on it, and
-  every other work item stays on its version. It counts as a person's save: it turns the
+  `process.edit`; the version that was current is past. It counts as a person's save: it turns the
   switch Keep the process at the latest off (`Apiary.Processes.HarnessUpdate`); for a
   trial saved from the harness, which has the harness commit as its `template`, it
   copies the template's stack, as a Save under Update from harness does, under
@@ -1923,6 +1906,7 @@ defmodule Apiary.Processes do
            _retired = retire_current(workspace),
            {:ok, version} <- trial |> Ecto.Changeset.change(status: :current) |> Repo.update(),
            :ok <- made_current(scope, workspace, version),
+           :ok <- Apiary.Stages.renew_items(workspace.id),
            {:ok, _entry} <-
              record(scope, workspace, version, "make_current", %{
                replaced: replaced && replaced.number
@@ -1948,131 +1932,32 @@ defmodule Apiary.Processes do
   defp made_current(_scope, workspace, _version), do: put_keep_latest(workspace, false)
 
   @doc """
-  drop_trial/2 drops the trial `trial`, under `process.edit`, and moves its work items
-  back to the workspace's current version. `{:ok, version}`, the dropped version;
-  `{:error, :not_trial}` for a version that is not a trial; `{:error, {:missing_stage,
-  stage_id}}` where a work item of the trial is in a stage the current version does not
-  have, which is assigned elsewhere first; or a reason of `Apiary.Access`.
+  drop_trial/2 drops the trial `trial`, under `process.edit`. `{:ok, version}`, the
+  dropped version; `{:error, :not_trial}` for a version that is not a trial; or a reason
+  of `Apiary.Access`.
   """
   @spec drop_trial(Scope.t(), Version.t()) ::
           {:ok, Version.t()}
-          | {:error, :not_trial | {:missing_stage, String.t()} | Access.reason()}
+          | {:error, :not_trial | Access.reason()}
   def drop_trial(%Scope{} = scope, %Version{} = trial) do
     Repo.transact(fn ->
       with {:ok, scope, workspace} <- hold(scope, trial),
            :ok <- Access.check(scope, :"process.edit", trial),
            :ok <- Apiary.MachineTypes.hold(),
            {:ok, trial} <- held_trial(trial),
-           current = current_row(workspace, :update) || current(workspace),
-           items = trial_items(trial),
-           :ok <- stages_in(items, current),
-           {moved, _} <-
-             Repo.update_all(
-               from(w in WorkItem, where: w.id in ^Enum.map(items, & &1.id)),
-               set: [process_version_id: current.id, updated_at: DateTime.utc_now()]
-             ),
-           :ok <- Enum.each(items, &Apiary.Artifacts.Handover.sync/1),
            {:ok, version} <- trial |> Ecto.Changeset.change(status: :dropped) |> Repo.update(),
-           {:ok, _entry} <- record(scope, workspace, version, "drop_trial", %{moved: moved}),
-           :ok <- delete_leftovers(scope, workspace) do
+           {:ok, _entry} <- record(scope, workspace, version, "drop_trial", %{}),
+           :ok <- delete_leftovers(scope, workspace),
+           :ok <- Apiary.Stages.renew_items(workspace.id) do
         {:ok, version}
       end
     end)
-  end
-
-  defp trial_items(%Version{id: id}) do
-    Repo.all(
-      from w in WorkItem,
-        where: w.process_version_id == ^id,
-        order_by: w.number,
-        lock: "FOR UPDATE"
-    )
-  end
-
-  defp stages_in(items, version) do
-    case Enum.find(items, &(&1.stage_id && is_nil(stage(version, &1.stage_id)))) do
-      nil -> :ok
-      %WorkItem{stage_id: stage_id} -> {:error, {:missing_stage, stage_id}}
-    end
   end
 
   defp held_trial(%Version{id: id}) do
     case Repo.one(from v in Version, where: v.id == ^id, lock: "FOR UPDATE") do
       %Version{status: :trial} = trial -> {:ok, trial}
       _other -> {:error, :not_trial}
-    end
-  end
-
-  @doc """
-  assign/3 makes `work_item` run under `version`, a version of its workspace that is not
-  dropped, under `process.edit`. The work item keeps its stage, its stage's state and its
-  place in the stage's sequence; a run in progress finishes under the version it started
-  with. The work item's runs queued and not yet claimed (`:waiting`) move to `version`
-  with it; a run claimed or later keeps its version. `{:ok, work_item}`, unchanged
-  where it is on the version already;
-  `{:error, {:missing_stage, stage_id}}` where `version` does not have the work item's
-  stage; `{:error, :dropped}` for a dropped version; or a reason of `Apiary.Access`.
-  """
-  @spec assign(Scope.t(), %WorkItem{}, Version.t()) ::
-          {:ok, %WorkItem{}}
-          | {:error, {:missing_stage, String.t()} | :dropped | Access.reason()}
-  def assign(%Scope{} = scope, %WorkItem{} = work_item, %Version{} = version) do
-    Repo.transact(fn ->
-      with {:ok, scope, workspace} <- hold(scope, work_item),
-           :ok <- Access.check(scope, :"process.edit", work_item),
-           :ok <- Apiary.MachineTypes.hold(),
-           %WorkItem{} = work_item <- held_item(work_item),
-           {:ok, version} <- assignable(version, workspace) do
-        before = version_for(work_item)
-
-        cond do
-          before.id == version.id and work_item.process_version_id == version.id ->
-            {:ok, work_item}
-
-          work_item.stage_id && is_nil(stage(version, work_item.stage_id)) ->
-            {:error, {:missing_stage, work_item.stage_id}}
-
-          true ->
-            with {:ok, assigned} <-
-                   work_item
-                   |> Ecto.Changeset.change(process_version_id: version.id)
-                   |> Repo.update(),
-                 :ok <- Apiary.Artifacts.Handover.sync(assigned),
-                 {_runs, _} <-
-                   Repo.update_all(
-                     from(r in DispatchRun,
-                       where: r.work_item_id == ^work_item.id and r.state == :waiting
-                     ),
-                     set: [process_version_id: version.id, updated_at: DateTime.utc_now()]
-                   ),
-                 {:ok, _entry} <-
-                   Audit.record(Repo, scope, :"process.edit", assigned, %{
-                     before: %{process_version: before.number},
-                     after: %{process_version: version.number},
-                     details: %{
-                       change: "assign",
-                       version_id: version.public_id,
-                       number: version.number
-                     }
-                   }),
-                 :ok <- delete_leftovers(scope, workspace),
-                 do: {:ok, assigned}
-        end
-      else
-        nil -> {:error, :not_found}
-        other -> other
-      end
-    end)
-  end
-
-  defp held_item(%WorkItem{id: id}),
-    do: Repo.one(from w in WorkItem, where: w.id == ^id, lock: "FOR UPDATE")
-
-  defp assignable(%Version{id: id}, %Workspace{id: workspace_id}) do
-    case Repo.one(from v in Version, where: v.id == ^id and v.workspace_id == ^workspace_id) do
-      nil -> {:error, :not_found}
-      %Version{status: :dropped} -> {:error, :dropped}
-      %Version{} = version -> {:ok, version}
     end
   end
 
@@ -2136,10 +2021,9 @@ defmodule Apiary.Processes do
   rekey_machine/3 saves, for each version of `machine_type_versions/1` for `from`, a new
   version whose document has the key `to` in each place that had `from`, authored by the
   scope's person, the instance admin who changed the key: current where the version was
-  current, which becomes past, and a trial where it was a trial, which is dropped. The
-  work items on each such version move to its new version, which has the same stages,
-  and so does every run of the queue on the version that waits, as `assign/3` moves a
-  work item's; `Apiary.MachineTypes.update/3` then changes the key of those on the type
+  current, which becomes past, and a trial where it was a trial, which is dropped. Every
+  run of the queue on the version that waits moves to its new version, which has the same
+  stages; `Apiary.MachineTypes.update/3` then changes the key of those on the type
   of key `from`. Past versions keep their
   documents. A new version keeps the `template` of a version
   saved from the harness at a commit (`save_harness/5`), so its trial made current
@@ -2178,10 +2062,6 @@ defmodule Apiary.Processes do
             based_on_id: old.id,
             template: harness_commit_template(old)
           })
-
-        Repo.update_all(from(w in WorkItem, where: w.process_version_id == ^old.id),
-          set: [process_version_id: version.id, updated_at: DateTime.utc_now()]
-        )
 
         Repo.update_all(
           from(r in DispatchRun,
@@ -2369,7 +2249,7 @@ defmodule Apiary.Processes do
   (`declared_snapshot/1`). `declared` is the names, or a map of each name to the access
   level it declares, as Apiary.Stacks.Sources.chosen_declared/2 returns it for the
   workspace's harness: its choice, else the harness the organisation shares, else the Qory
-  harness, whose workflows are `qory_workflows/2`, with no read. A name given with no
+  harness, whose workflows are `qory_workflows/1`, with no read. A name given with no
   level declares `:read`. The Workflows page calls it on open, Workspace settings ›
   Harness on open and after a harness choice is saved, and Check again on a work item; a
   saved workflow does not change it. Each name is kept once, sorted, at most 1,000. `:ok`.
@@ -2451,7 +2331,7 @@ defmodule Apiary.Processes do
 
   @doc """
   declared_workflows/1 is the names of the workflows the workspace may place in a stage,
-  sorted: for a workspace on the Qory harness, `qory_workflows/2`; the names of the
+  sorted: for a workspace on the Qory harness, `qory_workflows/1`; the names of the
   workspace's snapshot (`declared_snapshot/1`), which covers only the workspace's harness,
   as Apiary.Stacks.Sources.chosen_workflows/2 finds it; and the workflow saved on the
   workspace's Harness page, at the workspace or a target of it. Before the first
@@ -2468,7 +2348,7 @@ defmodule Apiary.Processes do
   @doc """
   declared_access/1 is the access level each workflow of `declared_workflows/1` declares in
   the workspace's harness, by name: for a workspace on the Qory harness, the levels of
-  `qory_workflow_levels/2`; for another harness, the levels of the workspace's snapshot
+  `qory_workflow_levels/1`; for another harness, the levels of the workspace's snapshot
   (`declared_snapshot/1`). A workflow with no level known, such as the workflow saved on
   the Harness page, or a name of a snapshot kept before the levels were, has no key.
   """
@@ -2476,7 +2356,7 @@ defmodule Apiary.Processes do
   def declared_access(%Workspace{} = workspace) do
     known =
       case Sources.chosen(workspace) do
-        %{choice: :qory} = qory -> qory_workflow_levels(qory, workspace)
+        %{choice: :qory} = qory -> qory_workflow_levels(qory)
         _repository -> %{}
       end
 
@@ -2498,7 +2378,7 @@ defmodule Apiary.Processes do
   defp declared_names(workspace, saved) do
     harness =
       case Sources.chosen(workspace) do
-        %{choice: :qory} = qory -> qory_workflows(qory, workspace)
+        %{choice: :qory} = qory -> qory_workflows(qory)
         _repository -> []
       end
 

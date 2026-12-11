@@ -22,15 +22,15 @@ defmodule Apiary.Processes.HarnessUpdate do
   trial, as the Workflows page saves one, adds the artifact types too, and copies no
   stack and leaves the switch as it is, until the trial is made current
   (`Apiary.Processes.make_current/2`), which counts as a Save: it copies the stack then,
-  and turns the switch on. Work items in progress stay on their version, and work items
-  taken in after a save follow the version it saved.
+  and turns the switch on. Every run that starts after a save runs under the version it
+  saved; a run that a machine has goes on under its own.
 
   ## Keep the process at the latest
 
   A switch of the workspace, `workspaces.keep_process_latest` (`keep_latest?/1`,
   `set_keep_latest/3`). It applies where the harness follows a branch (`following/1`),
-  never to one pinned to a tag or a commit. Until it is set, it is on for the Qory
-  harness and off for a harness repository, and off where version 1 is a version of the
+  never to one pinned to a tag or a commit. Until it is set, it is on, and off where
+  version 1 is a version of the
   workspace type's default process that an instance admin saved (Instance settings ›
   Workspace types), which counts as a person's saved edit. A person's save of edits
   turns it off (`Apiary.Processes.save/4`). A trial changes it only when it becomes
@@ -39,8 +39,8 @@ defmodule Apiary.Processes.HarnessUpdate do
 
   While it is on, each later commit of the followed branch is saved as a version, with no
   author, even when the process is unchanged (`follow_all/0`), every five minutes, after
-  the refresh of the Qory harness (Apiary.Harnesses.QoryRefresh). For the Qory harness,
-  that is the commit the refresh read; a harness repository is read then, through the
+  the refresh of the Qory harness (Apiary.Harnesses.QoryRefresh), and before a run starts
+  (`follow_head/3`). For the Qory harness, that is the commit the refresh read; a harness repository is read then, through the
   adapters that link it to the organisation, or as public, as a person's read is
   (`read/2`). No version is saved where the template fails a check: no template of the
   workspace's type, a process that fails `Apiary.Processes.validate/1`, artifact types or
@@ -187,21 +187,20 @@ defmodule Apiary.Processes.HarnessUpdate do
 
   @doc """
   keep_latest?/1 is whether the switch Keep the process at the latest is on for the
-  workspace: the saved value, else on for the Qory harness and off for a harness
-  repository, and off where an instance admin saved version 1 (the moduledoc). Off for a
-  harness pinned to a tag or a commit, whatever is saved.
+  workspace: the saved value, else on, and off where an instance admin saved version 1
+  (the moduledoc). Off for a harness pinned to a tag or a commit, whatever is saved.
   """
   @spec keep_latest?(%Workspace{}) :: boolean
   def keep_latest?(%Workspace{} = workspace) do
     case following(workspace) do
       nil -> false
-      {choice, _branch} -> keep_value(workspace, choice)
+      {_choice, _branch} -> keep_value(workspace)
     end
   end
 
-  defp keep_value(%Workspace{id: id}, choice) do
+  defp keep_value(%Workspace{id: id}) do
     case Repo.one(from w in Workspace, where: w.id == ^id, select: w.keep_process_latest) do
-      nil -> choice == :qory and not admin_type?(id)
+      nil -> not admin_type?(id)
       on? -> on?
     end
   end
@@ -292,55 +291,11 @@ defmodule Apiary.Processes.HarnessUpdate do
       shared: chosen.shared,
       version: version,
       following: branch,
-      keep_latest: if(branch, do: keep_value(workspace, source)),
+      keep_latest: if(branch, do: keep_value(workspace)),
       number: current.number,
       in_use: in_use(current, chosen),
       head: if(source == :qory, do: Qory.version_commit(version))
     }
-  end
-
-  @doc false
-  # in_use_commit/2 is the harness commit the runs of the workspace's current version
-  # compose (Apiary.Dispatches.HarnessReads), where its harness, `chosen`
-  # (Apiary.Stacks.Sources.chosen/1, read when nil), follows a branch: the commit the
-  # current version came from (`status/1`'s `in_use`), as `{:qory, commit}` or
-  # `{:repository, commit}`. Nil for a harness pinned to a tag or a commit, which the
-  # runs compose at that version, and for a current version with no commit of that
-  # harness. It reads the database only, and inserts no version.
-  @spec in_use_commit(%Workspace{}, map | nil) :: {:qory | :repository, String.t()} | nil
-  def in_use_commit(%Workspace{} = workspace, chosen \\ nil) do
-    chosen = chosen || Sources.chosen(workspace)
-
-    with {source, _branch} <- branch(version(workspace, chosen)),
-         %Version{} = current <-
-           Repo.one(
-             from v in Version, where: v.workspace_id == ^workspace.id and v.status == :current
-           ),
-         commit when is_binary(commit) <- in_use(current, chosen) do
-      {source, commit}
-    else
-      _none -> nil
-    end
-  end
-
-  @doc false
-  # qory_in_use/1 is the commit of the Qory harness at which the Workflows page lists and
-  # checks the workflows of `workspace`, a workspace or its id: the commit the runs of its
-  # current version compose (`in_use_commit/2`), else the commit its harness settings choose
-  # (Apiary.Harnesses.Qory.workspace_commit/1).
-  @spec qory_in_use(%Workspace{} | Ecto.UUID.t()) :: String.t() | nil
-  def qory_in_use(%Workspace{} = workspace) do
-    case in_use_commit(workspace) do
-      {:qory, commit} -> commit
-      _other -> Qory.workspace_commit(workspace)
-    end
-  end
-
-  def qory_in_use(workspace_id) when is_binary(workspace_id) do
-    case Repo.get(Workspace, workspace_id) do
-      %Workspace{} = workspace -> qory_in_use(workspace)
-      nil -> Qory.workspace_commit(workspace_id)
-    end
   end
 
   # The commit `version` was made from, where it is a commit of the harness `chosen`.
@@ -496,7 +451,7 @@ defmodule Apiary.Processes.HarnessUpdate do
          workspace,
          chosen,
          base,
-         {kind, name} = version,
+         version,
          commit,
          template,
          source,
@@ -520,23 +475,28 @@ defmodule Apiary.Processes.HarnessUpdate do
       added_types: added_types(workspace, template.artifact_types),
       stack: if(chosen.stack != template.stack, do: %{from: chosen.stack, to: template.stack}),
       artifact_types: template.artifact_types,
-      template:
-        Processes.with_type_entries(
-          %{
-            "source" => Atom.to_string(source),
-            "git" => if(source == :qory, do: Qory.git(), else: chosen.git),
-            "commit" => commit,
-            "module" => template.module,
-            "stack" => template.stack,
-            "type" => template.type,
-            "version" => nil,
-            "ref_kind" => Atom.to_string(kind),
-            "ref" => name
-          },
-          template
-        )
-        |> Processes.with_type_settings(template)
+      template: record(source, chosen, version, commit, template)
     }
+  end
+
+  # The record of the harness `chosen` at `commit`, with its `template`
+  # (`Apiary.Processes.harness_template/1`).
+  defp record(source, chosen, {kind, name}, commit, template) do
+    Processes.with_type_entries(
+      %{
+        "source" => Atom.to_string(source),
+        "git" => if(source == :qory, do: Qory.git(), else: chosen.git),
+        "commit" => commit,
+        "module" => template.module,
+        "stack" => template.stack,
+        "type" => template.type,
+        "version" => nil,
+        "ref_kind" => Atom.to_string(kind),
+        "ref" => name
+      },
+      template
+    )
+    |> Processes.with_type_settings(template)
   end
 
   # The error of a schema of type settings in `template` that fails a value the
@@ -827,6 +787,58 @@ defmodule Apiary.Processes.HarnessUpdate do
     else
       _nothing_due -> {:ok, nil}
     end
+  end
+
+  @doc false
+  # follow_head/3 updates `workspace` as `follow/1` does, before a run of it starts, where
+  # its harness, at `git`, follows a branch that is at `head`, the commit the claim read
+  # (Apiary.Dispatches.HarnessReads), and its process is not from that commit. A failure is
+  # one line in the log. `:ok`.
+  @spec follow_head(%Workspace{}, String.t(), String.t()) :: :ok
+  def follow_head(%Workspace{} = workspace, git, head) when is_binary(head) do
+    with true <- Features.on?(:workflow_model),
+         true <- Sources.chosen(workspace).git == git,
+         {source, branch} <- following(workspace),
+         true <- Processes.harness_template(Processes.current(workspace))["commit"] != head do
+      if source == :qory and Qory.head({:branch, branch}) != head,
+        do: Qory.read({:branch, branch})
+
+      follow_one(workspace)
+    else
+      _nothing_due -> :ok
+    end
+  end
+
+  @doc false
+  # head_record/3 is the harness record (`Apiary.Processes.run_record/1`) of `head`, the
+  # commit a claim read of the harness of `workspace`, at `git`, for a run whose process
+  # version came from another commit of it: a process that is fixed, a trial, or one whose
+  # newest one fails its checks. Nil where `head` has no template the process came from,
+  # or one whose artifact types fail their check.
+  @spec head_record(%Workspace{}, String.t(), String.t()) :: map | nil
+  def head_record(%Workspace{} = workspace, git, head) when is_binary(head) do
+    chosen = Sources.chosen(workspace)
+    base = Processes.current(workspace)
+    in_use = Processes.harness_template(base)
+
+    with true <- chosen.git == git and same_harness?(in_use, chosen),
+         false <- in_use["commit"] == head && in_use,
+         {source, {kind, name}} <- version(workspace, chosen),
+         {:ok, template} <- head_template(source, workspace, in_use, head),
+         :ok <- types_check(template) do
+      record(source, chosen, {kind, name}, head, template)
+    else
+      %{"commit" => ^head} -> in_use
+      _none -> nil
+    end
+  end
+
+  defp head_template(:qory, workspace, _in_use, head), do: qory_template(workspace, head)
+
+  defp head_template(:repository, workspace, in_use, head) do
+    with {:ok, source, _stack} <- chosen_source(workspace),
+         {:ok, read} <- templates(instance_scope(workspace), %{source | ref: head}),
+         do: module_template(read, in_use["module"], workspace.type)
   end
 
   # The Qory harness: the commit the refresh read the branch at, from its stored files.

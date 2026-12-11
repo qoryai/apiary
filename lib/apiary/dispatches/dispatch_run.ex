@@ -191,6 +191,10 @@ defmodule Apiary.Dispatches.DispatchRun do
     # loop, the entry of the loop's body, the workflow. Nil for a run the process did not
     # start. No changeset casts them.
     belongs_to :process_version, Apiary.Processes.Version
+    # The record of the harness commit the run composes, written at its claim where that
+    # is another commit than the one its process version came from
+    # (`Apiary.Processes.run_record/1`); nil otherwise.
+    field :harness_record, :map
     field :stage_id, :string
     # Whether the stage's sequence in the run's process version has a loop. Not stored:
     # `Apiary.Artifacts.with_sessions/1` sets it for a run with sessions and a process

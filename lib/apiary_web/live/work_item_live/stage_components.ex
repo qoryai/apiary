@@ -245,7 +245,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
 
   # The state as the card and the head show it: Queued while the stage's run waits for a
   # machine, as the step card and the run list say; Paused while it is escalated after a
-  # run that stopped on a fault in Qory (`Apiary.Stages.StopCause.paused?/1`).
+  # run that stopped on a fault in Qory (`Apiary.Stages.StopCause.paused?/1`); Waits for a
+  # person in a stage that the process has no more.
+  defp shown_state(%{removed: true}), do: :escalated
   defp shown_state(%{state: :running, queued: true}), do: :queued
   defp shown_state(%{state: :escalated, escalation: %{paused: true}}), do: :paused
   defp shown_state(%{state: state}), do: state
@@ -340,7 +342,10 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       )
 
     ~H"""
-    <.needs id={@id} page={@page} types={@missing} />
+    <p :if={@page[:removed]} id={"#{@id}-removed"}>
+      {gettext("Its stage was removed. Move it to another stage.")}
+    </p>
+    <.needs :if={!@page[:removed]} id={@id} page={@page} types={@missing} />
     <.move_back
       :if={@page.can_decide and @page.earlier != []}
       id={"#{@id}-move"}
@@ -1440,7 +1445,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
     >
       <input type="hidden" name="number" value={@number} />
       <input type="hidden" name="seen" value={@page.stage.id} />
-      <label for={"#{@id}-stage"}>{gettext("Move back to")}</label>
+      <label for={"#{@id}-stage"}>
+        {if @page[:removed], do: gettext("Move to"), else: gettext("Move back to")}
+      </label>
       <select id={"#{@id}-stage"} name="stage" class="select select-sm">
         <option
           :for={stage <- Enum.reverse(@page.earlier)}
@@ -1453,7 +1460,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       <.note id={"#{@id}-note"} value={@draft.note} />
       <.note_criteria id={"#{@id}-criteria"} criteria={@note_criteria} ticked={@draft.ticked} />
       <div class="q-wi-acts">
-        <.button id={"#{@id}-go"} type="submit">{gettext("Move back")}</.button>
+        <.button id={"#{@id}-go"} type="submit">
+          {if @page[:removed], do: gettext("Move"), else: gettext("Move back")}
+        </.button>
       </div>
     </form>
     """

@@ -355,6 +355,55 @@ defmodule Apiary.Dispatches do
     insert_run(work_item, take_in, attempt, attempt + max(rounds_left, 0), false, stage)
   end
 
+  # renew_stage/2 gives `run`, a run of the queue that waits, the place `stage` in the work
+  # item's process, as `queue_stage/3` takes it, inside the caller's transaction, which
+  # holds its work item and then the run `FOR UPDATE`: its machine type, its model
+  # providers and its harness walk are made again, as at its queue.
+  @doc false
+  @spec renew_stage(DispatchRun.t(), map) :: :ok
+  def renew_stage(%DispatchRun{state: :waiting} = run, stage) do
+    in_transaction!("renew_stage/2")
+    run = run |> struct!(stage) |> struct!(machine_type(stage)) |> with_workflow()
+    fields = [:explore, :machine_type, :machine_spec, :machine_type_was_default]
+    changes = run |> Map.take(Map.keys(stage) ++ fields) |> Map.to_list()
+
+    {1, _rows} =
+      Repo.update_all(from(r in DispatchRun, where: r.id == ^run.id),
+        set: [model_provider_ids: model_providers(run), updated_at: now()] ++ changes
+      )
+
+    work_item = lock_work_item!(run.work_item_id)
+    {:ok, walk} = WalkJob.queue_again(run, harness_place(work_item))
+    if walk.state == :failed, do: Queued.ended([run.id], now())
+    broadcast([run.workspace_id])
+  end
+
+  # supersede/1 ends `run`, a run of the queue that waits, `superseded`, with any stale
+  # dispatch of it, inside the caller's transaction, which holds its work item and then
+  # the run `FOR UPDATE`: the stage runner does not act on that end.
+  @doc false
+  @spec supersede(DispatchRun.t()) :: :ok
+  def supersede(%DispatchRun{state: :waiting, id: id, workspace_id: workspace_id}) do
+    in_transaction!("supersede/1")
+    now = now()
+
+    {1, _rows} =
+      Repo.update_all(from(r in DispatchRun, where: r.id == ^id),
+        set: [state: :ended, end_cause: :superseded, updated_at: now]
+      )
+
+    {_count, _rows} =
+      Repo.update_all(
+        from(d in Dispatch,
+          where: d.dispatch_run_id == ^id and not is_nil(d.stale_at) and is_nil(d.ended_at)
+        ),
+        set: [ended_at: now, end_cause: :run_ended, updated_at: now]
+      )
+
+    _ended = Queued.ended([id], now)
+    broadcast([workspace_id])
+  end
+
   # queue_next/3 writes the next run of take in `take_in` of `work_item`, once every run
   # of the take in ended and while one is left of its `of`, or one more with `opts`
   # `extend: true`, waiting in the work item's workspace, inside the caller's transaction
@@ -1318,6 +1367,7 @@ defmodule Apiary.Dispatches do
             pick(key, pool, through, now, default, max - 1, ended, [run.id | skipped])
 
           read ->
+            run = HarnessReads.with_record(run, read, through.reads)
             register(key, pool, through, now, {run, for, read, default}, {max, ended, skipped})
         end
 

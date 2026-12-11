@@ -92,6 +92,17 @@ defmodule Apiary.Harnesses.WalkJob do
     end
   end
 
+  @doc false
+  # queue_again/2 walks the harness of `run`, a run of the queue that waits, again, inside
+  # the caller's transaction: its row is replaced, as `queue/2` writes it. A job that walks
+  # the row it had writes nothing, and walks the new one (`perform/2`).
+  @spec queue_again(DispatchRun.t(), Apiary.Lingo.Domain.target() | nil | :test) ::
+          {:ok, RunHarness.t()} | {:error, term}
+  def queue_again(%DispatchRun{id: id} = run, target) do
+    Repo.delete_all(from h in RunHarness, where: h.dispatch_run_id == ^id)
+    queue(run, target)
+  end
+
   # Hand-over: with the workflow model, a run of a stage walks the harness for the
   # workflow its stage entry names (`Apiary.Stages.run_workflow/1`).
   defp workflow(run, workspace, target) do
@@ -158,21 +169,32 @@ defmodule Apiary.Harnesses.WalkJob do
           stage_run?: Apiary.Stages.run_workflow(run) != nil
         }
 
-        case Walk.run(input) do
-          {:ok, walked} ->
-            write(id, resolved(walked, job.attempt))
+        result =
+          case Walk.run(input) do
+            {:ok, walked} ->
+              write(row, resolved(walked, job.attempt))
 
-          {:failed, failure} ->
-            fail(id, failure, job.attempt)
+            {:failed, failure} ->
+              fail(id, failure, job.attempt, row.id)
 
-          {:retry, failure} when job.attempt >= job.max_attempts ->
-            fail(id, failure, job.attempt)
+            {:retry, failure} when job.attempt >= job.max_attempts ->
+              fail(id, failure, job.attempt, row.id)
 
-          {:retry, _failure} ->
-            write(id, attempts: job.attempt)
-            {:error, :adapter_unavailable}
-        end
+            {:retry, _failure} ->
+              write(row, attempts: job.attempt)
+              {:error, :adapter_unavailable}
+          end
+
+        if replaced?(row), do: {:snooze, 1}, else: result
     end
+  end
+
+  # Whether the run's harness is to be walked again since `row` was read (`queue_again/2`).
+  defp replaced?(%RunHarness{id: row_id, dispatch_run_id: id}) do
+    Repo.exists?(
+      from h in RunHarness,
+        where: h.dispatch_run_id == ^id and h.state == :pending and h.id != ^row_id
+    )
   end
 
   # The pending row of the run `id` while the run waits, the run, and its work item; nil
@@ -225,11 +247,11 @@ defmodule Apiary.Harnesses.WalkJob do
     ]
   end
 
-  # `changes` on the run's row, held `FOR UPDATE`, while it is pending; the workspace is
-  # told of a walk that resolved.
-  defp write(id, changes) do
+  # `changes` on `row`, held `FOR UPDATE`, while it is pending; the workspace is told of a
+  # walk that resolved.
+  defp write(%RunHarness{id: row_id, dispatch_run_id: id}, changes) do
     Repo.transact(fn ->
-      case pending_row(id) do
+      case pending_row(id, row_id) do
         nil -> {:ok, nil}
         row -> row |> Ecto.Changeset.change(changes) |> Repo.update()
       end
@@ -251,10 +273,11 @@ defmodule Apiary.Harnesses.WalkJob do
   # with any stale dispatch of it (`run_ended`), and the call it stopped at
   # (`Apiary.Adapters.Calls.record_failure/3`), in one transaction that holds the run,
   # then the row, `FOR UPDATE`. The workspace and the work item are told once it commits.
-  defp fail(id, failure, attempt) do
+  # With `row_id`, the id of the row walked, nothing is written where another took its place.
+  defp fail(id, failure, attempt, row_id \\ nil) do
     now = DateTime.utc_now()
 
-    Repo.transact(fn -> {:ok, end_failed(id, failure, attempt, now)} end)
+    Repo.transact(fn -> {:ok, end_failed(id, failure, attempt, now, row_id)} end)
     |> case do
       {:ok, told} -> Dispatches.broadcast(told)
     end
@@ -262,7 +285,7 @@ defmodule Apiary.Harnesses.WalkJob do
 
   # The writes of `fail/3`, inside the caller's transaction: the workspace and the work
   # item to tell once it commits (`Apiary.Dispatches.broadcast/1`).
-  defp end_failed(id, failure, attempt, now) do
+  defp end_failed(id, failure, attempt, now, row_id \\ nil) do
     # Hand-over: with the workflow model, the stage runner acts on the run's end
     # (`Apiary.Stages.run_ended_or_later/2`) and writes its work item, locked first,
     # before the run. Where the stage cannot read the questions, the run still ends here
@@ -271,7 +294,7 @@ defmodule Apiary.Harnesses.WalkJob do
     if stages?, do: Apiary.Stages.hold_work_item(id)
     run = Repo.one(from r in DispatchRun, where: r.id == ^id, lock: "FOR UPDATE")
 
-    case {run, pending_row(id)} do
+    case {run, pending_row(id, row_id)} do
       {%DispatchRun{} = run, %RunHarness{} = row} ->
         {:ok, _row} = row |> Ecto.Changeset.change(failed(failure, attempt)) |> Repo.update()
         told = end_run(run, failure, now)
@@ -330,12 +353,13 @@ defmodule Apiary.Harnesses.WalkJob do
   # A run that no longer waits keeps its end; only its row records the failure.
   defp end_run(%DispatchRun{workspace_id: workspace_id}, _failure, _now), do: [workspace_id]
 
-  defp pending_row(id) do
-    Repo.one(
+  defp pending_row(id, row_id) do
+    query =
       from h in RunHarness,
         where: h.dispatch_run_id == ^id and h.state == :pending,
         lock: "FOR UPDATE"
-    )
+
+    Repo.one(if row_id, do: from(h in query, where: h.id == ^row_id), else: query)
   end
 
   defp work_item_public_id(%DispatchRun{work_item_id: nil}), do: nil

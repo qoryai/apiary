@@ -4690,11 +4690,6 @@ msgstr ""
 msgid "A run reloads the policy at its next heartbeat."
 msgstr ""
 
-#: lib/apiary_web/components/harness_components.ex
-#, elixir-autogen, elixir-format
-msgid "A run uses the harness version its process version came from. Keep the process at the latest moves that harness version at each new harness version. A fixed version uses that version."
-msgstr "A run uses the commit its process version came from. Keep the process at the latest moves that commit at each new commit on the branch. A fixed version uses that tag or commit."
-
 #: lib/apiary_web/live/secret_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "A secret holds at most %{number} values."
@@ -6557,11 +6552,6 @@ msgstr[1] ""
 msgid "Assign the %{collections} %{workspace} works on, and their %{items} appear here."
 msgstr ""
 
-#: lib/apiary_web/live/stages_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "Assign to the trial"
-msgstr ""
-
 #: lib/apiary_web/components/integration_components.ex
 #: lib/apiary_web/live/adapter_live/show.ex
 #, elixir-autogen, elixir-format
@@ -6577,13 +6567,6 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Assigned %{count} %{collection} to a workspace"
 msgid_plural "Assigned %{count} %{collections} to a workspace"
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary_web/live/stages_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "Assigned %{count} work item to version %{number}."
-msgid_plural "Assigned %{count} work items to version %{number}."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -8030,7 +8013,7 @@ msgstr ""
 
 #: lib/apiary_web/live/work_item_live/show.ex
 #, elixir-autogen, elixir-format
-msgid "Choose a stage from the list. The stage you sent is not in the work item's process version."
+msgid "Choose a stage from the list."
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
@@ -9132,6 +9115,7 @@ msgid "Criterion"
 msgstr ""
 
 #: lib/apiary_web/components/policy_components.ex
+#: lib/apiary_web/components/spend_dialog.ex
 #, elixir-autogen, elixir-format
 msgid "Current"
 msgstr ""
@@ -9950,11 +9934,6 @@ msgstr ""
 msgid "Dropped version %{number}."
 msgstr ""
 
-#: lib/apiary_web/live/stages_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "Dropped version %{number}. Its work items are back on the current version."
-msgstr ""
-
 #: lib/apiary_web/components/run_components.ex
 #: lib/apiary_web/components/target_components.ex
 #: lib/apiary_web/live/run_live/show.ex
@@ -9980,6 +9959,11 @@ msgstr ""
 #: lib/apiary_web/live/policy_live/reading.ex
 #, elixir-autogen, elixir-format
 msgid "Each part of a host is 1 to 63 letters, digits or dashes, and does not start or end with a dash."
+msgstr ""
+
+#: lib/apiary_web/components/harness_components.ex
+#, elixir-autogen, elixir-format
+msgid "Each run uses the newest version of the harness, or the fixed version you choose."
 msgstr ""
 
 #: lib/apiary_web/live/artifact_live/types.ex
@@ -12948,6 +12932,11 @@ msgstr ""
 msgid "Its source %{error}."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "Its stage was removed. Move it to another stage."
+msgstr ""
+
 #: lib/apiary_web/live/secret_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Its value"
@@ -14349,6 +14338,12 @@ msgstr ""
 msgid "Most used"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/show.ex
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "Move"
+msgstr ""
+
 #: lib/apiary_web/live/integration_live/release.ex
 #, elixir-autogen, elixir-format
 msgid "Move %{name} from %{from} to %{to}. Its settings and argument are kept."
@@ -14410,6 +14405,11 @@ msgstr ""
 msgid "Move one of the workflows to a separate stage in Workspace settings › Workflows, then run the round again."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "Move to"
+msgstr ""
+
 #: lib/apiary_web/live/integration_live/release.ex
 #, elixir-autogen, elixir-format
 msgid "Move to %{version}"
@@ -14418,6 +14418,11 @@ msgstr ""
 #: lib/apiary_web/live/model_choice_live.ex
 #, elixir-autogen, elixir-format
 msgid "Move up"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "Move?"
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/stage_components.ex
@@ -15122,11 +15127,6 @@ msgstr ""
 #: lib/apiary_web/components/backlog_components.ex
 #, elixir-autogen, elixir-format
 msgid "No open %{items}"
-msgstr ""
-
-#: lib/apiary_web/live/stages_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "No open work items."
 msgstr ""
 
 #: lib/apiary_web/components/core_components.ex
@@ -17624,6 +17624,11 @@ msgstr ""
 msgid "Process files and stages use the key. If you change it, Qory Apiary lists the files that use it before it saves."
 msgstr ""
 
+#: lib/apiary_web/components/spend_dialog.ex
+#, elixir-autogen, elixir-format
+msgid "Process version"
+msgstr ""
+
 #: lib/apiary_web/live/instance_live/features.ex
 #, elixir-autogen, elixir-format
 msgid "Process versions"
@@ -19981,25 +19986,21 @@ msgstr ""
 msgid "Saved artifact type %{type}"
 msgstr ""
 
+#: lib/apiary_web/live/harness_live.ex
 #: lib/apiary_web/live/stages_live/index.ex
 #, elixir-autogen, elixir-format
-msgid "Saved as version %{number}, a trial. Assign work items to it below."
+msgid "Saved as version %{number}, a trial."
 msgstr ""
 
 #: lib/apiary_web/live/harness_live.ex
+#: lib/apiary_web/live/stages_live/index.ex
 #, elixir-autogen, elixir-format
-msgid "Saved as version %{number}, a trial. Assign work items to it on the Workflows page."
+msgid "Saved as version %{number}."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/workspace_types.ex
 #, elixir-autogen, elixir-format
 msgid "Saved as version %{number}. New workspaces of this type start with it."
-msgstr ""
-
-#: lib/apiary_web/live/harness_live.ex
-#: lib/apiary_web/live/stages_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "Saved as version %{number}. Work items taken in from now on use it."
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/configuration.ex
@@ -22094,6 +22095,11 @@ msgstr ""
 msgid "That variable is no longer in this workspace."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "That version is no longer a trial."
+msgstr ""
+
 #: lib/apiary_web/live/settings_live.ex
 #, elixir-autogen, elixir-format
 msgid "That workspace cannot be deleted here."
@@ -23913,16 +23919,6 @@ msgstr ""
 msgid "The tool answered %{status}."
 msgstr ""
 
-#: lib/apiary_web/live/stages_live/words.ex
-#, elixir-autogen, elixir-format
-msgid "The trial was not dropped: a work item of it is in the stage %{stage}, which the current version does not have. Assign that work item to another version first."
-msgstr ""
-
-#: lib/apiary_web/live/stages_live/words.ex
-#, elixir-autogen, elixir-format
-msgid "The trial was not dropped: work item %{number}, %{title}, is in the stage %{stage}, which the current version does not have. Assign it to another version first."
-msgstr ""
-
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
 msgid "The use of the last 14 days could not be counted, so seen: narrows nothing."
@@ -24859,6 +24855,11 @@ msgstr ""
 msgid "Transcript"
 msgstr ""
 
+#: lib/apiary_web/components/spend_dialog.ex
+#, elixir-autogen, elixir-format
+msgid "Trial %{number}"
+msgstr ""
+
 #: lib/apiary_web/live/stages_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Trial: version %{number}"
@@ -25437,7 +25438,7 @@ msgstr ""
 
 #: lib/apiary_web/live/stages_live/index.ex
 #, elixir-autogen, elixir-format
-msgid "Version %{number} is now current. Work items taken in from now on use it."
+msgid "Version %{number} is now current."
 msgstr ""
 
 #: lib/apiary_web/live/artifact_live/show.ex
@@ -26227,16 +26228,6 @@ msgstr ""
 msgid "Work item #%{number}"
 msgstr ""
 
-#: lib/apiary_web/live/stages_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "Work item %{number}, %{title}, stays on its version: its stage %{stage} is not in version %{version}."
-msgstr ""
-
-#: lib/apiary_web/live/stages_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "Work item %{number}: %{title}"
-msgstr ""
-
 #: lib/apiary_web/activity/describer/core.ex
 #, elixir-autogen, elixir-format
 msgid "Work item closed"
@@ -26292,11 +26283,6 @@ msgstr ""
 msgid "Work items at a stage of the process. A finished one moves to Closed."
 msgstr ""
 
-#: lib/apiary_web/components/harness_update_components.ex
-#, elixir-autogen, elixir-format
-msgid "Work items in progress stay on version %{number}. Work items taken in after the save follow version %{next}."
-msgstr ""
-
 #: lib/apiary_web/live/instance_live/features.ex
 #, elixir-autogen, elixir-format
 msgid "Work items stays on while adapters are set in the server's environment. Remove them there to turn it off."
@@ -26305,11 +26291,6 @@ msgstr ""
 #: lib/apiary_web/components/work_item_list_components.ex
 #, elixir-autogen, elixir-format
 msgid "Work items that wait for you to approve the proposal. Oldest first."
-msgstr ""
-
-#: lib/apiary_web/live/stages_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "Work items you assign here follow version %{number}. Every other work item stays on its version."
 msgstr ""
 
 #: lib/apiary_web/components/layouts.ex
@@ -27431,11 +27412,6 @@ msgstr ""
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
 msgid "a path leads out of its source"
-msgstr ""
-
-#: lib/apiary_web/live/stages_live/index.ex
-#, elixir-autogen, elixir-format
-msgid "a removed stage"
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex

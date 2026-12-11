@@ -1004,18 +1004,18 @@ defmodule Apiary.Stages.StopCause do
   end
 
   # The stage the run was in, from the process version the run started under, else the
-  # work item's; nil for a run placed in no stage or no version. Only the version's
-  # document is read.
+  # workspace's current one; nil for a run placed in no stage. Only the version's document
+  # is read.
   defp run_stage(run, work_item) do
     stage_id = run.stage_id || work_item.stage_id
 
     document =
-      case run.process_version_id || work_item.process_version_id do
+      case run.process_version_id do
         id when is_binary(id) ->
           Repo.one(from v in Version, where: v.id == ^id, select: v.document)
 
         nil ->
-          nil
+          Processes.version_for(work_item).document
       end
 
     document && Processes.stage(document, stage_id)

@@ -534,7 +534,7 @@ Features: skipped the saved feature <name>, which this release does not have.
 <!-- feature: workflow_model -->
 - `workflow_model`: changes to the process of each workspace, its stages in order, each
   with its workflows and its gate. Owners and admins save numbered versions, and trial
-  versions that chosen work items are assigned to. With the switch off, each workspace
+  versions that they pick for chosen runs. With the switch off, each workspace
   keeps version 1 of its process, a copy of its type's default. Needs
   `observability`, `security`, `secrets` and `factory`.
 <!-- /feature -->

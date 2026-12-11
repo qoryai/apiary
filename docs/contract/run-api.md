@@ -863,7 +863,7 @@ Apiary reads them itself, and a run pushes a new version of them instead. It can
 withdraw a name of a type whose entry in the template's `artifact_types` sets
 `withdrawable: false`, a standard type with an entry of `name` with only `withdrawable`
 or `audience` beside it, or a custom type (`withdrawable` is true when the entry has
-none). It cannot withdraw a name of a type that its process version or its work item's
+none). It cannot withdraw a name of a type that its harness or the workspace's current
 process version marks `deliver` (the type's entry in the template's `artifact_types` has
 `deliver: {send: end_of_run}` or `deliver: {send: after_gate}`): the process marks the
 type for delivery of its newest version. Versions stored earlier stay listed. It cannot
@@ -879,8 +879,8 @@ Checks, in order, after the checks of every request:
 2. A type the workspace does not have, or a standard type it hides: `422`
    `unknown_type`.
 3. `questions`, `review-comments`, `verdict` or `proposal`, a type with
-   `withdrawable: false`, or a type that the run's process version or the work item's
-   marks `deliver`: `422` `type_not_withdrawable`.
+   `withdrawable: false`, or a type that the run's harness or the workspace's current
+   process version marks `deliver`: `422` `type_not_withdrawable`.
 4. A `files` list with one file or more: `422` `withdrawal_with_files`.
 5. Under the work item's lock, with the check of a run that ended, by the newest version
    of the name, leaving out versions by a run a member cancelled: a name with a version
@@ -893,15 +893,12 @@ No version is stored for a refused withdrawal.
 ## Delivered types
 
 A custom structured type whose entry in the template's `artifact_types` has `deliver:
-{send: end_of_run}` or `deliver: {send: after_gate}` is a delivered type. The process
-version keeps the entries that have `deliver` in its record. A run pushes a version of a
+{send: end_of_run}` or `deliver: {send: after_gate}` is a delivered type. Qory Apiary
+keeps the entries that have `deliver` in the record of a harness commit. A run pushes a version of a
 delivered type as of any custom type, but the version's JSON file is checked against the
-`json_schema` of the type's entry in the record of the run's process version, the schema
-of the harness file that version was saved from, not against the workspace's type. The
-same holds for a custom structured type with no `deliver`: the process version keeps its
-entry too, so a work item keeps the schema of its version after Update from harness, and
-a work item taken in after it gets the new schema. A type with no entry in the record of
-the run's process version is checked against the workspace's type: a type made on the
+`json_schema` of the type's entry in the harness commit the run uses, not against the
+workspace's type. The same holds for a custom structured type with no `deliver`. A type
+with no entry in that commit's record is checked against the workspace's type: a type made on the
 Artifact types page, and every type of a version saved before Qory Apiary kept the
 entries with no `deliver`. The documents of a run
 of the step workflow with a target and access `write` list the delivered types and their
@@ -929,7 +926,7 @@ work item to, so an approval into the marked stage sends one entry, with `true`.
 also has `must_understand: ["/handed_over"]`, its first member, so an adapter that does
 not know `handed_over` reports the entry failed rather than ignore it. When the
 value changes, because the work item enters or passes the marked stage, moves back before
-it, or is assigned to a process version whose mark is elsewhere, Qory Apiary writes the
+it, or the process changes and its mark is elsewhere, Qory Apiary writes the
 entry of the newest sent version of each change again, later in the feed. The entry
 written again has the same members, with the new `handed_over`, and its `previous` has
 the entry's `title` and the newest `address` that the adapter reported for the change,
@@ -1489,7 +1486,7 @@ chunks are sent ends the answer there. No byte of a transcript is logged.
 | `422` | `unknown_type` | `type`, `message` | The workspace has no such artifact type, or hides the standard type |
 | `422` | `too_many_files` | `type`, `limit`, `message` | More files than the type's maximum |
 | `422` | `too_large` | `type`, `limit`, `message` | Files over the type's size limit together, in bytes; for `questions` and `review-comments`, as stored, with each number that is an integer in value written as an integer |
-| `422` | `type_not_withdrawable` | `type`, `message` | A withdrawal of `questions`, `review-comments`, `verdict` or `proposal`, of a name of a type with `withdrawable: false`, of a name of a type that the run's process version or the work item's marks `deliver`, or of a name with a version that an approval at a gate covers |
+| `422` | `type_not_withdrawable` | `type`, `message` | A withdrawal of `questions`, `review-comments`, `verdict` or `proposal`, of a name of a type with `withdrawable: false`, of a name of a type that the run's harness or the workspace's current process version marks `deliver`, or of a name with a version that an approval at a gate covers |
 | `422` | `withdrawal_with_files` | `type`, `message` | A withdrawal with one file or more |
 | `422` | `unknown_decision` | `message` | A push's `decision` is not the id of a person's note on the run's work item |
 | `422` | `invalid_artifact` | `names`, `message` | A file does not match the type's format, a video version has no video, a `proposal` version has no Markdown file or more than one, a run's version of `questions` or `review-comments` breaks a rule of check 7, such as a change to what members wrote or to a `decision`, a verdict's `answer` point is about a question that is not open, a verdict's `track.id` is a track the gate of the run's stage does not offer (`names` is `["track"]`), or a version of `acceptance-criteria` has a name other than `main` (`names` is `["name"]`) |
@@ -1535,8 +1532,8 @@ The messages:
 - `type_not_withdrawable`, for a type with `withdrawable: false`: "Push a new
   version of demo-script instead. The artifact type demo-script has withdrawable set to
   false, so a run cannot withdraw its names."
-- `type_not_withdrawable`, for a type that the run's process version or the work item's
-  marks `deliver`:
+- `type_not_withdrawable`, for a type that the run's harness or the workspace's current
+  process version marks `deliver`:
   "Push a new version of submission instead. The process marks submission for delivery,
   so a run cannot withdraw it."
 - `type_not_withdrawable`, for a name with a version that an approval covers: "Push a new

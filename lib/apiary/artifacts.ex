@@ -39,13 +39,9 @@ defmodule Apiary.Artifacts do
   #   2. `:current_process`: a stage of the current process has the type in its inputs
   #      or outputs;
   #   3. `:version_in_use`: a stage of a version in use has the type there. A version is
-  #      in use while it is a trial, while a work item that has not ended keeps it, or
-  #      while a run of the queue that has not ended is on it (`process_version_id`). So a
-  #      work item that ended counts only through such a run: a run handed over goes on
-  #      after a close, and a claimed run stays on its version after `Processes.assign/3`
-  #      or `Processes.drop_trial/2`. Once its runs end, a work item that ended has none
-  #      left, and a take in again places it under the current version
-  #      (`Apiary.Stages.take_in/3`).
+  #      in use while it is a trial, or while a run of the queue that has not ended is on
+  #      it (`process_version_id`): a claimed run stays on its version when another one is
+  #      made current or the trial is dropped, and a run handed over goes on after a close.
   #
   # A switch holds the scope's places and the workspace's row as `Apiary.Processes` holds
   # them, `FOR NO KEY UPDATE`, and reads the list and the scope again under that lock. So
@@ -259,7 +255,7 @@ defmodule Apiary.Artifacts do
   alias Apiary.Processes.Version, as: ProcessVersion
   alias Apiary.Runs.{Run, Target}
   alias Apiary.Stages.{GateDecision, Withdrawals}
-  alias Apiary.WorkItems.{State, WorkItem}
+  alias Apiary.WorkItems.WorkItem
 
   require Logger
 
@@ -601,20 +597,12 @@ defmodule Apiary.Artifacts do
     end
   end
 
-  # The documents of the workspace's trial versions, of the versions that its work items
-  # that have not ended keep, and of the versions that its runs of the queue that have not
-  # ended are on. An ended work item's version counts only through such a run.
+  # The documents of the workspace's trial versions, and of the versions that its runs of
+  # the queue that have not ended are on.
   defp documents_in_use(workspace_id),
     do: Repo.all(from v in versions_in_use(workspace_id), select: v.document)
 
   defp versions_in_use(workspace_id) do
-    kept =
-      from w in WorkItem,
-        where:
-          w.workspace_id == ^workspace_id and w.state not in ^State.ended_states() and
-            not is_nil(w.process_version_id),
-        select: w.process_version_id
-
     running =
       from r in DispatchRun,
         where:
@@ -625,7 +613,7 @@ defmodule Apiary.Artifacts do
     from v in ProcessVersion,
       where:
         v.workspace_id == ^workspace_id and
-          (v.status == :trial or v.id in subquery(kept) or v.id in subquery(running))
+          (v.status == :trial or v.id in subquery(running))
   end
 
   # Whether a stage of `document` has the type among its inputs or outputs, the entries
@@ -805,15 +793,12 @@ defmodule Apiary.Artifacts do
     with :ok <- withdrawable_type(type), do: not_delivered(type, dispatch_run, work_item)
   end
 
-  # `{:error, {:withdraw, :delivered}}` where the process version of `dispatch_run` or of
-  # `work_item` (`Processes.version_for/1`) marks `type` `deliver`.
-  # shortcut: under the work item's lock, a move of the work item to another version
-  # takes turns with this read, but Make current of a workspace does not, for a work item
-  # with no process version, which reads the current version; hold the workspace here
-  # if such a run comes to withdraw delivered types.
+  # `{:error, {:withdraw, :delivered}}` where the harness of `dispatch_run`
+  # (`Processes.run_record/1`) or the workspace's current process version
+  # (`Processes.version_for/1`) marks `type` `deliver`.
   defp not_delivered(%Type{name: name}, dispatch_run, work_item) do
     delivered =
-      delivered_names(Processes.harness_template(dispatch_run.process_version_id)) ++
+      delivered_names(Processes.run_record(dispatch_run)) ++
         delivered_names(work_item |> Processes.version_for() |> Processes.harness_template())
 
     if name in delivered, do: {:error, {:withdraw, :delivered}}, else: :ok
@@ -1191,20 +1176,19 @@ defmodule Apiary.Artifacts do
   end
 
   # A run's version of a custom structured type that has an entry with a JSON Schema in
-  # the record of the run's process version (`Processes.schema_entries/1`), delivered or
-  # not, is checked against that entry's `json_schema`, the schema the harness file had
-  # when the version was saved. So a work item keeps the schema of its version after
-  # Update from harness. A version of any other type, and a run whose record has no such
+  # the record of the run's harness commit (`Processes.run_record/1`), delivered or not, is
+  # checked against that entry's `json_schema`, the schema the harness file has at that
+  # commit. A version of any other type, and a run whose record has no such
   # entry, as a record saved before records kept every such entry, against the
   # workspace's type.
   defp checked_type(
-         %{actor: :run, run: %DispatchRun{process_version_id: version_id}},
+         %{actor: :run, run: %DispatchRun{} = run},
          %Type{standard: false, base_view: :structured, name: name} = type,
          _files
        ) do
     entry =
-      version_id
-      |> Processes.harness_template()
+      run
+      |> Processes.run_record()
       |> Processes.schema_entries()
       |> Enum.find(&(&1["name"] == name))
 
@@ -1326,7 +1310,7 @@ defmodule Apiary.Artifacts do
            {:ok, artifact} <- artifact(held, type, fields, now),
            :ok <- collection_kept(writer, type, artifact),
            :ok <- members_kept(writer, artifact, staged),
-           :ok <- verdict_kept(held, artifact, fields, staged),
+           :ok <- verdict_kept(writer, held, artifact, fields, staged),
            :ok <- decision_kept(held, fields.decision),
            {:ok, kept} <- integers(type, staged) do
         keep(writer, held, {artifact, type}, fields, kept, now)
@@ -1386,7 +1370,7 @@ defmodule Apiary.Artifacts do
          %Type{standard: false, base_view: :structured, name: name},
          %Artifact{id: artifact_id}
        ) do
-    with true <- name in delivered_names(Processes.harness_template(run.process_version_id)),
+    with true <- name in delivered_names(Processes.run_record(run)),
          %{adapter_id: adapter_id} <- Target.dispatched(run.id),
          true <-
            Repo.exists?(
@@ -1589,10 +1573,10 @@ defmodule Apiary.Artifacts do
   # `{:error, :store_unavailable}`. A `passed` verdict of a stage that owns an open blocking
   # finding is `{:error, {:open_blocking_findings, _}}` (`Apiary.Findings.gate/2`); the
   # posts of findings lock the work item too.
-  defp verdict_kept(%WorkItem{} = held, %Artifact{type: "verdict"}, fields, [file]) do
+  defp verdict_kept(writer, %WorkItem{} = held, %Artifact{type: "verdict"}, fields, [file]) do
     with {:ok, text} <- File.read(file.staged.path),
          {:ok, %{} = document} <- Jason.decode(text),
-         :ok <- track_offered(held, fields.stage_id, document),
+         :ok <- track_offered(push_version(writer, held), fields.stage_id, document),
          :ok <- passed_kept(held, fields.stage_id, document) do
       case answer_points(document) do
         [] -> :ok
@@ -1605,7 +1589,14 @@ defmodule Apiary.Artifacts do
     end
   end
 
-  defp verdict_kept(_held, _artifact, _fields, _staged), do: :ok
+  defp verdict_kept(_writer, _held, _artifact, _fields, _staged), do: :ok
+
+  # The process version a push is read in: its run's, which a run finishes on, else the
+  # workspace's current one.
+  defp push_version(%{run: %DispatchRun{process_version_id: id}}, _held) when is_binary(id),
+    do: Processes.get_version!(id)
+
+  defp push_version(_writer, held), do: Processes.version_for(held)
 
   # The stage `stage_id` of the work item's process version may pass, for the verdict
   # `passed`.
@@ -1616,11 +1607,11 @@ defmodule Apiary.Artifacts do
 
   defp passed_kept(_held, _stage_id, _document), do: :ok
 
-  # The gate of the stage `stage_id` of the work item's process version offers the track of
+  # The gate of the stage `stage_id` of the process version `version` offers the track of
   # the verdict, `%{"track" => %{"id" => id}}`; no stage, or a stage whose gate offers none,
   # offers none.
-  defp track_offered(held, stage_id, %{"track" => %{"id" => id}}) when is_binary(id) do
-    stage = held |> Processes.version_for() |> Processes.stage(stage_id)
+  defp track_offered(version, stage_id, %{"track" => %{"id" => id}}) when is_binary(id) do
+    stage = Processes.stage(version, stage_id)
     ids = (stage && get_in(stage, ["gate", "tracks"])) || []
 
     if id in ids,
@@ -1630,7 +1621,7 @@ defmodule Apiary.Artifacts do
          {:invalid, {:track_not_offered, %{stage: stage && stage["name"], ids: ids, id: id}}}}
   end
 
-  defp track_offered(_held, _stage_id, _document), do: :ok
+  defp track_offered(_version, _stage_id, _document), do: :ok
 
   defp answer_points(%{"points" => points}) when is_list(points) do
     for {%{"action" => "answer", "question" => question}, point} <- Enum.with_index(points, 1),

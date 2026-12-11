@@ -61,13 +61,12 @@ defmodule ApiaryWeb.HarnessComponents do
   attr :process, :boolean,
     default: false,
     doc:
-      "whether a run uses the commit its process version came from, as with the " <>
+      "whether the workspace's process comes from its harness, as with the " <>
         "`workflow_model` feature on Workspace settings › Harness"
 
   @doc false
   # about/1 is the side note of the Harness step, the paragraphs under About harnesses.
-  # With `process`, the last paragraph is on the version of the harness a process
-  # version came from (`Apiary.Processes.harness_template/1`).
+  # With `process`, the last paragraph says which version of the harness each run uses.
   def about(assigns) do
     ~H"""
     <p id="harness-about-what">
@@ -92,9 +91,7 @@ defmodule ApiaryWeb.HarnessComponents do
       )}
     </p>
     <p :if={@process} id="harness-about-versions">
-      {gettext(
-        "A run uses the harness version its process version came from. Keep the process at the latest moves that harness version at each new harness version. A fixed version uses that version."
-      )}
+      {gettext("Each run uses the newest version of the harness, or the fixed version you choose.")}
     </p>
     """
   end

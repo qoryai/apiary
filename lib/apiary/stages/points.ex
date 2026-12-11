@@ -25,9 +25,8 @@ defmodule Apiary.Stages.Points do
   # findings, with which the page writes the fix where the card shows Start and the
   # entry's name in place of Accept as it is (`start_fix/2`). The page reads
   # `ApiaryWeb.WorkItemLive.Workflow.accept?/2` when it shows the point, not when the
-  # stage escalates: a member who assigns the work item to another process version
-  # (`Apiary.Processes.assign/3`) while it is escalated changes which outputs are
-  # required. The page also reads the entry's name when it shows the point, so a stored
+  # stage escalates: a process version made current while it is escalated can change which
+  # outputs are required. The page also reads the entry's name when it shows the point, so a stored
   # point contains no workflow name. The point of a return limit is the count of returns
   # alone, with `return_stage`, the name of the stage the return goes to, which Move back
   # offers first.

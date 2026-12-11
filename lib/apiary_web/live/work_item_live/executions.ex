@@ -82,7 +82,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
     document = flow.document || %{}
     stages = Enum.map(document["stages"] || [], &keyed/1)
     by_id = Map.new(stages, &{&1["id"], &1})
-    version = Map.get(row, :process_version_id)
+    version = Map.get(flow, :version_id)
 
     runs =
       flow |> Map.get_lazy(:all_runs, fn -> Stages.runs(row) end) |> Enum.filter(&started?/1)

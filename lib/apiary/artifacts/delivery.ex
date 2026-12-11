@@ -132,7 +132,7 @@ defmodule Apiary.Artifacts.Delivery do
           {:ok, Version.t()}
   def stored(%Version{} = version, type, %DispatchRun{} = dispatch_run, {work_item, content}) do
     with %{"deliver" => %{"send" => send}} = delivered when is_map(content) <-
-           delivered_entry(dispatch_run.process_version_id, type),
+           delivered_entry(dispatch_run, type),
          true <- write_run?(dispatch_run) do
       fact = Handover.handed_over?(work_item.id)
       built = built(version, delivered, content, work_item, dispatch_run.id, fact)
@@ -174,7 +174,7 @@ defmodule Apiary.Artifacts.Delivery do
 
   defp approved_one(version, type, dispatch_run, work_item) do
     with %{"deliver" => %{"send" => "after_gate"}} = delivered <-
-           delivered_entry(dispatch_run.process_version_id, type),
+           delivered_entry(dispatch_run, type),
          true <- write_run?(dispatch_run),
          version = Repo.preload(version, files: Apiary.Artifacts.files_query()),
          {:ok, %{} = content} <- Apiary.Stages.Artifacts.stored_json(version) do
@@ -186,11 +186,11 @@ defmodule Apiary.Artifacts.Delivery do
     end
   end
 
-  # The entry of the type `type` in the record of the process version `version_id`, where
-  # the process delivers the type.
-  defp delivered_entry(version_id, type) do
-    version_id
-    |> Processes.harness_template()
+  # The entry of the type `type` in the record of the harness commit of the run
+  # (`Processes.run_record/1`), where that harness delivers the type.
+  defp delivered_entry(dispatch_run, type) do
+    dispatch_run
+    |> Processes.run_record()
     |> Processes.delivered_entries()
     |> Enum.find(&(&1["name"] == type))
   end

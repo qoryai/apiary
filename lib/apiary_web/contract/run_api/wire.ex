@@ -61,11 +61,11 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
       )
 
     with {:ok, inputs} <- explore do
-      status = Boundary.status(work_item)
+      status = Boundary.status(work_item, dispatch_run)
       stage = get(status, :stage)
       stage_id = stage_value(stage, :id)
       # The process document, read once for the stage's slug and lock; nil in no stage.
-      document = if stage_id, do: Boundary.process_document(work_item)
+      document = if stage_id, do: Boundary.process_document(work_item, dispatch_run)
 
       {:ok,
        object(
@@ -95,7 +95,7 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
               {"state", text(get(status, :state))},
               {"criteria_locked", Boundary.criteria_locked?(document, stage_id)}
             ])},
-           {"inputs", Enum.map(Boundary.inputs(work_item) || [], &input/1)},
+           {"inputs", Enum.map(Boundary.inputs(work_item, dispatch_run) || [], &input/1)},
            {"outputs", Enum.map(get(status, :outputs) || [], &output/1)},
            {"verdict", verdict},
            {"gaps", get(status, :gaps)}

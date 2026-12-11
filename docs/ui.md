@@ -244,7 +244,10 @@ place:
   changes and Check again the same stage, unless Request changes returns the work item to
   an earlier stage; for Move back the stage it goes to, or a later one where that stage
   passes on; for Switch the stage after the gate that recorded the track, or a later one
-  where that stage passes on. Then the act's fields where it has them, such as its note,
+  where that stage passes on. Then, while the workspace has a trial process version, the
+  field **Process version** for owners and admins (`process.edit`): "Current", chosen, or
+  "Trial 4". The line follows the pick, and a version in which the act starts no run is
+  not listed. Then the act's fields where it has them, such as its note,
   and Cancel with the act's name. Focus goes to Cancel, not to the act's button, so an
   Enter held down on the button that opened the dialog starts nothing. For a dialog whose
   first focus belongs on a field, set `focus` on `ApiaryWeb.SpendDialog.frame/1` to the
@@ -3329,8 +3332,8 @@ Workspace settings › Workflows does.
   superseded, released or closed) counts for nothing. A loop shows the round of its
   newest run beside its limit, "at most 3 rounds · Round 2 of 3", and its workflows show
   that round. A run counts for the place in the sequence it ran at; a run from before
-  runs kept their place, or one that ran under another process version, such as in an
-  earlier take in, counts for the first entry of its workflow.
+  runs kept their place, or one that ran under another process version, such as before an
+  update of the process, counts for the first entry of its workflow.
 - **The newest pass.** Request changes, feedback and another round start a stage again.
   The new pass is the newest run of a stage that runs its workflows as one run, else the
   runs from the one whose place and round come before those of the run before it. It
@@ -3391,6 +3394,10 @@ label after the question, the stage of the run that asked it or reopened it last
 ("Explore" with no stage card).
 
 ## Notes to a stage's next run
+
+A work item whose stage the process no longer has waits: its stage reads "Waits for a
+person", and the card has "Its stage was removed. Move it to another stage." with the
+list **Move to** of every stage, a note and **Move**.
 
 A note that goes to a stage's next run is written in **Request changes** at the gate, in
 **Move back** while a stage waits for inputs, and under the points of "What Qory needs

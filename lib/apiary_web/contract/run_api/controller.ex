@@ -133,7 +133,7 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
           Wire.findings(
             Findings.list(run.work_item, target_id),
             Findings.bases(run.work_item, target_id),
-            stage_names(run.work_item)
+            stage_names(run)
           )
         )
 
@@ -211,7 +211,7 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
         name: push.type,
         type: type,
         filenames: Enum.map(files, & &1.filename),
-        work_item: run.work_item
+        run: run
       })
     end
   end
@@ -233,7 +233,7 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
              name: "verdict",
              type: nil,
              filenames: ["verdict.json"],
-             work_item: run.work_item
+             run: run
            }) do
       answer(conn, 201, Wire.version(version, "verdict", "main"))
     else
@@ -264,7 +264,7 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
     with {:ok, run} <- run(conn, run_id),
          :ok <- reporting(run),
          {:ok, body} <- FindingsBody.post(conn.assigns.raw_body),
-         names = stage_names(run.work_item),
+         names = stage_names(run),
          target_id = target_id(run),
          stages = findings_stages(run, names),
          {:ok, batch} <- findings_batch(body, target_id, target(run), stages),
@@ -378,9 +378,10 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
   defp target_id(run),
     do: Target.dispatched_id(run.work_item.workspace_id, run.dispatch_run.id)
 
-  # The names of the stages of the work item's process version, by stage id
+  # The names of the stages of the run's process version, by stage id
   # (`Apiary.Findings.stage_names/1`).
-  defp stage_names(work_item), do: Findings.stage_names(Boundary.process_document(work_item))
+  defp stage_names(run),
+    do: Findings.stage_names(Boundary.process_document(run.work_item, run.dispatch_run))
 
   # A report of the commits the run pushed: `204`, signed, with no body. A run that has
   # ended is `409` `run_ended`, a run whose access is not `write` `409` `not_writable`
@@ -818,7 +819,8 @@ defmodule ApiaryWeb.Contract.RunApi.Controller do
 
   # The stage by its name in the run contract, as `GET findings` has it.
   defp refused({:open_blocking_findings, %{stage_id: stage_id} = refusal}, push) do
-    stage = Findings.stage_name(Boundary.process_document(push.work_item), stage_id)
+    document = Boundary.process_document(push.run.work_item, push.run.dispatch_run)
+    stage = Findings.stage_name(document, stage_id)
     {:error, {:open_blocking_findings, %{refusal | stage: stage}}}
   end
 
