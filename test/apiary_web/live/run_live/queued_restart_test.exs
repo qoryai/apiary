@@ -96,7 +96,7 @@ defmodule ApiaryWeb.RunLive.QueuedRestartTest do
       |> Enum.join(" ")
 
     assert why ==
-             "Starts after #{identity} is signed in again."
+             "Starts when #{identity} is valid."
 
     assert has_element?(view, ~s{#prepare-machine-why a[href="#{edit}"]}, identity)
   end

@@ -951,8 +951,8 @@ version in force is exported; another version's path sends on to it.
   Queued with a hollow dot, its work item, its workflow and who started it, Started its
   queue time and Duration n/a. While the run waits on its model keys, the badge has when
   it starts after Queued and a "·", in the word's font, in plain text with no link
-  (`Apiary.Runs.Waiting.starts_all/2`): "Queued · Starts at 14:00", or "Starts after Team
-  sign-ins is signed in again." or "Starts after Night runs has a new value."; a long
+  (`Apiary.Runs.Waiting.starts_all/2`): "Queued · Starts at 14:00", or "Starts when Team
+  sign-ins is valid." or "Starts after Night runs has a new value."; a long
   sentence wraps, so the State column stays narrow. The row reads only these waits, not
   the harness, the pools or the machine type, so the run's page may give another reason.
   Alive and the sidebar's count of runs alive count the queued runs, and the list follows
@@ -2222,9 +2222,9 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   a version: "Run 12 · round 2 · cancelled, not counted". The seven cells of v1 are the
   rail's. A run that ended badly (Failed or Lost) shows how under the meta line, after
   "How it ended". A paused run reads Stopped, with why it ended beside it, "usage limit"
-  (`model_key_limit`) or "access refused" (`model_key_switch`): "Stopped · usage limit".
+  (`model_key_limit`) or "key not valid" (`model_key_switch`): "Stopped · usage limit".
   A run whose every model key the provider refused (`failed` with
-  `model_key_unauthorized`) reads "Stopped · access refused" too, and no run continues it.
+  `model_key_unauthorized`) reads "Stopped · key not valid" too, and no run continues it.
   Where a run continues it, its "How it ended" line reads "Continues in run 15", the
   number a link to that run's page, with no "Jump to it" (`ApiaryWeb.PauseWords`). The
   line stays when that run was cancelled. A paused run that no run continues has no such
@@ -2435,7 +2435,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
        key's row on Model provider keys shows it (`ApiaryWeb.Format.week_time/2`):
        "14:00" on the reader's day, "Fri 14:00" on one of the next six days, else "26
        Sept, 14:00".
-     - "Starts after Team sign-ins is signed in again." while it waits for a key's
+     - "Starts when Team sign-ins is valid." while it waits for a key's
        sign-in: a new sign-in, also after the provider rejected the sign-in's token, a
        refresh of the sign-in, or that refresh once the server starts again.
      - "Starts after Night runs has a new value." while it waits for a key's new value.
@@ -2811,7 +2811,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   recorded", "events refused", "couldn't check whether the run may go on: no answer",
   "couldn't check whether the run may go on: unreadable answer", "machine stopped
   responding" too for a run the lost-run check ended for 10 minutes of silence, for a
-  paused run "usage limit" (`model_key_limit`) and "access refused" (`model_key_switch`),
+  paused run "usage limit" (`model_key_limit`) and "key not valid" (`model_key_switch`),
   which the timeline's "Session ended" item shows too in place of the code, the words
   of qory's end codes (below), for a run whose agent
   did not start "agent did not start" (`no_session`), "image registry not reachable",
@@ -3019,11 +3019,11 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   condition. The diagnostics API keeps the stored state `failed`.
 
   A run whose every model key the provider refused, `failed` with
-  `model_key_unauthorized`, reads Stopped in the same places, "Stopped · access refused",
+  `model_key_unauthorized`, reads Stopped in the same places, "Stopped · key not valid",
   and on the work item's Explore tab; `paused_condition/0` takes it too. Its row in the
-  stage's list of runs reads "Stopped · access refused" (`Apiary.Dispatches.Pause`). Its
-  stage does not pause: the work item keeps its escalation, whose point reads "Access
-  was refused for Team sign-ins. Sign in again or set a new value.", with the names of
+  stage's list of runs reads "Stopped · key not valid" (`Apiary.Dispatches.Pause`). Its
+  stage does not pause: the work item keeps its escalation, whose point reads "Not
+  valid: Team sign-ins.", with the names of
   the run's model keys, each once, joined with commas
   (`Apiary.Runs.Waiting.key_names/2`): a key's label, else its provider's name. A key of
   a provider that is deleted or of another organisation has none; with no name the point

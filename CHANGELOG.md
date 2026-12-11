@@ -3921,17 +3921,17 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- feature: factory, secrets -->
 - A run whose model provider refuses its sign-in stops, and the run that continues it
   starts only after the sign-in is renewed. Until then it starts on another free key, or
-  reads "Starts after <key> is signed in again." Before, it started at once with the
+  reads "Starts when <key> is valid." Before, it started at once with the
   refused sign-in and stopped again.
-- A run whose every model key the provider refused reads "Stopped · access refused", on
+- A run whose every model key the provider refused reads "Stopped · key not valid", on
   its page, in the lists of runs, on the work item's Explore tab and in the stage's list
   of runs, and counts as stopped, not as ended badly. No run continues it. Before, it
-  read Failed with "model key unauthorized". The work item's escalation reads "Access
-  was refused for <names>. Sign in again or set a new value.", with each key's label, or
+  read Failed with "model key unauthorized". The work item's escalation reads "Not
+  valid: <names>.", with each key's label, or
   its provider's name for a key without one, or "Access was refused." with no name to
   show. Before, it read "The run stopped: it ended without a result."
 - A queued run that waits for a sign-in whose provider rejected its token reads "Starts
-  after <key> is signed in again." Before, it read "Starts after <key> has a new value."
+  when <key> is valid." Before, it read "Starts after <key> has a new value."
 <!-- /feature -->
 
 <!-- feature: workflow_model -->

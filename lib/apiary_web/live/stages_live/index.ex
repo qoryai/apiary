@@ -1161,8 +1161,8 @@ defmodule ApiaryWeb.StagesLive.Index do
   defp cross(%{choice: :qory}), do: :qory_workspace
   defp cross(_chosen), do: :workspace
 
-  # The workflows of the workspace's Qory harness, at the commit the runs of its current
-  # version compose (`Apiary.Processes.qory_workflows/1`); none for a harness repository.
+  # The workflows of the workspace's Qory harness (`Apiary.Processes.qory_workflows/1`);
+  # none for a harness repository.
   defp qory_workflows(%{choice: :qory} = chosen),
     do: Processes.qory_workflows(chosen)
 

@@ -664,7 +664,7 @@ defmodule Apiary.Access do
     # function that takes it makes it audited, with its entry.
     Action.new(
       :"process.edit",
-      "save a version of the workspace's process, as a trial or as the current one, make a trial current or drop it, assign a work item to a version, export it, update it from its harness, and turn on or off Keep the process at the latest",
+      "save a version of the workspace's process, as a trial or as the current one, make a trial current or drop it, start a run in a trial, export it, update it from its harness, and turn on or off Keep the process at the latest",
       feature: :workflow_model,
       roles: @admins
     ),

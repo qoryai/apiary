@@ -659,10 +659,7 @@ defmodule Apiary.Stages.StopCause do
      in_default_locale(fn ->
        if names == [],
          do: gettext("Access was refused."),
-         else:
-           gettext("Access was refused for %{names}. Sign in again or set a new value.",
-             names: Enum.join(names, ", ")
-           )
+         else: gettext("Not valid: %{names}.", names: Enum.join(names, ", "))
      end)}
   end
 

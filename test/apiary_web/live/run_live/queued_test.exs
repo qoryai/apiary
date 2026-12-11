@@ -190,7 +190,7 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
       assert text(view, "#{row} .q-st-w") == "Queued"
 
       assert text(view, "#{row} .q-st-code") ==
-               "· Starts after Team sign-ins · dana@example.com is signed in again."
+               "· Starts when Team sign-ins · dana@example.com is valid."
 
       row = "#run-#{record(rejected).public_id} .q-st-queued"
 
@@ -621,7 +621,7 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
         ~p"/#{scope.organisation}/settings/model-providers/#{provider.public_id}/keys/#{value.id}/edit"
 
       assert text(view, "#prepare-machine-why") ==
-               "Starts after #{identity} is signed in again."
+               "Starts when #{identity} is valid."
 
       assert has_element?(view, ~s{#prepare-machine-why a[href="#{edit}"]}, identity)
       refute page_text(view) =~ ~r/\bkey-\d+\b/
@@ -631,14 +631,14 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
       view = open(conn, workspace_path(scope, "/runs/#{record(queued).number}"))
 
       assert text(view, "#prepare-machine-why") ==
-               "Starts after #{identity} is signed in again."
+               "Starts when #{identity} is valid."
 
       # A sign-in with no email has the account line, "acct-fixture-queued" ending in "eued".
       Repo.update_all(login, set: [email: nil])
       view = open(conn, workspace_path(scope, "/runs/#{record(queued).number}"))
 
       assert text(view, "#prepare-machine-why") ==
-               "Starts after Team sign-ins · account …eued is signed in again."
+               "Starts when Team sign-ins · account …eued is valid."
 
       Repo.update_all(login, set: [email: "dana@example.com"])
 
@@ -658,7 +658,7 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
       view = open(conn, workspace_path(scope, "/runs/#{record(queued).number}"))
 
       assert text(view, "#prepare-machine-why") ==
-               "Starts after #{identity} is signed in again."
+               "Starts when #{identity} is valid."
 
       assert has_element?(view, ~s{#prepare-machine-why a[href="#{edit}"]}, identity)
     end

@@ -1864,7 +1864,7 @@ A run is in one of seven states, in five families (`Apiary.Runs.Run.states/0`,
 A run stored `failed` that stopped on a fault in Qory (`Apiary.Stages.StopCause.paused?/1`)
 reads Stopped too, in the Stopped family, and keeps its stored state `failed`. So does a
 run that exited `failed` with `model_key_unauthorized`, as the provider refused every
-model key it had: it reads "Stopped · access refused", no run continues it, and its
+model key it had: it reads "Stopped · key not valid", no run continues it, and its
 stage does not pause (`Apiary.Stages.StopCause.paused_condition/0`).
 
 The fold maps an exit to a state by the first rule that applies
@@ -1922,8 +1922,8 @@ Forager's codes, and the words Qory Apiary says for each
 | `run_closed` | nothing: the session's record alone holds it, the gateway's `410` to a run already ended there | by its `state` | none |
 | `no_session` | the run was closed with no session started, after its host work failed, such as a fetch or a compose; `exit_code` is `-1` | Failed | no session: the code, its `_` read as a space |
 | `model_key_limit` | every model key of the run was at its limit, and the session stopped the runtime; written on `dev.qory.session.exited` and on `dev.qory.run.exited`, with `paused` | Stopped with `paused`, and with `cancelled` from a gateway of the earlier contract; by its `state` with another | usage limit |
-| `model_key_switch` | the provider refused a key of the session with 401 while another key of the run was usable or the key's sign-in was renewing, and the gateway ended the session; the run that continues it resumes that session, and waits while the key's sign-in is renewing; written with `paused` | Stopped with `paused`; by its `state` with another | access refused |
-| `model_key_unauthorized` | the provider refused every model key of the run with 401, and none can be renewed; written with `failed`, and no run continues it | Stopped with `failed`; by its `state` with another | access refused |
+| `model_key_switch` | the provider refused a key of the session with 401 while another key of the run was usable or the key's sign-in was renewing, and the gateway ended the session; the run that continues it resumes that session, and waits while the key's sign-in is renewing; written with `paused` | Stopped with `paused`; by its `state` with another | key not valid |
+| `model_key_unauthorized` | the provider refused every model key of the run with 401, and none can be renewed; written with `failed`, and no run continues it | Stopped with `failed`; by its `state` with another | key not valid |
 
 A record written before may hold an old name, read in these words:
 
