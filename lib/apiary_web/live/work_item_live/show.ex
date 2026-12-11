@@ -191,8 +191,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   @stage_events ~w(stage_approve stage_ask_changes stage_request_changes stage_resolve stage_move stage_check)
   @resolutions %{
     "accept" => :accept,
-    "another_round" => :another_round,
-    "close" => :close
+    "another_round" => :another_round
   }
 
   @impl true
@@ -3836,8 +3835,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp thread_entries(scope, row, now), do: WorkItems.thread(scope, row, now)
 
   # What the reader may do here: undo, close, and act at the step it stands at. While the
-  # stage runner holds an escalation, its card offers Run another round and Close in
-  # place of the step card's Run Explore again and Close work item…
+  # stage runner holds an escalation, its card offers Run another round in place of the
+  # step card's Run Explore again and Close work item…; Close work item… stays in More.
   # The head's status: while no pool can take the queued run, that, at Explore and at a
   # later stage alike; while pools serve the workspace's runs and none of them can start
   # the run's machine type, that type. Else, under the workflow model: nil keeps the

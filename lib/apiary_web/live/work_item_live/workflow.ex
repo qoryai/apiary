@@ -800,12 +800,12 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   defp same_stage_return?(_page), do: false
 
-  # move_back_target/2 is the stage that the escalation card's Move back list shows, as
-  # `{picked, stage}`: `picked`, the id the list marks selected, is the stage picked in it
-  # (`pick`) where the list has it, else the return's stage (`return_to` of the page's
-  # escalation); `stage` is that stage of the list, else the list's first option, which a
-  # browser shows where no option is selected; nil with an empty list. The line under
-  # Move back and the hint under the note's boxes both follow `stage`.
+  # move_back_target/2 is the stage that the escalation card's Move back stands for, as
+  # `{picked, stage}`: `picked` is the stage last picked in its list (`pick`) where the
+  # list has it, else the return's stage (`return_to` of the page's escalation); `stage`
+  # is that stage of the list, else the list's first; nil with an empty list. The card's
+  # hidden `stage`, the line under Move back and the hint under the note's boxes follow
+  # `stage`.
   @doc false
   @spec move_back_target(map, String.t() | nil) :: {String.t() | nil, map | nil}
   def move_back_target(%{earlier: _earlier} = page, pick) do

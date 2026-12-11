@@ -7202,11 +7202,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
 
       view
-      |> form("#work-item-stage-escalation-form", %{
-        "note" => "Use the new format.",
-        "stage" => @shape
-      })
-      |> render_submit(%{"how" => "move_back"})
+      |> form("#work-item-stage-escalation-form", %{"note" => "Use the new format."})
+      |> put_submitter("#work-item-stage-escalation-move-#{@shape}")
+      |> render_submit()
 
       assert has_element?(view, "#spend-dialog-line", "Starts Build: a run of build-it")
       view |> form("#spend-dialog-form", %{"note" => "Use the new format."}) |> render_submit()

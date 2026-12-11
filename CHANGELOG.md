@@ -2383,6 +2383,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Changed
 
 <!-- feature: workflow_model -->
+- The card of a stage that waits for a person has two controls: Start or Accept as it is,
+  and one Move back, a menu of the earlier stages. Close work item… is in the work item's
+  More menu.
 - A member who cannot edit a workspace's process sees the editor's stage panel on
   Workspace settings › Workflows, with the same boxes, rows, folds and values, every field
   disabled and no button that changes anything, where the member saw a separate panel

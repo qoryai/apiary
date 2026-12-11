@@ -702,9 +702,9 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
       select = "#work-item-stage-escalation-stage"
 
-      refute has_element?(view, "#{select} option[selected]")
+      assert has_element?(view, "#{select}[value='#{@shape}']")
       escalation_change!(view, %{"stage" => @explore})
-      assert has_element?(view, "#{select} option[value='#{@explore}'][selected]")
+      assert has_element?(view, "#{select}[value='#{@explore}']")
 
       {:ok, _running} =
         Stages.resolve_escalation(scope, reload(work_item), :another_round, nil,
@@ -724,7 +724,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
       assert %WorkItem{stage_id: @build, stage_state: :escalated} = escalated
       render(view)
-      refute has_element?(view, "#{select} option[selected]")
+      assert has_element?(view, "#{select}[value='#{@shape}']")
     end
 
     test "Move back's list on the escalated stage itself: the hint names the next run",
@@ -745,9 +745,11 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
       id = "work-item-stage-escalation-criteria"
 
+      assert has_element?(view, "#work-item-stage-escalation-stage[value='#{@build}']")
+
       assert has_element?(
                view,
-               "#work-item-stage-escalation-stage option[value='#{@build}'][selected]",
+               "#work-item-stage-escalation-move-#{@build}",
                "Build, from the start"
              )
 
@@ -772,7 +774,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
       assert has_element?(
                view,
-               "#work-item-stage-escalation-stage option[value='#{@explore}'][selected]"
+               "#work-item-stage-escalation-stage[value='#{@explore}']"
              )
 
       escalation_change!(view, %{"criteria" => []})
@@ -795,7 +797,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
       assert has_element?(
                view,
-               "#work-item-stage-escalation-stage option[value='#{@shape}'][selected]"
+               "#work-item-stage-escalation-stage[value='#{@shape}']"
              )
 
       # The switch starts no run, as Build waits for the spec: it opens no spend dialog and
@@ -856,12 +858,12 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
   # `type="textarea"` and `type="select"`): a bare textarea or select has no border and no
   # fill.
   describe "the note's and the list's fields" do
-    test "an escalation's note and Move back's list", %{conn: conn, scope: scope} do
+    test "an escalation's note, and Move back a button", %{conn: conn, scope: scope} do
       work_item = escalated!(scope, nil)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert has_element?(view, "textarea#work-item-stage-escalation-note.textarea.textarea-sm")
-      assert has_element?(view, "select#work-item-stage-escalation-stage.select.select-sm")
+      assert has_element?(view, "button#work-item-stage-escalation-move.btn.btn-sm")
     end
 
     test "Request changes' list and note, and the note's error", %{conn: conn, scope: scope} do
@@ -1144,7 +1146,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
       assert has_element?(
                view,
-               "#work-item-stage-escalation-stage option[value='#{@shape}'][selected]"
+               "#work-item-stage-escalation-stage[value='#{@shape}']"
              )
 
       assert hint(view, "work-item-stage-escalation-criteria") == @from_build
@@ -1789,7 +1791,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       refute has_element?(view, "#work-item-stage-waits")
       assert has_element?(view, "#work-item-stage-escalation-run")
       assert has_element?(view, "#work-item-stage-escalation-move")
-      assert has_element?(view, "#work-item-stage-escalation-close")
+      refute has_element?(view, "#work-item-stage-escalation-close")
 
       # The run's row in Build's runs, in lower case as the fold's other words.
       assert [row] = fold_rows(view)

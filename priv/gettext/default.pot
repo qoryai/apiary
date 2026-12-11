@@ -8264,7 +8264,6 @@ msgstr ""
 #: lib/apiary_web/components/spend_dialog.ex
 #: lib/apiary_web/live/policy_live/views.ex
 #: lib/apiary_web/live/stages_live/inspector.ex
-#: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Close"
 msgstr ""
@@ -10181,11 +10180,6 @@ msgstr ""
 #: lib/apiary_web/live/target_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Ended well"
-msgstr ""
-
-#: lib/apiary_web/live/work_item_live/stage_components.ex
-#, elixir-autogen, elixir-format
-msgid "Ends the work item. No change request is opened or updated."
 msgstr ""
 
 #: lib/apiary_web/components/policy_components.ex
@@ -14373,6 +14367,11 @@ msgstr ""
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Move back to"
+msgstr ""
+
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "Move back to %{stage}"
 msgstr ""
 
 #: lib/apiary_web/live/work_item_live/show.ex
