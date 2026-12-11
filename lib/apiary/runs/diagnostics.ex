@@ -10,7 +10,8 @@ defmodule Apiary.Runs.Diagnostics do
 
   **What it contains.** `instance`, the product's name in the edition and the version;
   `run`, the run's id, state, reason, exit, times, organisation, workspace, step,
-  workflow, work item, target, gateway, machine type and the names of its variables;
+  workflow, work item, target, gateway, machine type, model keys and the names of its
+  variables;
   `queue`, the state and end cause of the run's row in its workspace's queue;
   `dispatches`, the dispatch whose claim registered the run, at most one, with the
   starter's release reason; `preparation`, the run's steps from the machine's start on
@@ -21,20 +22,35 @@ defmodule Apiary.Runs.Diagnostics do
   stored, with `leaked_secrets_omitted` (`Apiary.Runs.LeakedSecrets`). A secret of a
   machine log is listed only in a document with `machine_logs`. Each member is written
   from the run's columns one by one, so a column marked `redact: true` on the run (the run
-  key, the run code's hash, the registry credential's hash, the provider's ids) is never
-  in it, and the variables appear by name alone. A value outside its pattern in the
-  contract is left out, as a member the run has not got is.
+  key, the run code's hash, the registry credential's hash) is never in it, and the
+  variables appear by name alone. A value outside its pattern in the contract is left
+  out, as a member the run has not got is.
+
+  **The model keys.** `run.model_keys` lists the keys the run was given
+  (`Apiary.Runs.ModelKey`), in their order, an empty list for a run given none. It does
+  not show which key a session used. Each item has `credential`, the name the run's
+  events use for the key, and `default`, true on the run's default model provider
+  credential. An item may have `provider`, the provider's name, and `name`, the label a
+  person gave the key (`label` of `Apiary.Secrets.Value`), for a key that has one. Both
+  are read when the document is built. `provider` is left out once the provider is
+  deleted, and `name` once the key or the provider is deleted. `credential` contains the
+  provider's public id, as the run's events do. No part of a key's value, no hint, no
+  email of a sign-in and no id of a key or an account is written into an item;
+  `provider` and `name` are text a person typed.
 
   **Who reads what.** The reader is a person who reads the run and its log (`run.read`
   and `run.read_log`; the caller checks both), or a diagnostics key, which reads as the
   instance (`Apiary.AccessKeys.diagnostics_scope/1`). Either reads the log and the steps'
-  output. `machine_logs` is there for an instance admin, who may read the instance
-  (`instance.read`, asked in the instance's organisation, `Apiary.Access.in_instance/1`),
-  and for a diagnostics key. The events are read as the run page reads them; the
-  `dev.qory.run.log` events are left out, as their output is in `log` and
-  in the steps' output already, and so are the `dev.qory.session.transcript` events, the
-  chunks of a runtime session's transcript. `log` and `events` are also left out once the
-  retention removed them (`runs.log_pruned_at`, `runs.events_pruned_at`).
+  output. A person, an instance admin too, reads no `provider` and no `name` of a model
+  key whose provider belongs to another organisation than the run's, as the run's pages
+  show neither; a diagnostics key reads both. `machine_logs` is there for an instance
+  admin, who may read the instance (`instance.read`, asked in the instance's
+  organisation, `Apiary.Access.in_instance/1`), and for a diagnostics key. The events are
+  read as the run page reads them; the `dev.qory.run.log` events are left out, as their
+  output is in `log` and in the steps' output already, and so are the
+  `dev.qory.session.transcript` events, the chunks of a runtime session's transcript.
+  `log` and `events` are also left out once the retention removed them
+  (`runs.log_pruned_at`, `runs.events_pruned_at`).
 
   **Text.** Every text member is the stored text as it is: valid UTF-8, each byte that
   is not part of it replaced by U+FFFD, and no U+0000, also replaced by U+FFFD; keys of
@@ -55,10 +71,12 @@ defmodule Apiary.Runs.Diagnostics do
   alias Apiary.{Access, AccessKeys, Repo}
   alias Apiary.AccessKeys.AccessKey
   alias Apiary.Accounts.Scope
+  alias Apiary.Connections.Connection
   alias Apiary.Dispatches.{Dispatch, DispatchRun, MachineLogs}
   alias Apiary.Harnesses.RunHarness
   alias Apiary.Organisations.{Organisation, Workspace}
-  alias Apiary.Runs.{Event, LeakedSecrets, LogChunk, Preparation, Record, Run, Target}
+  alias Apiary.Runs.{Event, LeakedSecrets, LogChunk, ModelKey, Preparation, Record, Run, Target}
+  alias Apiary.Secrets.Value
   alias Apiary.WorkItems.WorkItem
 
   @max_bytes 8 * 1024 * 1024
@@ -169,7 +187,7 @@ defmodule Apiary.Runs.Diagnostics do
         "version" => 1,
         "time" => time(now),
         "instance" => instance(),
-        "run" => run_member(run, dispatch),
+        "run" => run_member(run, dispatch, reader),
         "dispatches" => if(dispatch, do: [dispatch_member(dispatch)], else: []),
         "preparation" => preparation(scope, run),
         "leaked_secrets" => Enum.map(leaked, &leaked_member/1),
@@ -206,13 +224,14 @@ defmodule Apiary.Runs.Diagnostics do
     %{"edition" => text(Apiary.ProductName.edition_name()), "version" => text(version)}
   end
 
-  defp run_member(%Run{} = run, dispatch) do
+  defp run_member(%Run{} = run, dispatch, reader) do
     %{
       "id" => run.public_id,
       "state" => run.state,
       "created_at" => time(run.inserted_at),
       "organisation" => %{"slug" => organisation_slug(run.organisation)},
-      "workspace" => %{"id" => workspace_id(run.workspace)}
+      "workspace" => %{"id" => workspace_id(run.workspace)},
+      "model_keys" => model_keys(run, reader)
     }
     |> put("reason", code(run.reason))
     |> put("exit_state", if(run.exit_state in Run.states(), do: run.exit_state))
@@ -245,6 +264,50 @@ defmodule Apiary.Runs.Diagnostics do
     do: name |> text() |> matching(@machine_name)
 
   defp type_name(nil), do: nil
+
+  # The model keys the run was given, in their order. `provider` is the provider's name
+  # and `name` the key's label, as they are when the document is built. `provider` is left
+  # out once the provider is deleted, and `name` once the key or the provider is deleted:
+  # the key's row is read only as a value of the provider's secret. A value's organisation
+  # is its secret's (`secret_values_secret_organisation_fkey`), and so is the provider's
+  # (`organisation_connections_secret_id_fkey`), so the join compares no organisation. A
+  # person reads neither for a provider of another organisation than the run's, as on the
+  # run's pages (`Apiary.Runs.Waiting`). The query reads the label alone from a key's row,
+  # never its value, its hint or its sign-in, so the key's identity line
+  # (`Apiary.ModelKeys.Identity`) is not used here.
+  defp model_keys(%Run{id: run_id, organisation_id: organisation_id}, reader) do
+    Repo.all(
+      from k in ModelKey,
+        left_join: c in Connection,
+        on: c.id == k.connection_id,
+        left_join: v in Value,
+        on: v.id == k.secret_value_id and v.secret_id == c.secret_id,
+        where: k.run_id == ^run_id,
+        order_by: [asc: k.position],
+        select: %{
+          credential: k.name,
+          default: k.default_credential,
+          provider: c.name,
+          organisation_id: c.organisation_id,
+          label: v.label
+        }
+    )
+    |> Enum.map(fn key ->
+      named? = reader == :instance or key.organisation_id == organisation_id
+
+      %{"credential" => text(key.credential), "default" => key.default}
+      |> put("provider", if(named?, do: nonempty(key.provider)))
+      |> put("name", if(named?, do: label(key.label)))
+    end)
+  end
+
+  # A key's label as stored; nil for a key with none, or with a blank one.
+  defp label(label) when is_binary(label) do
+    shown = text(label)
+    if not Apiary.Names.blank?(shown), do: shown
+  end
+
+  defp label(nil), do: nil
 
   defp organisation_slug(%Organisation{slug: slug}), do: slug
   defp workspace_id(%Workspace{public_id: public_id}), do: public_id

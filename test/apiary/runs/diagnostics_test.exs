@@ -2,21 +2,29 @@ defmodule Apiary.Runs.DiagnosticsTest do
   # The run diagnostics document (`Apiary.Runs.Diagnostics`): every document it builds is
   # valid under the vendored contract (`priv/contract/diagnostics/v1/`), whose fixtures
   # are checked first; what each reader reads; every text as stored, a secret too, and the
-  # secrets listed; the events' and the log's bounds; the size cap; and a run whose events
-  # or log the retention removed. Not async: a test of an instance admin hides the
-  # instance's organisation, a row every test shares.
+  # secrets listed; the events' and the log's bounds; the size cap; a run whose events or
+  # log the retention removed; and the run's model keys. Not async: a test of an instance
+  # admin hides the instance's organisation, a row every test shares.
   use Apiary.DataCase, async: false
 
   import Ecto.Query, only: [from: 2]
   import Apiary.AccountsFixtures, only: [user_fixture: 0]
   import Apiary.DispatchedRunsFixtures
+
+  import Apiary.ModelKeysFixtures,
+    only: [device_login: 1, key_value!: 2, login_tokens: 1, run_keys!: 2]
+
   import Apiary.NodesFixtures, only: [target_fixture: 1]
   import Apiary.OrganisationsFixtures
   import Apiary.RunEventsFixtures
 
-  alias Apiary.{DiagnosticsSchema, Dispatches, Repo}
+  alias Apiary.{Connections, DiagnosticsSchema, Dispatches, Repo}
+  alias Apiary.AccessKeys.AccessKey
+  alias Apiary.Accounts.Scope
   alias Apiary.Harnesses.RunHarness
+  alias Apiary.Nodes.Node
   alias Apiary.Runs.{Diagnostics, LogChunk, Run}
+  alias Apiary.Secrets.Value
 
   @secret "qak_AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA"
   @code "qecn_7K3M9P2Q4R6S8T0V1W5X3Y9Z2A"
@@ -57,7 +65,7 @@ defmodule Apiary.Runs.DiagnosticsTest do
         |> Path.wildcard()
         |> Enum.reject(&String.starts_with?(Path.basename(&1), "runs-"))
 
-      assert length(valid) == 5 and length(invalid) == 22
+      assert length(valid) == 5 and length(invalid) == 28
 
       for file <- valid do
         assert DiagnosticsSchema.validate(schema, file |> File.read!() |> Jason.decode!()) ==
@@ -132,6 +140,7 @@ defmodule Apiary.Runs.DiagnosticsTest do
                "exited_at" => "2026-09-16T12:00:02Z",
                "organisation" => %{"slug" => scope.organisation.slug},
                "workspace" => %{"id" => scope.workspace.public_id},
+               "model_keys" => [],
                "target" => %{
                  "collection" => "R_1001",
                  "address" => %{"system" => "forge.example.com", "path" => "acme/example"}
@@ -634,6 +643,249 @@ defmodule Apiary.Runs.DiagnosticsTest do
     end
   end
 
+  describe "a run's model keys" do
+    @describetag needs: [:factory, :secrets]
+
+    # The value of the key of `provider!/3`: at least 12 characters, so the key has a
+    # hint, its last 4 characters.
+    @key_value "sk-ant-diagnostics-0123456789-q7Zw"
+    @hint "q7Zw"
+
+    setup do
+      %{scope: scope} = sign_up_fixture()
+      %{scope: scope, run: run_fixture(scope, %{public_id: Run.new_public_id()})}
+    end
+
+    # An Anthropic provider of the scope's organisation named `name`, with one key, and
+    # the key's row; with `label`, the key has that label.
+    defp provider!(scope, name, label \\ nil) do
+      {:ok, provider} =
+        Connections.create_provider(scope, %{
+          provider: "anthropic",
+          name: name,
+          keys: [%{value_id: "main", value: @key_value}]
+        })
+
+      value = key_value!(provider, "main")
+      value = if label, do: label!(value, label), else: value
+      {provider, value}
+    end
+
+    defp label!(%Value{} = value, label),
+      do: value |> Value.label_changeset(%{label: label}) |> Repo.update!()
+
+    defp model_keys(schema, run, reader),
+      do: valid!(schema, Diagnostics.document(run, reader))["run"]["model_keys"]
+
+    test "is an empty list for a run given no key", %{schema: schema, scope: scope, run: run} do
+      assert model_keys(schema, run, scope) == []
+      assert model_keys(schema, run, :instance) == []
+    end
+
+    test "lists the keys in their order, with the default, and a name only for a key with a label",
+         %{schema: schema, scope: scope, run: run} do
+      {first, first_key} = provider!(scope, "Northwind keys")
+      {second, second_key} = provider!(scope, "Checkout keys", "Team key")
+
+      # Stored out of order: the document has them by `position`.
+      run_keys!(run, [
+        %{
+          provider: second,
+          secret_value_id: second_key.id,
+          position: 2,
+          name: "mp-second",
+          default_credential: true
+        },
+        %{
+          provider: first,
+          secret_value_id: first_key.id,
+          position: 1,
+          name: "mp-first",
+          default_credential: false
+        }
+      ])
+
+      expected = [
+        %{"credential" => "mp-first", "default" => false, "provider" => "Northwind keys"},
+        %{
+          "credential" => "mp-second",
+          "default" => true,
+          "provider" => "Checkout keys",
+          "name" => "Team key"
+        }
+      ]
+
+      assert model_keys(schema, run, scope) == expected
+      assert model_keys(schema, run, :instance) == expected
+      assert Jason.decode!(Diagnostics.encode(run, scope))["run"]["model_keys"] == expected
+    end
+
+    test "has no name for a blank label", %{schema: schema, scope: scope, run: run} do
+      {provider, key} = provider!(scope, "Northwind keys")
+      Repo.update_all(from(v in Value, where: v.id == ^key.id), set: [label: " \u200D "])
+      run_keys!(run, [%{provider: provider, secret_value_id: key.id}])
+
+      assert [%{"provider" => "Northwind keys"} = item] = model_keys(schema, run, :instance)
+      refute Map.has_key?(item, "name")
+    end
+
+    test "keeps the provider and has no name once the key is deleted, and has neither once the provider is deleted, for either reader",
+         %{schema: schema, scope: scope, run: run} do
+      {kept, deleted_key} = provider!(scope, "Northwind keys", "Team key")
+      {deleted, key} = provider!(scope, "Checkout keys", "Night runs")
+
+      run_keys!(run, [
+        %{provider: kept, secret_value_id: deleted_key.id, name: "mp-key-deleted"},
+        %{provider: deleted, secret_value_id: key.id, name: "mp-provider-deleted"}
+      ])
+
+      {1, _} = Repo.delete_all(from v in Value, where: v.id == ^deleted_key.id)
+      {1, _} = Repo.delete_all(from c in Connections.Connection, where: c.id == ^deleted.id)
+
+      expected = [
+        %{"credential" => "mp-key-deleted", "default" => true, "provider" => "Northwind keys"},
+        %{"credential" => "mp-provider-deleted", "default" => false}
+      ]
+
+      # The deleted provider's key is still stored, with its label: it is read only as a
+      # value of its provider's secret, so neither reader gets the label.
+      assert Repo.get!(Value, key.id).label == "Night runs"
+      assert model_keys(schema, run, scope) == expected
+      assert model_keys(schema, run, :instance) == expected
+    end
+
+    # A provider of another organisation than the run's, left from when an operator
+    # managed whole organisations.
+    test "of another organisation's provider: a person, an instance admin too, reads the credential and the default alone, a diagnostics key all",
+         %{schema: schema, scope: scope, run: run} do
+      Apiary.EditionKit.hide_instance_organisation()
+      %{scope: admin} = sign_up_fixture()
+      assert Apiary.Access.instance_admin?(admin)
+      admin_run = run_fixture(admin, %{public_id: Run.new_public_id()})
+
+      {mine, my_key} = provider!(scope, "Northwind keys", "Team key")
+      {theirs, their_key} = provider!(admin, "Other keys", "Operator key")
+
+      for run <- [run, admin_run] do
+        run_keys!(run, [
+          %{provider: theirs, secret_value_id: their_key.id, name: "mp-theirs"},
+          %{provider: mine, secret_value_id: my_key.id, name: "mp-mine"}
+        ])
+      end
+
+      theirs_named = %{
+        "credential" => "mp-theirs",
+        "default" => true,
+        "provider" => "Other keys",
+        "name" => "Operator key"
+      }
+
+      mine_named = %{
+        "credential" => "mp-mine",
+        "default" => false,
+        "provider" => "Northwind keys",
+        "name" => "Team key"
+      }
+
+      assert model_keys(schema, run, scope) == [
+               %{"credential" => "mp-theirs", "default" => true},
+               mine_named
+             ]
+
+      # The instance admin's run is of the admin's organisation, so the provider of the
+      # first organisation is the other organisation's one.
+      assert model_keys(schema, admin_run, admin) == [
+               theirs_named,
+               %{"credential" => "mp-mine", "default" => false}
+             ]
+
+      assert model_keys(schema, run, :instance) == [theirs_named, mine_named]
+
+      # The scope of a request signed with a diagnostics key
+      # (`Apiary.AccessKeys.diagnostics_scope/1`), as the route makes it.
+      key_scope = Scope.for_access_key(%AccessKey{node: %Node{kind: :diagnostics}})
+
+      assert Jason.decode!(Diagnostics.encode(run, key_scope))["run"]["model_keys"] ==
+               [theirs_named, mine_named]
+
+      json = Diagnostics.encode(run, scope)
+      refute json =~ "Other keys"
+      refute json =~ "Operator key"
+    end
+
+    test "has no part of a key's value, no hint, no email and no account id, with or without a label",
+         %{schema: schema, scope: scope, run: run} do
+      {provider, key} = provider!(scope, "Northwind keys")
+      assert Repo.get!(Value, key.id).hint == @hint
+
+      tokens = login_tokens(tag: "x4Qd")
+
+      {:ok, sign_in} =
+        Connections.create_provider(scope, %{
+          provider: "openai-subscription",
+          name: "Sign-in keys",
+          keys: [%{value: device_login(tokens: tokens)}]
+        })
+
+      sign_in_key = key_value!(sign_in, "key-1")
+      login = Repo.get_by!(Apiary.ModelKeys.Login, secret_value_id: sign_in_key.id)
+      assert login.email == "dana@example.com" and login.account_id == tokens.account_id
+
+      # Each key has the credential name `run_keys!/2` gives it: the provider's public id
+      # and the key's place, as a claim names a credential (`Apiary.Runs.ModelKey`).
+      run_keys!(run, [
+        %{provider: provider, secret_value_id: key.id},
+        %{provider: sign_in, secret_value_id: sign_in_key.id}
+      ])
+
+      expected = [
+        %{
+          "credential" => "#{provider.public_id}-1",
+          "default" => true,
+          "provider" => "Northwind keys"
+        },
+        %{
+          "credential" => "#{sign_in.public_id}-2",
+          "default" => false,
+          "provider" => "Sign-in keys"
+        }
+      ]
+
+      leaks = [
+        @key_value,
+        @hint,
+        "dana@example.com",
+        tokens.account_id,
+        "x4Qd",
+        tokens.access_token,
+        tokens.refresh_token,
+        key.id,
+        sign_in_key.id,
+        provider.id,
+        sign_in.id
+      ]
+
+      check = fn expected ->
+        for reader <- [scope, :instance] do
+          document = Diagnostics.document(run, reader)
+          assert valid!(schema, document)["run"]["model_keys"] == expected
+          json = Jason.encode!(document)
+          for leak <- leaks, do: refute(json =~ leak, leak)
+        end
+      end
+
+      check.(expected)
+
+      label!(key, "Team key")
+      label!(sign_in_key, "Night runs")
+
+      check.([
+        Map.put(Enum.at(expected, 0), "name", "Team key"),
+        Map.put(Enum.at(expected, 1), "name", "Night runs")
+      ])
+    end
+  end
+
   describe "a queued run" do
     @describetag needs: :factory
 
@@ -838,10 +1090,11 @@ defmodule Apiary.Runs.DiagnosticsTest do
 
       run_fields = Map.keys(document["run"])
 
-      for redacted <- ~w(run_key run_key_payload run_code_sha256 registry_credential_sha256
-                         model_keys) do
+      for redacted <- ~w(run_key run_key_payload run_code_sha256 registry_credential_sha256) do
         refute redacted in run_fields
       end
+
+      assert document["run"]["model_keys"] == []
     end
 
     test "has the machine type: the claim's type, else the queued run's, with its name",

@@ -122,7 +122,7 @@ defmodule Apiary.Dispatches.WireTest do
   # item, and a trigger. The provisioner contract is at f00e38ad. The run and
   # integration contracts are at 25f0a6ae, and so is the run contract's
   # documents.schema.json in lib/apiary/stacks/, which the harness save reads. The
-  # diagnostics contract is at bbb853a0.
+  # diagnostics contract is at be004786.
   # shortcut: the explore copy stays at 4ad23d9c, because the explore inputs at f00e38ad
   # require `destinations`, which the claim does not write; copy the explore contract at
   # the run contract's commit when the claim writes the destinations of a run.
@@ -175,6 +175,11 @@ defmodule Apiary.Dispatches.WireTest do
   # - In the diagnostics contract, the log's text is at most 4 MiB, where it was 1 MiB.
   # At bbb853a0 (#119), for the diagnostics contract only:
   # - A run's state may be paused, in the run diagnostics and in a row of the run list.
+  # At be004786 (#123), for the diagnostics contract only:
+  # - The run diagnostics list the model keys a run was given, as run.model_keys: each
+  #   key's credential name and whether it is the default, and, where the reader reads
+  #   them, its provider's name and its label. An item keeps the provider's name after
+  #   its key is deleted.
   # At 25f0a6ae (3beac928, #112, #113 and #114):
   # - qory sends the next-session request with session 0, state and reason null, before
   #   session 1 of every run with shared_run, which the control plane sets for every run
@@ -193,7 +198,7 @@ defmodule Apiary.Dispatches.WireTest do
           {"provisioner/v1", "f00e38ad03578241f5b177c817866761c00d9930"},
           {"run/v1", "25f0a6aed2fa6c9766c1d0c28555bc2ae7e2ab52"},
           {"explore/v1", "4ad23d9c3dac160af283e95c184a1b11db293074"},
-          {"diagnostics/v1", "bbb853a0d49e037308fd853dc54427b3b09cdf43"},
+          {"diagnostics/v1", "be004786a385edc588d1bb26dd99532eedef9fe1"},
           {"integration/v1", "25f0a6aed2fa6c9766c1d0c28555bc2ae7e2ab52"}
         ] do
       assert File.read!(Path.join([@vendored, dir, ".contract-ref"])) == ref <> "\n", dir
