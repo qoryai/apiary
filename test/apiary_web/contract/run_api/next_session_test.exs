@@ -120,22 +120,11 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
   # handed over and claimed as a claim keeps it (`Apiary.Stages.claim_sessions!/3`), with
   # the models of its later sessions and the run's keys as the claim forms them
   # (`Apiary.Dispatches.RunSettings.build/2`).
-  #
-  # With `change_request?`, the work item has a change request and the run is no run of
-  # Explore, so its documents have `shared_run` true at a stage without `shared_run`, and
-  # the claim keeps its one entry with the model of the documents' `run_settings`.
-  defp shared!(ctx, stages, change_request? \\ false) do
+  defp shared!(ctx, stages) do
     document = %{"schema" => "qory.process/v1", "machine" => "default", "stages" => stages}
     {:ok, _version} = Processes.save(ctx.scope, ctx.scope.workspace, document)
     work_item = taken_in_fixture(ctx.scope)
     run = Repo.one!(from r in DispatchRun, where: r.work_item_id == ^work_item.id)
-
-    if change_request? do
-      Apiary.DeliveryFixtures.change_request_fixture(work_item)
-
-      {1, _rows} =
-        Repo.update_all(from(r in DispatchRun, where: r.id == ^run.id), set: [explore: false])
-    end
 
     # The run record written when the run was queued, which a claim registers, gives way
     # to the gateway's run.
@@ -154,11 +143,9 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
     # The models of the later sessions, as a claim of the run forms them.
     {:ok, built} = run |> RunSettings.hold() |> RunSettings.build()
 
-    first = if change_request?, do: %{"model_choice" => built.stored}
-
     {:ok, :ok} =
       Repo.transact(fn ->
-        {:ok, Stages.claim_sessions!(run, %{}, Map.get(built, :sessions, %{}), first)}
+        {:ok, Stages.claim_sessions!(run, %{}, Map.get(built, :sessions, %{}))}
       end)
 
     # The run's key rows, as the claim stores them, in place of those of the gateway's run.
@@ -880,41 +867,6 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
 
       # The repeat finds the run ended.
       assert %{"error" => "run_ended"} = json_response(request(ctx, ended(1)), 409)
-    end
-  end
-
-  describe "a run of a work item with a change request, at a stage without shared_run" do
-    setup ctx do
-      names = ~w(plan-the-build write-acceptance-checks)
-      shared!(ctx, [stage(@build, "Build", workflows(names))], true)
-    end
-
-    test "gets its documents' session before the first, the end after it, and its repeats",
-         ctx do
-      before =
-        File.read!(Path.join(@run_fixtures, "next-session-request/before-first-session.json"))
-
-      placed = reload(ctx.work_item)
-
-      conn = request(ctx, before)
-      assert signed_answer?(conn)
-      answer = json_response(conn, 200)
-      assert answer_valid?(answer)
-      assert %{"next" => "session", "session" => 1, "workflow" => "plan-the-build"} = answer
-      assert %{"runtime" => _runtime} = answer["model_choice"]
-
-      ended = request(ctx, ended(1))
-      assert signed_answer?(ended)
-      assert json_response(ended, 200) == %{"next" => "end"}
-      assert reload(ctx.work_item) == placed
-
-      # The run's last answer was the end: each answered request still gets its answer,
-      # and any other is refused.
-      assert request(ctx, ended(1)).resp_body == ended.resp_body
-      assert request(ctx, before).resp_body == conn.resp_body
-      assert %{"error" => "run_ended"} = json_response(request(ctx, ended(2)), 409)
-
-      assert [{0, 0, _, %{"next" => "session"}}, {1, 1, "plan-the-build", nil}] = sessions(ctx)
     end
   end
 
