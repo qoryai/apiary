@@ -2,8 +2,8 @@ defmodule Apiary.Stages.Artifacts do
   # Artifacts is the one place the stage runner (`Apiary.Stages`) reaches a work item's
   # artifacts through: `list/1`, `exists?/3`, `cancelled?/1`, `withdrawn?/1`,
   # `member_types/0`, `newest_counted/1` and `name_order/1` of `Apiary.Artifacts`, and
-  # `versions/3`, `newest_of_run/3`, `read_json/1` and `stored_json/1`, which this module
-  # adds. Only tests call `push/5` and `push_json/5`, which store a version as a run would.
+  # `versions/3`, `newest_of_run/3`, `keep_draft_version/3`, `read_json/1` and
+  # `stored_json/1`, which this module adds. Only tests call `push/5` and `push_json/5`, which store a version as a run would.
   @moduledoc false
 
   import Ecto.Query, only: [from: 2]
@@ -89,6 +89,29 @@ defmodule Apiary.Stages.Artifacts do
         limit: 1,
         preload: [files: ^from(f in ArtifactFile, order_by: f.filename)]
     )
+  end
+
+  # keep_draft_version/3 writes `draft_version` on the version `number` of the `verdict`
+  # artifact `main` that the run of the queue `run` pushed.
+  @doc false
+  @spec keep_draft_version(DispatchRun.t(), pos_integer, String.t()) :: :ok
+  def keep_draft_version(%DispatchRun{id: run_id, workspace_id: workspace_id}, number, draft)
+      when is_integer(number) and is_binary(draft) do
+    verdicts =
+      from a in Artifact,
+        where: a.workspace_id == ^workspace_id and a.type == "verdict" and a.name == "main",
+        select: a.id
+
+    {_count, nil} =
+      Repo.update_all(
+        from(v in Version,
+          where: v.run_id == ^run_id and v.number == ^number,
+          where: v.artifact_id in subquery(verdicts)
+        ),
+        set: [draft_version: draft]
+      )
+
+    :ok
   end
 
   # versions/3 is every version of the work item's artifact of `type` and `name`, newest

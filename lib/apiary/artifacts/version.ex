@@ -21,7 +21,9 @@ defmodule Apiary.Artifacts.Version do
   # (`Apiary.Artifacts.withdraw/4`), found by the option `:session`
   # (`Apiary.Stages.session_workflow/2`); nil for a person's version, for a run with no
   # workflow, and for a version stored before the column. `draft_version` is the version
-  # of the change request that a verdict was given on; nil for every version yet.
+  # of the change request that a verdict was given on, as the request that reported the
+  # end of the session that pushed it had it (`Apiary.Stages.next_session/2`); nil for
+  # every other version.
   #
   # `delivery`, `delivery_reply`, `delivery_failure` and `delivery_at` store where the
   # delivery of the version to an adapter stands (`Apiary.Artifacts.Delivery`): `delivery`
