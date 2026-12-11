@@ -237,8 +237,8 @@ place:
   Rebuild, which makes the next run of the target on each machine architecture build its
   image again.
   Its title is the act's name as a question ("Run another round?"), then one line on what
-  starts, with the stage the run is in first ("Starts Explore: a run of `explore-a-ticket`
-  on a machine of build-eu. The run uses model tokens."): for Approve and Confirm the
+  starts, with the stage the run is in first, then the workflow's name ("Starts Explore
+  on a machine of build-eu: Analyze request. The run uses model tokens."): for Approve and Confirm the
   stage they enter, or a later one where that stage passes on; for Accept as it is the
   same stage, or the next one where the stage passes on; for Run another round, Request
   changes and Check again the same stage, unless Request changes returns the work item to
@@ -258,9 +258,9 @@ place:
   (Confirm, Approve, Request changes, Accept as it is, Move back, Switch, Check again)
   opens the dialog only where it starts one, and acts at once otherwise. Where an accept
   of an escalation starts a run of the stage, or an entry whose workflow the stage then
-  waits for, the card's button and its dialog read **Start** and the name of that entry,
-  from the process, else its workflow: "Start capture-demo?" and **Start capture-demo** in
-  place of "Accept as it is?" and **Accept as it is**. Where the accept takes the stage to
+  waits for, the card's button reads the name of that entry, from the process, else its
+  workflow's name, and its dialog that name as a question: **Record demos** and "Record
+  demos?" in place of **Accept as it is** and "Accept as it is?". Where the accept takes the stage to
   its gate, or the stage escalates again, the button stays **Accept as it is**.
   A work item's page has one filled button at a time. While a red confirmation is open,
   Close work item's, a comment's Delete comment on the Thread tab, or Cancel run's on a
@@ -995,15 +995,15 @@ version in force is exported; another version's path sends on to it.
   columns State, Run, Workflow, Work item, Started by, Runtime, Started, Duration and
   Denied. The state is a dot and its word for every state, Completed included; Cancelled
   shows its word muted and a grey dot. Run is the run's `rn_` id, the link to its page,
-  which covers the row. Workflow is the workflow the claim handed to the machine, in the
-  mono font (`explore-a-ticket`, `hello`): the run's harness walk's workflow, only while
+  which covers the row. Workflow is the name of the workflow the claim handed to the
+  machine ("Analyze request", "hello"): the run's harness walk's workflow, only while
   that walk is resolved from the target's harness file, a setting or the built-in
   harness; empty for any other run (a walk pending or failed, a walk that resolved to no
   workflow, a run queued before walks were kept, a run of the step `prebuild` from before,
   a direct `qory run`). With the workflow model, the stage that placed the run is a
   muted line under it, "Build", a middle dot and "round 2" inside a loop, the stage alone outside one, only
-  where the stage's name is not the workflow's name or its first word (Explore with
-  explore-a-ticket has none). Work item is "#3 Say hello", a link to the work item for a
+  where the stage's name is not the workflow's id or its first word (Triage with
+  triage-an-issue has none). Work item is "#3 Say hello", a link to the work item for a
   reader who may read work items; a work item that moved to another workspace shows its
   title alone, with no number, no link and no target; a run with none shows the title the run gave, with what
   it is about (its kind and up to two subjects, as text) muted under it, else "No work
@@ -1020,7 +1020,7 @@ version in force is exported; another version's path sends on to it.
   names the instance's Qory Pool. Where the table is narrow the columns give way in
   this order: Runtime below 1100 px, Target below 1000, Started by below 900, which then
   shows muted under the work item. Below 640 px a run is a card: its id and its workflow
-  (the id, a middle dot and `explore-a-ticket`; nothing after the id for "n/a") and its state; its work
+  (the id, a middle dot and the workflow's name; nothing after the id for "n/a") and its state; its work
   item; when it started and how long it ran; its denials when it has any. Another list of
   runs, such as a machine's recent runs, keeps the line it had: the title, else the id,
   the target after it, what the run is about under it, and Runtime and Host from 1150
@@ -3254,8 +3254,8 @@ Executions tab use it.
   type: Workspace default (Standard)**, ending in **Change**, or **Close** while open. Its
   fields stay in the form while closed. A refused machine type shows on that line while
   the fold is closed. A key that no type has shows "Pick a machine type: no type has the
-  key browser." under that line, and in the fold, above the picker, the notice "Pick a
-  machine type for make-mockups." with the `process.yaml` that sets the key and the type
+  key browser." under that line, and in the fold, above the picker, the notice "Draw
+  mockups: pick a machine type." with the `process.yaml` that sets the key and the type
   the runs start on; on Workspace types the notice is the line.
   The check's words are in the fold, and on the row for a screen reader and as a title;
   the cross keeps its words on the row.
@@ -3369,7 +3369,7 @@ Workspace settings › Workflows does.
   newest pass is hidden.
 - **Standalone workflows.** The workflows that a fact starts, not the track, sit in a box
   "Standalone workflows" under the last stage, centred on the column, with no arrow:
-  today the entries with the condition `when: {feedback: new}`, such as triage-review.
+  today the entries with the condition `when: {feedback: new}`, such as Analyze feedback.
   An entry with `unless: {feedback: new}` stays in its stage, and a run counts here only
   where it ran at a standalone entry: a stage's other entry of the same workflow keeps
   its runs. One shows once it has run in the take in,
@@ -3516,6 +3516,8 @@ the Activity page's.
   owner's Delete account, is disabled and the page says why beside it.
 - The page says what the record says and infers nothing. A value the record lacks reads
   "n/a"; a key that never posted says so.
+- A workflow shows by the name its harness gives it (`Apiary.Processes.workflow_name/2`),
+  never in the mono font. Only a workflow the harness no longer lists shows its id.
 
 ## Accessibility
 

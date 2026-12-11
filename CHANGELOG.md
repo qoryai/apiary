@@ -2383,6 +2383,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 ### Changed
 
 <!-- feature: workflow_model -->
+- Every screen shows a workflow by the name its harness gives it, in `name` of its
+  entry in `qory-stack.yaml`, where it showed the workflow's id. Only a workflow the
+  harness no longer lists shows its id. The accept button of an escalation reads the
+  entry's name, such as **Record demos**, where it read **Start** and the workflow.
 - A member who cannot edit a workspace's process sees the editor's stage panel on
   Workspace settings › Workflows, with the same boxes, rows, folds and values, every field
   disabled and no button that changes anything, where the member saw a separate panel
@@ -4476,6 +4480,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   work item is in its workspace's current process version. A nullable column
   `stage_workflow`, the workflow the work item is at in its stage, is filled from the
   version it had. Rolled back, every work item is in the current version.
+- `workspaces` and `stacks` (20261212120000): nullable columns `declared_names`, the name
+  of each workflow the harness lists, and `workflow_name`, the name of the workflow saved
+  on the Harness page. They change no row; each is filled at the next read of the
+  harness or save. Rolled back, the columns are dropped.
 <!-- /feature -->
 - `model_key_logins` (20261210150000): a nullable column `renewal_asked_at`, when a
   run's gateway first asked to renew the sign-in after its provider returned 401. Nil
