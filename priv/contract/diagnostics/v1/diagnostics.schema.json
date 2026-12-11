@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://qory.dev/contracts/diagnostics/v1/diagnostics.schema.json",
   "title": "Run diagnostics",
-  "description": "The document Qory Apiary returns about one run. It is the body of the 200 answer to GET /v1/runs/<run id>/diagnostics, application/json, a request signed with a diagnostics key, and it is the text that Copy diagnostics on the run page copies. Qory Apiary builds both for the rights of the reader: machine_logs is present only for an instance admin and for a request signed with a diagnostics key. The document is at most 8 MiB as UTF-8, 8388608 bytes. The fields of the run that Qory Apiary redacts never appear as fields: the run key, the run code hash, the registry credential hash and the provider fields. variables contains the names of the run's variables and no values. Every text member contains the text as Qory Apiary stored it, unfiltered, so a secret that the run printed appears in it as printed. The document can contain any secret that the run printed. Whoever holds it holds the value of each entry in leaked_secrets that has one. Every text member contains no U+0000. Version 1 changes only by adding members, so a reader ignores a member this schema does not define. This schema accepts such a member at every level, and no object in it sets additionalProperties to false. Every contract ignores a member that its schema does not define, and this contract has always done so: a reader of this document shows it or passes it on, so a reader built before a member was added reads a document that has the member. The run diagnostics are a document, not a request, and nothing in them is signed.",
+  "description": "The document Qory Apiary returns about one run. It is the body of the 200 answer to GET /v1/runs/<run id>/diagnostics, application/json, a request signed with a diagnostics key, and it is the text that Copy diagnostics on the run page copies. Qory Apiary builds both for the rights of the reader: machine_logs is present only for an instance admin and for a request signed with a diagnostics key. The document is at most 8 MiB as UTF-8, 8388608 bytes. The fields of the run that Qory Apiary redacts never appear as fields: the run key, the run code hash and the registry credential hash. run.model_keys lists the model keys the run was given, with no part of a key's value. variables contains the names of the run's variables and no values. Every text member contains the text as Qory Apiary stored it, unfiltered, so a secret that the run printed appears in it as printed. The document can contain any secret that the run printed. Whoever holds it holds the value of each entry in leaked_secrets that has one. Every text member contains no U+0000. Version 1 changes only by adding members, so a reader ignores a member this schema does not define. This schema accepts such a member at every level, and no object in it sets additionalProperties to false. Every contract ignores a member that its schema does not define, and this contract has always done so: a reader of this document shows it or passes it on, so a reader built before a member was added reads a document that has the member. The run diagnostics are a document, not a request, and nothing in them is signed.",
   "type": "object",
   "required": [
     "version",
@@ -191,6 +191,38 @@
               "description": "The display name of the machine type, such as Standard, 1 to 100 characters on one line, with no control character, U+0000 to U+001F or U+007F; absent when Qory Apiary has no name for the machine type.",
               "type": "string",
               "pattern": "^[^\\x00-\\x1f\\x7f]{1,100}$"
+            }
+          }
+        },
+        "model_keys": {
+          "description": "The model keys the run was given, in the order they were given. The list does not show which key a session used. Absent in a document written before this member existed; an empty list for a run given no key. Qory Apiary writes no part of a key's value, no email of a sign-in and no account id into an item; provider and name are text a person typed. An item has no provider when the provider no longer exists, and no name when the key or the provider no longer exists. For a reader who is a person, an item has no provider and no name when the provider does not belong to the run's organisation.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "credential",
+              "default"
+            ],
+            "properties": {
+              "credential": {
+                "description": "The name that the run's events use for the key, such as mp-example-organisation.",
+                "type": "string",
+                "minLength": 1
+              },
+              "default": {
+                "description": "Whether the key is the run's default key.",
+                "type": "boolean"
+              },
+              "provider": {
+                "description": "The name of the model provider, such as Anthropic; absent as the description of model_keys sets out.",
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "description": "The label a person gave the key, such as Team key; absent when the key has no label, and as the description of model_keys sets out.",
+                "type": "string",
+                "minLength": 1
+              }
             }
           }
         },

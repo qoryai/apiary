@@ -34,6 +34,18 @@
       "type": "standard",
       "name": "Standard"
     },
+    "model_keys": [
+      {
+        "credential": "mp-example-organisation",
+        "default": true,
+        "provider": "Anthropic",
+        "name": "Team key"
+      },
+      {
+        "credential": "mp-example-workspace",
+        "default": false
+      }
+    ],
     "variables": [
       "EXAMPLE_API_KEY",
       "LOG_LEVEL"

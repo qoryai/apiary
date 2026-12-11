@@ -28,6 +28,7 @@
       }
     },
     "gateway": "ng_0123456789abcdef",
+    "model_keys": [],
     "variables": [
       "EXAMPLE_API_KEY"
     ]

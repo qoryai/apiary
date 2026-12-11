@@ -12,6 +12,13 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Added
 
+- A run's diagnostics list the model keys the run was given, in `run.model_keys`: each
+  key's credential name, as the run's events have it, and whether it is the default,
+  with the provider's name and the label a person gave the key. The provider's name
+  stays after its key is deleted. A person's copy has the name and the label only for a
+  provider of the run's organisation. Qory Apiary writes no part of a key's value into
+  the list.
+
 - Qory Apiary keeps each `dev.qory.run.egress_ended` a run's gateway sends, the bytes
   each way and the time of one connection, and a run's diagnostics list it among the
   events. A connection with no end has unknown bytes, never zero. Each run keeps the
