@@ -24511,6 +24511,11 @@ msgstr ""
 msgid "This stage is not in the current version."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/show.ex
+#, elixir-autogen, elixir-format
+msgid "This stage is only in a trial. Ask an owner or an admin."
+msgstr ""
+
 #: lib/apiary_web/live/stages_live/inspector.ex
 #, elixir-autogen, elixir-format
 msgid "This stage, from the start"

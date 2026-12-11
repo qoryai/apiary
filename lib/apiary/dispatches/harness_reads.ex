@@ -163,8 +163,9 @@ defmodule Apiary.Dispatches.HarnessReads do
         left = deadline - System.monotonic_time(:millisecond),
         left > 0,
         into: public do
-      organisation = %Organisation{id: organisation_id}
-      {pair, Walk.base_commit(organisation, base, time_limit: left)}
+      read = &Walk.base_commit(%Organisation{id: &1}, base, time_limit: left)
+      words = "a harness was not read organisation=#{organisation_id}"
+      {pair, logged(words, read, organisation_id) || {:retry, %{}}}
     end
   end
 

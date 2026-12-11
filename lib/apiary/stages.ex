@@ -955,8 +955,8 @@ defmodule Apiary.Stages do
   # without `shared_run`, and a run that no claim of a shared stage registered
   # (`claim_sessions!/3`); `{:error, :invalid_request}` for a report of another form;
   # `{:error, :run_ended}` for a run that ended, that the stage no longer runs, whose work
-  # item is at another place of the stage than the session, whose next entry has no settings the claim kept, or whose last step
-  # returned `:end`;
+  # item is at another place of the stage than the session, whose next entry has no
+  # settings the claim kept, or whose last step returned `:end`;
   # `{:error, :run_cancelled}` for a run that a member cancelled;
   # `{:error, :session_mismatch}` for a `session` lower than the newest the run reported;
   # `{:error, :unavailable}` when the store cannot read the verdict's or the questions'
@@ -1970,7 +1970,7 @@ defmodule Apiary.Stages do
           {:ok, work_item}
 
         :not_placed ->
-          if in_removed_stage?(work_item), do: {:error, :stage_changed}, else: {:ok, work_item}
+          if in_removed_stage?(work_item), do: {:error, :not_placed}, else: {:ok, work_item}
       end
     end)
   end
@@ -2114,13 +2114,13 @@ defmodule Apiary.Stages do
   # would show the workspace a confirmation that the gate then undoes. So it also refuses
   # with `{:error, :store_unavailable}` where the questions file cannot be read
   # (`links_read/1`), which the approval that follows would refuse, and with `{:error,
-  # :stage_changed}` in a stage the process has no more.
+  # :not_placed}` in a stage the process has no more.
   @doc false
   @spec confirmable(WorkItem.t(), pos_integer) ::
-          :ok | {:error, Findings.refusal() | :store_unavailable | :stage_changed}
+          :ok | {:error, Findings.refusal() | :store_unavailable | :not_placed}
   def confirmable(%WorkItem{} = work_item, attempt) do
     if on?() and in_removed_stage?(work_item),
-      do: {:error, :stage_changed},
+      do: {:error, :not_placed},
       else: gate_passable(work_item, attempt)
   end
 
@@ -3311,10 +3311,14 @@ defmodule Apiary.Stages do
       facts = condition_facts(work_item, version, stage, artifacts, false, approvals)
       outputs = outputs(work_item, version, stage, artifacts, facts, approvals)
       missing = missing(outputs)
+      acted = acted_stage(work_item, version, stage)
 
       %{
         stage: %{id: stage["id"], name: stage["name"]},
         version: %{id: version.public_id, number: version.number},
+        # Only the trial the work item is in has its stage: a member acts in the current
+        # version, and in that trial where they may pick it (`pick/2`).
+        only_trial: version.status == :trial and is_nil(acted),
         # What it read once, which `held_entries/3` takes: the approvals and the stage's
         # condition facts.
         read: %{approvals: approvals, facts: {stage["id"], facts}},
@@ -3340,8 +3344,9 @@ defmodule Apiary.Stages do
         waiting_workflow: waiting_workflow(work_item, stage, facts),
         gate: %{
           kind: get_in(stage, ["gate", "kind"]) || "person",
-          approvers: Approvers.listed(stage),
-          approvable?: state == :at_gate and Approvers.listed?(scope, stage) and missing == [],
+          approvers: Approvers.listed(acted || stage),
+          approvable?:
+            state == :at_gate and Approvers.listed?(scope, acted || stage) and missing == [],
           approvals: approvals(work_item, stage, artifacts),
           # The open findings that Approve accepts (`Apiary.Findings.open_approval/2`).
           approval:
@@ -3356,6 +3361,15 @@ defmodule Apiary.Stages do
   # Whether a work item in a stage that the process has no more waits there.
   defp removed?(%WorkItem{state: state, stage_state: stage_state}),
     do: state == :exploring and stage_state not in [:running, :done]
+
+  # The stage as a person acts in it: a trial's `stage` is the current version's, nil where
+  # only the trial has it.
+  defp acted_stage(work_item, %{status: :trial}, stage) do
+    workspace = Repo.get!(Workspace, work_item.workspace_id)
+    Processes.stage(Processes.current(workspace), stage["id"])
+  end
+
+  defp acted_stage(_work_item, _version, stage), do: stage
 
   # The round limit of the loop the work item is in, else of the last loop it left.
   defp shown_rounds(stage, entry) do

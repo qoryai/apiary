@@ -247,8 +247,8 @@ place:
   where that stage passes on. Then, while the workspace has a trial process version, the
   field **Process version** for owners and admins (`process.edit`): "Current", chosen, or
   "Trial 4". The line follows the pick: none where the act starts no run in Current. A
-  trial in which it starts none is not listed. Then the act's fields where it has them, such as its note,
-  and Cancel with the act's name. Focus goes to Cancel, not to the act's button, so an
+  trial in which it starts none is not listed. Then the act's fields where it has them,
+  such as its note, and Cancel with the act's name. Focus goes to Cancel, not to the act's button, so an
   Enter held down on the button that opened the dialog starts nothing. For a dialog whose
   first focus belongs on a field, set `focus` on `ApiaryWeb.SpendDialog.frame/1` to the
   field's id. Use a textarea or another control where Enter does not submit: Enter in a
@@ -3009,9 +3009,6 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   no point; the rest of the card stays: the run it came from, Move back and Close.
   Explore pauses by the same rule. `harness_invalid` on the workspace's harness, and
   every other escalation, the round limit included, stay as above.
-- A work item whose stage the process no longer has waits: its stage reads "Waits for a
-  person", and the card has "Its stage was removed. Move it to another stage." with the
-  list **Move to** of every stage, a note and **Move**.
 
   A run that stopped on a fault in Qory is stored `failed` and reads Stopped wherever its
   state shows: on its page "Stopped · harness could not be used", with no "Continues in
@@ -3303,6 +3300,12 @@ section, and its version is read only when it opens.
   section and the frame.
 - Where the stage has no output for people yet, such as a running Build that has stored
   only its plan, the tab shows the run line and the folded section.
+- A work item whose stage the process no longer has waits: its stage reads "Waits for a
+  person", and the card has "Its stage was removed. Move it to another stage." with the
+  list **Move to** of every stage, a note and **Move**.
+- In a stage that only a trial has, an owner or an admin acts in that trial. For any other
+  member an act but a move shows "This stage is only in a trial. Ask an owner or an
+  admin."
 
 ## A work item's Executions tab
 

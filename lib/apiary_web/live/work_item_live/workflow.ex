@@ -158,6 +158,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       stage: stage,
       state: state,
       removed: removed,
+      # Only the trial it is in has its stage (`Apiary.Stages.status/3`).
+      only_trial: get(status, :only_trial) == true,
       # The stage runs, and its newest run still waits for a machine.
       queued: queued,
       # While it waits, its newest run's wait on its model keys

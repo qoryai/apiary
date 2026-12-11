@@ -141,6 +141,41 @@ defmodule ApiaryWeb.ProcessVersionPickTest do
     assert newest_run(work_item).stage_id == "st_aaaaaaaaaa"
   end
 
+  test "in a stage only a trial has, an owner acts in the trial and another member asks", ctx do
+    current = Processes.current(ctx.scope.workspace).document
+    :ok = Processes.record_declared(ctx.scope.workspace, ["explore-a-ticket"])
+
+    document =
+      Map.update!(current, "stages", fn [explore | stages] ->
+        [%{explore | "id" => "st_aaaaaaaaaa", "name" => "Look"} | stages]
+      end)
+
+    {:ok, trial} = Processes.save(ctx.scope, ctx.scope.workspace, document, trial: true)
+    ticket = backlog_ticket_fixture(ctx.scope)
+
+    {:ok, taken} =
+      Stages.in_version(trial, fn -> Apiary.WorkItems.take_in(ctx.scope, ticket.public_id) end)
+
+    work_item = end_run!(Repo.get!(WorkItem, taken.id), understood_result())
+    confirm = %{"number" => "#{work_item.number}"}
+
+    {:ok, theirs, _html} =
+      ctx.conn
+      |> recycle()
+      |> log_in_user(member_fixture(ctx.scope).user)
+      |> live(page(ctx.scope, work_item))
+
+    assert render_click(theirs, "confirm", confirm) =~
+             "This stage is only in a trial. Ask an owner or an admin."
+
+    assert Repo.get!(WorkItem, work_item.id).stage_id == "st_aaaaaaaaaa"
+
+    {:ok, view, _html} = live(ctx.conn, page(ctx.scope, work_item))
+    render_click(view, "confirm", confirm)
+    refute has_element?(view, @dialog)
+    assert Repo.get!(WorkItem, work_item.id).stage_id != "st_aaaaaaaaaa"
+  end
+
   test "a trial dropped while its dialog is open starts nothing", ctx do
     trial = trial!(ctx.scope)
     work_item = escalated!(ctx.scope)
@@ -159,7 +194,6 @@ defmodule ApiaryWeb.ProcessVersionPickTest do
        ctx do
     trial = trial!(ctx.scope)
     work_item = escalated!(ctx.scope)
-    before = newest_run(work_item)
     member = member_fixture(ctx.scope)
 
     {:ok, view, _html} =

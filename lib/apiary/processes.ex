@@ -1580,8 +1580,8 @@ defmodule Apiary.Processes do
   @doc """
   version_for/1 is the version the work item is in. In a member's act (`in_version/2`) it
   is the act's. Elsewhere it is the trial its newest run of its take in ran under, while
-  that is still a trial and no member moved the work item on since, else its workspace's
-  current version. The work item stores none. A run that is not ended keeps the version it
+  that is still a trial and no member moved the work item on since, or only it has the
+  work item's stage; else its workspace's current version. The work item stores none. A run that is not ended keeps the version it
   was claimed on (`dispatch_runs.process_version_id`).
   """
   @spec version_for(%WorkItem{}) :: Version.t()
@@ -1592,7 +1592,7 @@ defmodule Apiary.Processes do
 
   defp trial_of(%WorkItem{take_in: nil}), do: nil
 
-  defp trial_of(%WorkItem{id: id, take_in: take_in, workspace_id: workspace_id}) do
+  defp trial_of(%WorkItem{id: id, take_in: take_in, workspace_id: workspace_id} = work_item) do
     newest =
       Repo.one(
         from r in DispatchRun,
@@ -1605,11 +1605,17 @@ defmodule Apiary.Processes do
       )
 
     with {%Version{status: :trial} = trial, at} <- newest,
-         false <- moved_since?(id, at) do
+         true <- not moved_since?(id, at) or only_in?(trial, work_item) do
       trial
     else
       _none -> nil
     end
+  end
+
+  # Whether the work item is in a stage that `trial` has and the current version has not.
+  defp only_in?(trial, %WorkItem{stage_id: stage_id, workspace_id: workspace_id}) do
+    stage(trial, stage_id) != nil and
+      stage(current(Repo.get!(Workspace, workspace_id)), stage_id) == nil
   end
 
   # Whether a member decided at a gate, moved the work item or resolved an escalation after

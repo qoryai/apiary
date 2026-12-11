@@ -946,10 +946,10 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#work-item-step-state", "Running")
       refute render(view) =~ "Explore is running."
       assert has_element?(view, "#work-item-head-meta", "Explore is queued")
-      # No round, and the process version in Details; no runs list above the tabs.
+      # No round and no process version; no runs list above the tabs.
       refute render(view) =~ "Round "
       refute render(view) =~ "Process version"
-      assert has_element?(view, "#work-item-details-process", "Version 1")
+      refute has_element?(view, "#work-item-details-process")
       refute has_element?(view, "#work-item-runs-0")
       refute html =~ "explore-a-ticket · round"
 

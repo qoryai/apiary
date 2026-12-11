@@ -255,7 +255,7 @@ defmodule Apiary.LatestProcessTest do
       {:ok, _version} = Processes.save(ctx.scope, ctx.workspace, document)
 
       work_item = reload(work_item)
-      assert Stages.confirmable(work_item, 1) == {:error, :stage_changed}
+      assert Stages.confirmable(work_item, 1) == {:error, :not_placed}
       assert %{state: :waiting_inputs, removed: true} = Stages.status(work_item, ctx.scope)
 
       assert {:error, _reason} =

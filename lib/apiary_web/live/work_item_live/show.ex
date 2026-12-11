@@ -1051,7 +1051,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       {event, params} ->
         socket = assign(socket, :spend, nil)
 
-        in_version(socket, params, fn ->
+        in_version(socket, event, params, fn ->
           if event in @actions,
             do: action(event, params, socket, :act),
             else: stage_action(event, params, socket, :act)
@@ -1238,7 +1238,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp ask_or(:ask, event, params, socket, act) do
     case asked(event, params, socket) do
-      nil -> act.(event, params, socket)
+      nil -> in_version(socket, event, params, fn -> act.(event, params, socket) end)
       spend -> {:noreply, socket |> kept(event, params) |> assign(:spend, spend)}
     end
   end
@@ -1248,9 +1248,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp kept(socket, _event, _params), do: socket
 
   # `fun`, a member's act, in the trial picked in the dialog (`"process_version"` of
-  # `params`, `Apiary.Stages.pick/2`), else in the workspace's current version.
-  defp in_version(socket, params, fun) do
-    case picked_version(scope(socket), params) do
+  # `params`, `Apiary.Stages.pick/2`), else in the workspace's current version, or where
+  # only a trial has the work item's stage, in that trial, if the member may pick it.
+  defp in_version(socket, event, params, fun) do
+    case picked_version(scope(socket), params) || only_trial(socket, event) do
       nil ->
         fun.()
 
@@ -1267,6 +1268,15 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         {:noreply, refresh(socket)}
     end
   end
+
+  # A move leaves the stage for one of the current version.
+  defp only_trial(_socket, "stage_move"), do: nil
+
+  defp only_trial(%{assigns: %{flow: %{only_trial: true, version: number}}} = socket, _event) do
+    with {:error, _reason} <- Stages.pick(scope(socket), number), do: nil
+  end
+
+  defp only_trial(_socket, _event), do: nil
 
   defp picked_version(scope, params) do
     with number when is_binary(number) <- params["process_version"],
@@ -1825,10 +1835,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
              else: assign(socket, :move_error, line)
            )}
 
-        # Nothing was written: the store's words, under the Approve that was clicked.
-        {:error, :store_unavailable} = refused ->
+        # Nothing was written: why, under the Approve that was clicked.
+        {:error, reason} = refused when reason in [:store_unavailable, :not_placed] ->
           {:noreply, socket} = done(socket, refused)
-          line = store_error()
+          line = refused(reason, socket.assigns.flow)
 
           {:noreply,
            if(step_card?(socket.assigns.flow, socket.assigns.item),
@@ -1944,6 +1954,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     fresh(socket, params, fn socket, _seen ->
       row = socket.assigns.row
       scope = scope(socket)
+      version = picked_version(scope, params) || only_trial(socket, "stage_check")
 
       {:noreply,
        socket
@@ -1951,7 +1962,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
        |> start_async(:stage_check, fn ->
          check = fn -> Workflow.check(scope, row) end
 
-         case picked_version(scope, params) do
+         case version do
            nil -> check.()
            {:ok, version} -> Stages.in_version(version, check)
            {:error, _reason} -> {:error, :not_found}
@@ -2126,6 +2137,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   def refused(:unknown_stage, _flow),
     do: gettext("Choose a stage from the list.")
+
+  def refused(:not_placed, %{only_trial: true}),
+    do: gettext("This stage is only in a trial. Ask an owner or an admin.")
 
   def refused(:not_placed, _flow),
     do: gettext("Reload the page. The work item is not in a stage.")

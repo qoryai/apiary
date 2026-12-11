@@ -153,8 +153,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   operator. With the flag off, the link shows. The change and the delete are refused on
   the server too. A type that an older process version in use marks `deliver` stays
   locked. A run cannot withdraw a name of a type that its harness or the workspace's
-  current process version marks `deliver`: the run API returns `422` `type_not_withdrawable`. No version
-  saved earlier is changed: a version saved before this change has `submit` and no
+  current process version marks `deliver`: the run API returns `422`
+  `type_not_withdrawable`. No version saved earlier is changed: a version saved before this change has `submit` and no
   delivered entries in its template record, so it locks no type. A type is locked only
   by a version saved later from a template whose entry of that type has `deliver`. A
   run's version of a delivered type is checked against the `json_schema` of the type's
@@ -1010,7 +1010,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   machine claims the run, also where the workspace's process is fixed. For a workspace
   with **Keep the process at the latest** on, that commit's process is saved first. A
   harness fixed to a tag or a commit stays there. The Workflows page lists the workflows
-  of the newest commit.
+  of the newest commit. Where a harness repository cannot be read then, the run starts at
+  the commit read in the 10 minutes before.
 - While a workspace has a trial process version, the dialog that starts a run has the
   field **Process version**, for owners and admins: **Current** or **Trial 4**. The runs
   that Qory Apiary starts after a trial run use the same trial, until a member starts a
