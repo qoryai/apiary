@@ -175,6 +175,17 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
     )
   end
 
+  # The run's events start session 1, as those of a run that asks for the session after
+  # it do. A request that ends the run stores no report of the session, so only this
+  # event says that the session ran.
+  defp session_started!(ctx) do
+    Apiary.RunEventsFixtures.events_fixture(ctx.gateway_run, [
+      {1, "session.started", Apiary.RunEventsFixtures.session_started_data()}
+    ])
+
+    :ok
+  end
+
   defp ended(session, state \\ "succeeded", reason \\ nil),
     do: %{"session" => session, "state" => state, "reason" => reason}
 
@@ -841,6 +852,7 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
         )
 
       stored = sessions(ctx)
+      :ok = session_started!(ctx)
       :ok = verdict!(ctx, "passed")
       conn = request(ctx, ended(1))
       assert signed_answer?(conn)
@@ -1275,6 +1287,7 @@ defmodule ApiaryWeb.Contract.RunApi.NextSessionTest do
     test "inputs that cannot fit with every comment left out end the run inputs_invalid",
          ctx do
       answer_limit!(400)
+      :ok = session_started!(ctx)
       :ok = verdict!(ctx, "passed")
       stored = sessions(ctx)
       conn = request(ctx, ended(1))
