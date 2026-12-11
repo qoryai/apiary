@@ -455,7 +455,7 @@ defmodule Apiary.WorkItems.ExploreViewTest do
       assert %{reason: "model_key_unauthorized", number: nil} = pause
 
       assert pause |> ApiaryWeb.PauseWords.line(nil) |> ApiaryWeb.RichText.plain_text() ==
-               "Stopped · access refused"
+               "Stopped · key not valid"
     end
 
     test "any other run has no read_needs", ctx do

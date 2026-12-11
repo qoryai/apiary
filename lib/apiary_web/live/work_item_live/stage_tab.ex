@@ -605,7 +605,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   template (`submit_type/1`), has no frame in this tab; it stays in the stage's artifacts.
   Where it is the only input, it has the frame, open, so the tab is never empty.
   `artifacts` are the work item's artifacts, as `Apiary.Artifacts.list/1` reads them, and
-  `record` is the harness record of the work item's process version
+  `record` is the harness record of the version the work item is in
   (`Apiary.Processes.harness_template/1`), nil for none.
   """
   @spec input_frames(map, map, [map], map | nil) :: [map]

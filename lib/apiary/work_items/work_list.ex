@@ -77,14 +77,12 @@ defmodule Apiary.WorkItems.WorkList do
   alias Apiary.WorkItems.{Explore, WorkItem, WorkItemEvent}
 
   # Whether the work item `w` stands at a gate of `keys` (`gates/2`): a placed work item,
-  # on its process version, or the current one where it has none, at its stage.
-  defmacrop at_gate(w, gates, keys) do
+  # at its stage.
+  defmacrop at_gate(w, keys) do
     quote do
       fragment(
-        "coalesce(? IS NOT NULL AND coalesce(?::text, ?) || ':' || ? = ANY(?), false)",
+        "coalesce(? IS NOT NULL AND ? = ANY(?), false)",
         unquote(w).stage_state,
-        unquote(w).process_version_id,
-        type(^unquote(gates).current, :string),
         unquote(w).stage_id,
         type(^unquote(keys), {:array, :string})
       )
@@ -92,18 +90,16 @@ defmodule Apiary.WorkItems.WorkList do
   end
 
   # Whether the work item `w` is at Explore's stage, as its page reads it: not placed, or
-  # placed at a stage of `gates.explore` (`gates/2`) on its process version, or the
-  # current one where it has none. Every work item is, where `gates.explore` is nil.
+  # placed at the stage `gates.explore` (`gates/2`). Every work item is, where
+  # `gates.explore` is nil.
   defmacrop at_explore(w, gates) do
     quote do
       fragment(
-        "coalesce(? IS NULL OR ?::varchar[] IS NULL OR coalesce(?::text, ?) || ':' || ? = ANY(?), false)",
+        "coalesce(? IS NULL OR ?::varchar IS NULL OR ? = ?, false)",
         unquote(w).stage_id,
-        type(^unquote(gates).explore, {:array, :string}),
-        unquote(w).process_version_id,
-        type(^unquote(gates).current, :string),
+        type(^unquote(gates).explore, :string),
         unquote(w).stage_id,
-        type(^unquote(gates).explore, {:array, :string})
+        type(^unquote(gates).explore, :string)
       )
     end
   end
@@ -117,8 +113,8 @@ defmodule Apiary.WorkItems.WorkList do
         "CASE WHEN ? THEN FALSE WHEN NOT ? THEN FALSE WHEN ? THEN TRUE WHEN ? THEN FALSE ELSE ? = ? END",
         coalesce(unquote(w).stage_state == :escalated, false),
         at_explore(unquote(w), unquote(gates)),
-        at_gate(unquote(w), unquote(gates), unquote(gates).you),
-        at_gate(unquote(w), unquote(gates), unquote(gates).listed),
+        at_gate(unquote(w), unquote(gates).you),
+        at_gate(unquote(w), unquote(gates).listed),
         unquote(w).owner_id,
         type(^unquote(gates).reader, :binary_id)
       )
@@ -132,8 +128,8 @@ defmodule Apiary.WorkItems.WorkList do
     quote do
       fragment(
         "CASE WHEN ? THEN TRUE WHEN ? THEN FALSE ELSE ? = ? END",
-        at_gate(unquote(w), unquote(gates), unquote(gates).resolve),
-        at_gate(unquote(w), unquote(gates), unquote(gates).listed),
+        at_gate(unquote(w), unquote(gates).resolve),
+        at_gate(unquote(w), unquote(gates).listed),
         unquote(w).owner_id,
         type(^unquote(gates).reader, :binary_id)
       )
@@ -281,12 +277,11 @@ defmodule Apiary.WorkItems.WorkList do
   @type bands :: %{bands: %{stage => [row]}, counts: counts, stages: stages}
 
   @typedoc """
-  How many live work items are at a stage of the workflow model on a process version:
-  `stage_id` is nil for those the process has not placed.
+  How many live work items are at a stage of the workflow model: `stage_id` is nil for
+  those the process has not placed.
   """
   @type stage_count :: %{
           stage_id: String.t() | nil,
-          process_version_id: Ecto.UUID.t() | nil,
           count: pos_integer
         }
 
@@ -407,12 +402,8 @@ defmodule Apiary.WorkItems.WorkList do
         |> filtered(workspace_id, normalise(params), now)
         |> view(:open, nil)
         |> exclude(:select)
-        |> group_by([work_item: w], [w.stage_id, w.process_version_id])
-        |> select([work_item: w], %{
-          stage_id: w.stage_id,
-          process_version_id: w.process_version_id,
-          count: count(w.id)
-        })
+        |> group_by([work_item: w], w.stage_id)
+        |> select([work_item: w], %{stage_id: w.stage_id, count: count(w.id)})
         |> Repo.all()
 
       :error ->
@@ -570,24 +561,22 @@ defmodule Apiary.WorkItems.WorkList do
   defp view(query, :closed, _gates),
     do: where(query, [work_item: w], w.state in [:closed, :undone])
 
-  # The gates of the workspace's process versions that list approvers, for
-  # `waits_for_reader/2` and `resolves_for_reader/2`, each as `version id:stage id`:
+  # The gates of the workspace's current process that list approvers, for
+  # `waits_for_reader/2` and `resolves_for_reader/2`, each by its stage's id:
   # `listed`, all of them; `you`, those where `Apiary.Access` allows the reader
   # `work_item.confirm` on a work item at that gate; `resolve`, those where it allows the
-  # reader `gate.approve`, which resolves an escalation; `explore`, Explore's stage of each
-  # version (`Apiary.Stages.explore_stage_in/1`);
-  # `current`, the id of the current version; `reader`, the reader's account id.
-  # A gate with an empty list stays with the owner, as the row does. None with the workflow
+  # reader `gate.approve`, which resolves an escalation; `explore`, Explore's stage
+  # (`Apiary.Stages.explore_stage_in/1`); `reader`, the reader's account id.
+  # A gate with an empty list stays with the owner, as the row does. A work item whose
+  # newest run is of a trial is read in the current process here too. None with the workflow
   # model off, where `Apiary.Stages.Approvers.allows?/2` lists no one, and `explore` nil.
   defp gates(%Scope{workspace: workspace} = scope, organisation_id) do
-    on = Features.on?(:workflow_model)
-    versions = if on, do: Processes.list_versions(workspace), else: []
+    version = if Features.on?(:workflow_model), do: Processes.current(workspace)
 
     listed =
-      for version <- versions,
-          %{"id" => stage_id} = stage <- version.document["stages"] || [],
+      for %{"id" => stage_id} = stage <- (version && version.document["stages"]) || [],
           [_ | _] <- [Approvers.listed(stage)] do
-        {"#{version.id}:#{stage_id}",
+        {stage_id,
          %WorkItem{
            organisation_id: organisation_id,
            workspace_id: workspace.id,
@@ -598,14 +587,8 @@ defmodule Apiary.WorkItems.WorkList do
 
     %{
       reader: scope.user.id,
-      current: Enum.find_value(versions, &(&1.status == :current && &1.id)),
       listed: Enum.map(listed, &elem(&1, 0)),
-      explore:
-        if on do
-          for version <- versions,
-              id when is_binary(id) <- [Stages.explore_stage_in(version)],
-              do: "#{version.id}:#{id}"
-        end,
+      explore: version && Stages.explore_stage_in(version),
       you: for({key, at} <- listed, Access.can?(scope, :"work_item.confirm", at), do: key),
       resolve: for({key, at} <- listed, Access.can?(scope, :"gate.approve", at), do: key)
     }
@@ -993,7 +976,7 @@ defmodule Apiary.WorkItems.WorkList do
       s.status,
       count(w.id),
       filter(count(w.id), waits_for_reader(w, gates)),
-      filter(count(w.id), at_gate(w, gates, gates.listed) and at_explore(w, gates)),
+      filter(count(w.id), at_gate(w, gates.listed) and at_explore(w, gates)),
       filter(count(w.id), for_reader(w, s, gates)),
       filter(count(w.id), at_explore(w, gates))
     })

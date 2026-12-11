@@ -612,18 +612,16 @@ defmodule Apiary.Stages.FindingsTest do
       work_item = needs_approval!(scope, "person")
 
       # A version whose Build also requires a walkthrough, which no run of Build wrote; the
-      # work item keeps its gate when it moves to it.
-      version =
-        save!(scope, [
-          explore_stage(),
-          stage(@build, "Build", [%{"workflow" => "implement-changes"}], %{
-            "gate" => gate("person"),
-            "outputs" => [%{"type" => "walkthrough", "required" => true}]
-          }),
-          stage(@release, "Release", [%{"workflow" => "release-a-change"}], %{})
-        ])
+      # work item keeps its gate in it.
+      save!(scope, [
+        explore_stage(),
+        stage(@build, "Build", [%{"workflow" => "implement-changes"}], %{
+          "gate" => gate("person"),
+          "outputs" => [%{"type" => "walkthrough", "required" => true}]
+        }),
+        stage(@release, "Release", [%{"workflow" => "release-a-change"}], %{})
+      ])
 
-      {:ok, _work_item} = Processes.assign(scope, work_item, version)
       assert %WorkItem{stage_id: @build, stage_state: :at_gate} = reload(work_item)
 
       assert {:error, {:outputs_not_written, ["walkthrough"]}} = approve(scope, work_item)

@@ -593,10 +593,10 @@ defmodule ApiaryWeb.RunPageComponentsTest do
                ["usage limit"]
 
       assert texts(session_ended(%{"reason" => "model_key_switch"}), ".q-s > bdi") ==
-               ["access refused"]
+               ["key not valid"]
 
       assert texts(session_ended(%{"reason" => "model_key_unauthorized"}), ".q-s > bdi") ==
-               ["access refused"]
+               ["key not valid"]
     end
 
     test "reads a blank reason as none, as an item with no reason draws" do

@@ -454,10 +454,11 @@ defmodule Apiary.DispatchesRacesTest do
 
     after_change = Apiary.Processes.current(ctx.scope.workspace)
     assert after_change.number == before.number + 1
-    assert Repo.get!(WorkItem, id).process_version_id == after_change.id
 
-    assert [%DispatchRun{state: :waiting, machine_type: ^to}] =
+    assert [%DispatchRun{state: :waiting, machine_type: ^to} = run] =
              Repo.all(from r in DispatchRun, where: r.work_item_id == ^id)
+
+    assert run.process_version_id == after_change.id
   end
 
   # A claim locks the waiting run; a key change holds the type's row and then waits on the

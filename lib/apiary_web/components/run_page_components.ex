@@ -1390,7 +1390,7 @@ defmodule ApiaryWeb.RunPageComponents do
   # The end of a session: the reason the runtime gave, a text the run's report sent, shown
   # as one (`Apiary.ExternalText.present/1`); one with nothing left to show, or only
   # whitespace, is no reason, and the item says nothing after its kind, as without one. The
-  # reasons of a paused run read as the run's end does, "usage limit" and "access refused"
+  # reasons of a paused run read as the run's end does, "usage limit" and "key not valid"
   # (`RunComponents.reason_words/1`).
   defp item_body(%{item: %{kind: :session_ended}} = assigns) do
     assigns = assign(assigns, :reason, session_reason(assigns.item.reason))

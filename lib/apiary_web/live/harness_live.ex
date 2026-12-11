@@ -519,17 +519,10 @@ defmodule ApiaryWeb.HarnessLive do
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   defp saved_words(version, false),
-    do:
-      gettext("Saved as version %{number}. Work items taken in from now on use it.",
-        number: version.number
-      )
+    do: gettext("Saved as version %{number}.", number: version.number)
 
   defp saved_words(version, true),
-    do:
-      gettext(
-        "Saved as version %{number}, a trial. Assign work items to it on the Workflows page.",
-        number: version.number
-      )
+    do: gettext("Saved as version %{number}, a trial.", number: version.number)
 
   # Why a save of Update from harness failed, the fix first.
   defp save_words(:stale, _update),

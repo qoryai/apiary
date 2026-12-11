@@ -225,7 +225,7 @@ defmodule Apiary.Dispatches.LoginClaimTest do
 
       assert reason
              |> ApiaryWeb.PreparationComponents.starts_words(nil)
-             |> ApiaryWeb.RichText.plain_text() =~ ~r/\AStarts after .+ is signed in again\.\z/
+             |> ApiaryWeb.RichText.plain_text() =~ ~r/\AStarts when .+ is valid\.\z/
 
       assert requests() == []
       refute_enqueued(worker: LoginRefreshJob)
@@ -452,7 +452,7 @@ defmodule Apiary.Dispatches.LoginClaimTest do
       assert continuation
              |> Waiting.reason()
              |> ApiaryWeb.PreparationComponents.starts_words(nil)
-             |> ApiaryWeb.RichText.plain_text() =~ ~r/\AStarts after .+ is signed in again\.\z/
+             |> ApiaryWeb.RichText.plain_text() =~ ~r/\AStarts when .+ is valid\.\z/
 
       # Inside the 5 minutes no refresh starts: no call and no job.
       assert requests() == []
@@ -605,7 +605,7 @@ defmodule Apiary.Dispatches.LoginClaimTest do
         ])
 
       assert stop_text!(ctx, queued!(ctx)) ==
-               "Access was refused for #{provider.name}. Sign in again or set a new value."
+               "Not valid: #{provider.name}."
     end
 
     test "stopped with no name for a provider deleted since", ctx do
@@ -655,8 +655,7 @@ defmodule Apiary.Dispatches.LoginClaimTest do
       assert length(names) == 2
 
       assert text ==
-               "Access was refused for #{Enum.join(names, ", ")}. " <>
-                 "Sign in again or set a new value."
+               "Not valid: #{Enum.join(names, ", ")}."
 
       # A provider of another organisation than the run's gives no name.
       assert Waiting.key_names(run.id, Ecto.UUID.generate()) == []
@@ -672,7 +671,7 @@ defmodule Apiary.Dispatches.LoginClaimTest do
         end)
 
       assert text ==
-               "Access was refused for #{provider.name}. Sign in again or set a new value."
+               "Not valid: #{provider.name}."
     end
   end
 

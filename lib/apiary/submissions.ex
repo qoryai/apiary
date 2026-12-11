@@ -73,8 +73,7 @@ defmodule Apiary.Submissions do
   # The cache read, not a literal nil: with a literal nil, the compiler's type check warns
   # that the screen's `is_binary(type)` never succeeds, and the build fails on warnings.
   @spec type_cached(WorkItem.t(), map) :: {String.t() | nil, map}
-  def type_cached(%WorkItem{} = work_item, cache),
-    do: {Map.get(cache, {:type, work_item.process_version_id}), cache}
+  def type_cached(%WorkItem{}, cache), do: {Map.get(cache, :type), cache}
 
   @doc """
   The rows of the work item's submissions of `type`, newest first, from `artifacts`

@@ -264,13 +264,6 @@ defmodule ApiaryWeb.HarnessUpdateComponents do
           number: @next
         )}
       </p>
-      <p id="harness-update-stay" class="text-[13.5px]/5 text-muted">
-        {gettext(
-          "Work items in progress stay on version %{number}. Work items taken in after the save follow version %{next}.",
-          number: @update.base.number,
-          next: @next
-        )}
-      </p>
       <p :if={@switch_off} id="harness-update-switch" class="text-[13.5px]/5 text-muted">
         {gettext("Save also turns Keep the process at the latest on again.")}
       </p>

@@ -74,13 +74,6 @@ defmodule Apiary.Dispatches.InputsTrackTest do
     version
   end
 
-  # The work item assigned to the process version `version` (`Processes.assign/3`): a run
-  # claimed or later keeps its version.
-  defp place!(scope, work_item, version) do
-    {:ok, placed} = Processes.assign(scope, work_item, version)
-    placed
-  end
-
   # The work item in Build, its proposal confirmed with `track` (none for nil), and its
   # Build run queued.
   defp in_build!(scope, track) do
@@ -168,7 +161,7 @@ defmodule Apiary.Dispatches.InputsTrackTest do
     assert ExploreInputsSchema.validate(inputs) == :ok
   end
 
-  test "a run of a later workflow of Explore's stage gets no track, also once the work item is placed in a version with Build first",
+  test "a run of a later workflow of Explore's stage gets no track, also once a version with Build first is current",
        ctx do
     process!(ctx.scope, true, explore: ["explore-a-ticket", "check-the-proposal"])
     work_item = taken_in_fixture(ctx.scope) |> end_run!(understood_result())
@@ -191,19 +184,18 @@ defmodule Apiary.Dispatches.InputsTrackTest do
 
     assert Stages.input_track(Repo.get!(DispatchRun, later.id), work_item) == nil
 
-    build_first = process!(ctx.scope, true, build_first: true)
-    work_item = place!(ctx.scope, work_item, build_first)
+    process!(ctx.scope, true, build_first: true)
     assert Stages.input_track(Repo.get!(DispatchRun, later.id), work_item) == nil
   end
 
-  test "a later session of a shared run keeps the track once the work item is placed in a version with Build first",
+  test "a later session of a shared run keeps the track once a version with Build first is current",
        ctx do
     process!(ctx.scope, true)
-    work_item = in_build!(ctx.scope, "fast-track")
+    in_build!(ctx.scope, "fast-track")
     {run, inputs} = claimed!(ctx)
     assert inputs["track"] == "fast-track"
 
-    place!(ctx.scope, work_item, process!(ctx.scope, true, build_first: true))
+    process!(ctx.scope, true, build_first: true)
 
     assert next_inputs!(run, %{"verdict" => "passed"})["track"] == "fast-track"
   end

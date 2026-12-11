@@ -269,12 +269,12 @@ defmodule Apiary.WorkItems.FinishedTest do
 
     test "an event written before the place was kept leaves the place as it is", ctx do
       place = [
-        :process_version_id,
         :stage_id,
         :stage_state,
         :stage_round,
         :stage_entry,
-        :loop_entry
+        :loop_entry,
+        :stage_workflow
       ]
 
       {1, _rows} =
@@ -286,7 +286,7 @@ defmodule Apiary.WorkItems.FinishedTest do
               set: [
                 data:
                   fragment(
-                    "jsonb_set(?, '{before}', (? -> 'before') - ARRAY['workspace_id', 'process_version_id', 'stage_id', 'stage_state', 'stage_round', 'stage_entry', 'loop_entry'])",
+                    "jsonb_set(?, '{before}', (? -> 'before') - ARRAY['workspace_id', 'stage_id', 'stage_state', 'stage_round', 'stage_entry', 'loop_entry', 'stage_workflow'])",
                     e.data,
                     e.data
                   )
@@ -304,12 +304,12 @@ defmodule Apiary.WorkItems.FinishedTest do
 
     test "a work item its take in again moved to another workspace gets no place", ctx do
       place = [
-        :process_version_id,
         :stage_id,
         :stage_state,
         :stage_round,
         :stage_entry,
-        :loop_entry
+        :loop_entry,
+        :stage_workflow
       ]
 
       {1, _rows} =
@@ -359,12 +359,12 @@ defmodule Apiary.WorkItems.FinishedTest do
 
     test "puts back its place in the process: every stage done", ctx do
       place = [
-        :process_version_id,
         :stage_id,
         :stage_state,
         :stage_round,
         :stage_entry,
-        :loop_entry
+        :loop_entry,
+        :stage_workflow
       ]
 
       assert %WorkItem{stage_state: :done} = ctx.undone

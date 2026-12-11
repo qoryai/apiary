@@ -244,8 +244,11 @@ place:
   changes and Check again the same stage, unless Request changes returns the work item to
   an earlier stage; for Move back the stage it goes to, or a later one where that stage
   passes on; for Switch the stage after the gate that recorded the track, or a later one
-  where that stage passes on. Then the act's fields where it has them, such as its note,
-  and Cancel with the act's name. Focus goes to Cancel, not to the act's button, so an
+  where that stage passes on. Then, while the workspace has a trial process version, the
+  field **Process version** for owners and admins (`process.edit`): "Current", chosen, or
+  "Trial 4". The line follows the pick: none where the act starts no run in Current. A
+  trial in which it starts none is not listed. Then the act's fields where it has them,
+  such as its note, and Cancel with the act's name. Focus goes to Cancel, not to the act's button, so an
   Enter held down on the button that opened the dialog starts nothing. For a dialog whose
   first focus belongs on a field, set `focus` on `ApiaryWeb.SpendDialog.frame/1` to the
   field's id. Use a textarea or another control where Enter does not submit: Enter in a
@@ -948,8 +951,8 @@ version in force is exported; another version's path sends on to it.
   Queued with a hollow dot, its work item, its workflow and who started it, Started its
   queue time and Duration n/a. While the run waits on its model keys, the badge has when
   it starts after Queued and a "·", in the word's font, in plain text with no link
-  (`Apiary.Runs.Waiting.starts_all/2`): "Queued · Starts at 14:00", or "Starts after Team
-  sign-ins is signed in again." or "Starts after Night runs has a new value."; a long
+  (`Apiary.Runs.Waiting.starts_all/2`): "Queued · Starts at 14:00", or "Starts when Team
+  sign-ins is valid." or "Starts after Night runs has a new value."; a long
   sentence wraps, so the State column stays narrow. The row reads only these waits, not
   the harness, the pools or the machine type, so the run's page may give another reason.
   Alive and the sidebar's count of runs alive count the queued runs, and the list follows
@@ -2219,9 +2222,9 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   a version: "Run 12 · round 2 · cancelled, not counted". The seven cells of v1 are the
   rail's. A run that ended badly (Failed or Lost) shows how under the meta line, after
   "How it ended". A paused run reads Stopped, with why it ended beside it, "usage limit"
-  (`model_key_limit`) or "access refused" (`model_key_switch`): "Stopped · usage limit".
+  (`model_key_limit`) or "key not valid" (`model_key_switch`): "Stopped · usage limit".
   A run whose every model key the provider refused (`failed` with
-  `model_key_unauthorized`) reads "Stopped · access refused" too, and no run continues it.
+  `model_key_unauthorized`) reads "Stopped · key not valid" too, and no run continues it.
   Where a run continues it, its "How it ended" line reads "Continues in run 15", the
   number a link to that run's page, with no "Jump to it" (`ApiaryWeb.PauseWords`). The
   line stays when that run was cancelled. A paused run that no run continues has no such
@@ -2287,7 +2290,8 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   a tenth; the CPU time as a duration, "12 s", "41 m 10 s", "5 h 00 m". When sessions of
   one run overlap, Peak memory shows the highest single peak. Both cover everything behind
   the session's wall. Run has Host, Workflow (where the run has one), Wall, Key, Machine
-  type, then Image. Machine type is the type the claim answer had, by the name of the
+  type, then Image. With `workflow_model`, Process follows Workflow: the version of the
+  workspace's process that the run ran under, "Version 4". Machine type is the type the claim answer had, by the name of the
   type that has its key, then the key in mono, the key alone where no type has it,
   absent for an answer without one; for a queued run, the type it is queued on. Image is
   shown for a run behind a wall: the image Qory Apiary gave the run, with "Built for
@@ -2432,7 +2436,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
        key's row on Model provider keys shows it (`ApiaryWeb.Format.week_time/2`):
        "14:00" on the reader's day, "Fri 14:00" on one of the next six days, else "26
        Sept, 14:00".
-     - "Starts after Team sign-ins is signed in again." while it waits for a key's
+     - "Starts when Team sign-ins is valid." while it waits for a key's
        sign-in: a new sign-in, also after the provider rejected the sign-in's token, a
        refresh of the sign-in, or that refresh once the server starts again.
      - "Starts after Night runs has a new value." while it waits for a key's new value.
@@ -2808,7 +2812,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   recorded", "events refused", "couldn't check whether the run may go on: no answer",
   "couldn't check whether the run may go on: unreadable answer", "machine stopped
   responding" too for a run the lost-run check ended for 10 minutes of silence, for a
-  paused run "usage limit" (`model_key_limit`) and "access refused" (`model_key_switch`),
+  paused run "usage limit" (`model_key_limit`) and "key not valid" (`model_key_switch`),
   which the timeline's "Session ended" item shows too in place of the code, the words
   of qory's end codes (below), for a run whose agent
   did not start "agent did not start" (`no_session`), "image registry not reachable",
@@ -3016,11 +3020,11 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   condition. The diagnostics API keeps the stored state `failed`.
 
   A run whose every model key the provider refused, `failed` with
-  `model_key_unauthorized`, reads Stopped in the same places, "Stopped · access refused",
+  `model_key_unauthorized`, reads Stopped in the same places, "Stopped · key not valid",
   and on the work item's Explore tab; `paused_condition/0` takes it too. Its row in the
-  stage's list of runs reads "Stopped · access refused" (`Apiary.Dispatches.Pause`). Its
-  stage does not pause: the work item keeps its escalation, whose point reads "Access
-  was refused for Team sign-ins. Sign in again or set a new value.", with the names of
+  stage's list of runs reads "Stopped · key not valid" (`Apiary.Dispatches.Pause`). Its
+  stage does not pause: the work item keeps its escalation, whose point reads "Not
+  valid: Team sign-ins.", with the names of
   the run's model keys, each once, joined with commas
   (`Apiary.Runs.Waiting.key_names/2`): a key's label, else its provider's name. A key of
   a provider that is deleted or of another organisation has none; with no name the point
@@ -3282,8 +3286,8 @@ A stage's tab on the work item's page shows the stage's outputs for people first
 a frame, the first one open (`ApiaryWeb.WorkItemComponents.stage_tab/1`). After them comes
 one folded section, "Agents' working documents (2)", with the number of frames in it and
 the line "What the agents wrote for their work. You can read it here; nothing in it needs
-you." It contains the frames of the types whose entry in `artifact_types` of the work item's
-process version has `audience: agents` (`Apiary.Processes.agent_types/1`, from the
+you." It contains the frames of the types whose entry in `artifact_types` of the process
+version the work item is in has `audience: agents` (`Apiary.Processes.agent_types/1`, from the
 version's harness record). Each frame inside is folded and opens as it does outside the
 section, and its version is read only when it opens.
 
@@ -3296,6 +3300,12 @@ section, and its version is read only when it opens.
   section and the frame.
 - Where the stage has no output for people yet, such as a running Build that has stored
   only its plan, the tab shows the run line and the folded section.
+- A work item whose stage the process no longer has waits: its stage reads "Waits for a
+  person", and the card has "Its stage was removed. Move it to another stage." with the
+  list **Move to** of every stage, a note and **Move**.
+- In a stage that only a trial has, an owner or an admin acts in that trial. For any other
+  member an act but a move shows "This stage is only in a trial. Ask an owner or an
+  admin."
 
 ## A work item's Executions tab
 
@@ -3303,7 +3313,7 @@ The Executions tab, after the stage tabs and before Questions and Thread, at
 `/work/:number/executions`, shows where the work item has been and where it is
 (`ApiaryWeb.WorkItemLive.Executions`). It exists with `workflow_model`; without it the
 address opens the work item. It is the stages canvas in view-only mode, with no card to
-open, for the work item's process version. A gate that lists its approvers names them, as
+open, for the process version the work item is in. A gate that lists its approvers names them, as
 Workspace settings › Workflows does.
 
 - **Only the work item's track.** Each card shows the lane of the work item's track, with
@@ -3329,8 +3339,8 @@ Workspace settings › Workflows does.
   superseded, released or closed) counts for nothing. A loop shows the round of its
   newest run beside its limit, "at most 3 rounds · Round 2 of 3", and its workflows show
   that round. A run counts for the place in the sequence it ran at; a run from before
-  runs kept their place, or one that ran under another process version, such as in an
-  earlier take in, counts for the first entry of its workflow.
+  runs kept their place, or one that ran under another process version, such as before an
+  update of the process, counts for the first entry of its workflow.
 - **The newest pass.** Request changes, feedback and another round start a stage again.
   The new pass is the newest run of a stage that runs its workflows as one run, else the
   runs from the one whose place and round come before those of the run before it. It
@@ -3398,7 +3408,7 @@ from you" while a stage waits for a person, but for a paused stage, which has no
 run that stopped on a fault in Qory, above). Under **Note**, each of these forms has the
 group "Criteria this note changes" where the criteria are locked and the work item has
 acceptance criteria. The criteria are locked at a stage after the last stage, in the order
-of the work item's process version, whose outputs list `acceptance-criteria`
+of the process version, whose outputs list `acceptance-criteria`
 (`Apiary.Stages.NoteCriteria.locked?/2`); with no such stage they are locked nowhere. In
 the software factory that is Build and every stage after it: at Explore and Shape neither
 the forms nor the spend dialog show the group. The stage is the one whose run reads the

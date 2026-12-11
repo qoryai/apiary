@@ -1,6 +1,6 @@
 defmodule ApiaryWeb.WorkItemLive.Executions do
   # The work item's Executions tab: the stages canvas of Workspace settings › Workflows
-  # (`ApiaryWeb.StagesLive.Canvas`), in view mode, for the work item's process version,
+  # (`ApiaryWeb.StagesLive.Canvas`), in view mode, for the version the work item is in,
   # drawn for this work item alone.
   #
   #   * Each card has only the work item's track: the steps of its lane, with no heading,
@@ -70,7 +70,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
 
   @doc false
   # view/4 is what the canvas draws for the work item `row` of `flow`: the canvas's view of
-  # the work item's process version (`Canvas.view/3`), each stage cut to the work item's
+  # the version the work item is in (`Canvas.view/3`), each stage cut to the work item's
   # track with `run` (its place: "before", "now" or "later", and its word, nil for none)
   # and `states` (each workflow entry by its place, `key/2`: `state`, `word`, `current`
   # and `runs`), each step with its `key` (a loop's `keys`), each loop with `round`, and
@@ -82,7 +82,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
     document = flow.document || %{}
     stages = Enum.map(document["stages"] || [], &keyed/1)
     by_id = Map.new(stages, &{&1["id"], &1})
-    version = Map.get(row, :process_version_id)
+    version = Map.get(flow, :version_id)
 
     runs =
       flow |> Map.get_lazy(:all_runs, fn -> Stages.runs(row) end) |> Enum.filter(&started?/1)
@@ -176,7 +176,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
 
   # The execution with its place in `stage` (`key`) and whether that place is a standalone
   # workflow's (`outside`, `outside_keys/1`): the place its run or session kept, where it
-  # ran under the work item's process version (`version`); else, for a run from before runs
+  # ran under the version the work item is in (`version`); else, for a run from before runs
   # kept one or under another process version, the first entry of its workflow that is not
   # standalone, else the first that is; nil for none.
   defp placed(execution, nil, _version), do: Map.merge(execution, %{key: nil, outside: false})

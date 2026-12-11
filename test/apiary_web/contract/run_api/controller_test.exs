@@ -148,7 +148,21 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
   defp place!(ctx) do
     {1, _rows} =
       Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
-        set: [stage_id: @explore, stage_state: :running, stage_round: 1, stage_entry: 0]
+        set: [
+          stage_id: @explore,
+          stage_state: :running,
+          stage_round: 1,
+          stage_entry: 0,
+          stage_workflow: "explore-a-ticket"
+        ]
+      )
+  end
+
+  # The run claimed on the process version `version`, which it reads its stage in.
+  defp on_version!(ctx, version) do
+    {1, _rows} =
+      Repo.update_all(from(d in DispatchRun, where: d.id == ^ctx.dispatch_run.id),
+        set: [process_version_id: version.id]
       )
   end
 
@@ -440,14 +454,16 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       screenshot =
         store!(ctx, "screenshot", [file("one.png", "image/png", @png)], stage_id: build)
 
+      on_version!(ctx, version)
+
       {1, _rows} =
         Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
           set: [
-            process_version_id: version.id,
             stage_id: shape,
             stage_state: :at_gate,
             stage_round: 0,
             stage_entry: 0,
+            stage_workflow: "",
             stage_entered_at: DateTime.utc_now()
           ]
         )
@@ -522,14 +538,16 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
           stage_id: verify
         )
 
+      on_version!(ctx, version)
+
       {1, _rows} =
         Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
           set: [
-            process_version_id: version.id,
             stage_id: build,
             stage_state: :running,
             stage_round: 1,
             stage_entry: 0,
+            stage_workflow: "",
             stage_entered_at: DateTime.utc_now()
           ]
         )
@@ -678,14 +696,16 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       {:ok, version} = Apiary.Processes.save(ctx.scope, ctx.work_item_workspace, document)
       version = Repo.get!(Apiary.Processes.Version, version.id)
 
+      on_version!(ctx, version)
+
       {1, _rows} =
         Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
           set: [
-            process_version_id: version.id,
             stage_id: build,
             stage_state: :escalated,
             stage_round: 1,
             stage_entry: 0,
+            stage_workflow: "",
             stage_entered_at: DateTime.utc_now()
           ]
         )
@@ -739,15 +759,17 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       document = %{"schema" => "qory.process/v1", "machine" => "default", "stages" => stages}
       {:ok, version} = Apiary.Processes.save(ctx.scope, ctx.work_item_workspace, document)
 
+      on_version!(ctx, version)
+
       slug = fn stage_id ->
         {1, _rows} =
           Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
             set: [
-              process_version_id: version.id,
               stage_id: stage_id,
               stage_state: :at_gate,
               stage_round: 0,
-              stage_entry: 0
+              stage_entry: 0,
+              stage_workflow: ""
             ]
           )
 
@@ -786,7 +808,13 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
     test "a work item the stage runner has not placed has the run's stage id alone", ctx do
       {1, _rows} =
         Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
-          set: [stage_id: nil, stage_state: nil, stage_round: nil, stage_entry: nil]
+          set: [
+            stage_id: nil,
+            stage_state: nil,
+            stage_round: nil,
+            stage_entry: nil,
+            stage_workflow: nil
+          ]
         )
 
       body = json_response(read(ctx, "/work-item"), 200)
@@ -3059,7 +3087,13 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
 
       {1, _rows} =
         Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
-          set: [stage_id: nil, stage_state: nil, stage_round: nil, stage_entry: nil]
+          set: [
+            stage_id: nil,
+            stage_state: nil,
+            stage_round: nil,
+            stage_entry: nil,
+            stage_workflow: nil
+          ]
         )
 
       refute Apiary.Artifacts.exists?(ctx.work_item, @explore, "proposal")
@@ -3880,11 +3914,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
           | "stages" => [explore | rest]
         })
 
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
-          set: [process_version_id: version.id]
-        )
-
+      on_version!(ctx, version)
       place!(ctx)
 
       outputs = fn ->
@@ -4265,12 +4295,6 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       {1, _rows} =
         Repo.update_all(from(r in DispatchRun, where: r.id == ^ctx.dispatch_run.id),
           set: [process_version_id: version.id, stage_id: @explore]
-        )
-
-      # The gate is the one of the work item's version.
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
-          set: [process_version_id: version.id]
         )
     end
 
@@ -4808,7 +4832,7 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
 
     # A process version of the work item's workspace whose stages are `stages`, each
     # `{id, name, output types}`; `criteria_locked/3` reads `stage.criteria_locked` with
-    # the work item in one of its stages, or in none for nil.
+    # the run on that version, and the work item in one of its stages, or in none for nil.
     defp process!(ctx, stages) do
       gate = %{"kind" => "person", "approvers" => "members"}
 
@@ -4835,12 +4859,14 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
     defp criteria_locked(ctx, version, stage_id) do
       placed =
         if stage_id,
-          do: [stage_state: :running, stage_round: 1, stage_entry: 0],
-          else: [stage_state: nil, stage_round: nil, stage_entry: nil]
+          do: [stage_state: :running, stage_round: 1, stage_entry: 0, stage_workflow: ""],
+          else: [stage_state: nil, stage_round: nil, stage_entry: nil, stage_workflow: nil]
+
+      on_version!(ctx, version)
 
       {1, _rows} =
         Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
-          set: [process_version_id: version.id, stage_id: stage_id] ++ placed
+          set: [stage_id: stage_id] ++ placed
         )
 
       json_response(read(ctx, "/work-item"), 200)["stage"]["criteria_locked"]
@@ -4859,9 +4885,9 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert criteria_locked(ctx, version, @build) == true
     end
 
-    test "follows the work item's process version, not the workspace's current one", ctx do
-      # The work item stays on the version where Shape writes the criteria; the current
-      # version moves the writer to Build.
+    test "follows the run's process version, not the workspace's current one", ctx do
+      # The run stays on the version where Shape writes the criteria; the current version
+      # moves the writer to Build.
       older =
         process!(ctx, [
           {@explore, "Explore", ["proposal"]},

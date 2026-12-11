@@ -12,14 +12,20 @@ defmodule Apiary.Dispatches.HarnessReads do
   # its first lock and its commit. A base at a full commit id needs no read.
   # A successful read is kept for that claim alone: the next claim reads again.
   #
-  # **A run of a process version.** A run with a process version (`process_version_id`)
-  # composes the harness commit that version was made from, or the nearest version it was
-  # based on that has one (`Apiary.Processes.harness_template/1`), with no read: a base
-  # of the Qory harness with no version or on a branch, and a base of a harness
-  # repository on a branch, where the record is of that harness (`source` `qory` and the
-  # Qory harness's address as its `git`, else `repository` with the base's `git`). A base
-  # at a tag or a commit, a record of another harness or of an address the instance set
-  # before, and a run with no such record, are read as below.
+  # **The newest commit.** The Qory harness, the built-in harness and a harness repository
+  # on a branch are read live, the first two from their public repository, a harness
+  # repository as a run's walk reads it (`Apiary.Harnesses.Walk.base_commit/3`). A base at a
+  # tag or a commit is at the commit its pin records. A run of a harness repository whose
+  # branch moved since its walk has its harness walked again
+  # (`Apiary.Harnesses.WalkJob.queue_again/2`), and a later claim takes it. A run of a
+  # trial saved from the harness is at the commit the trial came from (`trial_commit/2`).
+  #
+  # **The process first.** Before the transaction, `prefetch/3` also saves the harness's
+  # process as a version of each workspace that keeps its process at the latest, where
+  # the branch moved (`Apiary.Processes.HarnessUpdate.follow_head/3`), and renews each
+  # run it may take that waits on a version that is past (`Apiary.Stages.renew_run/1`).
+  # So a run starts under the newest process, and a run of a process that fails its
+  # checks starts at the newest commit under the version that passed.
   #
   # **A failed read.**
   #
@@ -35,6 +41,10 @@ defmodule Apiary.Dispatches.HarnessReads do
   #     `no_calls`): the claim's limit, not the host's. The run stays queued, with no
   #     failure recorded;
   #   * any other failure: the run ends at once;
+  #   * a harness repository's read that failed: a run whose harness was walked in the last
+  #     10 minutes starts at that walk's commit. An older walk is made again, after 10
+  #     minutes of failures that may pass, and at once after any other: the run starts at
+  #     its commit, or ends with the walk's own reason;
   #   * a run whose walk the claim did not read before its transaction, queued since:
   #     the run stays queued for the next claim, with no failure recorded.
   #
@@ -54,16 +64,29 @@ defmodule Apiary.Dispatches.HarnessReads do
   import Ecto.Query
 
   alias Apiary.Dispatches.DispatchRun
-  alias Apiary.Harnesses.{PublicGit, Qory, RunHarness}
+  alias Apiary.Harnesses.{PublicGit, Qory, RunHarness, Walk, WalkJob}
+  alias Apiary.Organisations.{Organisation, Workspace}
+  alias Apiary.Processes.{HarnessUpdate, Version}
   alias Apiary.{Processes, Repo}
+  alias Apiary.WorkItems.WorkItem
+
+  require Logger
 
   @read_ms 10_000
   @read_requests 32
   @wait_seconds 600
   @again_seconds 30
 
-  @typedoc "What `prefetch/3` read: the result of each address and ref it resolved."
-  @type reads :: %{optional({String.t(), Qory.ref()}) => {:ok, String.t()} | {:error, term}}
+  @typedoc """
+  What `prefetch/3` read: the commit of each address and ref it resolved, and of each base
+  of a harness repository, for its organisation; and, for a workspace, the record of its
+  harness's newest commit (`Apiary.Processes.HarnessUpdate.head_record/3`), or `:late`.
+  """
+  @type reads :: %{
+          optional({String.t(), Qory.ref()} | {:repository, Ecto.UUID.t(), map}) =>
+            {:ok, String.t()} | {:error, term} | {:failed, map} | {:retry, map},
+          optional({:record, Ecto.UUID.t()}) => map | :late
+        }
 
   @typedoc """
   What a claim does with a run's harness: `:none`, no live read for its walk; `{:ok,
@@ -78,43 +101,120 @@ defmodule Apiary.Dispatches.HarnessReads do
   # them, read without a lock and before the claim's transaction, at `now`.
   @spec prefetch(Ecto.Query.t(), pos_integer, DateTime.t()) :: reads
   def prefetch(query, max, now) do
+    waiting = exclude(exclude(query, :lock), :limit)
+    renew_stale(waiting, max)
+
     walks =
       Repo.all(
-        from [run: r] in exclude(exclude(query, :lock), :limit),
+        from [run: r] in waiting,
           join: h in RunHarness,
           on: h.dispatch_run_id == r.id,
           where: h.state == :resolved and h.origin in [:setting, :builtin],
           limit: ^max,
-          select: {h, r.process_version_id}
+          select: {h, r}
       )
 
-    templates =
-      for {_walk, id} <- walks, uniq: true, into: %{}, do: {id, Processes.harness_template(id)}
-
     pairs =
-      walks
-      |> Enum.flat_map(fn {walk, version_id} ->
-        case read_of(walk, Map.fetch!(templates, version_id)) do
-          {:read, pair} -> [{pair, walk}]
-          _none -> []
-        end
-      end)
+      for {walk, run} <- walks,
+          {:read, pair} <- [read_of(walk, run)],
+          do: {pair, walk, run.workspace_id}
+
+    reads =
+      pairs
       |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
       |> Enum.reject(fn {_pair, walks} -> Enum.all?(walks, &failed_lately?(&1, now)) end)
       |> Enum.map(&elem(&1, 0))
+      |> read_all()
 
-    case pairs do
-      [] ->
-        %{}
+    Map.merge(reads, follow(pairs, reads))
+  end
 
-      pairs ->
-        PublicGit.session(
-          Qory.budget(read_env(:read_ms, @read_ms), read_env(:read_requests, @read_requests)),
-          fn ->
-            Map.new(pairs, fn {git, ref} = pair -> {pair, Qory.resolve(git, ref)} end)
-          end
-        )
+  # Each run the claim may take that waits on a version that is past or dropped.
+  defp renew_stale(waiting, max) do
+    stale =
+      Repo.all(
+        from [run: r] in waiting,
+          join: v in Version,
+          on: v.id == r.process_version_id,
+          where: v.status in [:past, :dropped],
+          limit: ^max,
+          select: r.id
+      )
+
+    for id <- stale, do: logged("a run was not renewed run=#{id}", &Apiary.Stages.renew_run/1, id)
+  end
+
+  defp read_all([]), do: %{}
+
+  defp read_all(pairs) do
+    ms = read_env(:read_ms, @read_ms)
+    deadline = System.monotonic_time(:millisecond) + ms
+
+    {repositories, public} = Enum.split_with(pairs, &match?({:repository, _, _}, &1))
+
+    public =
+      PublicGit.session(Qory.budget(ms, read_env(:read_requests, @read_requests)), fn ->
+        Map.new(public, fn {git, ref} = pair -> {pair, Qory.resolve(git, ref)} end)
+      end)
+
+    # A repository past the claim's time is not read: its runs wait for a later claim.
+    # In any order, so a slow one does not take the time of the same others each time.
+    for {:repository, organisation_id, base} = pair <- Enum.shuffle(repositories),
+        left = deadline - System.monotonic_time(:millisecond),
+        left > 0,
+        into: public do
+      read = &Walk.base_commit(%Organisation{id: &1}, base, time_limit: left)
+      words = "a harness was not read organisation=#{organisation_id}"
+      {pair, logged(words, read, organisation_id) || {:retry, %{}}}
     end
+  end
+
+  # Takes the workspaces of `pairs` to the commits `reads` has, once each. A failure is a
+  # line in the log: the workspace's runs start under the version it has. The records of
+  # the commits that the workspaces' versions did not come from then, by workspace. A
+  # workspace past the time of one claim's reads is `:late`: its runs wait for a later claim.
+  defp follow(pairs, reads) do
+    deadline = System.monotonic_time(:millisecond) + read_env(:read_ms, @read_ms)
+
+    heads =
+      for {pair, walk, workspace_id} <- pairs,
+          {:ok, commit} <- [Map.get(reads, pair)],
+          uniq: true,
+          do: {workspace_id, walk.document["extends"]["git"], commit}
+
+    for {workspace_id, git, commit} <- heads,
+        %Workspace{} = workspace <- [Repo.get(Workspace, workspace_id)],
+        record = followed(workspace, git, commit, deadline),
+        into: %{},
+        do: {{:record, workspace_id}, record}
+  end
+
+  defp followed(workspace, git, commit, deadline) do
+    if System.monotonic_time(:millisecond) < deadline do
+      logged(
+        "the harness was not read workspace=#{workspace.id}",
+        fn workspace ->
+          :ok = HarnessUpdate.follow_head(workspace, git, commit)
+          HarnessUpdate.head_record(workspace, git, commit)
+        end,
+        workspace
+      )
+    else
+      :late
+    end
+  end
+
+  # `fun` of `arg`; nil where it raises, with one line in the log, `words` first.
+  defp logged(words, fun, arg) do
+    fun.(arg)
+  rescue
+    exception ->
+      Logger.error(
+        "#{words} error=#{inspect(exception.__struct__)} " <>
+          "message=#{inspect(Exception.message(exception))}"
+      )
+
+      nil
   end
 
   @doc false
@@ -123,15 +223,113 @@ defmodule Apiary.Dispatches.HarnessReads do
   # that timed out, met the host's limit or a server error is recorded on the run's walk,
   # and a successful read clears it.
   @spec at_claim(DispatchRun.t(), reads, DateTime.t()) :: read
-  def at_claim(%DispatchRun{id: id, process_version_id: version_id}, reads, now) do
+  def at_claim(%DispatchRun{id: id} = run, reads, now) do
     walk =
       Repo.one(from h in RunHarness, where: h.dispatch_run_id == ^id and h.state == :resolved)
 
-    case walk && read_of(walk, Processes.harness_template(version_id)) do
+    ready? = not stale?(run) and reads[{:record, run.workspace_id}] != :late
+
+    case ready? && walk && read_of(walk, run) do
+      false -> :wait
+      {:read, {:repository, _, _} = pair} -> at_head(run, walk, Map.fetch(reads, pair), now)
       {:read, pair} -> decided(walk, Map.fetch(reads, pair), now)
       {:commit, commit} -> {:ok, commit}
       _none -> :none
     end
+  end
+
+  @doc false
+  # with_record/3 is `run`, which the claim takes with `read` (`at_claim/3`), with the
+  # record of the harness commit it composes kept on it, where its process version came
+  # from another commit (`Apiary.Processes.run_record/1`).
+  @spec with_record(DispatchRun.t(), read, reads) :: DispatchRun.t()
+  def with_record(%DispatchRun{id: id, workspace_id: workspace_id} = run, read, reads) do
+    record =
+      with %{"commit" => commit} = record <- Map.get(reads, {:record, workspace_id}),
+           true <- commit == composed(run, read),
+           true <- Processes.harness_template(run.process_version_id)["commit"] != commit do
+        record
+      else
+        _none -> nil
+      end
+
+    if record != run.harness_record do
+      {1, _rows} =
+        Repo.update_all(from(r in DispatchRun, where: r.id == ^id), set: [harness_record: record])
+    end
+
+    %{run | harness_record: record}
+  end
+
+  # The commit the run composes: the one read, else the one its walk's pin records.
+  defp composed(_run, {:ok, commit}), do: commit
+
+  defp composed(run, :none) do
+    case Repo.one(from h in RunHarness, where: h.dispatch_run_id == ^run.id) do
+      %RunHarness{document: %{"extends" => %{"git" => git} = base}, pins: pins} ->
+        Enum.find_value(pins, &(&1["git"] == git and &1["ref"] == base["ref"] and &1["at"]))
+
+      _none ->
+        nil
+    end
+  end
+
+  defp composed(_run, _failed), do: nil
+
+  # Whether the run waits on a version that is past or dropped, which became so after
+  # `prefetch/3` renewed the claim's runs.
+  defp stale?(%DispatchRun{process_version_id: nil}), do: false
+
+  defp stale?(%DispatchRun{process_version_id: id}),
+    do: Repo.exists?(from v in Version, where: v.id == ^id and v.status in [:past, :dropped])
+
+  # A run of a harness repository: its walk's pin, where that is the branch's newest
+  # commit; else its harness is walked again.
+  defp at_head(run, walk, read, now) do
+    case read do
+      {:ok, {:ok, commit}} ->
+        base = walk.document["extends"]
+        if walk.read_failed_at, do: failed_at!(walk, read_failed_at: nil, updated_at: now)
+
+        if %{"git" => base["git"], "ref" => base["ref"], "at" => commit} in walk.pins,
+          do: :none,
+          else: walk_again(run)
+
+      {:ok, {:retry, _failure}} ->
+        unread(run, walk, now)
+
+      {:ok, {:failed, %{failure: failure}}}
+      when failure in [:rate_limited, :fetch_failed, :adapter_failed] ->
+        unread(run, walk, now)
+
+      {:ok, {:failed, _failure}} ->
+        if walked_lately?(walk, now), do: :none, else: walk_again(run)
+
+      :error ->
+        :wait
+    end
+  end
+
+  # A walk of the last 10 minutes read the repository: where the claim's read fails, the
+  # run starts at the commit of the walk's pin, so a read that always fails holds no run.
+  defp walked_lately?(walk, now), do: DateTime.diff(now, walk.inserted_at) < @wait_seconds
+
+  # A read that a later one can pass. A run whose walk is older waits, and is walked again
+  # once the reads still fail after 10 minutes.
+  defp unread(run, walk, now) do
+    failed = {:error, {:unreadable, {:unreachable, PublicGit.request_seconds()}, nil}}
+
+    cond do
+      walked_lately?(walk, now) -> :none
+      decided(walk, {:ok, failed}, now) == :wait -> :wait
+      true -> walk_again(run)
+    end
+  end
+
+  defp walk_again(run) do
+    target = Repo.one!(from w in WorkItem, where: w.id == ^run.work_item_id)
+    {:ok, _row} = WalkJob.queue_again(run, WorkItem.target(target))
+    :wait
   end
 
   defp decided(walk, {:ok, {:ok, commit}}, now) do
@@ -180,52 +378,30 @@ defmodule Apiary.Dispatches.HarnessReads do
   defp failed_lately?(%RunHarness{updated_at: at}, now),
     do: DateTime.diff(now, at) < @again_seconds
 
-  @doc false
-  # version_commit/2 is `{:ok, commit}` where the run `run` composes the commit of
-  # `template`, the harness record of its process version
-  # (`Apiary.Processes.harness_template/1`): its walk's base follows a branch of the
-  # harness that `template` is of (`process_commit/4`), from a harness setting. `:none` for
-  # a base at a tag or a commit, a record of another harness, a walk from a file or of the
-  # built-in harness, and a run with no resolved walk: the claim may have read another
-  # commit for those.
-  @spec version_commit(DispatchRun.t(), map | nil) :: {:ok, String.t()} | :none
-  def version_commit(%DispatchRun{id: id}, template) do
-    walk =
-      Repo.one(from h in RunHarness, where: h.dispatch_run_id == ^id and h.state == :resolved)
-
-    with %RunHarness{origin: :setting, document: %{"extends" => %{"git" => git} = base}} <- walk,
-         commit when is_binary(commit) <-
-           process_commit(walk, git, base["ref"] || Qory.default_branch(), template) do
-      {:ok, commit}
-    else
-      _none -> :none
-    end
-  end
-
-  # What a claim reads for `walk`, of a run whose process version has the harness record
-  # `template` (nil for none): `{:commit, commit}` for a base that follows a branch of the
-  # harness `template` records (the moduledoc), with that record's commit;
-  # `{:read, {git, ref}}` for a base of the built-in harness, or of the Qory harness at a
-  # branch or a tag; `{:commit, commit}` for one at a full commit id; `:none` for any
-  # other walk, whose base is at the commit its pin records.
-  # shortcut: a run whose base is at a tag or a commit composes a commit other than the
-  # one whose schema of type settings the save of its process checked
+  # What a claim reads for `walk`, of `run`: `{:read, pair}`, with the key of its read in
+  # `reads`, for a base of the built-in harness, of the Qory harness at a branch or a tag,
+  # or of a harness repository on a branch; `{:commit, commit}` for one of the Qory harness
+  # at a full commit id, and for a trial saved from the harness (`trial_commit/2`); `:none`
+  # for any other walk, whose base is at the commit its pin records.
+  # shortcut: a run composes the newest commit, which can be another one than the commit
+  # whose schema of type settings the save of its process checked
   # (`Apiary.Processes.check_type_settings/2`), and qory checks no run's type settings
   # against a schema; replace when a run's type settings are checked against the schema of
   # the commit it composes.
   defp read_of(
          %RunHarness{origin: origin, document: %{"extends" => %{"git" => git} = base}} = walk,
-         template
+         run
        )
        when origin in [:setting, :builtin] do
     ref = base["ref"] || Qory.default_branch()
+    branch? = walk.ref_kind in [:branch, nil] and not Qory.commit?(ref)
 
     cond do
-      commit = origin == :setting and process_commit(walk, git, ref, template) ->
+      commit = origin == :setting and branch? and trial_commit(run, git) ->
         {:commit, commit}
 
       origin == :setting and git != Qory.git() ->
-        :none
+        if branch?, do: {:read, {:repository, run.organisation_id, base}}, else: :none
 
       Qory.commit?(ref) ->
         {:commit, ref}
@@ -241,26 +417,18 @@ defmodule Apiary.Dispatches.HarnessReads do
     end
   end
 
-  defp read_of(_walk, _template), do: :none
+  defp read_of(_walk, _run), do: :none
 
-  # The commit of `template` where the walk's base, at `git` and `ref`, follows a branch of
-  # the harness `template` records; else nil.
-  defp process_commit(walk, git, ref, %{"commit" => commit} = template) do
-    qory? = git == Qory.git()
-
-    following? =
-      not Qory.commit?(ref) and
-        (walk.ref_kind == :branch or (qory? and is_nil(walk.ref_kind)))
-
-    same? =
-      if qory?,
-        do: template["source"] == "qory" and template["git"] == git,
-        else: template["source"] == "repository" and template["git"] == git
-
-    if following? and same? and Qory.commit?(commit), do: commit
+  # The commit that the trial `run` is of was saved from, of the harness at `git`; nil for
+  # a run of no trial, and for a trial of edits, which takes the newest commit.
+  defp trial_commit(%DispatchRun{process_version_id: id}, git) when is_binary(id) do
+    case Repo.get(Version, id) do
+      %Version{status: :trial, template: %{"commit" => commit, "git" => ^git}} -> commit
+      _none -> nil
+    end
   end
 
-  defp process_commit(_walk, _git, _ref, _template), do: nil
+  defp trial_commit(_run, _git), do: nil
 
   defp read_env(key, default) do
     :apiary

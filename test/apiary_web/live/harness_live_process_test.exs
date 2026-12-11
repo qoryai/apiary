@@ -141,7 +141,7 @@ defmodule ApiaryWeb.HarnessLiveProcessTest do
       assert has_element?(view, "#workflow-stages-link", "Open Workflows")
 
       assert text(view, "#harness-about-versions") ==
-               "A run uses the commit its process version came from. Keep the process at the latest moves that commit at each new commit on the branch. A fixed version uses that tag or commit."
+               "Each run uses the newest version of the harness, or the fixed version you choose."
     end
 
     test "the switch turns off and on again", ctx do
@@ -210,16 +210,12 @@ defmodule ApiaryWeb.HarnessLiveProcessTest do
       # No line was removed, so the hint on removed lines does not show.
       refute has_element?(view, "#harness-update-removed")
 
-      assert text(view, "#harness-update-stay") ==
-               "Work items in progress stay on version 2. Work items taken in after the save follow version 3."
-
       assert text(view, "#harness-update-switch") ==
                "Save also turns Keep the process at the latest on again."
 
       view |> element("#harness-update-save") |> render_click()
 
-      assert text(view, "#harness-update-notice") ==
-               "Saved as version 3. Work items taken in from now on use it."
+      assert text(view, "#harness-update-notice") == "Saved as version 3."
 
       refute has_element?(view, "#harness-update-diff")
       refute has_element?(view, "#harness-stopped")
@@ -469,8 +465,7 @@ defmodule ApiaryWeb.HarnessLiveProcessTest do
 
       view |> element("#harness-update-try") |> render_click()
 
-      assert text(view, "#harness-update-notice") ==
-               "Saved as version 3, a trial. Assign work items to it on the Workflows page."
+      assert text(view, "#harness-update-notice") == "Saved as version 3, a trial."
 
       assert Processes.current(ctx.scope.workspace).number == 2
       assert keep(ctx.scope) == false
@@ -587,6 +582,8 @@ defmodule ApiaryWeb.HarnessLiveProcessTest do
         }
       )
       |> Repo.update!()
+
+      {:ok, _workspace} = HarnessUpdate.set_keep_latest(scope, scope.workspace, false)
 
       %{git: git, repository: repository}
     end

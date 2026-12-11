@@ -390,6 +390,26 @@ defmodule Apiary.Harnesses.Walk do
     end)
   end
 
+  @doc false
+  # base_commit/3 is the commit the branch of `base`, a harness source `%{"git", "ref"}`,
+  # is at for `organisation`, read as `pin_base/3` reads it, with the same `opts` and
+  # results, and none of the base's files checked.
+  @spec base_commit(Organisation.t(), map, keyword) ::
+          {:ok, String.t()} | {:failed, failure} | {:retry, failure}
+  def base_commit(
+        %Organisation{} = organisation,
+        %{"git" => git, "ref" => ref} = base,
+        opts \\ []
+      ) do
+    within(opts, "", fn ->
+      [{source, location} | _] = base |> remote(:base, nil) |> authorise(organisation)
+      pin(source, location)
+
+      at = Map.get(get(:pins), {git, ref})
+      if commit?(at), do: at, else: fail(:invalid, Document.shown(git), rule("version", ref: ref))
+    end)
+  end
+
   # `fun` with the walk's state, for a run of `workflow`: `{:ok, result}`, or the failure
   # it threw.
   defp within(opts, workflow, fun) do

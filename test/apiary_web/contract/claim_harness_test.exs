@@ -64,7 +64,7 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
     def resolve(url, _roots), do: {:error, {:not_vendored, url}}
   end
 
-  @document "extends: {git: https://code.example.com/team/stacks, ref: main, path: core}\n"
+  @document "extends: {git: https://code.example.com/team/stacks, ref: v2.4.0, path: core}\n"
   @version "0123456789abcdef0123456789abcdef01234567"
 
   setup do
@@ -150,13 +150,14 @@ defmodule ApiaryWeb.Contract.ClaimHarnessTest do
     documents
   end
 
-  # A work item's explore run, queued, its harness walk resolved with `walk`.
+  # A work item's explore run, queued, its harness walk resolved with `walk`, its harness
+  # at a tag, which a claim does not read.
   defp explore!(ctx, walk, attrs \\ %{}) do
     work_item =
       work_item_fixture(ctx.scope, Map.merge(%{target_system: "tickets.example.com"}, attrs))
 
     {:ok, run} = Repo.transact(fn -> Dispatches.queue(work_item, 1) end)
-    walk_resolved!(run, walk)
+    walk_resolved!(run, [ref_kind: :tag] ++ walk)
     work_item
   end
 

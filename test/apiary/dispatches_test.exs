@@ -176,7 +176,7 @@ defmodule Apiary.DispatchesTest do
       # by the rounds of the stage's loop; this work item is one it did not place. Its next
       # run has the workflow of the workspace's stack row, or ends when it is queued.
       Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-        set: [process_version_id: nil, stage_id: nil, stage_state: nil]
+        set: [stage_id: nil, stage_state: nil]
       )
 
       {:ok, _stack} =

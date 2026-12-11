@@ -152,14 +152,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   organisation's owners and admins in a workspace that an operator operates is to ask the
   operator. With the flag off, the link shows. The change and the delete are refused on
   the server too. A type that an older process version in use marks `deliver` stays
-  locked. A run cannot withdraw a name of a type that its process version or the work
-  item's marks `deliver`: the run API returns `422` `type_not_withdrawable`. No version
-  saved earlier is changed: a version saved before this change has `submit` and no
-  delivered entries in its template record, so it locks no type. A type is locked only
-  by a version saved later from a template whose entry of that type has `deliver`. A
-  run's version of a delivered type is checked against the `json_schema` of the type's
-  entry in the record of the run's process version, not against the workspace's type, so
-  two runs on two process versions each use their version's schema.
+  locked. A run cannot withdraw a name of a type that its harness or the workspace's
+  current process version marks `deliver`: the run API returns `422`
+  `type_not_withdrawable`. No version saved earlier is changed: a version saved before
+  this change has `submit` and no delivered entries in its template record, so it locks
+  no type. A type is locked only by a version saved later from a template whose entry of
+  that type has `deliver`. A run's version of a delivered type is checked against the
+  `json_schema` of the type's entry in the run's harness, not against the workspace's
+  type, so two runs on two harness versions each use their version's schema.
 - The JSON Schema of a custom structured type may refer to the primitives of the harness,
   `https://qory.dev/contracts/harness/v1/primitives.schema.json#/$defs/<name>`, as the
   type `pull-request` of the Qory harness does. Qory Apiary keeps a copy of qory's
@@ -498,11 +498,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   model choice." Whoever may not change model choices sees the fields disabled and no button.
   This needs the features `factory` and `secrets`.
 - A workflow's model choice and time limit in a workspace are deleted when neither the
-  workspace's current process version nor the version of an open work item has the
-  workflow, and no run of the workflow is left that has not ended. A save of the process,
-  a trial made current or dropped, and a work item moved to another version delete them
-  at once; a work item closed or undone, and a run that ends, delete them right after.
-  So an open work item on an older version keeps them until it closes, and a queued run
+  workspace's current process version nor a trial has the workflow, and no run of the
+  workflow is left that has not ended. A save of the process and a trial made current or
+  dropped delete them at once; a run that ends deletes them right after. So a running run
   keeps its workflow's model choice and time limit until it ends. Each delete is in the
   audit trail, with the cause `workflow_not_in_use`. A model provider that only such a
   choice used can be deleted, and the choice goes with it. A save checks what is kept
@@ -988,9 +986,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - With this feature on, the Harness page shows the commit in use and the process version
   under **Version**, and “main is now at 4960195” where the branch the harness follows
   is at another commit. For a harness that follows a branch, it has the switch **Keep
-  the process at the latest**: on by default for the Qory harness, and off by default
-  for a harness repository and for a workspace whose first process version is a version
-  of its workspace type that an instance admin saved. With the switch on, each new
+  the process at the latest**: on by default, and off by default for a workspace whose
+  first process version is a version of its workspace type that an instance admin saved.
+  With the switch on, each new
   commit on that branch is saved as a new version of the stages. Edits saved on the
   Workflows page turn the switch off.
 - **Update from harness** on the Harness page compares the current version of the
@@ -998,15 +996,26 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   the artifact types it adds and a changed stack. **Save** saves it as the current
   version, copies the stack and turns the switch on again. **Try first** saves it as a
   trial with the artifact types, and copies no stack; making that trial current copies
-  the stack and turns the switch on. Work items in progress stay on their version.
+  the stack and turns the switch on.
   Where the process came from another harness, the comparison takes the one template
   of the workspace's type that the harness repository has.
-- A run on a harness that follows a branch composes the commit its process version
-  came from. The Workflows page lists and checks the workflows at that commit, so a
-  workflow that the branch adds is listed after Update from harness saves it.
-  Before, a run on the Qory harness composed the commit `main` was at when a machine
-  claimed the run, and a run on a harness repository the commit read when the run was
-  queued.
+- A work item is always in its workspace's current process. A save, a version made
+  current and an update from the harness apply to every open work item at once: it keeps
+  its stage, approvals, outputs, rounds and track, and its next run uses the newest
+  process. A waiting run moves to it too. A run that a machine has finishes with what it
+  started with, and its page's Details show the version of its process. Where an update
+  removes the stage a work item is in, the work item reads
+  “Its stage was removed. Move it to another stage.”
+- A run on a harness that follows a branch uses the branch's newest commit, read when a
+  machine claims the run, also where the workspace's process is fixed. For a workspace
+  with **Keep the process at the latest** on, that commit's process is saved first. A
+  harness fixed to a tag or a commit stays there. The Workflows page lists the workflows
+  of the newest commit. Where a harness repository cannot be read then, the run starts at
+  the commit read in the 10 minutes before.
+- While a workspace has a trial process version, the dialog that starts a run has the
+  field **Process version**, for owners and admins: **Current** or **Trial 4**. The runs
+  that Qory Apiary starts after a trial run use the same trial, until a member starts a
+  run. This replaces the form that assigned work items to a trial.
 - Workflows › **Details** shows the harness with the commit the current version came
   from, and **Open Harness**. Its History lists a version saved from the harness as
   “Updated from main at 4960195”, with a person's name before it when a person saved
@@ -1427,10 +1436,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   harness in acme/tools:” and the rule, such as “it has no harness file and no harness is
   set”; and an error in Qory Apiary, with “Qory Apiary could not read acme/tools because
   of an error in Qory Apiary. Try again. If it repeats, tell an instance admin.” A run on
-  a branch uses the branch's newest commit: on the Qory harness, the commit when a machine
-  claims the run; on a harness repository, the commit when the run is queued. With the
-  `workflow_model` feature, a run on a branch uses the commit its process version came
-  from instead. A workspace
+  a branch uses the branch's newest commit when a machine claims the run. A workspace
   with no saved choice uses the Qory harness. Owners and admins choose. The test run
   keeps its built-in harness.
 - Under the choices, **Repositories** lists the workspace's repositories from
@@ -3349,9 +3355,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   A ref the repository does not have ends the run before it starts. If the read times
   out, finds no address or connection, or the host returns `429`, `500`, `502`, `503` or
   `504`, the run stays queued, and it ends if the reads still fail 10 minutes after the
-  first failure. A run on a harness repository runs at the commit Qory Apiary read when
-  the run was queued. With the `workflow_model` feature, a run on a branch composes the
-  commit its process version came from, with no read at claim.
+  first failure. A run on a harness repository's branch reads its newest commit at claim
+  too.
 - **Request machine** on a run's page shows “pool default” only for a run whose pool
   sent no offers in its claim. A run on a machine type shows the type and its spec.
 - A run's page shows the run's work item first on the line under the title, such as
@@ -3918,17 +3923,17 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- feature: factory, secrets -->
 - A run whose model provider refuses its sign-in stops, and the run that continues it
   starts only after the sign-in is renewed. Until then it starts on another free key, or
-  reads "Starts after <key> is signed in again." Before, it started at once with the
+  reads "Starts when <key> is valid." Before, it started at once with the
   refused sign-in and stopped again.
-- A run whose every model key the provider refused reads "Stopped · access refused", on
+- A run whose every model key the provider refused reads "Stopped · key not valid", on
   its page, in the lists of runs, on the work item's Explore tab and in the stage's list
   of runs, and counts as stopped, not as ended badly. No run continues it. Before, it
-  read Failed with "model key unauthorized". The work item's escalation reads "Access
-  was refused for <names>. Sign in again or set a new value.", with each key's label, or
+  read Failed with "model key unauthorized". The work item's escalation reads "Not
+  valid: <names>.", with each key's label, or
   its provider's name for a key without one, or "Access was refused." with no name to
   show. Before, it read "The run stopped: it ended without a result."
 - A queued run that waits for a sign-in whose provider rejected its token reads "Starts
-  after <key> is signed in again." Before, it read "Starts after <key> has a new value."
+  when <key> is valid." Before, it read "Starts after <key> has a new value."
 <!-- /feature -->
 
 <!-- feature: workflow_model -->
@@ -4052,16 +4057,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   in place when the panel beside the canvas is longer than the window: only the canvas and
   the panel scroll. Before, the window scrolled the page up and showed an empty area below.
 - A run's version of a custom structured type that the harness defines with a JSON Schema
-  is checked against the schema in the run's process version, as a delivered type's is.
-  After Update from harness changes that schema, work items taken in after it get the new
-  schema, and work items in progress keep the old one. Before, every run was checked
-  against the workspace's type, which Update from harness does not change, so a run's
-  version of the new shape was refused. On the Artifact types page such a type shows Set
-  by the harness and has no Edit and no Delete. A type made on that page is checked
-  against its row and can be edited, as before. Under the table, one line covers every
-  type the harness sets, with a link to Harness settings: "Set by the harness. To change
-  it, change the harness, then use Update from harness." Before, the page showed a line
-  for each such type.
+  is checked against the schema in the run's harness, as a delivered type's is. Before,
+  every run was checked against the workspace's type, which Update from harness does not
+  change, so a run's version of the new shape was refused. On the Artifact types page
+  such a type shows Set by the harness and has no Edit and no Delete. A type made on
+  that page is checked against its row and can be edited, as before. Under the table,
+  one line covers every type the harness sets, with a link to Harness settings: "Set by
+  the harness. To change it, change the harness, then use Update from harness." Before,
+  the page showed a line for each such type.
 - A version or a verdict that a session of a shared run sent, and that arrived after the
   run's next session started, has the workflow of the session that sent it.
 - A failed output check that starts a loop again counts as that loop's next round, so two
@@ -4435,6 +4438,15 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Migrations
 
+<!-- feature: workflow_model -->
+- `dispatch_runs` (20261211120100): a nullable column `harness_record`, what Qory Apiary
+  reads of the harness commit a run uses, where the run's process version came from
+  another commit. It changes no row.
+- `work_items` (20261211120000): the column `process_version_id` is dropped, so each open
+  work item is in its workspace's current process version. A nullable column
+  `stage_workflow`, the workflow the work item is at in its stage, is filled from the
+  version it had. Rolled back, every work item is in the current version.
+<!-- /feature -->
 - `model_key_logins` (20261210150000): a nullable column `renewal_asked_at`, when a
   run's gateway first asked to renew the sign-in after its provider returned 401. Nil
   for every sign-in there is. Rolled back, the column is dropped.
@@ -4922,11 +4934,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `bin/migrate`. Going back to the previous release keeps the versions, so its machines
   keep the workspace's policy.
 - `workspaces` (20261108140000): a nullable column `keep_process_latest`, the switch
-  Keep the process at the latest. Empty means on for the Qory harness and off for a
-  harness repository, and off where the first process version is a version of the
-  workspace type that an instance admin saved. The migration sets it off for each
-  workspace whose current process version a person saved, and for each workspace whose
-  first process version an instance admin saved, and changes no other row.
+  Keep the process at the latest. Empty means on, and off where the first process version
+  is a version of the workspace type that an instance admin saved. The migration sets it
+  off for each workspace whose current process version a person saved, and for each
+  workspace whose first process version an instance admin saved, and changes no other
+  row.
 - `dispatches` (20261108130000): a nullable column `late_machine_at`, the last time a
   machine showed up for a claim that takes none. It changes no row.
 - `runs` (20261108120100): an index in the order of the run list, `GET /v1/runs`, built

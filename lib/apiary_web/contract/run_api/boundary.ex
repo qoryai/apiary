@@ -122,17 +122,25 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
 
   ## Stages
 
-  @spec status(WorkItem.t()) :: map | nil
-  def status(work_item), do: Apiary.Stages.status(work_item)
+  # The stage of `work_item` as its run `dispatch_run` reads it, in the run's process
+  # version.
+  @spec status(WorkItem.t(), DispatchRun.t()) :: map | nil
+  def status(work_item, dispatch_run),
+    do: Apiary.Stages.status(work_item, nil, dispatch_run.process_version_id)
 
   # counted_verdict/1 is the work item's newest verdict that counts, with its files
   # (`Apiary.Stages.counted_verdict_version/1`).
   @spec counted_verdict(WorkItem.t()) :: map | nil
   def counted_verdict(work_item), do: Apiary.Stages.counted_verdict_version(work_item)
 
-  # The document of the process version the work item runs under.
-  @spec process_document(WorkItem.t()) :: map
-  def process_document(work_item), do: Apiary.Processes.version_for(work_item).document
+  # The document of the process version of `dispatch_run`, a run of `work_item`: the
+  # workspace's current one for a run with none.
+  @spec process_document(WorkItem.t(), DispatchRun.t()) :: map
+  def process_document(_work_item, %DispatchRun{process_version_id: id}) when is_binary(id),
+    do: Apiary.Processes.get_version!(id).document
+
+  def process_document(work_item, _dispatch_run),
+    do: Apiary.Processes.version_for(work_item).document
 
   # Whether the acceptance criteria are locked at the stage `stage_id` of `document`, the
   # work item's process document (`process_document/1`), as the work item page reads it
@@ -141,8 +149,9 @@ defmodule ApiaryWeb.Contract.RunApi.Boundary do
   def criteria_locked?(document, stage_id),
     do: Apiary.Stages.NoteCriteria.locked?(document, stage_id)
 
-  @spec inputs(WorkItem.t()) :: [map]
-  def inputs(work_item), do: Apiary.Stages.inputs(work_item)
+  @spec inputs(WorkItem.t(), DispatchRun.t()) :: [map]
+  def inputs(work_item, dispatch_run),
+    do: Apiary.Stages.inputs(work_item, dispatch_run.process_version_id)
 
   @spec artifact_index(WorkItem.t()) :: [map]
   def artifact_index(work_item), do: Apiary.Stages.artifact_index(work_item)

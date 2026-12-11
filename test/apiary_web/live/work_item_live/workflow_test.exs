@@ -261,9 +261,9 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
     )
   end
 
-  # Moves `work_item` to a trial version of the workspace's current one with 2 Explore
-  # rounds instead of 3; its queued run moves with it and keeps its stored `of`.
-  defp two_rounds!(scope, work_item) do
+  # Saves the workspace's current version with 2 Explore rounds instead of 3; a run that
+  # waits moves to it and keeps its stored `of`.
+  defp two_rounds!(scope) do
     document =
       explore_sequence(scope, fn sequence ->
         Enum.map(sequence, fn
@@ -272,9 +272,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         end)
       end)
 
-    {:ok, trial} = Processes.save(scope, scope.workspace, document, trial: true)
-    {:ok, work_item} = Processes.assign(scope, Repo.get!(WorkItem, work_item.id), trial)
-    work_item
+    save!(scope, document)
   end
 
   # A second take in after a first that used its 3 runs, each with no result: the page's
@@ -336,13 +334,24 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
     |> hd()
   end
 
+  # `work_item` in the stage `stage_id` of `version`, with the workflow at its place.
   defp place!(work_item, version, stage_id, state, fields \\ []) do
-    {1, _} =
-      Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-        set: [process_version_id: version.id, stage_id: stage_id, stage_state: state] ++ fields
-      )
-
+    row = from(w in WorkItem, where: w.id == ^work_item.id)
+    {1, _} = Repo.update_all(row, set: [stage_id: stage_id, stage_state: state] ++ fields)
+    placed = Repo.get!(WorkItem, work_item.id)
+    workflow = placed_workflow(Processes.stage(version, stage_id), placed)
+    {1, _} = Repo.update_all(row, set: [stage_workflow: workflow])
     Repo.get!(WorkItem, work_item.id)
+  end
+
+  # nil with no place, and where the place is a loop with no entry of its body.
+  defp placed_workflow(_stage, %WorkItem{stage_entry: nil}), do: nil
+
+  defp placed_workflow(stage, %WorkItem{stage_entry: entry, loop_entry: loop_entry}) do
+    case Apiary.Stages.Place.workflow(stage, {entry, loop_entry}) do
+      "" -> if entry >= length(stage["sequence"]), do: ""
+      workflow -> workflow
+    end
   end
 
   # A work item at Build in `state`, on a version with Build's inputs, sequence and
@@ -506,7 +515,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       organisation_id: work_item.organisation_id,
       workspace_id: work_item.workspace_id,
       work_item_id: work_item.id,
-      process_version_id: work_item.process_version_id,
+      process_version_id: Processes.version_for(work_item).id,
       stage_id: work_item.stage_id,
       round: work_item.stage_round,
       cause: cause,
@@ -771,11 +780,10 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
     test "the page reads no process version", %{conn: conn, scope: scope} do
       work_item = work_item_fixture(scope)
-      # A work item placed while the model was on still reads its version up to 3 times.
       {reads, view} = version_reads(conn, page(scope, work_item.number))
 
       assert reads == 0
-      assert %Ecto.Association.NotLoaded{} = loaded_version(view)
+      assert loaded_version(view) == nil
       assert has_element?(view, "#work-item-step")
     end
 
@@ -938,10 +946,10 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#work-item-step-state", "Running")
       refute render(view) =~ "Explore is running."
       assert has_element?(view, "#work-item-head-meta", "Explore is queued")
-      # No round, and the process version in Details; no runs list above the tabs.
+      # No round and no process version; no runs list above the tabs.
       refute render(view) =~ "Round "
       refute render(view) =~ "Process version"
-      assert has_element?(view, "#work-item-details-process", "Version 1")
+      refute has_element?(view, "#work-item-details-process")
       refute has_element?(view, "#work-item-runs-0")
       refute html =~ "explore-a-ticket · round"
 
@@ -958,10 +966,12 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       work_item = taken_in_fixture(scope)
       assert %DispatchRun{attempt: 1, of: 3} = newest_run(work_item)
 
-      two_rounds!(scope, work_item)
+      version = two_rounds!(scope)
+      assert %DispatchRun{of: 3, process_version_id: id} = newest_run(work_item)
+      assert id == version.id
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      # The runner stops after round 2 of the version the work item is on, whatever the
+      # The runner stops after round 2 of the current version, whatever the
       # stored run's limit is. Explore's card shows no round.
       refute has_element?(view, "#work-item-stage-round")
       assert has_element?(view, "#work-item-details-runs", "Attempt 1 is queued.")
@@ -993,7 +1003,9 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, _} = WorkItems.answer(scope, work_item, 1, @answers)
       assert %DispatchRun{attempt: 2, of: 3} = newest_run(work_item)
 
-      two_rounds!(scope, work_item)
+      version = two_rounds!(scope)
+      assert %DispatchRun{of: 3, process_version_id: id} = newest_run(work_item)
+      assert id == version.id
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       refute has_element?(view, "#work-item-stage-round")
@@ -2927,7 +2939,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       {1, _rows} =
         Repo.update_all(
-          from(v in Processes.Version, where: v.id == ^work_item.process_version_id),
+          from(v in Processes.Version, where: v.id == ^Processes.version_for(work_item).id),
           set: [template: template]
         )
 
@@ -3254,7 +3266,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
           end)
         end)
 
-      {:ok, _work_item} = Processes.assign(scope, work_item, save!(scope, required))
+      save!(scope, required)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert has_element?(
@@ -3311,7 +3323,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       # A version whose Verify requires a walkthrough; the work item keeps its gate.
       walkthrough = [%{"type" => "walkthrough", "required" => true}]
-      {:ok, _work_item} = Processes.assign(scope, work_item, verify.(walkthrough))
+      verify.(walkthrough)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
       refute has_element?(view, "#work-item-stage-gate-approve")
 
@@ -3379,12 +3391,8 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       explore = page(scope, work_item.number) <> "/explore"
       {:ok, reply, _html} = live(approver, explore <> "?reply=c1")
 
-      # The work item moves to a version whose Explore lists another member.
-      version = list_explore_approvers!(scope, [scope.user.id])
-
-      Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-        set: [process_version_id: version.id]
-      )
+      # A new version becomes current, whose Explore lists another member.
+      list_explore_approvers!(scope, [scope.user.id])
 
       reply
       |> element("#work-item-review-page-form")
@@ -3820,14 +3828,10 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, row)
     end
 
-    test "a work item with no process version follows the current version's approvers",
+    test "a work item follows the approvers of a version made current since it got there",
          %{scope: scope} do
+      explore_gate_fixture(scope)
       listed = explore_gate_listing(scope)
-      work_item = explore_gate_fixture(scope)
-
-      Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-        set: [process_version_id: nil]
-      )
 
       assert WorkItems.count_waiting_on(listed) == 1
       assert WorkItems.count_waiting_on(scope) == 0
@@ -3980,11 +3984,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#work-item-explore-gate-send")
 
       # The member is taken off the approver list after the page read the work item.
-      version = list_explore_approvers!(scope, [scope.user.id])
-
-      Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-        set: [process_version_id: version.id]
-      )
+      list_explore_approvers!(scope, [scope.user.id])
 
       view
       |> element("#work-item-explore-gate")
@@ -4633,8 +4633,9 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         {:ok, ["implement", "capture-demo", "fix-demo-findings"]}
       )
 
-      version = Repo.get!(Apiary.Processes.Version, work_item.process_version_id)
-      place!(work_item, version, @release, :waiting_workflow, stage_round: 1)
+      place!(work_item, Processes.version_for(work_item), @release, :waiting_workflow,
+        stage_round: 1
+      )
 
       render_hook(view, "stage_check", %{"number" => "#{work_item.number}", "seen" => @build})
       render_async(view)
@@ -5811,7 +5812,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
           organisation_id: work_item.organisation_id,
           workspace_id: work_item.workspace_id,
           work_item_id: work_item.id,
-          process_version_id: work_item.process_version_id,
+          process_version_id: Processes.version_for(work_item).id,
           stage_id: stage_id,
           take_in: work_item.take_in,
           round: 1,
@@ -5920,7 +5921,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       escalate_again = fn ->
         work_item
         |> Repo.reload!()
-        |> place!(%{id: work_item.process_version_id}, @build, :escalated)
+        |> place!(Processes.version_for(work_item), @build, :escalated)
         |> escalate!(:escalate, [
           %{"text" => "A server check still fails.", "action" => "run_again"}
         ])
@@ -6724,7 +6725,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       :ok = Apiary.ModelKeys.reject([key], [%{credential: "model-1", at: now}], now)
 
       for {provider, sentence} <- [
-            {sign_ins, "Starts after Team sign-ins · dana@example.com is signed in again."},
+            {sign_ins, "Starts when Team sign-ins · dana@example.com is valid."},
             {keys, "Starts after Team keys · …6789 has a new value."}
           ] do
         work_item =
@@ -6891,8 +6892,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         "note" => ""
       })
 
-      assert notice(view) =~
-               "Choose a stage from the list. The stage you sent is not in the work item&#39;s process version."
+      assert notice(view) =~ ">Choose a stage from the list.<"
     end
 
     test "a work item closed before the click", %{conn: conn, scope: scope} do
@@ -7775,7 +7775,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         organisation_id: work_item.organisation_id,
         workspace_id: work_item.workspace_id,
         work_item_id: work_item.id,
-        process_version_id: work_item.process_version_id,
+        process_version_id: Processes.version_for(work_item).id,
         stage_id: @shape,
         round: 1,
         gaps: "The plan has no test step.",
@@ -7917,7 +7917,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         organisation_id: work_item.organisation_id,
         workspace_id: work_item.workspace_id,
         work_item_id: work_item.id,
-        process_version_id: work_item.process_version_id,
+        process_version_id: Processes.version_for(work_item).id,
         stage_id: @explore
       }
 
@@ -8145,7 +8145,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
           organisation_id: work_item.organisation_id,
           workspace_id: work_item.workspace_id,
           work_item_id: work_item.id,
-          process_version_id: work_item.process_version_id,
+          process_version_id: Processes.version_for(work_item).id,
           stage_id: stage_id,
           kind: :move,
           user_id: scope.user.id,
@@ -8492,7 +8492,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, row, "ended without a verdict")
     end
 
-    test "a run whose every model key was refused reads Stopped and access refused, with no pause line",
+    test "a run whose every model key was refused reads Stopped and key not valid, with no pause line",
          %{conn: conn, scope: scope} do
       work_item = shape_gate_on!(scope, [])
       {refused, _dispatch_run} = ended_run!(work_item, @shape, "failed")
@@ -8511,7 +8511,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       assert items |> Enum.drop_while(&(&1 != "Stopped")) |> Enum.take(2) == [
                "Stopped",
-               "access refused"
+               "key not valid"
              ]
 
       refute render(view) =~ "a problem in Qory"
@@ -8819,17 +8819,19 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
     # At Build of that process: attempt 1 ended with no result, and attempt 2 runs.
     defp no_explore_at_build!(scope) do
       taken_in = taken_in_fixture(scope)
-      version = save!(scope, no_explore_document())
-      work_item = place!(taken_in, version, @build, :running, stage_round: 1, stage_entry: 1)
-      assert Stages.explore_stage_id(work_item) == @shape
 
       first =
-        work_item
+        taken_in
         |> newest_run()
         |> Ecto.Changeset.change(stage_id: @build, workflow: "capture-demo", explore: false)
         |> Repo.update!()
 
-      {failed, _dispatch_run} = settled_run!(work_item, first, "failed")
+      # It ends before the save, which renews a run that waits.
+      {failed, _dispatch_run} = settled_run!(taken_in, first, "failed")
+
+      version = save!(scope, no_explore_document())
+      work_item = place!(taken_in, version, @build, :running, stage_round: 1, stage_entry: 1)
+      assert Stages.explore_stage_id(work_item) == @shape
 
       {running, _dispatch_run} =
         registered!(work_item, stage_run!(work_item, @build), :handed_over)
@@ -9739,7 +9741,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
             stage
         end)
 
-      {:ok, work_item} = Processes.assign(scope, work_item, save!(scope, required))
+      save!(scope, required)
       {:ok, view, _html} = live(conn, page(scope, work_item.number) <> "/explore")
       before = spend_runs(work_item)
       view |> element("#work-item-step-go", "Approve") |> render_click()

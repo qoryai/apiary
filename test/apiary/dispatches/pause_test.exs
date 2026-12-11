@@ -171,7 +171,7 @@ defmodule Apiary.Dispatches.PauseTest do
     assert %{reason: "model_key_switch", number: ^number} = pause = Pause.of_run(paused)
 
     assert pause |> ApiaryWeb.PauseWords.line(nil) |> ApiaryWeb.RichText.plain_text() ==
-             "Stopped · access refused · Continues in run #{number}"
+             "Stopped · key not valid · Continues in run #{number}"
 
     # The window ends Report.after_exit_seconds/0 after the end of the paused run.
     next = run_of(dispatch_run.work_item_id, 2)
@@ -211,7 +211,7 @@ defmodule Apiary.Dispatches.PauseTest do
            |> Pause.of_run()
            |> ApiaryWeb.PauseWords.line(nil)
            |> ApiaryWeb.RichText.plain_text() ==
-             "Stopped · access refused · Continues in run #{number}"
+             "Stopped · key not valid · Continues in run #{number}"
 
     assert {:ok, %{run: %DispatchRun{id: id}}} = walked_claim(ctx.key, next.report_wait_until)
     assert id == next.id

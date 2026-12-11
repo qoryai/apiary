@@ -47,7 +47,7 @@ defmodule Apiary.Stages.SwitchMigrationTest do
         Ecto.UUID.dump!(work_item.organisation_id),
         Ecto.UUID.dump!(work_item.workspace_id),
         Ecto.UUID.dump!(work_item.id),
-        Ecto.UUID.dump!(work_item.process_version_id),
+        Ecto.UUID.dump!(Apiary.Processes.version_for(work_item).id),
         resolution
       ]
     )

@@ -5089,7 +5089,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
       refute has_element?(lv, "#run-why", "Continues")
     end
 
-    test "a run paused as access was refused reads access refused",
+    test "a run paused as access was refused reads key not valid",
          %{conn: conn, scope: scope} do
       run =
         projected(scope, [
@@ -5101,7 +5101,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
         live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs/#{run.number}")
 
       assert has_element?(lv, "#run-state", "Stopped")
-      assert has_element?(lv, "#run-reason", "access refused")
+      assert has_element?(lv, "#run-reason", "key not valid")
       refute has_element?(lv, "#run-reason", "model key")
     end
 
@@ -5121,7 +5121,7 @@ defmodule ApiaryWeb.RunLive.ShowTest do
 
       assert has_element?(lv, "#run-state", "Stopped")
       refute has_element?(lv, "#run-state", "Failed")
-      assert has_element?(lv, "#run-reason", "access refused")
+      assert has_element?(lv, "#run-reason", "key not valid")
       refute has_element?(lv, "#run-reason", "model key")
       refute render(lv) =~ "Continues in run"
     end

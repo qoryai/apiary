@@ -824,9 +824,9 @@ defmodule Apiary.Stages.Runner do
   # declaration's (addition 10). nil where the position has no workflow entry.
   #
   # `workflow` is the workflow of a stage's run (`Apiary.Stages.run_workflow/1`), nil for
-  # any other run. `Apiary.Processes.assign/3` moves a waiting run to a version that may
-  # have another workflow at the run's position, or no entry. The level of that entry
-  # does not apply to the run, so its access level is `:read`.
+  # any other run. Where the stage has another workflow at the run's position, or no
+  # entry, the level of that entry does not apply to the run, so its access level is
+  # `:read`.
   @doc false
   @spec limits(map, position, map | nil, String.t() | nil) ::
           %{access: :read | :write_no_push | :write | nil} | nil

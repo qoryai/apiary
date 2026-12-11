@@ -3,8 +3,8 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
 
   @moduledoc """
   Fills an empty database with a workspace to walk the workflow model in a browser: the
-  Stages canvas with versions and a trial, and work items in five stage states:
-  `running`, `at_gate`, `waiting_inputs`, `waiting_workflow` and `escalated`. All of it
+  Stages canvas with versions and a trial, and work items in four stage states:
+  `running`, `at_gate`, `waiting_inputs` and `escalated`. All of it
   synthetic and neutral. A development tool: it stops in production.
 
       unset DATABASE_URL
@@ -33,7 +33,7 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
     * A read of Web shop's harness is recorded: the workflows the harness declares, among
       them `explore-a-ticket` and `shape-a-ticket`, and not Build's loop.
     * The adapter **Tracker** is made and connected for Acme, with the repository
-      `acme/web-shop` in Web shop and its tickets; Dana and Max take ten of them in.
+      `acme/web-shop` in Web shop and its tickets; Dana and Max take nine of them in.
       With `workflow_model` on, a take in enters Explore.
     * The node pool **preview-pool** and its key. A run needs a gateway to be
       claimed, and the preview has none: the task hands a waiting run over in the
@@ -41,8 +41,7 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
       posts its events under the pool's key (`Apiary.Runs.Ingest`), its start and its
       exit, as a gateway would. The exit ends the run as any exit does.
     * The work items, by their ticket:
-      * Save a basket for later: Explore running, its first run waiting for a machine,
-        on the trial version;
+      * Save a basket for later: Explore running, its first run waiting for a machine;
       * Checkout total ignores the voucher after a reload: Explore at its gate, with
         version 2 of its proposal, whose run replied to the comment Dana wrote on
         version 1 and closed it;
@@ -59,16 +58,12 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
         criteria and a mockup image that Shape's run made;
       * Remove the old promotion banner: acceptance criteria that Shape's run made,
         then Shape approved by Dana, Build at its gate;
-      * Record a demo of the new checkout: on version 2, acceptance criteria that Shape's
-        run made, then Shape approved by Dana, Build waiting for its workflows, which
-        the harness does not declare;
       * Show the size guide in German: Explore escalated, as a run that stopped. The
         harness file at the root of `acme/web-shop` has no skill for the workflow
         `explore-a-ticket`, so qory closed the run failed with the reason
         `workflow_not_in_harness`, which the run's page and the work item show with
         the workflow and that file.
-    * Last, Dana saves a trial version (Explore with a description) and assigns the first
-      work item to it.
+    * Last, Dana saves a trial version (Explore with a description).
 
   Running it again on the instance it filled adds nothing. The trial version, the fill's
   last step, marks a fill that finished; an Acme without it is a fill that stopped half
@@ -148,8 +143,6 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
      "The warehouse API has a date for each postcode; the page shows none."},
     {:approved, :dana, 108, "Remove the old promotion banner",
      "The autumn promotion ended; the banner code is still shipped."},
-    {:waiting_workflow, :dana, 109, "Record a demo of the new checkout",
-     "Sales asks for a short video of the three checkout steps."},
     {:workflow_missing, :max, 110, "Show the size guide in German",
      "The size guide on the product page is in English only."}
   ]
@@ -322,11 +315,11 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
     versions!(dana_scope)
 
     # A stage waits for a workflow only against a recorded read of the harness: with none,
-    # its run starts. Shape's run makes the outputs of three work items, so the harness
+    # its run starts. Shape's run makes the outputs of two work items, so the harness
     # must declare Shape's workflow.
     workspace = dana_scope.workspace
     chosen = Apiary.Stacks.Sources.chosen(workspace)
-    declared = Processes.qory_workflow_levels(chosen, workspace)
+    declared = Processes.qory_workflow_levels(chosen)
     :ok = Processes.record_declared(workspace, declared)
 
     unless Map.has_key?(declared, @shape_workflow) do
@@ -358,8 +351,7 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
         {what, number, drive!(what, ctx, work_item)}
       end
 
-    {:explore_running, _number, running} = List.keyfind(made, :explore_running, 0)
-    trial = trial!(dana_scope, running)
+    trial = trial!(dana_scope)
 
     summary(ctx, made, trial)
   end
@@ -527,15 +519,11 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
   defp stage_ids(document),
     do: Map.new(document["stages"], &{&1["name"], &1["id"]})
 
-  defp trial!(%Scope{workspace: workspace} = scope, %WorkItem{} = work_item) do
-    trial =
-      ok!(
-        Processes.save(scope, workspace, trial_document(workspace), trial: true),
-        "the trial version"
-      )
-
-    ok!(Processes.assign(scope, current(scope, work_item), trial), "the trial's work item")
-    trial
+  defp trial!(%Scope{workspace: workspace} = scope) do
+    ok!(
+      Processes.save(scope, workspace, trial_document(workspace), trial: true),
+      "the trial version"
+    )
   end
 
   ## The adapter, its repository and its tickets
@@ -830,20 +818,6 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
       shaped!(ctx, work_item, [{"acceptance-criteria", criteria_file(banner_criteria())}])
 
     approve!(ctx.dana, work_item, "The criteria cover the banner and its styles.")
-  end
-
-  # On version 2, whose Build runs workflows the harness does not declare: Build does not
-  # start, and waits for them.
-  defp drive!(:waiting_workflow, ctx, work_item) do
-    work_item =
-      shaped!(ctx, work_item, [{"acceptance-criteria", criteria_file(demo_criteria())}])
-
-    version_2 =
-      Enum.find(Processes.list_versions(ctx.dana.workspace), &(&1.number == 2)) ||
-        Shell.raise!("Web shop has no process version 2")
-
-    ok!(Processes.assign(ctx.dana, work_item, version_2), "the work item on version 2")
-    approve!(ctx.dana, work_item, "Ready for the demo recording.")
   end
 
   # Explore approved by Dana, and Shape's run ended passed with `outputs`, each
@@ -1309,14 +1283,6 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
     ])
   end
 
-  defp demo_criteria do
-    criteria_json("A video records the new checkout.", [
-      {"The video shows the address, delivery and payment steps in that order.",
-       "Watch the video"},
-      {"The video is at most two minutes long.", "Watch the video"}
-    ])
-  end
-
   defp banner_criteria do
     criteria_json("The autumn promotion banner is gone.", [
       {"No page of the web shop shows the autumn promotion banner.", "Demo: Open the home page"},
@@ -1366,7 +1332,7 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
       end
 
     Shell.info("""
-    Trial version #{trial.number}, with one work item
+    Trial version #{trial.number}
     #{length(made)} work items:
     #{Enum.join(lines, "\n")}\
     """)

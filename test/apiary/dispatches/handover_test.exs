@@ -721,10 +721,11 @@ defmodule Apiary.Dispatches.HandoverTest do
   end
 
   describe "the harness at the claim" do
+    @repository "https://code.example.com/acme/harness"
+
     # A run whose harness walk resolved `git` on `ref`, its pin at the commit the walk at
     # the queue read. The run has no process version, as with the feature
-    # `workflow_model` off, so its harness is read as its walk has it (`on_version!/3`
-    # puts it on one).
+    # `workflow_model` off (`on_trial!/3` puts it on one).
     defp walked!(ctx, git, ref, at, changes \\ []) do
       {_work_item, queued} = queued!(ctx)
 
@@ -782,9 +783,21 @@ defmodule Apiary.Dispatches.HandoverTest do
 
       assert walk!(queued).pins == [%{"git" => Qory.git(), "ref" => "main", "at" => newer.commit}]
 
-      # The walk keeps the version the settings chose, and nothing is stored of the read.
+      # The walk keeps the version the settings chose.
       assert walk!(queued).document["extends"]["ref"] == "main"
-      assert Qory.head("main") == QoryHarnessFixture.commit()
+    end
+
+    @tag needs: :workflow_model
+    test "where main moved, the claim first saves its process, with the switch Keep the process at the latest on",
+         ctx do
+      queued = walked!(ctx, Qory.git(), "main", QoryHarnessFixture.commit())
+      newer = QoryHarnessFixture.serve!(QoryHarnessFixture.explore_named("Discover"))
+
+      assert claimed!(ctx).run.id == queued.id
+      assert Qory.head("main") == newer.commit
+      current = Apiary.Processes.current(ctx.scope.workspace)
+      assert current.template["commit"] == newer.commit
+      assert [%{"name" => "Discover"} | _stages] = current.document["stages"]
     end
 
     test "the Qory harness at a tag is at the tag's commit", ctx do
@@ -1027,7 +1040,7 @@ defmodule Apiary.Dispatches.HandoverTest do
     test "a claim of a pool at its limit reads no harness", ctx do
       set_node!(ctx.pool, instance_limit: 1)
       at = String.duplicate("ab", 20)
-      walked!(ctx, "https://code.example.com/acme/harness", "main", at)
+      walked!(ctx, @repository, at, at)
       assert claimed!(ctx)
 
       walked!(ctx, Qory.git(), "main", QoryHarnessFixture.commit())
@@ -1053,7 +1066,7 @@ defmodule Apiary.Dispatches.HandoverTest do
     test "a run whose read waits is passed, and the claim takes the next run", ctx do
       waiting = walked!(ctx, Qory.git(), "main", QoryHarnessFixture.commit())
       at = String.duplicate("ab", 20)
-      next = walked!(ctx, "https://code.example.com/acme/harness", "main", at)
+      next = walked!(ctx, @repository, at, at)
       answer!(429)
 
       assert claimed!(ctx).run.id == next.id
@@ -1064,7 +1077,7 @@ defmodule Apiary.Dispatches.HandoverTest do
     # `Repo.in_transaction?/0` is whether the query ran in a transaction.
     test "the claim reads the harness before its transaction, never inside it", ctx do
       queued = walked!(ctx, Qory.git(), "main", QoryHarnessFixture.commit())
-      QoryHarnessFixture.serve!()
+      PublicGitServer.serve(%{})
       handler = "claim-walks-#{System.unique_integer()}"
       test = self()
 
@@ -1091,7 +1104,7 @@ defmodule Apiary.Dispatches.HandoverTest do
     test "the claim reads each address and ref once, for every run that has them", ctx do
       first = walked!(ctx, Qory.git(), "main", QoryHarnessFixture.commit())
       second = walked!(ctx, Qory.git(), "main", QoryHarnessFixture.commit())
-      QoryHarnessFixture.serve!()
+      PublicGitServer.serve(%{})
 
       assert claimed!(ctx).run.id == first.id
       assert ref_reads() == 1
@@ -1109,16 +1122,80 @@ defmodule Apiary.Dispatches.HandoverTest do
       assert walk!(queued).pins == [%{"git" => Qory.git(), "ref" => commit, "at" => commit}]
     end
 
-    test "a harness repository on a branch is sent at the commit the walk's pin records, with no read",
+    # A harness repository at `@repository`, public, with the fixture's files on main.
+    defp repository! do
+      repository = PublicGitServer.repository!(QoryHarnessFixture.files())
+      PublicGitServer.serve(%{@repository => repository.dir})
+      repository
+    end
+
+    test "a harness repository on a branch is sent at the walk's pin, where the branch is still there",
          ctx do
-      git = "https://code.example.com/acme/harness"
-      at = String.duplicate("ab", 20)
-      queued = walked!(ctx, git, "main", at)
-      PublicGitServer.serve(%{}, answer: fn _conn -> flunk("no read at the claim") end)
+      %{commit: at} = repository!()
+      queued = walked!(ctx, @repository, "main", at, ref_kind: :branch)
 
       assert claimed!(ctx).documents.harness.harness["extends"]["ref"] == at
-      assert walk!(queued).pins == [%{"git" => git, "ref" => "main", "at" => at}]
+      assert walk!(queued).pins == [%{"git" => @repository, "ref" => "main", "at" => at}]
       assert walk!(queued).document["extends"]["ref"] == "main"
+    end
+
+    test "a harness repository whose branch moved since the walk is walked again, and the run waits",
+         ctx do
+      repository = repository!()
+      queued = walked!(ctx, @repository, "main", repository.commit, ref_kind: :branch)
+      PublicGitServer.commit!(repository.dir, %{"NOTES.md" => "A later commit.\n"})
+
+      assert Dispatches.claim(ctx.key, Dispatches.now()) == {:ok, :none}
+      assert %RunHarness{state: :pending} = walk!(queued)
+      assert %DispatchRun{state: :waiting} = queue_run!(queued)
+    end
+
+    test "a harness repository that cannot be read is sent at the pin of a walk of the last 10 minutes, and walked again after older ones",
+         ctx do
+      %{commit: at} = repository!()
+      recent = walked!(ctx, @repository, "main", at, ref_kind: :branch)
+      older = walked!(ctx, @repository, "main", at, ref_kind: :branch)
+      now = Dispatches.now()
+      walked_at = DateTime.add(now, -20, :minute)
+
+      Repo.update_all(from(h in RunHarness, where: h.dispatch_run_id == ^older.id),
+        set: [inserted_at: walked_at]
+      )
+
+      PublicGitServer.serve(%{}, answer: &Plug.Conn.send_resp(&1, 503, ""))
+
+      assert {:ok, %{run: run, documents: documents}} = Dispatches.claim(ctx.key, now)
+      assert {run.id, documents.harness.harness["extends"]["ref"]} == {recent.id, at}
+
+      assert Dispatches.claim(ctx.key, now) == {:ok, :none}
+      assert %RunHarness{state: :resolved, inserted_at: ^walked_at} = walk!(older)
+
+      assert Dispatches.claim(ctx.key, DateTime.add(now, 11, :minute)) == {:ok, :none}
+      assert %RunHarness{state: :pending} = walk!(older)
+    end
+
+    test "a harness repository whose read always fails is walked again once, then sent at that walk's pin",
+         ctx do
+      %{commit: at} = repository!()
+      queued = walked!(ctx, @repository, "gone", at, ref_kind: :branch)
+      now = Dispatches.now()
+
+      Repo.update_all(from(h in RunHarness, where: h.dispatch_run_id == ^queued.id),
+        set: [inserted_at: DateTime.add(now, -20, :minute)]
+      )
+
+      # The repository has no branch `gone`.
+      assert Dispatches.claim(ctx.key, now) == {:ok, :none}
+      assert %RunHarness{state: :pending} = walk!(queued)
+
+      walk_resolved!(queued,
+        origin: :setting,
+        document: %{"extends" => %{"git" => @repository, "ref" => "gone", "stack" => "software"}},
+        pins: [%{"git" => @repository, "ref" => "gone", "at" => at}]
+      )
+
+      assert {:ok, %{run: run}} = Dispatches.claim(ctx.key, now)
+      assert run.id == queued.id
     end
 
     test "a harness repository at a commit is sent at that commit", ctx do
@@ -1129,44 +1206,39 @@ defmodule Apiary.Dispatches.HandoverTest do
     end
 
     test "a harness repository whose pin is no commit is sent as the walk resolved it", ctx do
-      walked!(ctx, "https://code.example.com/acme/harness", "main", "main")
+      walked!(ctx, @repository, "main", "main", ref_kind: :tag)
       assert claimed!(ctx).documents.harness.harness["extends"]["ref"] == "main"
     end
 
-    # A version of the workspace of `ctx` with the harness record `template`, based on
-    # `based_on`, and a version based on it with none, written directly; `run` on the
-    # second.
-    defp on_version!(ctx, run, template) do
+    # `run` on a trial of the workspace of `ctx` with the harness record `template` (nil
+    # for a trial of edits), written directly.
+    defp on_trial!(ctx, run, template) do
       workspace = ctx.scope.workspace
       v1 = Apiary.Processes.current(workspace)
 
-      insert = fn number, based_on, template ->
+      trial =
         Repo.insert!(%Apiary.Processes.Version{
           organisation_id: workspace.organisation_id,
           workspace_id: workspace.id,
           public_id: Apiary.PublicId.generate("pv"),
-          number: number,
+          number: 2,
           status: :trial,
           document: v1.document,
           template: template,
-          based_on_id: based_on.id
+          based_on_id: v1.id
         })
-      end
-
-      made = insert.(2, v1, template)
-      edited = insert.(3, made, nil)
 
       {1, _rows} =
         Repo.update_all(from(r in DispatchRun, where: r.id == ^run.id),
-          set: [process_version_id: edited.id]
+          set: [process_version_id: trial.id]
         )
     end
 
-    test "a run of a process version composes the commit its version came from, with no read",
+    test "a run of a trial saved from the harness composes the trial's commit, with no read",
          ctx do
       queued = walked!(ctx, Qory.git(), "main", QoryHarnessFixture.commit())
       commit = String.duplicate("ab", 20)
-      on_version!(ctx, queued, %{"source" => "qory", "git" => Qory.git(), "commit" => commit})
+      on_trial!(ctx, queued, %{"source" => "qory", "git" => Qory.git(), "commit" => commit})
       PublicGitServer.serve(%{}, answer: fn _conn -> flunk("no read at the claim") end)
 
       assert claimed!(ctx).documents.harness.harness["extends"]["ref"] == commit
@@ -1174,10 +1246,18 @@ defmodule Apiary.Dispatches.HandoverTest do
       assert walk!(queued).document["extends"]["ref"] == "main"
     end
 
-    test "a run of a process version of the Qory harness at another address is read", ctx do
+    test "a run of a trial of edits composes the newest commit", ctx do
+      queued = walked!(ctx, Qory.git(), "main", String.duplicate("ab", 20))
+      on_trial!(ctx, queued, nil)
+
+      assert claimed!(ctx).documents.harness.harness["extends"]["ref"] ==
+               QoryHarnessFixture.commit()
+    end
+
+    test "a run of a trial of the Qory harness at another address is read", ctx do
       queued = walked!(ctx, Qory.git(), "main", QoryHarnessFixture.commit())
 
-      on_version!(ctx, queued, %{
+      on_trial!(ctx, queued, %{
         "source" => "qory",
         "git" => "https://code.example.com/acme/old-harness",
         "commit" => String.duplicate("ab", 20)
@@ -1187,31 +1267,40 @@ defmodule Apiary.Dispatches.HandoverTest do
                QoryHarnessFixture.commit()
     end
 
-    test "a run of a process version of a harness repository on a branch composes its commit",
+    test "a run of a trial of a harness repository on a branch composes the trial's commit",
          ctx do
-      git = "https://code.example.com/acme/harness"
-      queued = walked!(ctx, git, "main", String.duplicate("cd", 20), ref_kind: :branch)
+      queued = walked!(ctx, @repository, "main", String.duplicate("cd", 20), ref_kind: :branch)
       commit = String.duplicate("ef", 20)
-      on_version!(ctx, queued, %{"source" => "repository", "git" => git, "commit" => commit})
+
+      on_trial!(ctx, queued, %{"source" => "repository", "git" => @repository, "commit" => commit})
 
       assert claimed!(ctx).documents.harness.harness["extends"]["ref"] == commit
-      assert walk!(queued).pins == [%{"git" => git, "ref" => "main", "at" => commit}]
+      assert walk!(queued).pins == [%{"git" => @repository, "ref" => "main", "at" => commit}]
     end
 
-    test "a run of a process version of another harness is sent as today", ctx do
-      git = "https://code.example.com/acme/harness"
-      at = String.duplicate("cd", 20)
-      queued = walked!(ctx, git, "main", at, ref_kind: :branch)
-      on_version!(ctx, queued, %{"source" => "qory", "commit" => String.duplicate("ef", 20)})
+    test "a run of a trial of another harness composes the newest commit", ctx do
+      %{commit: at} = repository!()
+      queued = walked!(ctx, @repository, "main", at, ref_kind: :branch)
+
+      on_trial!(ctx, queued, %{
+        "source" => "qory",
+        "git" => Qory.git(),
+        "commit" => String.duplicate("ef", 20)
+      })
 
       assert claimed!(ctx).documents.harness.harness["extends"]["ref"] == at
     end
 
-    test "a run of a process version on a tag of the Qory harness composes the tag's commit",
+    test "a run of a trial on a tag of the Qory harness composes the tag's commit",
          ctx do
       tagged = QoryHarnessFixture.serve!(QoryHarnessFixture.files(), tags: ["v1.0.0"])
       queued = walked!(ctx, Qory.git(), "v1.0.0", tagged.commit, ref_kind: :tag)
-      on_version!(ctx, queued, %{"source" => "qory", "commit" => String.duplicate("ef", 20)})
+
+      on_trial!(ctx, queued, %{
+        "source" => "qory",
+        "git" => Qory.git(),
+        "commit" => String.duplicate("ef", 20)
+      })
 
       assert claimed!(ctx).documents.harness.harness["extends"]["ref"] == tagged.commit
     end
@@ -1219,7 +1308,7 @@ defmodule Apiary.Dispatches.HandoverTest do
     test "a run at another step with the column NULL is read and claimed at its first claim, with no files kept",
          ctx do
       queued = walked!(ctx, Qory.git(), "main", QoryHarnessFixture.commit())
-      QoryHarnessFixture.serve!()
+      PublicGitServer.serve(%{})
 
       # Queued before the first read of the Qory harness, with the column NULL: the claim
       # reads the harness once, and keeps no files.

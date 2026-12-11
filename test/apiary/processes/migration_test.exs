@@ -7,7 +7,8 @@ defmodule Apiary.Processes.MigrationTest do
   use Apiary.DataCase, async: false
 
   # The backfill reads `work_item_answers`, which a later migration drops: the table is
-  # back for each test (`Apiary.AnswersTable`), and Ecto's warning that an older
+  # back for each test (`Apiary.AnswersTable`), as is `work_items.process_version_id`,
+  # which the backfill writes, and Ecto's warning that an older
   # migration ran after a newer one is kept from the output.
   @moduletag :capture_log
 
@@ -16,7 +17,7 @@ defmodule Apiary.Processes.MigrationTest do
 
   alias Apiary.Processes
   alias Apiary.Processes.Version
-  alias Apiary.WorkItems.{Confirmation, WorkItem}
+  alias Apiary.WorkItems.Confirmation
 
   @migration {20_261_031_090_500, Apiary.Repo.Migrations.KeepEachWorkspaceSProcess,
               "keep_each_workspace_s_process"}
@@ -38,6 +39,7 @@ defmodule Apiary.Processes.MigrationTest do
 
   setup do
     Apiary.AnswersTable.back!()
+    Repo.query!("ALTER TABLE work_items ADD COLUMN process_version_id uuid")
     :ok
   end
 
@@ -101,6 +103,14 @@ defmodule Apiary.Processes.MigrationTest do
      work_item.loop_entry}
   end
 
+  defp version_id(work_item) do
+    Repo.one!(
+      from w in "work_items",
+        where: w.id == type(^work_item.id, :binary_id),
+        select: type(w.process_version_id, :binary_id)
+    )
+  end
+
   test "gives a workspace with no version version 1, and each open work item its stage" do
     %{scope: scope, user: user} = sign_up_fixture()
 
@@ -127,9 +137,6 @@ defmodule Apiary.Processes.MigrationTest do
 
     # As before the migration: no version, and no place in one.
     Repo.delete_all(from v in Version, where: v.workspace_id == ^scope.workspace.id)
-
-    assert Repo.aggregate(from(w in WorkItem, where: not is_nil(w.process_version_id)), :count) ==
-             0
 
     backfill!()
 
@@ -160,10 +167,10 @@ defmodule Apiary.Processes.MigrationTest do
     assert placed(closed) == {nil, nil, nil, nil, nil}
 
     for work_item <- [fresh, running, proposed, asked, answered, failed, confirmed] do
-      assert Repo.reload!(work_item).process_version_id == version.id
+      assert version_id(work_item) == version.id
     end
 
-    assert Repo.reload!(closed).process_version_id == nil
+    assert version_id(closed) == nil
   end
 
   test "leaves a workspace that has a version, and a work item placed in one, as they are" do
@@ -173,10 +180,14 @@ defmodule Apiary.Processes.MigrationTest do
 
     Repo.update!(
       Ecto.Changeset.change(work_item,
-        process_version_id: before.id,
         stage_id: @shape,
         stage_state: :done
       )
+    )
+
+    Repo.update_all(
+      from(w in "work_items", where: w.id == type(^work_item.id, :binary_id)),
+      set: [process_version_id: Ecto.UUID.dump!(before.id)]
     )
 
     backfill!()

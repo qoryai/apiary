@@ -1461,9 +1461,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive.FlowTest do
       "A harness repository exports stacks in the qory.yaml or harness.yaml at its root. " <>
         "Qory Apiary reads that file in the repository you pick, and offers only the stacks " <>
         "it exports.",
-      "A run uses the commit its process version came from. Keep the process at the " <>
-        "latest moves that commit at each new commit on the branch. A fixed version uses " <>
-        "that tag or commit."
+      "Each run uses the newest version of the harness, or the fixed version you choose."
     ]
     @removed [
       "fe3b3ab",
@@ -7090,7 +7088,7 @@ defmodule ApiaryWeb.WorkspaceSetupLive.HarnessLaterTest do
     assert "workflows" in tabs(ctx)
 
     assert versions(ctx) ==
-             "A run uses the commit its process version came from. Keep the process at the latest moves that commit at each new commit on the branch. A fixed version uses that tag or commit."
+             "Each run uses the newest version of the harness, or the fixed version you choose."
   end
 
   @tag with_features: [:observability, :security, :secrets, :factory]

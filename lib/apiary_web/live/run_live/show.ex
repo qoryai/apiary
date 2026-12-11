@@ -1139,7 +1139,8 @@ defmodule ApiaryWeb.RunLive.Show do
         command_shown: Access.can?(assigns.scope, :"run.read_log", assigns.run),
         # The workflow of a queued run, as the runs list reads it: a run that started
         # shows what it runs instead.
-        workflow: Run.queued?(assigns.run) && queued_workflow(assigns.scope, assigns.run)
+        workflow: Run.queued?(assigns.run) && queued_workflow(assigns.scope, assigns.run),
+        process_version: Apiary.Processes.run_number(assigns.run.dispatch_run_id)
       )
 
     ~H"""
@@ -1204,6 +1205,10 @@ defmodule ApiaryWeb.RunLive.Show do
           <% end %>
           <dt :if={@workflow}>{gettext("Workflow")}</dt>
           <dd :if={@workflow} id="rail-workflow"><.external_text text={@workflow} /></dd>
+          <dt :if={@process_version}>{gettext("Process")}</dt>
+          <dd :if={@process_version} id="rail-process">
+            {gettext("Version %{version}", version: ApiaryWeb.Format.number(@process_version))}
+          </dd>
           <dt>
             <.term word={gettext("Wall")} standard={@tips.wall} class="q-tip-wide tooltip-right" />
           </dt>

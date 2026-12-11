@@ -1640,8 +1640,8 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
       assert [%{stage_entry: 0, process_version_id: earlier}] =
                for(run <- Stages.runs(again), run.stage_id == @shape, run.take_in == 1, do: run)
 
-      assert is_binary(earlier) and is_binary(again.process_version_id)
-      refute earlier == again.process_version_id
+      assert is_binary(earlier)
+      refute earlier == Processes.version_for(again).id
 
       view = executions(conn, scope, again.number)
 

@@ -491,7 +491,7 @@ defmodule ApiaryWeb.RunComponents do
   defp words_of("model_key_limit", _run), do: gettext("usage limit")
 
   defp words_of(reason, _run) when reason in ~w(model_key_switch model_key_unauthorized),
-    do: gettext("access refused")
+    do: gettext("key not valid")
 
   defp words_of("run_closed", _run), do: nil
   defp words_of(code, _run), do: String.replace(code, "_", " ")

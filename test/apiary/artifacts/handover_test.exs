@@ -2,7 +2,7 @@ defmodule Apiary.Artifacts.HandoverTest do
   # Whether a work item is handed over for review (`Apiary.Processes.handed_over?/2`), the
   # `handed_over` of its change request's entry, and the entry written again when that
   # changes (`Apiary.Artifacts.Handover`), through the writers of a work item's stage and
-  # process version and through the adapter's replies.
+  # of its workspace's process and through the adapter's replies.
   # Not async: the store's root is the application's setting.
   use Apiary.DataCase, async: false
 
@@ -103,8 +103,8 @@ defmodule Apiary.Artifacts.HandoverTest do
     )
   end
 
-  defp save!(scope, document, opts \\ []) do
-    {:ok, version} = Processes.save(scope, scope.workspace, document, opts)
+  defp save!(scope, document) do
+    {:ok, version} = Processes.save(scope, scope.workspace, document)
     version
   end
 
@@ -527,17 +527,17 @@ defmodule Apiary.Artifacts.HandoverTest do
       assert reply!(ctx, version) == {:ok, :ignored}
     end
 
-    test "is written when an assign or a dropped trial moves the mark", ctx do
+    test "is written when a save of the process moves the mark", ctx do
       {work_item, version} = approved!(ctx)
       {:ok, :stored} = reply!(ctx, version)
       assert [%{data: %{"handed_over" => true}}] = changes(ctx)
 
-      trial = save!(ctx.scope, document(@ship), trial: true)
-      {:ok, _work_item} = Processes.assign(ctx.scope, reload(work_item), trial)
+      save!(ctx.scope, document(@ship))
+      assert reload(work_item).stage_id == @review
       assert [_first, %{data: %{"handed_over" => false}}] = changes(ctx)
 
       {:ok, :stored} = reply!(ctx, version)
-      {:ok, _trial} = Processes.drop_trial(ctx.scope, Repo.get!(Processes.Version, trial.id))
+      save!(ctx.scope, document(@review))
       assert [_first, _false, %{data: %{"handed_over" => true}}] = changes(ctx)
     end
 

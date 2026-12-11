@@ -757,12 +757,12 @@ defmodule Apiary.WorkItems.Moves do
       Ecto.Changeset.change(changeset,
         workspace_id: workspace.id,
         number: Number.next(workspace),
-        process_version_id: nil,
         stage_id: nil,
         stage_state: nil,
         stage_round: nil,
         stage_entry: nil,
-        loop_entry: nil
+        loop_entry: nil,
+        stage_workflow: nil
       )
 
   # The last step of a move: the next run of the work item takes a number above each run
@@ -793,12 +793,12 @@ defmodule Apiary.WorkItems.Moves do
       "target_system" => work_item.target_system,
       "target_path" => work_item.target_path,
       "workspace_id" => work_item.workspace_id,
-      "process_version_id" => work_item.process_version_id,
       "stage_id" => work_item.stage_id,
       "stage_state" => work_item.stage_state && Atom.to_string(work_item.stage_state),
       "stage_round" => work_item.stage_round,
       "stage_entry" => work_item.stage_entry,
-      "loop_entry" => work_item.loop_entry
+      "loop_entry" => work_item.loop_entry,
+      "stage_workflow" => work_item.stage_workflow
     }
   end
 
@@ -900,12 +900,12 @@ defmodule Apiary.WorkItems.Moves do
   defp stage_before(%{"stage_id" => _id, "workspace_id" => workspace_id} = before) do
     %{
       workspace_id: workspace_id,
-      process_version_id: before["process_version_id"],
       stage_id: before["stage_id"],
       stage_state: before["stage_state"] && String.to_existing_atom(before["stage_state"]),
       stage_round: before["stage_round"],
       stage_entry: before["stage_entry"],
-      loop_entry: before["loop_entry"]
+      loop_entry: before["loop_entry"],
+      stage_workflow: before["stage_workflow"]
     }
   end
 

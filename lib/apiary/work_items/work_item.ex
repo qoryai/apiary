@@ -85,12 +85,14 @@ defmodule Apiary.WorkItems.WorkItem do
     field :state, Ecto.Enum, values: State.states()
     field :taken_in_at, :utc_datetime_usec
     field :closed_at, :utc_datetime_usec
-    # Where the work item is in its workspace's process (`Apiary.Processes`): the version
-    # it runs under, its stage, the stage's state, the round, the entry of the stage's
-    # sequence and, inside a loop, the entry of the loop's body, each nil before the process
-    # places it; and the round that each loop the stage's sequence left in this pass ended
-    # with, by the loop's index, empty before. No changeset casts them.
-    belongs_to :process_version, Apiary.Processes.Version
+    # Where the work item is in its workspace's current process (`Apiary.Processes`): its
+    # stage, the stage's state, the round, the entry of the stage's sequence and, inside a
+    # loop, the entry of the loop's body, each nil before the process places it; and the
+    # round that each loop the stage's sequence left in this pass ended with, by the loop's
+    # index, empty before. No changeset casts them.
+    # `process_version` is the workspace's current version where a caller read it already,
+    # so a check of Access on several work items reads it once; it is stored nowhere.
+    field :process_version, :any, virtual: true
     field :stage_id, :string
     field :stage_state, Ecto.Enum, values: Apiary.Processes.Version.stage_states()
     field :stage_round, :integer
@@ -98,6 +100,9 @@ defmodule Apiary.WorkItems.WorkItem do
     field :stage_entry, :integer
     field :loop_entry, :integer
     field :stage_loop_rounds, :map, default: %{}
+    # The workflow at the place (`Apiary.Stages.Place`), "" at the sequence's end; nil for
+    # a work item in no stage.
+    field :stage_workflow, :string
 
     belongs_to :organisation, Apiary.Organisations.Organisation
     belongs_to :workspace, Apiary.Organisations.Workspace

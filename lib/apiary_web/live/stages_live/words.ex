@@ -1148,24 +1148,6 @@ defmodule ApiaryWeb.StagesLive.Words do
         number: trial.number
       )
 
-  # A work item that keeps a trial from being dropped: its stage is only in the trial.
-  @doc false
-  def not_dropped(%{number: nil}, stage),
-    do:
-      gettext(
-        "The trial was not dropped: a work item of it is in the stage %{stage}, which the current version does not have. Assign that work item to another version first.",
-        stage: stage
-      )
-
-  def not_dropped(item, stage),
-    do:
-      gettext(
-        "The trial was not dropped: work item %{number}, %{title}, is in the stage %{stage}, which the current version does not have. Assign it to another version first.",
-        number: item.number,
-        title: item.title,
-        stage: stage
-      )
-
   # The name of the track at a place such as `#/tracks/1/description`, else its id, else
   # "a track".
   defp track_at(doc, path) do

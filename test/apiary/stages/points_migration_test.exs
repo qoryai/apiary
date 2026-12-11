@@ -43,7 +43,7 @@ defmodule Apiary.Stages.PointsMigrationTest do
       organisation_id: work_item.organisation_id,
       workspace_id: work_item.workspace_id,
       work_item_id: work_item.id,
-      process_version_id: work_item.process_version_id,
+      process_version_id: Apiary.Processes.version_for(work_item).id,
       stage_id: "st_6ns22c4pav",
       round: 1,
       cause: cause,

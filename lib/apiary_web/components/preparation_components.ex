@@ -1417,8 +1417,8 @@ defmodule ApiaryWeb.PreparationComponents do
 
   @doc """
   When a queued run starts, as rich text, for a wait on its model keys
-  (Apiary.Runs.Waiting): "Starts at 14:00" for a wait on a limit, else "Starts after Team
-  sign-ins is signed in again." or "Starts after Night runs has a new value.", the key's
+  (Apiary.Runs.Waiting): "Starts at 14:00" for a wait on a limit, else "Starts when Team
+  sign-ins is valid." or "Starts after Night runs has a new value.", the key's
   name a link to its page in `organisation`, nil for none. Nil for any other reason.
   """
   @spec starts_words(term, map | nil) :: term
@@ -1540,7 +1540,7 @@ defmodule ApiaryWeb.PreparationComponents do
   # A refresh, and one after the server starts again, end with the key signed in again,
   # as a person's new sign-in does.
   defp waiting_words({kind, key, path}) when kind in [:sign_in, :refreshing, :restart],
-    do: rich_gettext("Starts after %{name} is signed in again.", name: key_link(path, key))
+    do: rich_gettext("Starts when %{name} is valid.", name: key_link(path, key))
 
   defp waiting_words({:new_key, key, path}),
     do: rich_gettext("Starts after %{name} has a new value.", name: key_link(path, key))

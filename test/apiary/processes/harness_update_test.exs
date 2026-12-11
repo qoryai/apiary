@@ -19,7 +19,6 @@ defmodule Apiary.Processes.HarnessUpdateTest do
   alias Apiary.Processes.{HarnessUpdate, TypeTemplate, TypeTemplates, Version}
   alias Apiary.{PublicGitServer, QoryHarnessFixture}
   alias Apiary.Stacks.Stack
-  alias Apiary.WorkItems.WorkItem
 
   @moduletag needs: :workflow_model
   @moduletag :capture_log
@@ -784,7 +783,7 @@ defmodule Apiary.Processes.HarnessUpdateTest do
     end
   end
 
-  describe "the workflows at the commit in use" do
+  describe "the workflows at the newest commit" do
     # The fixture's files with a second workflow in the stack software.
     defp plan_added do
       Map.update!(described(), "stacks/software/qory-stack.yaml", fn stack ->
@@ -796,21 +795,12 @@ defmodule Apiary.Processes.HarnessUpdateTest do
       end)
     end
 
-    test "a workflow main adds is listed once Update from harness saves its commit", ctx do
+    test "a workflow main adds is listed before Update from harness saves its commit", ctx do
       {:ok, _workspace} = HarnessUpdate.set_keep_latest(ctx.scope, ctx.workspace, false)
       commit = main_at!(plan_added())
       assert Qory.workflows(commit, "software") == ["explore-a-ticket", "plan-a-ticket"]
 
-      assert HarnessUpdate.in_use_commit(ctx.workspace) == {:qory, QoryHarnessFixture.commit()}
-      assert Processes.declared_workflows(ctx.workspace) == ["explore-a-ticket"]
-
-      assert Stacks.Sources.chosen_workflows(ctx.scope, ctx.workspace) ==
-               {:ok, ["explore-a-ticket"]}
-
-      {:ok, update} = HarnessUpdate.read(ctx.scope, ctx.workspace)
-      {:ok, _version} = HarnessUpdate.save(ctx.scope, ctx.workspace, update)
-
-      assert HarnessUpdate.in_use_commit(ctx.workspace) == {:qory, commit}
+      assert HarnessUpdate.status(ctx.workspace).in_use == QoryHarnessFixture.commit()
       assert Processes.declared_workflows(ctx.workspace) == ["explore-a-ticket", "plan-a-ticket"]
 
       assert Stacks.Sources.chosen_workflows(ctx.scope, ctx.workspace) ==
@@ -819,7 +809,7 @@ defmodule Apiary.Processes.HarnessUpdateTest do
       assert Apiary.Stages.first_workflow(Processes.current(ctx.workspace)) == "explore-a-ticket"
     end
 
-    test "a harness repository's branch is read at the commit in use", ctx do
+    test "a harness repository's branch is read at its newest commit", ctx do
       # The fixture exports the stack authoring, with no file of it: a read of every stack
       # needs one, here a copy of the stack core.
       core = QoryHarnessFixture.files()["stacks/core/qory-stack.yaml"]
@@ -837,16 +827,7 @@ defmodule Apiary.Processes.HarnessUpdateTest do
       {1, _rows} =
         Repo.update_all(workspace_row(ctx.workspace), set: [keep_process_latest: false])
 
-      commit = PublicGitServer.commit!(repository.dir, Map.merge(plan_added(), authoring))
-
-      assert HarnessUpdate.in_use_commit(ctx.workspace) == {:repository, repository.commit}
-
-      assert Stacks.Sources.chosen_workflows(ctx.scope, ctx.workspace) ==
-               {:ok, ["explore-a-ticket"]}
-
-      {:ok, update} = HarnessUpdate.read(ctx.scope, ctx.workspace)
-      assert update.commit == commit
-      {:ok, _version} = HarnessUpdate.save(ctx.scope, ctx.workspace, update)
+      _commit = PublicGitServer.commit!(repository.dir, Map.merge(plan_added(), authoring))
 
       assert Stacks.Sources.chosen_workflows(ctx.scope, ctx.workspace) ==
                {:ok, ["explore-a-ticket", "plan-a-ticket"]}
@@ -855,36 +836,31 @@ defmodule Apiary.Processes.HarnessUpdateTest do
                {:ok, %{"explore-a-ticket" => :read, "plan-a-ticket" => :read}}
     end
 
-    test "a pinned harness has no commit in use: its runs compose the pin", ctx do
+    test "a pinned harness has the workflows of its pin", ctx do
       {:ok, _row} =
         Stacks.Sources.choose(ctx.scope, {:qory, {:commit, QoryHarnessFixture.commit()}})
 
-      assert HarnessUpdate.in_use_commit(ctx.workspace) == nil
+      main_at!(plan_added())
+      assert Processes.declared_workflows(ctx.workspace) == ["explore-a-ticket"]
     end
   end
 
   describe "work items" do
-    test "in progress keep their version after an update; a new one takes the new version",
-         ctx do
-      v1 = Processes.current(ctx.workspace)
+    test "in progress take the version of an update, as a new one does", ctx do
       in_progress = work_item_fixture(ctx.scope)
-
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^in_progress.id),
-          set: [process_version_id: v1.id]
-        )
+      assert Processes.version_for(in_progress).number == 1
 
       main_at!(described())
       assert :ok = HarnessUpdate.follow_all()
       assert %Version{number: 2} = v2 = Processes.current(ctx.workspace)
 
-      assert Processes.version_for(Repo.reload!(in_progress)).id == v1.id
+      assert Processes.version_for(Repo.reload!(in_progress)).id == v2.id
       assert Processes.version_for(work_item_fixture(ctx.scope)).id == v2.id
     end
   end
 
   describe "the switch" do
-    test "is on for the Qory harness, off for a harness repository, and absent when pinned",
+    test "is on for the Qory harness and a harness repository, and absent when pinned",
          ctx do
       assert HarnessUpdate.following(ctx.workspace) == {:qory, "main"}
       assert HarnessUpdate.keep_latest?(ctx.workspace)
@@ -906,8 +882,8 @@ defmodule Apiary.Processes.HarnessUpdateTest do
         })
 
       assert HarnessUpdate.following(ctx.workspace) == {:repository, "main"}
-      refute HarnessUpdate.keep_latest?(ctx.workspace)
-      assert %{keep_latest: false, in_use: nil, head: nil} = HarnessUpdate.status(ctx.workspace)
+      assert HarnessUpdate.keep_latest?(ctx.workspace)
+      assert %{keep_latest: true, in_use: nil, head: nil} = HarnessUpdate.status(ctx.workspace)
 
       Repo.update!(Ecto.Changeset.change(row, version_kind: :tag, version_name: "v2.4.0"))
 
@@ -1187,13 +1163,18 @@ defmodule Apiary.Processes.HarnessUpdateTest do
       assert %{"commit" => ^commit, "ref" => "next"} = v2.template
     end
 
-    test "is off for a harness repository until a person turns it on", ctx do
+    test "is on for a harness repository until a person turns it off", ctx do
       repository = repository_harness!(ctx.workspace, "main")
       {1, _rows} = Repo.update_all(workspace_row(ctx.workspace), set: [keep_process_latest: nil])
 
       PublicGitServer.commit!(repository.dir, described())
       assert :ok = HarnessUpdate.follow_all()
-      assert length(versions(ctx.workspace)) == 1
+      assert length(versions(ctx.workspace)) == 2
+
+      {:ok, _workspace} = HarnessUpdate.set_keep_latest(ctx.scope, ctx.workspace, false)
+      PublicGitServer.commit!(repository.dir, QoryHarnessFixture.files())
+      assert :ok = HarnessUpdate.follow_all()
+      assert length(versions(ctx.workspace)) == 2
     end
 
     test "a harness repository that cannot be read saves nothing, and logs why", ctx do

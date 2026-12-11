@@ -741,8 +741,7 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
 
     test "Approve at the next gate records it", %{conn: conn, scope: scope, sam: sam} do
       work_item = at_build!(scope, changes())
-      work_item = Repo.preload(work_item, :process_version)
-      recorded = Stages.gate_frames(work_item, work_item.process_version, @build)
+      recorded = Stages.gate_frames(work_item, Processes.version_for(work_item), @build)
       newest = newest_criteria(work_item)
 
       {:ok, view, _html} = live(log_in_user(conn, sam), page(scope, work_item.number))

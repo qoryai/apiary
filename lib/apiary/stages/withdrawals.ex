@@ -10,8 +10,7 @@ defmodule Apiary.Stages.Withdrawals do
   # approval counts again. A switch sets the track of the gate before the stage it lands
   # on, so a move withdraws it only when it lands before that stage. Both stages are placed
   # in the process version the move was written under, its `process_version_id`, so two
-  # versions that order stages differently (`Apiary.Processes.assign/3`) are never
-  # compared. Where the move's version does not have either stage, the place is unknown,
+  # versions that order stages differently are never compared. Where the move's version does not have either stage, the place is unknown,
   # and the move withdraws the decision. A move with no `to_stage_id` withdraws nothing.
   #
   # A confirmation of Explore's proposal (`Apiary.WorkItems.Confirmation`) counts when no

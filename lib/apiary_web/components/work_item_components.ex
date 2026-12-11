@@ -2047,10 +2047,6 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: nil,
     doc: "Runs' line while a run waits for a machine and none has started, in place of None yet"
 
-  attr :process_version, :integer,
-    default: nil,
-    doc: "the number of the work item's process version, under the feature `workflow_model`"
-
   attr :fold, :boolean,
     default: false,
     doc:
@@ -2132,12 +2128,6 @@ defmodule ApiaryWeb.WorkItemComponents do
         <% end %>
         <dt>{gettext("Taken in")}</dt>
         <dd id={"#{@id}-taken-in"}><span><.rich text={@taken_in} /></span></dd>
-        <%= if @process_version do %>
-          <dt>{gettext("Process")}</dt>
-          <dd id={"#{@id}-process"}>
-            {gettext("Version %{version}", version: Format.number(@process_version))}
-          </dd>
-        <% end %>
         <dt>{gettext("Runs")}</dt>
         <dd id={"#{@id}-runs"}>
           <span :if={@runs} class="q-wi-runs"><.rich text={runs_line(@runs)} /></span>

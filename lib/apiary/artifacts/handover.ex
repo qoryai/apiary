@@ -12,14 +12,14 @@ defmodule Apiary.Artifacts.Handover do
   #
   # ## Writing the entry again: `sync/1`
   #
-  # Each writer of a work item's `stage_id` or `process_version_id` calls `sync/1` after
-  # the write, in its transaction, with the work item held `FOR UPDATE`: a stage placement
-  # (`Apiary.Stages`, which places the work item of a take in again too), an undo
-  # (`Apiary.WorkItems.Moves`), and an assign to another version or the drop of a trial
-  # (`Apiary.Processes`). So do an adapter's reply and failure report, once stored
+  # Each writer of a work item's `stage_id` calls `sync/1` after the write, in its
+  # transaction, with the work item held `FOR UPDATE`: a stage placement (`Apiary.Stages`,
+  # which places the work item of a take in again too) and an undo
+  # (`Apiary.WorkItems.Moves`). So does a process version made current or a trial dropped,
+  # for each open work item (`Apiary.Stages.renew_items/1`). So do an adapter's reply and failure report, once stored
   # (`Apiary.Artifacts.Delivery.delivered/2` and `failed/2`).
-  # `Apiary.Processes.rekey_machine/3` does not: it moves work items to a version that
-  # differs from theirs only in a machine type's key, so the mark and the fact stay the
+  # `Apiary.Processes.rekey_machine/3` does not: it makes a version current that
+  # differs from the one before only in a machine type's key, so the mark and the fact stay the
   # same.
   #
   # For each artifact of the work item, `sync/1` takes its newest version with an entry

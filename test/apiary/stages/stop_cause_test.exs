@@ -837,7 +837,7 @@ defmodule Apiary.Stages.StopCauseTest do
 
     test "names the stage of the work item for a run with no stage", %{scope: scope} do
       {run, work_item} = placed(scope, "timeout", "Verify")
-      work_item = %{work_item | stage_id: @stage, process_version_id: run.process_version_id}
+      work_item = %{work_item | stage_id: @stage}
 
       assert StopCause.text(%{run | stage_id: nil, process_version_id: nil}, work_item) ==
                "Attempt 3 reached its time limit, so Verify has no result."
@@ -845,7 +845,7 @@ defmodule Apiary.Stages.StopCauseTest do
 
     test "says the stage for a run placed in no stage", %{scope: scope} do
       {run, work_item} = read_run(scope, "timeout", nil)
-      work_item = %{work_item | stage_id: nil, process_version_id: nil}
+      work_item = %{work_item | stage_id: nil}
       run = %{run | attempt: 2, stage_id: nil, process_version_id: nil}
 
       assert StopCause.text(run, work_item) ==
@@ -989,7 +989,7 @@ defmodule Apiary.Stages.StopCauseTest do
 
       # A run placed in no stage or no version.
       run = %{run | stage_id: nil, process_version_id: nil}
-      work_item = %{work_item | stage_id: nil, process_version_id: nil}
+      work_item = %{work_item | stage_id: nil}
 
       assert page_line(run, work_item) ==
                "The run stopped: before sending its work, because an output is missing or does not match its type."

@@ -327,7 +327,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             item_noun={@source.item_noun}
             collection_noun={@source.collection_noun}
             queued={queued_run(@flow, @item)}
-            process_version={@flow && @flow.version}
             fold={@view.review_comments != []}
             now={@now}
           />
@@ -1049,11 +1048,14 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       nil ->
         {:noreply, socket}
 
-      {event, params} when event in @actions ->
-        action(event, params, assign(socket, :spend, nil), :act)
-
       {event, params} ->
-        stage_action(event, params, assign(socket, :spend, nil), :act)
+        socket = assign(socket, :spend, nil)
+
+        in_version(socket, event, params, fn ->
+          if event in @actions,
+            do: action(event, params, socket, :act),
+            else: stage_action(event, params, socket, :act)
+        end)
     end
   end
 
@@ -1099,9 +1101,15 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
-  # The note typed in the spend's dialog, where it changes the run that starts.
+  # The note typed and the process version picked in the spend's dialog, which change the
+  # run that starts.
   def handle_event("spend_note", params, %{assigns: %{spend: %{} = spend}} = socket) do
-    spend = spend |> SpendDialog.noted(params["note"]) |> SpendDialog.ticked(params["criteria"])
+    spend =
+      spend
+      |> SpendDialog.version(params["process_version"])
+      |> SpendDialog.noted(params["note"])
+      |> SpendDialog.ticked(params["criteria"])
+
     {:noreply, assign(socket, :spend, spend)}
   end
 
@@ -1229,8 +1237,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp ask_or(:act, event, params, socket, act), do: act.(event, params, socket)
 
   defp ask_or(:ask, event, params, socket, act) do
-    case spend(event, params, socket) do
-      nil -> act.(event, params, socket)
+    case asked(event, params, socket) do
+      nil -> in_version(socket, event, params, fn -> act.(event, params, socket) end)
       spend -> {:noreply, socket |> kept(event, params) |> assign(:spend, spend)}
     end
   end
@@ -1239,7 +1247,112 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp kept(socket, "answer", params), do: drafts(socket, params)
   defp kept(socket, _event, _params), do: socket
 
+  # `fun`, a member's act, in the trial picked in the dialog (`"process_version"` of
+  # `params`, `Apiary.Stages.pick/2`), else in the workspace's current version, or where
+  # only a trial has the work item's stage, in that trial, if the member may pick it.
+  defp in_version(socket, event, params, fun) do
+    case picked_version(scope(socket), params) || only_trial(socket, event) do
+      nil ->
+        fun.()
+
+      {:ok, version} ->
+        Stages.in_version(version, fun)
+
+      {:error, :not_a_trial} ->
+        {:noreply,
+         socket
+         |> put_flash(:error, gettext("That version is no longer a trial."))
+         |> refresh()}
+
+      {:error, _reason} ->
+        {:noreply, refresh(socket)}
+    end
+  end
+
+  # A move leaves the stage for one of the current version.
+  defp only_trial(_socket, "stage_move"), do: nil
+
+  defp only_trial(%{assigns: %{flow: %{only_trial: true, version: number}}} = socket, _event) do
+    with {:error, _reason} <- Stages.pick(scope(socket), number), do: nil
+  end
+
+  defp only_trial(_socket, _event), do: nil
+
+  defp picked_version(scope, params) do
+    with number when is_binary(number) <- params["process_version"],
+         {number, ""} <- Integer.parse(number) do
+      Stages.pick(scope, number)
+    else
+      _current -> nil
+    end
+  end
+
   ## The spends
+
+  # The dialog of `spend/3`, with the field Process version while the workspace has a trial
+  # and the reader may pick one (`Apiary.Stages.pick/2`): the current version and each trial
+  # in which the act starts a run. Where it starts none in the current version, that
+  # version's dialog has no line; it is left out where it has no such stage.
+  defp asked(event, params, socket) do
+    case trials(socket) do
+      [] ->
+        spend(event, params, socket)
+
+      trials ->
+        current = Processes.current(scope(socket).workspace)
+
+        trials =
+          for trial <- trials,
+              spend = spend_in(trial, event, params, socket),
+              do: {trial.number, spend}
+
+        SpendDialog.choose(
+          spend_in(current, event, params, socket) ||
+            no_run(current, event, params, trials, socket),
+          trials
+        )
+    end
+  end
+
+  # The dialog of an act that starts a run in a trial and none in `current`.
+  defp no_run(_current, _event, _params, [], _socket), do: nil
+
+  defp no_run(current, event, params, [{_number, spend} | _trials], socket) do
+    stage_id =
+      if event == "stage_move", do: params["stage"], else: stage_id_now(socket.assigns.flow)
+
+    cond do
+      is_binary(stage_id) and is_nil(Processes.stage(current, stage_id)) ->
+        nil
+
+      params["how"] == "accept" ->
+        SpendDialog.without_run(%{
+          spend
+          | title: StageComponents.accept_title(nil),
+            action: StageComponents.accept_label(nil)
+        })
+
+      true ->
+        SpendDialog.without_run(spend)
+    end
+  end
+
+  defp trials(socket) do
+    %{workspace: workspace} = scope = scope(socket)
+
+    if Stages.on?() and Access.can?(scope, :"process.edit", workspace),
+      do: Processes.trials(workspace),
+      else: []
+  end
+
+  # An act that runs the stage again starts none in a version without the stage.
+  defp spend_in(version, event, params, socket) do
+    stage_id = stage_id_now(socket.assigns.flow)
+    again? = event in ["explore_again", "answer"] or params["how"] == "another_round"
+
+    if is_nil(stage_id) or not again? or Processes.stage(version, stage_id),
+      do: Stages.in_version(version, fn -> spend(event, params, socket) end)
+  end
 
   # The dialog a click of `event` opens before it acts, or nil where the click starts no
   # run. Run Explore again and the stage card's Run another round start one on every
@@ -1426,9 +1539,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp stage_spend("stage_move", %{"stage" => stage} = params, socket) when is_binary(stage) do
     if Workflow.earlier?(socket.assigns.flow, stage) do
+      removed = socket.assigns.flow.removed
+
       ask_if_run("stage_move", params, socket, {:move, stage},
-        title: gettext("Move back?"),
-        action: gettext("Move back"),
+        title: if(removed, do: gettext("Move?"), else: gettext("Move back?")),
+        action: if(removed, do: gettext("Move"), else: gettext("Move back")),
         return_to: "work-item-stage-move-go",
         note: [],
         criteria: criteria_at(socket.assigns.flow, socket.assigns.live_criteria, stage)
@@ -1720,10 +1835,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
              else: assign(socket, :move_error, line)
            )}
 
-        # Nothing was written: the store's words, under the Approve that was clicked.
-        {:error, :store_unavailable} = refused ->
+        # Nothing was written: why, under the Approve that was clicked.
+        {:error, reason} = refused when reason in [:store_unavailable, :not_placed] ->
           {:noreply, socket} = done(socket, refused)
-          line = store_error()
+          line = refused(reason, socket.assigns.flow)
 
           {:noreply,
            if(step_card?(socket.assigns.flow, socket.assigns.item),
@@ -1839,11 +1954,20 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     fresh(socket, params, fn socket, _seen ->
       row = socket.assigns.row
       scope = scope(socket)
+      version = picked_version(scope, params) || only_trial(socket, "stage_check")
 
       {:noreply,
        socket
        |> assign(:stage_check, :checking)
-       |> start_async(:stage_check, fn -> Workflow.check(scope, row) end)}
+       |> start_async(:stage_check, fn ->
+         check = fn -> Workflow.check(scope, row) end
+
+         case version do
+           nil -> check.()
+           {:ok, version} -> Stages.in_version(version, check)
+           {:error, _reason} -> {:error, :not_found}
+         end
+       end)}
     end)
   end
 
@@ -2012,10 +2136,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     do: gettext("Ask an approver of %{stage} to act on it.", stage: flow.stage.name)
 
   def refused(:unknown_stage, _flow),
-    do:
-      gettext(
-        "Choose a stage from the list. The stage you sent is not in the work item's process version."
-      )
+    do: gettext("Choose a stage from the list.")
+
+  def refused(:not_placed, %{only_trial: true}),
+    do: gettext("This stage is only in a trial. Ask an owner or an admin.")
 
   def refused(:not_placed, _flow),
     do: gettext("Reload the page. The work item is not in a stage.")
@@ -2888,7 +3012,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     end
   end
 
-  # The harness record of the work item's process version, `{version_id, record}`
+  # The harness record of the version the work item is in, `{version_id, record}`
   # (`Processes.harness_template/1`): read once for each version, as a version that a
   # person saved reads it from the version it was based on.
   defp harness({id, _record} = kept, %Processes.Version{id: id}), do: kept
@@ -3780,21 +3904,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     }
   end
 
-  # With the workflow model on, loads the work item's process version, or puts the
-  # workspace's current one on a work item with none, so the `Apiary.Access` checks of the
-  # page read no version (`Apiary.Stages.Approvers`). With it off, those checks read none.
+  # With the workflow model on, puts the workspace's current process version on the work
+  # item, so the `Apiary.Access` checks of the page read no version
+  # (`Apiary.Stages.Approvers`). With it off, those checks read none.
   defp with_version(row, scope) do
-    if Apiary.Features.on?(:workflow_model) do
-      case Apiary.Repo.preload(row, :process_version) do
-        %{process_version: nil} = row ->
-          %{row | process_version: Processes.current(scope.workspace)}
-
-        row ->
-          row
-      end
-    else
-      row
-    end
+    if Apiary.Features.on?(:workflow_model),
+      do: %{row | process_version: Processes.current(scope.workspace)},
+      else: row
   end
 
   # Who confirms next where the stage lists approvers: `:you` where the reader may confirm,
@@ -4108,6 +4224,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # Whether the page shows the block "What Qory needs from you": while the live work
   # item's stage is escalated, with an escalation row or none, and while it waits for
   # answers with an escalation that has points.
+  defp needs?(%{removed: true}), do: false
   defp needs?(%{ended: false, state: :escalated}), do: true
   defp needs?(%{ended: false, escalation: %{points: [_ | _]}}), do: true
 

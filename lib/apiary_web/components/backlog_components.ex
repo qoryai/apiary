@@ -958,7 +958,8 @@ defmodule ApiaryWeb.BacklogComponents do
   `:comments` as `ticket/1` takes them, the ticket's `:integration` with `:comments`
   (whether its source takes members' comments), `:comment`, the comment as typed,
   `:errors`, the comment's errors, `:line`, rich text, nil where the take in starts no
-  run, and `:return_to`, the id of the button that opened it. The form sends
+  run, `:versions` and `:version`, the process versions to pick from and the picked one,
+  nil for none to pick, and `:return_to`, the id of the button that opened it. The form sends
   `"take_in_change"` as the comment changes, `"take_in_confirm"` with it, and
   `"take_in_cancel"` on Cancel, ×, Escape and a click outside the box.
   """
@@ -1061,6 +1062,12 @@ defmodule ApiaryWeb.BacklogComponents do
           errors={@ask.errors}
           debounce="300"
           class="q-ti-box"
+        />
+        <ApiaryWeb.SpendDialog.version_input
+          :if={@ask[:versions]}
+          id={"#{@id}-version"}
+          versions={@ask.versions}
+          value={@ask.version}
         />
       </:side>
       <:foot_line :if={@ask.line}><.rich text={@ask.line} /></:foot_line>

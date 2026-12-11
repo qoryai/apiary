@@ -108,7 +108,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     stage =
       Enum.find(
         all,
-        %{id: current_id, name: name_of(get(status, :stage))},
+        stage_map(%{id: current_id, name: name_of(get(status, :stage))}),
         &(&1.id == current_id)
       )
 
@@ -131,12 +131,16 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
     queued = state == :running and match?([%{shows: :queued} | _], runs)
     switch = switch_tracks(row, state)
-    earlier = if(at, do: Enum.take(all, at), else: [])
+    # The work item waits in a stage that the process has no more: a member moves it to
+    # any stage.
+    removed = get(status, :removed) == true
+    earlier = if(removed, do: all, else: Enum.take(all, at || 0))
     can_decide = Access.can?(scope, :"gate.approve", row)
     changes = changes(scope, row, artifacts)
 
     %{
       version: get(get(status, :version), :number) || get(version, :number),
+      version_id: get(version, :id),
       stages: all |> track(at, state) |> not_run(records.stage_skips),
       # The process version's document, for the words of an entry's condition.
       document: document,
@@ -153,6 +157,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       proposed_reason: proposal && proposal.reason,
       stage: stage,
       state: state,
+      removed: removed,
+      # Only the trial it is in has its stage (`Apiary.Stages.status/3`).
+      only_trial: get(status, :only_trial) == true,
       # The stage runs, and its newest run still waits for a machine.
       queued: queued,
       # While it waits, its newest run's wait on its model keys
@@ -1143,9 +1150,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   end
 
   # The work items of the public ids `ids` that the stage runner placed, by public id, each
-  # with its process version loaded (the workspace's current one for a work item with
-  # none), so that `Apiary.Access` reads no version per work item: a query for the work
-  # items, one for the workspace's versions and one for its current version.
+  # with the workspace's current process version, also for one in a trial, so that `Apiary.Access` reads no version
+  # per work item: a query for the work items and one for the version.
   defp placed(_workspace, []), do: %{}
 
   defp placed(%{id: workspace_id} = workspace, ids) do
@@ -1159,13 +1165,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     if work_items == [] do
       %{}
     else
-      by_id = Map.new(Processes.list_versions(workspace), &{&1.id, &1})
       current = Processes.current(workspace)
 
-      Map.new(work_items, fn work_item ->
-        version = Map.get(by_id, work_item.process_version_id, current)
-        {work_item.public_id, %{work_item | process_version: version}}
-      end)
+      Map.new(work_items, &{&1.public_id, %{&1 | process_version: current}})
     end
   end
 
@@ -1288,9 +1290,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # items are in it under the search and the filters of `params`
   # (`Apiary.WorkItems.list_stage_counts/3`): one for each stage of its current process
   # version, in order, then one for each stage that version removed while a live work item
-  # is still in it, marked with the version that has it. A work item on another version
-  # counts in the stage with the same id, and one the process has not placed yet in the
-  # first stage, where every work item starts.
+  # is still in it, marked with the newest version that has it. A work item the process has
+  # not placed yet counts in the first stage, where every work item starts.
   # nil where the current version has no stage (`Apiary.Processes.current/1` makes
   # version 1 for a workspace with none): the list then shows as before the feature.
   @spec board(Scope.t(), map, DateTime.t()) :: [map] | nil
@@ -1348,17 +1349,11 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     end
   end
 
-  # A stage the current version removed: its name and number in the newest version of its
-  # work items that has it, else in the newest version of the workspace that has it; nil
-  # for both where no version has it.
+  # A stage the current version removed: its name and number in the newest version of the
+  # workspace that has it; nil for both where no version has it.
   defp removed_column(id, stage_counts, versions) do
-    on = MapSet.new(stage_counts, & &1.process_version_id)
     has? = fn version -> Enum.any?(stages_of(version), &(get(&1, :id) == id)) end
-    newest = Enum.sort_by(versions, &(-(get(&1, :number) || 0)))
-
-    version =
-      Enum.find(newest, &(MapSet.member?(on, get(&1, :id)) and has?.(&1))) ||
-        Enum.find(newest, has?)
+    version = versions |> Enum.sort_by(&(-(get(&1, :number) || 0))) |> Enum.find(has?)
 
     stage = Enum.find(stages_of(version), %{}, &(get(&1, :id) == id))
 

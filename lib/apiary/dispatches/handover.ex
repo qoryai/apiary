@@ -177,15 +177,12 @@ defmodule Apiary.Dispatches.Handover do
   # has in its documents the harness at the commit its `ref` is at when the claim reads it,
   # with one live read of the repository before the claim's transaction
   # (`Apiary.Dispatches.HarnessReads`), never from the commits Qory Apiary keeps; its
-  # walk's pin records that commit. An explore run of a
-  # harness repository on a branch or at a tag has in its documents the commit its walk's
-  # pin records, read when the run was queued. A run of a process version whose harness
-  # follows a branch has in its documents, in place of either, the commit its version was
-  # made from (`Apiary.Processes.harness_template/1`), with no read, and its walk's pin
-  # records that commit.
+  # walk's pin records that commit. A run of a harness repository has in its documents the
+  # commit its walk's pin records, which is the newest one of a branch when the claim
+  # reads it.
   #
   # The documents of a run of the step workflow with access `write` have `deliver`: the
-  # types that the run's process version delivers (`delivered/1`). The claim checks the
+  # types that the run's harness delivers (`delivered/1`). The claim checks the
   # documents with `ApiaryWeb.Contract.DocumentsCheck.check/1` before it keeps them
   # (`checked/1`).
   #
@@ -1213,11 +1210,11 @@ defmodule Apiary.Dispatches.Handover do
   defp cut(source), do: source |> String.to_charlist() |> Enum.take(512) |> List.to_string()
 
   # The `deliver` entries of a run's documents, `{type, send}` objects: the types that the
-  # run's process version delivers (`Apiary.Processes.delivered_entries/1`), in the order
+  # run's harness delivers (`Apiary.Processes.run_record/1`, `delivered_entries/1`), in the order
   # of its record. `DispatchAnswer.documents/1` writes them only on a run with access
   # `write`.
-  defp delivered(%DispatchRun{process_version_id: id}) do
-    for entry <- id |> Apiary.Processes.harness_template() |> Apiary.Processes.delivered_entries(),
+  defp delivered(%DispatchRun{} = run) do
+    for entry <- run |> Apiary.Processes.run_record() |> Apiary.Processes.delivered_entries(),
         do: Jason.OrderedObject.new([{"type", entry["name"]}, {"send", entry["deliver"]["send"]}])
   end
 

@@ -54,11 +54,8 @@ defmodule ApiaryWeb.StagesLive.Index do
   use ApiaryWeb, :live_view
   use ApiaryWeb.Features, :workflow_model
 
-  import Ecto.Query, only: [from: 2]
-
-  alias Apiary.{Organisations, Processes, Repo, TimeLimits, WorkItems}
+  alias Apiary.{Organisations, Processes, TimeLimits}
   alias Apiary.Stacks.Sources
-  alias Apiary.WorkItems.WorkItem
   alias ApiaryWeb.{MachineTypeWords, People, SettingsComponents}
   alias ApiaryWeb.StagesLive.{Canvas, Editor, Inspector, ModelPart, Words}
 
@@ -87,7 +84,7 @@ defmodule ApiaryWeb.StagesLive.Index do
         may: Apiary.Access.can?(scope, :"process.edit", workspace),
         harness: harness_name(Sources.chosen(workspace)),
         cross: cross(Sources.chosen(workspace)),
-        qory_workflows: qory_workflows(Sources.chosen(workspace), workspace),
+        qory_workflows: qory_workflows(Sources.chosen(workspace)),
         may_harness: Apiary.Access.can?(scope, :"harness.save", workspace),
         declared: Processes.declared_workflows(workspace),
         declared_access: Processes.declared_access(workspace),
@@ -97,15 +94,12 @@ defmodule ApiaryWeb.StagesLive.Index do
         types: Apiary.Artifacts.types(workspace),
         members: members,
         people: Map.new(members, &{&1.user.id, People.short(People.email(&1.user))}),
-        work_items: [],
-        assign_errors: [],
         save_errors: [],
         stage_errors: %{},
         refused_machines: [],
         save_note: nil,
         rounds_errors: %{},
         workflow_errors: %{},
-        assigned: nil,
         notice: nil,
         time_limits: saved_limits(scope),
         time_limit_rows: %{},
@@ -116,7 +110,6 @@ defmodule ApiaryWeb.StagesLive.Index do
         model_editable: Apiary.Access.can?(scope, :"model_choice.write", workspace)
       )
       |> load(current)
-      |> load_work_items()
       |> read_declared()
 
     {:ok, socket}
@@ -222,24 +215,6 @@ defmodule ApiaryWeb.StagesLive.Index do
   # The harness of the workspace's runs, in the words the Harness page shows.
   defp harness_name(%{choice: :qory} = chosen), do: ApiaryWeb.HarnessComponents.qory_line(chosen)
   defp harness_name(chosen), do: ApiaryWeb.HarnessComponents.chosen_line(chosen)
-
-  defp load_work_items(socket) do
-    scope = socket.assigns.current_scope
-
-    # The open work items of the list's first page, newest first, each with the version it
-    # runs under. By creation, so an assign, which changes a work item, keeps the order.
-    items =
-      if socket.assigns.may do
-        for row <- WorkItems.list_work_items(scope, %{sort: :created}).rows,
-            item = WorkItems.get_by_public_id(scope, row.id),
-            item != nil,
-            do: item
-      else
-        []
-      end
-
-    assign(socket, work_items: items)
-  end
 
   # The check and the canvas follow every change of the draft.
   defp refresh(socket) do
@@ -405,14 +380,8 @@ defmodule ApiaryWeb.StagesLive.Index do
       {:ok, version} ->
         notice =
           if trial?,
-            do:
-              gettext("Saved as version %{number}, a trial. Assign work items to it below.",
-                number: version.number
-              ),
-            else:
-              gettext("Saved as version %{number}. Work items taken in from now on use it.",
-                number: version.number
-              )
+            do: gettext("Saved as version %{number}, a trial.", number: version.number),
+            else: gettext("Saved as version %{number}.", number: version.number)
 
         {:noreply, socket |> assign(save_errors: [], notice: notice) |> load(version)}
 
@@ -427,47 +396,6 @@ defmodule ApiaryWeb.StagesLive.Index do
     end
   end
 
-  def handle_event("assign", params, socket) do
-    socket = fresh(socket)
-    %{current_scope: scope, work_items: items} = socket.assigns
-
-    case trial(socket.assigns.versions) do
-      nil ->
-        {:noreply, socket}
-
-      trial ->
-        chosen = List.wrap(get_in(params, ["assign", "items"]))
-
-        results =
-          for item <- items, item.public_id in chosen do
-            case Processes.assign(scope, item, trial) do
-              {:ok, _item} ->
-                if item.process_version_id == trial.id, do: :kept, else: :assigned
-
-              {:error, {:missing_stage, stage_id}} ->
-                {:missing, missing_stage(item, stage_id, trial)}
-
-              {:error, reason} ->
-                {:refused, reason}
-            end
-          end
-
-        case for({:refused, reason} <- results, do: reason) do
-          [] ->
-            {:noreply,
-             socket
-             |> assign(
-               assign_errors: for({:missing, error} <- results, do: error),
-               assigned: assigned(Enum.count(results, &(&1 == :assigned)), trial)
-             )
-             |> load_work_items()}
-
-          [reason | _] ->
-            {:noreply, refused(socket, reason)}
-        end
-    end
-  end
-
   def handle_event("make_current", _params, socket) do
     socket = fresh(socket)
     scope = socket.assigns.current_scope
@@ -475,11 +403,9 @@ defmodule ApiaryWeb.StagesLive.Index do
     with %{} = trial <- trial(socket.assigns.versions),
          {:ok, version} <- Processes.make_current(scope, trial) do
       notice =
-        gettext("Version %{number} is now current. Work items taken in from now on use it.",
-          number: version.number
-        )
+        gettext("Version %{number} is now current.", number: version.number)
 
-      {:noreply, socket |> assign(notice: notice, assign_errors: []) |> load(version)}
+      {:noreply, socket |> assign(notice: notice) |> load(version)}
     else
       nil -> {:noreply, socket}
       {:error, reason} -> {:noreply, refused(socket, reason)}
@@ -495,29 +421,15 @@ defmodule ApiaryWeb.StagesLive.Index do
         {:noreply, socket}
 
       trial ->
-        had_items? = Repo.exists?(from w in WorkItem, where: w.process_version_id == ^trial.id)
-
         case Processes.drop_trial(scope, trial) do
           {:ok, version} ->
-            notice =
-              if had_items?,
-                do:
-                  gettext(
-                    "Dropped version %{number}. Its work items are back on the current version.",
-                    number: version.number
-                  ),
-                else: gettext("Dropped version %{number}.", number: version.number)
-
+            notice = gettext("Dropped version %{number}.", number: version.number)
             current = Processes.current(scope.workspace)
 
             {:noreply,
              socket
-             |> assign(notice: notice, assign_errors: [])
-             |> load(current)
-             |> load_work_items()}
-
-          {:error, {:missing_stage, stage_id}} ->
-            {:noreply, assign(socket, assign_errors: not_dropped(socket, trial, stage_id))}
+             |> assign(notice: notice)
+             |> load(current)}
 
           {:error, reason} ->
             {:noreply, refused(socket, reason)}
@@ -707,20 +619,7 @@ defmodule ApiaryWeb.StagesLive.Index do
       assign(socket,
         notice: nil,
         save_errors: [],
-        save_note: nil,
-        assign_errors: [],
-        assigned: nil
-      )
-
-  defp assigned(0, _trial), do: nil
-
-  defp assigned(count, trial),
-    do:
-      ngettext(
-        "Assigned %{count} work item to version %{number}.",
-        "Assigned %{count} work items to version %{number}.",
-        count,
-        number: trial.number
+        save_note: nil
       )
 
   # One trial at a time (the canvas edits one): a trial save while the workspace has a
@@ -759,48 +658,13 @@ defmodule ApiaryWeb.StagesLive.Index do
     versions = Processes.list_versions(socket.assigns.current_scope.workspace)
 
     socket
-    |> assign(versions: versions, assign_errors: [])
+    |> assign(versions: versions)
     |> authors()
     |> refresh()
-    |> load_work_items()
-  end
-
-  # The trial was not dropped: each of its work items in a stage that the current version
-  # does not have, with the stage's name from the trial.
-  defp not_dropped(socket, trial, stage_id) do
-    current = Processes.current(socket.assigns.current_scope.workspace)
-
-    stuck =
-      for item <- socket.assigns.work_items,
-          item.process_version_id == trial.id,
-          item.stage_id != nil,
-          Processes.stage(current, item.stage_id) == nil,
-          do: item
-
-    stuck = if stuck == [], do: [%{number: nil, title: nil, stage_id: stage_id}], else: stuck
-
-    for item <- stuck do
-      Words.not_dropped(
-        item,
-        (Processes.stage(trial, item.stage_id) || %{})["name"] || gettext("a removed stage")
-      )
-    end
   end
 
   # The newest trial: Apiary.Processes allows several, and the page edits one.
   defp trial(versions), do: Enum.find(versions, &(&1.status == :trial))
-
-  defp missing_stage(item, stage_id, trial) do
-    stage = Processes.stage(Processes.version_for(item), stage_id) || %{"name" => stage_id}
-
-    gettext(
-      "Work item %{number}, %{title}, stays on its version: its stage %{stage} is not in version %{version}.",
-      number: item.number,
-      title: item.title,
-      stage: stage["name"],
-      version: trial.number
-    )
-  end
 
   ## Render
 
@@ -1087,50 +951,6 @@ defmodule ApiaryWeb.StagesLive.Index do
               <h2 id="stages-trial-title" class="text-[15px]/6 font-semibold">
                 {gettext("Trial: version %{number}", number: @trial.number)}
               </h2>
-              <p class="text-[13.5px]/5">
-                {gettext(
-                  "Work items you assign here follow version %{number}. Every other work item stays on its version.",
-                  number: @trial.number
-                )}
-              </p>
-              <.form
-                for={%{}}
-                as={:assign}
-                id="stages-assign-form"
-                phx-submit="assign"
-                novalidate
-                class="grid gap-2"
-              >
-                <p :if={@work_items == []} id="stages-no-work-items" class="text-[13px]/5 text-muted">
-                  {gettext("No open work items.")}
-                </p>
-                <label
-                  :for={item <- @work_items}
-                  class="inline-flex items-center gap-2 text-[13.5px]/5"
-                >
-                  <input
-                    type="checkbox"
-                    name="assign[items][]"
-                    value={item.public_id}
-                    checked={item.process_version_id == @trial.id}
-                    class="checkbox checkbox-sm checkbox-primary"
-                  />
-                  <span>{gettext("Work item %{number}: %{title}",
-                    number: item.number,
-                    title: item.title
-                  )}</span>
-                </label>
-                <div :if={@work_items != []}>
-                  <.button id="stages-assign" type="submit">{gettext("Assign to the trial")}</.button>
-                </div>
-              </.form>
-              <%!-- Here, next to the button, not under Save at the top of the page. --%>
-              <.notice :if={@assigned} kind={:success}>
-                <span id="stages-assigned">{@assigned}</span>
-              </.notice>
-              <.notice :if={@assign_errors != []} kind={:warning}>
-                <span :for={error <- @assign_errors} class="block" data-assign-error>{error}</span>
-              </.notice>
               <div class="flex flex-wrap gap-2">
                 <.button id="stages-make-current" variant="primary" phx-click="make_current">
                   {gettext("Make current")}
@@ -1341,12 +1161,12 @@ defmodule ApiaryWeb.StagesLive.Index do
   defp cross(%{choice: :qory}), do: :qory_workspace
   defp cross(_chosen), do: :workspace
 
-  # The workflows of the workspace's Qory harness, at the commit the runs of its current
-  # version compose (`Apiary.Processes.qory_workflows/2`); none for a harness repository.
-  defp qory_workflows(%{choice: :qory} = chosen, workspace),
-    do: Processes.qory_workflows(chosen, workspace)
+  # The workflows of the workspace's Qory harness (`Apiary.Processes.qory_workflows/1`);
+  # none for a harness repository.
+  defp qory_workflows(%{choice: :qory} = chosen),
+    do: Processes.qory_workflows(chosen)
 
-  defp qory_workflows(_chosen, _workspace), do: []
+  defp qory_workflows(_chosen), do: []
 
   defp problem_words({:missing_workflow, id, name}, doc, cross, may),
     do: Words.undeclared(stage_name(doc, id), name, cross, may)

@@ -1544,11 +1544,9 @@ defmodule Apiary.Stacks.Sources do
   @doc false
   # chosen_declared/2 is the workflows the harness the workspace chose lists, with the
   # access level each declares, read as the scope's person (`chosen_source/1`, `read/2`):
-  # of its stack, or of every stack where the choice has none. A harness that follows a
-  # branch is read at the commit the runs of the workspace's current version compose,
-  # where it has one (`Apiary.Processes.HarnessUpdate.in_use_commit/2`). The Qory harness
+  # of its stack, or of every stack where the choice has none. The Qory harness
   # is not read: its workflows are those of its stored files
-  # (`Apiary.Processes.qory_workflows/2`). The Workflows page, the Harness page and Check
+  # (`Apiary.Processes.qory_workflows/1`). The Workflows page, the Harness page and Check
   # again on a work item keep the result as the snapshot
   # (`Apiary.Processes.record_declared/2`). `{:ok, %{name => level}}`, or the read's
   # `{:error, reason}`.
@@ -1557,11 +1555,11 @@ defmodule Apiary.Stacks.Sources do
   def chosen_declared(%Scope{} = scope, %Workspace{} = workspace) do
     case chosen(workspace) do
       %{choice: :qory} = qory ->
-        {:ok, Apiary.Processes.qory_workflow_levels(qory, workspace)}
+        {:ok, Apiary.Processes.qory_workflow_levels(qory)}
 
-      repository ->
+      _repository ->
         with {:ok, source, stack} <- chosen_source(workspace),
-             {:ok, stacks} <- read(scope, at_in_use(source, workspace, repository)) do
+             {:ok, stacks} <- read(scope, source) do
           {:ok, levels_of(stacks, stack)}
         end
     end
@@ -1574,15 +1572,6 @@ defmodule Apiary.Stacks.Sources do
   def chosen_workflows(%Scope{} = scope, %Workspace{} = workspace) do
     with {:ok, levels} <- chosen_declared(scope, workspace),
          do: {:ok, levels |> Map.keys() |> Enum.sort()}
-  end
-
-  # `source` at the commit the runs of the workspace's current version compose, where
-  # its harness follows a branch and the version has a commit of it.
-  defp at_in_use(source, workspace, chosen) do
-    case Apiary.Processes.HarnessUpdate.in_use_commit(workspace, chosen) do
-      {:repository, commit} -> %{source | ref: commit}
-      _other -> source
-    end
   end
 
   @doc false

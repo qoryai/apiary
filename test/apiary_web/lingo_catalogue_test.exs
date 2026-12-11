@@ -32,7 +32,6 @@ defmodule ApiaryWeb.LingoCatalogueTest do
     "A file outside the folder the runs work in, given with: %{command}",
     "A harness source",
     "Approve the sign-in at OpenAI before %{time}.",
-    "A run uses the harness version its process version came from. Keep the process at the latest moves that harness version at each new harness version. A fixed version uses that version.",
     "Always the latest: a run uses the newest version. On the Qory harness, that is the version when a machine claims the run. On a harness source, it is the version when the run is queued. A fixed version uses that version.",
     "At each new harness version on %{branch}, Qory Apiary saves it as a new version of the stages. Edits saved on the Workflows page stop it.",
     "Base: the result of Run %{run}",
