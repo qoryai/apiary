@@ -293,12 +293,12 @@ defmodule Apiary.ArtifactsRacesTest do
     end
   end
 
-  # A move of the work item to a process version that marks `submission` `deliver`, held
-  # open with the work item's row, and a run's withdrawal that starts after it: the
-  # withdrawal waits for the move, then finds the type delivered. A check before the work
-  # item's lock reads the version before the move and lets the withdrawal through.
+  # An update of the work item's row, held open, and a run's withdrawal that starts after
+  # it: the withdrawal waits for the row, then finds that the workspace's process marks the
+  # type `deliver`. A check before the work item's lock reads the process before that and
+  # lets the withdrawal through.
   @tag needs: :workflow_model
-  test "a withdrawal waits for a move of the work item, and reads the version it moved to",
+  test "a withdrawal waits for an update of the work item, and reads the current version then",
        %{scope: scope, work_item: work_item, run: run} do
     {:ok, _type} =
       Artifacts.create_type(scope, scope.workspace, %{
@@ -316,7 +316,7 @@ defmodule Apiary.ArtifactsRacesTest do
     {held, holder} =
       hold(fn ->
         Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-          set: [process_version_id: version.id]
+          set: [updated_at: DateTime.utc_now()]
         )
       end)
 

@@ -307,6 +307,15 @@ defmodule Apiary.Runs.RunCredentialsTest do
       version
     end
 
+    # The document of the workspace's current version, written directly, with `sequence` in
+    # its one stage: a run of the version that waits keeps its place and its workflow,
+    # which a save of the process renews.
+    defp rewrite!(ctx, sequence) do
+      %{id: id, document: document} = Apiary.Processes.current(ctx.scope.workspace)
+      document = put_in(document, ["stages", Access.at(0), "sequence"], sequence)
+      set!(Apiary.Processes.Version, id, document: document)
+    end
+
     # The run's documents, changed by `change` on their decoded form.
     defp documents!(run, change) do
       documents = Repo.get!(Run, run.id).run_documents |> Jason.decode!() |> change.()
@@ -317,19 +326,36 @@ defmodule Apiary.Runs.RunCredentialsTest do
     defp sent_documents(queued),
       do: Jason.decode!(Repo.get_by!(Run, dispatch_run_id: queued.id).run_documents)
 
-    # A run of the queue under a version with `from`, moved to a version with `to`.
+    # A run of the queue under a version with `from`, which then has `to`.
     defp moved!(ctx, from, to) do
       process!(ctx, from)
-      {work_item, queued} = queued!(ctx)
-      assert {:ok, _assigned} = Apiary.Processes.assign(ctx.scope, work_item, process!(ctx, to))
+      {_work_item, queued} = queued!(ctx)
+      rewrite!(ctx, to)
       queued
+    end
+
+    # A run of the queue under a version with `from`, renewed to a saved version with `to`.
+    defp renewed!(ctx, from, to) do
+      process!(ctx, from)
+      {_work_item, queued} = queued!(ctx)
+      %{id: version_id} = process!(ctx, to)
+
+      assert %DispatchRun{state: :waiting, process_version_id: ^version_id} =
+               renewed = Repo.get!(DispatchRun, queued.id)
+
+      renewed
     end
 
     # The level of the claim of `queued`, whose walk resolved `walk`, `write` unless given:
     # its documents' and its token's. The run's work entry reads whatever its level; the
     # token's level is `write` where the claim recorded a push entry, else `read`.
     defp claimed_levels(ctx, queued, walk \\ :write) do
-      section = %{"extends" => %{"git" => "https://code.example.com/team/stacks"}}
+      base = %{
+        "git" => "https://code.example.com/team/stacks",
+        "ref" => String.duplicate("ab", 20)
+      }
+
+      section = %{"extends" => base}
       walk_resolved!(queued, origin: :setting, document: section, access_level: walk)
 
       assert {:ok, %{documents: %{harness: %{access: documents}}}} = claim(ctx)
@@ -347,7 +373,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
     end
 
     @tag needs: [:factory, :workflow_model]
-    test "a run moved onto an entry of another workflow reads, in its documents and its token",
+    test "a run at an entry of another workflow reads, in its documents and its token",
          ctx do
       queued =
         moved!(ctx, [%{"workflow" => "build", "access" => "read"}], [%{"workflow" => "lint"}])
@@ -357,7 +383,7 @@ defmodule Apiary.Runs.RunCredentialsTest do
     end
 
     @tag needs: [:factory, :workflow_model]
-    test "a run moved to a version with no entry at its place reads", ctx do
+    test "a run of a version with no entry at its place reads", ctx do
       queued = moved!(ctx, [%{"workflow" => "build", "access" => "read"}], [])
 
       assert claimed_levels(ctx, queued) == {:read, :read}
@@ -609,16 +635,15 @@ defmodule Apiary.Runs.RunCredentialsTest do
     end
 
     @tag needs: [:factory, :workflow_model]
-    test "a run of a shared stage moved onto another workflow's entry reads", ctx do
+    test "a run of a shared stage at another workflow's entry reads", ctx do
       loop = fn body -> [%{"loop" => %{"rounds" => 3, "body" => body}}] end
       implement = %{"workflow" => "implement-changes"}
       review = %{"workflow" => "review-changes", "access" => "read"}
 
       process!(ctx, loop.([implement, review]), %{"shared_run" => true})
-      {work_item, queued} = queued!(ctx)
+      {_work_item, queued} = queued!(ctx)
       :ok = table!(queued)
-      to = process!(ctx, loop.([review, implement]), %{"shared_run" => true})
-      assert {:ok, _assigned} = Apiary.Processes.assign(ctx.scope, work_item, to)
+      rewrite!(ctx, loop.([review, implement]))
 
       queued = Repo.get!(DispatchRun, queued.id)
 
@@ -821,23 +846,23 @@ defmodule Apiary.Runs.RunCredentialsTest do
     end
 
     @tag needs: [:factory, :workflow_model]
-    test "a run moved onto an entry of its workflow takes that entry's level", ctx do
+    test "a save that raises a waiting run's entry raises the run", ctx do
       queued =
-        moved!(ctx, [%{"workflow" => "build", "access" => "read"}], [%{"workflow" => "build"}])
+        renewed!(ctx, [%{"workflow" => "build", "access" => "read"}], [%{"workflow" => "build"}])
 
       assert claimed_levels(ctx, queued) == {:write, :write}
     end
 
     @tag needs: [:factory, :workflow_model]
-    test "a run moved onto a lowered entry of its workflow reads", ctx do
+    test "a save that lowers a waiting run's entry lowers the run", ctx do
       queued =
-        moved!(ctx, [%{"workflow" => "build"}], [%{"workflow" => "build", "access" => "read"}])
+        renewed!(ctx, [%{"workflow" => "build"}], [%{"workflow" => "build", "access" => "read"}])
 
       assert claimed_levels(ctx, queued) == {:read, :read}
     end
 
     @tag needs: [:factory, :workflow_model]
-    test "a stage's run that stays on its version keeps its entry's level", ctx do
+    test "a stage's run has its entry's level", ctx do
       process!(ctx, [%{"workflow" => "build"}])
       {_work_item, queued} = queued!(ctx)
 
@@ -845,14 +870,14 @@ defmodule Apiary.Runs.RunCredentialsTest do
     end
 
     @tag needs: [:factory, :workflow_model]
-    test "an explore-a-ticket run moved onto an entry of another workflow reads", ctx do
+    test "an explore-a-ticket run at an entry of another workflow reads", ctx do
       queued = moved!(ctx, [%{"workflow" => "explore-a-ticket"}], [%{"workflow" => "lint"}])
 
       assert claimed_levels(ctx, queued) == {:read, :read}
     end
 
     @tag needs: [:factory, :workflow_model]
-    test "an explore-a-ticket run moved to a version with no entry at its place reads", ctx do
+    test "an explore-a-ticket run of a version with no entry at its place reads", ctx do
       queued = moved!(ctx, [%{"workflow" => "explore-a-ticket"}], [])
 
       assert claimed_levels(ctx, queued) == {:read, :read}

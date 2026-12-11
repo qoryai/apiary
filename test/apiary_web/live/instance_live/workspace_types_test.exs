@@ -136,9 +136,8 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypesTest do
       assert has_element?(view, "#stage-panel-title", "Edit Explore")
       refute has_element?(view, "#type-save:not([disabled])")
 
-      # No trial and no work items.
+      # No trial.
       refute has_element?(view, "#stages-save-trial")
-      refute has_element?(view, "#stages-assign-form")
 
       # The workflow field is a dropdown of the Qory harness's workflows alone.
       options = workflow_options(view)

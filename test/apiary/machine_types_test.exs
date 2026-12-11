@@ -21,7 +21,6 @@ defmodule Apiary.MachineTypesTest do
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.MachineTypes.MachineType
   alias Apiary.Processes.{TypeTemplate, TypeTemplates}
-  alias Apiary.WorkItems.WorkItem
 
   @standard %{
     "vcpus" => 2,
@@ -823,14 +822,6 @@ defmodule Apiary.MachineTypesTest do
       browser = browser_type()
       v1 = made_from_harness(scope.workspace, "browser")
       work_item = work_item_fixture(scope)
-      current = Processes.current(scope.workspace)
-
-      {1, _rows} =
-        Repo.update_all(
-          from(w in WorkItem, where: w.id == ^work_item.id),
-          set: [process_version_id: current.id]
-        )
-
       trial_document = Map.put(v1, "machine", "browser")
       {:ok, trial} = Processes.save(scope, scope.workspace, trial_document, trial: true)
 
@@ -871,9 +862,8 @@ defmodule Apiary.MachineTypesTest do
       refute MachineTypes.uses_key?(new_current, "browser")
       assert Enum.at(versions, 1).id == trial.id
 
-      # The work item moves to the version that replaced its version.
-      assert Repo.get!(WorkItem, work_item.id).process_version_id ==
-               Enum.at(versions, 2).id
+      # The work item is in the version that replaced the current one.
+      assert Processes.version_for(work_item).id == Enum.at(versions, 2).id
 
       newest = TypeTemplates.newest("qory.software")
       assert newest.number == typed.number + 1
@@ -915,7 +905,7 @@ defmodule Apiary.MachineTypesTest do
     end
 
     @tag needs: :workflow_model
-    test "updates the workspaces of every organisation, and moves the work items of a trial",
+    test "updates the workspaces of every organisation, and moves the waiting runs of a trial",
          %{scope: scope} do
       browser = browser_type()
       %{scope: other} = sign_up_fixture()
@@ -925,10 +915,10 @@ defmodule Apiary.MachineTypesTest do
         Processes.save(other, other.workspace, Map.put(v1, "machine", "browser"), trial: true)
 
       assert trial.status == :trial
-      work_item = work_item_fixture(other)
+      {:ok, run} = Repo.transact(fn -> Dispatches.queue(work_item_fixture(other), 1) end)
 
       {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
+        Repo.update_all(from(r in DispatchRun, where: r.id == ^run.id),
           set: [process_version_id: trial.id]
         )
 
@@ -946,7 +936,7 @@ defmodule Apiary.MachineTypesTest do
       assert new_trial.document["machine"] == "ui-tests"
       refute MachineTypes.uses_key?(new_trial.document, "browser")
       assert new_trial.author_id == scope.user.id
-      assert Repo.get!(WorkItem, work_item.id).process_version_id == new_trial.id
+      assert Repo.get!(DispatchRun, run.id).process_version_id == new_trial.id
 
       # The entries are in the trail of the workspace's organisation, by the instance admin.
       assert [%{"change" => "save"}, %{"change" => "save_trial"}] =

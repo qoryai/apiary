@@ -488,7 +488,6 @@ defmodule Apiary.SubmissionsTest do
       {1, _rows} =
         Repo.update_all(from(w in Apiary.WorkItems.WorkItem, where: w.id == ^ctx.work_item.id),
           set: [
-            process_version_id: version.id,
             stage_id: @build,
             stage_state: :running,
             stage_entry: 0,

@@ -1,8 +1,7 @@
 defmodule Apiary.ProcessesTest do
   # A workspace's process: the default document and its schema, the checks of a save, the
   # differences between versions, the placement check, and the versions a save, a trial,
-  # making a trial current, dropping one and assigning a work item leave, with their
-  # entries in the audit trail.
+  # making a trial current and dropping one leave, with their entries in the audit trail.
   use Apiary.DataCase, async: true
 
   import Ecto.Query, only: [from: 2]
@@ -70,7 +69,7 @@ defmodule Apiary.ProcessesTest do
   defp rename(document \\ default(), id, name),
     do: edit(document, &if(&1["id"] == id, do: %{&1 | "name" => name}, else: &1))
 
-  defp without(document \\ default(), id),
+  defp without(document, id),
     do: %{document | "stages" => Enum.reject(document["stages"], &(&1["id"] == id))}
 
   # A run of the work item's take in 1, its attempt `attempt`, waiting for a claim, under
@@ -1490,16 +1489,19 @@ defmodule Apiary.ProcessesTest do
       assert_raise Ecto.NoResultsError, fn -> Processes.get_version!(Ecto.UUID.generate()) end
     end
 
-    test "version_for/1 is the work item's version, else the workspace's current one" do
+    test "version_for/1 is the trial of the work item's newest run, else the workspace's current version" do
       %{scope: scope} = sign_up_fixture()
       work_item = work_item_fixture(scope)
       current = Processes.current(scope.workspace)
 
       assert Processes.version_for(work_item).id == current.id
 
-      other = version!(current, 2, :past)
-      work_item = Repo.update!(Ecto.Changeset.change(work_item, process_version_id: other.id))
-      assert Processes.version_for(work_item).id == other.id
+      trial = version!(current, 2, :trial)
+      run!(work_item, 1, trial)
+      assert Processes.version_for(work_item).id == trial.id
+
+      run!(work_item, 2, version!(current, 3, :past))
+      assert Processes.version_for(work_item).id == current.id
     end
   end
 
@@ -1947,41 +1949,42 @@ defmodule Apiary.ProcessesTest do
       assert trial.status == :trial
       assert Processes.current(scope.workspace).id == first.id
 
-      assert {:ok, assigned} = Processes.assign(scope, work_item, trial)
-      assert assigned.process_version_id == trial.id
+      run!(work_item, 1, trial)
+      assert Processes.version_for(work_item).id == trial.id
       assert Processes.version_for(other).id == first.id
 
       assert {:ok, current} = Processes.make_current(scope, trial)
       assert current.status == :current
       assert Repo.reload!(first).status == :past
-      assert Repo.reload!(work_item).process_version_id == trial.id
+      assert Processes.version_for(work_item).id == trial.id
+      assert Processes.version_for(other).id == trial.id
       assert Processes.make_current(scope, current) == {:error, :not_trial}
 
       assert Enum.map(entries(scope.organisation.id), & &1.details["change"]) ==
-               ["save_trial", "assign", "make_current"]
+               ["save_trial", "make_current"]
 
       assert List.last(entries(scope.organisation.id)).details["replaced"] == 1
     end
 
-    test "dropping a trial moves its work items back to the current version", %{
+    test "a work item of a dropped trial is in the current version", %{
       scope: scope,
       first: first
     } do
       work_item = work_item_fixture(scope)
       {:ok, trial} = Processes.save(scope, scope.workspace, rename(@shape, "Plan"), trial: true)
-      {:ok, _} = Processes.assign(scope, work_item, trial)
+      run!(work_item, 1, trial)
+      assert Processes.version_for(work_item).id == trial.id
 
       assert {:ok, dropped} = Processes.drop_trial(scope, trial)
       assert dropped.status == :dropped
-      assert Repo.reload!(work_item).process_version_id == first.id
+      assert Processes.version_for(work_item).id == first.id
       assert Processes.drop_trial(scope, dropped) == {:error, :not_trial}
-      assert Processes.assign(scope, work_item, dropped) == {:error, :dropped}
 
-      assert %{"change" => "drop_trial", "moved" => 1} =
+      assert %{"change" => "drop_trial"} =
                List.last(entries(scope.organisation.id)).details
     end
 
-    test "a trial whose work item is in a stage the current version lacks is not dropped", %{
+    test "a work item in a stage that only a dropped trial has waits to be moved", %{
       scope: scope
     } do
       review = %{
@@ -1997,69 +2000,49 @@ defmodule Apiary.ProcessesTest do
       work_item =
         Repo.update!(
           Ecto.Changeset.change(work_item_fixture(scope),
-            process_version_id: trial.id,
             stage_id: "st_0123456789",
             stage_state: :at_gate
           )
         )
 
-      assert Processes.drop_trial(scope, trial) == {:error, {:missing_stage, "st_0123456789"}}
-      assert Repo.reload!(trial).status == :trial
-      assert Repo.reload!(work_item).process_version_id == trial.id
+      run!(work_item, 1, trial)
+      assert %{state: :at_gate, removed: false} = Stages.status(work_item)
+
+      assert {:ok, _dropped} = Processes.drop_trial(scope, trial)
+      assert Repo.reload!(work_item).stage_id == "st_0123456789"
+
+      assert %{state: :waiting_inputs, removed: true, stage: %{name: "Review"}} =
+               Stages.status(work_item)
     end
 
-    test "a work item is assigned only to a version that has its stage", %{
+    test "a save moves the work item's run that waits for a claim, and no claimed run", %{
       scope: scope,
       first: first
     } do
       work_item =
         Repo.update!(
           Ecto.Changeset.change(work_item_fixture(scope),
-            process_version_id: first.id,
-            stage_id: @shape,
-            stage_state: :at_gate,
-            stage_round: 0
-          )
-        )
-
-      {:ok, trial} = Processes.save(scope, scope.workspace, without(@shape), trial: true)
-
-      assert Processes.assign(scope, work_item, trial) == {:error, {:missing_stage, @shape}}
-      assert Repo.reload!(work_item).process_version_id == first.id
-
-      {:ok, kept} = Processes.save(scope, scope.workspace, rename(@shape, "Plan"), trial: true)
-
-      assert {:ok, %WorkItem{stage_id: @shape, stage_state: :at_gate}} =
-               Processes.assign(scope, work_item, kept)
-
-      [entry] = Enum.filter(entries(scope.organisation.id), &(&1.subject_kind == "work_item"))
-      assert entry.subject_id == work_item.id
-      assert entry.before == %{"process_version" => 1}
-      assert entry.after == %{"process_version" => 3}
-    end
-
-    test "an assign moves the work item's runs that wait for a claim, and no claimed run", %{
-      scope: scope,
-      first: first
-    } do
-      work_item =
-        Repo.update!(
-          Ecto.Changeset.change(work_item_fixture(scope),
-            process_version_id: first.id,
             stage_id: @explore,
             stage_state: :running,
-            stage_round: 1
+            stage_round: 1,
+            stage_entry: 0,
+            stage_workflow: "explore-a-ticket"
           )
         )
 
       claimed = run!(work_item, 1, first)
-      Repo.update_all(from(r in DispatchRun, where: r.id == ^claimed.id), set: [state: :claimed])
       waiting = run!(work_item, 2, first)
 
-      {:ok, trial} = Processes.save(scope, scope.workspace, rename(@shape, "Plan"), trial: true)
-      assert {:ok, _assigned} = Processes.assign(scope, work_item, trial)
+      Repo.update_all(from(r in DispatchRun, where: r.id in ^[claimed.id, waiting.id]),
+        set: [stage_id: @explore, stage_entry: 0, round: 1, workflow: "explore-a-ticket"]
+      )
 
-      assert Repo.reload!(waiting).process_version_id == trial.id
+      Repo.update_all(from(r in DispatchRun, where: r.id == ^claimed.id), set: [state: :claimed])
+
+      {:ok, version} = Processes.save(scope, scope.workspace, rename(@shape, "Plan"))
+
+      assert %DispatchRun{state: :waiting} = moved = Repo.reload!(waiting)
+      assert moved.process_version_id == version.id
       assert Repo.reload!(claimed).process_version_id == first.id
     end
 
@@ -2071,7 +2054,6 @@ defmodule Apiary.ProcessesTest do
 
       Repo.update!(
         Ecto.Changeset.change(work_item,
-          process_version_id: first.id,
           stage_id: @explore,
           stage_state: :running,
           stage_round: 1,
@@ -2093,8 +2075,8 @@ defmodule Apiary.ProcessesTest do
       assert {:ok, again} = WorkItems.take_in_again(elsewhere, record.public_id)
       assert again.workspace_id == elsewhere.workspace.id
 
-      assert {again.process_version_id, again.stage_id, again.stage_state, again.stage_round,
-              again.stage_entry, again.loop_entry} == {nil, nil, nil, nil, nil, nil}
+      assert {again.stage_id, again.stage_state, again.stage_round, again.stage_entry,
+              again.loop_entry, again.stage_workflow} == {nil, nil, nil, nil, nil, nil}
 
       assert Processes.version_for(again).workspace_id == elsewhere.workspace.id
 
@@ -2125,14 +2107,10 @@ defmodule Apiary.ProcessesTest do
       assert moved_to == elsewhere.workspace.id
     end
 
-    test "a member may not assign a work item, nor make a trial current, nor drop it", %{
-      scope: scope
-    } do
-      work_item = work_item_fixture(scope)
+    test "a member may not make a trial current, nor drop it", %{scope: scope} do
       {:ok, trial} = Processes.save(scope, scope.workspace, rename(@shape, "Plan"), trial: true)
       %{scope: member} = member_fixture(scope, :member)
 
-      assert Processes.assign(member, work_item, trial) == {:error, :forbidden}
       assert Processes.make_current(member, trial) == {:error, :forbidden}
       assert Processes.drop_trial(member, trial) == {:error, :forbidden}
       assert Repo.reload!(trial).status == :trial

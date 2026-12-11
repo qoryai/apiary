@@ -239,7 +239,8 @@ defmodule Apiary.Dispatches.RunSettingsTimeLimitTest do
          ctx do
       workflow!(ctx, "explore-a-ticket")
       place = handover_place_fixture(ctx.scope)
-      section = %{"extends" => %{"git" => "https://code.example.com/team/stacks"}}
+      at = String.duplicate("ab", 20)
+      section = %{"extends" => %{"git" => "https://code.example.com/team/stacks", "ref" => at}}
       walk = [origin: :setting, document: section, access_level: :write]
 
       assert %{access: :write} = claim!(ctx, place, walk).harness
@@ -255,7 +256,8 @@ defmodule Apiary.Dispatches.RunSettingsTimeLimitTest do
       place = handover_place_fixture(ctx.scope)
       {:ok, _} = TimeLimits.put_limit(ctx.scope, :workspace, "explore-a-ticket", 90)
 
-      section = %{"extends" => %{"git" => "https://code.example.com/team/stacks"}}
+      at = String.duplicate("ab", 20)
+      section = %{"extends" => %{"git" => "https://code.example.com/team/stacks", "ref" => at}}
       claimed = claim!(ctx, place, origin: :setting, document: section, target_version: @version)
 
       assert claimed.harness == %{

@@ -112,7 +112,7 @@ defmodule Apiary.WorkflowEndToEndTest do
     ctx |> step_1() |> step_2() |> step_3() |> step_4() |> step_5()
   end
 
-  test "6. a trial version assigned to the work item moves its queued run", ctx do
+  test "6. a version saved while a run waits moves the run", ctx do
     ctx |> step_1() |> step_2() |> step_3() |> step_4() |> step_5() |> step_6()
   end
 
@@ -143,7 +143,7 @@ defmodule Apiary.WorkflowEndToEndTest do
 
     assert %{number: 1, status: :current, author_id: nil} = v1
     assert v1.document == Processes.default_document(ctx.scope.workspace)
-    assert work_item.process_version_id == v1.id
+    assert Processes.version_for(work_item).id == v1.id
     assert_place(work_item, @explore, :running, 1)
 
     assert [run] = runs(work_item)
@@ -240,7 +240,7 @@ defmodule Apiary.WorkflowEndToEndTest do
 
   # 3. Dana saves version 2, whose Shape runs shape-a-ticket and must output acceptance
   # criteria, and whose Build reads them and runs a loop of capture-demo that must write an
-  # walkthrough, and assigns the work item to it. Dana confirms Explore's proposal at its
+  # walkthrough. The work item is in it at once. Dana confirms Explore's proposal at its
   # gate: Shape's run is queued. The run pushes the criteria through the run API and gives
   # `passed`, and Shape waits at its gate. Dana approves Shape: Build is entered with its
   # input.
@@ -251,14 +251,14 @@ defmodule Apiary.WorkflowEndToEndTest do
     assert %{number: 2, status: :current} = v2
     assert Processes.get_version!(ctx.v1.id).status == :past
 
-    {:ok, assigned} = Processes.assign(scope, ctx.work_item, v2)
-    assert assigned.process_version_id == v2.id
-    assert_place(assigned, @explore, :at_gate, 1)
+    work_item = reload(ctx.work_item)
+    assert Processes.version_for(work_item).id == v2.id
+    assert_place(work_item, @explore, :at_gate, 1)
 
-    {:ok, _work_item} = Stages.approve(scope, assigned, nil, expect_stage: @explore)
-    work_item = reload(assigned)
+    {:ok, _work_item} = Stages.approve(scope, work_item, nil, expect_stage: @explore)
+    work_item = reload(work_item)
     assert_place(work_item, @shape, :running, 1)
-    assert work_item.process_version_id == v2.id
+    assert Processes.version_for(work_item).id == v2.id
 
     assert %DispatchRun{state: :waiting, workflow: "shape-a-ticket", stage_id: @shape} =
              newest_run(work_item)
@@ -526,9 +526,8 @@ defmodule Apiary.WorkflowEndToEndTest do
   end
 
   # 6. The run of round 1 gives `changes-requested`, so round 2 is queued. Dana saves
-  # version 3 as a trial, with five rounds for Build's loop, and assigns the work item to
-  # it: the work item keeps its place, and the queued run moves to version 3 with it,
-  # while the ended runs keep version 2.
+  # version 3, with five rounds for Build's loop: the work item keeps its place, and the
+  # queued run moves to version 3, while the ended runs keep version 2.
   defp step_6(ctx) do
     %{scope: scope, run: run} = ctx
 
@@ -541,25 +540,20 @@ defmodule Apiary.WorkflowEndToEndTest do
     assert %DispatchRun{state: :waiting, round: 2} = queued
     assert queued.process_version_id == ctx.v2.id
 
-    {:ok, v3} =
-      Processes.save(scope, scope.workspace, rounds(ctx.v2.document, 5), trial: true)
-
-    assert %{number: 3, status: :trial} = v3
-    assert Processes.current(scope.workspace).id == ctx.v2.id
-
-    {:ok, assigned} = Processes.assign(scope, work_item, v3)
-    assert assigned.process_version_id == v3.id
+    {:ok, v3} = Processes.save(scope, scope.workspace, rounds(ctx.v2.document, 5))
+    assert %{number: 3, status: :current} = v3
 
     work_item = reload(work_item)
+    assert Processes.version_for(work_item).id == v3.id
     assert_place(work_item, @build, :running, 2)
     assert Repo.get!(DispatchRun, queued.id).process_version_id == v3.id
     assert Repo.get!(DispatchRun, run.dispatch_run_id).process_version_id == ctx.v2.id
 
     assert %{version: %{number: 3}, round: 2, rounds: 5} = Stages.status(work_item, scope)
 
-    trial_run = claim!(ctx)
-    assert trial_run.dispatch_run_id == queued.id
-    snapshot = json_response(read!(ctx, trial_run, "/work-item"), 200)
+    moved = claim!(ctx)
+    assert moved.dispatch_run_id == queued.id
+    snapshot = json_response(read!(ctx, moved, "/work-item"), 200)
 
     assert %{"id" => @build, "round" => 2, "rounds" => 5, "state" => "running"} =
              snapshot["stage"]
@@ -568,7 +562,7 @@ defmodule Apiary.WorkflowEndToEndTest do
   end
 
   # 7. Dana saves version 2, whose Build runs capture-demo once, outside a loop, and must
-  # output a walkthrough, and assigns the work item to it. Dana confirms Explore and
+  # output a walkthrough. Dana confirms Explore and
   # approves Shape, which has no workflow and no output: Build is entered. Build's run
   # pushes a walkthrough and ends by its exit with no verdict: Build escalates with the
   # cause `run_stopped` and its point, and the stage's run list shows no verdict for the run.
@@ -576,11 +570,10 @@ defmodule Apiary.WorkflowEndToEndTest do
   defp step_7(ctx) do
     %{scope: scope} = ctx
 
-    {:ok, v2} = Processes.save(scope, scope.workspace, single_build_document(ctx.v1.document))
-    {:ok, assigned} = Processes.assign(scope, ctx.work_item, v2)
+    {:ok, _v2} = Processes.save(scope, scope.workspace, single_build_document(ctx.v1.document))
 
-    {:ok, _work_item} = Stages.approve(scope, assigned, nil, expect_stage: @explore)
-    work_item = reload(assigned)
+    {:ok, _work_item} = Stages.approve(scope, ctx.work_item, nil, expect_stage: @explore)
+    work_item = reload(ctx.work_item)
     assert_place(work_item, @shape, :at_gate, 1)
 
     {:ok, _work_item} = Stages.approve(scope, work_item, nil, expect_stage: @shape)
@@ -637,10 +630,9 @@ defmodule Apiary.WorkflowEndToEndTest do
         Artifacts.create_type(scope, scope.workspace, %{"name" => name, "base_view" => "document"})
     end
 
-    {:ok, v2} = Processes.save(scope, scope.workspace, shape_document(ctx.v1.document))
-    {:ok, assigned} = Processes.assign(scope, ctx.work_item, v2)
-    {:ok, _work_item} = Stages.approve(scope, assigned, nil, expect_stage: @explore)
-    work_item = reload(assigned)
+    {:ok, _v2} = Processes.save(scope, scope.workspace, shape_document(ctx.v1.document))
+    {:ok, _work_item} = Stages.approve(scope, ctx.work_item, nil, expect_stage: @explore)
+    work_item = reload(ctx.work_item)
     assert_place(work_item, @shape, :running, 1)
 
     run = claim!(ctx)

@@ -677,20 +677,20 @@ defmodule Apiary.AuditChanges do
     }
   end
 
-  # An owner assigns a work item to a trial whose mark puts its stage at the handover: the
+  # An owner makes a trial current whose mark puts a work item's stage at the handover: the
   # instance writes the entry of its change request again, about the work item, beside the
-  # owner's `process.edit` entry of the assign.
+  # owner's `process.edit` entry of the change.
   def make(:"change_request.hand_over", %{scope: scope}) do
     %{work_item: work_item, trial: trial} = handing_over(scope)
     before = entries()
-    {:ok, _work_item} = Apiary.Processes.assign(scope, work_item, trial)
-    assigned = Enum.filter(entries() -- before, &(&1.action == "process.edit"))
+    {:ok, _version} = Apiary.Processes.make_current(scope, trial)
+    edits = Enum.filter(entries() -- before, &(&1.action == "process.edit"))
 
     %{
       scope: scope,
       actor: :instance,
       subject: subject_of(work_item),
-      before: before ++ assigned
+      before: before ++ edits
     }
   end
 
@@ -1414,13 +1414,13 @@ defmodule Apiary.AuditChanges do
     {before, Apiary.Nodes.Installed.install(scope, :pool)}
   end
 
-  # A member, who may not edit the process, assigns the work item to the trial: refused, so
-  # its stage's version stays and nothing is written again.
+  # A member, who may not edit the process, makes the trial current: refused, so the
+  # current version stays and nothing is written again.
   def refuse(:"change_request.hand_over", %{scope: scope}) do
-    %{work_item: work_item, trial: trial} = handing_over(scope)
+    %{trial: trial} = handing_over(scope)
     %{scope: member} = member_fixture(scope)
     before = entries()
-    {before, Apiary.Processes.assign(member, work_item, trial)}
+    {before, Apiary.Processes.make_current(member, trial)}
   end
 
   # A listing's part of an ended connection names the ref live under the organisation's
@@ -2249,7 +2249,7 @@ defmodule Apiary.AuditChanges do
 
     {1, _rows} =
       Repo.update_all(from(w in Apiary.WorkItems.WorkItem, where: w.id == ^work_item.id),
-        set: [process_version_id: current.id, stage_id: first, stage_state: :at_gate]
+        set: [stage_id: first, stage_state: :at_gate]
       )
 
     work_item = Repo.get!(Apiary.WorkItems.WorkItem, work_item.id)

@@ -102,17 +102,6 @@ defmodule Apiary.Stages.SharedRunTest do
     :ok
   end
 
-  # The work item placed in the process version `version`, as a new version of the
-  # workspace places it.
-  defp move!(work_item, version) do
-    {1, _rows} =
-      Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-        set: [process_version_id: version.id]
-      )
-
-    :ok
-  end
-
   defp report(run, session, state \\ "succeeded"),
     do: Stages.next_session(run, %{session: session, state: state, reason: nil})
 
@@ -121,6 +110,15 @@ defmodule Apiary.Stages.SharedRunTest do
   defp claim!(run, limits \\ %{}) do
     {:ok, :ok} = Repo.transact(fn -> {:ok, Stages.claim_sessions!(run, limits)} end)
     run
+  end
+
+  # The run, claimed: a save of the process leaves it on its version, where it renews a
+  # run that waits.
+  defp held!(run) do
+    {1, _rows} =
+      Repo.update_all(from(d in DispatchRun, where: d.id == ^run.id), set: [state: :claimed])
+
+    :ok
   end
 
   defp session_settings(run),
@@ -901,38 +899,38 @@ defmodule Apiary.Stages.SharedRunTest do
       assert [%Session{sequence: 1, forager_session: nil, response: nil}] = sessions(run)
     end
 
-    test "a work item placed in another version whose stage differs only in machine types goes on",
+    test "a newer process version changes nothing for the run; once its sessions end, the stage goes on in the newer one",
          %{scope: scope, work_item: work_item, run: run} do
-      same =
-        for name <- ~w(plan-the-build write-acceptance-checks),
-            do: %{"workflow" => name, "machine" => "default"}
-
-      other =
-        save!(scope, [build(same), stage(@verify, "Verify", workflows(["verify-a-ticket"]))])
-
-      move!(work_item, other)
-
+      :ok = held!(run)
       :ok = verdict!(run, "passed")
-      assert {:session, %{session: 2, workflow: "write-acceptance-checks"}} = report(run, 1)
-      assert %WorkItem{stage_entry: 1, stage_state: :running} = reload(work_item)
-    end
-
-    test "a work item placed in another version whose stage is reordered or shorter ends the run, and nothing is written",
-         %{scope: scope, work_item: work_item, run: run} do
-      :ok = verdict!(run, "passed")
-      placed = Map.take(reload(work_item), [:stage_entry, :stage_state, :stage_round])
 
       for sequence <- [
+            for(
+              name <- ~w(plan-the-build write-acceptance-checks),
+              do: %{"workflow" => name, "machine" => "default"}
+            ),
             workflows(~w(plan-the-build review-changes write-acceptance-checks)),
             workflows(~w(plan-the-build))
           ] do
-        move!(work_item, save!(scope, [build(sequence)]))
-
-        assert report(run, 1) == {:error, :run_ended}
-        assert [%Session{sequence: 1, forager_session: nil, response: nil}] = sessions(run)
-        assert Map.take(reload(work_item), [:stage_entry, :stage_state, :stage_round]) == placed
-        assert escalations(work_item) == []
+        save!(scope, [build(sequence), stage(@verify, "Verify", workflows(["verify-a-ticket"]))])
       end
+
+      assert {:session, %{session: 2, workflow: "write-acceptance-checks"}} = report(run, 1)
+      assert %WorkItem{stage_entry: 1, stage_state: :running} = reload(work_item)
+
+      # The newest version's Build does not run the session's workflow, so Build starts
+      # again there.
+      :ok = verdict!(run, "passed")
+      assert report(run, 2) == :end
+      %{id: version_id} = Processes.current(scope.workspace)
+
+      assert %DispatchRun{
+               workflow: "plan-the-build",
+               stage_entry: 0,
+               process_version_id: ^version_id
+             } = newest_run(work_item)
+
+      assert escalations(work_item) == []
     end
 
     test "a next entry with no settings the claim kept ends the run, and nothing is written",
@@ -1525,7 +1523,8 @@ defmodule Apiary.Stages.SharedRunTest do
     end
 
     test "are the runs of a shared stage, each with the sequence of its process version",
-         %{scope: scope, id: id} do
+         %{scope: scope, run: run, id: id} do
+      :ok = held!(run)
       first = workflows(~w(plan-the-build review-changes))
 
       assert Stages.shared_sequences([]) == %{}

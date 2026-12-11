@@ -672,20 +672,17 @@ defmodule Apiary.WorkItems.WorkListTest do
   describe "the stage counts" do
     @build "st_6ns22c4pav"
 
-    test "count the live work items by stage and version, under the search", %{scope: scope} do
-      unplaced = item!(scope, title: "Fix the basket total")
+    test "count the live work items by stage, under the search", %{scope: scope} do
+      item!(scope, title: "Fix the basket total")
       placed = item!(scope, title: "Add gift cards to checkout")
-      version = Apiary.Processes.current(scope.workspace)
-      set!(placed, stage_id: @build, process_version_id: version.id)
+      set!(placed, stage_id: @build)
       closed = item!(scope, title: "Add gift wrap to checkout")
       set!(closed, state: :closed, closed_at: DateTime.utc_now(), stage_id: @build)
 
       counts = WorkItems.list_stage_counts(scope)
 
-      assert %{stage_id: @build, process_version_id: version.id, count: 1} in counts
-
-      assert %{stage_id: nil, process_version_id: unplaced.process_version_id, count: 1} in counts
-
+      assert %{stage_id: @build, count: 1} in counts
+      assert %{stage_id: nil, count: 1} in counts
       assert length(counts) == 2
 
       assert [%{stage_id: @build, count: 1}] =

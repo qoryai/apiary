@@ -3064,7 +3064,7 @@ defmodule Apiary.Harnesses.WalkTest do
     end
 
     # The workspace's harness choice with `@setting`, with no row with a workflow, and its
-    # base's stack declaring `declared`.
+    # base's stack declaring `declared`, the base at a commit, as a claim reads it.
     defp declared!(ctx, declared) do
       {:ok, _stack} =
         Stacks.put_stack(ctx.scope, {:workspace, ctx.scope.workspace}, @setting,
@@ -3073,7 +3073,8 @@ defmodule Apiary.Harnesses.WalkTest do
 
       serve([ctx.run],
         covered: covering(ctx, %{@tools => {"G_run", "R_tools"}}),
-        files: declaring(declared)
+        files: declaring(declared),
+        versions: %{"R_harness" => String.duplicate("ab", 20)}
       )
     end
 
@@ -3167,16 +3168,21 @@ defmodule Apiary.Harnesses.WalkTest do
     end
 
     @tag needs: [:factory, :workflow_model]
-    test "a run moved off a lowered entry onto another workflow's gets read", ctx do
+    test "a run of a lowered entry that a save takes away gives its place to a run of the new entry",
+         ctx do
       declared!(ctx, "  build: {access: write}\n")
       process!(ctx, %{"workflow" => "build", "access" => "read"})
       run = queued(ctx)
 
-      {:ok, version} = process!(ctx, %{"workflow" => "lint"})
-      work_item = Repo.get!(Apiary.WorkItems.WorkItem, run.work_item_id)
-      assert {:ok, _assigned} = Apiary.Processes.assign(ctx.scope, work_item, version)
+      {:ok, _version} = process!(ctx, %{"workflow" => "lint"})
 
-      assert walked_level(run) == :write
+      assert %DispatchRun{state: :ended, end_cause: :superseded} = Repo.reload!(run)
+
+      assert %DispatchRun{workflow: "lint"} =
+               next =
+               Repo.get_by!(DispatchRun, work_item_id: run.work_item_id, state: :waiting)
+
+      assert walked_level(next) == :read
       assert claimed_level(ctx) == :read
     end
 

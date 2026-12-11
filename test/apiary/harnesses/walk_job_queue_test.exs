@@ -88,7 +88,7 @@ defmodule Apiary.Harnesses.WalkJobQueueTest do
     )
 
     Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-      set: [process_version_id: nil, stage_id: nil, stage_state: nil]
+      set: [stage_id: nil, stage_state: nil]
     )
 
     {:ok, next} =
@@ -266,7 +266,7 @@ defmodule Apiary.Harnesses.WalkJobQueueTest do
     )
 
     Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-      set: [process_version_id: nil, stage_id: nil, stage_state: nil]
+      set: [stage_id: nil, stage_state: nil]
     )
 
     Repo.delete_all(

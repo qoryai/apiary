@@ -601,7 +601,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     } do
       version = process!(scope, %{"name" => "Plan it"})
       work_item = at_gate!(scope)
-      assert reload(work_item).process_version_id == version.id
+      assert Processes.version_for(reload(work_item)).id == version.id
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number))
 
@@ -1369,19 +1369,14 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       :ok = to_round_2!(run)
 
       # A later version of the process runs Build without shared_run, and the work item is
-      # placed in it: the run it claimed under the first version is still a shared run.
+      # in it: the run claimed under the first version is still a shared run.
       second =
         process!(scope, @scenarios_out, %{"sequence" => looped(), "shared_run" => false})
 
       assert second.id != run.process_version_id
 
-      {1, nil} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-          set: [process_version_id: second.id]
-        )
-
-      assert %WorkItem{process_version_id: version_id} = reload(work_item)
-      assert version_id == second.id
+      assert Processes.version_for(reload(work_item)).id == second.id
+      assert Repo.reload!(run).process_version_id == run.process_version_id
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
 
@@ -1402,8 +1397,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {work_item, run, registered} = shared_build!(scope, looped())
       :ok = to_round_2!(run)
 
-      # In a later version of the process the loop has 5 rounds, and the work item is placed
-      # in it: the run claimed under the first version keeps its limit of 3.
+      # In a later version of the process the loop has 5 rounds, and the work item is in it:
+      # the run claimed under the first version keeps its limit of 3.
       [plan, checks, %{"loop" => loop}] = looped()
 
       second =
@@ -1413,11 +1408,6 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         })
 
       assert second.id != run.process_version_id
-
-      {1, nil} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-          set: [process_version_id: second.id]
-        )
 
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
 
@@ -1436,8 +1426,8 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert report!(first, 5, "failed") == :end
       :ok = exited!(first, registered)
 
-      # In a later version of the process the loop has 5 rounds, and the work item is placed
-      # in it before its next run is claimed.
+      # In a later version of the process the loop has 5 rounds, and the work item is in it
+      # before its next run is claimed.
       [plan, checks, %{"loop" => loop}] = looped()
 
       second =
@@ -1447,11 +1437,6 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         })
 
       assert second.id != first.process_version_id
-
-      {1, nil} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-          set: [process_version_id: second.id]
-        )
 
       {:ok, work_item} =
         Stages.resolve_escalation(scope, reload(work_item), :another_round, nil,
@@ -4738,17 +4723,12 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, view, _html} = live(conn, tab <> "?reply=c1")
       assert has_element?(view, "#work-item-review-page-form")
 
-      # The work item's process version lists another member as Shape's approver.
+      # A new process version lists another member as Shape's approver.
       listed = Apiary.OrganisationsFixtures.member_fixture(scope, :member)
 
-      version =
-        process!(scope, %{
-          "gate" => %{"kind" => "person", "approvers" => %{"members" => [listed.user.id]}}
-        })
-
-      work_item
-      |> Ecto.Changeset.change(process_version_id: version.id)
-      |> Repo.update!()
+      process!(scope, %{
+        "gate" => %{"kind" => "person", "approvers" => %{"members" => [listed.user.id]}}
+      })
 
       send(view.pid, {:work_items_changed, [work_item.public_id]})
 

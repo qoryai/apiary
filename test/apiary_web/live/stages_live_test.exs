@@ -86,15 +86,6 @@ defmodule ApiaryWeb.StagesLiveTest do
     |> Enum.map(&{hd(LazyHTML.attribute(&1, "value")), LazyHTML.attribute(&1, "selected") != []})
   end
 
-  # The work items of the trial's assign form, in the order the page lists them.
-  defp assign_order(view) do
-    view
-    |> render()
-    |> LazyHTML.from_fragment()
-    |> LazyHTML.query(~s(#stages-assign-form input[type="checkbox"]))
-    |> LazyHTML.attribute("value")
-  end
-
   defp canvas_view(view), do: canvas_data(view, "data-view")
 
   # The Details tab, and back to the Stages tab: a patch, so the draft stays.
@@ -915,93 +906,34 @@ defmodule ApiaryWeb.StagesLiveTest do
       refute has_element?(view, "[data-save-error]")
     end
 
-    test "saves a trial, assigns a work item to it and makes it current", %{
-      conn: conn,
-      path: path,
-      scope: scope
-    } do
-      item = work_item_fixture(scope, %{title: "Web shop checkout"})
-      _other = work_item_fixture(scope, %{title: "Web shop search", external_ref: "acme/shop#13"})
+    test "saves a trial and makes it current", %{conn: conn, path: path, scope: scope} do
+      _item = work_item_fixture(scope, %{title: "Web shop checkout"})
       {:ok, view, _html} = live(conn, path)
 
       view |> form("#stage-form", stage: %{name: "Discover"}) |> render_change()
       view |> element("#stages-save-trial") |> render_click()
+      assert has_element?(view, "#stages-notice", ~r/\ASaved as version 2, a trial\.\z/)
       details(view, path)
 
       assert has_element?(view, "#stages-trial-title", "Trial: version 2")
-      assert has_element?(view, "#stages-assign-form", "Web shop checkout")
-      order = assign_order(view)
-
-      view |> form("#stages-assign-form", assign: %{items: [item.public_id]}) |> render_submit()
-      refute has_element?(view, "[data-assign-error]")
-
-      assert has_element?(
-               view,
-               "#stages-trial #stages-assigned",
-               "Assigned 1 work item to version 2."
-             )
-
-      assert assign_order(view) == order
-
-      assert has_element?(view, ~s(#stages-assign-form input[value="#{item.public_id}"][checked]))
-      [trial] = for v <- Processes.list_versions(scope.workspace), v.status == :trial, do: v
-      assert Repo.get!(WorkItem, item.id).process_version_id == trial.id
+      # A trial has no list of work items: the dialog that starts a run picks it.
+      refute has_element?(view, "#stages-trial", "Web shop checkout")
 
       view |> element("#stages-make-current") |> render_click()
-      assert has_element?(view, "#stages-notice", "Version 2 is now current.")
+      assert has_element?(view, "#stages-notice", ~r/\AVersion 2 is now current\.\z/)
       refute has_element?(view, "#stages-trial")
       assert has_element?(view, "#stages-version-2", "Renamed the stage Explore to Discover.")
     end
 
-    test "a drop of a trial with work items puts them back on the current version", %{
-      conn: conn,
-      path: path,
-      scope: scope
-    } do
-      item = work_item_fixture(scope, %{title: "Web shop checkout"})
-      {added, _id} = Draft.add_stage(Processes.current(scope.workspace).document, "Discover")
-      {:ok, trial} = Processes.save(scope, scope.workspace, added, trial: true)
-      {:ok, _item} = Processes.assign(scope, Repo.get!(WorkItem, item.id), trial)
-
-      {:ok, view, _html} = live(conn, path <> "?tab=details")
-      view |> element("#stages-drop-trial") |> render_click()
-
-      assert has_element?(
-               view,
-               "#stages-notice",
-               "Dropped version 2. Its work items are back on the current version."
-             )
-    end
-
-    test "a trial without the work item's stage keeps the work item, and a drop returns to current",
-         %{conn: conn, path: path, scope: scope} do
-      item = work_item_fixture(scope, %{title: "Web shop checkout"})
-
-      Repo.update_all(WorkItem,
-        set: [
-          stage_id: id_of("Explore"),
-          process_version_id: Processes.current(scope.workspace).id
-        ]
-      )
-
+    test "a drop of a trial returns to the current version", %{conn: conn, path: path} do
       {:ok, view, _html} = live(conn, path)
 
       view |> element(~s(#stage-remove[aria-label="Remove Explore"])) |> render_click()
       view |> element("#stages-save-trial") |> render_click()
       details(view, path)
 
-      view |> form("#stages-assign-form", assign: %{items: [item.public_id]}) |> render_submit()
-
-      assert has_element?(
-               view,
-               "[data-assign-error]",
-               "its stage Explore is not in version 2"
-             )
-
       view |> element("#stages-drop-trial") |> render_click()
-      assert has_element?(view, "#stages-notice", "Dropped version 2.")
-      # The work item stayed on version 1, so the trial had none to give back.
-      refute has_element?(view, "#stages-notice", "Its work items")
+      assert has_element?(view, "#stages-notice", ~r/\ADropped version 2\.\z/)
       assert has_element?(view, "#stages-version-2", "dropped")
       assert has_element?(view, "#stages-version", "Editing version 1, current.")
     end
@@ -1031,14 +963,13 @@ defmodule ApiaryWeb.StagesLiveTest do
       path: path,
       scope: scope
     } do
-      item = work_item_fixture(scope, %{title: "Web shop checkout"})
       {renamed, _id} = Draft.add_stage(Processes.current(scope.workspace).document, "Discover")
       {:ok, trial} = Processes.save(scope, scope.workspace, renamed, trial: true)
       {:ok, view, _html} = live(conn, path <> "?tab=details")
       assert has_element?(view, "#stages-trial")
 
       {:ok, _trial} = Processes.drop_trial(scope, trial)
-      view |> form("#stages-assign-form", assign: %{items: [item.public_id]}) |> render_submit()
+      view |> element("#stages-make-current") |> render_click()
 
       assert has_element?(
                view,
@@ -1070,27 +1001,21 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert [2, 1] == Enum.map(Processes.list_versions(scope.workspace), & &1.number)
     end
 
-    test "a trial with a work item in a stage only the trial has is not dropped", %{
+    test "a trial with a work item in a stage only the trial has is dropped", %{
       conn: conn,
       path: path,
       scope: scope
     } do
-      item = work_item_fixture(scope, %{title: "Web shop checkout"})
+      _item = work_item_fixture(scope, %{title: "Web shop checkout"})
       {added, discover} = Draft.add_stage(Processes.current(scope.workspace).document, "Discover")
-      {:ok, trial} = Processes.save(scope, scope.workspace, added, trial: true)
-      Repo.update_all(WorkItem, set: [stage_id: discover, process_version_id: trial.id])
+      {:ok, _trial} = Processes.save(scope, scope.workspace, added, trial: true)
+      Repo.update_all(WorkItem, set: [stage_id: discover])
 
       {:ok, view, _html} = live(conn, path <> "?tab=details")
       view |> element("#stages-drop-trial") |> render_click()
 
-      assert has_element?(
-               view,
-               "[data-assign-error]",
-               "work item #{item.number}, Web shop checkout, is in the stage Discover"
-             )
-
-      refute has_element?(view, "[data-assign-error]", discover)
-      assert has_element?(view, "#stages-trial-title", "Trial: version 2")
+      assert has_element?(view, "#stages-notice", "Dropped version 2.")
+      refute has_element?(view, "#stages-trial")
     end
 
     test "an admin edits too", %{scope: scope, path: path} do
@@ -4695,20 +4620,18 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert description.() == text
     end
 
-    test "a save, an assign, a make current and a drop are refused", %{
+    test "a save, a make current and a drop are refused", %{
       member: conn,
       path: path,
       scope: scope
     } do
-      item = work_item_fixture(scope, %{title: "Web shop checkout"})
       {added, _id} = Draft.add_stage(Processes.current(scope.workspace).document, "Discover")
-      {:ok, trial} = Processes.save(scope, scope.workspace, added, trial: true)
+      {:ok, _trial} = Processes.save(scope, scope.workspace, added, trial: true)
       {:ok, view, _html} = live(conn, path)
 
       for {event, params} <- [
             {"save", %{"trial" => "false"}},
             {"save", %{"trial" => "true"}},
-            {"assign", %{"assign" => %{"items" => [item.public_id]}}},
             {"make_current", %{}},
             {"drop_trial", %{}}
           ] do
@@ -4718,8 +4641,6 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       assert Enum.map(Processes.list_versions(scope.workspace), &{&1.number, &1.status}) ==
                [{2, :trial}, {1, :current}]
-
-      assert Repo.get!(WorkItem, item.id).process_version_id != trial.id
     end
 
     test "each edit event is refused, and nothing changes", %{member: conn, path: path} do

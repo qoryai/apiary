@@ -88,7 +88,7 @@ defmodule Apiary.Stages.FeatureOffTest do
     refute Stages.on?()
     work_item = taken_in_fixture(scope)
 
-    assert %WorkItem{process_version_id: nil, stage_id: nil, stage_state: nil} = work_item
+    assert %WorkItem{stage_id: nil, stage_state: nil} = work_item
 
     assert [
              %DispatchRun{
@@ -114,11 +114,7 @@ defmodule Apiary.Stages.FeatureOffTest do
 
     {1, _rows} =
       Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
-        set: [
-          process_version_id: Apiary.Processes.current(scope.workspace).id,
-          stage_id: "st_r79kph11eg",
-          stage_state: :escalated
-        ]
+        set: [stage_id: "st_r79kph11eg", stage_state: :escalated]
       )
 
     assert {:ok, %WorkItem{}} =

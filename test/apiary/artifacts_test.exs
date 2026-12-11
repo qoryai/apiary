@@ -5,7 +5,7 @@ defmodule Apiary.ArtifactsTest do
   import Apiary.OrganisationsFixtures
   import Apiary.WorkItemsFixtures
 
-  alias Apiary.{Artifacts, Processes, WorkItems}
+  alias Apiary.{Artifacts, Processes}
   alias Apiary.Artifacts.{Artifact, ArtifactFile, Store, Type, Version}
   alias Apiary.ArtifactStoreHook
   alias Apiary.Audit.Entry
@@ -644,7 +644,7 @@ defmodule Apiary.ArtifactsTest do
       %{document | "stages" => [first | rest]}
     end
 
-    # A past version that has `type`: `process_version_id` of a work item that keeps it.
+    # A past version that has `type`.
     defp past_version(scope, type) do
       {:ok, version} = Processes.save(scope, scope.workspace, with_type(type))
 
@@ -652,13 +652,6 @@ defmodule Apiary.ArtifactsTest do
         Processes.save(scope, scope.workspace, Processes.default_document("software"))
 
       Repo.reload!(version)
-    end
-
-    defp keep!(%WorkItem{id: id}, version, fields \\ []) do
-      {1, _rows} =
-        Repo.update_all(from(w in WorkItem, where: w.id == ^id),
-          set: [process_version_id: version.id] ++ fields
-        )
     end
 
     defp stored(scope), do: Repo.get!(Workspace, scope.workspace.id).shown_standard_types
@@ -788,35 +781,11 @@ defmodule Apiary.ArtifactsTest do
                Artifacts.switch_type(ctx.scope, ctx.scope.workspace, "walkthrough", false)
     end
 
-    test "fails for a type of a version a work item keeps", ctx do
-      keep!(ctx.work_item, past_version(ctx.scope, "walkthrough"))
-
-      assert {:error, :version_in_use} =
-               Artifacts.switch_type(ctx.scope, ctx.scope.workspace, "walkthrough", false)
-    end
-
-    test "a past version no work item keeps does not count", ctx do
+    test "a past version no run is on does not count", ctx do
       past_version(ctx.scope, "walkthrough")
 
       assert {:ok, %Type{shown: false}} =
                Artifacts.switch_type(ctx.scope, ctx.scope.workspace, "walkthrough", false)
-    end
-
-    test "a version only an ended work item keeps does not count", ctx do
-      version = past_version(ctx.scope, "walkthrough")
-      now = DateTime.utc_now()
-
-      for state <- WorkItems.State.ended_states() do
-        keep!(ctx.work_item, version,
-          state: state,
-          closed_at: if(state == :closed, do: now)
-        )
-
-        show!(ctx.scope.workspace, nil)
-
-        assert {:ok, %Type{shown: false}} =
-                 Artifacts.switch_type(ctx.scope, ctx.scope.workspace, "walkthrough", false)
-      end
     end
 
     # A run of the work item's take in, in `state`, on `version`.
@@ -833,7 +802,12 @@ defmodule Apiary.ArtifactsTest do
 
     test "a closed work item counts only while a run on its version has not ended", ctx do
       version = past_version(ctx.scope, "walkthrough")
-      keep!(ctx.work_item, version, state: :closed, closed_at: DateTime.utc_now())
+
+      {1, _rows} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^ctx.work_item.id),
+          set: [state: :closed, closed_at: DateTime.utc_now()]
+        )
+
       run = run_on!(ctx.work_item, version, :handed_over)
 
       assert {:error, :version_in_use} =
@@ -848,43 +822,21 @@ defmodule Apiary.ArtifactsTest do
                Artifacts.switch_type(ctx.scope, ctx.scope.workspace, "walkthrough", false)
     end
 
-    test "a claimed run that stayed on a version after an assign counts", ctx do
-      version = past_version(ctx.scope, "walkthrough")
-      keep!(ctx.work_item, version)
-      run_on!(ctx.work_item, version, :claimed)
-
-      assert {:ok, assigned} =
-               Processes.assign(
-                 ctx.scope,
-                 Repo.reload!(ctx.work_item),
-                 Processes.current(ctx.scope.workspace)
-               )
-
-      refute assigned.process_version_id == version.id
+    test "fails for a type of a past version that a claimed run is on", ctx do
+      run_on!(ctx.work_item, past_version(ctx.scope, "walkthrough"), :claimed)
 
       assert {:error, :version_in_use} =
                Artifacts.switch_type(ctx.scope, ctx.scope.workspace, "walkthrough", false)
-    end
-
-    test "a work item taken in again leaves the version it kept", %{scope: scope} do
-      version = past_version(scope, "walkthrough")
-      ticket = backlog_ticket_fixture(scope, connection: ticket_connection_fixture(scope))
-      {:ok, work_item} = WorkItems.take_in(scope, ticket.public_id)
-      keep!(work_item, version)
-      {:ok, _undone} = WorkItems.undo(scope, Repo.reload!(work_item))
-
-      assert {:ok, again} = WorkItems.take_in_again(scope, ticket.public_id)
-
-      assert Repo.reload!(again).process_version_id == Processes.current(scope.workspace).id
     end
 
     test "a type in use can be switched off once nothing uses it", ctx do
-      keep!(ctx.work_item, past_version(ctx.scope, "walkthrough"))
+      {:ok, trial} =
+        Processes.save(ctx.scope, ctx.scope.workspace, with_type("walkthrough"), trial: true)
 
       assert {:error, :version_in_use} =
                Artifacts.switch_type(ctx.scope, ctx.scope.workspace, "walkthrough", false)
 
-      keep!(ctx.work_item, Processes.current(ctx.scope.workspace))
+      {:ok, _dropped} = Processes.drop_trial(ctx.scope, trial)
 
       assert {:ok, %Type{shown: false}} =
                Artifacts.switch_type(ctx.scope, ctx.scope.workspace, "walkthrough", false)

@@ -284,7 +284,6 @@ defmodule Apiary.StagesTest do
       version = Processes.current(scope.workspace)
 
       assert %WorkItem{
-               process_version_id: version_id,
                stage_id: @explore,
                stage_state: :running,
                stage_round: 1,
@@ -292,7 +291,7 @@ defmodule Apiary.StagesTest do
                loop_entry: nil
              } = work_item
 
-      assert version_id == version.id
+      assert Processes.version_for(work_item).id == version.id
 
       assert [run] = runs(work_item)
 
@@ -534,8 +533,9 @@ defmodule Apiary.StagesTest do
       {:ok, run} = Repo.transact(fn -> Apiary.Dispatches.queue(work_item, 1, checked) end)
 
       assert %WorkItem{stage_id: @explore} = work_item = Repo.get!(WorkItem, work_item.id)
-      assert work_item.process_version_id == checked.id
+      assert work_item.stage_workflow == "explore-a-ticket"
       assert %DispatchRun{stage_id: @explore, workflow: "explore-a-ticket"} = run
+      assert run.process_version_id == checked.id
     end
 
     test "take_in_starts/2 reads the run a take in would queue, by the take in's rule", %{
@@ -3162,9 +3162,8 @@ defmodule Apiary.StagesTest do
       assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = work_item
 
       # A version whose Shape also requires a walkthrough, which no run of Shape wrote; the
-      # work item keeps its gate when it moves to it.
-      version = shape.([%{"type" => "walkthrough", "required" => true}])
-      {:ok, work_item} = Processes.assign(scope, work_item, version)
+      # work item keeps its gate in it.
+      shape.([%{"type" => "walkthrough", "required" => true}])
       assert %WorkItem{stage_id: @shape, stage_state: :at_gate} = reload(work_item)
 
       assert %{missing_outputs: ["walkthrough"], gate: %{approvable?: false}} =
@@ -5468,7 +5467,7 @@ defmodule Apiary.StagesTest do
 
       # The gate stops offering the track the run proposed, as a later version of the
       # process can.
-      version = Repo.get!(Processes.Version, work_item.process_version_id)
+      version = Processes.version_for(work_item)
 
       document =
         put_in(version.document, ["stages", Access.at(0), "gate", "tracks"], ["standard"])
@@ -6157,7 +6156,7 @@ defmodule Apiary.StagesTest do
           workspace_id: work_item.workspace_id,
           work_item_id: work_item.id,
           stage_id: stage,
-          process_version_id: work_item.process_version_id,
+          process_version_id: Processes.version_for(work_item).id,
           take_in: work_item.take_in,
           round: 1,
           track: "standard",
@@ -8331,11 +8330,9 @@ defmodule Apiary.StagesTest do
       check = %{"workflow" => "check-a-ticket", "return" => %{"stage" => @build, "limit" => 2}}
       version = save!(scope, [explore, build, %{verify | "sequence" => [check, entry]}])
 
-      {:ok, work_item} = Processes.assign(scope, work_item, version)
-
       work_item = end_run!(reload(work_item), verdict("passed"))
-      assert %WorkItem{stage_id: @verify, process_version_id: version_id} = work_item
-      assert version_id == version.id
+      assert %WorkItem{stage_id: @verify} = work_item
+      assert Processes.version_for(work_item).id == version.id
       assert %DispatchRun{workflow: "check-a-ticket"} = newest_run(work_item)
 
       # The two returns were verify-a-ticket's: check-a-ticket counts from 0 and returns.
@@ -8727,8 +8724,7 @@ defmodule Apiary.StagesTest do
       [triage, %{"loop" => %{"body" => [plan, checks, review]} = loop}] = build["sequence"]
       plan = Map.put(plan, "return", key)
       moved = %{"loop" => %{loop | "body" => [review, plan, checks]}}
-      version = save!(scope, [explore, %{build | "sequence" => [triage, moved]}, verify])
-      {:ok, work_item} = Processes.assign(scope, work_item, version)
+      save!(scope, [explore, %{build | "sequence" => [triage, moved]}, verify])
 
       # review-changes keeps its return at its new place: its go-back is at the limit.
       work_item = end_run!(reload(work_item), verdict("passed"))
@@ -8753,14 +8749,8 @@ defmodule Apiary.StagesTest do
 
       # Version 3 removes the loop and keeps the keys: plan-the-build, outside a loop,
       # keeps the return it made in the loop, and its next changes requested is at the limit.
-      version =
-        save!(scope, [
-          explore,
-          %{build | "sequence" => [triage, review, plan, checks]},
-          verify
-        ])
+      save!(scope, [explore, %{build | "sequence" => [triage, review, plan, checks]}, verify])
 
-      {:ok, work_item} = Processes.assign(scope, work_item, version)
       work_item = end_run!(reload(work_item), verdict("passed"))
       assert %DispatchRun{workflow: "review-changes"} = newest_run(work_item)
       work_item = end_run!(work_item, verdict("passed"))
@@ -9103,7 +9093,7 @@ defmodule Apiary.StagesTest do
         organisation_id: work_item.organisation_id,
         workspace_id: work_item.workspace_id,
         work_item_id: work_item.id,
-        process_version_id: work_item.process_version_id,
+        process_version_id: Processes.version_for(work_item).id,
         stage_id: stage_id,
         kind: kind,
         take_in: work_item.take_in,
@@ -9215,7 +9205,7 @@ defmodule Apiary.StagesTest do
         organisation_id: work_item.organisation_id,
         workspace_id: work_item.workspace_id,
         work_item_id: work_item.id,
-        process_version_id: work_item.process_version_id,
+        process_version_id: Processes.version_for(work_item).id,
         stage_id: @build,
         to_stage_id: @build,
         kind: :move,
@@ -9511,7 +9501,7 @@ defmodule Apiary.StagesTest do
         organisation_id: work_item.organisation_id,
         workspace_id: work_item.workspace_id,
         work_item_id: work_item.id,
-        process_version_id: work_item.process_version_id,
+        process_version_id: Processes.version_for(work_item).id,
         stage_id: @explore,
         kind: :approve,
         versions: [verification],
@@ -9679,7 +9669,7 @@ defmodule Apiary.StagesTest do
       organisation_id: work_item.organisation_id,
       workspace_id: work_item.workspace_id,
       work_item_id: work_item.id,
-      process_version_id: work_item.process_version_id,
+      process_version_id: Processes.version_for(work_item).id,
       run_id: run && run.id,
       stage_id: @build,
       round: 1,
@@ -10217,7 +10207,7 @@ defmodule Apiary.StagesTest do
                Repo.get_by(Escalation, work_item_id: work_item.id)
     end
 
-    test "the gate that recorded the track is read from the version it was recorded under, after a repin",
+    test "the gate that recorded the track is read from the version it was recorded under, after a save",
          %{scope: scope} do
       switch_process!(scope)
       work_item = take_in!(scope) |> end_run!(understood_result())
@@ -10225,8 +10215,8 @@ defmodule Apiary.StagesTest do
       work_item = reload(work_item)
       assert %WorkItem{stage_id: @build} = work_item
 
-      # A later version, whose Explore gate no longer offers Fast track; the work item is
-      # pinned to it between the approval and the escalation.
+      # A later version, whose Explore gate no longer offers Fast track, saved between the
+      # approval and the escalation.
       version = Processes.current(scope.workspace)
 
       document =
@@ -10236,11 +10226,10 @@ defmodule Apiary.StagesTest do
 
       {:ok, later} = Processes.save(scope, scope.workspace, document)
       assert later.id != version.id
-      assert {:ok, _assigned} = Processes.assign(scope, work_item, later)
 
       escalated = end_run!(reload(work_item), verdict("escalate", [again("It is wrong.")]))
       assert %Escalation{cause: :escalate} = escalation(escalated)
-      assert reload(escalated).process_version_id == later.id
+      assert Processes.version_for(reload(escalated)).id == later.id
 
       assert [%{id: "standard", name: "Standard", gate: "Explore"}] =
                Stages.switch_tracks(reload(escalated))
@@ -11630,7 +11619,7 @@ defmodule Apiary.StagesTest do
       assert %WorkItem{stage_id: @verify} = work_item
       assert counted(work_item) == %{"acceptance-criteria" => [1], "walkthrough" => [1, 0]}
 
-      # A version with no Build, assigned to the work item at Verify. The move landed on
+      # A version with no Build, saved while the work item is at Verify. The move landed on
       # Build in the version it was written under, so Shape's approval and Build's
       # approval after the move still count.
       document = Processes.version_for(work_item).document
@@ -11645,10 +11634,10 @@ defmodule Apiary.StagesTest do
             else: stage
         end
 
-      {:ok, trial} =
-        Processes.save(scope, scope.workspace, %{document | "stages" => stages}, trial: true)
+      {:ok, _version} =
+        Processes.save(scope, scope.workspace, %{document | "stages" => stages})
 
-      {:ok, work_item} = Processes.assign(scope, work_item, trial)
+      work_item = reload(work_item)
       assert counted(work_item) == %{"acceptance-criteria" => [1], "walkthrough" => [1, 0]}
 
       # Explore's confirmation still counts, so Explore's status stays Ready for Shape.
@@ -11662,15 +11651,12 @@ defmodule Apiary.StagesTest do
       design = stage(Processes.new_stage_id(), "Design", [%{"workflow" => "shape-a-ticket"}])
       [explore, shape | later] = document["stages"]
 
-      {:ok, wider} =
-        Processes.save(
-          scope,
-          scope.workspace,
-          %{document | "stages" => [explore, shape, design | later]},
-          trial: true
-        )
+      {:ok, _version} =
+        Processes.save(scope, scope.workspace, %{
+          document
+          | "stages" => [explore, shape, design | later]
+        })
 
-      {:ok, work_item} = Processes.assign(scope, work_item, wider)
       {:ok, work_item} = Stages.move(scope, work_item, @build, nil, expect_stage: @verify)
       assert counted(work_item) == %{"acceptance-criteria" => [1], "walkthrough" => [0, 0]}
       assert Explore.statuses([work_item.id]) == %{work_item.id => :shape}
@@ -12314,8 +12300,7 @@ defmodule Apiary.StagesTest do
         %{"type" => "walkthrough", "required" => true}
       ]
 
-      version = save!(scope, [explore_stage(%{"outputs" => required}), shape])
-      {:ok, work_item} = Processes.assign(scope, work_item, version)
+      save!(scope, [explore_stage(%{"outputs" => required}), shape])
 
       assert Stages.starts_in(work_item, :approve) == :none
 
@@ -12403,9 +12388,9 @@ defmodule Apiary.StagesTest do
       ]
     end
 
-    # The work item at Build's gate after Review approved its walkthrough, then on the
-    # process with `review` merged into Review.
-    defp reviewed_then_assigned!(scope, review) do
+    # The work item at Build's gate after Review approved its walkthrough, then the
+    # process saved with `review` merged into Review.
+    defp reviewed_then_saved!(scope, review) do
       save!(scope, review_stages(%{}))
       work_item = take_in!(scope) |> end_run!(understood_result())
       {:ok, _moved} = WorkItems.confirm(scope, work_item, 1)
@@ -12428,15 +12413,15 @@ defmodule Apiary.StagesTest do
         |> end_run!(verdict("passed"))
 
       assert %WorkItem{stage_id: @build, stage_state: :at_gate} = work_item
-      {:ok, work_item} = Processes.assign(scope, work_item, save!(scope, review_stages(review)))
-      work_item
+      save!(scope, review_stages(review))
+      reload(work_item)
     end
 
     # No acceptance criteria count, so the move passes Review over.
     test "a move withdraws the approval of a stage it passes over: the stage after it waits",
          %{scope: scope} do
       work_item =
-        reviewed_then_assigned!(scope, %{"when" => %{"input" => "acceptance-criteria"}})
+        reviewed_then_saved!(scope, %{"when" => %{"input" => "acceptance-criteria"}})
 
       assert :none =
                read_then_act!(
@@ -12455,7 +12440,7 @@ defmodule Apiary.StagesTest do
     test "a move into a stage that approves itself reads its new approval in the stage after it",
          %{scope: scope} do
       work_item =
-        reviewed_then_assigned!(scope, %{
+        reviewed_then_saved!(scope, %{
           "sequence" => [
             %{"workflow" => "review-scenarios", "when" => %{"input" => "acceptance-criteria"}}
           ]
