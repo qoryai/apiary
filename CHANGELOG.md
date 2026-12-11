@@ -2374,6 +2374,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   `already_met`: an optional member that the questions format now has, any kind of
   lower-case letters, digits and `_`.
 <!-- /feature -->
+<!-- feature: workflow_model -->
+- Each entry of `pushed_commits` in `GET work-item` has `stage_id`, the stage of the run
+  that reported the commit, or null for a run in no stage. `stages` has the stage ids of
+  the run's process version, in order.
+<!-- /feature -->
 
 ### Changed
 

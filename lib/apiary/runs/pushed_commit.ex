@@ -33,6 +33,7 @@ defmodule Apiary.Runs.PushedCommit do
           path: String.t(),
           commit: String.t(),
           run_id: String.t(),
+          stage_id: String.t() | nil,
           cancelled: boolean,
           at: DateTime.t()
         }
@@ -153,7 +154,8 @@ defmodule Apiary.Runs.PushedCommit do
   The commits the earlier runs of the run's work item reported, each as an entry, with none
   that `run` reported: the runs of the work item (`work_item_id` of their run of the queue,
   whatever their stage) with a lower number than `run`'s, ordered by run number, then by
-  the position in the run's list. `cancelled` is whether a member cancelled the run that
+  the position in the run's list. `stage_id` is the stage of the run that reported the
+  commit, nil for a run in no stage. `cancelled` is whether a member cancelled the run that
   reported the commit (`cancel_requested_at`), read now: a run that ended at its time limit,
   was released or lost its machine has no mark. `[]` for none.
   """
@@ -173,6 +175,7 @@ defmodule Apiary.Runs.PushedCommit do
         path: c.path,
         commit: c.commit,
         run_id: r.node_run_id,
+        stage_id: d.stage_id,
         cancelled: not is_nil(r.cancel_requested_at),
         at: c.at
       }

@@ -246,6 +246,7 @@ Returns `200` with the work item snapshot:
   "run": {"id": "<run_id>", "number": 57, "workflow": "capture-demo", "round": 2},
   "stage": {"id": "st_...", "name": "Build", "slug": "build", "round": 2, "rounds": 3,
             "state": "running", "criteria_locked": true},
+  "stages": ["st_...", "st_..."],
   "inputs": [
     {"type": "acceptance-criteria", "required": true, "version": {"id": "av_...", "number": 2}}
   ],
@@ -269,7 +270,7 @@ Returns `200` with the work item snapshot:
   "pushed_commits": [
     {"collection": "R_1001", "system": "forge", "path": "acme/shop",
      "commit": "0123456789abcdef0123456789abcdef01234567", "run_id": "<run_id>",
-     "cancelled": false, "at": "2026-11-17T09:00:00Z"}
+     "stage_id": "st_...", "cancelled": false, "at": "2026-11-17T09:00:00Z"}
   ]
 }
 ```
@@ -416,6 +417,8 @@ Returns `200` with the work item snapshot:
   order. `collection` is the collection of the target of the run that reported the
   commit, as in `target.collection` of `GET findings`, recorded with the commit. `run_id`
   is the id of the run that reported the commit, as in `writer` of an artifact version.
+  `stage_id` is the stage that run ran at, null for a run in no stage: a run keeps its
+  stage after a member moves the work item.
   `cancelled` is true when a member cancelled that run, and false for a run that ended at
   its time limit, was released or lost its machine. `cancelled` is read
   when the work item is read, so a cancel after the report marks the run's earlier commits
@@ -430,6 +433,8 @@ Returns `200` with the work item snapshot:
   counts its runs apart from the others. A work item that moves into a workspace whose
   count is lower raises that count to the work item's highest number, so the workspace's
   numbers jump.
+- `stages` contains the stage ids of the run's process version, in the order of its
+  stages. The list is `[]`, never null, for a run with no process version.
 - `run.workflow` and `run.round` are null for a run that has neither.
 - `stage.round` is 1 again when a loop of the stage starts after **Run another round**,
   after answers that resolve an escalation, or after a failed check that follows an accept
