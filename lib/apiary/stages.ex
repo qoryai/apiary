@@ -222,13 +222,31 @@ defmodule Apiary.Stages do
           | term
 
   @typedoc """
+  What a person was shown that an accept starts: `version`, `entry` and `run` of
+  `accept_starts/1`.
+  """
+  @type shown_start :: %{
+          version: Ecto.UUID.t() | nil,
+          entry: String.t() | nil,
+          run: {:run, String.t(), String.t()} | :none
+        }
+
+  @typedoc """
   The stage the person acted on, as their page showed it: `expect_stage: stage_id`,
   required. An action on a work item that is no longer in that stage, or that names
   none, changes nothing and returns `{:error, :stage_changed}`. `track` is the id of the
   track an approval chooses (`approve/4`, `confirmed/3`); nil, or no `track`, for the
-  default.
+  default. `start` is what the person was shown that the accept starts: `version`,
+  `entry` and `run` of `accept_starts/1` (`t:shown_start/0`). An accept that now reads
+  another of them is refused with `{:error, :stage_changed}` (`resolve_escalation/5`).
+  A `version` of nil, where the person was shown no accept read, is not checked.
   """
-  @type expect :: [expect_stage: String.t(), track: String.t() | nil, criteria: [String.t()]]
+  @type expect :: [
+          expect_stage: String.t(),
+          track: String.t() | nil,
+          criteria: [String.t()],
+          start: shown_start
+        ]
 
   # on?/0 is whether the workflow model is on for the instance.
   @doc false
@@ -2663,6 +2681,7 @@ defmodule Apiary.Stages do
              {:ok, criteria} <-
                escalation_criteria(work_item, note, opts, version, stage, escalation, resolution),
              escalation = %{escalation | criteria: criteria},
+             :ok <- shown_start(work_item, resolution, opts),
              :ok <- resolution_checks(work_item, version, stage, resolution),
              :ok <- accept_findings(scope, work_item, stage, resolution),
              {:ok, work_item} <-
@@ -2754,6 +2773,27 @@ defmodule Apiary.Stages do
     do: Findings.accept_open(work_item, stage["id"], scope.user.id)
 
   defp accept_findings(_scope, _work_item, _stage, _resolution), do: :ok
+
+  # An accept starts only what the person was shown that it starts: `start` is the
+  # version, the entry and the run that `accept_starts/1` gave for the card or the spend
+  # dialog (`ApiaryWeb.WorkItemLive.Workflow`). Read again now, under the work item's
+  # lock, in the act's version; where any of them differs, also the version after another
+  # became current, nothing changes and the page reads the stage again. An act whose
+  # person was shown no read (version nil) is not checked, and neither is one whose
+  # read now finds no accept, which the checks after it refuse.
+  defp shown_start(%WorkItem{} = work_item, :accept, opts) do
+    with {:ok, %{version: shown_version} = shown} when is_binary(shown_version) <-
+           Keyword.fetch(opts, :start),
+         %{version: version} = now when is_binary(version) <- accept_starts(work_item),
+         true <-
+           Map.take(now, [:version, :entry, :run]) != Map.take(shown, [:version, :entry, :run]) do
+      {:error, :stage_changed}
+    else
+      _same -> :ok
+    end
+  end
+
+  defp shown_start(_work_item, _resolution, _opts), do: :ok
 
   # An accept passes the stage, so it is refused while the stage owns an open blocking
   # finding. One that passes a gate `none` is the approval, recorded with the member
@@ -7447,8 +7487,9 @@ defmodule Apiary.Stages do
   # `when`/`unless` conditions, or whose workflow the stage then waits for
   # (`started_entry/2`). `read` is what `status/2` has read (`facts/4`): the gate test
   # reads only the condition facts, and the other facts are read only where the accept
-  # does not go to the gate. The escalation card's accept button reads this entry's name
-  # (`ApiaryWeb.WorkItemLive.Workflow`).
+  # does not go to the gate. It is in the version the work item is in
+  # (`Processes.version_for/1`); the escalation card's accept button reads the name of the
+  # entry of `accept_starts/1`, in the version the accept runs in.
   defp accept_entry(
          %WorkItem{stage_state: :escalated} = work_item,
          version,
@@ -7487,18 +7528,22 @@ defmodule Apiary.Stages do
   end
 
   # accept_starts/1 is what an accept of the work item's open escalation starts, read
-  # once at the click, by the runner's rules on the facts read now: `entry`, the entry
+  # in one step, by the runner's rules on the facts read now: `entry`, the entry
   # whose name the accept button shows (`accept_entry/5`), nil where the accept takes the
   # stage to its gate; and `run`, the run it queues, with the name of the stage it runs
   # in, as `starts_in/4` finds it, from the same step; and `approves`, whether that step
-  # approves the stage, which closes the escalation's note (`escalation_criteria/7`). The
+  # approves the stage, which closes the escalation's note (`escalation_criteria/7`); and
+  # `version`, the id of the version whose escalation it read, nil where it read none:
+  # the work item is not in a stage of that version, the checks before the runner's step
+  # refuse the accept (`escalation_checks/4`), or its questions cannot be read. The
   # spend dialog reads them, so its title, its button, its line and its boxes come from
-  # one step.
+  # one step, and the card's accept button reads `entry`.
   @doc false
   @spec accept_starts(WorkItem.t()) :: %{
           entry: String.t() | nil,
           run: {:run, String.t(), String.t()} | :none,
-          approves: boolean
+          approves: boolean,
+          version: Ecto.UUID.t() | nil
         }
   def accept_starts(%WorkItem{id: id} = work_item) do
     by_member(fn ->
@@ -7520,18 +7565,20 @@ defmodule Apiary.Stages do
           %{
             entry: entry,
             run: queued(work_item, version, stage, outcome.actions),
-            approves: :approve in outcome.actions
+            approves: :approve in outcome.actions,
+            version: version.id
           }
         else
-          %{entry: nil, run: :none, approves: false}
+          %{entry: nil, run: :none, approves: false, version: version.id}
         end
       else
-        _other -> %{entry: nil, run: starts_in(work_item, :accept), approves: false}
+        _other ->
+          %{entry: nil, run: starts_in(work_item, :accept), approves: false, version: nil}
       end
     end)
   rescue
     # The accept itself is refused, with the store's error, when the person confirms it.
-    Apiary.Stages.QuestionsUnreadable -> %{entry: nil, run: :none, approves: false}
+    Apiary.Stages.QuestionsUnreadable -> %{entry: nil, run: :none, approves: false, version: nil}
   end
 
   # A stage is approved only once every required output exists. The refusal is set by

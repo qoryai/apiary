@@ -935,7 +935,11 @@ defmodule ApiaryWeb.WorkItemLive.GateNoteTest do
 
       # The read at a click on Accept as it is gives nothing to start, and the accept
       # itself is refused.
-      assert Stages.accept_starts(work_item) == %{entry: nil, run: :none, approves: false}
+      assert Map.delete(Stages.accept_starts(work_item), :version) == %{
+               entry: nil,
+               run: :none,
+               approves: false
+             }
 
       assert {:error, :store_unavailable} =
                Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @build)

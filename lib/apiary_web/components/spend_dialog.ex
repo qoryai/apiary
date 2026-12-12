@@ -224,6 +224,20 @@ defmodule ApiaryWeb.SpendDialog do
   defp note_value(value) when is_binary(value), do: value
   defp note_value(_value), do: ""
 
+  # shown?/2 is whether the confirm `dialog` sent is of the process version the open
+  # confirmation `spend` shows: false where the dialog has the field Process version and
+  # sent another value than the picked one (`version/2`); true otherwise.
+  @doc false
+  @spec shown?(t, map) :: boolean
+  def shown?(%{versions: _versions, version: picked}, dialog) do
+    case dialog["process_version"] do
+      value when is_binary(value) -> value == picked
+      _none -> true
+    end
+  end
+
+  def shown?(_spend, _dialog), do: true
+
   # take/2 is the open confirmation's event and the params to act with: the click's,
   # with the dialog's note over them where the dialog has a note field, and the
   # criteria ticked in the dialog where it shows them, [] for none, any other value as it

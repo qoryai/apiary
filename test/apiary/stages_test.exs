@@ -10247,6 +10247,36 @@ defmodule Apiary.StagesTest do
                Repo.get_by(Escalation, work_item_id: work_item.id)
     end
 
+    # The page reads the stage in the trial its newest run ran under; a member's switch
+    # runs in the current version, and the card offers the switches it has.
+    test "the page offers the switches of the current version while the newest run is of a trial",
+         %{scope: scope} do
+      work_item = escalated!(scope, "fast-track", @build)
+      assert [%{id: "standard"}] = Stages.switch_tracks(work_item)
+
+      # A trial where Build runs on Fast track only: a switch to Standard would pass over
+      # Build, which the work item entered.
+      document =
+        update_in(
+          Processes.current(scope.workspace).document,
+          ["stages", Access.at(2)],
+          &Map.put(&1, "when", %{"track" => "fast-track"})
+        )
+
+      {:ok, trial} = Processes.save(scope, scope.workspace, document, trial: true)
+
+      {1, _rows} =
+        Repo.update_all(from(d in DispatchRun, where: d.id == ^newest_run(work_item).id),
+          set: [process_version_id: trial.id]
+        )
+
+      assert Processes.version_for(reload(work_item)).id == trial.id
+      assert Stages.switch_tracks(reload(work_item)) == []
+
+      page = ApiaryWeb.WorkItemLive.Workflow.page(scope, reload(work_item))
+      assert [%{id: "standard"}] = page.switch
+    end
+
     test "the gate that recorded the track is read from the version it was recorded under, after a save",
          %{scope: scope} do
       switch_process!(scope)
@@ -11849,7 +11879,7 @@ defmodule Apiary.StagesTest do
       assert %{accept_entry: "capture-demo"} = Stages.status(work_item, scope)
       assert Stages.starts_in(work_item, :accept) == {:run, "capture-demo", "Shape"}
       # At the click, the entry and the run come from one step.
-      assert Stages.accept_starts(work_item) == %{
+      assert Map.delete(Stages.accept_starts(work_item), :version) == %{
                entry: "capture-demo",
                run: {:run, "capture-demo", "Shape"},
                approves: false
@@ -11875,7 +11905,7 @@ defmodule Apiary.StagesTest do
       assert %WorkItem{stage_entry: 1, stage_state: :escalated} = work_item
       assert %{accept_entry: "Second review"} = Stages.status(work_item, scope)
 
-      assert Stages.accept_starts(work_item) == %{
+      assert Map.delete(Stages.accept_starts(work_item), :version) == %{
                entry: "Second review",
                run: {:run, "review-spec", "Shape"},
                approves: false
@@ -11922,7 +11952,7 @@ defmodule Apiary.StagesTest do
       assert %{accept_entry: "write-spec", accept_needs: []} = Stages.status(work_item, scope)
       assert Stages.starts_in(work_item, :accept) == {:run, "write-spec", "Shape"}
 
-      assert Stages.accept_starts(work_item) == %{
+      assert Map.delete(Stages.accept_starts(work_item), :version) == %{
                entry: "write-spec",
                run: {:run, "write-spec", "Shape"},
                approves: false
@@ -11942,7 +11972,7 @@ defmodule Apiary.StagesTest do
       assert %{accept_entry: "Film the demo"} = Stages.status(work_item, scope)
       assert Stages.starts_in(work_item, :accept) == :none
 
-      assert Stages.accept_starts(work_item) == %{
+      assert Map.delete(Stages.accept_starts(work_item), :version) == %{
                entry: "Film the demo",
                run: :none,
                approves: false
