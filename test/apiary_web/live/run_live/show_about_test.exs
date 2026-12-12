@@ -290,7 +290,8 @@ defmodule ApiaryWeb.RunLive.ShowAboutTest do
 
       assert has_element?(lv, "#{link} > span.hero-rectangle-stack-micro")
       assert texts(lv, link) == [label]
-      assert has_element?(lv, "#run-work-item + #run-about-kind", "explore-a-ticket")
+      # The kind is the workflow's id; the page shows the workflow's name.
+      assert has_element?(lv, "#run-work-item + #run-about-kind", "Analyze request")
     end
 
     test "a run with no work item has none", %{conn: conn, scope: scope} do

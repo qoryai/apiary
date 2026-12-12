@@ -753,11 +753,14 @@ defmodule ApiaryWeb.RunLive.IndexTest do
       none = started_run(scope, %{}, ago: 20)
       queue_run!(scope, none, walk: walk(:resolved, :none, nil))
       direct = started_run(scope, %{}, ago: 10)
+      # A run whose kind is a workflow's id, as a run of the stage runner says it.
+      kind = started_run(scope, %{}, ago: 5, about: %{"kind" => "explore-a-ticket"})
       view = open(conn, scope)
 
       assert has_element?(view, "#runs th.q-rl-wf", "Workflow")
       assert text(view, "#{row(explore)} .q-rl-wf-name") == "Analyze request"
       refute has_element?(view, "#{row(explore)} td.q-rl-wf-none")
+      assert text(view, "#{row(kind)} .q-rl-about") == "Analyze request"
 
       # The cell of a run with no workflow, a run of the step prebuild from before among
       # them, is empty, with the class the phone hides, so a card shows nothing after the

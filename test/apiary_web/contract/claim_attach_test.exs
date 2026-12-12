@@ -138,7 +138,7 @@ defmodule ApiaryWeb.Contract.ClaimAttachTest do
            }
 
     assert answer["about"] == %{
-             "kind" => "Analyze request",
+             "kind" => "explore-a-ticket",
              "subjects" => [%{"type" => "work_item", "ref" => work_item.public_id}]
            }
 

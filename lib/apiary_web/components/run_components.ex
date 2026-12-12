@@ -974,26 +974,38 @@ defmodule ApiaryWeb.RunComponents do
   end
 
   @doc """
-  What a run is about in one line of a list, as text: its kind, then its first two
-  subjects, each its type and ref as given ("incident INC-5"), then how many more there
-  are, joined by " · "; nil when it gave neither a kind nor a subject. The kind and the
-  subjects are shown as a text an external system sent is
+  What a run is about in one line of a list, as text: its kind (`about_kind/2`), then its
+  first two subjects, each its type and ref as given ("incident INC-5"), then how many
+  more there are, joined by " · "; nil when it gave neither a kind nor a subject. The
+  kind and the subjects are shown as a text an external system sent is
   (`Apiary.ExternalText.line/1`), and a kind with nothing left to show is none. `limit`
-  is how many subjects are named.
+  is how many subjects are named; `names` as for `about_kind/2`.
   """
-  def about_line(run, limit \\ 2) do
-    case about_parts(run, limit) do
+  def about_line(run, limit \\ 2, names \\ %{}) do
+    case about_parts(run, limit, names) do
       [] -> nil
       parts -> parts |> Enum.map(&part_text/1) |> Enum.join(" · ")
     end
   end
 
+  @doc """
+  The kind a page shows for `run`: where the kind is the id of a workflow that `names`,
+  the workspace's workflow names (`Apiary.Stages.workflow_names/1`), names, that name;
+  else the kind as the run sent it. nil for none.
+  """
+  def about_kind(run, names) do
+    case Map.get(run, :about_kind) do
+      kind when is_binary(kind) -> Apiary.Stages.workflow_name(names, kind)
+      _none -> nil
+    end
+  end
+
   # The kind as `{:kind, kind}`, each subject as `{:subject, subject}`, the "+N more" as text.
-  defp about_parts(run, limit) do
+  defp about_parts(run, limit, names) do
     subjects = Map.get(run, :about_subjects) || []
     more = length(subjects) - limit
 
-    [Apiary.ExternalText.line(Map.get(run, :about_kind))]
+    [Apiary.ExternalText.line(about_kind(run, names))]
     |> Enum.reject(&(&1 in [nil, ""]))
     |> Enum.map(&{:kind, &1})
     |> Kernel.++(Enum.map(Enum.take(subjects, limit), &{:subject, &1}))
@@ -2136,7 +2148,7 @@ defmodule ApiaryWeb.RunComponents do
   The runs of a list, one row each: the state as a mark, the run's title (`given_title/1`,
   else its short id) the only strong text, its target after it until the table is 1000 px
   wide and then in a separate column, what the run is about in a muted line under them
-  (`about_line/1`) when it said, the runtime and the host faint from 1150 px, when it
+  (`about_line/3`) when it said, the runtime and the host faint from 1150 px, when it
   started, how long it ran from 720 px, and its denials, red when there are any. The
   columns join by the table's width (a container query), so a table beside a rail or a
   preview reflows as a narrower screen would.
@@ -2176,6 +2188,11 @@ defmodule ApiaryWeb.RunComponents do
   attr :facts, :map, default: nil, doc: "`Apiary.Runs.list_facts/2` of the runs"
   attr :people, :map, default: %{}, doc: "names by account id, for how a run started"
   attr :work_items, :boolean, default: false, doc: "whether a work item is a link to its page"
+
+  attr :names, :map,
+    default: %{},
+    doc: "the workspace's workflow names (`Apiary.Stages.workflow_names/1`), for a run's kind"
+
   attr :rest, :global
 
   def runs_table(%{facts: %{}} = assigns) do
@@ -2243,6 +2260,7 @@ defmodule ApiaryWeb.RunComponents do
             run={run}
             facts={Map.get(@facts, run.id, %{})}
             people={@people}
+            names={@names}
             work_items={@work_items}
             target={@target}
             shared={@shared}
@@ -2318,6 +2336,7 @@ defmodule ApiaryWeb.RunComponents do
             target={@target}
             shared={@shared}
             nodes={@nodes}
+            names={@names}
             quiet={MapSet.member?(@quiet_ids, run.id)}
             selected={@selected == Integer.to_string(run.number)}
           />
@@ -2327,18 +2346,21 @@ defmodule ApiaryWeb.RunComponents do
     """
   end
 
-  # What the run is about, one muted line under its title: `about_line/1`, text and never a
+  # What the run is about, one muted line under its title: `about_line/3`, text and never a
   # link, since the title's link covers the row. Below 640 px the line is cut at the
   # screen's width, so it names one subject fewer and keeps its count in sight.
   attr :run, :map, required: true
+  attr :names, :map, required: true
 
   defp row_about(assigns) do
+    %{run: run, names: names} = assigns
+
     assigns =
       assign(assigns,
-        line: about_line(assigns.run),
-        phone: about_line(assigns.run, 1),
-        wide_parts: about_parts(assigns.run, 2),
-        phone_parts: about_parts(assigns.run, 1)
+        line: about_line(run, 2, names),
+        phone: about_line(run, 1, names),
+        wide_parts: about_parts(run, 2, names),
+        phone_parts: about_parts(run, 1, names)
       )
 
     ~H"""
@@ -2354,7 +2376,7 @@ defmodule ApiaryWeb.RunComponents do
     """
   end
 
-  # The parts of `about_line/2` as markup, the kind and each subject isolated.
+  # The parts of `about_line/3` as markup, the kind and each subject isolated.
   attr :parts, :list, required: true
 
   defp about_words(assigns) do
@@ -2367,6 +2389,7 @@ defmodule ApiaryWeb.RunComponents do
   attr :run, :map, required: true
   attr :facts, :map, required: true
   attr :people, :map, required: true
+  attr :names, :map, required: true
   attr :work_items, :boolean, required: true
   attr :target, :boolean, required: true
   attr :shared, :any, required: true
@@ -2432,7 +2455,7 @@ defmodule ApiaryWeb.RunComponents do
           work_item={@work_item}
           link={@work_items}
         />
-        <.row_about :if={!@work_item} run={@run} />
+        <.row_about :if={!@work_item} run={@run} names={@names} />
         <span :if={@started_by} class="q-rl-sb-under">{@started_by}</span>
       </td>
       <td :if={@target} class="q-rl-tg" role="cell">
@@ -2617,6 +2640,7 @@ defmodule ApiaryWeb.RunComponents do
   attr :target, :boolean, required: true
   attr :shared, :any, required: true
   attr :nodes, :map, default: nil
+  attr :names, :map, required: true
   attr :quiet, :boolean, default: false
   attr :selected, :boolean, default: false
 
@@ -2650,7 +2674,7 @@ defmodule ApiaryWeb.RunComponents do
           </.link>
           <.run_target :if={@target} class="q-rl-inl" run={@run} shared={@shared} />
         </span>
-        <.row_about run={@run} />
+        <.row_about run={@run} names={@names} />
       </td>
       <td :if={@target} class="q-rl-c3" role="cell">
         <.run_target run={@run} shared={@shared} />

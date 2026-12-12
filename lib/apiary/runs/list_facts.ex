@@ -74,10 +74,12 @@ defmodule Apiary.Runs.ListFacts do
           | {:answers | :comment, pos_integer, pos_integer, Ecto.UUID.t()}
 
   @doc false
-  @spec of(Scope.t(), [Run.t()]) :: %{Ecto.UUID.t() => map}
-  def of(%Scope{}, []), do: %{}
+  @spec of(Scope.t(), [Run.t()], %{String.t() => String.t()} | nil) :: %{Ecto.UUID.t() => map}
+  def of(scope, runs, names \\ nil)
 
-  def of(%Scope{organisation: organisation, workspace: workspace}, runs) do
+  def of(%Scope{}, [], _names), do: %{}
+
+  def of(%Scope{organisation: organisation, workspace: workspace}, runs, names) do
     ids = Enum.map(runs, & &1.id)
 
     rows =
@@ -114,9 +116,14 @@ defmodule Apiary.Runs.ListFacts do
 
     stages = stage_names(rows)
     events = events(rows)
-    # The names are read only where a run has a workflow to show.
+    # The names, where the caller has not read them, are read only where a run has a
+    # workflow to show.
     names =
-      if Enum.any?(rows, &workflow/1), do: Apiary.Stages.workflow_names(workspace), else: %{}
+      cond do
+        is_map(names) -> names
+        Enum.any?(rows, &workflow/1) -> Apiary.Stages.workflow_names(workspace)
+        true -> %{}
+      end
 
     Map.new(rows, fn row ->
       workflow = workflow(row)

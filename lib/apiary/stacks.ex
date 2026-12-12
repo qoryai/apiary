@@ -436,7 +436,8 @@ defmodule Apiary.Stacks do
   # `{:error, changeset}` with the reason on its field. `version`, `{kind, name}`, is the
   # version of a choice (`Apiary.Stacks.Stack`), nil for none (the default). `owner` is
   # the organisation that owns the row, in place of `owner/1`'s answer. `workflow_name`
-  # is the name the harness gives the place's workflow, nil for none (the default). It
+  # is the name the harness gives the place's workflow, nil for none (the default),
+  # bounded where it is read (`Apiary.Harnesses.Reader.workflow_name/2`). It
   # checks no access (the moduledoc).
   @spec put_stack(Scope.t(), place, term, keyword) ::
           {:ok, Stack.t()} | {:error, Ecto.Changeset.t() | :forbidden}
@@ -583,7 +584,6 @@ defmodule Apiary.Stacks do
       for error <- Document.errors(value), do: {:harness, error}
     end)
     |> validate_format(:workflow, @workflow)
-    |> validate_length(:workflow_name, max: 60)
     |> check_constraint(:harness, name: :stacks_harness_or_workflow, message: "can't be blank")
     |> check_constraint(:harness, name: :stacks_harness_size, message: "is too long")
     |> check_constraint(:access, name: :stacks_access_check, message: @access_without_workflow)
