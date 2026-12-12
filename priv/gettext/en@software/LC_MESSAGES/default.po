@@ -19077,6 +19077,11 @@ msgstr ""
 msgid "Resolved"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "Restart %{stage}"
+msgstr ""
+
 #: lib/apiary_web/components/preparation_components.ex
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format

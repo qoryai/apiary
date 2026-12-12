@@ -6806,7 +6806,7 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   # A session's row: its workflow's name, round inside a loop, verdict and end. With no
   # report, it reads running while its run runs, the run's state once it stopped, else as
-  # ended. A session with no verdict that recorded demo videos or pictures reads what it
+  # ended. A session that did not fail and recorded demo videos or pictures reads what it
   # recorded (`ended_parts/4`).
   defp session_parts(session, run, recorded, now) do
     round =
@@ -6850,16 +6850,16 @@ defmodule ApiaryWeb.WorkItemComponents do
   # from a run that stopped: its exit is failed, lost or cancelled, or its newest reported
   # session failed or was cancelled. That holds whatever the session's state; a succeeded
   # session there reads "ended without a verdict" (`Apiary.Stages.run_sessions/1`). A
-  # session with a verdict reads it. Only a session with no verdict, that did not fail, of
-  # a run that did not stop, reads the demo videos and pictures it recorded
-  # (`recorded_words/1`), where it recorded any.
+  # session whose verdict did not fail, of a run that did not stop, reads the demo videos
+  # and pictures it recorded (`recorded_words/1`), where it recorded any, in place of its
+  # verdict.
   defp ended_parts(session, ended_at, recorded, now) do
     words =
       cond do
         is_nil(session.verdict) and session.state in ["failed", "cancelled"] ->
           session_state_word(session.state)
 
-        is_nil(session.verdict) and session[:stopped] != true ->
+        session.verdict != :failed and session[:stopped] != true ->
           recorded_words(recorded_in(session, recorded)) || session_verdict(session)
 
         true ->

@@ -5005,6 +5005,31 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       assert has_element?(view, "#{menu} ul[role=menu][aria-label='Stage to return to']")
     end
 
+    test "with the stage itself as Move back's only option, the button reads Restart",
+         %{conn: conn, scope: scope} do
+      sequence = [%{"workflow" => "explore-a-ticket", "return" => %{"stage" => @explore}}]
+
+      document =
+        Map.update!(document("members"), "stages", fn stages ->
+          for stage <- stages do
+            if stage["id"] == @explore, do: Map.put(stage, "sequence", sequence), else: stage
+          end
+        end)
+
+      work_item =
+        scope
+        |> work_item_fixture()
+        |> place!(save!(scope, document), @explore, :escalated, stage_round: 1, stage_entry: 0)
+
+      escalate!(work_item, :return_limit, Apiary.Stages.Points.return_limit(2, 2, "Explore"))
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      # No earlier stage: one button, no menu.
+      assert texts(view, "button#work-item-stage-escalation-move") == ["Restart Explore"]
+      refute has_element?(view, "#work-item-stage-escalation-move-menu")
+      assert has_element?(view, "#work-item-stage-escalation-stage[value='#{@explore}']")
+    end
+
     test "Move back to the stage itself enters it again", %{conn: conn, scope: scope} do
       work_item = at_return_limit(scope, %{}, {@verify, "Verify"})
       {:ok, view, _html} = live(conn, page(scope, work_item.number))

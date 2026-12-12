@@ -286,9 +286,11 @@ place:
   the card has no "Waits for you" line: the block lists the points. The note under the
   points has no hint. The card of a stage that waits for a person has two controls: the
   entry's name or **Accept as it is**, and **Move back**. With one earlier stage, Move
-  back is a button, "Move back to Shape"; with more, it opens a menu of them, and picking
-  one moves back to it. Switch buttons show only where the stage offers a switch. **Close
-  work item…** is in the work item's **More** menu, not on the card.
+  back is a button, "Move back to Shape"; where its one option is the escalated stage
+  itself, with no earlier stage, the button reads "Restart Verify"; with more options, it
+  opens a menu of them, and picking one moves back to it. Switch buttons show only where
+  the stage offers a switch. **Close work item…** is in the work item's **More** menu, not
+  on the card.
 
 - **A form is a page** of its section at a separate path, never a dialog over a list:
   Invite people, New machine, a policy's New rule and Edit rule,

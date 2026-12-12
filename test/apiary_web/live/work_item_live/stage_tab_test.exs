@@ -1818,7 +1818,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       end
     end
 
-    test "a session whose verdict passed reads passed, not what it recorded", %{
+    test "a session whose verdict passed reads what it recorded", %{
       conn: conn,
       scope: scope
     } do
@@ -1839,7 +1839,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
 
       assert [capture, _verify] = run_rows(view, registered.number)
-      assert untimed(capture) == "capture-demos · passed"
+      assert untimed(capture) == "capture-demos · recorded 1 demo video"
     end
 
     test "a session with no verdict in a run that then failed reads ended without a verdict",

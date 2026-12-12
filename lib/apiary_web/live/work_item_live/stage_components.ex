@@ -919,15 +919,16 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # with no required output missing where the accept takes the stage to its gate, and with
   # no switch) and Move back; where the page shows a switch (`page.switch`, one track a
   # button, "Switch to <track>"), the switches and Move back, with a line under Move back.
-  # Move back is one control: with one earlier stage (`Workflow.back_options/1`), a button
-  # "Move back to <stage>", which sends the hidden `stage`; with more, a menu of them (the
-  # `Menu` hook), whose item sends its stage as `move_back`, as a switch sends its track. Close work item… is in the header's More. The
-  # line follows `Workflow.move_back_target/2`: the stage picked (`pick`), else the
-  # return's stage (`return_to`), else the nearest earlier stage. Their form has the note
-  # field and Run another round in the block, which name it in their `form` attribute, so
-  # the note goes with every action. A change of the form (`"stage_escalation_change"`)
-  # keeps the pick, the note and the ticks, which the block renders again
-  # (`needs_block/1`).
+  # Move back is one control: with one option (`Workflow.back_options/1`), a button "Move
+  # back to <stage>", or "Restart <stage>" where the option is the escalated stage, which
+  # sends the hidden `stage`; with more, a menu of them (the `Menu` hook), whose item
+  # sends its stage as `move_back`, as a switch sends its track. Close work item… is in
+  # the header's More. The line follows `Workflow.move_back_target/2`: the stage picked
+  # (`pick`), else the return's stage (`return_to`), else the nearest earlier stage. Their
+  # form has the note field and Run another round in the block, which name it in their
+  # `form` attribute, so the note goes with every action. A change of the form
+  # (`"stage_escalation_change"`) keeps the pick, the note and the ticks, which the block
+  # renders again (`needs_block/1`).
   defp escalation_card(assigns) do
     switch = Map.get(assigns.page, :switch) || []
     result = Map.get(assigns.page, :accept_needs, []) == []
@@ -1013,7 +1014,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
             name="how"
             value="move_back"
           >
-            {gettext("Move back to %{stage}", stage: elem(hd(@back), 1))}
+            {move_back_label(hd(@back), @page.stage)}
           </.button>
           <div
             :if={match?([_, _ | _], @back)}
@@ -1136,6 +1137,14 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   @spec accept_title(String.t() | nil) :: String.t()
   def accept_title(nil), do: gettext("Accept as it is?")
   def accept_title(start), do: gettext("%{workflow}?", workflow: start)
+
+  # The label of the one Move back button: "Restart <stage>" where its option is the
+  # escalated stage itself, else "Move back to <stage>".
+  defp move_back_label({%{id: id} = stage, _label}, %{id: id}),
+    do: gettext("Restart %{stage}", stage: stage.name)
+
+  defp move_back_label({_stage, label}, _escalated),
+    do: gettext("Move back to %{stage}", stage: label)
 
   # What Move back to `stage` runs, beside a switch: the stage again, or for the first time
   # in the take in where the work item's track passed it over (`page.stage_skips`), and at
