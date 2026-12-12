@@ -284,7 +284,7 @@ place:
   rule, as beside the card's **Approve** at a stage's gate. Where the block is on the page,
   the card has no "Waits for you" line: the block lists the points. The note under the
   points has no hint. The card of a stage that waits for a person has two controls:
-  **Start** or **Accept as it is**, and **Move back**. With one earlier stage, Move back
+  the workflow's name or **Accept as it is**, and **Move back**. With one earlier stage, Move back
   is a button, "Move back to Shape"; with more, it opens a menu of them, and picking one
   moves back to it. Switch buttons show only where the stage offers a switch. **Close
   work item…** is in the work item's **More** menu, not on the card.
