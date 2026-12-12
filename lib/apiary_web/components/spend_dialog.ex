@@ -251,52 +251,61 @@ defmodule ApiaryWeb.SpendDialog do
 
   ## The lines
 
-  # run_line/2 is what a run starts: `{:workflow, name, stage}` where the code knows the
-  # run's workflow, with the name of the stage the run is in, else `{:stage, name}`, the
-  # stage whose next run it is; on a machine of the workspace's one serving pool, by its
-  # name, or of a pool in the workspace.
+  # run_line/3 is what a run starts: `{:workflow, id, stage}` where the code knows the
+  # run's workflow, by its name in `names`, the workspace's workflow names that the page
+  # read once (`Apiary.Stages.workflow_names/1`), else its id, with the name of the stage
+  # the run is in, else `{:stage, name}`, the stage whose next run it is; on a machine of
+  # the workspace's one serving pool, by its name, or of a pool in the workspace.
   @doc false
-  @spec run_line({:workflow, String.t(), String.t()} | {:stage, String.t()}, Workspace.t()) ::
-          term
-  def run_line({:workflow, workflow, stage}, %Workspace{} = workspace) do
+  @spec run_line(
+          {:workflow, String.t(), String.t()} | {:stage, String.t()},
+          Workspace.t(),
+          %{String.t() => String.t()}
+        ) :: term
+  def run_line({:workflow, workflow, stage}, %Workspace{} = workspace, names) do
     gettext("Starts %{stage} on %{machine}: %{workflow}. The run uses model tokens.",
       stage: stage,
-      workflow: Stages.workflow_name(Stages.workflow_names(workspace), workflow),
+      workflow: Stages.workflow_name(names, workflow),
       machine: machine(workspace)
     )
   end
 
-  def run_line({:stage, stage}, %Workspace{} = workspace) do
+  def run_line({:stage, stage}, %Workspace{} = workspace, _names) do
     gettext("Starts the next run of %{stage} on %{machine}. The run uses model tokens.",
       stage: stage,
       machine: machine(workspace)
     )
   end
 
-  # take_in_line/3 is what a take in starts, said with the action's name (`action`, the
+  # take_in_line/4 is what a take in starts, said with the action's name (`action`, the
   # confirm button's words), from what `Apiary.Stages.take_in_starts/2` reads: a run of
-  # `workflow`, or a run with no workflow named for nil, on a machine, in the words of
-  # `run_line/2`; nil where the take in starts no run, so the foot has no line.
+  # `workflow`, by its name in `names` as `run_line/3` reads it, or a run with no workflow
+  # named for nil, on a machine, in the words of `run_line/3`; nil where the take in
+  # starts no run, so the foot has no line.
   @doc false
-  @spec take_in_line(String.t(), {:run, String.t() | nil} | :none, Workspace.t()) ::
-          term | nil
-  def take_in_line(action, {:run, workflow}, %Workspace{} = workspace)
+  @spec take_in_line(
+          String.t(),
+          {:run, String.t() | nil} | :none,
+          Workspace.t(),
+          %{String.t() => String.t()}
+        ) :: term | nil
+  def take_in_line(action, {:run, workflow}, %Workspace{} = workspace, names)
       when is_binary(workflow) do
     gettext("%{action} starts a run on %{machine}: %{workflow}. The run uses model tokens.",
       action: action,
-      workflow: Stages.workflow_name(Stages.workflow_names(workspace), workflow),
+      workflow: Stages.workflow_name(names, workflow),
       machine: machine(workspace)
     )
   end
 
-  def take_in_line(action, {:run, nil}, %Workspace{} = workspace) do
+  def take_in_line(action, {:run, nil}, %Workspace{} = workspace, _names) do
     gettext("%{action} starts a run on %{machine}. The run uses model tokens.",
       action: action,
       machine: machine(workspace)
     )
   end
 
-  def take_in_line(_action, :none, %Workspace{}), do: nil
+  def take_in_line(_action, :none, %Workspace{}, _names), do: nil
 
   # test_line/1 is what the set-up's Run the test starts: a run of the harness built in.
   @doc false

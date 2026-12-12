@@ -159,7 +159,9 @@ defmodule ApiaryWeb.NodeLive.Show do
       start_async(socket, :recent, fn ->
         ApiaryWeb.Lingo.with_locale(scope, fn ->
           listing = Runs.page_runs(scope, filters)
-          %{runs: listing.runs, total: listing.total}
+          # The runs are the workspace's: its workflow names name their kinds.
+          names = Apiary.Stages.workflow_names(scope.workspace)
+          %{runs: listing.runs, total: listing.total, names: names}
         end)
       end)
     else
@@ -869,6 +871,7 @@ defmodule ApiaryWeb.NodeLive.Show do
           id="node-runs-table"
           label={gettext("Recent runs")}
           runs={(@recent && @recent.runs) || []}
+          names={(@recent && @recent.names) || %{}}
           scope={@scope}
           loading={@recent == nil}
         />

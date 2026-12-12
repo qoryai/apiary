@@ -2078,7 +2078,7 @@ defmodule Apiary.Stages do
 
   # take_in_starts/2 is the run a take in of the ticket `item_id` (`tk_…`) into
   # `workspace` would queue, read before the take in, as a page shows it
-  # (`ApiaryWeb.SpendDialog.take_in_line/3`). It follows the take in's rule
+  # (`ApiaryWeb.SpendDialog.take_in_line/4`). It follows the take in's rule
   # (`Apiary.Dispatches.queue/3`). It writes nothing but, with the workflow model, the
   # version `Apiary.Processes.current/1` makes for a workspace with none. With the
   # workflow model, the take in enters the first stage of the workspace's current version
