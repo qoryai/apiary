@@ -194,9 +194,10 @@ const text = value => String(value ?? "")
 
 // One step of a lane: a workflow, with the line of its return if it has one, or a loop
 // with its label and workflows, and `returns`, the line of the return of each workflow,
-// null for a workflow with none, where one of them has a return. On the Executions tab a
-// step also has its place in the stage's sequence: `key`, and a loop's `keys`, one for
-// each workflow.
+// null for a workflow with none, where one of them has a return. A workflow's `name`, and
+// a loop's `names`, one for each workflow, are what the card shows in place of the id. On
+// the Executions tab a step also has its place in the stage's sequence: `key`, and a
+// loop's `keys`, one for each workflow.
 const step = item => {
   if (item && typeof item === "object" && "loop" in item) {
     const round = item.round ? {round: text(item.round)} : {}
@@ -208,11 +209,14 @@ const step = item => {
         ? item.returns.map(line => (typeof line === "string" && line !== "" ? line : null))
         : []
     const returns = lines.some(Boolean) ? {returns: lines} : {}
-    return {loop: text(item.loop), workflows, ...returns, ...round, ...keys}
+    const names =
+      Array.isArray(item.names) && item.names.length === workflows.length ? {names: item.names.map(text)} : {}
+    return {loop: text(item.loop), workflows, ...names, ...returns, ...round, ...keys}
   }
   const returns = item?.returns ? {returns: text(item.returns)} : {}
   const key = item?.key != null ? {key: text(item.key)} : {}
-  return {workflow: text(item?.workflow), ...returns, ...key}
+  const name = item?.name ? {name: text(item.name)} : {}
+  return {workflow: text(item?.workflow), ...name, ...returns, ...key}
 }
 
 // A lane: its tracks' names, "" for a lane with no heading, and its steps.
@@ -277,6 +281,7 @@ const outside = value =>
         title: text(value.title),
         workflows: value.workflows.map(item => ({
           workflow: text(item?.workflow),
+          ...(item?.name ? {name: text(item.name)} : {}),
           count: text(item?.count),
           ...state(item),
         })),

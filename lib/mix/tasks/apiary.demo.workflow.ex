@@ -25,13 +25,13 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
       and is its instance admin, with the software workspace **Web shop**.
       **ana@example.com** joins as an admin, **max@example.com** as a member.
     * Version 1 of the process comes from the workspace's creation; Dana saves versions 2
-      and 3 (`Apiary.Processes.save/4`): version 2 gives Shape the workflow
-      `shape-a-ticket` and an optional acceptance-criteria output, makes it a required
-      input of Build, and adds to Build a loop of the workflows `capture-demo` and
-      `fix-demo-findings`, which the harness does not declare; version 3 removes that
-      loop again, and adds an optional mockup output to Shape.
+      and 3 (`Apiary.Processes.save/4`): version 2 gives Shape an optional
+      acceptance-criteria output, makes it a required input of Build, and adds to Build a
+      loop of the workflows `capture-demo` and `fix-demo-findings`, which the harness does
+      not declare; version 3 removes that loop again, and adds an optional mockup output to
+      Shape. Shape runs the workflow that version 1, the harness's template, gives it.
     * A read of Web shop's harness is recorded: the workflows the harness declares, among
-      them `explore-a-ticket` and `shape-a-ticket`, and not Build's loop.
+      them Explore's and Shape's, and not Build's loop.
     * The adapter **Tracker** is made and connected for Acme, with the repository
       `acme/web-shop` in Web shop and its tickets; Dana and Max take nine of them in.
       With `workflow_model` on, a take in enters Explore.
@@ -59,8 +59,8 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
       * Remove the old promotion banner: acceptance criteria that Shape's run made,
         then Shape approved by Dana, Build at its gate;
       * Show the size guide in German: Explore escalated, as a run that stopped. The
-        harness file at the root of `acme/web-shop` has no skill for the workflow
-        `explore-a-ticket`, so qory closed the run failed with the reason
+        harness file at the root of `acme/web-shop` has no skill for Explore's workflow,
+        so qory closed the run failed with the reason
         `workflow_not_in_harness`, which the run's page and the work item show with
         the workflow and that file.
     * Last, Dana saves a trial version (Explore with a description).
@@ -116,9 +116,6 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
   @grant_ref "G_acme"
   @pool "preview-pool"
   @forager "0.10.0"
-  # The workflow of Shape from version 2, which the software stack of the Qory harness
-  # declares.
-  @shape_workflow "shape-a-ticket"
   # The description of Explore in the trial version, the trial's one change.
   @trial_description "Read the ticket and the code, ask what is unclear, then propose a change."
   # Dana's review comment on the first version of a proposal.
@@ -317,17 +314,27 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
     # A stage waits for a workflow only against a recorded read of the harness: with none,
     # its run starts. Shape's run makes the outputs of two work items, so the harness
     # must declare Shape's workflow.
+    # The Qory harness is not read: its workflows are those of its stored files.
     workspace = dana_scope.workspace
-    chosen = Apiary.Stacks.Sources.chosen(workspace)
-    declared = Processes.qory_workflow_levels(chosen)
+    {:ok, declared} = Apiary.Stacks.Sources.chosen_declared(dana_scope, workspace)
     :ok = Processes.record_declared(workspace, declared)
 
-    unless Map.has_key?(declared, @shape_workflow) do
-      Shell.raise!(
-        "Set QORY_HARNESS_URL to a harness that declares #{@shape_workflow}, then fill a " <>
-          "new database.\nWeb shop's harness declares no #{@shape_workflow}, the workflow " <>
-          "of Shape. Drop this database and create it again before the next fill."
-      )
+    case shape_workflow(Processes.default_document(workspace)) do
+      nil ->
+        Shell.raise!(
+          "Set QORY_HARNESS_URL to a harness whose template gives Shape a workflow, then " <>
+            "fill a new database.\nWeb shop's process gives Shape no workflow. Drop this " <>
+            "database and create it again before the next fill."
+        )
+
+      shape ->
+        unless Map.has_key?(declared, shape) do
+          Shell.raise!(
+            "Set QORY_HARNESS_URL to a harness that declares #{shape}, then fill a " <>
+              "new database.\nWeb shop's harness declares no #{shape}, the workflow " <>
+              "of Shape. Drop this database and create it again before the next fill."
+          )
+        end
     end
 
     Shell.info(
@@ -468,11 +475,7 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
 
     v2 =
       v1
-      |> update_stage("Shape", fn stage ->
-        stage
-        |> Map.put("sequence", [%{"workflow" => @shape_workflow}])
-        |> Map.put("outputs", [optional("acceptance-criteria")])
-      end)
+      |> update_stage("Shape", &Map.put(&1, "outputs", [optional("acceptance-criteria")]))
       |> update_stage("Build", fn stage ->
         stage
         |> Map.put("inputs", [%{"type" => "acceptance-criteria", "required" => true}])
@@ -506,6 +509,14 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
   end
 
   defp optional(type), do: %{"type" => type, "required" => false}
+
+  # The first workflow of the stage Shape in `document`, nil for none.
+  defp shape_workflow(document) do
+    (document["stages"] || [])
+    |> Enum.find(%{}, &(&1["name"] == "Shape"))
+    |> Map.get("sequence", [])
+    |> Enum.find_value(& &1["workflow"])
+  end
 
   defp update_stage(document, name, fun) do
     Map.update!(document, "stages", fn stages ->
@@ -798,7 +809,7 @@ defmodule Mix.Tasks.Apiary.Demo.Workflow do
   end
 
   # The run's harness walk read the repository's root harness file, and qory found no
-  # skill for the workflow explore-a-ticket in the harness it composed from it: the run
+  # skill for Explore's workflow in the harness it composed from it: the run
   # ends failed with `workflow_not_in_harness` before its runtime starts, and Explore
   # escalates.
   defp drive!(:workflow_missing, ctx, work_item) do

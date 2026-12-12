@@ -184,6 +184,23 @@ defmodule Apiary.Harnesses.ReaderTest do
       assert Reader.workflow_plan(%{"explore" => %{"plan" => type}}, "explore") == type
     end
 
+    test "workflow_name/2 and workflow_names/1 read each name, trimmed, by id" do
+      workflows = %{
+        "plan" => %{"name" => " Plan implementation ", "access" => "write"},
+        "blank" => %{"name" => "  "},
+        "number" => %{"name" => 7},
+        "none" => %{"access" => "read"},
+        "empty" => nil
+      }
+
+      assert Reader.workflow_name(workflows, "plan") == "Plan implementation"
+
+      for id <- ["blank", "number", "none", "empty", "absent"],
+          do: assert(Reader.workflow_name(workflows, id) == nil)
+
+      assert Reader.workflow_names(workflows) == %{"plan" => "Plan implementation"}
+    end
+
     test "non_judging/1 lists the workflows with judges: false, and no other value" do
       workflows = %{
         "verify-a-ticket" => %{"access" => "write-no-push", "judges" => false},

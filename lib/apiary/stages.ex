@@ -75,7 +75,7 @@ defmodule Apiary.Stages do
   #
   # ## Explore
   #
-  # A run of explore-a-ticket pushes its `proposal` and its `questions` during the run
+  # A run of Explore's workflow pushes its `proposal` and its `questions` during the run
   # through the run API, and Core pushes nothing for it. At the end of every run of
   # Explore, and of a run of any other workflow that ended by its exit, the newest
   # questions of the work item with a question of the run's take in that waits for an
@@ -960,8 +960,8 @@ defmodule Apiary.Stages do
   # after the previous step, else, for `failed` or `cancelled`, a stopped run with the
   # cause "The run ended without a result.". A session with none of these is a run
   # with no verdict, and the runner steps as for a run of today that ended with no
-  # verdict: in a loop the ring goes on, so `implement-changes` with no verdict runs
-  # `review-changes`; outside a loop the stage escalates `run_stopped`. A verdict the run
+  # verdict: in a loop the ring goes on, so a workflow with no verdict runs the loop's
+  # next workflow; outside a loop the stage escalates `run_stopped`. A verdict the run
   # stored before the previous step does not count again.
   #
   # The result is the runner's outcome: `{:session, next}` where it queues a workflow of
@@ -1863,9 +1863,8 @@ defmodule Apiary.Stages do
   # and the stage may have `read` entries beside `write` or `write-no-push` entries
   # (`Apiary.Processes.shared_access/2`). Such a run has the highest level of the stage's
   # entries (`shared_level/3`), each as the run's harness resolves it, on whichever entry
-  # it starts or, after a pause, starts again: a run that starts on `review-changes`
-  # (`read`) of a loop with `implement-changes` (`write`) writes, so the next
-  # `implement-changes` session can push. A run moved onto another workflow's entry, or
+  # it starts or, after a pause, starts again: a run that starts on a `read` entry of a
+  # loop with a `write` entry writes, so the next session of the `write` entry can push. A run moved onto another workflow's entry, or
   # onto no entry, keeps `:read`.
   #
   # The claim computes the level once: the run's documents and its work credential row
@@ -1990,6 +1989,53 @@ defmodule Apiary.Stages do
 
   defp lower_level(one, other),
     do: Enum.min_by([one, other], fn level -> Enum.find_index(@levels, &(&1 == level)) end)
+
+  # workflow_names/1 is the name of each workflow the workspace knows, by id, for a page
+  # that names many: the name kept with the workflow saved on the Harness page
+  # (`Apiary.Processes.saved_workflow_names/1`), over it the names of the workspace's
+  # snapshot (`Apiary.Processes.declared_snapshot/1`), and over those, on the Qory
+  # harness, the names its stack declares (`Apiary.Processes.qory_workflow_names/1`). A
+  # workflow the harness no longer lists has none. `workflow_name/2` reads it.
+  @doc false
+  @spec workflow_names(Workspace.t()) :: %{String.t() => String.t()}
+  def workflow_names(%Workspace{} = workspace) do
+    harness =
+      case Sources.chosen(workspace) do
+        %{choice: :qory} = qory -> Processes.qory_workflow_names(qory)
+        _other -> %{}
+      end
+
+    snapshot =
+      case Processes.declared_snapshot(workspace) do
+        %{workflow_names: names} -> names
+        nil -> %{}
+      end
+
+    workspace
+    |> Processes.saved_workflow_names()
+    |> Map.merge(snapshot)
+    |> Map.merge(harness)
+  end
+
+  # workflow_name/2 is the name a page shows for `workflow`: the name the workspace's
+  # harness declares for it, the Qory harness's first
+  # (`Apiary.Processes.qory_workflow_name/3`), else `workflow` itself, for a workflow the
+  # harness no longer lists. Given the names of `workflow_names/1` in place of the
+  # workspace, it reads them. It writes nothing.
+  @doc false
+  @spec workflow_name(Workspace.t() | %{String.t() => String.t()}, String.t()) :: String.t()
+  def workflow_name(%Workspace{} = workspace, workflow) when is_binary(workflow) do
+    named =
+      case Sources.chosen(workspace) do
+        %{choice: :qory} = qory -> Processes.qory_workflow_name(qory, workspace, workflow)
+        _other -> nil
+      end
+
+    named || workflow_name(workflow_names(workspace), workflow)
+  end
+
+  def workflow_name(names, workflow) when is_map(names) and is_binary(workflow),
+    do: Map.get(names, workflow, workflow)
 
   # run_workflow/1 is the workflow a run of a stage starts, its `workflow`, with the
   # workflow model on: the name its harness walk, its documents, its time limits and its
@@ -7111,8 +7157,8 @@ defmodule Apiary.Stages do
   # person, or with no workflow is left out; a name with only such versions has none.
   # A workflow of the stage may still write any of its output types: in the software
   # factory, the harness's push check of `build-plan` refuses a build plan from any
-  # workflow but plan-the-build before the push reaches Qory Apiary, and qory reads the
-  # build plan by its writer's workflow.
+  # workflow but the one that plans the build before the push reaches Qory Apiary, and
+  # qory reads the build plan by its writer's workflow.
   defp newest_outputs(stage, artifacts) do
     workflows = Processes.workflows(stage)
     by_stage? = &(is_binary(&1.workflow) and &1.workflow in workflows)
@@ -7376,8 +7422,8 @@ defmodule Apiary.Stages do
   # `when`/`unless` conditions, or whose workflow the stage then waits for
   # (`started_entry/2`). `read` is what `status/2` has read (`facts/4`): the gate test
   # reads only the condition facts, and the other facts are read only where the accept
-  # does not go to the gate. The escalation card's accept button reads Start and this
-  # entry (`ApiaryWeb.WorkItemLive.Workflow`).
+  # does not go to the gate. The escalation card's accept button reads this entry's name
+  # (`ApiaryWeb.WorkItemLive.Workflow`).
   defp accept_entry(
          %WorkItem{stage_state: :escalated} = work_item,
          version,
@@ -8139,7 +8185,7 @@ defmodule Apiary.Stages do
   # `stored`: for each type, the versions of it that a condition `{input: T, changed: true}`
   # reads: the version the stage reads (`read_version/7`, whatever the size of its files),
   # and each version that a run of the stage stored, so a version that an earlier entry of
-  # the stage stored counts (triage-review's, for one). Each has when it was stored and the
+  # the stage stored counts (a workflow that sorts review feedback, for one). Each has when it was stored and the
   # place of the run that stored it (`Runner.stored_version/0`). `passed`: the runs of the
   # stage on the work item, in every take in, that ended `passed` as the runner reads the
   # end (`reported_verdict/1`), each with its place and when it was queued.

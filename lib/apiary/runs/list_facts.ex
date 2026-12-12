@@ -11,7 +11,9 @@ defmodule Apiary.Runs.ListFacts do
   # By run id, each run's facts:
   #
   #   * `workflow`: the name of the workflow the claim handed to the machine, its harness
-  #     walk's `workflow`, only while that walk is resolved with the origin `:file`,
+  #     walk's `workflow`, as the workspace's harness names it
+  #     (`Apiary.Stages.workflow_name/2`), else its id, only while that walk is
+  #     resolved with the origin `:file`,
   #     `:setting` or `:builtin` (`Apiary.Dispatches.Handover`, the harness members); nil
   #     for every other run: a run of the step `prebuild`, which has no walk, a walk
   #     pending or failed, the origin `:none`, a run of the queue queued before walks were
@@ -19,9 +21,9 @@ defmodule Apiary.Runs.ListFacts do
   #   * `stage`: `%{name: name, round: round or nil}`, the stage of the process that
   #     placed the run, with the feature `workflow_model` on, where the run of the queue
   #     has a stage (`stage_id`) and its version has a stage of that id, and the stage's
-  #     name is not the workflow's: their names differ in more than case, and the name is
-  #     not the first word of the workflow's name, before its first "-", so Explore with
-  #     explore-a-ticket has none. `round` is the run's round inside a loop
+  #     name is not the workflow's id: they differ in more than case, and the name is not
+  #     the first word of the id, before its first "-", so Triage with triage-an-issue has
+  #     none. `round` is the run's round inside a loop
   #     (`loop_entry` set), nil outside one. Nil otherwise.
   #   * `work_item`: `%{number: n, public_id: id, title: title, here: boolean,
   #     target_system: system, target_path: path}` for the work item of the run of the
@@ -112,13 +114,16 @@ defmodule Apiary.Runs.ListFacts do
 
     stages = stage_names(rows)
     events = events(rows)
+    # The names are read only where a run has a workflow to show.
+    names =
+      if Enum.any?(rows, &workflow/1), do: Apiary.Stages.workflow_names(workspace), else: %{}
 
     Map.new(rows, fn row ->
       workflow = workflow(row)
 
       {row.run_id,
        %{
-         workflow: workflow,
+         workflow: workflow && Apiary.Stages.workflow_name(names, workflow),
          stage: stage(row, stages, workflow),
          work_item: work_item(row),
          started_by: started_by(row, stages, Map.get(events, row.work_item_id, []))

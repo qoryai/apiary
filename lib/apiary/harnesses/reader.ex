@@ -292,6 +292,33 @@ defmodule Apiary.Harnesses.Reader do
     do: Map.new(workflows, fn {name, _entry} -> {name, workflow_access(workflows, name)} end)
 
   @doc """
+  workflow_name/2 is `workflows.<id>.name`, the name a page shows for the workflow `id`:
+  the value, trimmed, where it is a string with a character that is not a space, and nil
+  for any other value and where the key or the workflow is absent.
+  """
+  @spec workflow_name(map, String.t()) :: String.t() | nil
+  def workflow_name(workflows, id) when is_map(workflows) and is_binary(id) do
+    with %{^id => %{"name" => name}} when is_binary(name) <- workflows,
+         name when name != "" <- String.trim(name) do
+      name
+    else
+      _none_or_blank -> nil
+    end
+  end
+
+  @doc """
+  workflow_names/1 is the name of each workflow a stack's `workflows` list names
+  (`workflow_name/2`), by id. A workflow with no name is left out.
+  """
+  @spec workflow_names(map) :: %{String.t() => String.t()}
+  def workflow_names(workflows) when is_map(workflows) do
+    for {id, _entry} when is_binary(id) <- workflows,
+        name = workflow_name(workflows, id),
+        into: %{},
+        do: {id, name}
+  end
+
+  @doc """
   non_judging/1 is the names of the workflows a stack's `workflows` list whose entry has
   `judges: false`, sorted: a run of such a workflow need not push a verdict. An absent
   key, `judges: true` and any other value leave the workflow out: it judges.

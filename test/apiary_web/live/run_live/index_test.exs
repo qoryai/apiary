@@ -728,7 +728,7 @@ defmodule ApiaryWeb.RunLive.IndexTest do
 
     defp walk(state, origin, workflow), do: %{state: state, origin: origin, workflow: workflow}
 
-    test "the workflow the claim handed over in the mono font; an empty cell for none", %{
+    test "the name of the workflow the claim handed over; an empty cell for none", %{
       conn: conn,
       scope: scope
     } do
@@ -744,7 +744,7 @@ defmodule ApiaryWeb.RunLive.IndexTest do
       view = open(conn, scope)
 
       assert has_element?(view, "#runs th.q-rl-wf", "Workflow")
-      assert text(view, "#{row(explore)} .q-rl-wf-name") == "explore-a-ticket"
+      assert text(view, "#{row(explore)} .q-rl-wf-name") == "Analyze request"
       refute has_element?(view, "#{row(explore)} td.q-rl-wf-none")
 
       # The cell of a run with no workflow, a run of the step prebuild from before among

@@ -1458,12 +1458,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   # The title, the button and the line come from one step of the stage runner at the
-  # click (`Apiary.Stages.accept_starts/1`): Start and the entry, else Accept as it is
+  # click (`Apiary.Stages.accept_starts/1`): the entry's name, else Accept as it is
   # (`StageComponents.accept_label/1`), and the run's workflow. A note does not change
   # what an accept starts, so both lines are the same.
   defp stage_spend("stage_resolve", %{"how" => "accept"} = params, socket) do
     case Stages.accept_starts(socket.assigns.row) do
       %{entry: entry, run: {:run, _workflow, _stage} = run, approves: approves} ->
+        entry = entry && Apiary.Stages.workflow_name(socket.assigns.flow.workflow_names, entry)
         line = workflow_line(socket, run)
         # An accept that approves the stage closes the note: its ticks limit no run.
         criteria = if approves, do: [], else: socket.assigns.note_criteria
@@ -3050,7 +3051,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         artifacts: assigns.artifacts
       })
 
-    {sessions, sequences} = sessions_of(view)
+    {sessions, sequences} = sessions_of(view, Map.get(assigns.flow || %{}, :workflow_names, %{}))
 
     view =
       Map.put(
@@ -3114,9 +3115,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # The sessions of the stage tab's runs whose stage has `shared_run: true` in the run's
   # process version, and that stage's sequence there, each by the run's public id
-  # (`Apiary.Stages.shared_sequences/1`, `Apiary.Stages.run_sessions/1`); none on another
-  # tab.
-  defp sessions_of(%{stage: %{}, runs: runs}) do
+  # (`Apiary.Stages.shared_sequences/1`, `Apiary.Stages.run_sessions/1`), each session
+  # with its workflow's name in `names` (`workflow_name`); none on another tab.
+  defp sessions_of(%{stage: %{}, runs: runs}, names) do
     case for(%{id: id} when is_binary(id) <- runs, do: id) do
       [] ->
         {%{}, %{}}
@@ -3124,11 +3125,22 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       ids ->
         sequences = Stages.shared_sequences(ids)
         shared = Enum.filter(ids, &Map.has_key?(sequences, &1))
-        {Stages.run_sessions(shared), sequences}
+
+        sessions =
+          Map.new(Stages.run_sessions(shared), fn {id, rows} ->
+            {id, Enum.map(rows, &Map.put(&1, :workflow_name, session_name(names, &1)))}
+          end)
+
+        {sessions, sequences}
     end
   end
 
-  defp sessions_of(_view), do: {%{}, %{}}
+  defp sessions_of(_view, _names), do: {%{}, %{}}
+
+  defp session_name(names, %{workflow: workflow}) when is_binary(workflow),
+    do: Apiary.Stages.workflow_name(names, workflow)
+
+  defp session_name(_names, _session), do: nil
 
   # The person of the approval that put the work item on the track that passed the stage over
   # (`Apiary.Stages.stage_skips/1`), as the components show a person, Former member for one

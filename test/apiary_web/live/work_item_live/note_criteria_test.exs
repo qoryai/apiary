@@ -2162,7 +2162,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
       # Explore's run row reads stopped, as a later stage's.
       assert [row] = fold_rows(view)
-      assert row =~ "explore-a-ticket · round 1 · stopped"
+      assert row =~ "Analyze request · round 1 · stopped"
     end
   end
 

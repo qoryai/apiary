@@ -54,8 +54,8 @@ defmodule Apiary.LatestProcessTest do
       |> Map.update!("stacks/software/qory-stack.yaml", fn stack ->
         String.replace(
           stack,
-          "  explore-a-ticket: {access: read}\n",
-          "  explore-a-ticket: {access: read}\n" <>
+          "  explore-a-ticket: {name: Analyze request, access: read}\n",
+          "  explore-a-ticket: {name: Analyze request, access: read}\n" <>
             Enum.map_join(
               ~w(shape-a-ticket prepare build-it review-it),
               &"  #{&1}: {access: read}\n"

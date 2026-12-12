@@ -108,7 +108,10 @@ defmodule ApiaryWeb.StagesLive.Editor do
 
     case stage && Draft.loop_blocker(stage, at(at)) do
       workflow when is_binary(workflow) ->
-        socket |> assign(save_errors: [Words.loop_kept(workflow)], notice: nil) |> refresh.()
+        name =
+          Apiary.Stages.workflow_name(Map.get(socket.assigns, :workflow_names, %{}), workflow)
+
+        socket |> assign(save_errors: [Words.loop_kept(name)], notice: nil) |> refresh.()
 
       _none ->
         edit_selected(socket, &Draft.remove_loop(&1, at(at)), refresh)
@@ -152,6 +155,8 @@ defmodule ApiaryWeb.StagesLive.Editor do
     {unchanged, rest} = Enum.split_with(rest, &(&1.error == :unchanged))
 
     refused_machines = Draft.invalid_machines(draft)
+    # The Workflows page has the workspace's workflow names; the Workspace types page none.
+    names = Map.get(socket.assigns, :workflow_names, %{})
 
     refused_stages = Enum.map(rest, &stage_at(draft, &1.path))
 
@@ -168,8 +173,8 @@ defmodule ApiaryWeb.StagesLive.Editor do
             Map.update(
               acc,
               id,
-              [Words.refusal(error, draft)],
-              &(&1 ++ [Words.refusal(error, draft)])
+              [Words.refusal(error, draft, names)],
+              &(&1 ++ [Words.refusal(error, draft, names)])
             )
         end
       end)
@@ -192,7 +197,7 @@ defmodule ApiaryWeb.StagesLive.Editor do
       refused_machines: refused_machines,
       machine_types: Apiary.MachineTypes.list(),
       save_note: if(unchanged != [], do: Words.refusal(hd(unchanged), draft)),
-      save_errors: rest |> Enum.map(&save_words(&1, draft, qory?)) |> Enum.uniq(),
+      save_errors: rest |> Enum.map(&save_words(&1, draft, qory?, names)) |> Enum.uniq(),
       selected: first
     )
     |> refresh.()
@@ -200,8 +205,10 @@ defmodule ApiaryWeb.StagesLive.Editor do
 
   # A schema of type settings that fails a value, where the version the save starts from
   # comes from the Qory harness: the person cannot change the Qory harness.
-  defp save_words(%{error: :type_settings_schema}, _draft, true), do: Words.qory_type_settings()
-  defp save_words(error, draft, _qory?), do: Words.refusal(error, draft)
+  defp save_words(%{error: :type_settings_schema}, _draft, true, _names),
+    do: Words.qory_type_settings()
+
+  defp save_words(error, draft, _qory?, names), do: Words.refusal(error, draft, names)
 
   # The Workspace types page edits a `TypeTemplate`, which no save checks against a schema
   # of type settings: not the Qory harness.

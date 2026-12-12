@@ -110,14 +110,16 @@ const border = state =>
       ? "border-dashed border-base-300"
       : "border-base-300"
 
-// A workflow as a box: its name, which wraps, in full in its title and label. Where the
-// page has the harness's list, a check or a cross before it: a different shape, not only a
-// different colour, with the mark's words in the title and the label. Under it, the line
-// of its return to an earlier stage, if it has one, starting where the name does.
+// A workflow as a box: its name (`name`, else its id), which wraps, in full in its title
+// and label. Where the page has the harness's list, a check or a cross before it: a
+// different shape, not only a different colour, with the mark's words in the title and the
+// label. Under it, the line of its return to an earlier stage, if it has one, starting
+// where the name does. Marks and states stay keyed by the workflow's id.
 const workflow = (h, step, key, marks, states) => {
   const mark = markOf(marks, step.workflow)
   const state = stateOf(states, step.key ?? step.workflow)
-  const label = mark ? mark.label : step.workflow
+  const shown = step.name ?? step.workflow
+  const label = mark ? mark.label : shown
   const name = h(
     "p",
     {
@@ -134,7 +136,7 @@ const workflow = (h, step, key, marks, states) => {
           mark.listed ? "✓" : "✗",
         )
       : null,
-    h("span", {key: "n", className: "min-w-0 font-mono [overflow-wrap:anywhere]", "aria-hidden": "true"}, step.workflow),
+    h("span", {key: "n", className: "min-w-0 [overflow-wrap:anywhere]", "aria-hidden": "true"}, shown),
   )
   return box(h, key, `q-step rounded-[6px] border bg-base-100 px-2 py-1 ${border(state)}`, state, [
     name,
@@ -189,6 +191,7 @@ const loop = (h, step, key, marks, states) =>
             h,
             {
               workflow: name,
+              ...(step.names ? {name: step.names[j]} : {}),
               ...(step.keys ? {key: step.keys[j]} : {}),
               ...(step.returns?.[j] ? {returns: step.returns[j]} : {}),
             },
@@ -313,7 +316,7 @@ export const outsideCard = (h, {data}) =>
     line(h, data.title, "t", "text-[14px]/5 font-semibold text-muted"),
     ...data.workflows.map((item, i) =>
       box(h, `w${i}`, `q-step rounded-[6px] border bg-base-100 px-2 py-1 ${border(item)}`, item, [
-        h("p", {key: "n", className: "font-mono text-[15px]/[22px] [overflow-wrap:anywhere]"}, item.workflow),
+        h("p", {key: "n", className: "text-[15px]/[22px] [overflow-wrap:anywhere]"}, item.name ?? item.workflow),
         stateLine(h, item, item.count),
       ]),
     ),

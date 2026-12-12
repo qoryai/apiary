@@ -487,10 +487,10 @@ defmodule Apiary.Dispatches.SharedProvidersTest do
 
   defp error(errors, kind), do: Enum.find(errors, &(&1.error == kind))
 
-  @missing "Choose a model for workflow write-acceptance-checks. Without one it runs on Claude Code, and this stage's runs can start on Storefront keys, which Claude Code cannot use."
-  @no_key "Add a model key to Checkout keys, or choose a model of another provider for workflow write-acceptance-checks. Checkout keys has no model key."
-  @machine "Choose a model for workflow plan-the-build, or remove the model choices of the later workflows. Without a model, plan-the-build runs on the machine's local model provider credential, so later workflows get no model provider credential."
-  @other_api "Choose a model for workflow write-acceptance-checks that uses the Anthropic Messages API of Northwind keys, as workflow plan-the-build does, or a model of another provider. One run uses one API of each provider."
+  @missing "Choose a model for write-acceptance-checks. Without one, it runs on Claude Code, and this stage's runs can start on Storefront keys, which Claude Code cannot use."
+  @no_key "Add a model key to Checkout keys, or choose a model of another provider for write-acceptance-checks. Checkout keys has no model key."
+  @machine "Choose a model for plan-the-build, or remove the model choices of the later workflows. Without a model, plan-the-build runs on the machine's local model provider credential, so later workflows get no model provider credential."
+  @other_api "Choose a model for write-acceptance-checks that uses the Anthropic Messages API of Northwind keys, as plan-the-build does, or a model of another provider. One run uses one API of each provider."
 
   defp too_many(names),
     do:

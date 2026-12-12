@@ -205,7 +205,7 @@ defmodule ApiaryWeb.RunComponents do
   no state, stored as cancelled and `stopped`, reads "the starter gave no outcome".
   `workflow_not_in_harness`, which qory gives when the harness it composed for the run
   has no skill for the run's workflow, reads two sentences: "The run's harness has no
-  skill for the workflow explore-a-ticket.", then where the harness came from, such as
+  skill for the workflow triage-an-issue.", then where the harness came from, such as
   "The harness is the Qory harness.", none for a hidden harness. They need the run's
   run of the queue with its harness walk and work item loaded, as
   `Apiary.Runs.Record.fetch_run/2` loads them; without them the first sentence reads "the

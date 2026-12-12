@@ -58,7 +58,7 @@ defmodule Apiary.ModelChoicesInUseTest do
       assert Enum.map(places, & &1.level) == [6, 2]
 
       assert Enum.map(places, &ModelChoices.place_words/1) ==
-               ["the organisation's default", "github.example/acme/shop, hello runs"]
+               ["the organisation's default", "github.example/acme/shop, for hello"]
     end
 
     test "the provider is not removed, and the refusal names the places (T27)", %{
@@ -69,7 +69,7 @@ defmodule Apiary.ModelChoicesInUseTest do
       assert length(places) == 2
 
       assert ModelChoices.in_use_words("Anthropic API key", places) ==
-               "Change the model choices that use Anthropic API key first: the organisation's default, github.example/acme/shop, hello runs."
+               "Change the model choices that use Anthropic API key first: the organisation's default, github.example/acme/shop, for hello."
 
       assert Repo.get(Connection, provider.id)
 

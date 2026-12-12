@@ -69,7 +69,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      assert line(view, @card) == "Start capture-demo"
+      assert line(view, @card) == "capture-demo"
       refute render(view) =~ @accept
 
       assert texts(view, "#work-item-needs-points li") == [
@@ -88,11 +88,11 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       |> form("#work-item-stage-escalation-form", %{"note" => ""})
       |> render_submit(%{"how" => "accept"})
 
-      assert line(view, "#spend-dialog-title") == "Start capture-demo?"
-      assert line(view, "#spend-dialog-go") == "Start capture-demo"
+      assert line(view, "#spend-dialog-title") == "capture-demo?"
+      assert line(view, "#spend-dialog-go") == "capture-demo"
 
       assert line(view, "#spend-dialog-line") ==
-               "Starts Build: a run of capture-demo on a machine. The run uses model tokens."
+               "Starts Build on a machine: capture-demo. The run uses model tokens."
 
       refute render(view) =~ @accept
 
@@ -136,35 +136,35 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      assert line(view, @card) == "Start implement-the-change"
+      assert line(view, @card) == "implement-the-change"
       refute render(view) =~ @accept
 
       assert texts(view, "#work-item-needs-points li") == [
                "The preview's booking site has no courts, so the demo shows an empty week."
              ]
 
-      assert_dialog(view, "Start implement-the-change", "Build", "implement-the-change")
+      assert_dialog(view, "implement-the-change", "Build", "implement-the-change")
     end
 
-    test "4. the next entry has a name: Start Acceptance test run, in the button and the fix",
+    test "4. the next entry has a name: Acceptance test run, in the button and the fix",
          %{conn: conn, scope: scope} do
       work_item = case_three!(scope)
       assert Stages.starts_in(work_item, :accept) == {:run, "verify-a-ticket", "Verify"}
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      assert line(view, @card) == "Start Acceptance test run"
+      assert line(view, @card) == "Acceptance test run"
       refute render(view) =~ @accept
 
       assert texts(view, "#work-item-needs-points li") == [
                "2 of 2 rounds ran, and 2 review findings are still open. Check ac-2 books a " <>
                  "doubles game but does not check that four players are named. Check ac-4 " <>
                  "runs on a weekday only, and the club opens doubles slots at weekends. Read " <>
-                 "the 2 open findings, then pick Start Acceptance test run or Run another round."
+                 "the 2 open findings, then pick Acceptance test run or Run another round."
              ]
 
       # The dialog line has the stage and the workflow the run starts.
-      assert_dialog(view, "Start Acceptance test run", "Verify", "verify-a-ticket")
+      assert_dialog(view, "Acceptance test run", "Verify", "verify-a-ticket")
     end
 
     test "4, a point stored with no count of open findings: the fix ends with Run another round",
@@ -182,7 +182,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      assert line(view, @card) == "Start Acceptance test run"
+      assert line(view, @card) == "Acceptance test run"
       refute render(view) =~ @accept
 
       assert [text] = texts(view, "#work-item-needs-points li")
@@ -196,7 +196,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      assert line(view, @card) == "Start implement-the-change"
+      assert line(view, @card) == "implement-the-change"
       assert has_element?(view, "#work-item-stage-escalation-move", "Move back")
       refute render(view) =~ @accept
 
@@ -205,7 +205,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
                "The spec does not say who gets the court when two members wait for it."
              ]
 
-      assert_dialog(view, "Start implement-the-change", "Build", "implement-the-change")
+      assert_dialog(view, "implement-the-change", "Build", "implement-the-change")
     end
   end
 
@@ -283,7 +283,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       assert line(view, "#work-item-needs #work-item-stage-escalation-another") ==
                "Run another round"
 
-      assert line(view, @card) == "Start capture-demo"
+      assert line(view, @card) == "capture-demo"
       refute has_element?(view, "#{@card}.btn-primary")
 
       # The point ends with its sentence, and the card leaves the count of points to the
@@ -306,7 +306,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert filled(view) == ["work-item-stage-escalation-accept"]
-      assert line(view, @card) == "Start Acceptance test run"
+      assert line(view, @card) == "Acceptance test run"
       refute has_element?(view, "#work-item-stage-escalation-another.btn-primary")
     end
 
@@ -349,7 +349,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
     assert line(view, "#spend-dialog-go") == label
 
     assert line(view, "#spend-dialog-line") ==
-             "Starts #{stage}: a run of #{workflow} on a machine. The run uses model tokens."
+             "Starts #{stage} on a machine: #{workflow}. The run uses model tokens."
 
     refute render(view) =~ @accept
   end

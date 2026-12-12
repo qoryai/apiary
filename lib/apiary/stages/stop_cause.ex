@@ -1173,7 +1173,7 @@ defmodule Apiary.Stages.StopCause do
   defp lines(%DispatchRun{end_cause: cause} = run, _n, _ctx)
        when cause in [:model_choice_missing, :too_many_providers, :session_key_missing] do
     {stage, detail} = shared_models(run)
-    {shared_models_cause(cause, stage), shared_models_fix(cause, detail)}
+    {shared_models_cause(cause, stage), shared_models_fix(cause, named_detail(detail, run))}
   end
 
   defp lines(%DispatchRun{end_cause: :runtime_unserved}, n, _ctx),
@@ -1218,7 +1218,7 @@ defmodule Apiary.Stages.StopCause do
   defp lines(%DispatchRun{end_cause: :shared_access_differs} = run, _n, _ctx) do
     {stage, detail} = shared_access(run)
 
-    case detail do
+    case named_detail(detail, run) do
       {:access, workflow, level, other} ->
         {"The run did not start, because the workflows of #{stage} mix access levels that cannot share one run. #{workflow} runs with #{level} access, because its harness sets #{level}.",
          shared_access_fix(workflow, other)}
@@ -2068,7 +2068,7 @@ defmodule Apiary.Stages.StopCause do
          {:model_choice_missing, workflow, runtime, provider}
        ),
        do:
-         "Choose a model for workflow #{workflow}. Without one it runs on #{runtime}, and this stage's runs can start on #{provider}, which #{runtime} cannot use."
+         "Choose a model for #{workflow}. Without one, it runs on #{runtime}, and this stage's runs can start on #{provider}, which #{runtime} cannot use."
 
   defp shared_models_fix(:too_many_providers, {:too_many_providers, count, providers}),
     do:
@@ -2076,23 +2076,60 @@ defmodule Apiary.Stages.StopCause do
 
   defp shared_models_fix(:session_key_missing, {:session_key_missing, :machine, first}),
     do:
-      "Choose a model for workflow #{first}, or remove the model choices of the later workflows. Without a model, #{first} runs on the machine's local model provider credential, so later workflows get no model provider credential."
+      "Choose a model for #{first}, or remove the model choices of the later workflows. Without a model, #{first} runs on the machine's local model provider credential, so later workflows get no model provider credential."
 
   defp shared_models_fix(
          :session_key_missing,
          {:session_key_missing, :no_key, workflow, provider}
        ),
        do:
-         "Add a model key to #{provider}, or choose a model of another provider for workflow #{workflow}. #{provider} has no model key."
+         "Add a model key to #{provider}, or choose a model of another provider for #{workflow}. #{provider} has no model key."
 
   defp shared_models_fix(
          :session_key_missing,
          {:session_key_missing, :other_api, workflow, api, provider, earlier}
        ),
        do:
-         "Choose a model for workflow #{workflow} that uses the #{api} API of #{provider}, as workflow #{earlier} does, or a model of another provider. One run uses one API of each provider."
+         "Choose a model for #{workflow} that uses the #{api} API of #{provider}, as #{earlier} does, or a model of another provider. One run uses one API of each provider."
 
   defp shared_models_fix(_cause, _fixed_or_other), do: "Run the round again."
+
+  @doc false
+  # named_detail/2 is `detail` of a shared run's check (`Apiary.Stages.shared_access/1`,
+  # `Apiary.Stages.shared_models/1`) with each workflow's id replaced by its name in the
+  # workspace of `run` (`Apiary.Stages.workflow_name/2`); any other value as it is.
+  @spec named_detail(term, term) :: term
+  def named_detail(detail, %DispatchRun{workspace_id: id}) when is_tuple(detail) do
+    names =
+      case id && Repo.get(Workspace, id) do
+        %Workspace{} = workspace -> Apiary.Stages.workflow_names(workspace)
+        nil -> %{}
+      end
+
+    name = &Apiary.Stages.workflow_name(names, &1)
+
+    case detail do
+      {:access, workflow, level, other} ->
+        {:access, name.(workflow), level, other}
+
+      {:model_choice_missing, workflow, runtime, provider} ->
+        {:model_choice_missing, name.(workflow), runtime, provider}
+
+      {:session_key_missing, :machine, first} ->
+        {:session_key_missing, :machine, name.(first)}
+
+      {:session_key_missing, :no_key, workflow, provider} ->
+        {:session_key_missing, :no_key, name.(workflow), provider}
+
+      {:session_key_missing, :other_api, workflow, api, provider, earlier} ->
+        {:session_key_missing, :other_api, name.(workflow), api, provider, name.(earlier)}
+
+      other ->
+        other
+    end
+  end
+
+  def named_detail(detail, _run), do: detail
 
   # The fix for a run whose stage's workflows would run with access levels that one run
   # cannot have, because the harness sets `workflow` a lower level than `other`, the level

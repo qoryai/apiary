@@ -76,10 +76,12 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   # and `runs`), each step with its `key` (a loop's `keys`), each loop with `round`, and
   # `outside`, the box of the standalone workflows. The runs are `flow.all_runs`, as
   # `Workflow.page/2` read them, and `people` the names of the gates' members
-  # (`people/2`), read here for nil.
+  # (`people/2`), read here for nil. Each workflow shows its name, `flow.workflow_names`
+  # (`Stages.workflow_names/1`), else its id.
   @spec view(Apiary.Accounts.Scope.t(), struct, map, map | nil) :: map
   def view(scope, row, flow, people \\ nil) do
     document = flow.document || %{}
+    names = Map.get(flow, :workflow_names, %{})
     stages = Enum.map(document["stages"] || [], &keyed/1)
     by_id = Map.new(stages, &{&1["id"], &1})
     version = Map.get(flow, :version_id)
@@ -106,11 +108,11 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
     base =
       document
       |> Map.put("stages", Enum.map(stages, &without_outside/1))
-      |> Canvas.view(:view, selectable: false, people: people)
+      |> Canvas.view(:view, selectable: false, people: people, names: names)
 
     cards =
       for {{stage, card}, i} <- Enum.with_index(Enum.zip(stages, base.stages)),
-          lanes = lanes(stage, card, document, flow.track),
+          lanes = lanes(stage, card, document, flow.track, names),
           lanes != nil do
         place = place(i, at, ended?)
         here? = &(&1.stage_id == stage["id"])
@@ -144,7 +146,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
       end
 
     %{base | stages: cards}
-    |> Map.put(:outside, outside_box(stages, shown, ran, current))
+    |> Map.put(:outside, outside_box(stages, shown, ran, current, names))
   end
 
   ## The places of the entries
@@ -273,7 +275,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   # waits for a machine has not run yet. A run counts here only where it ran at the place
   # of a standalone workflow (`outside`, `placed/3`), not at a stage's entry of the same
   # workflow.
-  defp outside_box(stages, shown, ran, current) do
+  defp outside_box(stages, shown, ran, current, names) do
     standalone? = & &1.outside
 
     workflows =
@@ -285,6 +287,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
 
         %{
           workflow: name,
+          name: Stages.workflow_name(names, name),
           state: Atom.to_string(state),
           word: word,
           current: current != nil and current.workflow == name and standalone?.(current),
@@ -304,10 +307,10 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
   # The lanes of the card of `stage` for the work item's track: the one lane of that track,
   # with no heading; every lane for a work item on no track; nil where the track skips the
   # stage.
-  defp lanes(_stage, card, _document, nil), do: card.lanes
+  defp lanes(_stage, card, _document, nil, _names), do: card.lanes
 
-  defp lanes(stage, _card, document, %{id: track}) do
-    case Words.card_lane(without_outside(stage), document, track) do
+  defp lanes(stage, _card, document, %{id: track}, names) do
+    case Words.card_lane(without_outside(stage), document, track, names) do
       nil -> nil
       lane -> [lane]
     end
@@ -629,7 +632,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
 
   # A loop keeps one return line for each workflow it keeps (`returns`, and
   # `spoken_returns` for the card's label), and neither list where no line is left, as a
-  # loop with no return has none (`Words.card_lanes/2`).
+  # loop with no return has none (`Words.card_lanes/3`).
   defp kept(%{keys: keys, workflows: names} = step, kept?) do
     places = for {key, at} <- Enum.with_index(keys), kept?.(key), do: at
 
@@ -642,6 +645,7 @@ defmodule ApiaryWeb.WorkItemLive.Executions do
 
         step
         |> Map.merge(%{keys: only.(keys), workflows: only.(names)})
+        |> Map.merge(Map.new(Map.take(step, [:names]), fn {key, list} -> {key, only.(list)} end))
         |> kept_returns(only)
         |> Map.delete(:shown_round)
     end

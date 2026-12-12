@@ -349,10 +349,15 @@ defmodule ApiaryWeb.HarnessLiveTest do
       # Saved, it changes no snapshot.
       assert %{names: ["explore-a-ticket"]} = Processes.declared_snapshot(scope.workspace)
 
-      assert render(view) =~ "Runs of #{scope.workspace.name} now follow the workflow triage."
+      html = render(view)
+
+      assert html =~
+               ~s(<p class="font-medium">Saved.</p><p class="text-muted">) <>
+                 "Workflow for #{scope.workspace.name}&#39;s runs: triage."
 
       assert Sources.current(scope.workspace) == %{
                workflow: "triage",
+               name: "triage",
                base: %{"git" => @harness, "ref" => "HEAD", "stack" => "triage"}
              }
 
@@ -362,10 +367,10 @@ defmodule ApiaryWeb.HarnessLiveTest do
       assert has_element?(
                view,
                "#workflow-current",
-               "Runs of #{scope.workspace.name} follow the workflow triage."
+               "Workflow for #{scope.workspace.name}'s runs: triage."
              )
 
-      refute render(view) =~ "follow the workflow triage of"
+      refute render(view) =~ "runs: triage of"
     end
 
     test "chosen, it is checked and shown on the button", %{
@@ -655,6 +660,7 @@ defmodule ApiaryWeb.HarnessLiveTest do
 
       assert Sources.current(scope.workspace) == %{
                workflow: "review",
+               name: "review",
                base: %{"git" => public, "ref" => "HEAD"}
              }
     end

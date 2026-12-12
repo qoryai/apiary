@@ -99,7 +99,7 @@ defmodule ApiaryWeb.ActivityModelChoiceTest do
       details = %{"change" => "choice_set", "level" => level, "workflow" => "hello"}
 
       assert Enum.find_value(Describer.describers(), & &1.change(action, nil, %{}, details)) ==
-               "hello runs"
+               "For hello"
     end
 
     for level <- [3, 5, 6] do
@@ -147,7 +147,7 @@ defmodule ApiaryWeb.ActivityModelChoiceTest do
       end
 
     assert lines == [
-             {"github.example/acme/shop's model choice", "Set a model choice", "hello runs"},
+             {"github.example/acme/shop's model choice", "Set a model choice", "For hello"},
              {"#{scope.workspace.name}'s model choice", "Set a model choice", nil},
              {"#{scope.organisation.name}'s default model choice", "Set a model choice", nil},
              {"#{scope.workspace.name}'s model choice", "Locked a model choice", nil}

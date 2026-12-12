@@ -41,7 +41,7 @@ defmodule ApiaryWeb.SpendDialogTest do
     SpendDialog.ask("stage_request_changes", params,
       title: "Request changes?",
       action: "Request changes",
-      line: "Starts Build: a run of plan-the-build on a machine. The run uses model tokens.",
+      line: "Starts Build on a machine: plan-the-build. The run uses model tokens.",
       note: [optional: false],
       criteria: criteria
     )

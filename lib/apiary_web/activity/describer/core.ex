@@ -1336,7 +1336,8 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   # The change in a few words: what was, and what is.
   @impl true
   # A time limit, under whichever action its writer checked: the workflow, in a line, then
-  # the minutes it set, or the minutes before and after.
+  # the minutes it set, or the minutes before and after. The Activity page puts the
+  # workflow's name in place of its id (`ApiaryWeb.ActivityLive`).
   def change(_action, before, after_, %{"change" => "time_limit_" <> _, "workflow" => workflow})
       when is_binary(workflow) do
     minutes =
@@ -1346,7 +1347,7 @@ defmodule ApiaryWeb.Activity.Describer.Core do
         {from, to} -> from_to(from, to)
       end
 
-    Enum.reject([gettext("%{kind} runs", kind: workflow), minutes], &is_nil/1)
+    Enum.reject([gettext("For %{workflow}", workflow: workflow), minutes], &is_nil/1)
   end
 
   def change(action, before, after_, _details)
@@ -1516,7 +1517,7 @@ defmodule ApiaryWeb.Activity.Describer.Core do
   def change(action, _before, _after, %{"level" => level, "workflow" => workflow})
       when action in @choice_writes and level in [2, 4] and
              is_binary(workflow),
-      do: gettext("%{kind} runs", kind: workflow)
+      do: gettext("For %{workflow}", workflow: workflow)
 
   # A model provider's change: the host or the default model before and after, the key's
   # name (its label, else its identity line) or the model's ID. A key's value ID shows

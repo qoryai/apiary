@@ -80,8 +80,8 @@ defmodule ApiaryWeb.HarnessLiveProcessTest do
       "stacks/software/qory-stack.yaml",
       &String.replace(
         &1,
-        "  explore-a-ticket: {access: read}\n",
-        "  explore-a-ticket: {access: read}\n  plan-the-build: {access: #{plan}}\n" <>
+        "  explore-a-ticket: {name: Analyze request, access: read}\n",
+        "  explore-a-ticket: {name: Analyze request, access: read}\n  plan-the-build: {access: #{plan}}\n" <>
           "  write-acceptance-checks: {access: #{checks}}\n"
       )
     )
