@@ -1133,7 +1133,9 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert body["verdict"] == %{
                "verdict" => "passed",
                "points" => nil,
-               "version" => %{"id" => passed.public_id, "number" => 1}
+               "version" => %{"id" => passed.public_id, "number" => 1},
+               "workflow" => "explore-a-ticket",
+               "stage" => @explore
              }
 
       points = [
@@ -1153,7 +1155,9 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       assert body["verdict"] == %{
                "verdict" => "escalate",
                "points" => points,
-               "version" => %{"id" => newest.public_id, "number" => 2}
+               "version" => %{"id" => newest.public_id, "number" => 2},
+               "workflow" => "explore-a-ticket",
+               "stage" => @explore
              }
 
       # The stage's gaps come from failed checks alone, not from a verdict.
@@ -1321,6 +1325,23 @@ defmodule ApiaryWeb.Contract.RunApi.ControllerTest do
       })
 
       assert served(ctx) == 1
+    end
+
+    test "serves the verdict's workflow, draft version and stage where it has them", ctx do
+      assert write(ctx, "/verdict", %{"verdict" => "passed"}).status == 201
+      verdict = json_response(read(ctx, "/work-item"), 200)["verdict"]
+      refute Map.has_key?(verdict, "draft_version")
+
+      draft = String.duplicate("c", 40)
+
+      {1, _rows} =
+        Repo.update_all(
+          from(v in Version, where: v.run_id == ^ctx.dispatch_run.id),
+          set: [workflow: "review-changes", draft_version: draft, stage_id: "st_build"]
+        )
+
+      assert %{"workflow" => "review-changes", "draft_version" => ^draft, "stage" => "st_build"} =
+               json_response(read(ctx, "/work-item"), 200)["verdict"]
     end
 
     test "serves escalate from a run that stopped after it", ctx do

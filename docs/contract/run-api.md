@@ -255,7 +255,8 @@ Returns `200` with the work item snapshot:
   ],
   "verdict": {"verdict": "escalate",
               "points": [{"text": "...", "action": "answer", "question": "q4"}],
-              "version": {"id": "av_...", "number": 1}},
+              "version": {"id": "av_...", "number": 1},
+              "workflow": "review-changes", "draft_version": "...", "stage": "st_..."},
   "gaps": "...",
   "ticket": {"external_ref": "...", "url": "...", "title": "...", "body": "...",
              "filed_by": {"name": "Dana", "kind": "person"}, "filed_at": "...", "collection": "..."},
@@ -349,6 +350,11 @@ Returns `200` with the work item snapshot:
   from an earlier stage or an earlier run. At a run's end, the stage reads only a verdict
   that run pushed. `points` is its list of points, as the verdict's file has them, or
   null for a verdict with none.
+  `workflow` is the workflow whose session pushed the verdict, such as `review-changes`,
+  `draft_version` is the version of the change request that the session worked on, as
+  the next-session request that reported the session's end had it, and `stage` is the
+  id of the stage of the verdict's version. A verdict without one of them has no such
+  member.
 - `gaps` is why the stage waits for a workflow, or the failed checks that started its
   round; null otherwise.
 - `ticket`, `instruction`, `comments` and `comments_omitted` are the same as in

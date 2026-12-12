@@ -998,7 +998,8 @@ defmodule Apiary.Stages do
   # A `report` with `session` 0, and `state` and `reason` nil, is the request before the
   # first session: its result is `{:session, first}`, the session the claim recorded, and
   # nothing steps (`first_session/5`). A `report` may have `draft_version`, `base` and
-  # `base_version`, which are kept with the session.
+  # `base_version`, which are kept with the session; `draft_version` is also kept on the
+  # verdict that the session pushed.
   #
   # The step is recorded with its result, and a repeat for the same `session` returns
   # that result and steps nothing. A step that queues the next session moves the run's
@@ -1192,8 +1193,9 @@ defmodule Apiary.Stages do
     sessions = sessions(run)
     previous = sessions |> Enum.map(& &1.verdict_number) |> Enum.reject(&is_nil/1)
 
-    {result, seen} =
-      session_result(work_item, run, report.state, Enum.max(previous, fn -> nil end))
+    newest = Enum.max(previous, fn -> nil end)
+    {result, seen} = session_result(work_item, run, report.state, newest)
+    :ok = verdict_draft(run, seen, newest, report[:draft_version])
 
     judges = %{judges: run_judges?(run.id, pending.workflow)}
     event = {:run, result}
@@ -1228,6 +1230,15 @@ defmodule Apiary.Stages do
       {:ok, %{result: response(stored), told: told(work_item)}}
     end
   end
+
+  # The verdict that the session pushed, the run's verdict `seen` when it is newer than
+  # `newest`, keeps the version of the change request that the session worked on, as the
+  # request that reports the session's end has it.
+  defp verdict_draft(run, seen, newest, draft)
+       when is_integer(seen) and seen != newest and is_binary(draft),
+       do: Apiary.Stages.Artifacts.keep_draft_version(run, seen, draft)
+
+  defp verdict_draft(_run, _seen, _newest, _draft), do: :ok
 
   # What a row keeps of the request that reports its session's end.
   defp reported(report) do

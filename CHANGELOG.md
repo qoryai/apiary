@@ -34,6 +34,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   item's take in on the run's target with its `base_version`. It refuses a
   `base_version` that the base of the findings could not store, with `400`
   `invalid_request`. A run that sends none of this works as before.
+- The newest verdict in `GET work-item` has `workflow`, the workflow whose session pushed
+  it, `draft_version`, the version of the change request that the session worked on, as
+  the request that reported the session's end had it, and `stage`, each where it has one.
 - A run that qory closes with `next_session_failed` before its first session started
   reads “The run stopped: Qory Apiary refused or did not answer the request to start
   session 1.”
@@ -4467,8 +4470,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   request before the first session. It changes no row. Rolled back, the stored answers
   and the rows of runs whose stage has no `shared_run: true` are deleted, and the
   columns are dropped.
-- `artifact_versions` (20261209120500): a nullable column `draft_version`, which nothing
-  fills yet. It changes no row. Rolled back, the column is dropped.
+- `artifact_versions` (20261209120500): a nullable column `draft_version`, the version
+  of the change request that a verdict was given on. It changes no row. Rolled back, the
+  column is dropped.
 - `dispatch_runs` (20261211120100): a nullable column `harness_record`, what Qory Apiary
   reads of the harness commit a run uses, where the run's process version came from
   another commit. It changes no row.

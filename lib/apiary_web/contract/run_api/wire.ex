@@ -177,19 +177,30 @@ defmodule ApiaryWeb.Contract.RunApi.Wire do
 
   # verdict/2 is the newest verdict as the work item's answer has it: its value, its
   # points (`{text, action, question?, fix?}`, nil for none) and its version, or nil for
-  # none.
+  # none. `workflow` is the workflow whose session pushed the version, `draft_version`
+  # the version of the change request that the session worked on, and `stage` the stage
+  # of the version; a version without one has no such member.
   @spec verdict(map | nil, map | nil) :: Jason.OrderedObject.t() | nil
   def verdict(nil, _content), do: nil
 
   def verdict(version, content) do
     content = if is_map(content), do: content, else: %{}
 
-    object([
-      {"verdict", Map.get(content, "verdict")},
-      {"points", points(Map.get(content, "points"))},
-      {"version", ref(version)}
-    ])
+    object(
+      [
+        {"verdict", Map.get(content, "verdict")},
+        {"points", points(Map.get(content, "points"))},
+        {"version", ref(version)}
+      ] ++
+        present("workflow", get(version, :workflow)) ++
+        present("draft_version", get(version, :draft_version)) ++
+        present("stage", get(version, :stage_id))
+    )
   end
+
+  # A member that the object has only where it has a value.
+  defp present(_name, nil), do: []
+  defp present(name, value), do: [{name, value}]
 
   defp points(points) when is_list(points) do
     for %{} = point <- points do
