@@ -989,8 +989,8 @@ defmodule ApiaryWeb.RunComponents do
   end
 
   @doc """
-  The kind a page shows for `run`: where the kind is the id of a workflow that `names`,
-  the workspace's workflow names (`Apiary.Stages.workflow_names/1`), names, that name;
+  The kind a page shows for `run`: the workflow's name where the kind is the id of a
+  workflow that `names` names (the workspace's names, Apiary.Stages.workflow_names/1),
   else the kind as the run sent it. nil for none.
   """
   def about_kind(run, names) do
@@ -2191,7 +2191,7 @@ defmodule ApiaryWeb.RunComponents do
 
   attr :names, :map,
     default: %{},
-    doc: "the workspace's workflow names (`Apiary.Stages.workflow_names/1`), for a run's kind"
+    doc: "the workspace's workflow names (Apiary.Stages.workflow_names/1), for a run's kind"
 
   attr :rest, :global
 

@@ -340,7 +340,7 @@ defmodule Apiary.Runs do
   `{:answers, attempt, of, person}` or `{:comment, attempt, of, person}`, `person` an
   account id; nil where no record says. A
   run of another workspace has none. Four reads, whatever the number of runs. `names`
-  is the workspace's workflow names (`Apiary.Stages.workflow_names/1`) where the caller
+  is the workspace's workflow names (Apiary.Stages.workflow_names/1) where the caller
   has read them, else nil: they are read where a run has a workflow.
   """
   @spec list_facts(Scope.t(), [Run.t()], %{String.t() => String.t()} | nil) ::
