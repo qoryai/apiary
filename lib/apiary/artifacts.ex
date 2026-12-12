@@ -1939,22 +1939,35 @@ defmodule Apiary.Artifacts do
 
   @doc false
   @spec newest(WorkItem.t(), String.t(), String.t()) :: Version.t() | nil
-  def newest(%WorkItem{id: id, workspace_id: workspace_id}, type, name \\ "main") do
+  def newest(%WorkItem{} = work_item, type, name \\ "main"),
+    do: Repo.one(newest_query(work_item, type, name))
+
+  # newest_counted/3 is `newest/3` leaving out the versions a run a member cancelled wrote
+  # (`cancelled?/1`), as a page shows the artifact; nil for none.
+  @doc false
+  @spec newest_counted(WorkItem.t(), String.t(), String.t()) :: Version.t() | nil
+  def newest_counted(%WorkItem{} = work_item, type, name) do
     Repo.one(
-      from v in Version,
-        join: a in assoc(v, :artifact),
-        where:
-          a.work_item_id == ^id and a.workspace_id == ^workspace_id and a.type == ^type and
-            a.name == ^name,
-        order_by: [desc: v.number],
-        limit: 1,
-        preload: [
-          :user,
-          run: [run: ^runs_query()],
-          artifact: a,
-          files: ^files_query()
-        ]
+      from v in newest_query(work_item, type, name),
+        where: not exists(Apiary.Runs.Run.cancelled_dispatch_run(:version, :run_id))
     )
+  end
+
+  defp newest_query(%WorkItem{id: id, workspace_id: workspace_id}, type, name) do
+    from v in Version,
+      as: :version,
+      join: a in assoc(v, :artifact),
+      where:
+        a.work_item_id == ^id and a.workspace_id == ^workspace_id and a.type == ^type and
+          a.name == ^name,
+      order_by: [desc: v.number],
+      limit: 1,
+      preload: [
+        :user,
+        run: [run: ^runs_query()],
+        artifact: a,
+        files: ^files_query()
+      ]
   end
 
   # numbered/4 is the version `number` of the artifact `type` and `name` of the work item,

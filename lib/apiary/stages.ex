@@ -8402,15 +8402,15 @@ defmodule Apiary.Stages do
   end
 
   # The approvals of `stage` that count (`Apiary.Stages.Withdrawals`), newest first, each
-  # with the versions it covers.
+  # with the versions it covers. A version is `newer?` where its artifact's newest version
+  # that no cancelled run wrote (`Artifacts.newest_counted/1`) has a higher number.
   defp approvals(work_item, stage, artifacts) do
     by_id =
       for a <- artifacts,
+          newest = counted_number(a),
           v <- a.versions,
           into: %{},
-          do:
-            {v.public_id,
-             %{type: a.type, name: a.name, number: v.number, newest: hd(a.versions).number}}
+          do: {v.public_id, %{type: a.type, name: a.name, number: v.number, newest: newest}}
 
     from(d in GateDecision,
       as: :decision,
@@ -8432,6 +8432,14 @@ defmodule Apiary.Stages do
           end
       }
     end)
+  end
+
+  # The number of the newest version of `artifact` that no cancelled run wrote, 0 for none.
+  defp counted_number(artifact) do
+    case Artifacts.newest_counted(artifact) do
+      %{number: number} -> number
+      nil -> 0
+    end
   end
 
   # A stage that waits for a workflow shows why; any other with no escalation, the gaps

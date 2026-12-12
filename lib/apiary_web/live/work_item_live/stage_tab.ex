@@ -444,10 +444,13 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
     end
   end
 
+  # The newest version of `type`'s `main` among `artifacts` that no cancelled run wrote
+  # (`Apiary.Artifacts.cancelled?/1`), nil for none.
   defp version_of(artifacts, type) do
     artifacts
     |> Enum.filter(&(&1.type == type and &1.name == "main"))
     |> Enum.flat_map(& &1.versions)
+    |> Enum.reject(&Artifacts.cancelled?/1)
     |> Enum.map(& &1.number)
     |> Enum.max(fn -> nil end)
   end

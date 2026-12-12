@@ -635,14 +635,15 @@ defmodule Apiary.WorkItems.ExploreView do
   # position of the reply each move of a reply wrote, by the move's event, the runs a send
   # of the review comments was made at, by take in and attempt, each with the member who
   # sent them (`sent`, from the `"review_comments"` key of the event), the newest
-  # questions and review comments, the runs by their registered run's number, the steps of
+  # questions that no cancelled run wrote (`Apiary.Explore.Questions.shown/1`) and the
+  # newest review comments, the runs by their registered run's number, the steps of
   # the current take in and their registered runs' numbers (`current_runs`), and
   # `waiting`, the latest run of the current take in where its questions wait, else nil.
   # The newest questions and review comments are read once, for `given` too; `given` reads
   # an earlier version of the questions only for an answer a run reopened.
   defp context(work_item, steps, events, waiting) do
     {pushed, counted, markdown} = pushed(work_item.id)
-    questions = Questions.newest(work_item)
+    questions = Questions.shown(work_item)
     review_comments = document(ReviewComments.newest(work_item))
     current = Enum.filter(steps, &(&1.take_in == work_item.take_in))
 
@@ -982,15 +983,10 @@ defmodule Apiary.WorkItems.ExploreView do
 
   # The version of `type` the run `attempt` of take in `take_in` stands at, as
   # `Apiary.WorkItems.Explore.version/4` reads it: the newest version a run of the take in
-  # up to it pushed, from `ctx.pushed` (`pushed/1`); nil for none. For the proposal, as
-  # `Apiary.WorkItems.Explore.proposal_version/3` reads it: a run a member cancelled left
-  # out, from `ctx.counted`, so its proposal is not the one the take in stands at.
-  defp version_at(take_in, attempt, ctx, type \\ "proposal")
-
-  defp version_at(take_in, attempt, ctx, "proposal"),
-    do: newest_at(ctx.counted, take_in, attempt, "proposal")
-
-  defp version_at(take_in, attempt, ctx, type), do: newest_at(ctx.pushed, take_in, attempt, type)
+  # up to it pushed, a run a member cancelled left out, from `ctx.counted` (`pushed/1`);
+  # nil for none.
+  defp version_at(take_in, attempt, ctx, type \\ "proposal"),
+    do: newest_at(ctx.counted, take_in, attempt, type)
 
   defp newest_at(pushed, take_in, attempt, type) do
     pushed

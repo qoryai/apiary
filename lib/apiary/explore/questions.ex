@@ -168,8 +168,18 @@ defmodule Apiary.Explore.Questions do
   # `{version, document}`; nil for none, and for a version whose file cannot be read.
   @doc false
   @spec newest(WorkItem.t()) :: {Artifacts.Version.t(), document} | nil
-  def newest(%WorkItem{} = work_item) do
-    with %{} = version <- Artifacts.newest(work_item, @type_name, @name),
+  def newest(%WorkItem{} = work_item),
+    do: with_document(Artifacts.newest(work_item, @type_name, @name))
+
+  # shown/1 is `newest/1` leaving out the versions a run a member cancelled wrote
+  # (`Apiary.Artifacts.cancelled?/1`), as a page shows the questions.
+  @doc false
+  @spec shown(WorkItem.t()) :: {Artifacts.Version.t(), document} | nil
+  def shown(%WorkItem{} = work_item),
+    do: with_document(Artifacts.newest_counted(work_item, @type_name, @name))
+
+  defp with_document(version) do
+    with %{} = version <- version,
          %{} = document <- read(version) do
       {version, document}
     else

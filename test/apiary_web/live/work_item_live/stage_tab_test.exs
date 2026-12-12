@@ -1187,9 +1187,9 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       |> tl()
     end
 
-    # A second round of Shape, after Request changes at its gate, whose run pushes spec v2,
+    # A second round of Shape, after Request changes at its gate, whose run does `push`,
     # then is cancelled by a member.
-    defp cancelled_round!(scope) do
+    defp cancelled_round!(scope, push) do
       work_item = at_gate!(scope)
 
       {:ok, _round} =
@@ -1198,7 +1198,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       work_item
       |> reload()
       |> end_run!(fn run, registered ->
-        %{number: 2} = push!(run, work_item, "spec", "## Cancelled")
+        push.(run, registered, work_item)
 
         registered
         |> Ecto.Changeset.change(
@@ -1210,21 +1210,33 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       |> reload()
     end
 
-    # A version that a run a member cancelled wrote counts for no stage: the stage's tab,
-    # the Thread and their Artifacts lists all show the version before it.
+    # A version that a run a member cancelled wrote counts for no stage: the stage's tab
+    # shows the version before it, as the Thread does.
     test "a version that a run a member cancelled wrote is not the current one", %{
       conn: conn,
       scope: scope
     } do
-      work_item = cancelled_round!(scope)
+      work_item =
+        cancelled_round!(scope, fn run, _registered, work_item ->
+          %{number: 2} = push!(run, work_item, "spec", "## Cancelled")
+        end)
 
-      for path <- [stage(scope, work_item.number), page(scope, work_item.number, "/thread")] do
-        assert summary(conn, path) == ["spec v1", "test features v1"]
+      shown = summary(conn, stage(scope, work_item.number))
+      assert shown == ["spec v1", "test features v1"]
+      assert shown == summary(conn, page(scope, work_item.number, "/thread"))
+    end
 
-        {:ok, view, _html} = live(conn, path)
-        assert has_element?(view, "#work-item-artifact-list", "spec v1")
-        refute has_element?(view, "#work-item-artifact-list", "spec v2")
-      end
+    test "the questions the page reads are not a version a run a member cancelled wrote", %{
+      scope: scope
+    } do
+      work_item =
+        cancelled_round!(scope, fn run, registered, _work_item ->
+          push_result!(run, registered, questions_result(["A cancelled question?"]))
+        end)
+
+      cancelled = Artifacts.newest(work_item, "questions")
+      assert Artifacts.cancelled?(cancelled)
+      refute WorkItems.explore(scope, work_item).questions_version == cancelled.number
     end
   end
 

@@ -2868,6 +2868,26 @@ defmodule Apiary.StagesTest do
                Stages.status(work_item)
     end
 
+    test "a version that a run a member cancelled wrote is not newer than the approved one", %{
+      scope: scope
+    } do
+      save!(scope, [explore_stage()])
+      work_item = take_in!(scope) |> end_run!(understood_result())
+
+      {:ok, work_item} =
+        Stages.approve(scope, work_item, nil, expect_stage: reload(work_item).stage_id)
+
+      %{run_id: run_id} = stage_version!(work_item, "proposal", a_proposal(), @explore)
+
+      {1, _rows} =
+        Repo.update_all(from(r in Apiary.Runs.Run, where: r.dispatch_run_id == ^run_id),
+          set: [cancel_requested_at: DateTime.utc_now()]
+        )
+
+      assert %{gate: %{approvals: [%{versions: [%{number: 1, newer?: false}]}]}} =
+               Stages.status(work_item)
+    end
+
     # The last stage, Explore, with the output walkthrough beside the proposal; its run
     # pushes the proposal and a walkthrough of each of `names`, and the stage is approved.
     # `by` is who approved the gate: `:automatic`, as a gate `none` records it, with no
