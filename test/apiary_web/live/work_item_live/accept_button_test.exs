@@ -103,6 +103,39 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       assert %DispatchRun{workflow: "capture-demo"} = newest_run(work_item)
     end
 
+    test "the dialog showed capture-demo, the accept would now start another: nothing changes",
+         %{conn: conn, scope: scope} do
+      work_item = case_one!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      before = runs(work_item)
+
+      view
+      |> form("#work-item-stage-escalation-form", %{"note" => ""})
+      |> render_submit(%{"how" => "accept"})
+
+      assert line(view, "#spend-dialog-go") == "Start capture-demo"
+
+      # A version with no capture-demo becomes current while the dialog is open.
+      document = Processes.current(scope.workspace).document
+
+      stages =
+        for stage <- document["stages"] do
+          if stage["id"] == @build,
+            do: Map.update!(stage, "sequence", &List.delete_at(&1, 1)),
+            else: stage
+        end
+
+      {:ok, _version} = Processes.save(scope, scope.workspace, %{document | "stages" => stages})
+      assert Stages.accept_starts(reload(work_item)).entry == "implement-the-change"
+      assert has_element?(view, "#spend-dialog-form")
+
+      view |> form("#spend-dialog-form") |> render_submit()
+
+      assert runs(work_item) == before
+      assert %Escalation{resolution: nil} = escalation(work_item)
+      assert line(view, @card) == "Start implement-the-change"
+    end
+
     test "an accept with no note is left off the page's notes; one with a note is listed", %{
       conn: conn,
       scope: scope

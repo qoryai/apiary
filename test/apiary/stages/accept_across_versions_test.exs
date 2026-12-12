@@ -10,10 +10,11 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
   import Apiary.OrganisationsFixtures
   import Apiary.StagesFixtures
 
-  alias Apiary.{Processes, Repo, Stages}
+  alias Apiary.{Artifacts, Processes, Repo, Stages}
   alias Apiary.Dispatches.DispatchRun
   alias Apiary.Harnesses.RunHarness
   alias Apiary.WorkItems.WorkItem
+  alias ApiaryWeb.WorkItemLive.Workflow
 
   @moduletag needs: [:factory, :workflow_model]
 
@@ -54,24 +55,24 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
     ]
   end
 
-  # The harness also has `unless: {track: fast-track}` on each entry but the fast
-  # track's loop, which has `when: {track: fast-track}`; with no track recorded they keep
-  # each entry but the fast track's, which no accept here reaches, so the test leaves them
-  # out.
+  # The software process puts `unless: {track: fast-track}` on each entry but the last
+  # loop, which has `when: {track: fast-track}`. A work item with no track keeps every
+  # entry but that loop, which no accept here reaches, so these sequences leave the
+  # conditions out.
 
   defp save!(scope, sequence) do
     {:ok, version} = Processes.save(scope, scope.workspace, document(sequence))
     version
   end
 
-  defp document(sequence) do
+  defp document(sequence, outputs \\ []) do
     build = %{
       "id" => @build,
       "name" => "Build",
       "shared_run" => true,
       "inputs" => [],
       "sequence" => sequence,
-      "outputs" => [],
+      "outputs" => outputs,
       "gate" => %{"kind" => "none"}
     }
 
@@ -157,12 +158,14 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
     reload(work_item)
   end
 
-  # What the card's accept starts.
-  defp accept_entry(work_item), do: Stages.status(reload(work_item)).accept_entry
+  # The work item page as a member sees it, and what its card's accept starts.
+  defp card(scope, work_item), do: Workflow.page(scope, reload(work_item))
+  defp start(page), do: page.escalation.start
 
-  defp accept!(scope, work_item) do
+  # The member clicks the accept of the card on `page`.
+  defp accept!(scope, work_item, page) do
     {:ok, _work_item} =
-      Stages.resolve_escalation(scope, reload(work_item), :accept, nil, expect_stage: @build)
+      Workflow.decide(scope, reload(work_item), page, {:resolve, :accept, nil})
 
     :ok
   end
@@ -171,12 +174,13 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
     scope: scope
   } do
     work_item = escalated!(scope)
-    assert accept_entry(work_item) == "implement-changes"
+    page = card(scope, work_item)
+    assert start(page) == "implement-changes"
 
     save!(scope, sequence_b())
-    assert accept_entry(work_item) == "implement-changes"
+    assert start(card(scope, work_item)) == "implement-changes"
 
-    :ok = accept!(scope, work_item)
+    :ok = accept!(scope, work_item, page)
     assert %DispatchRun{workflow: "implement-changes"} = newest_run(work_item)
   end
 
@@ -184,9 +188,10 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
     scope: scope
   } do
     work_item = escalated!(scope)
-    assert accept_entry(work_item) == "implement-changes"
+    page = card(scope, work_item)
+    assert start(page) == "implement-changes"
 
-    :ok = accept!(scope, work_item)
+    :ok = accept!(scope, work_item, page)
     save!(scope, sequence_b())
 
     assert %DispatchRun{workflow: "implement-changes", stage_entry: 3, loop_entry: 0} =
@@ -197,7 +202,8 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
        %{scope: scope} do
     work_item = escalated!(scope, false)
     waiting = newest_run(work_item)
-    assert accept_entry(work_item) == "implement-changes"
+    page = card(scope, work_item)
+    assert start(page) == "implement-changes"
 
     version_b = save!(scope, sequence_b())
     # The work item keeps its place; only the waiting run moved, to B's place of its
@@ -208,9 +214,9 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
              renewed = Repo.get!(DispatchRun, waiting.id)
 
     assert renewed.process_version_id == version_b.id
-    assert accept_entry(work_item) == "implement-changes"
+    assert start(card(scope, work_item)) == "implement-changes"
 
-    :ok = accept!(scope, work_item)
+    :ok = accept!(scope, work_item, page)
     assert %DispatchRun{workflow: "implement-changes"} = newest_run(work_item)
   end
 
@@ -229,11 +235,11 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
     assert {:escalated, _entry, _loop_entry, "write-acceptance-checks", _round} =
              place(work_item)
 
-    assert accept_entry(work_item) == "implement-changes"
+    assert start(card(scope, work_item)) == "implement-changes"
   end
 
-  # Run 26 of the report: write-acceptance-checks is paused twice at the model keys' limit
-  # and continued; the second continuation escalates with points. Then the process
+  # write-acceptance-checks is paused twice at the model keys' limit and continued; the
+  # second continuation escalates with points. The page is drawn, then the process
   # version where the workflow sits in a loop becomes current, and a member accepts.
   test "paused twice and continued, escalated, B current: the accept starts what the card names",
        %{scope: scope} do
@@ -281,20 +287,23 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
     assert {:escalated, _entry, _loop_entry, "write-acceptance-checks", _round} =
              place(work_item)
 
-    card = accept_entry(work_item)
+    page = card(scope, work_item)
+    shown = start(page)
+    assert is_binary(shown)
     save!(scope, sequence_b())
-    assert accept_entry(work_item) == card
+    assert start(card(scope, work_item)) == shown
 
-    :ok = accept!(scope, work_item)
-    assert %DispatchRun{workflow: ^card} = newest_run(work_item)
+    :ok = accept!(scope, work_item, page)
+    assert %DispatchRun{workflow: ^shown} = newest_run(work_item)
   end
 
   test "the accept queued under A, B current at the claim: the claim's renewal keeps the entry",
        %{scope: scope} do
     work_item = escalated!(scope)
-    assert accept_entry(work_item) == "implement-changes"
+    page = card(scope, work_item)
+    assert start(page) == "implement-changes"
 
-    :ok = accept!(scope, work_item)
+    :ok = accept!(scope, work_item, page)
     queued = newest_run(work_item)
     save!(scope, sequence_b())
 
@@ -321,12 +330,12 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
     assert newest_run(work_item).id == before.id
     assert {:escalated, 2, nil, "write-acceptance-checks", _round} = place(work_item)
 
-    # A card read in another version, such as a trial the person then picks, is not
-    # checked: the dialog showed that version's entry.
+    # Read in another version, such as one current when the page was drawn, the same
+    # entry passes.
     assert {:ok, _work_item} =
              Stages.resolve_escalation(scope, reload(work_item), :accept, nil,
                expect_stage: @build,
-               start: {Ecto.UUID.generate(), "write-acceptance-checks"}
+               start: {Ecto.UUID.generate(), "implement-changes"}
              )
 
     assert %DispatchRun{workflow: "implement-changes"} = newest_run(work_item)
@@ -339,30 +348,96 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
     work_item = escalated!(scope)
 
     # A trial where review-changes follows write-acceptance-checks at once.
-    {:ok, trial} =
-      Processes.save(scope, scope.workspace, document(sequence_trial()), trial: true)
-
-    {1, _rows} =
-      Repo.update_all(from(d in DispatchRun, where: d.id == ^newest_run(work_item).id),
-        set: [process_version_id: trial.id]
-      )
+    in_trial!(work_item, save_trial!(scope, sequence_trial(), []))
 
     # The stage as the page draws it is the trial's, whose accept starts review-changes;
     # the accept runs in the current version, where it starts implement-changes.
     assert Stages.status(reload(work_item)).accept_entry == "review-changes"
 
-    page = ApiaryWeb.WorkItemLive.Workflow.page(scope, reload(work_item))
-    assert page.escalation.start == "implement-changes"
+    page = card(scope, work_item)
+    assert start(page) == "implement-changes"
 
-    assert {:ok, _work_item} =
-             ApiaryWeb.WorkItemLive.Workflow.decide(
-               scope,
-               reload(work_item),
-               page,
-               {:resolve, :accept, nil}
-             )
-
+    :ok = accept!(scope, work_item, page)
     assert %DispatchRun{workflow: "implement-changes"} = newest_run(work_item)
+  end
+
+  # In the trial the accept would take Build to its gate without its required build
+  # report; in the current version, where the act runs, it starts implement-changes.
+  test "the card shows the accept that works in the version the act runs in", %{
+    scope: scope
+  } do
+    work_item = escalated!(scope)
+    report_type!(scope)
+    trial = save_trial!(scope, Enum.take(sequence_a(), 3), [build_report()])
+    in_trial!(work_item, trial)
+
+    assert Stages.status(reload(work_item)).accept_needs == ["build-report"]
+
+    page = card(scope, work_item)
+    assert page.escalation.accept
+    assert start(page) == "implement-changes"
+
+    :ok = accept!(scope, work_item, page)
+    assert %DispatchRun{workflow: "implement-changes"} = newest_run(work_item)
+  end
+
+  # The other way round: in the trial the accept starts implement-changes; in the current
+  # version it takes Build to its gate without its required build report, and is refused.
+  test "the card hides the accept that the version the act runs in refuses", %{scope: scope} do
+    work_item = escalated!(scope)
+    report_type!(scope)
+
+    {:ok, _current} =
+      Processes.save(
+        scope,
+        scope.workspace,
+        document(Enum.take(sequence_a(), 3), [build_report()])
+      )
+
+    trial = save_trial!(scope, sequence_a(), [])
+    in_trial!(work_item, trial)
+
+    assert Stages.status(reload(work_item)).accept_needs == []
+
+    page = card(scope, work_item)
+    refute page.escalation.accept
+    assert page.accept_needs == ["build-report"]
+
+    assert {:error, :invalid} =
+             Stages.resolve_escalation(scope, reload(work_item), :accept, nil,
+               expect_stage: @build
+             )
+  end
+
+  defp build_report, do: %{"type" => "build-report", "required" => true}
+
+  defp report_type!(scope) do
+    {:ok, _type} =
+      Artifacts.create_type(scope, scope.workspace, %{
+        "name" => "build-report",
+        "base_view" => "document",
+        "size_limit" => 1_048_576,
+        "max_files" => 1
+      })
+
+    :ok
+  end
+
+  defp save_trial!(scope, sequence, outputs) do
+    {:ok, trial} =
+      Processes.save(scope, scope.workspace, document(sequence, outputs), trial: true)
+
+    trial
+  end
+
+  # The work item's newest run ran under `trial`: the page reads the stage in it.
+  defp in_trial!(work_item, trial) do
+    {1, _rows} =
+      Repo.update_all(from(d in DispatchRun, where: d.id == ^newest_run(work_item).id),
+        set: [process_version_id: trial.id]
+      )
+
+    :ok
   end
 
   defp sequence_trial do

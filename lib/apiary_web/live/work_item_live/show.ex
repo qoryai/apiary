@@ -189,6 +189,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   ]
 
   @stage_events ~w(stage_approve stage_ask_changes stage_request_changes stage_resolve stage_move stage_check)
+  # The key of the click's params under which the spend dialog of an accept keeps what it
+  # shows that the accept starts (`stage_spend/3`): an atom, which no click sends.
+  @dialog_start :dialog_start
   @resolutions %{
     "accept" => :accept,
     "another_round" => :another_round,
@@ -1325,11 +1328,13 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       is_binary(stage_id) and is_nil(Processes.stage(current, stage_id)) ->
         nil
 
+      # The trial's start is not what this accept starts: the card's is checked.
       params["how"] == "accept" ->
         SpendDialog.without_run(%{
           spend
           | title: StageComponents.accept_title(nil),
-            action: StageComponents.accept_label(nil)
+            action: StageComponents.accept_label(nil),
+            params: Map.delete(spend.params, @dialog_start)
         })
 
       true ->
@@ -1460,10 +1465,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # The title, the button and the line come from one step of the stage runner at the
   # click (`Apiary.Stages.accept_starts/1`): Start and the entry, else Accept as it is
   # (`StageComponents.accept_label/1`), and the run's workflow. A note does not change
-  # what an accept starts, so both lines are the same.
+  # what an accept starts, so both lines are the same. The dialog keeps what it shows
+  # that the accept starts (`@dialog_start`), which the accept checks.
   defp stage_spend("stage_resolve", %{"how" => "accept"} = params, socket) do
     case Stages.accept_starts(socket.assigns.row) do
-      %{entry: entry, run: {:run, _workflow, _stage} = run, approves: approves} ->
+      %{entry: entry, run: {:run, _workflow, _stage} = run, approves: approves} = starts ->
+        params = Map.put(params, @dialog_start, {starts.version, entry})
         line = workflow_line(socket, run)
         # An accept that approves the stage closes the note: its ticks limit no run.
         criteria = if approves, do: [], else: socket.assigns.note_criteria
@@ -1927,9 +1934,18 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     case Map.fetch(@resolutions, params["how"]) do
       {:ok, how} ->
         fresh(socket, params, fn socket, seen ->
-          if how == :another_round and paused?(socket.assigns.flow),
-            do: decided(socket, seen, {:resolve, how, nil}),
-            else: decided(socket, seen, {:resolve, how, note(params)}, criteria(params))
+          cond do
+            how == :another_round and paused?(socket.assigns.flow) ->
+              decided(socket, seen, {:resolve, how, nil})
+
+            how == :accept ->
+              decided(socket, seen, {:resolve, how, note(params)}, criteria(params),
+                start: shown_start(params, seen)
+              )
+
+            true ->
+              decided(socket, seen, {:resolve, how, note(params)}, criteria(params))
+          end
         end)
 
       :error ->
@@ -2024,11 +2040,22 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp current_stage(%{assigns: %{flow: %{stage: %{id: id}}}}), do: id
   defp current_stage(_socket), do: nil
 
+  # What the person was shown that an accept starts: the spend dialog's
+  # (`stage_spend/3`), else the card's on the page as it was before `fresh/3` read it
+  # again.
+  defp shown_start(params, {seen_flow, _stage}) do
+    case params[@dialog_start] do
+      {_version, _entry} = start -> start
+      _none -> Workflow.shown_start(seen_flow || %{})
+    end
+  end
+
   # `criteria` is the ids of the acceptance criteria the reader ticked under the note.
-  defp decided(socket, seen, action, criteria \\ []) do
+  # `opts` goes to `Workflow.decide/6`.
+  defp decided(socket, seen, action, criteria \\ [], opts \\ []) do
     %{row: row, flow: flow} = socket.assigns
 
-    case Workflow.decide(scope(socket), row, flow, action, criteria) do
+    case Workflow.decide(scope(socket), row, flow, action, criteria, opts) do
       {:ok, _result} ->
         {:noreply, socket |> assign(stage_asking: nil, stage_error: nil) |> load()}
 
