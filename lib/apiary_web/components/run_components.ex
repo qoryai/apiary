@@ -2148,16 +2148,16 @@ defmodule ApiaryWeb.RunComponents do
   from 1300 px; without it there is none, as for a workspace that has no node.
 
   With `facts` (`Apiary.Runs.list_facts/2` of the runs), the table is the runs list's: the
-  state with its word, the run's id, the workflow it ran (in the mono font, an empty cell
-  for none) with the stage that placed it muted under it where the stage adds to it, the work item ("#3 Say hello", a link where `work_items`
+  run's number, the link to its page, the state with its word, the workflow it ran (in
+  the mono font, an empty cell for none) with the stage that placed it muted under it where the stage adds to it, the work item ("#3 Say hello", a link where `work_items`
   allows one, else the run's title, else "No work item") with what the run is about under
   it, the target where `target` asks for it, how it started (`people`, the names by
   account id, as `ApiaryWeb.People.accounts/1` gives them), the runtime, the Machine or
   pool column, when it started, how long it ran and its denials. Where the table is
   narrow the columns give way in this order: the runtime below 1100 px, the target below
   1000 px, how it started below 900 px, which then shows muted under the work item. Below
-  640 px a row is a card: the id and the workflow, then the state; the work item; when it
-  started and how long it ran; its denials.
+  640 px a row is a card: the number and the workflow, then the state; the work item; when
+  it started and how long it ran; its denials.
   """
   attr :id, :string, required: true
   attr :label, :string, required: true, doc: "the accessible name of the scroll region"
@@ -2197,8 +2197,8 @@ defmodule ApiaryWeb.RunComponents do
       <table id={@id} class="q-rl q-rl-list" role="table">
         <thead role="rowgroup">
           <tr role="row">
-            <th scope="col" role="columnheader" class="q-rl-st">{gettext("State")}</th>
             <th scope="col" role="columnheader" class="q-rl-rn">{gettext("Run")}</th>
+            <th scope="col" role="columnheader" class="q-rl-st">{gettext("State")}</th>
             <th scope="col" role="columnheader" class="q-rl-wf">{gettext("Workflow")}</th>
             <th scope="col" role="columnheader" class="q-rl-wi">{gettext("Work item")}</th>
             <th :if={@target} scope="col" role="columnheader" class="q-rl-tg">
@@ -2216,8 +2216,8 @@ defmodule ApiaryWeb.RunComponents do
         </thead>
         <tbody :if={@loading} id={"#{@id}-loading"} role="rowgroup">
           <tr :for={n <- 1..10} role="row" class="q-skel-row" aria-hidden="true">
+            <td role="cell"><span class="skeleton q-skel w-8"></span></td>
             <td role="cell"><span class="skeleton q-skel w-3"></span></td>
-            <td role="cell"><span class="skeleton q-skel w-20"></span></td>
             <td role="cell" class="q-rl-wf"><span class="skeleton q-skel w-24"></span></td>
             <td role="cell" class="q-rl-wi">
               <span class={["skeleton q-skel", if(rem(n, 2) == 0, do: "w-56", else: "w-40")]}></span>
@@ -2374,7 +2374,7 @@ defmodule ApiaryWeb.RunComponents do
   attr :quiet, :boolean, default: false
   attr :selected, :boolean, default: false
 
-  # A row of the runs list (`runs_table/1` with `facts`). The run's id is the link that
+  # A row of the runs list (`runs_table/1` with `facts`). The run's number is the link that
   # covers the row; a work item's link sits above it. A queued run that waits on its model
   # keys has when it starts after its state, "Queued · Starts at 14:00" (`starts`), only
   # while it is queued: the facts are read with the page, and the run changes in place.
@@ -2398,6 +2398,15 @@ defmodule ApiaryWeb.RunComponents do
       data-run={@run.number}
       aria-current={@selected && "true"}
     >
+      <td class="q-rl-rn" role="cell">
+        <.link
+          navigate={run_page(@scope, @run)}
+          class="q-rowlink q-rl-title"
+          aria-label={run_title(@run)}
+        >
+          {@run.number}
+        </.link>
+      </td>
       <td class="q-rl-st" role="cell">
         <.run_mark
           state={Run.shown_state(@run)}
@@ -2409,11 +2418,6 @@ defmodule ApiaryWeb.RunComponents do
           code={if Run.queued?(@run) && @starts, do: "· " <> @starts}
           word
         />
-      </td>
-      <td class="q-rl-rn" role="cell">
-        <.link navigate={run_page(@scope, @run)} class="q-rowlink q-rl-title">
-          {run_title(@run)}
-        </.link>
       </td>
       <td class={["q-rl-wf", is_nil(@workflow) && "q-rl-wf-none"]} role="cell">
         <span :if={@workflow} class="q-rl-wf-name">

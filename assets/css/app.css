@@ -4674,15 +4674,20 @@
     }
   }
 
-  /* The runs list's columns (`runs_table/1` with facts). State, Run, Workflow, Work
+  /* The runs list's columns (`runs_table/1` with facts). Run, State, Workflow, Work
      item, Started, Duration and Denied always show; how a run started joins from 900 px
      (under the work item, muted, until then), the target from 1000 and the runtime from
-     1100, so they give way in the opposite order. */
+     1100, so they give way in the opposite order. The work item takes the room left
+     (`max-width: 0` lets its title be cut), but never less than 12rem: the other
+     columns never wrap, and without the floor a long target or workflow left it no
+     room, its title cut to nothing and its header over the next one. The table then
+     scrolls sideways instead. */
   .q-rl-list .q-rl-rn {
     width: 1%;
   }
   .q-rl-list .q-rl-wi {
     width: 100%;
+    min-width: 12rem;
     max-width: 0;
   }
   .q-rl-wf-name {
@@ -6103,7 +6108,7 @@
       display: none;
     }
 
-    /* The runs list's card: the run's id and its workflow, then the state; the work
+    /* The runs list's card: the run's number and its workflow, then the state; the work
        item; when it started and how long it ran; its denials. */
     .q-rl.q-rl-list tbody tr {
       grid-template-columns: auto minmax(0, 1fr) auto;
@@ -6141,6 +6146,7 @@
       grid-column: 1 / -1;
       grid-row: 2;
       width: auto;
+      min-width: 0;
       max-width: none;
     }
     .q-rl.q-rl-list .q-rl-wi-link,
