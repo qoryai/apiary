@@ -108,7 +108,8 @@ defmodule Apiary.Processes.WorkflowRenameMigrationTest do
 
     set!("workspaces", workspace, %{
       "declared_workflows" => ["explore-a-ticket", "review-verification", "fix-checks"],
-      "declared_access" => %{"explore-a-ticket" => "read", "write-demo-scenarios" => "write"}
+      "declared_access" => %{"explore-a-ticket" => "read", "write-demo-scenarios" => "write"},
+      "declared_names" => %{"plan-the-build" => "Plan", "write-acceptance-checks" => "Checks"}
     })
 
     set!("runs", run, %{
@@ -158,7 +159,8 @@ defmodule Apiary.Processes.WorkflowRenameMigrationTest do
           "sequence" => 1,
           "stage_entry" => 0,
           "round" => 1,
-          "workflow" => "write-technical-decisions"
+          "workflow" => "write-technical-decisions",
+          "response" => %{"next" => "session", "session" => 2, "workflow" => "make-mockups"}
         })
       )
 
@@ -283,6 +285,9 @@ defmodule Apiary.Processes.WorkflowRenameMigrationTest do
       {"workspaces", "declared_access", workspace,
        %{"explore-a-ticket" => "read", "write-demo-scenarios" => "write"},
        %{"analyze-request" => "read", "write-demo-scenarios" => "write"}},
+      {"workspaces", "declared_names", workspace,
+       %{"plan-the-build" => "Plan", "write-acceptance-checks" => "Checks"},
+       %{"plan-implementation" => "Plan", "write-acceptance-checks" => "Checks"}},
       {"runs", "about_kind", run, "verify-a-ticket", "verify-implementation"},
       {"runs", "session_settings", run,
        %{
@@ -307,6 +312,9 @@ defmodule Apiary.Processes.WorkflowRenameMigrationTest do
        ["review-implementation", "record-demos"]},
       {"shared_run_sessions", "workflow", shared, "write-technical-decisions",
        "record-technical-decisions"},
+      {"shared_run_sessions", "response", shared,
+       %{"next" => "session", "session" => 2, "workflow" => "make-mockups"},
+       %{"next" => "session", "session" => 2, "workflow" => "draw-mockups"}},
       {"session_records", "workflow", record, "fix-checks", "fix-failed-checks"},
       {"artifact_versions", "workflow", version, "review-changes", "review-implementation"},
       {"process_versions", "document", process_version,
@@ -385,20 +393,5 @@ defmodule Apiary.Processes.WorkflowRenameMigrationTest do
            }
 
     assert value("workspaces", "declared_workflows", workspace) == ["review-implementation"]
-  end
-
-  test "up renames the keys of workspaces.declared_names where the column is there" do
-    Repo.query!("ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS declared_names jsonb")
-    down!()
-    workspace = uuid(scope_fixture().workspace.id)
-
-    set!("workspaces", workspace, %{
-      "declared_names" => %{"plan-the-build" => "Plan", "write-acceptance-checks" => "Checks"}
-    })
-
-    up!()
-
-    assert value("workspaces", "declared_names", workspace) ==
-             %{"plan-implementation" => "Plan", "write-acceptance-checks" => "Checks"}
   end
 end

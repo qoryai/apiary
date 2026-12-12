@@ -4,7 +4,9 @@ defmodule Apiary.Repo.Migrations.RenameTheWorkflowsOfTheSoftwareStack do
   # The workflows of the software stack of the Qory harness have new ids. This migration
   # writes the new id in place of the old one wherever Qory Apiary keeps a workflow id, so
   # saved settings still apply and past runs show the new names. It changes only the
-  # 14 ids of @renames; down writes the old ids back.
+  # 14 ids of @renames; down writes the old ids back. It renames them in every workspace,
+  # whatever stack the workspace uses: a workflow of another stack with one of these ids
+  # is renamed too, which is acceptable while there are no users.
   #
   # Where a place has a row for the old id and one for the new id (`stacks`,
   # `model_choices`, `time_limits`), the row for the old id is deleted and the other is
@@ -57,6 +59,7 @@ defmodule Apiary.Repo.Migrations.RenameTheWorkflowsOfTheSoftwareStack do
   # JSON maps keyed by workflow id.
   @keyed [
     {"workspaces", "declared_access"},
+    {"workspaces", "declared_names"},
     {"run_harnesses", "workflow_levels"}
   ]
 
@@ -67,6 +70,7 @@ defmodule Apiary.Repo.Migrations.RenameTheWorkflowsOfTheSoftwareStack do
     {"process_versions", "template"},
     {"type_template_versions", "document"},
     {"dispatch_runs", "harness_record"},
+    {"shared_run_sessions", "response"},
     {"runs", "session_settings"},
     {"runs", "run_settings"},
     {"audit_entries", "details"},
@@ -184,25 +188,6 @@ defmodule Apiary.Repo.Migrations.RenameTheWorkflowsOfTheSoftwareStack do
       WHERE jsonb_typeof(#{column}) = 'object' AND #{column} ?| #{ids}
       """)
     end
-
-    # `workspaces.declared_names` is made by another migration, which may run after this
-    # one: renamed only where the column is there.
-    execute("""
-    DO $$
-    BEGIN
-      IF EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_schema = current_schema()
-          AND table_name = 'workspaces' AND column_name = 'declared_names'
-      ) THEN
-        EXECUTE $sql$
-          UPDATE workspaces SET declared_names = pg_temp.renamed_workflow_keys(declared_names)
-          WHERE jsonb_typeof(declared_names) = 'object' AND declared_names ?| #{ids}
-        $sql$;
-      END IF;
-    END
-    $$
-    """)
 
     for {table, column} <- @documents do
       execute("""
