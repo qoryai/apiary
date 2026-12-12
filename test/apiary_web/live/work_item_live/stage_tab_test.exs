@@ -1173,6 +1173,61 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     end
   end
 
+  describe "the current version of an output" do
+    # The parts of the summary of the record block of the page at `path`: "1 run", then a
+    # version of each output, such as "spec v1".
+    defp summary(conn, path) do
+      {:ok, view, _html} = live(conn, path)
+
+      view
+      |> render()
+      |> LazyHTML.from_document()
+      |> LazyHTML.query("#work-item-record-fold > summary .q-xp-it")
+      |> Enum.map(&(&1 |> LazyHTML.text() |> String.split() |> Enum.join(" ")))
+      |> tl()
+    end
+
+    # A second round of Shape, after Request changes at its gate, whose run pushes spec v2,
+    # then is cancelled by a member.
+    defp cancelled_round!(scope) do
+      work_item = at_gate!(scope)
+
+      {:ok, _round} =
+        Stages.request_changes(scope, work_item, "Change the spec.", nil, expect_stage: @shape)
+
+      work_item
+      |> reload()
+      |> end_run!(fn run, registered ->
+        %{number: 2} = push!(run, work_item, "spec", "## Cancelled")
+
+        registered
+        |> Ecto.Changeset.change(
+          cancel_requested_at: DateTime.utc_now(),
+          cancel_requested_by_id: scope.user.id
+        )
+        |> Repo.update!()
+      end)
+      |> reload()
+    end
+
+    # A version that a run a member cancelled wrote counts for no stage: the stage's tab,
+    # the Thread and their Artifacts lists all show the version before it.
+    test "a version that a run a member cancelled wrote is not the current one", %{
+      conn: conn,
+      scope: scope
+    } do
+      work_item = cancelled_round!(scope)
+
+      for path <- [stage(scope, work_item.number), page(scope, work_item.number, "/thread")] do
+        assert summary(conn, path) == ["spec v1", "test features v1"]
+
+        {:ok, view, _html} = live(conn, path)
+        assert has_element?(view, "#work-item-artifact-list", "spec v1")
+        refute has_element?(view, "#work-item-artifact-list", "spec v2")
+      end
+    end
+  end
+
   describe "what each tab lists" do
     test "Explore's tab at a later stage: Explore's runs, questions and artifacts", %{
       conn: conn,

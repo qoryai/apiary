@@ -230,8 +230,10 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
   end
 
   # The newest version of each of the stage's output types, of the artifact named `main`,
-  # that one of `runs` wrote, as `%{type, version}` in the stage's order. The gate may show
-  # a higher version than this, such as a change or an earlier take in's (`frames/1`).
+  # that one of `runs` wrote, as `%{type, version}` in the stage's order. A version that a
+  # run a member cancelled wrote counts for none, as for the gate
+  # (`Apiary.Artifacts.cancelled?/1`). The gate may show a higher version than this, such
+  # as a change or an earlier take in's (`frames/1`).
   defp wrote(stage, runs, artifacts) do
     ids = for %{id: id} when is_binary(id) <- runs, into: MapSet.new(), do: id
 
@@ -246,6 +248,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
       %{type: ^type, name: "main"} = artifact <- artifacts,
       version <- artifact.versions,
       MapSet.member?(ids, run_id(version)),
+      not Artifacts.cancelled?(version),
       do: version.number
     )
     |> Enum.max(fn -> nil end)

@@ -3951,6 +3951,11 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+- A stage's tab shows the same version of each output as the Thread and the Artifacts
+  list. Before, the summary of the stage's runs, and on a stage with a verification its
+  output frames, could show a version that a run a member cancelled wrote, which counts
+  for no stage.
+
 - The runs list's Work item column no longer shrinks to an empty cell beside a long
   target or workflow, with its header over the next one.
 

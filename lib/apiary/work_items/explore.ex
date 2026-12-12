@@ -501,6 +501,20 @@ defmodule Apiary.WorkItems.Explore do
     |> MapSet.new()
   end
 
+  # counted_versions/3 is `versions/3` without the versions of a run a member cancelled
+  # (`Apiary.Runs.Run.cancel_requested?/1`), which count for no stage.
+  @doc false
+  @spec counted_versions(Ecto.UUID.t(), pos_integer, {String.t() | nil, boolean}) ::
+          MapSet.t({String.t(), pos_integer})
+  def counted_versions(id, take_in, {stage_id, explore?}) do
+    id
+    |> versions_query(take_in)
+    |> where(^at_stage(stage_id, explore?))
+    |> where([], not exists(Run.cancelled_dispatch_run(:dispatch, :id)))
+    |> Repo.all()
+    |> MapSet.new()
+  end
+
   # at_stage/2 is the condition on a run of the queue, bound as `:dispatch`, that it ran at
   # the stage `stage_id`, or with no stage where `explore?`, as a run with no stage is
   # Explore's. Every run counts for a nil `stage_id`.
