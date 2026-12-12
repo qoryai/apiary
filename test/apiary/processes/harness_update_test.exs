@@ -81,8 +81,8 @@ defmodule Apiary.Processes.HarnessUpdateTest do
       "stacks/software/qory-stack.yaml",
       &String.replace(
         &1,
-        "  explore-a-ticket: {access: read}\n",
-        "  explore-a-ticket: {access: read}\n  plan-the-build: {access: #{plan}}\n" <>
+        "  explore-a-ticket: {name: Analyze request, access: read}\n",
+        "  explore-a-ticket: {name: Analyze request, access: read}\n  plan-the-build: {access: #{plan}}\n" <>
           "  write-acceptance-checks: {access: #{checks}}\n"
       )
     )
@@ -789,8 +789,8 @@ defmodule Apiary.Processes.HarnessUpdateTest do
       Map.update!(described(), "stacks/software/qory-stack.yaml", fn stack ->
         String.replace(
           stack,
-          "  explore-a-ticket: {access: read}\n",
-          "  explore-a-ticket: {access: read}\n  plan-a-ticket: {access: read}\n"
+          "  explore-a-ticket: {name: Analyze request, access: read}\n",
+          "  explore-a-ticket: {name: Analyze request, access: read}\n  plan-a-ticket: {access: read}\n"
         )
       end)
     end
@@ -833,7 +833,11 @@ defmodule Apiary.Processes.HarnessUpdateTest do
                {:ok, ["explore-a-ticket", "plan-a-ticket"]}
 
       assert Stacks.Sources.chosen_declared(ctx.scope, ctx.workspace) ==
-               {:ok, %{"explore-a-ticket" => :read, "plan-a-ticket" => :read}}
+               {:ok,
+                %{
+                  "explore-a-ticket" => %{access: :read, name: "Analyze request"},
+                  "plan-a-ticket" => %{access: :read, name: nil}
+                }}
     end
 
     test "a pinned harness has the workflows of its pin", ctx do

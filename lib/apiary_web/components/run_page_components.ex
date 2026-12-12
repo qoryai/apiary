@@ -2381,9 +2381,11 @@ defmodule ApiaryWeb.RunPageComponents do
   each a link out with its title and its url's host as the tooltip (`subject_tip/1`), then
   how many more there are (all of them are in the rail's About). The subject of the work
   item, `work_item` and its public id, is left out here: the work item is first. Nothing
-  when the run has no work item, no kind and no subject.
+  when the run has no work item, no kind and no subject. The kind is a workflow's name
+  where it is the id of one (`ApiaryWeb.RunComponents.about_kind/2`).
   """
   attr :run, :map, required: true
+  attr :names, :map, default: %{}, doc: "the workspace's workflow names"
   attr :scope, :map, default: nil
 
   attr :work_item, :map,
@@ -2404,7 +2406,7 @@ defmodule ApiaryWeb.RunPageComponents do
 
     assigns =
       assign(assigns,
-        kind: ExternalText.present(assigns.run.about_kind),
+        kind: ExternalText.present(RunComponents.about_kind(assigns.run, assigns.names)),
         subjects: Enum.take(subjects, @header_subjects),
         more: max(length(subjects) - @header_subjects, 0)
       )
@@ -2446,14 +2448,15 @@ defmodule ApiaryWeb.RunPageComponents do
   The rail's About, its first section: the kind; each subject, a link out with its title
   muted under it, cut to a line and whole in its tooltip; then the details, a mono row
   each (`about_details/1`). Nothing when the run names no kind, subject or detail; the
-  title is the page's h1, and not repeated here.
+  title is the page's h1, and not repeated here. The kind is as `about_header/1` shows it.
   """
   attr :run, :map, required: true
+  attr :names, :map, default: %{}, doc: "the workspace's workflow names"
 
   def about_section(assigns) do
     assigns =
       assign(assigns,
-        kind: ExternalText.present(assigns.run.about_kind),
+        kind: ExternalText.present(RunComponents.about_kind(assigns.run, assigns.names)),
         subjects: shown_subjects(assigns.run.about_subjects),
         details: about_details(assigns.run.about_details)
       )

@@ -425,7 +425,9 @@ defmodule Apiary.Stages.FindingsTest do
     at_limit!(scope, findings) |> then(&assert {:ok, _} = resolve(scope, &1, :another_round))
 
     %{scope: scope} = sign_up_fixture()
-    at_limit!(scope, findings) |> then(&assert {:ok, _} = resolve(scope, &1, :close))
+
+    at_limit!(scope, findings)
+    |> then(&assert {:ok, %WorkItem{state: :closed}} = WorkItems.close(scope, &1))
 
     %{scope: scope} = sign_up_fixture()
     work_item = return_limit!(scope)

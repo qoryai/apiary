@@ -194,8 +194,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   @dialog_start :dialog_start
   @resolutions %{
     "accept" => :accept,
-    "another_round" => :another_round,
-    "close" => :close
+    "another_round" => :another_round
   }
 
   @impl true
@@ -1349,10 +1348,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
           |> Stages.in_version(fn -> Stages.accept_starts(socket.assigns.row) end)
           |> Map.take([:version, :entry, :run])
 
+        entry = start.entry && Stages.workflow_name(page_names(socket), start.entry)
+
         SpendDialog.without_run(%{
           spend
-          | title: StageComponents.accept_title(start.entry),
-            action: StageComponents.accept_label(start.entry),
+          | title: StageComponents.accept_title(entry),
+            action: StageComponents.accept_label(entry),
             params: Map.put(spend.params, @dialog_start, start)
         })
 
@@ -1437,6 +1438,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp spend(_event, _params, _socket), do: nil
 
+  # The params of a Move back menu item (`move_back`) as the Move back button sends them.
+  defp moved_back(params, stage),
+    do: params |> Map.delete("move_back") |> Map.merge(%{"how" => "move_back", "stage" => stage})
+
   # Approve at Confirm: on the step card, or under the proposal where the page shows none.
   defp approve_button(%{flow: flow, item: item}) do
     if step_card?(flow, item), do: "work-item-step-go", else: "work-item-explore-gate-go"
@@ -1482,7 +1487,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   end
 
   # The title, the button and the line come from one step of the stage runner at the
-  # click (`Apiary.Stages.accept_starts/1`): Start and the entry, else Accept as it is
+  # click (`Apiary.Stages.accept_starts/1`): the entry's name, else Accept as it is
   # (`StageComponents.accept_label/1`), and the run's workflow. A note does not change
   # what an accept starts, so both lines are the same. The dialog keeps what it shows
   # that the accept starts (`@dialog_start`), which the accept checks.
@@ -1490,6 +1495,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
     case Stages.accept_starts(socket.assigns.row) do
       %{entry: entry, run: {:run, _workflow, _stage} = run, approves: approves} = starts ->
         params = Map.put(params, @dialog_start, Map.take(starts, [:version, :entry, :run]))
+        entry = entry && Stages.workflow_name(page_names(socket), entry)
         line = workflow_line(socket, run)
         # An accept that approves the stage closes the note: its ticks limit no run.
         criteria = if approves, do: [], else: socket.assigns.note_criteria
@@ -1547,6 +1553,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       criteria: socket.assigns.note_criteria
     )
   end
+
+  # A Move back menu item sends its stage as `move_back`, read as the button's `how` and
+  # `stage`.
+  defp stage_spend("stage_resolve", %{"move_back" => stage} = params, socket)
+       when is_binary(stage),
+       do: stage_spend("stage_resolve", moved_back(params, stage), socket)
 
   # A Move back to a stage that the card's list does not offer opens none: the act refuses
   # it (`Workflow.decide/5`).
@@ -1642,7 +1654,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # The line of a run of `workflow` in the stage named `stage`.
   defp workflow_line(socket, {:run, workflow, stage}),
-    do: SpendDialog.run_line({:workflow, workflow, stage}, scope(socket).workspace)
+    do:
+      SpendDialog.run_line(
+        {:workflow, workflow, stage},
+        scope(socket).workspace,
+        page_names(socket)
+      )
 
   # The line of a run of `workflow`; nil where the act starts no run, so the dialog shows
   # no line for it.
@@ -1659,8 +1676,11 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         :none -> {:stage, stage_now(socket.assigns.flow)}
       end
 
-    SpendDialog.run_line(what, scope(socket).workspace)
+    SpendDialog.run_line(what, scope(socket).workspace, page_names(socket))
   end
+
+  # The workflow names the page read with its flow (`Apiary.Stages.workflow_names/1`).
+  defp page_names(socket), do: Map.get(socket.assigns.flow || %{}, :workflow_names, %{})
 
   defp stage_now(%{stage: %{name: name}}) when is_binary(name), do: name
   defp stage_now(_flow), do: gettext("Explore")
@@ -1923,6 +1943,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         )
     end
   end
+
+  defp stage_act("stage_resolve", %{"move_back" => stage} = params, socket)
+       when is_binary(stage),
+       do: stage_act("stage_resolve", moved_back(params, stage), socket)
 
   defp stage_act("stage_resolve", %{"how" => "move_back"} = params, socket) do
     case text(params["stage"]) do
@@ -3096,7 +3120,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         artifacts: assigns.artifacts
       })
 
-    {sessions, sequences} = sessions_of(view)
+    {sessions, sequences} = sessions_of(view, Map.get(assigns.flow || %{}, :workflow_names, %{}))
 
     view =
       Map.put(
@@ -3160,9 +3184,9 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # The sessions of the stage tab's runs whose stage has `shared_run: true` in the run's
   # process version, and that stage's sequence there, each by the run's public id
-  # (`Apiary.Stages.shared_sequences/1`, `Apiary.Stages.run_sessions/1`); none on another
-  # tab.
-  defp sessions_of(%{stage: %{}, runs: runs}) do
+  # (`Apiary.Stages.shared_sequences/1`, `Apiary.Stages.run_sessions/1`), each session
+  # with its workflow's name in `names` (`workflow_name`); none on another tab.
+  defp sessions_of(%{stage: %{}, runs: runs}, names) do
     case for(%{id: id} when is_binary(id) <- runs, do: id) do
       [] ->
         {%{}, %{}}
@@ -3170,11 +3194,22 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       ids ->
         sequences = Stages.shared_sequences(ids)
         shared = Enum.filter(ids, &Map.has_key?(sequences, &1))
-        {Stages.run_sessions(shared), sequences}
+
+        sessions =
+          Map.new(Stages.run_sessions(shared), fn {id, rows} ->
+            {id, Enum.map(rows, &Map.put(&1, :workflow_name, session_name(names, &1)))}
+          end)
+
+        {sessions, sequences}
     end
   end
 
-  defp sessions_of(_view), do: {%{}, %{}}
+  defp sessions_of(_view, _names), do: {%{}, %{}}
+
+  defp session_name(names, %{workflow: workflow}) when is_binary(workflow),
+    do: Apiary.Stages.workflow_name(names, workflow)
+
+  defp session_name(_names, _session), do: nil
 
   # The person of the approval that put the work item on the track that passed the stage over
   # (`Apiary.Stages.stage_skips/1`), as the components show a person, Former member for one
@@ -3882,8 +3917,8 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp thread_entries(scope, row, now), do: WorkItems.thread(scope, row, now)
 
   # What the reader may do here: undo, close, and act at the step it stands at. While the
-  # stage runner holds an escalation, its card offers Run another round and Close in
-  # place of the step card's Run Explore again and Close work item…
+  # stage runner holds an escalation, its card offers Run another round in place of the
+  # step card's Run Explore again and Close work item…; Close work item… stays in More.
   # The head's status: while no pool can take the queued run, that, at Explore and at a
   # later stage alike; while pools serve the workspace's runs and none of them can start
   # the run's machine type, that type. Else, under the workflow model: nil keeps the

@@ -435,8 +435,10 @@ defmodule Apiary.Stacks do
   # the choice. `{:ok, stack}`; `{:error, :forbidden}` when `owner/1` returns nil; or
   # `{:error, changeset}` with the reason on its field. `version`, `{kind, name}`, is the
   # version of a choice (`Apiary.Stacks.Stack`), nil for none (the default). `owner` is
-  # the organisation that owns the row, in place of `owner/1`'s answer. It checks no
-  # access (the moduledoc).
+  # the organisation that owns the row, in place of `owner/1`'s answer. `workflow_name`
+  # is the name the harness gives the place's workflow, nil for none (the default),
+  # bounded where it is read (`Apiary.Harnesses.Reader.workflow_name/2`). It
+  # checks no access (the moduledoc).
   @spec put_stack(Scope.t(), place, term, keyword) ::
           {:ok, Stack.t()} | {:error, Ecto.Changeset.t() | :forbidden}
   def put_stack(%Scope{organisation: %Organisation{}} = scope, place, harness, opts \\ []) do
@@ -454,6 +456,7 @@ defmodule Apiary.Stacks do
             Map.merge(columns, %{
               harness: harness,
               access: Keyword.get(opts, :access),
+              workflow_name: Keyword.get(opts, :workflow_name),
               choice: Keyword.get(opts, :choice),
               version_kind: kind,
               version_name: name,
@@ -563,6 +566,7 @@ defmodule Apiary.Stacks do
     fields = [
       :harness,
       :workflow,
+      :workflow_name,
       :access,
       :choice,
       :version_kind,

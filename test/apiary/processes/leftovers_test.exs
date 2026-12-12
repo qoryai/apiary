@@ -269,7 +269,8 @@ defmodule Apiary.Processes.LeftoversTest do
   test "a provider used by a kept override is still in use", %{scope: scope, provider: provider} do
     override!(scope, provider)
 
-    assert [%{level: 4, workflow: @workflow}] = ModelChoices.places_using(provider)
+    # The place names the workflow by the name its stack gives.
+    assert [%{level: 4, workflow: "Analyze request"}] = ModelChoices.places_using(provider)
     assert {:error, {:model_in_use, [_place]}} = Connections.delete_provider(scope, provider)
   end
 

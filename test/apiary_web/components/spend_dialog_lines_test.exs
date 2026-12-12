@@ -28,19 +28,22 @@ defmodule ApiaryWeb.SpendDialogLinesTest do
                "#{scope.workspace.name}. The run uses model tokens."
   end
 
-  # The line of a run of a stage's workflow (`SpendDialog.run_line/2`): the stage first,
-  # then the workflow, as code, and the machine.
-  test "a run of a workflow: the stage, then the workflow and the machine" do
+  # The line of a run of a stage's workflow (`SpendDialog.run_line/3`): the stage first,
+  # then the workflow's name from the names the page read, else its id, and the machine.
+  test "a run of a workflow: the stage, then the workflow's name and the machine" do
     scope = scope_fixture()
     pool_fixture(scope, name: "build-eu")
+    names = %{"analyze-feedback" => "Analyze feedback"}
 
-    line = SpendDialog.run_line({:workflow, "triage-review", "Build"}, scope.workspace)
+    for {workflow, shown} <- [
+          {"analyze-feedback", "Analyze feedback"},
+          {"fix-failed-checks", "fix-failed-checks"}
+        ] do
+      line = SpendDialog.run_line({:workflow, workflow, "Build"}, scope.workspace, names)
 
-    assert RichText.plain_text(line) ==
-             "Starts Build: a run of triage-review on a machine of build-eu. " <>
-               "The run uses model tokens."
-
-    assert {:m, "triage-review"} in line
+      assert RichText.plain_text(line) ==
+               "Starts Build on a machine of build-eu: #{shown}. The run uses model tokens."
+    end
   end
 
   # The line of a target's Rebuild (`SpendDialog.build_line/1`): it names the workspace

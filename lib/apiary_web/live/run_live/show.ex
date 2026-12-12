@@ -150,6 +150,7 @@ defmodule ApiaryWeb.RunLive.Show do
           </p>
           <.about_header
             run={@run}
+            names={@workflow_names}
             scope={@current_scope}
             work_item={@work_item}
             work_item_link={Access.can?(@current_scope, :"work_item.read", @current_scope.workspace)}
@@ -398,6 +399,7 @@ defmodule ApiaryWeb.RunLive.Show do
         <.details_rail
           scope={@current_scope}
           run={@run}
+          names={@workflow_names}
           target_page={target_link(@target_page)}
           policy={@policy}
           session_id={@session_id}
@@ -1108,6 +1110,7 @@ defmodule ApiaryWeb.RunLive.Show do
   # under small headings; the run's labels are its own identifiers, in mono.
   attr :scope, :map, required: true
   attr :run, :map, required: true
+  attr :names, :map, required: true, doc: "the workspace's workflow names"
   attr :target_page, :string, default: nil, doc: "the path of the run's target's page"
   attr :policy, :any, required: true
   attr :session_id, :string, default: nil
@@ -1139,7 +1142,9 @@ defmodule ApiaryWeb.RunLive.Show do
         command_shown: Access.can?(assigns.scope, :"run.read_log", assigns.run),
         # The workflow of a queued run, as the runs list reads it: a run that started
         # shows what it runs instead.
-        workflow: Run.queued?(assigns.run) && queued_workflow(assigns.scope, assigns.run),
+        workflow:
+          Run.queued?(assigns.run) &&
+            queued_workflow(assigns.scope, assigns.run, assigns.names),
         process_version: Apiary.Processes.run_number(assigns.run.dispatch_run_id)
       )
 
@@ -1147,7 +1152,7 @@ defmodule ApiaryWeb.RunLive.Show do
     <aside id="run-details" class="q-run-rail" aria-label={gettext("Details")}>
       <h2 class="q-rail-title">{gettext("Details")}</h2>
 
-      <.about_section run={@run} />
+      <.about_section run={@run} names={@names} />
 
       <section class="q-rail-sec" aria-labelledby="rail-run">
         <h3 id="rail-run">{gettext("Run")}</h3>
@@ -1475,8 +1480,8 @@ defmodule ApiaryWeb.RunLive.Show do
   defp machine_type(_preparation), do: nil
 
   # The workflow the runs list shows for the run, nil for none.
-  defp queued_workflow(scope, run) do
-    case Runs.list_facts(scope, [run])[run.id] do
+  defp queued_workflow(scope, run, names) do
+    case Runs.list_facts(scope, [run], names)[run.id] do
       %{workflow: name} when is_binary(name) -> name
       _none -> nil
     end
@@ -1702,6 +1707,7 @@ defmodule ApiaryWeb.RunLive.Show do
      |> assign(
        security: security,
        run: nil,
+       workflow_names: %{},
        can_cancel: false,
        cancellable: false,
        cancel_confirm: false,
@@ -1861,6 +1867,8 @@ defmodule ApiaryWeb.RunLive.Show do
           socket
           |> assign(
             loaded_id: Integer.to_string(run.number),
+            # The workflow names, read once for the page: the run's kind and its workflow.
+            workflow_names: Apiary.Stages.workflow_names(scope.workspace),
             new_count: 0,
             new_events: 0,
             ending: nil

@@ -205,7 +205,7 @@ defmodule ApiaryWeb.RunComponents do
   no state, stored as cancelled and `stopped`, reads "the starter gave no outcome".
   `workflow_not_in_harness`, which qory gives when the harness it composed for the run
   has no skill for the run's workflow, reads two sentences: "The run's harness has no
-  skill for the workflow explore-a-ticket.", then where the harness came from, such as
+  skill for the workflow triage-an-issue.", then where the harness came from, such as
   "The harness is the Qory harness.", none for a hidden harness. They need the run's
   run of the queue with its harness walk and work item loaded, as
   `Apiary.Runs.Record.fetch_run/2` loads them; without them the first sentence reads "the
@@ -974,26 +974,38 @@ defmodule ApiaryWeb.RunComponents do
   end
 
   @doc """
-  What a run is about in one line of a list, as text: its kind, then its first two
-  subjects, each its type and ref as given ("incident INC-5"), then how many more there
-  are, joined by " · "; nil when it gave neither a kind nor a subject. The kind and the
-  subjects are shown as a text an external system sent is
+  What a run is about in one line of a list, as text: its kind (`about_kind/2`), then its
+  first two subjects, each its type and ref as given ("incident INC-5"), then how many
+  more there are, joined by " · "; nil when it gave neither a kind nor a subject. The
+  kind and the subjects are shown as a text an external system sent is
   (`Apiary.ExternalText.line/1`), and a kind with nothing left to show is none. `limit`
-  is how many subjects are named.
+  is how many subjects are named; `names` as for `about_kind/2`.
   """
-  def about_line(run, limit \\ 2) do
-    case about_parts(run, limit) do
+  def about_line(run, limit \\ 2, names \\ %{}) do
+    case about_parts(run, limit, names) do
       [] -> nil
       parts -> parts |> Enum.map(&part_text/1) |> Enum.join(" · ")
     end
   end
 
+  @doc """
+  The kind a page shows for `run`: the workflow's name where the kind is the id of a
+  workflow that `names` names (the workspace's names, Apiary.Stages.workflow_names/1),
+  else the kind as the run sent it. nil for none.
+  """
+  def about_kind(run, names) do
+    case Map.get(run, :about_kind) do
+      kind when is_binary(kind) -> Apiary.Stages.workflow_name(names, kind)
+      _none -> nil
+    end
+  end
+
   # The kind as `{:kind, kind}`, each subject as `{:subject, subject}`, the "+N more" as text.
-  defp about_parts(run, limit) do
+  defp about_parts(run, limit, names) do
     subjects = Map.get(run, :about_subjects) || []
     more = length(subjects) - limit
 
-    [Apiary.ExternalText.line(Map.get(run, :about_kind))]
+    [Apiary.ExternalText.line(about_kind(run, names))]
     |> Enum.reject(&(&1 in [nil, ""]))
     |> Enum.map(&{:kind, &1})
     |> Kernel.++(Enum.map(Enum.take(subjects, limit), &{:subject, &1}))
@@ -2136,7 +2148,7 @@ defmodule ApiaryWeb.RunComponents do
   The runs of a list, one row each: the state as a mark, the run's title (`given_title/1`,
   else its short id) the only strong text, its target after it until the table is 1000 px
   wide and then in a separate column, what the run is about in a muted line under them
-  (`about_line/1`) when it said, the runtime and the host faint from 1150 px, when it
+  (`about_line/3`) when it said, the runtime and the host faint from 1150 px, when it
   started, how long it ran from 720 px, and its denials, red when there are any. The
   columns join by the table's width (a container query), so a table beside a rail or a
   preview reflows as a narrower screen would.
@@ -2148,16 +2160,16 @@ defmodule ApiaryWeb.RunComponents do
   from 1300 px; without it there is none, as for a workspace that has no node.
 
   With `facts` (`Apiary.Runs.list_facts/2` of the runs), the table is the runs list's: the
-  state with its word, the run's id, the workflow it ran (in the mono font, an empty cell
-  for none) with the stage that placed it muted under it where the stage adds to it, the work item ("#3 Say hello", a link where `work_items`
+  run's number, the link to its page, the state with its word, the workflow it ran (in
+  the mono font, an empty cell for none) with the stage that placed it muted under it where the stage adds to it, the work item ("#3 Say hello", a link where `work_items`
   allows one, else the run's title, else "No work item") with what the run is about under
   it, the target where `target` asks for it, how it started (`people`, the names by
   account id, as `ApiaryWeb.People.accounts/1` gives them), the runtime, the Machine or
   pool column, when it started, how long it ran and its denials. Where the table is
   narrow the columns give way in this order: the runtime below 1100 px, the target below
   1000 px, how it started below 900 px, which then shows muted under the work item. Below
-  640 px a row is a card: the id and the workflow, then the state; the work item; when it
-  started and how long it ran; its denials.
+  640 px a row is a card: the number and the workflow, then the state; the work item; when
+  it started and how long it ran; its denials.
   """
   attr :id, :string, required: true
   attr :label, :string, required: true, doc: "the accessible name of the scroll region"
@@ -2176,6 +2188,11 @@ defmodule ApiaryWeb.RunComponents do
   attr :facts, :map, default: nil, doc: "`Apiary.Runs.list_facts/2` of the runs"
   attr :people, :map, default: %{}, doc: "names by account id, for how a run started"
   attr :work_items, :boolean, default: false, doc: "whether a work item is a link to its page"
+
+  attr :names, :map,
+    default: %{},
+    doc: "the workspace's workflow names (Apiary.Stages.workflow_names/1), for a run's kind"
+
   attr :rest, :global
 
   def runs_table(%{facts: %{}} = assigns) do
@@ -2197,8 +2214,8 @@ defmodule ApiaryWeb.RunComponents do
       <table id={@id} class="q-rl q-rl-list" role="table">
         <thead role="rowgroup">
           <tr role="row">
-            <th scope="col" role="columnheader" class="q-rl-st">{gettext("State")}</th>
             <th scope="col" role="columnheader" class="q-rl-rn">{gettext("Run")}</th>
+            <th scope="col" role="columnheader" class="q-rl-st">{gettext("State")}</th>
             <th scope="col" role="columnheader" class="q-rl-wf">{gettext("Workflow")}</th>
             <th scope="col" role="columnheader" class="q-rl-wi">{gettext("Work item")}</th>
             <th :if={@target} scope="col" role="columnheader" class="q-rl-tg">
@@ -2216,8 +2233,8 @@ defmodule ApiaryWeb.RunComponents do
         </thead>
         <tbody :if={@loading} id={"#{@id}-loading"} role="rowgroup">
           <tr :for={n <- 1..10} role="row" class="q-skel-row" aria-hidden="true">
+            <td role="cell"><span class="skeleton q-skel w-8"></span></td>
             <td role="cell"><span class="skeleton q-skel w-3"></span></td>
-            <td role="cell"><span class="skeleton q-skel w-20"></span></td>
             <td role="cell" class="q-rl-wf"><span class="skeleton q-skel w-24"></span></td>
             <td role="cell" class="q-rl-wi">
               <span class={["skeleton q-skel", if(rem(n, 2) == 0, do: "w-56", else: "w-40")]}></span>
@@ -2243,6 +2260,7 @@ defmodule ApiaryWeb.RunComponents do
             run={run}
             facts={Map.get(@facts, run.id, %{})}
             people={@people}
+            names={@names}
             work_items={@work_items}
             target={@target}
             shared={@shared}
@@ -2318,6 +2336,7 @@ defmodule ApiaryWeb.RunComponents do
             target={@target}
             shared={@shared}
             nodes={@nodes}
+            names={@names}
             quiet={MapSet.member?(@quiet_ids, run.id)}
             selected={@selected == Integer.to_string(run.number)}
           />
@@ -2327,18 +2346,21 @@ defmodule ApiaryWeb.RunComponents do
     """
   end
 
-  # What the run is about, one muted line under its title: `about_line/1`, text and never a
+  # What the run is about, one muted line under its title: `about_line/3`, text and never a
   # link, since the title's link covers the row. Below 640 px the line is cut at the
   # screen's width, so it names one subject fewer and keeps its count in sight.
   attr :run, :map, required: true
+  attr :names, :map, required: true
 
   defp row_about(assigns) do
+    %{run: run, names: names} = assigns
+
     assigns =
       assign(assigns,
-        line: about_line(assigns.run),
-        phone: about_line(assigns.run, 1),
-        wide_parts: about_parts(assigns.run, 2),
-        phone_parts: about_parts(assigns.run, 1)
+        line: about_line(run, 2, names),
+        phone: about_line(run, 1, names),
+        wide_parts: about_parts(run, 2, names),
+        phone_parts: about_parts(run, 1, names)
       )
 
     ~H"""
@@ -2354,7 +2376,7 @@ defmodule ApiaryWeb.RunComponents do
     """
   end
 
-  # The parts of `about_line/2` as markup, the kind and each subject isolated.
+  # The parts of `about_line/3` as markup, the kind and each subject isolated.
   attr :parts, :list, required: true
 
   defp about_words(assigns) do
@@ -2367,6 +2389,7 @@ defmodule ApiaryWeb.RunComponents do
   attr :run, :map, required: true
   attr :facts, :map, required: true
   attr :people, :map, required: true
+  attr :names, :map, required: true
   attr :work_items, :boolean, required: true
   attr :target, :boolean, required: true
   attr :shared, :any, required: true
@@ -2374,7 +2397,7 @@ defmodule ApiaryWeb.RunComponents do
   attr :quiet, :boolean, default: false
   attr :selected, :boolean, default: false
 
-  # A row of the runs list (`runs_table/1` with `facts`). The run's id is the link that
+  # A row of the runs list (`runs_table/1` with `facts`). The run's number is the link that
   # covers the row; a work item's link sits above it. A queued run that waits on its model
   # keys has when it starts after its state, "Queued · Starts at 14:00" (`starts`), only
   # while it is queued: the facts are read with the page, and the run changes in place.
@@ -2398,6 +2421,15 @@ defmodule ApiaryWeb.RunComponents do
       data-run={@run.number}
       aria-current={@selected && "true"}
     >
+      <td class="q-rl-rn" role="cell">
+        <.link
+          navigate={run_page(@scope, @run)}
+          class="q-rowlink q-rl-title"
+          aria-label={run_title(@run)}
+        >
+          {@run.number}
+        </.link>
+      </td>
       <td class="q-rl-st" role="cell">
         <.run_mark
           state={Run.shown_state(@run)}
@@ -2409,11 +2441,6 @@ defmodule ApiaryWeb.RunComponents do
           code={if Run.queued?(@run) && @starts, do: "· " <> @starts}
           word
         />
-      </td>
-      <td class="q-rl-rn" role="cell">
-        <.link navigate={run_page(@scope, @run)} class="q-rowlink q-rl-title">
-          {run_title(@run)}
-        </.link>
       </td>
       <td class={["q-rl-wf", is_nil(@workflow) && "q-rl-wf-none"]} role="cell">
         <span :if={@workflow} class="q-rl-wf-name">
@@ -2428,7 +2455,7 @@ defmodule ApiaryWeb.RunComponents do
           work_item={@work_item}
           link={@work_items}
         />
-        <.row_about :if={!@work_item} run={@run} />
+        <.row_about :if={!@work_item} run={@run} names={@names} />
         <span :if={@started_by} class="q-rl-sb-under">{@started_by}</span>
       </td>
       <td :if={@target} class="q-rl-tg" role="cell">
@@ -2613,6 +2640,7 @@ defmodule ApiaryWeb.RunComponents do
   attr :target, :boolean, required: true
   attr :shared, :any, required: true
   attr :nodes, :map, default: nil
+  attr :names, :map, required: true
   attr :quiet, :boolean, default: false
   attr :selected, :boolean, default: false
 
@@ -2646,7 +2674,7 @@ defmodule ApiaryWeb.RunComponents do
           </.link>
           <.run_target :if={@target} class="q-rl-inl" run={@run} shared={@shared} />
         </span>
-        <.row_about run={@run} />
+        <.row_about run={@run} names={@names} />
       </td>
       <td :if={@target} class="q-rl-c3" role="cell">
         <.run_target run={@run} shared={@shared} />

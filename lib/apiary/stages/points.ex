@@ -22,8 +22,8 @@ defmodule Apiary.Stages.Points do
   # a reader who may not decide, the page adds who decides. A round limit's point with
   # the words "pick Accept as it is" has `without_accept`, the fields that replace them
   # where the card shows no Accept as it is, and `open_findings`, the count of open
-  # findings, with which the page writes the fix where the card shows Start and the
-  # entry's name in place of Accept as it is (`start_fix/2`). The page reads
+  # findings, with which the page writes the fix where the card shows the entry's name
+  # in place of Accept as it is (`start_fix/2`). The page reads
   # `ApiaryWeb.WorkItemLive.Workflow.accept?/2` when it shows the point, not when the
   # stage escalates: a process version made current while it is escalated can change which
   # outputs are required. The page also reads the entry's name when it shows the point, so a stored
@@ -103,15 +103,15 @@ defmodule Apiary.Stages.Points do
       )
 
   # start_fix/2 is the fix of a round limit's point with `count` open findings where the
-  # escalation card shows Start and the entry `workflow` in place of Accept as it is, in
-  # the calling process's locale.
+  # escalation card shows the name of the entry `workflow` in place of Accept as it is,
+  # in the calling process's locale.
   @doc false
   @spec start_fix(pos_integer, String.t()) :: String.t()
   def start_fix(count, workflow),
     do:
       ngettext(
-        "Read the open finding, then pick Start %{workflow} or Run another round.",
-        "Read the %{count} open findings, then pick Start %{workflow} or Run another round.",
+        "Read the open finding, then pick %{workflow} or Run another round.",
+        "Read the %{count} open findings, then pick %{workflow} or Run another round.",
         count,
         workflow: workflow
       )

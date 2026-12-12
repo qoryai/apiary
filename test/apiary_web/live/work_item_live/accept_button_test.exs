@@ -1,13 +1,13 @@
 defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
   # The escalation card's accept button on the work item page: where an accept does not
   # take the stage to its gate, the button, its spend dialog and the points whose action
-  # is the button read "Start %{workflow}", with the name in the process of the entry the
-  # accept starts, else its workflow (`Apiary.Stages.status/2`'s `accept_entry`); where
-  # the accept takes the stage to its gate, they read Accept as it is. Each case is
-  # reached through real runs: Build runs plan-the-build, then capture-demo, then a loop
-  # of implement-the-change and review-the-change; Verify runs a loop of
-  # write-acceptance-checks and review-acceptance-checks, then verify-a-ticket, an entry
-  # with the name "Acceptance test run".
+  # is the button read the name of the entry the accept starts: its name in the process,
+  # else its workflow's name (`Apiary.Stages.status/2`'s `accept_entry`); where the accept
+  # takes the stage to its gate, they read Accept as it is. Each case is reached through
+  # real runs: Build runs plan-implementation, then capture-demo, then a loop of
+  # implement-the-change and review-the-change; Verify runs a loop of
+  # write-acceptance-checks and review-acceptance-checks, then verify-implementation, an
+  # entry with the name "Acceptance test run".
   #
   # The fake changes the whole node (`ApiaryWeb.WorkflowFake.install/0`), so the module
   # is not async.
@@ -63,13 +63,13 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
   end
 
   describe "an earlier workflow" do
-    test "1. escalated on plan-the-build: Start capture-demo", %{conn: conn, scope: scope} do
+    test "1. escalated on plan-implementation: capture-demo", %{conn: conn, scope: scope} do
       work_item = case_one!(scope)
       assert Stages.starts_in(work_item, :accept) == {:run, "capture-demo", "Build"}
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      assert line(view, @card) == "Start capture-demo"
+      assert line(view, @card) == "capture-demo"
       refute render(view) =~ @accept
 
       assert texts(view, "#work-item-needs-points li") == [
@@ -78,7 +78,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
              ]
     end
 
-    test "2. the dialog: Start capture-demo? and Start capture-demo; the line is kept",
+    test "2. the dialog: capture-demo? and capture-demo; the line is kept",
          %{conn: conn, scope: scope} do
       work_item = case_one!(scope)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
@@ -88,11 +88,11 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       |> form("#work-item-stage-escalation-form", %{"note" => ""})
       |> render_submit(%{"how" => "accept"})
 
-      assert line(view, "#spend-dialog-title") == "Start capture-demo?"
-      assert line(view, "#spend-dialog-go") == "Start capture-demo"
+      assert line(view, "#spend-dialog-title") == "capture-demo?"
+      assert line(view, "#spend-dialog-go") == "capture-demo"
 
       assert line(view, "#spend-dialog-line") ==
-               "Starts Build: a run of capture-demo on a machine. The run uses model tokens."
+               "Starts Build on a machine: capture-demo. The run uses model tokens."
 
       refute render(view) =~ @accept
 
@@ -113,7 +113,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       |> form("#work-item-stage-escalation-form", %{"note" => ""})
       |> render_submit(%{"how" => "accept"})
 
-      assert line(view, "#spend-dialog-go") == "Start capture-demo"
+      assert line(view, "#spend-dialog-go") == "capture-demo"
 
       # A version with no capture-demo becomes current while the dialog is open.
       document = Processes.current(scope.workspace).document
@@ -133,14 +133,14 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
 
       assert runs(work_item) == before
       assert %Escalation{resolution: nil} = escalation(work_item)
-      assert line(view, @card) == "Start implement-the-change"
+      assert line(view, @card) == "implement-the-change"
     end
 
     test "no dialog: the card named capture-demo, the accept would now start none: nothing changes",
          %{conn: conn, scope: scope} do
       work_item = case_one!(scope)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
-      assert line(view, @card) == "Start capture-demo"
+      assert line(view, @card) == "capture-demo"
 
       # The accept now takes Build to its gate and starts no run, so no dialog opens.
       save_build!(scope, &gate_only/1)
@@ -159,7 +159,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
          %{conn: conn, scope: scope} do
       work_item = case_one!(scope)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
-      assert line(view, @card) == "Start capture-demo"
+      assert line(view, @card) == "capture-demo"
       before = runs(work_item)
 
       # In the current version the accept takes Build to its gate; a trial still starts
@@ -195,7 +195,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       |> form("#work-item-stage-escalation-form", %{"note" => ""})
       |> render_submit(%{"how" => "accept"})
 
-      assert line(view, "#spend-dialog-go") == "Start capture-demo"
+      assert line(view, "#spend-dialog-go") == "capture-demo"
 
       view
       |> form("#spend-dialog-form")
@@ -237,42 +237,42 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       assert has_element?(view, "#work-item-notes", "Any time before the start.")
     end
 
-    test "3. the next entry is a loop: Start implement-the-change, the loop's first workflow",
+    test "3. the next entry is a loop: implement-the-change, the loop's first workflow",
          %{conn: conn, scope: scope} do
       work_item = case_two!(scope)
       assert Stages.starts_in(work_item, :accept) == {:run, "implement-the-change", "Build"}
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      assert line(view, @card) == "Start implement-the-change"
+      assert line(view, @card) == "implement-the-change"
       refute render(view) =~ @accept
 
       assert texts(view, "#work-item-needs-points li") == [
                "The preview's booking site has no courts, so the demo shows an empty week."
              ]
 
-      assert_dialog(view, "Start implement-the-change", "Build", "implement-the-change")
+      assert_dialog(view, "implement-the-change", "Build", "implement-the-change")
     end
 
-    test "4. the next entry has a name: Start Acceptance test run, in the button and the fix",
+    test "4. the next entry has a name: Acceptance test run, in the button and the fix",
          %{conn: conn, scope: scope} do
       work_item = case_three!(scope)
-      assert Stages.starts_in(work_item, :accept) == {:run, "verify-a-ticket", "Verify"}
+      assert Stages.starts_in(work_item, :accept) == {:run, "verify-implementation", "Verify"}
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      assert line(view, @card) == "Start Acceptance test run"
+      assert line(view, @card) == "Acceptance test run"
       refute render(view) =~ @accept
 
       assert texts(view, "#work-item-needs-points li") == [
                "2 of 2 rounds ran, and 2 review findings are still open. Check ac-2 books a " <>
                  "doubles game but does not check that four players are named. Check ac-4 " <>
                  "runs on a weekday only, and the club opens doubles slots at weekends. Read " <>
-                 "the 2 open findings, then pick Start Acceptance test run or Run another round."
+                 "the 2 open findings, then pick Acceptance test run or Run another round."
              ]
 
       # The dialog line has the stage and the workflow the run starts.
-      assert_dialog(view, "Start Acceptance test run", "Verify", "verify-a-ticket")
+      assert_dialog(view, "Acceptance test run", "Verify", "verify-implementation")
     end
 
     test "4, a point stored with no count of open findings: the fix ends with Run another round",
@@ -290,21 +290,21 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      assert line(view, @card) == "Start Acceptance test run"
+      assert line(view, @card) == "Acceptance test run"
       refute render(view) =~ @accept
 
       assert [text] = texts(view, "#work-item-needs-points li")
       assert text =~ ~r/ Read the 2 open findings, then pick Run another round\.$/
     end
 
-    test "8. a return limit on capture-demo: the action is Start implement-the-change",
+    test "8. a return limit on capture-demo: the action is implement-the-change",
          %{conn: conn, scope: scope} do
       work_item = case_return_limit!(scope)
       assert %Escalation{cause: :return_limit} = escalation(work_item)
 
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      assert line(view, @card) == "Start implement-the-change"
+      assert line(view, @card) == "implement-the-change"
       assert has_element?(view, "#work-item-stage-escalation-move", "Move back")
       refute render(view) =~ @accept
 
@@ -313,7 +313,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
                "The spec does not say who gets the court when two members wait for it."
              ]
 
-      assert_dialog(view, "Start implement-the-change", "Build", "implement-the-change")
+      assert_dialog(view, "implement-the-change", "Build", "implement-the-change")
     end
   end
 
@@ -391,7 +391,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       assert line(view, "#work-item-needs #work-item-stage-escalation-another") ==
                "Run another round"
 
-      assert line(view, @card) == "Start capture-demo"
+      assert line(view, @card) == "capture-demo"
       refute has_element?(view, "#{@card}.btn-primary")
 
       # The point ends with its sentence, and the card leaves the count of points to the
@@ -414,7 +414,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert filled(view) == ["work-item-stage-escalation-accept"]
-      assert line(view, @card) == "Start Acceptance test run"
+      assert line(view, @card) == "Acceptance test run"
       refute has_element?(view, "#work-item-stage-escalation-another.btn-primary")
     end
 
@@ -457,14 +457,14 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
     assert line(view, "#spend-dialog-go") == label
 
     assert line(view, "#spend-dialog-line") ==
-             "Starts #{stage}: a run of #{workflow} on a machine. The run uses model tokens."
+             "Starts #{stage} on a machine: #{workflow}. The run uses model tokens."
 
     refute render(view) =~ @accept
   end
 
   ## The cases, reached through real runs
 
-  # 1. Build escalated on plan-the-build, which stored a build plan; next: capture-demo.
+  # 1. Build escalated on plan-implementation, which stored a build plan; next: capture-demo.
   defp case_one!(scope) do
     scope
     |> at_build!()
@@ -483,7 +483,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
     |> escalated!()
   end
 
-  # 2. Build escalated on capture-demo; plan-the-build passed; next: the loop.
+  # 2. Build escalated on capture-demo; plan-implementation passed; next: the loop.
   defp case_two!(scope) do
     scope
     |> at_build!()
@@ -501,7 +501,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
   end
 
   # 3. Build passes and is approved; Verify's loop reaches its round limit with two open
-  # findings; next: verify-a-ticket, the entry "Acceptance test run".
+  # findings; next: verify-implementation, the entry "Acceptance test run".
   defp case_three!(scope) do
     work_item = scope |> at_build!() |> build_passes!()
     {:ok, _at_verify} = Stages.approve(scope, reload(work_item), nil, expect_stage: @build)
@@ -677,7 +677,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
           Map.merge(stage, %{
             "inputs" => [%{"type" => "spec", "required" => false}],
             "sequence" => [
-              %{"workflow" => "plan-the-build"},
+              %{"workflow" => "plan-implementation"},
               %{"workflow" => "capture-demo", "return" => %{"stage" => @shape, "limit" => 1}},
               loop(["implement-the-change", "review-the-change"])
             ],
@@ -693,7 +693,7 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
             "inputs" => [%{"type" => "build-report", "required" => false}],
             "sequence" => [
               loop(["write-acceptance-checks", "review-acceptance-checks"]),
-              %{"workflow" => "verify-a-ticket", "name" => "Acceptance test run"}
+              %{"workflow" => "verify-implementation", "name" => "Acceptance test run"}
             ],
             "outputs" => [
               %{"type" => "acceptance-checks", "required" => false},
@@ -735,12 +735,12 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
     version
   end
 
-  # Build runs plan-the-build only and needs no build report: an accept of its escalation
-  # takes it to its gate.
+  # Build runs plan-implementation only and needs no build report: an accept of its
+  # escalation takes it to its gate.
   defp gate_only(build) do
     %{
       build
-      | "sequence" => [%{"workflow" => "plan-the-build"}],
+      | "sequence" => [%{"workflow" => "plan-implementation"}],
         "outputs" => [%{"type" => "build-plan", "required" => false}]
     }
   end

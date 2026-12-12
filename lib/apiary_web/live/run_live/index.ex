@@ -345,6 +345,7 @@ defmodule ApiaryWeb.RunLive.Index do
                   nodes={@nodes}
                   target={targets?(@listing, @facts)}
                   facts={@facts}
+                  names={@names}
                   people={@people}
                   work_items={@work_items}
                   phx-hook="RunList"
@@ -715,6 +716,7 @@ defmodule ApiaryWeb.RunLive.Index do
        shared: MapSet.new(),
        nodes: nil,
        facts: %{},
+       names: %{},
        people: %{},
        workspace_runs: nil,
        new_ids: MapSet.new(),
@@ -960,6 +962,7 @@ defmodule ApiaryWeb.RunLive.Index do
          shared: loaded.shared,
          nodes: loaded.nodes,
          facts: loaded.facts,
+         names: loaded.names,
          people: loaded.people,
          workspace_runs: loaded.workspace_runs,
          loaded_at: loaded.at,
@@ -1159,7 +1162,9 @@ defmodule ApiaryWeb.RunLive.Index do
         ApiaryWeb.Lingo.with_locale(scope, fn ->
           now = DateTime.utc_now()
           listing = Runs.page_runs(scope, filters, now)
-          facts = scope |> Runs.list_facts(listing.runs) |> with_starts(listing.runs, now)
+          # The workflow names, read once for the page's runs: their workflow and their kind.
+          names = Apiary.Stages.workflow_names(scope.workspace)
+          facts = scope |> Runs.list_facts(listing.runs, names) |> with_starts(listing.runs, now)
 
           %{
             filters: filters,
@@ -1171,6 +1176,7 @@ defmodule ApiaryWeb.RunLive.Index do
             shared: Runs.shared_paths(scope),
             nodes: nodes_of(scope, listing.runs),
             facts: facts,
+            names: names,
             people: people_of(facts),
             workspace_runs: if(listing.total == 0, do: Runs.count_runs(scope))
           }

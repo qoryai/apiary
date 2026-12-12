@@ -96,6 +96,9 @@ defmodule Apiary.Processes.HarnessUpdate do
     * `levels`: the access level each workflow of the template's stack declares at
       `commit`, by name; for a harness repository, a second read of the source at that
       commit, none where that read fails;
+    * `names`: the name each workflow gives, by id: the workspace's
+      (Apiary.Stages.workflow_names/1), and for the Qory harness those of the
+      template's stack at `commit` over them;
     * `refused`: the errors of `Apiary.Processes.validate/3` with `levels` and the
       workspace's model choices (`Apiary.Processes.workspace_models/2`) for a stage with
       `shared_run: true` whose workflows would run with access levels that one run
@@ -117,6 +120,7 @@ defmodule Apiary.Processes.HarnessUpdate do
           template: map,
           artifact_types: [map] | nil,
           levels: %{String.t() => :read | :write_no_push | :write},
+          names: %{String.t() => String.t()},
           refused: [Processes.error()]
         }
 
@@ -462,6 +466,7 @@ defmodule Apiary.Processes.HarnessUpdate do
 
     %{
       levels: levels,
+      names: names(workspace, source, commit, template),
       refused:
         refused(workspace, template.process, levels) ++
           type_settings_refused(workspace, template),
@@ -516,6 +521,16 @@ defmodule Apiary.Processes.HarnessUpdate do
 
   defp levels(workspace, :repository, _commit, _template),
     do: Processes.declared_access(workspace)
+
+  defp names(workspace, :qory, commit, template),
+    do:
+      Map.merge(
+        Apiary.Stages.workflow_names(workspace),
+        Qory.workflow_names(commit, Map.get(template, :stack))
+      )
+
+  defp names(workspace, :repository, _commit, _template),
+    do: Apiary.Stages.workflow_names(workspace)
 
   # The errors of a stage with `shared_run: true` whose workflows would run with different
   # access under `levels`, or whose model choices in the workspace do not fit one run, as a

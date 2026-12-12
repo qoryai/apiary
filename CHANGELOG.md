@@ -645,7 +645,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   records the track as a move at that gate, so `Stages.track/1` stays the only reader of the
   track, and enters the stage after that gate: the runner passes over each stage that does
   not run on the new track and starts the first one that does. Its dialog names the run it
-  starts. The card then offers only the switches, Run another round and Close: Accept as it
+  starts. The card then offers only the switches and Run another round: Accept as it
   is and Move back are refused (`Stages.resolve_escalation/5`, `:invalid`). A track that the
   gate does not offer, or the track the work item is on, is refused and nothing is written.
   A work item on the gate's first track, or on none, keeps the card as it was. The
@@ -2382,7 +2382,17 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+- The runs list's first column is Run, the run's number alone ("29"), before State.
+
 <!-- feature: workflow_model -->
+- Every screen shows a workflow by the name its harness gives it, in `name` of its
+  entry in `qory-stack.yaml`, where it showed the workflow's id. A workflow the harness
+  does not name, or whose name is not read yet, shows its id. The accept button of an
+  escalation reads the entry's name, such as **Record demos**, where it read **Start** and
+  the workflow.
+- The card of a stage that waits for a person has two controls: Accept as it is or the
+  name of the workflow it starts, and one Move back, a menu of the earlier stages. Close
+  work item… is in the work item's More menu.
 - A member who cannot edit a workspace's process sees the editor's stage panel on
   Workspace settings › Workflows, with the same boxes, rows, folds and values, every field
   disabled and no button that changes anything, where the member saw a separate panel
@@ -2941,14 +2951,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   "round 1" for a run with no loop. Inside it, one row for each session in the order it
   ran: its workflow, "round 2" for a session in a loop, and "passed", "did not pass" or
   "ended without a verdict"; a session that runs reads "running · started …". The latest
-  run's fold is open, earlier ones closed. The row of capture-demos reads how many demo
-  videos and pictures the session wrote, such as "recorded 2 demo videos and 3 pictures":
-  a demo video counts once and a picture counts each file. A workflow entry that the runner
-  passed over has no row and does not count as one of the run's workflows. A
-  session that reported failed or cancelled reads that state. The run's line and its rows
-  show the state of a run that stopped in lower case, like "passed": failed, lost,
-  cancelled, paused or "time limit reached". The Ticket tab and the Thread show the run as
-  before.
+  run's fold is open, earlier ones closed. The row of a session that did not fail, in a
+  run that did not stop, reads how many demo videos and pictures it wrote, such as
+  "recorded 2 demo videos and 3 pictures": a demo video counts once and a picture counts
+  each file. A workflow entry that the runner passed over has no row and does not count as
+  one of the run's workflows. A session that reported failed or cancelled reads that
+  state. The run's line and its rows show the state of a run that stopped in lower case,
+  like "passed": failed, lost, cancelled, paused or "time limit reached". The Ticket tab
+  and the Thread show the run as before.
 - In the list of a work item's outputs and on an artifact's page, a version that a run of a
   stage with `shared_run: true` wrote shows the round of the session that wrote it, "Run 3 ·
   round 2", and "Run 3 · round 1" for a run of a stage with no loop. In a stage with a
@@ -3941,6 +3951,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
+- The runs list's Work item column no longer shrinks to an empty cell beside a long
+  target or workflow, with its header over the next one.
+
 <!-- feature: factory, secrets -->
 - A run whose model provider refuses its sign-in stops, and the run that continues it
   starts only after the sign-in is renewed. Until then it starts on another free key, or
@@ -3970,9 +3983,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - In a loop, a run of Explore whose take in has a proposal, or that pushes `passed`,
   leaves the loop, as `passed` from any other workflow does. Before, Explore in a loop
   ran every round and then escalated at the round limit.
-- When a stage waits for you after an escalation, its **Start** button shows what the
-  accept starts, also when the work item's last run used a trial version. An accept
-  changes nothing and shows the card again where the stage or the process version
+- When a stage waits for you after an escalation, its accept button shows the name of the
+  workflow the accept starts, also when the work item's last run used a trial version. An
+  accept changes nothing and shows the card again where the stage or the process version
   changed since the card was drawn.
 <!-- /feature -->
 - The run diagnostics of a paused run match the diagnostics contract, copied at
@@ -4480,6 +4493,20 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   work item is in its workspace's current process version. A nullable column
   `stage_workflow`, the workflow the work item is at in its stage, is filled from the
   version it had. Rolled back, every work item is in the current version.
+- `workspaces` and `stacks` (20261212120000): nullable columns `declared_names`, the name
+  of each workflow the harness lists, and `workflow_name`, the name of the workflow saved
+  on the Harness page. They change no row; each is filled at the next read of the
+  harness or save. Rolled back, the columns are dropped.
+- `dispatch_runs`, `run_harnesses`, `shared_run_sessions`, `session_records`,
+  `work_items`, `artifact_versions`, `stage_skips`, `runs`, `events`, `stacks`,
+  `model_choices`, `time_limits`, `workspaces`, `process_versions`,
+  `type_template_versions`, `audit_entries` and `work_item_events` (20261212130000):
+  the 14 renamed workflows of the software stack get their new ids, for example
+  `explore-a-ticket` becomes `analyze-request`, in columns, arrays, JSON keys (also of
+  `workspaces.declared_names`) and the `workflow` values of
+  process documents. It changes only those ids. Where a place has
+  a stack, a model choice or a time limit for both the old and the new id, the row for
+  the old id is deleted. Rolled back, the old ids are written back.
 <!-- /feature -->
 - `model_key_logins` (20261210150000): a nullable column `renewal_asked_at`, when a
   run's gateway first asked to renew the sign-in after its provider returned 401. Nil

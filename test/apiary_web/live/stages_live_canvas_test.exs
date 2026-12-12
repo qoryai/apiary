@@ -275,7 +275,7 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
                      returns: [nil, "Returns to this stage, from the start, at most 1 time"],
                      spoken_returns: [
                        nil,
-                       "verify-a-ticket returns to this stage, from the start, at most 1 time"
+                       "verify-a-ticket: returns to this stage, from the start, at most 1 time"
                      ]
                    }
                  ]
@@ -284,7 +284,7 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
 
       assert verify.label =~
                "Verify. a loop of capture-demos, verify-a-ticket, at most 3 rounds. " <>
-                 "verify-a-ticket returns to this stage, from the start, at most 1 time. "
+                 "verify-a-ticket: returns to this stage, from the start, at most 1 time. "
 
       # With a return on both workflows, the label names the workflow of each; the lines
       # under the workflows do not.
@@ -309,8 +309,8 @@ defmodule ApiaryWeb.StagesLive.CanvasTest do
 
       assert both.label =~
                "Verify. a loop of capture-demos, verify-a-ticket, at most 3 rounds. " <>
-                 "capture-demos returns to this stage, from the start, at most 1 time. " <>
-                 "verify-a-ticket returns to this stage, from the start, at most 2 times. "
+                 "capture-demos: returns to this stage, from the start, at most 1 time. " <>
+                 "verify-a-ticket: returns to this stage, from the start, at most 2 times. "
 
       # A loop with no return, and one whose key is to another stage, which a save
       # refuses, have no line.

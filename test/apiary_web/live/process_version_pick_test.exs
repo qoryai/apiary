@@ -82,7 +82,7 @@ defmodule ApiaryWeb.ProcessVersionPickTest do
 
     assert has_element?(view, "#{@field} option[selected]", "Current")
     assert has_element?(view, "#{@field} option", "Trial #{trial.number}")
-    assert has_element?(view, "#spend-dialog-line", "explore-a-ticket")
+    assert has_element?(view, "#spend-dialog-line", "Analyze request")
 
     pick(view, @dialog, "#{trial.number}")
     assert has_element?(view, "#{@field} option[selected]", "Trial #{trial.number}")

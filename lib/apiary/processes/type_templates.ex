@@ -184,6 +184,20 @@ defmodule Apiary.Processes.TypeTemplates do
   def workflows, do: Processes.qory_workflows(Qory.current())
 
   @doc """
+  workflow_names/0 is the name each workflow of `workflows/0` gives in the Qory harness, by
+  id (Apiary.Harnesses.Qory.workflow_names/2).
+  """
+  @spec workflow_names() :: %{String.t() => String.t()}
+  def workflow_names do
+    commit = Qory.current()
+
+    case Qory.template(commit) do
+      %{stack: stack} -> Qory.workflow_names(commit, stack)
+      nil -> %{}
+    end
+  end
+
+  @doc """
   artifact_types/0 is the standard artifact types, each with its base view. A template's
   custom types are in `artifact_types/1`.
   """

@@ -43,22 +43,24 @@ defmodule ApiaryWeb.StagesLive.Words do
   # condition skips has no lane. A stage before any such gate has one lane, with `tracks`
   # nil, of the steps that run while no track is chosen.
   #
-  # A step is a workflow, with `returns`, the line of its return to an earlier stage, where
-  # it has one; or a loop, with its label, its workflows and their returns
-  # (`put_loop_returns/3`). Text only. Only a condition on
+  # A step is a workflow, by its id (`workflow`) and, where it differs, its name in
+  # `names` (`name`, `Apiary.Stages.workflow_name/2`), with `returns`, the line of its
+  # return to an earlier stage, where it has one; or a loop, with its label, its
+  # workflows' ids, their names where one differs (`names`) and their returns
+  # (`put_loop_returns/4`). Text only. Only a condition on
   # a track decides a lane's steps, as `Apiary.Stages.Runner.unmet/3` reads it: a step with
   # a condition on an input is in every lane.
   @doc false
-  def card_lanes(stage, doc) do
+  def card_lanes(stage, doc, names \\ %{}) do
     case offered_before(doc, stage["id"]) do
       [] ->
-        [%{tracks: nil, sequence: steps(stage, doc, nil)}]
+        [%{tracks: nil, sequence: steps(stage, doc, nil, names)}]
 
       offered ->
         offered
         |> Enum.filter(&on_track?(stage, &1))
         |> Enum.reduce([], fn id, lanes ->
-          steps = steps(stage, doc, id)
+          steps = steps(stage, doc, id, names)
 
           case Enum.find_index(lanes, fn {_ids, other} -> other == steps end) do
             nil -> lanes ++ [{[id], steps}]
@@ -76,16 +78,16 @@ defmodule ApiaryWeb.StagesLive.Words do
 
   # The steps of `stage` that run on the track `track`, nil for none chosen. A loop with no
   # workflow on the track is no step.
-  defp steps(stage, doc, track) do
+  defp steps(stage, doc, track, names) do
     for entry <- stage["sequence"] || [],
         on_track?(entry, track),
-        step = step(entry, stage, doc, track),
+        step = step(entry, stage, doc, track, names),
         do: step
   end
 
   # An entry with a "key", as a work item's Executions tab sets it, keeps it: a step's
   # `key`, and a loop's `keys`, one for each of its workflows.
-  defp step(%{"loop" => %{"rounds" => rounds, "body" => body}}, stage, _doc, track) do
+  defp step(%{"loop" => %{"rounds" => rounds, "body" => body}}, stage, _doc, track, names) do
     case for(entry <- body, on_track?(entry, track), do: entry) do
       [] ->
         nil
@@ -98,16 +100,31 @@ defmodule ApiaryWeb.StagesLive.Words do
             ),
           workflows: Enum.map(entries, &to_string(&1["workflow"]))
         }
-        |> put_loop_returns(entries, stage)
+        |> put_names(Enum.map(entries, &workflow_name(names, &1)))
+        |> put_loop_returns(entries, stage, names)
         |> put_keys(entries)
     end
   end
 
-  defp step(entry, stage, doc, _track) do
+  defp step(entry, stage, doc, _track, names) do
     %{workflow: to_string(entry["workflow"])}
+    |> put_names([workflow_name(names, entry)])
     |> put_returns(earlier_return(entry, stage, doc))
     |> put_key(entry["key"])
   end
+
+  # A step's names, `name` of a workflow and `names` of a loop's, only where one differs
+  # from its id: the card shows the id where there is none.
+  defp put_names(%{workflow: id} = step, [name]) when name != id, do: Map.put(step, :name, name)
+
+  defp put_names(%{workflows: ids} = step, names) when names != ids,
+    do: Map.put(step, :names, names)
+
+  defp put_names(step, _names), do: step
+
+  # The name of an entry's workflow in `names`, else its id.
+  defp workflow_name(names, entry),
+    do: Apiary.Stages.workflow_name(names, to_string(entry["workflow"]))
 
   defp put_key(map, key) when is_binary(key), do: Map.put(map, :key, key)
   defp put_key(map, _key), do: map
@@ -134,7 +151,7 @@ defmodule ApiaryWeb.StagesLive.Words do
   # to another stage has no line: the editor shows it as an error. With `returns` comes
   # `spoken_returns`, the same lines as the card's label reads them, each a sentence that
   # names its workflow: under a workflow the line needs no name, in the label it does.
-  defp put_loop_returns(map, entries, stage) do
+  defp put_loop_returns(map, entries, stage, names) do
     limits =
       for entry <- entries do
         case entry["return"] do
@@ -148,10 +165,10 @@ defmodule ApiaryWeb.StagesLive.Words do
         for {entry, limit} <- Enum.zip(entries, limits) do
           limit &&
             ngettext(
-              "%{workflow} returns to this stage, from the start, at most %{count} time",
-              "%{workflow} returns to this stage, from the start, at most %{count} times",
+              "%{workflow}: returns to this stage, from the start, at most %{count} time",
+              "%{workflow}: returns to this stage, from the start, at most %{count} times",
               limit,
-              workflow: to_string(entry["workflow"])
+              workflow: workflow_name(names, entry)
             )
         end
 
@@ -249,18 +266,19 @@ defmodule ApiaryWeb.StagesLive.Words do
 
   def condition(_item, _doc, _stage_id, _kind), do: nil
 
-  # The lane of `stage` for a work item on the track `track` (an id), as `card_lanes/2` has
-  # it with `tracks` nil: the steps that run on that track, or for a stage before any gate
+  # The lane of `stage` for a work item on the track `track` (an id), as `card_lanes/3` has
+  # it with `tracks` nil, its workflows named in `names`: the steps that run on that track, or for a stage before any gate
   # that offers tracks, those that run while no track is chosen; nil where the stage's
   # condition skips the track.
   @doc false
-  def card_lane(stage, doc, track) do
+  def card_lane(stage, doc, track, names \\ %{}) do
     case offered_before(doc, stage["id"]) do
       [] ->
-        %{tracks: nil, sequence: steps(stage, doc, nil)}
+        %{tracks: nil, sequence: steps(stage, doc, nil, names)}
 
       _offered ->
-        if on_track?(stage, track), do: %{tracks: nil, sequence: steps(stage, doc, track)}
+        if on_track?(stage, track),
+          do: %{tracks: nil, sequence: steps(stage, doc, track, names)}
     end
   end
 
@@ -292,7 +310,7 @@ defmodule ApiaryWeb.StagesLive.Words do
   # its handover line, its description, each lane with its tracks, workflows, loops and returns, its gate and
   # the tracks it offers, each in full. A card with no workflow on any lane reads "No
   # workflow" once, as it shows it. `lanes` are the card's lanes where the page drew others
-  # than `card_lanes/2`'s, such as a work item's track alone; nil for those.
+  # than `card_lanes/3`'s, such as a work item's track alone; nil for those.
   @doc false
   def card_label(stage, people, doc \\ nil, lanes \\ nil) do
     lanes = lanes || card_lanes(stage, doc)
@@ -358,17 +376,17 @@ defmodule ApiaryWeb.StagesLive.Words do
     Enum.map_join(steps, ". ", fn
       # The loop with its rounds, then the return of each of its workflows, each a sentence
       # that names its workflow (`spoken_returns`).
-      %{loop: loop, workflows: names} = step ->
+      %{loop: loop, workflows: ids} = step ->
         text =
           gettext("a loop of %{workflows}, %{rounds}",
-            workflows: Enum.join(names, ", "),
+            workflows: Enum.join(Map.get(step, :names) || ids, ", "),
             rounds: loop
           )
 
         Enum.join([text | Enum.filter(Map.get(step, :spoken_returns) || [], & &1)], ". ")
 
-      %{workflow: name} = step ->
-        with_returns(name, step)
+      %{workflow: id} = step ->
+        with_returns(Map.get(step, :name) || id, step)
     end)
   end
 
@@ -407,22 +425,27 @@ defmodule ApiaryWeb.StagesLive.Words do
   # The workflows the harness listed at its last read (`Apiary.Processes.declared_snapshot/1`),
   # with the time of that read; before the first read, that it has not been read. The
   # Qory harness is never read: `qory`, the workflows of its stack, with no time. A stack
-  # with none, `core`, reads as any harness that listed none.
+  # with none, `core`, reads as any harness that listed none. Each workflow reads as its
+  # name in `names` (`Apiary.Stages.workflow_name/2`).
   @doc false
-  def workflows_line(_snapshot, [_ | _] = qory),
-    do: gettext("The Qory harness's workflows: %{names}.", names: Enum.join(qory, ", "))
+  def workflows_line(snapshot, qory, names \\ %{})
 
-  def workflows_line(%{names: [], read_at: at}, _qory),
+  def workflows_line(_snapshot, [_ | _] = qory, names),
+    do: gettext("The Qory harness's workflows: %{names}.", names: joined(qory, names))
+
+  def workflows_line(%{names: [], read_at: at}, _qory, _names),
     do: gettext("The harness listed no workflows %{time}.", time: read_time(at))
 
-  def workflows_line(%{names: names, read_at: at}, _qory),
+  def workflows_line(%{names: ids, read_at: at}, _qory, names),
     do:
       gettext("Workflows the harness listed %{time}: %{names}.",
         time: read_time(at),
-        names: Enum.join(names, ", ")
+        names: joined(ids, names)
       )
 
-  def workflows_line(nil, _qory), do: not_read()
+  def workflows_line(nil, _qory, _names), do: not_read()
+
+  defp joined(ids, names), do: Enum.map_join(ids, ", ", &Apiary.Stages.workflow_name(names, &1))
 
   # Before the first read of the harness: the canvas shows no marks, and no stage waits
   # for a workflow.
@@ -632,37 +655,42 @@ defmodule ApiaryWeb.StagesLive.Words do
       )
 
   # Why a save was refused: `:forbidden`, or an error of `Apiary.Processes.validate/1`,
-  # `%{path, error, detail}`, with the place in the document as JSV writes it.
+  # `%{path, error, detail}`, with the place in the document as JSV writes it. A workflow
+  # reads as its name in `names` (`Apiary.Stages.workflow_name/2`).
   @doc false
-  def refusal(:forbidden, _doc), do: gettext("Only owners and admins can change the stages.")
+  def refusal(error, doc, names \\ %{})
 
-  def refusal(%{error: :unchanged}, _doc),
+  def refusal(:forbidden, _doc, _names),
+    do: gettext("Only owners and admins can change the stages.")
+
+  def refusal(%{error: :unchanged}, _doc, _names),
     do: gettext("Nothing to save: the stages are the same as in the version you started from.")
 
-  def refusal(%{error: :too_large}, _doc),
+  def refusal(%{error: :too_large}, _doc, _names),
     do: gettext("The process is too large to save. Remove stages or entries, then save again.")
 
   # A type's process lists no people (`Apiary.Processes.TypeTemplates.save/4`).
-  def refusal(%{error: :named_approvers}, _doc),
+  def refusal(%{error: :named_approvers}, _doc, _names),
     do:
       gettext(
         "A workspace type has no members to name. Choose \"A person approves before the work item moves on.\""
       )
 
-  def refusal(%{error: :duplicate_stage_id}, _doc),
+  def refusal(%{error: :duplicate_stage_id}, _doc, _names),
     do: gettext("Two stages have the same id. Reload the page, then make the change again.")
 
   # A condition that no earlier stage can meet, in `when` or `unless` on a stage, an input,
   # a loop or a workflow entry, or in `when` on an output, at a place such as
   # `#/stages/1/sequence/0/loop/body/1/when/input` or `#/stages/2/unless/track`.
-  def refusal(%{error: :condition_input, path: path, detail: type}, doc) when is_binary(path) do
+  def refusal(%{error: :condition_input, path: path, detail: type}, doc, names)
+      when is_binary(path) do
     {stage, _field} = place(path, doc)
 
     case condition_subject(doc, path) do
       {:workflow, workflow} ->
         gettext(
           "Remove the condition on %{workflow} in %{stage}, or add an earlier stage that makes %{type}.",
-          workflow: workflow,
+          workflow: Apiary.Stages.workflow_name(names, workflow),
           stage: stage,
           type: type
         )
@@ -705,22 +733,23 @@ defmodule ApiaryWeb.StagesLive.Words do
   end
 
   # `changed: true` in a condition on an item that is no workflow entry.
-  def refusal(%{error: :condition_changed_entry_only}, _doc),
+  def refusal(%{error: :condition_changed_entry_only}, _doc, _names),
     do:
       gettext("Move `changed: true` to a workflow entry: only an entry has runs to compare with.")
 
   # `{feedback: new}` in a condition on an item that is no workflow entry.
-  def refusal(%{error: :condition_feedback_entry_only}, _doc),
+  def refusal(%{error: :condition_feedback_entry_only}, _doc, _names),
     do: gettext("Move `feedback: new` to a workflow entry: only an entry starts a run.")
 
-  def refusal(%{error: :condition_track, path: path, detail: track}, doc) when is_binary(path) do
+  def refusal(%{error: :condition_track, path: path, detail: track}, doc, names)
+      when is_binary(path) do
     {stage, _field} = place(path, doc)
 
     case condition_subject(doc, path) do
       {:workflow, workflow} ->
         gettext(
           "Remove the condition on %{workflow} in %{stage}, or let an earlier stage offer the track %{track} at its gate.",
-          workflow: workflow,
+          workflow: Apiary.Stages.workflow_name(names, workflow),
           stage: stage,
           track: track
         )
@@ -755,14 +784,14 @@ defmodule ApiaryWeb.StagesLive.Words do
   end
 
   # A stage, an input, a loop or a workflow entry with both `when` and `unless`, at its place.
-  def refusal(%{error: :condition_both, path: path}, doc) when is_binary(path) do
+  def refusal(%{error: :condition_both, path: path}, doc, names) when is_binary(path) do
     {stage, _field} = place(path, doc)
 
     case condition_subject(doc, path) do
       {:workflow, workflow} ->
         gettext(
           "Keep one condition on %{workflow} in %{stage}: remove its when or its unless.",
-          workflow: workflow,
+          workflow: Apiary.Stages.workflow_name(names, workflow),
           stage: stage
         )
 
@@ -788,11 +817,11 @@ defmodule ApiaryWeb.StagesLive.Words do
     end
   end
 
-  def refusal(%{error: :duplicate_track_id, detail: track}, _doc),
+  def refusal(%{error: :duplicate_track_id, detail: track}, _doc, _names),
     do: gettext("Give each track a different id. Two tracks have the id %{track}.", track: track)
 
   # A gate that offers a track id the process does not declare in its `tracks`.
-  def refusal(%{error: :gate_track, path: path, detail: track}, doc) do
+  def refusal(%{error: :gate_track, path: path, detail: track}, doc, _names) do
     {stage, _field} = place(path, doc)
 
     gettext(
@@ -807,12 +836,13 @@ defmodule ApiaryWeb.StagesLive.Words do
   # (`Apiary.Processes.shared_models/3`).
   def refusal(
         %{error: :model_choice_missing, detail: {_kind, workflow, runtime, provider}},
-        _doc
+        _doc,
+        names
       ),
       do:
         gettext(
-          "Choose a model for workflow %{workflow}. Without one it runs on %{runtime}, and this stage's runs can start on %{provider}, which %{runtime} cannot use.",
-          workflow: workflow,
+          "Choose a model for %{workflow}. Without one, it runs on %{runtime}, and this stage's runs can start on %{provider}, which %{runtime} cannot use.",
+          workflow: Apiary.Stages.workflow_name(names, workflow),
           runtime: runtime,
           provider: provider
         )
@@ -821,21 +851,22 @@ defmodule ApiaryWeb.StagesLive.Words do
   # run (`Apiary.Processes.shared_models/3`): the first workflow has no model choice and
   # runs on the machine's local model provider credential; its provider has no model key;
   # or its runtime uses another API of the provider that an earlier workflow uses.
-  def refusal(%{error: :session_key_missing, detail: {_kind, :machine, first}}, _doc),
+  def refusal(%{error: :session_key_missing, detail: {_kind, :machine, first}}, _doc, names),
     do:
       gettext(
-        "Choose a model for workflow %{first}, or remove the model choices of the later workflows. Without a model, %{first} runs on the machine's local model provider credential, so later workflows get no model provider credential.",
-        first: first
+        "Choose a model for %{first}, or remove the model choices of the later workflows. Without a model, %{first} runs on the machine's local model provider credential, so later workflows get no model provider credential.",
+        first: Apiary.Stages.workflow_name(names, first)
       )
 
   def refusal(
         %{error: :session_key_missing, detail: {_kind, :no_key, workflow, provider}},
-        _doc
+        _doc,
+        names
       ),
       do:
         gettext(
-          "Add a model key to %{provider}, or choose a model of another provider for workflow %{workflow}. %{provider} has no model key.",
-          workflow: workflow,
+          "Add a model key to %{provider}, or choose a model of another provider for %{workflow}. %{provider} has no model key.",
+          workflow: Apiary.Stages.workflow_name(names, workflow),
           provider: provider
         )
 
@@ -844,19 +875,20 @@ defmodule ApiaryWeb.StagesLive.Words do
           error: :session_key_missing,
           detail: {_kind, :other_api, workflow, api, provider, earlier}
         },
-        _doc
+        _doc,
+        names
       ),
       do:
         gettext(
-          "Choose a model for workflow %{workflow} that uses the %{api} API of %{provider}, as workflow %{earlier} does, or a model of another provider. One run uses one API of each provider.",
-          workflow: workflow,
+          "Choose a model for %{workflow} that uses the %{api} API of %{provider}, as %{earlier} does, or a model of another provider. One run uses one API of each provider.",
+          workflow: Apiary.Stages.workflow_name(names, workflow),
           api: api,
           provider: provider,
-          earlier: earlier
+          earlier: Apiary.Stages.workflow_name(names, earlier)
         )
 
   # A stage with `shared_run: true` whose workflows use more than 6 model providers.
-  def refusal(%{error: :too_many_providers, detail: {_kind, count, providers}}, _doc),
+  def refusal(%{error: :too_many_providers, detail: {_kind, count, providers}}, _doc, _names),
     do:
       gettext(
         "Use at most 6 model providers in one stage. Its workflows use %{count}: %{providers}.",
@@ -868,14 +900,14 @@ defmodule ApiaryWeb.StagesLive.Words do
   # one run cannot have, or whose machine type differs from the stage's first entry
   # (`Apiary.Processes.validate/2`); where the harness's level for a workflow lowers its
   # entry's, that workflow, its level, and the level another workflow runs with.
-  def refusal(%{error: :shared_run_differs, path: path, detail: kind}, doc) do
+  def refusal(%{error: :shared_run_differs, path: path, detail: kind}, doc, names) do
     {stage, _field} = place(path, doc)
 
     case kind do
       {:access, workflow, level, other} ->
         gettext(
           "Move %{workflow} to a separate stage in Workspace settings › Workflows, or ask whoever keeps the harness to give it %{other} access. %{workflow} runs with %{level} access, because its harness sets %{level}.",
-          workflow: workflow,
+          workflow: Apiary.Stages.workflow_name(names, workflow),
           level: level,
           other: other
         )
@@ -896,7 +928,7 @@ defmodule ApiaryWeb.StagesLive.Words do
 
   # A schema of type settings in process.yaml that fails a value the workspace's runs can
   # have (`Apiary.Processes.check_type_settings/2`): the value as JSON, and why it fails.
-  def refusal(%{error: :type_settings_schema, detail: {value, words}}, _doc),
+  def refusal(%{error: :type_settings_schema, detail: {value, words}}, _doc, _names),
     do:
       gettext(
         "Change type_settings.json_schema in process.yaml so that it accepts %{value}. The schema fails it: %{error}.",
@@ -904,7 +936,7 @@ defmodule ApiaryWeb.StagesLive.Words do
         error: words
       )
 
-  def refusal(%{error: error, path: path} = refused, doc) do
+  def refusal(%{error: error, path: path} = refused, doc, _names) do
     {stage, field} = place(path, doc)
     error_detail = refused[:detail]
 
@@ -1020,8 +1052,8 @@ defmodule ApiaryWeb.StagesLive.Words do
   def machine_missing_line(key, false),
     do: gettext("No machine type has the key %{key}.", key: key)
 
-  # The same, in the notice beside its picker, after the bold "Pick a machine type for
-  # make-mockups.": where the key came from. `from_update` where the process came from an
+  # The same, in the notice beside its picker, after the bold "Draft the page: pick a
+  # machine type.": where the key came from. `from_update` where the process came from an
   # update from the harness. `machine_fallback/2` is the sentence after it.
   @doc false
   def machine_missing(key, false),
@@ -1050,14 +1082,14 @@ defmodule ApiaryWeb.StagesLive.Words do
 
   def machine_fallback(workflow, fallback, true),
     do:
-      gettext("Until you pick one, runs of %{workflow} start on the default type, %{fallback}.",
+      gettext("Until you pick one, %{workflow} runs on the default type, %{fallback}.",
         workflow: workflow,
         fallback: fallback
       )
 
   def machine_fallback(workflow, fallback, false),
     do:
-      gettext("Runs of %{workflow} start on the default type, %{fallback}.",
+      gettext("%{workflow} runs on the default type, %{fallback}.",
         workflow: workflow,
         fallback: fallback
       )

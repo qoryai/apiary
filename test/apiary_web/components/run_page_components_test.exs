@@ -57,6 +57,22 @@ defmodule ApiaryWeb.RunPageComponentsTest do
     end
   end
 
+  describe "the kind of a run of a workflow" do
+    test "is the workflow's name where the kind is its id; any other kind as sent" do
+      names = %{"analyze-request" => "Analyze request"}
+
+      for {kind, shown} <- [{"analyze-request", "Analyze request"}, {"Review", "Review"}] do
+        run = run(%{about_kind: kind})
+
+        html = render_component(&RunPageComponents.about_header/1, run: run, names: names)
+        assert texts(html, "#run-about-kind > bdi") == [shown]
+
+        html = render_component(&RunPageComponents.about_section/1, run: run, names: names)
+        assert texts(html, "#run-about-facts dd > bdi") == [shown]
+      end
+    end
+  end
+
   describe "the header's line" do
     test "shows the kind cleaned, isolated in <bdi>" do
       html = header(%{about_kind: dirty("Fix")})

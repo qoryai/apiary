@@ -92,6 +92,12 @@ defmodule Apiary.Harnesses.Reader do
   # and carriage return, DEL, and C1.
   @control ~r/[\x{00}-\x{08}\x{0B}\x{0C}\x{0E}-\x{1F}\x{7F}-\x{9F}]/u
 
+  # The longest name of a workflow a page shows (`workflow_name/2`), in characters, and
+  # what a name may not contain: every control character, line breaks among them, and the
+  # line and paragraph separators.
+  @max_workflow_name 60
+  @name_control ~r/[\x{00}-\x{1F}\x{7F}-\x{9F}\x{2028}\x{2029}]/u
+
   # The machine harness settings of a harness section (qory
   # contracts/harness/v1/config.schema.json): a section with these alone is not a document.
   @machine_harness_settings ~w(runtime model effort tiers force update home links launch)
@@ -290,6 +296,36 @@ defmodule Apiary.Harnesses.Reader do
   @spec workflow_levels(map) :: %{String.t() => :read | :write_no_push | :write}
   def workflow_levels(workflows) when is_map(workflows),
     do: Map.new(workflows, fn {name, _entry} -> {name, workflow_access(workflows, name)} end)
+
+  @doc """
+  workflow_name/2 is `workflows.<id>.name`, the name a page shows for the workflow `id`:
+  the value, trimmed, where it is a string with a character that is not a space, of at
+  most 60 characters and with no control character. nil for any other value and where
+  the key or the workflow is absent, so the page shows the id.
+  """
+  @spec workflow_name(map, String.t()) :: String.t() | nil
+  def workflow_name(workflows, id) when is_map(workflows) and is_binary(id) do
+    with %{^id => %{"name" => name}} when is_binary(name) <- workflows,
+         name when name != "" <- String.trim(name),
+         true <- String.length(name) <= @max_workflow_name,
+         false <- Regex.match?(@name_control, name) do
+      name
+    else
+      _none_or_unfit -> nil
+    end
+  end
+
+  @doc """
+  workflow_names/1 is the name of each workflow a stack's `workflows` list names
+  (`workflow_name/2`), by id. A workflow with no name is left out.
+  """
+  @spec workflow_names(map) :: %{String.t() => String.t()}
+  def workflow_names(workflows) when is_map(workflows) do
+    for {id, _entry} when is_binary(id) <- workflows,
+        name = workflow_name(workflows, id),
+        into: %{},
+        do: {id, name}
+  end
 
   @doc """
   non_judging/1 is the names of the workflows a stack's `workflows` list whose entry has

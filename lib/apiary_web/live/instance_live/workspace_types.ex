@@ -69,6 +69,7 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypes do
           tab: tab(params),
           type: type,
           declared: TypeTemplates.workflows(),
+          workflow_names: TypeTemplates.workflow_names(),
           types: TypeTemplates.offered_types(type),
           notice: nil,
           save_errors: [],
@@ -136,7 +137,8 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypes do
       Canvas.view(assigns.draft, :edit,
         selected: assigns.selected,
         alerts: canvas_alerts(assigns),
-        marks: assigns.declared
+        marks: assigns.declared,
+        names: assigns.workflow_names
       )
 
   defp canvas_alerts(assigns) do
@@ -348,6 +350,7 @@ defmodule ApiaryWeb.InstanceLive.WorkspaceTypes do
                 last={length(@draft["stages"]) == 1}
                 stages={@draft["stages"]}
                 declared={@declared}
+                names={@workflow_names}
                 types={@types}
                 members={[]}
                 people={%{}}

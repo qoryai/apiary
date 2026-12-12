@@ -2,7 +2,7 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
   # Build, a shared run, escalated on write-acceptance-checks under a process version
   # where that workflow is a plain entry; a member accepts; a version where the workflow
   # sits in a loop becomes current before the click, or after the click and before the
-  # claim. The card's accept names implement-changes, and the accept's run runs it.
+  # claim. The card's accept names implement-plan, and the accept's run runs it.
   # Not async: the artifact store is the application's setting.
   use Apiary.DataCase, async: false
 
@@ -29,19 +29,19 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
   # Version A: write-acceptance-checks is a plain entry, at 2.
   defp sequence_a do
     [
-      loop([%{"workflow" => "triage-review", "when" => %{"feedback" => "new"}}], 1),
-      %{"workflow" => "plan-the-build"},
+      loop([%{"workflow" => "analyze-feedback", "when" => %{"feedback" => "new"}}], 1),
+      %{"workflow" => "plan-implementation"},
       %{"workflow" => "write-acceptance-checks"},
-      loop(workflows(~w(implement-changes review-changes))),
-      loop(workflows(~w(make-a-small-change review-a-small-change)), 2)
+      loop(workflows(~w(implement-plan review-implementation))),
+      loop(workflows(~w(implement-fast-track review-fast-track)), 2)
     ]
   end
 
-  # Version B: plan-the-build and write-acceptance-checks each in a loop.
+  # Version B: plan-implementation and write-acceptance-checks each in a loop.
   defp sequence_b do
     [
-      loop([%{"workflow" => "triage-review", "when" => %{"feedback" => "new"}}]),
-      loop(workflows(["plan-the-build"])),
+      loop([%{"workflow" => "analyze-feedback", "when" => %{"feedback" => "new"}}]),
+      loop(workflows(["plan-implementation"])),
       loop([
         %{
           "workflow" => "write-acceptance-checks",
@@ -49,10 +49,10 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
         }
       ]),
       loop([
-        %{"workflow" => "implement-changes"},
-        %{"workflow" => "review-changes", "return" => %{"stage" => @build, "limit" => 2}}
+        %{"workflow" => "implement-plan"},
+        %{"workflow" => "review-implementation", "return" => %{"stage" => @build, "limit" => 2}}
       ]),
-      loop(workflows(~w(make-a-small-change review-a-small-change)), 2)
+      loop(workflows(~w(implement-fast-track review-fast-track)), 2)
     ]
   end
 
@@ -128,7 +128,7 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
     {w.stage_state, w.stage_entry, w.loop_entry, w.stage_workflow, w.stage_round}
   end
 
-  # Build under A: plan-the-build passes, write-acceptance-checks escalates.
+  # Build under A: plan-implementation passes, write-acceptance-checks escalates.
   # `ended?` false leaves the run of the escalation waiting: a stand-in for any run of the
   # stage, on the past version, that still waits when B becomes current.
   defp escalated!(scope, ended? \\ true) do
@@ -175,7 +175,7 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
        %{scope: scope} do
     work_item = escalated!(scope)
     page = card(scope, work_item)
-    assert start(page) == "implement-changes"
+    assert start(page) == "implement-plan"
 
     save!(scope, sequence_b())
 
@@ -184,10 +184,10 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
              Workflow.decide(scope, reload(work_item), page, {:resolve, :accept, nil})
 
     page = card(scope, work_item)
-    assert start(page) == "implement-changes"
+    assert start(page) == "implement-plan"
 
     :ok = accept!(scope, work_item, page)
-    assert %DispatchRun{workflow: "implement-changes"} = newest_run(work_item)
+    assert %DispatchRun{workflow: "implement-plan"} = newest_run(work_item)
   end
 
   test "the accept queued under A, B current before the claim: the run keeps its entry", %{
@@ -195,12 +195,12 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
   } do
     work_item = escalated!(scope)
     page = card(scope, work_item)
-    assert start(page) == "implement-changes"
+    assert start(page) == "implement-plan"
 
     :ok = accept!(scope, work_item, page)
     save!(scope, sequence_b())
 
-    assert %DispatchRun{workflow: "implement-changes", stage_entry: 3, loop_entry: 0} =
+    assert %DispatchRun{workflow: "implement-plan", stage_entry: 3, loop_entry: 0} =
              newest_run(work_item)
   end
 
@@ -208,7 +208,7 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
        %{scope: scope} do
     work_item = escalated!(scope, false)
     waiting = newest_run(work_item)
-    assert start(card(scope, work_item)) == "implement-changes"
+    assert start(card(scope, work_item)) == "implement-plan"
 
     version_b = save!(scope, sequence_b())
     # The work item keeps its place; only the waiting run moved, to B's place of its
@@ -220,10 +220,10 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
 
     assert renewed.process_version_id == version_b.id
     page = card(scope, work_item)
-    assert start(page) == "implement-changes"
+    assert start(page) == "implement-plan"
 
     :ok = accept!(scope, work_item, page)
-    assert %DispatchRun{workflow: "implement-changes"} = newest_run(work_item)
+    assert %DispatchRun{workflow: "implement-plan"} = newest_run(work_item)
   end
 
   test "a run that waits beside a stage that waits for a person, whose workflow the version drops, is superseded",
@@ -231,7 +231,7 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
     work_item = escalated!(scope, false)
     waiting = newest_run(work_item)
 
-    # A version with no plan-the-build, the waiting run's workflow.
+    # A version with no plan-implementation, the waiting run's workflow.
     save!(scope, List.delete_at(sequence_b(), 1))
 
     assert %DispatchRun{state: :ended, end_cause: :superseded} =
@@ -241,7 +241,7 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
     assert {:escalated, _entry, _loop_entry, "write-acceptance-checks", _round} =
              place(work_item)
 
-    assert start(card(scope, work_item)) == "implement-changes"
+    assert start(card(scope, work_item)) == "implement-plan"
   end
 
   # write-acceptance-checks is paused twice at the model keys' limit and continued; the
@@ -307,7 +307,7 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
        %{scope: scope} do
     work_item = escalated!(scope)
     page = card(scope, work_item)
-    assert start(page) == "implement-changes"
+    assert start(page) == "implement-plan"
 
     :ok = accept!(scope, work_item, page)
     queued = newest_run(work_item)
@@ -316,23 +316,23 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
     # The claim renews a run of a past version (`Apiary.Stages.renew_run/1`).
     :ok = Stages.renew_run(queued.id)
 
-    assert %DispatchRun{state: :waiting, workflow: "implement-changes", stage_entry: 3} =
+    assert %DispatchRun{state: :waiting, workflow: "implement-plan", stage_entry: 3} =
              Repo.get!(DispatchRun, queued.id)
 
-    assert {:running, 3, 0, "implement-changes", _round} = place(work_item)
+    assert {:running, 3, 0, "implement-plan", _round} = place(work_item)
   end
 
   test "an accept whose card named another start changes nothing", %{scope: scope} do
     work_item = escalated!(scope)
     before = newest_run(work_item)
     shown = Map.take(Stages.accept_starts(reload(work_item)), [:version, :entry, :run])
-    assert %{entry: "implement-changes", run: {:run, "implement-changes", "Build"}} = shown
+    assert %{entry: "implement-plan", run: {:run, "implement-plan", "Build"}} = shown
 
     # Another entry; an entry of the same name that runs another workflow; the same, read
     # in another version.
     for other <- [
           %{shown | entry: "write-acceptance-checks"},
-          %{shown | run: {:run, "review-changes", "Build"}},
+          %{shown | run: {:run, "review-implementation", "Build"}},
           %{shown | version: Ecto.UUID.generate()}
         ] do
       assert {:error, :stage_changed} =
@@ -351,7 +351,7 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
                start: shown
              )
 
-    assert %DispatchRun{workflow: "implement-changes"} = newest_run(work_item)
+    assert %DispatchRun{workflow: "implement-plan"} = newest_run(work_item)
   end
 
   # The page draws the stage in the trial its newest run ran under, and a member's act
@@ -360,22 +360,22 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
        %{scope: scope} do
     work_item = escalated!(scope)
 
-    # A trial where review-changes follows write-acceptance-checks at once.
+    # A trial where review-implementation follows write-acceptance-checks at once.
     in_trial!(work_item, save_trial!(scope, sequence_trial(), []))
 
-    # The stage as the page draws it is the trial's, whose accept starts review-changes;
-    # the accept runs in the current version, where it starts implement-changes.
-    assert Stages.status(reload(work_item)).accept_entry == "review-changes"
+    # The stage as the page draws it is the trial's, whose accept starts review-implementation;
+    # the accept runs in the current version, where it starts implement-plan.
+    assert Stages.status(reload(work_item)).accept_entry == "review-implementation"
 
     page = card(scope, work_item)
-    assert start(page) == "implement-changes"
+    assert start(page) == "implement-plan"
 
     :ok = accept!(scope, work_item, page)
-    assert %DispatchRun{workflow: "implement-changes"} = newest_run(work_item)
+    assert %DispatchRun{workflow: "implement-plan"} = newest_run(work_item)
   end
 
   # In the trial the accept would take Build to its gate without its required build
-  # report; in the current version, where the act runs, it starts implement-changes.
+  # report; in the current version, where the act runs, it starts implement-plan.
   test "the card shows the accept that works in the version the act runs in", %{
     scope: scope
   } do
@@ -388,13 +388,13 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
 
     page = card(scope, work_item)
     assert page.escalation.accept
-    assert start(page) == "implement-changes"
+    assert start(page) == "implement-plan"
 
     :ok = accept!(scope, work_item, page)
-    assert %DispatchRun{workflow: "implement-changes"} = newest_run(work_item)
+    assert %DispatchRun{workflow: "implement-plan"} = newest_run(work_item)
   end
 
-  # The other way round: in the trial the accept starts implement-changes; in the current
+  # The other way round: in the trial the accept starts implement-plan; in the current
   # version it takes Build to its gate without its required build report, and is refused.
   test "the card hides the accept that the version the act runs in refuses", %{scope: scope} do
     work_item = escalated!(scope)
@@ -481,10 +481,10 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
 
   defp sequence_trial do
     [
-      loop([%{"workflow" => "triage-review", "when" => %{"feedback" => "new"}}], 1),
-      %{"workflow" => "plan-the-build"},
+      loop([%{"workflow" => "analyze-feedback", "when" => %{"feedback" => "new"}}], 1),
+      %{"workflow" => "plan-implementation"},
       %{"workflow" => "write-acceptance-checks"},
-      loop(workflows(~w(review-changes implement-changes)))
+      loop(workflows(~w(review-implementation implement-plan)))
     ]
   end
 end

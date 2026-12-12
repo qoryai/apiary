@@ -5,7 +5,7 @@ modules:
   - name: core
   - name: software-factory
 workflows:
-  explore-a-ticket: {access: read}
+  explore-a-ticket: {name: Analyze request, access: read}
 extending:
   kinds: [skills, agents, commands, output-styles]
   instructions: true

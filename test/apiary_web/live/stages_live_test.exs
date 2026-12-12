@@ -2547,6 +2547,7 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       version |> Ecto.Changeset.change(document: document) |> Repo.update!()
       [%{"workflow" => workflow} | _rest] = hd(document["stages"])["sequence"]
+      name = Apiary.Stages.workflow_name(Apiary.Stages.workflow_names(scope.workspace), workflow)
       {:ok, view, _html} = live(conn, path)
       summary = ~s{details[id^="stage-entry-0-settings-"] > summary}
 
@@ -2561,7 +2562,7 @@ defmodule ApiaryWeb.StagesLiveTest do
              |> LazyHTML.text()
              |> String.split()
              |> Enum.join(" ") ==
-               "Pick a machine type for #{workflow}. The process.yaml this workspace was made from sets machine: browser, and this Qory Apiary has no machine type with the key browser. Until you pick one, runs of #{workflow} start on the default type, Standard."
+               "#{name}: pick a machine type. The process.yaml this workspace was made from sets machine: browser, and this Qory Apiary has no machine type with the key browser. Until you pick one, #{name} runs on the default type, Standard."
 
       # The picker keeps the key, with the words of the type the runs start on.
       assert has_element?(
@@ -2600,6 +2601,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       version |> Ecto.Changeset.change(document: document) |> Repo.update!()
       %{user: user} = member_fixture(scope)
       [%{"workflow" => workflow} | _rest] = hd(document["stages"])["sequence"]
+      name = Apiary.Stages.workflow_name(Apiary.Stages.workflow_names(scope.workspace), workflow)
       {:ok, view, _html} = live(log_in_user(build_conn(), user), path)
 
       # The line stays while the fold is open: the notice in the fold does not say it.
@@ -2615,7 +2617,7 @@ defmodule ApiaryWeb.StagesLiveTest do
              |> LazyHTML.text()
              |> String.split()
              |> Enum.join(" ") ==
-               "Runs of #{workflow} start on the default type, Standard."
+               "#{name} runs on the default type, Standard."
 
       refute render(view) =~ "Pick a machine type"
       assert has_element?(view, "#stage-entry-0-machine[disabled]")
@@ -3643,7 +3645,7 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       assert card(view, "Verify")["label"] =~
                "a loop of plan-the-build, verify-a-ticket, at most 3 rounds. " <>
-                 "verify-a-ticket returns to this stage, from the start, at most 2 times. "
+                 "verify-a-ticket: returns to this stage, from the start, at most 2 times. "
 
       # A number outside 1 to 10 shows the error under the field and keeps the limit.
       for text <- ["0", "11", ""] do
@@ -4482,7 +4484,8 @@ defmodule ApiaryWeb.StagesLiveTest do
 
     test "reads the stages on the same canvas, with no edit control", %{
       member: conn,
-      path: path
+      path: path,
+      scope: scope
     } do
       {:ok, view, _html} = live(conn, path)
 
@@ -4515,7 +4518,10 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert has_element?(
                view,
                "select#stage-entry-0-workflow[disabled] option[selected]",
-               "explore-a-ticket"
+               Apiary.Stages.workflow_name(
+                 Apiary.Stages.workflow_names(scope.workspace),
+                 "explore-a-ticket"
+               )
              )
 
       assert has_element?(
@@ -4828,7 +4834,7 @@ defmodule ApiaryWeb.StagesLiveTest do
             verify: {access: write}
             capture-demos: {access: write-no-push}
             implement: {access: write-no-push}
-            explore-a-ticket: {access: read}
+            explore-a-ticket: {name: Analyze request, access: read}
           """
 
       files = Map.put(@files, {"R_harness", "stacks/other/qory-stack.yaml"}, stack)
@@ -4984,7 +4990,11 @@ defmodule ApiaryWeb.StagesLiveTest do
       Apiary.QoryHarnessFixture.files()
       |> Map.update!(
         "stacks/software/qory-stack.yaml",
-        &String.replace(&1, "workflows:\n  explore-a-ticket: {access: read}\n", "workflows: {}\n")
+        &String.replace(
+          &1,
+          "workflows:\n  explore-a-ticket: {name: Analyze request, access: read}\n",
+          "workflows: {}\n"
+        )
       )
       |> Apiary.QoryHarnessFixture.serve!()
 
@@ -5027,7 +5037,11 @@ defmodule ApiaryWeb.StagesLiveTest do
       Apiary.QoryHarnessFixture.files()
       |> Map.update!(
         "stacks/software/qory-stack.yaml",
-        &String.replace(&1, "workflows:\n  explore-a-ticket: {access: read}\n", "workflows: {}\n")
+        &String.replace(
+          &1,
+          "workflows:\n  explore-a-ticket: {name: Analyze request, access: read}\n",
+          "workflows: {}\n"
+        )
       )
       |> Apiary.QoryHarnessFixture.serve!()
 
@@ -5288,8 +5302,8 @@ defmodule ApiaryWeb.StagesLiveTest do
           fn stack ->
             String.replace(
               stack,
-              "  explore-a-ticket: {access: read}\n",
-              "  chart-a-ticket: {access: read}\n  explore-a-ticket: {access: read}\n"
+              "  explore-a-ticket: {name: Analyze request, access: read}\n",
+              "  chart-a-ticket: {access: read}\n  explore-a-ticket: {name: Analyze request, access: read}\n"
             )
           end
         )
@@ -5485,7 +5499,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert has_element?(
                view,
                "#stages-workflows-list",
-               "The Qory harness's workflows: explore-a-ticket."
+               "The Qory harness's workflows: Analyze request."
              )
 
       refute render(element(view, "#stages-details")) =~ "listed"
@@ -5532,7 +5546,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert has_element?(
                view,
                "#stages-workflows-list",
-               "The Qory harness's workflows: explore-a-ticket."
+               "The Qory harness's workflows: Analyze request."
              )
 
       assert has_element?(view, "#stages-check")

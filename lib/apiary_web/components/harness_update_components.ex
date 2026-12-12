@@ -305,12 +305,12 @@ defmodule ApiaryWeb.HarnessUpdateComponents do
   # that one run cannot have; any other error in the save's words.
   defp refused_words(
          %{error: :shared_run_differs, detail: {:access, workflow, level, other}},
-         _update
+         update
        ),
        do:
          gettext(
            "Ask whoever keeps the harness to give %{workflow} %{other} access, or to move it to a separate stage. %{workflow} runs with %{level} access, because its harness sets %{level}.",
-           workflow: workflow,
+           workflow: Apiary.Stages.workflow_name(Map.get(update, :names, %{}), workflow),
            other: other,
            level: level
          )
@@ -326,7 +326,8 @@ defmodule ApiaryWeb.HarnessUpdateComponents do
   def error_words(%{error: :type_settings_schema}, %{source: :qory}),
     do: Words.qory_type_settings()
 
-  def error_words(error, update), do: Words.refusal(error, update.document)
+  def error_words(error, update),
+    do: Words.refusal(error, update.document, Map.get(update, :names, %{}))
 
   attr :kind, :atom, required: true, values: [:add, :del, :ctx]
   attr :sub, :boolean, default: false, doc: "whether the line is an entry under a change"

@@ -1016,7 +1016,7 @@ defmodule ApiaryWeb.WorkItemLive.ExecutionsTest do
 
       assert label =~
                "a loop of implement-changes, at most 3 rounds. " <>
-                 "implement-changes returns to this stage, from the start, at most 1 time. "
+                 "implement-changes: returns to this stage, from the start, at most 1 time. "
 
       refute label =~ "review-changes"
     end

@@ -108,21 +108,30 @@ defmodule Mix.Tasks.Apiary.Demo.WorkflowTest do
       :ok
     end
 
-    # The Qory harness of the tests, with Shape's workflow `shape-a-ticket` declared in the
-    # software stack as the harness declares it, served and read as `main`'s newest commit.
-    defp serve_shape_workflow!() do
+    # The Qory harness of the tests, whose template gives Shape the workflow
+    # `shape-a-ticket`, with that workflow declared in the software stack where `declared`
+    # is true, served and read as `main`'s newest commit.
+    defp serve_shape_workflow!(declared \\ true) do
       files =
-        Map.update!(
-          Apiary.QoryHarnessFixture.files(),
-          "stacks/software/qory-stack.yaml",
-          fn stack ->
-            String.replace(
-              stack,
-              "  explore-a-ticket: {access: read}\n",
-              "  explore-a-ticket: {access: read}\n  shape-a-ticket: {access: read}\n"
-            )
-          end
-        )
+        Apiary.QoryHarnessFixture.files()
+        |> Map.update!("modules/software-factory/process.yaml", fn process ->
+          String.replace(
+            process,
+            "      name: Shape\n      inputs: []\n      sequence: []\n",
+            "      name: Shape\n      inputs: []\n      sequence: [{workflow: shape-a-ticket}]\n"
+          )
+        end)
+        |> Map.update!("stacks/software/qory-stack.yaml", fn stack ->
+          if declared,
+            do:
+              String.replace(
+                stack,
+                "  explore-a-ticket: {name: Analyze request, access: read}\n",
+                "  explore-a-ticket: {name: Analyze request, access: read}\n" <>
+                  "  shape-a-ticket: {name: Write specification, access: read}\n"
+              ),
+            else: stack
+        end)
 
       repository = Apiary.QoryHarnessFixture.serve!(files)
       assert {:ok, commit} = Apiary.Harnesses.Qory.read({:branch, "main"})
@@ -143,9 +152,7 @@ defmodule Mix.Tasks.Apiary.Demo.WorkflowTest do
     end
 
     test "stops with the fix when the harness declares no shape-a-ticket" do
-      repository = Apiary.QoryHarnessFixture.serve!(Apiary.QoryHarnessFixture.files())
-      assert {:ok, commit} = Apiary.Harnesses.Qory.read({:branch, "main"})
-      assert commit == repository.commit
+      serve_shape_workflow!(false)
 
       error = assert_raise Mix.Error, fn -> Workflow.run([]) end
 
@@ -153,6 +160,19 @@ defmodule Mix.Tasks.Apiary.Demo.WorkflowTest do
                "Set QORY_HARNESS_URL to a harness that declares shape-a-ticket, then fill a " <>
                  "new database.\nWeb shop's harness declares no shape-a-ticket, the workflow " <>
                  "of Shape. Drop this database and create it again before the next fill."
+    end
+
+    test "stops with the fix when the template gives Shape no workflow" do
+      repository = Apiary.QoryHarnessFixture.serve!(Apiary.QoryHarnessFixture.files())
+      assert {:ok, commit} = Apiary.Harnesses.Qory.read({:branch, "main"})
+      assert commit == repository.commit
+
+      error = assert_raise Mix.Error, fn -> Workflow.run([]) end
+
+      assert error.message ==
+               "Set QORY_HARNESS_URL to a harness whose template gives Shape a workflow, then " <>
+                 "fill a new database.\nWeb shop's process gives Shape no workflow. Drop this " <>
+                 "database and create it again before the next fill."
     end
 
     test "fills an empty instance: people, versions with a trial, and work items in each state" do

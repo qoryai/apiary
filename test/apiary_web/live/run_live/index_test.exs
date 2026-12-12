@@ -135,6 +135,12 @@ defmodule ApiaryWeb.RunLive.IndexTest do
       {:ok, view, html} = live(conn, ~p"/#{scope.organisation}/#{scope.workspace}/runs")
       assert html =~ "runs-loading"
       assert html |> LazyHTML.from_document() |> LazyHTML.query("#runs .loading") |> Enum.empty?()
+      # Its first column is the run's number, as a row's is.
+      refute html
+             |> LazyHTML.from_document()
+             |> LazyHTML.query("#runs-loading tr:first-child td:first-child .w-8")
+             |> Enum.empty?()
+
       render_async(view)
       refute has_element?(view, "#runs-loading")
     end
@@ -227,11 +233,17 @@ defmodule ApiaryWeb.RunLive.IndexTest do
       assert has_element?(view, "#{row(run)} .q-st-failed .q-st-w:not(.sr-only)", "Failed")
       assert has_element?(view, "#{row(run)} .q-rl-denied", "1")
 
+      # Run comes first, before State: the run's number alone, the link to its page,
+      # named "Run 29" for a screen reader.
+      assert has_element?(view, "#runs thead th:first-child.q-rl-rn", "Run")
+      assert has_element?(view, "#runs thead th:nth-child(2).q-rl-st", "State")
+
       assert has_element?(
                view,
-               "#{row(run)} a.q-rowlink[href='#{workspace_path(scope)}/runs/#{run.number}']",
-               "Run #{run.number}"
+               ~s(#{row(run)} td:first-child.q-rl-rn a.q-rowlink[href="#{workspace_path(scope)}/runs/#{run.number}"][aria-label="Run #{run.number}"])
              )
+
+      assert text(view, "#{row(run)} .q-rowlink") == "#{run.number}"
 
       # One notation: a path the workspace has on one system reads as the path alone.
       refute has_element?(view, "#{row(run)} .q-tname-sys")
@@ -336,7 +348,7 @@ defmodule ApiaryWeb.RunLive.IndexTest do
       title_only = started_run(scope, shop(), about: %{"title" => "Fix the login redirect"})
       view = open(conn, scope)
 
-      assert text(view, "#{row(review)} .q-rowlink") == "Run #{review.number}"
+      assert text(view, "#{row(review)} .q-rowlink") == "#{review.number}"
       assert text(view, "#{row(review)} .q-rl-wi-text") == "Review the payment retry change"
       line = "Review · pull request #418 · ticket ENG-21 · +1 more"
       assert text(view, "#{row(review)} .q-rl-about-wide") == line
@@ -350,7 +362,7 @@ defmodule ApiaryWeb.RunLive.IndexTest do
       refute render(view) =~ "tracker.example.com"
 
       # No title: no work item, its number, and the line under it.
-      assert text(view, "#{row(untitled)} .q-rowlink") == "Run #{untitled.number}"
+      assert text(view, "#{row(untitled)} .q-rowlink") == "#{untitled.number}"
 
       assert text(view, "#{row(untitled)} .q-rl-wi-none") == "No work item"
 
@@ -380,7 +392,7 @@ defmodule ApiaryWeb.RunLive.IndexTest do
       run = started_run(scope, shop(), about: %{"title" => title, "kind" => kind})
       view = open(conn, scope)
 
-      assert text(view, "#{row(run)} .q-rowlink") == "Run #{run.number}"
+      assert text(view, "#{row(run)} .q-rowlink") == "#{run.number}"
       assert has_element?(view, "#{row(run)} .q-rl-wi-text > bdi", "Fix the loginredirect")
       assert has_element?(view, ~s(#{row(run)} .q-rl-wi-text[title="Fix the loginredirect"]))
       assert has_element?(view, "#{row(run)} .q-rl-about bdi", "Implementation")
@@ -400,7 +412,7 @@ defmodule ApiaryWeb.RunLive.IndexTest do
       run = Repo.update!(Ecto.Changeset.change(run, about_title: "\u202EFix the login\u200B\a"))
       view = open(conn, scope)
 
-      assert text(view, "#{row(run)} .q-rowlink") == "Run #{run.number}"
+      assert text(view, "#{row(run)} .q-rowlink") == "#{run.number}"
       assert has_element?(view, "#{row(run)} .q-rl-wi-text > bdi", "Fix the login\uFFFD")
       assert has_element?(view, ~s(#{row(run)} .q-rl-wi-text[title="Fix the login\uFFFD"]))
       assert has_element?(view, "#{row(run)} .q-rl-about bdi", ~r/^Review$/)
@@ -505,7 +517,7 @@ defmodule ApiaryWeb.RunLive.IndexTest do
       refute has_element?(view, "#{row(run)} .q-rl-wi-text")
       assert text(view, "#{row(run)} .q-rl-wi-none") == "No work item"
 
-      assert text(view, "#{row(run)} .q-rowlink") == "Run #{run.number}"
+      assert text(view, "#{row(run)} .q-rowlink") == "#{run.number}"
     end
 
     test "a run without a title is its number, a task an ordinary label; a pinged run is pending",
@@ -518,17 +530,17 @@ defmodule ApiaryWeb.RunLive.IndexTest do
       pending = run_fixture(scope)
       view = open(conn, scope)
 
-      assert text(view, "#{row(plain)} .q-rowlink") == "Run #{plain.number}"
+      assert text(view, "#{row(plain)} .q-rowlink") == "#{plain.number}"
       assert has_element?(view, "#{row(plain)} .q-rl-tg", "n/a")
 
-      assert text(view, "#{row(task)} .q-rowlink") == "Run #{task.number}"
+      assert text(view, "#{row(task)} .q-rowlink") == "#{task.number}"
 
       refute has_element?(view, "#{row(task)} .q-rl-about")
       refute render(view) =~ "Update the billing copy"
 
       cells = text(view, row(pending))
       assert cells =~ "Pending"
-      assert cells =~ "Run #{pending.number}"
+      assert text(view, "#{row(pending)} .q-rowlink") == "#{pending.number}"
       assert text(view, "#{row(pending)} .q-rl-rt") == "n/a"
     end
 
@@ -728,7 +740,7 @@ defmodule ApiaryWeb.RunLive.IndexTest do
 
     defp walk(state, origin, workflow), do: %{state: state, origin: origin, workflow: workflow}
 
-    test "the workflow the claim handed over in the mono font; an empty cell for none", %{
+    test "the name of the workflow the claim handed over; an empty cell for none", %{
       conn: conn,
       scope: scope
     } do
@@ -741,11 +753,14 @@ defmodule ApiaryWeb.RunLive.IndexTest do
       none = started_run(scope, %{}, ago: 20)
       queue_run!(scope, none, walk: walk(:resolved, :none, nil))
       direct = started_run(scope, %{}, ago: 10)
+      # A run whose kind is a workflow's id, as a run of the stage runner says it.
+      kind = started_run(scope, %{}, ago: 5, about: %{"kind" => "explore-a-ticket"})
       view = open(conn, scope)
 
       assert has_element?(view, "#runs th.q-rl-wf", "Workflow")
-      assert text(view, "#{row(explore)} .q-rl-wf-name") == "explore-a-ticket"
+      assert text(view, "#{row(explore)} .q-rl-wf-name") == "Analyze request"
       refute has_element?(view, "#{row(explore)} td.q-rl-wf-none")
+      assert text(view, "#{row(kind)} .q-rl-about") == "Analyze request"
 
       # The cell of a run with no workflow, a run of the step prebuild from before among
       # them, is empty, with the class the phone hides, so a card shows nothing after the
@@ -821,7 +836,7 @@ defmodule ApiaryWeb.RunLive.IndexTest do
 
       assert text(view, "#{row(linked)} .q-rl-wi-link") == label
       # The run's number stays the link that covers the row.
-      assert has_element?(view, "#{row(linked)} .q-rl-rn a.q-rowlink", "Run #{linked.number}")
+      assert text(view, "#{row(linked)} .q-rl-rn a.q-rowlink") == "#{linked.number}"
 
       assert text(view, "#{row(titled)} .q-rl-wi-text") == "Nightly dependency check"
       refute has_element?(view, "#{row(titled)} .q-rl-wi-link")

@@ -111,8 +111,8 @@ defmodule Apiary.Harnesses.QoryTest do
       stack =
         String.replace(
           QoryHarnessFixture.files()["stacks/software/qory-stack.yaml"],
-          "  explore-a-ticket: {access: read}\n",
-          "  explore-a-ticket: {access: read}\n  capture-demos: {access: write-no-push}\n" <>
+          "  explore-a-ticket: {name: Analyze request, access: read}\n",
+          "  explore-a-ticket: {name: Analyze request, access: read}\n  capture-demos: {access: write-no-push}\n" <>
             "  implement-changes: {access: write}\n"
         )
 

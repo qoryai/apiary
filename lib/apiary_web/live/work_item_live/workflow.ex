@@ -43,7 +43,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   alias Apiary.Accounts.Scope
   alias Apiary.Dispatches.{DispatchRun, Pause}
   alias Apiary.Runs.{Cancel, Run}
-  alias Apiary.Stages.{Approvers, Points, Runner}
+  alias Apiary.Stages.{Approvers, Points}
   alias Apiary.WorkItems.{ExploreView, WorkItem}
   alias ApiaryWeb.{People, RunPaths}
   alias ApiaryWeb.WorkItemLive.{GateChanges, StageComponents, View}
@@ -97,7 +97,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     artifacts = Artifacts.list(row)
     index = Stages.artifact_index(row, artifacts)
     all_runs = Stages.runs(row)
-    runs = runs(row, all_runs, index)
+    names = workflow_names(scope)
+    runs = runs(row, all_runs, index, names)
     document = get(version, :document) || %{}
     all = Enum.map(get(document, :stages) || [], &stage_map/1)
     current_id = id_of(get(status, :stage))
@@ -209,12 +210,13 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
             switch: switch,
             earlier: earlier,
             start: fn -> card_start(row, act) end,
+            names: names,
             acts: acts,
             can_decide: can_decide,
             approver_line: approver_line(scope, stage, get(status, :escalation), can_decide)
           }
         )
-        |> entry(stage),
+        |> entry(stage, names),
       approvers: approvers(stage),
       # The gate's approvers from `Apiary.Stages.status/2`: `:members`, or account ids.
       gate_approvers: get(get(status, :gate) || %{}, :approvers) || :members,
@@ -250,9 +252,23 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       explore_id: explore_id,
       tabs: [],
       ended: false,
-      can_decide: can_decide
+      can_decide: can_decide,
+      # The name each workflow the workspace's harness lists gives, by id
+      # (`Apiary.Stages.workflow_names/1`).
+      workflow_names: names
     }
   end
+
+  # The names of the workflows of the scope's workspace (`Apiary.Stages.workflow_names/1`).
+  defp workflow_names(%Scope{workspace: %Apiary.Organisations.Workspace{} = workspace}),
+    do: Apiary.Stages.workflow_names(workspace)
+
+  defp workflow_names(_scope), do: %{}
+
+  # The entry an accept starts, as `Apiary.Stages.status/2` gives it: the entry's name in
+  # the process, else its workflow's id, which reads as the workflow's name.
+  defp named(nil, _names), do: nil
+  defp named(entry, names), do: Apiary.Stages.workflow_name(names, entry)
 
   # Who decides the escalation of `stage`, for a reader who may not
   # (`ApiaryWeb.WorkItemLive.StageComponents.approver_line/3`): the sentence that takes the
@@ -449,7 +465,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # in the take in, as the step card and Details count it, with its workflow, its round,
   # and what it gave: its verdict, its questions, or, with neither, its state; and whether
   # a member cancelled its run and the run has not ended (`cancelling`).
-  defp runs(row, all, index) do
+  defp runs(row, all, index, names) do
     take_in = current_take_in(row, all)
     runs = Enum.filter(all, &(&1.take_in == take_in))
     asked = asked(runs, index)
@@ -463,6 +479,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
         stage_id: run.stage_id,
         path: nil,
         workflow: run.workflow,
+        workflow_name: run.workflow && Apiary.Stages.workflow_name(names, run.workflow),
         round: run.round,
         shows: shows(run, asked),
         paused: nil,
@@ -719,11 +736,11 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # whether the card shows Accept as it is (`accept?/2`, and `acts` of `controls`, false
   # where the act cannot accept, `card_status/5`). `controls` has `switch` and
   # `earlier`, the page's tracks to switch to and earlier stages, `start`, a function that
-  # reads what an accept starts (`card_start/2`), `acts`, `can_decide` and
-  # `approver_line` (`approver_line/4`); the points' words follow the controls the card
-  # shows (`points/2`). `start` is that entry where the card shows the accept button, and
-  # the button then reads Start and the entry in place of Accept as it is
-  # (`StageComponents.accept_label/1`); nil elsewhere.
+  # reads what an accept starts (`card_start/2`), `names`, the workflows' names
+  # (`workflow_names/1`), `acts`, `can_decide` and `approver_line` (`approver_line/4`); the
+  # points' words follow the controls the card shows (`points/2`). `start` is that entry's
+  # name where the card shows the accept button, and the button then reads it in place of
+  # Accept as it is (`StageComponents.accept_label/1`); nil elsewhere.
   defp escalation(scope, escalation, runs, outputs, missing, controls) do
     %{switch: switch} = controls
     cause = get(escalation, :cause)
@@ -743,7 +760,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       if accept and Map.get(controls, :can_decide, true),
         do: controls.start.()
 
-    start = shown && shown.entry
+    start = shown && named(shown.entry, Map.get(controls, :names, %{}))
 
     points =
       points(get(escalation, :points), Map.merge(controls, %{accept: accept, start: start}))
@@ -804,10 +821,10 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   defp run_paths(_scope, _cause, _points), do: %{}
 
   # The escalation with `entry`, the name of the entry of `stage`'s sequence that the
-  # escalated run ran, else its workflow; nil with no run.
-  defp entry(nil, _stage), do: nil
+  # escalated run ran, else its workflow's name (`names`); nil with no run.
+  defp entry(nil, _stage, _names), do: nil
 
-  defp entry(escalation, stage) do
+  defp entry(escalation, stage, names) do
     workflow = escalation.run && escalation.run.workflow
 
     entries =
@@ -820,7 +837,11 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
     named = Enum.find(entries, &(get(&1, :workflow) == workflow))
 
-    Map.put(escalation, :entry, workflow && ((named && get(named, :name)) || workflow))
+    Map.put(
+      escalation,
+      :entry,
+      workflow && ((named && get(named, :name)) || Apiary.Stages.workflow_name(names, workflow))
+    )
   end
 
   # accept?/2 is whether the escalation card shows Accept as it is: where the stage has
@@ -830,12 +851,6 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   @doc false
   @spec accept?(boolean, list) :: boolean
   def accept?(result, switch), do: result == true and switch == []
-
-  # move_back?/1 is whether the escalation card of `page` shows Move back: where its list
-  # has a stage (`back_options/1`), also beside a switch.
-  @doc false
-  @spec move_back?(map) :: boolean
-  def move_back?(page), do: back_options(page) != []
 
   # back_options/1 is the stages of the escalation card's Move back list, in its order,
   # each `{stage, label}`: first the escalated stage, labelled "<Stage>, from the start",
@@ -860,12 +875,12 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   defp same_stage_return?(_page), do: false
 
-  # move_back_target/2 is the stage that the escalation card's Move back list shows, as
-  # `{picked, stage}`: `picked`, the id the list marks selected, is the stage picked in it
-  # (`pick`) where the list has it, else the return's stage (`return_to` of the page's
-  # escalation); `stage` is that stage of the list, else the list's first option, which a
-  # browser shows where no option is selected; nil with an empty list. The line under
-  # Move back and the hint under the note's boxes both follow `stage`.
+  # move_back_target/2 is the stage that the escalation card's Move back stands for, as
+  # `{picked, stage}`: `picked` is the stage last picked in its list (`pick`) where the
+  # list has it, else the return's stage (`return_to` of the page's escalation); `stage`
+  # is that stage of the list, else the list's first; nil with an empty list. The card's
+  # hidden `stage`, the line under Move back and the hint under the note's boxes follow
+  # `stage`.
   @doc false
   @spec move_back_target(map, String.t() | nil) :: {String.t() | nil, map | nil}
   def move_back_target(%{earlier: _earlier} = page, pick) do
@@ -922,7 +937,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # `controls` (`%{accept:, switch:, earlier:}`): a return limit's point is its count of
   # returns alone (`return_count/1`); another point keeps its words, with its
   # `without_accept` fields where the card shows no Accept as it is, and a round limit's
-  # fix with Start and the entry where the card shows them (`start`). For a reader who
+  # fix with the entry's name where the card shows it (`start`). For a reader who
   # may not decide (`can_decide` false; true where `controls` has none), the sentence
   # `approver_line` comes before a return limit's count, takes the place of a round
   # limit's fix, and follows a failed check's fact (`undecided/2`).
@@ -964,7 +979,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   defp without_accept(point, _accept, start) when is_binary(start), do: with_start(point, start)
   defp without_accept(point, _accept, _start), do: point
 
-  # A round limit's point where the card shows Start and the entry `start` in place of
+  # A round limit's point where the card shows the name of the entry `start` in place of
   # Accept as it is: its fix has that button's words (`Points.start_fix/2`), with the
   # count of open findings (`open_findings`). A point stored with no count has its
   # `without_accept` fields, which contain only Run another round. Another point keeps
@@ -1084,8 +1099,8 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # shows them (`ApiaryWeb.WorkItemLive.StageComponents.head_status/1`), or, for rows under
   # their stage's group (`grouped`), the state alone
   # (`ApiaryWeb.WorkItemLive.StageComponents.group_status/1`). A row is left out, and keeps
-  # Explore's words, where it is not placed, or is at Explore while a run, its questions
-  # or its gate are what the stage is at. A row that ended keeps its words, and has a mark
+  # Explore's words, where it is not placed, or is at Explore, the first stage of its
+  # version, while a run, its questions or its gate are what the stage is at. A row that ended keeps its words, and has a mark
   # alone: `:done` where every stage is done, else `:stopped`. A row whose stage paused
   # reads Paused, as on its page (`Apiary.Stages.paused_work_items/1`, read for all the
   # rows at once).
@@ -1125,7 +1140,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       is_nil(raw) ->
         nil
 
-      "explore-a-ticket" in Runner.workflows(raw) and
+      work_item.stage_id == Stages.explore_stage_in(work_item.process_version) and
         state in [:running, :waiting_answers, :at_gate] and row.status in @explore_statuses ->
         nil
 

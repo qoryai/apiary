@@ -6804,13 +6804,10 @@ defmodule ApiaryWeb.WorkItemComponents do
   defp loop_round(session, nil),
     do: gettext("round %{round}", round: Format.number(session.round))
 
-  # The workflow of the harness that records the demos; its row reads what it recorded.
-  @capture "capture-demos"
-
-  # A session's row: workflow, round inside a loop, verdict and end. With no report, it
-  # reads running while its run runs, the run's state once it stopped, else as ended.
-  # capture-demos reads what it recorded (`recorded_words/1`) in place of a verdict that
-  # passed.
+  # A session's row: its workflow's name, round inside a loop, verdict and end. With no
+  # report, it reads running while its run runs, the run's state once it stopped, else as
+  # ended. A session that did not fail and recorded demo videos or pictures reads what it
+  # recorded (`ended_parts/4`).
   defp session_parts(session, run, recorded, now) do
     round =
       if is_integer(session.loop_entry),
@@ -6842,7 +6839,7 @@ defmodule ApiaryWeb.WorkItemComponents do
           ended_parts(session, run[:ended_at], recorded, now)
       end
 
-    Enum.reject([{:b, session.workflow}, round | said], &is_nil/1)
+    Enum.reject([{:b, session[:workflow_name] || session.workflow}, round | said], &is_nil/1)
   end
 
   # A session that reported failed or cancelled with no verdict that counts reads that
@@ -6853,15 +6850,16 @@ defmodule ApiaryWeb.WorkItemComponents do
   # from a run that stopped: its exit is failed, lost or cancelled, or its newest reported
   # session failed or was cancelled. That holds whatever the session's state; a succeeded
   # session there reads "ended without a verdict" (`Apiary.Stages.run_sessions/1`). A
-  # capture-demos session whose verdict did not pass reads that verdict in place of what
-  # it recorded.
+  # session whose verdict did not fail, of a run that did not stop, reads the demo videos
+  # and pictures it recorded (`recorded_words/1`), where it recorded any, in place of its
+  # verdict.
   defp ended_parts(session, ended_at, recorded, now) do
     words =
       cond do
         is_nil(session.verdict) and session.state in ["failed", "cancelled"] ->
           session_state_word(session.state)
 
-        session.workflow == @capture and session.verdict != :failed ->
+        session.verdict != :failed and session[:stopped] != true ->
           recorded_words(recorded_in(session, recorded)) || session_verdict(session)
 
         true ->
@@ -6915,8 +6913,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   defp session_shows(%{verdict: :failed}), do: :failed
   defp session_shows(_session), do: :no_verdict
 
-  # What a session of capture-demos recorded (`recorded_in/2`): its demo videos and
-  # pictures, each left out at 0; nil for none.
+  # What a session recorded (`recorded_in/2`): its demo videos and pictures, each left out
+  # at 0; nil for none.
   defp recorded_words(recorded) do
     videos = Map.get(recorded, :videos, 0)
     pictures = Map.get(recorded, :pictures, 0)
@@ -7431,7 +7429,7 @@ defmodule ApiaryWeb.WorkItemComponents do
        do:
          {"hero-exclamation-triangle-micro", gettext("The run did not start."),
           gettext(
-            "Choose a model for workflow %{workflow}. Without one it runs on %{runtime}, and this stage's runs can start on %{provider}, which %{runtime} cannot use.",
+            "Choose a model for %{workflow}. Without one, it runs on %{runtime}, and this stage's runs can start on %{provider}, which %{runtime} cannot use.",
             workflow: workflow,
             runtime: runtime,
             provider: provider

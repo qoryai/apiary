@@ -103,7 +103,7 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
       assert row_ids(view) == ["run-#{run.public_id}", "run-#{started.public_id}"]
       row = "#run-#{run.public_id}"
       assert has_element?(view, "#{row} .q-st-queued", "Queued")
-      assert text(view, "#{row} .q-rl-wf") == "explore-a-ticket"
+      assert text(view, "#{row} .q-rl-wf") == "Analyze request"
       assert text(view, "#{row} .q-rl-wi") =~ "Add currency to orders"
       assert text(view, "#{row} .q-rl-sb") != "n/a"
 
@@ -367,7 +367,7 @@ defmodule ApiaryWeb.RunLive.QueuedTest do
       assert text(view, "#prepare-machine-why") == "Waiting for build-pool to run it."
       assert has_element?(view, "#run-state", "Queued")
       refute has_element?(view, "#run-duration-line")
-      assert text(view, "#rail-workflow") == "explore-a-ticket"
+      assert text(view, "#rail-workflow") == "Analyze request"
       assert text(view, "#rail-process") == "Version 1"
       assert text(view, "#rail-machine-type") == "Standard standard"
       # A queued run has no image yet: no Image row.

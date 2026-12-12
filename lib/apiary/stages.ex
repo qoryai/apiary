@@ -75,7 +75,7 @@ defmodule Apiary.Stages do
   #
   # ## Explore
   #
-  # A run of explore-a-ticket pushes its `proposal` and its `questions` during the run
+  # A run of Explore's workflow pushes its `proposal` and its `questions` during the run
   # through the run API, and Core pushes nothing for it. At the end of every run of
   # Explore, and of a run of any other workflow that ended by its exit, the newest
   # questions of the work item with a question of the run's take in that waits for an
@@ -194,7 +194,7 @@ defmodule Apiary.Stages do
 
   @typedoc "A resolution of an escalation."
   @type resolution ::
-          :accept | :another_round | {:move_back, String.t()} | {:switch, String.t()} | :close
+          :accept | :another_round | {:move_back, String.t()} | {:switch, String.t()}
 
   @typedoc "Why a person's action is refused."
   @type refusal ::
@@ -978,8 +978,8 @@ defmodule Apiary.Stages do
   # after the previous step, else, for `failed` or `cancelled`, a stopped run with the
   # cause "The run ended without a result.". A session with none of these is a run
   # with no verdict, and the runner steps as for a run of today that ended with no
-  # verdict: in a loop the ring goes on, so `implement-changes` with no verdict runs
-  # `review-changes`; outside a loop the stage escalates `run_stopped`. A verdict the run
+  # verdict: in a loop the ring goes on, so a workflow with no verdict runs the loop's
+  # next workflow; outside a loop the stage escalates `run_stopped`. A verdict the run
   # stored before the previous step does not count again.
   #
   # The result is the runner's outcome: `{:session, next}` where it queues a workflow of
@@ -1881,9 +1881,8 @@ defmodule Apiary.Stages do
   # and the stage may have `read` entries beside `write` or `write-no-push` entries
   # (`Apiary.Processes.shared_access/2`). Such a run has the highest level of the stage's
   # entries (`shared_level/3`), each as the run's harness resolves it, on whichever entry
-  # it starts or, after a pause, starts again: a run that starts on `review-changes`
-  # (`read`) of a loop with `implement-changes` (`write`) writes, so the next
-  # `implement-changes` session can push. A run moved onto another workflow's entry, or
+  # it starts or, after a pause, starts again: a run that starts on a `read` entry of a
+  # loop with a `write` entry writes, so the next session of the `write` entry can push. A run moved onto another workflow's entry, or
   # onto no entry, keeps `:read`.
   #
   # The claim computes the level once: the run's documents and its work credential row
@@ -2009,6 +2008,41 @@ defmodule Apiary.Stages do
   defp lower_level(one, other),
     do: Enum.min_by([one, other], fn level -> Enum.find_index(@levels, &(&1 == level)) end)
 
+  # workflow_names/1 is the name of each workflow the workspace knows, by id, for a page
+  # that names many: the name kept with the workflow saved on the Harness page
+  # (`Apiary.Processes.saved_workflow_names/1`), over it the names of the workspace's
+  # snapshot (`Apiary.Processes.declared_snapshot/1`), and over those, on the Qory
+  # harness, the names its stack declares (`Apiary.Processes.qory_workflow_names/1`). A
+  # workflow the harness no longer lists, or that has no name, has none. `workflow_name/2`
+  # reads it.
+  @doc false
+  @spec workflow_names(Workspace.t()) :: %{String.t() => String.t()}
+  def workflow_names(%Workspace{} = workspace) do
+    harness =
+      case Sources.chosen(workspace) do
+        %{choice: :qory} = qory -> Processes.qory_workflow_names(qory)
+        _other -> %{}
+      end
+
+    snapshot =
+      case Processes.declared_snapshot(workspace) do
+        %{workflow_names: names} -> names
+        nil -> %{}
+      end
+
+    workspace
+    |> Processes.saved_workflow_names()
+    |> Map.merge(snapshot)
+    |> Map.merge(harness)
+  end
+
+  # workflow_name/2 is the name a page shows for `workflow`, given `names`, the names of
+  # `workflow_names/1`: its name there, else `workflow` itself.
+  @doc false
+  @spec workflow_name(%{String.t() => String.t()}, String.t()) :: String.t()
+  def workflow_name(names, workflow) when is_map(names) and is_binary(workflow),
+    do: Map.get(names, workflow, workflow)
+
   # run_workflow/1 is the workflow a run of a stage starts, its `workflow`, with the
   # workflow model on: the name its harness walk, its documents, its time limits and its
   # model choice are read by. nil for a run the stage runner did not queue, or with the
@@ -2062,7 +2096,7 @@ defmodule Apiary.Stages do
 
   # take_in_starts/2 is the run a take in of the ticket `item_id` (`tk_…`) into
   # `workspace` would queue, read before the take in, as a page shows it
-  # (`ApiaryWeb.SpendDialog.take_in_line/3`). It follows the take in's rule
+  # (`ApiaryWeb.SpendDialog.take_in_line/4`). It follows the take in's rule
   # (`Apiary.Dispatches.queue/3`). It writes nothing but, with the workflow model, the
   # version `Apiary.Processes.current/1` makes for a workspace with none. With the
   # workflow model, the take in enters the first stage of the workspace's current version
@@ -2620,8 +2654,8 @@ defmodule Apiary.Stages do
 
   # resolve_escalation/5 acts on the work item's open escalation: accept it as it is, run
   # another round with the person's note, move the work item back to an earlier stage,
-  # switch it to another track of the gate that recorded its track (`{:switch, track}`,
-  # `switch_tracks/1`), or close it. A work item that is offered a switch (`switch_tracks/1`
+  # or switch it to another track of the gate that recorded its track (`{:switch, track}`,
+  # `switch_tracks/1`). A close is the work item's (`close_escalation/2`). A work item that is offered a switch (`switch_tracks/1`
   # is not empty) is offered no accept: it is refused with `:invalid`.
   # A switch to a track that skips a stage the work item already entered in its take in is
   # refused with `{:track_skips_entered, track_name, stage_name}`.
@@ -2813,14 +2847,44 @@ defmodule Apiary.Stages do
     end
   end
 
-  defp resolve(scope, work_item, _version, _stage, escalation, :close, note) do
-    :ok = resolve!(escalation, :close, scope, note)
-
-    with {:ok, _ended} <- Moves.close(scope, work_item), do: {:ok, lock!(work_item.id)}
-  end
-
   defp resolve(_scope, _work_item, _version, _stage, _escalation, _resolution, _note),
     do: {:error, :invalid}
+
+  # close_escalation/2 resolves the open escalation of `work_item`, which the caller holds
+  # under its lock in its transaction, as a close by the person, with no note, and records
+  # `escalation_close` as `resolve_escalation/5` records its acts: for
+  # `Apiary.WorkItems.Moves.close/2`, which then closes the work item. A work item in a
+  # stage that its process no longer has resolves its open escalation all the same. A work
+  # item that is not escalated is left as it is.
+  @doc false
+  @spec close_escalation(Scope.t(), WorkItem.t()) :: :ok
+  def close_escalation(%Scope{} = scope, %WorkItem{stage_state: :escalated} = work_item) do
+    by_member(fn ->
+      escalation =
+        case place(work_item) do
+          {:ok, version, stage} -> escalation!(work_item, version, stage)
+          _removed_or_not_placed -> open_escalation(work_item)
+        end
+
+      case escalation do
+        %Escalation{} = escalation ->
+          :ok = resolve!(escalation, :close, scope, nil)
+
+          {:ok, _entry} =
+            audit(scope, work_item, "escalation_close", %{
+              "stage_id" => escalation.stage_id,
+              "cause" => Atom.to_string(escalation.cause)
+            })
+
+          :ok
+
+        _not_escalated ->
+          :ok
+      end
+    end)
+  end
+
+  def close_escalation(_scope, _work_item), do: :ok
 
   defp resolution_name({:move_back, _stage_id}), do: "move_back"
   defp resolution_name({:switch, _track}), do: "switch"
@@ -4248,7 +4312,8 @@ defmodule Apiary.Stages do
   # `rn_…`) that ran as one run of a stage with `shared_run: true` (`Apiary.Stages.Session`),
   # in the order they ran, by the run's public id; a run with no session has no entry. Each
   # is `%{sequence:, workflow:, round:, stage_entry:, loop_entry:, state:, verdict:,
-  # own_verdict:, forager_session:, started_at:, ended_at:, stamped_from:, stamped_to:}`:
+  # own_verdict:, forager_session:, stopped:, started_at:, ended_at:, stamped_from:,
+  # stamped_to:}`:
   #
   #   * `state` is the end the run reported for the session ("succeeded", "failed" or
   #     "cancelled"), nil for a session no report ended: the one the run is in, or was in
@@ -4269,6 +4334,8 @@ defmodule Apiary.Stages do
   #     the stage runner counts;
   #   * `forager_session` is the session's number in its run (`session` of its start
   #     event), nil before the run gave it one;
+  #   * `stopped` is whether the run stopped as `run_stop/2` says, so that no verdict of
+  #     it counts but escalate;
   #   * `started_at` and `ended_at` are those of the session's `Apiary.Runs.SessionRecord`;
   #     with no record, or none of that time, when the row was written and, for a session a
   #     report ended, when the report was recorded. `ended_at` is nil for no end. With a
@@ -4351,7 +4418,11 @@ defmodule Apiary.Stages do
 
          session
          |> shown_session(record, stop_verdict(verdict, stops[id]))
-         |> Map.merge(%{own_verdict: verdict, forager_session: session.forager_session})
+         |> Map.merge(%{
+           own_verdict: verdict,
+           forager_session: session.forager_session,
+           stopped: stops[id] != nil
+         })
        end}
     end)
   end
@@ -7151,8 +7222,8 @@ defmodule Apiary.Stages do
   # person, or with no workflow is left out; a name with only such versions has none.
   # A workflow of the stage may still write any of its output types: in the software
   # factory, the harness's push check of `build-plan` refuses a build plan from any
-  # workflow but plan-the-build before the push reaches Qory Apiary, and qory reads the
-  # build plan by its writer's workflow.
+  # workflow but the one that plans the build before the push reaches Qory Apiary, and
+  # qory reads the build plan by its writer's workflow.
   defp newest_outputs(stage, artifacts) do
     workflows = Processes.workflows(stage)
     by_stage? = &(is_binary(&1.workflow) and &1.workflow in workflows)
@@ -7417,7 +7488,7 @@ defmodule Apiary.Stages do
   # (`started_entry/2`). `read` is what `status/2` has read (`facts/4`): the gate test
   # reads only the condition facts, and the other facts are read only where the accept
   # does not go to the gate. It is in the version the work item is in
-  # (`Processes.version_for/1`); the escalation card's accept button reads Start and the
+  # (`Processes.version_for/1`); the escalation card's accept button reads the name of the
   # entry of `accept_starts/1`, in the version the accept runs in.
   defp accept_entry(
          %WorkItem{stage_state: :escalated} = work_item,
@@ -8186,7 +8257,7 @@ defmodule Apiary.Stages do
   # `stored`: for each type, the versions of it that a condition `{input: T, changed: true}`
   # reads: the version the stage reads (`read_version/7`, whatever the size of its files),
   # and each version that a run of the stage stored, so a version that an earlier entry of
-  # the stage stored counts (triage-review's, for one). Each has when it was stored and the
+  # the stage stored counts (a workflow that sorts review feedback, for one). Each has when it was stored and the
   # place of the run that stored it (`Runner.stored_version/0`). `passed`: the runs of the
   # stage on the work item, in every take in, that ended `passed` as the runner reads the
   # end (`reported_verdict/1`), each with its place and when it was queued.

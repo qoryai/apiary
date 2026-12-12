@@ -339,10 +339,14 @@ defmodule Apiary.Runs do
   `{:taken_in, person}`, `{:taken_in_again, person}`, `{:explore_again, person}`,
   `{:answers, attempt, of, person}` or `{:comment, attempt, of, person}`, `person` an
   account id; nil where no record says. A
-  run of another workspace has none. Four reads, whatever the number of runs.
+  run of another workspace has none. Four reads, whatever the number of runs. `names`
+  is the workspace's workflow names (Apiary.Stages.workflow_names/1) where the caller
+  has read them, else nil: they are read where a run has a workflow.
   """
-  @spec list_facts(Scope.t(), [Run.t()]) :: %{Ecto.UUID.t() => map}
-  def list_facts(%Scope{} = scope, runs) when is_list(runs), do: ListFacts.of(scope, runs)
+  @spec list_facts(Scope.t(), [Run.t()], %{String.t() => String.t()} | nil) ::
+          %{Ecto.UUID.t() => map}
+  def list_facts(%Scope{} = scope, runs, names \\ nil) when is_list(runs),
+    do: ListFacts.of(scope, runs, names)
 
   @doc """
   The work item of `run`, the `work_item` of `list_facts/2` for the run alone, in one read:

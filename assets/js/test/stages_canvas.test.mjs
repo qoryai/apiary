@@ -42,8 +42,8 @@ const view = {
     {
       id: "st_a",
       name: "Explore",
-      label: "Explore. a loop of explore-a-ticket, at most 3 rounds. Gate: a member approves",
-      lanes: [{tracks: null, sequence: [{loop: "at most 3 rounds", workflows: ["explore-a-ticket"]}]}],
+      label: "Explore. a loop of analyze-request, at most 3 rounds. Gate: a member approves",
+      lanes: [{tracks: null, sequence: [{loop: "at most 3 rounds", workflows: ["analyze-request"]}]}],
       gate: "Gate: a member approves",
       add: "Add a stage after Explore",
       alerts: [],
@@ -342,7 +342,7 @@ test("each workflow's mark reaches the card as text, and a card with none has no
 
 test("a loop is a group of its workflows with its label inside one card; a workflow is a step", () => {
   const sequence = n => stages(view)[n].data.lanes[0].sequence
-  assert.deepEqual(sequence(0), [{loop: "at most 3 rounds", workflows: ["explore-a-ticket"]}])
+  assert.deepEqual(sequence(0), [{loop: "at most 3 rounds", workflows: ["analyze-request"]}])
   assert.deepEqual(sequence(1), [{workflow: "build"}])
   assert.deepEqual(sequence(2), [])
   assert.equal(stages(view).length, 3)
@@ -625,10 +625,10 @@ const executions = {
         {
           tracks: null,
           sequence: [
-            {workflow: "plan-the-build", key: "1"},
+            {workflow: "plan-implementation", key: "1"},
             {
               loop: "at most 3 rounds",
-              workflows: ["implement-changes", "review-changes"],
+              workflows: ["implement-plan", "review-implementation"],
               keys: ["3.0", "3.1"],
               round: "Round 2 of 3",
             },
@@ -657,7 +657,7 @@ const executions = {
   outside: {
     title: "Standalone workflows",
     workflows: [
-      {workflow: "triage-review", state: "passed", word: "Passed", current: false, count: "Ran 1 time", runs: [ran]},
+      {workflow: "analyze-feedback", state: "passed", word: "Passed", current: false, count: "Ran 1 time", runs: [ran]},
     ],
   },
 }
@@ -724,7 +724,7 @@ test("the box of the standalone workflows sits under the last stage, centred on 
   // The column is as long as the cards and the box, so a pan reaches the box.
   assert.equal(length, box.position.y + canvas.estimateOutside(box.data))
   assert.deepEqual(box.data.workflows[0], {
-    workflow: "triage-review",
+    workflow: "analyze-feedback",
     count: "Ran 1 time",
     state: "passed",
     word: "Passed",
@@ -760,10 +760,10 @@ test("a card draws each workflow's state under its name, rings the current one a
 
   const box = name =>
     find(card, node => node.props?.className?.includes("q-step") && texts(node).includes(name))
-  assert.ok(texts(box("plan-the-build")).includes("Passed"))
-  assert.ok(box("implement-changes").props.className.includes("ring-info"))
-  assert.ok(box("review-changes").props.className.includes("border-dashed"))
-  assert.ok(!box("plan-the-build").props.className.includes("border-dashed"))
+  assert.ok(texts(box("plan-implementation")).includes("Passed"))
+  assert.ok(box("implement-plan").props.className.includes("ring-info"))
+  assert.ok(box("review-implementation").props.className.includes("border-dashed"))
+  assert.ok(!box("plan-implementation").props.className.includes("border-dashed"))
 
   // The stage's word beside its name, and the current stage ringed.
   assert.deepEqual(texts(byKey(card, "name")), ["Build", "Now"])
@@ -789,7 +789,7 @@ test("a workflow that ran opens the list of its runs, each a link to its place o
 
   const details = findAll(card, node => node.type === "details")
   assert.equal(details.length, 1)
-  assert.ok(texts(details[0]).includes("implement-changes"))
+  assert.ok(texts(details[0]).includes("implement-plan"))
   const link = find(details[0], node => node.type === "a")
   assert.equal(link.props.href, "/o/w/runs/10#prepare-machine-session-3")
   // A LiveView link: the run page opens without reloading the app.
@@ -801,7 +801,7 @@ test("a workflow that ran opens the list of its runs, each a link to its place o
   // A run with no path is its label alone.
   const plan = {...build.data.states[1], runs: [{...ran, path: ""}]}
   const plain = drawn({...build.data, states: {...build.data.states, 1: plan}})
-  const first = findAll(plain, node => node.type === "details").find(node => texts(node).includes("plan-the-build"))
+  const first = findAll(plain, node => node.type === "details").find(node => texts(node).includes("plan-implementation"))
   assert.equal(find(first, node => node.type === "a"), null)
   assert.ok(texts(first).includes("Run 10 · round 1"))
 })
@@ -811,9 +811,16 @@ test("the box of the standalone workflows draws its title, each workflow with it
   const card = outsideCard(h, {data: box.data})
   assert.equal(card.props.style.width, canvas.OUTSIDE_WIDTH)
   const all = texts(card)
-  for (const word of ["Standalone workflows", "triage-review", "Passed", "Ran 1 time", "Run 10 · round 1"])
+  for (const word of ["Standalone workflows", "analyze-feedback", "Passed", "Ran 1 time", "Run 10 · round 1"])
     assert.ok(all.includes(word), word)
   assert.equal(find(card, node => node.type === "a").props.href, ran.path)
+
+  // A workflow with a name shows it in place of its id.
+  const [item] = executions.outside.workflows
+  const named = layout({...executions, outside: {...executions.outside, workflows: [{...item, name: "Sort feedback"}]}})
+  const shown = texts(outsideCard(h, {data: named.nodes.find(node => node.type === "outside").data}))
+  assert.ok(shown.includes("Sort feedback"))
+  assert.ok(!shown.includes("analyze-feedback"))
 })
 
 test("each workflow's state line adds to a card's estimated height", () => {
@@ -828,8 +835,8 @@ test("a workflow named twice in a stage has a state for each place", () => {
       {
         tracks: null,
         sequence: [
-          {workflow: "plan-the-build", key: "0"},
-          {workflow: "plan-the-build", key: "2"},
+          {workflow: "plan-implementation", key: "0"},
+          {workflow: "plan-implementation", key: "2"},
         ],
       },
     ],
@@ -843,8 +850,8 @@ test("a workflow named twice in a stage has a state for each place", () => {
   assert.deepEqual(
     steps.map(step => texts(step)),
     [
-      ["plan-the-build", "Passed"],
-      ["plan-the-build", "Running"],
+      ["plan-implementation", "Passed"],
+      ["plan-implementation", "Running"],
     ],
   )
   // Each state line adds to the height: two lines.
@@ -892,4 +899,33 @@ test("a canvas with data-follow draws each new data-view once; one without ignor
   canvas.follow(settings)
   assert.equal(drawn.length, 1)
   assert.deepEqual(settings.view, {stages: []})
+})
+
+test("a workflow's name, and each of a loop's, reach the card, which shows the name in place of the id", () => {
+  const named = {
+    ...view,
+    stages: [
+      {
+        ...view.stages[1],
+        lanes: oneLane([
+          {workflow: "plan-it", name: "Plan it"},
+          {loop: "at most 2 rounds", workflows: ["make-it", "check-it"], names: ["Make it", "Check it"]},
+        ]),
+      },
+    ],
+  }
+  const [stage] = stages(named)
+  assert.deepEqual(stage.data.lanes[0].sequence, [
+    {workflow: "plan-it", name: "Plan it"},
+    {loop: "at most 2 rounds", workflows: ["make-it", "check-it"], names: ["Make it", "Check it"]},
+  ])
+
+  const card = drawn(stage.data)
+  const shown = texts(card)
+  for (const name of ["Plan it", "Make it", "Check it"]) assert.ok(shown.includes(name), name)
+  for (const id of ["plan-it", "make-it", "check-it"]) assert.ok(!shown.includes(id), id)
+
+  // A loop's names that do not match its workflows are dropped: the card shows the ids.
+  const odd = {...named, stages: [{...named.stages[0], lanes: oneLane([{loop: "x", workflows: ["a"], names: []}])}]}
+  assert.deepEqual(stages(odd)[0].data.lanes[0].sequence, [{loop: "x", workflows: ["a"]}])
 })

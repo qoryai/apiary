@@ -177,7 +177,7 @@ defmodule Apiary.ModelChoices do
 
   @typedoc """
   A place as a refusal names it: its `level`, the `workspace`'s name, the `target`'s name
-  and the `workflow`.
+  and the `workflow`'s name (Apiary.Stages.workflow_name/2).
   """
   @type named_place :: %{
           level: ModelChoice.level(),
@@ -1897,6 +1897,7 @@ defmodule Apiary.ModelChoices do
           select: %{
             choice: c,
             workspace: w.name,
+            workspace_row: w,
             target: fragment("? || '/' || ?", t.system, t.path)
           }
       )
@@ -1909,13 +1910,29 @@ defmodule Apiary.ModelChoices do
         rows
       end
 
+    # The name each workflow gives in its workspace (`Apiary.Stages.workflow_names/1`),
+    # read once per workspace.
+    names =
+      for(
+        %{choice: %{workflow: workflow}, workspace_row: %Workspace{} = w} <- rows,
+        is_binary(workflow),
+        do: w
+      )
+      |> Enum.uniq_by(& &1.id)
+      |> Map.new(&{&1.id, Apiary.Stages.workflow_names(&1)})
+
     rows
     |> Enum.map(fn %{choice: choice} = row ->
       %{
         level: ModelChoice.level(choice),
         workspace: row.workspace,
         target: row.target,
-        workflow: choice.workflow
+        workflow:
+          choice.workflow &&
+            Apiary.Stages.workflow_name(
+              Map.get(names, choice.workspace_id, %{}),
+              choice.workflow
+            )
       }
     end)
     |> Enum.sort_by(&{&1.level != 6, &1.workspace || "", &1.target || "", &1.workflow || ""})
@@ -1928,7 +1945,7 @@ defmodule Apiary.ModelChoices do
   def place_words(%{level: 6}), do: gettext("the organisation's default")
 
   def place_words(%{level: level} = place) when level in [2, 4],
-    do: gettext("%{name}, %{kind} runs", name: place_name_of(place), kind: place.workflow)
+    do: gettext("%{name}, for %{workflow}", name: place_name_of(place), workflow: place.workflow)
 
   def place_words(place), do: place_name_of(place)
 

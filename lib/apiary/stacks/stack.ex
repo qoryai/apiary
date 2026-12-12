@@ -60,6 +60,7 @@ defmodule Apiary.Stacks.Stack do
   @foreign_key_type :binary_id
   schema "stacks" do
     field :workflow, :string
+    field :workflow_name, :string
     field :harness, :string
     field :access, Ecto.Enum, values: [:read, :write]
     field :choice, Ecto.Enum, values: [:qory, :repository]

@@ -237,45 +237,46 @@ place:
   Rebuild, which makes the next run of the target on each machine architecture build its
   image again.
   Its title is the act's name as a question ("Run another round?"), then one line on what
-  starts, with the stage the run is in first ("Starts Explore: a run of `explore-a-ticket`
-  on a machine of build-eu. The run uses model tokens."): for Approve and Confirm the
-  stage they enter, or a later one where that stage passes on; for Accept as it is the
-  same stage, or the next one where the stage passes on; for Run another round, Request
-  changes and Check again the same stage, unless Request changes returns the work item to
-  an earlier stage; for Move back the stage it goes to, or a later one where that stage
-  passes on; for Switch the stage after the gate that recorded the track, or a later one
-  where that stage passes on. Then, while the workspace has a trial process version, the
-  field **Process version** for owners and admins (`process.edit`): "Current", chosen, or
-  "Trial 4". The line follows the pick: none where the act starts no run in Current. A
+  starts, with the stage the run is in first, then the workflow's name ("Starts Explore on
+  a machine of build-eu: Analyze request. The run uses model tokens."): for Approve and
+  Confirm the stage they enter, or a later one where that stage passes on; for Accept as
+  it is the same stage, or the next one where the stage passes on; for Run another round,
+  Request changes and Check again the same stage, unless Request changes returns the work
+  item to an earlier stage; for Move back the stage it goes to, or a later one where that
+  stage passes on; for Switch the stage after the gate that recorded the track, or a later
+  one where that stage passes on. Then, while the workspace has a trial process version,
+  the field **Process version** for owners and admins (`process.edit`): "Current", chosen,
+  or "Trial 4". The line follows the pick: none where the act starts no run in Current. A
   trial in which it starts none is not listed. Then the act's fields where it has them,
-  such as its note, and Cancel with the act's name. Focus goes to Cancel, not to the act's button, so an
-  Enter held down on the button that opened the dialog starts nothing. For a dialog whose
-  first focus belongs on a field, set `focus` on `ApiaryWeb.SpendDialog.frame/1` to the
-  field's id. Use a textarea or another control where Enter does not submit: Enter in a
-  single-line input confirms the spend. Focus stays in the dialog; Cancel, Escape and a
-  click outside close it, change nothing and keep what was typed on the page, and focus
-  goes back to the button that opened it. An act that starts a run only in some states
-  (Confirm, Approve, Request changes, Accept as it is, Move back, Switch, Check again)
-  opens the dialog only where it starts one, and acts at once otherwise. Where an accept
-  of an escalation starts a run of the stage, or an entry whose workflow the stage then
-  waits for, the card's button and its dialog read **Start** and the name of that entry,
-  from the process, else its workflow: "Start capture-demo?" and **Start capture-demo** in
-  place of "Accept as it is?" and **Accept as it is**. Where the accept takes the stage to
-  its gate, or the stage escalates again, the button stays **Accept as it is**.
+  such as its note, and Cancel with the act's name. Focus goes to Cancel, not to the act's
+  button, so an Enter held down on the button that opened the dialog starts nothing. For a
+  dialog whose first focus belongs on a field, set `focus` on
+  `ApiaryWeb.SpendDialog.frame/1` to the field's id. Use a textarea or another control
+  where Enter does not submit: Enter in a single-line input confirms the spend. Focus
+  stays in the dialog; Cancel, Escape and a click outside close it, change nothing and
+  keep what was typed on the page, and focus goes back to the button that opened it. An
+  act that starts a run only in some states (Confirm, Approve, Request changes, Accept as
+  it is, Move back, Switch, Check again) opens the dialog only where it starts one, and
+  acts at once otherwise. Where an accept of an escalation starts a run of the stage, or
+  an entry whose workflow the stage then waits for, the card's button reads the name of
+  that entry, from the process, else its workflow's name, and its dialog that name as a
+  question: **Record demos** and "Record demos?" in place of **Accept as it is** and
+  "Accept as it is?". Where the accept takes the stage to its gate, or the stage escalates
+  again, the button stays **Accept as it is**.
   A work item's page has one filled button at a time. While a red confirmation is open,
   Close work item's, a comment's Delete comment on the Thread tab, or Cancel run's on a
   run's line, its red button is that one: every other is plain until it closes, and opening
   one closes the others. Where the stage offers only another round (the run's verdict
   escalated, the run stopped or a check failed, with no switch, not paused, and every point
   a `run_again` point with no fix), **Run another round** under the points of "What Qory
-  needs from you" is the filled button, and the card's **Start** or **Accept as it is** is
-  plain, as Move back and Close are
+  needs from you" is the filled button, and the card's accept button, the entry's name or
+  **Accept as it is**, is plain, as Move back is
   (`ApiaryWeb.WorkItemLive.StageComponents.another_round_first?/1`). Elsewhere, as at a
   round or return limit, the card's next step is the filled button and Run another round is
   plain. **Run another round of Explore** under Open questions is plain while the stage is
   escalated. It is filled on Explore's Questions tab when the stage offers only another
-  round, because that tab has no block. It is filled too where the card has no **Start** or
-  **Accept as it is** and the block's Run another round is plain, and in every other state.
+  round, because that tab has no block. It is filled too where the card has no accept
+  button and the block's Run another round is plain, and in every other state.
   The Thread tab's **Comment** is plain where a stage action on the page is the filled
   button: the card's next step, its Approve or its Request changes form, the block's Run
   another round, or Run Explore again or Confirm on the step card; it is filled where none
@@ -283,7 +284,13 @@ place:
   **Approve** under a proposal that waits after its work item left Explore, follow the same
   rule, as beside the card's **Approve** at a stage's gate. Where the block is on the page,
   the card has no "Waits for you" line: the block lists the points. The note under the
-  points has no hint.
+  points has no hint. The card of a stage that waits for a person has two controls: the
+  entry's name or **Accept as it is**, and **Move back**. With one earlier stage, Move
+  back is a button, "Move back to Shape"; where its one option is the escalated stage
+  itself, with no earlier stage, the button reads "Restart Verify"; with more options, it
+  opens a menu of them, and picking one moves back to it. Switch buttons show only where
+  the stage offers a switch. **Close work item…** is in the work item's **More** menu, not
+  on the card.
 
 - **A form is a page** of its section at a separate path, never a dialog over a list:
   Invite people, New machine, a policy's New rule and Edit rule,
@@ -992,23 +999,25 @@ version in force is exported; another version's path sends on to it.
   never both. The runs list shows its rail only where a run under the other filters has
   a target, or where a target is chosen; where every run is unassigned there is no rail.
 - **A run is one line** (`<.runs_table>` with `Apiary.Runs.list_facts/2`), in the
-  columns State, Run, Workflow, Work item, Started by, Runtime, Started, Duration and
+  columns Run, State, Workflow, Work item, Started by, Runtime, Started, Duration and
   Denied. The state is a dot and its word for every state, Completed included; Cancelled
-  shows its word muted and a grey dot. Run is the run's `rn_` id, the link to its page,
-  which covers the row. Workflow is the workflow the claim handed to the machine, in the
-  mono font (`explore-a-ticket`, `hello`): the run's harness walk's workflow, only while
-  that walk is resolved from the target's harness file, a setting or the built-in
-  harness; empty for any other run (a walk pending or failed, a walk that resolved to no
-  workflow, a run queued before walks were kept, a run of the step `prebuild` from before,
-  a direct `qory run`). With the workflow model, the stage that placed the run is a
-  muted line under it, "Build", a middle dot and "round 2" inside a loop, the stage alone outside one, only
-  where the stage's name is not the workflow's name or its first word (Explore with
-  explore-a-ticket has none). Work item is "#3 Say hello", a link to the work item for a
-  reader who may read work items; a work item that moved to another workspace shows its
-  title alone, with no number, no link and no target; a run with none shows the title the run gave, with what
-  it is about (its kind and up to two subjects, as text) muted under it, else "No work
-  item". Started by says how the run started: "Taken in by dana", "Taken in again by
-  dana", "Attempt 2 of 3, after answers from dana", "Explore again by dana", "Test run by
+  shows its word muted and a grey dot. Run is the run's number ("29"), the link to its
+  page, which covers the row; a screen reader hears "Run 29". Workflow is the name of the
+  workflow the claim handed to the machine ("Analyze request", "hello"): the run's harness
+  walk's workflow, only while that walk is resolved from the target's harness file, a
+  setting or the built-in harness; empty for any other run (a walk pending or failed, a
+  walk that resolved to no workflow, a run queued before walks were kept, a run of the
+  step `prebuild` from before, a direct `qory run`). With the workflow model, the stage
+  that placed the run is a muted line under it, "Build", a middle dot and "round 2" inside
+  a loop, the stage alone outside one, only where the stage's name is not the workflow's
+  id or its first word (Triage with triage-an-issue has none). Work item is "#3 Say
+  hello", a link to the work item for a reader who may read work items; a work item that
+  moved to another workspace shows its title alone, with no number, no link and no target;
+  a run with none shows the title the run gave, with what it is about (its kind, a
+  workflow's name where the kind is the workflow's id, and up to two subjects, as text)
+  muted under it, else "No work item".
+  Started by says how the run started: "Taken in by dana", "Taken in again by dana",
+  "Attempt 2 of 3, after answers from dana", "Explore again by dana", "Test run by
   dana" (the two take in texts only for the run a take in queued, at the start of the
   first stage),
   "The workspace's process" (any other run the stage runner placed), "Queued again after a missing image", "qory run on a machine" (a run of no
@@ -1019,9 +1028,10 @@ version in force is exported; another version's path sends on to it.
   is no Host column; the Host filter stays, and the Machine or pool column (from 1300 px)
   names the instance's Qory Pool. Where the table is narrow the columns give way in
   this order: Runtime below 1100 px, Target below 1000, Started by below 900, which then
-  shows muted under the work item. Below 640 px a run is a card: its id and its workflow
-  (the id, a middle dot and `explore-a-ticket`; nothing after the id for "n/a") and its state; its work
-  item; when it started and how long it ran; its denials when it has any. Another list of
+  shows muted under the work item. Below 640 px a run is a card: its number and its
+  workflow (the number, a middle dot and the workflow's name; nothing after the number for
+  "n/a") and its state; its work item; when it started and how long it ran; its denials
+  when it has any. Another list of
   runs, such as a machine's recent runs, keeps the line it had: the title, else the id,
   the target after it, what the run is about under it, and Runtime and Host from 1150
   px.
@@ -2831,7 +2841,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   None names who or what ended the run. `workflow_not_in_harness`, which qory gives
   when the harness it composed for the run has no skill for the run's workflow, reads
   two sentences: "The run's harness has no skill for the workflow
-  explore-a-ticket.", then where the harness came from, from the run's harness walk:
+  analyze-request.", then where the harness came from, from the run's harness walk:
   "The harness comes from the harness file at the root of target acme/web-shop."
   ("repository" in a software workspace), "The harness comes from
   https://git.example.com/acme/harness, stack core." (or "folder" and the path, or the
@@ -3007,7 +3017,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   of "Waits for a person", and so does the workflow's entry on the work item's Executions
   tab. The run reads stopped in the list of its runs, as do a shared run's line and its
   newest session with no report. The card has no "Waits for you" line, as the member has
-  no point; the rest of the card stays: the run it came from, Move back and Close.
+  no point; the rest of the card stays: the run it came from and Move back.
   Explore pauses by the same rule. `harness_invalid` on the workspace's harness, and
   every other escalation, the round limit included, stay as above.
 
@@ -3254,8 +3264,8 @@ Executions tab use it.
   type: Workspace default (Standard)**, ending in **Change**, or **Close** while open. Its
   fields stay in the form while closed. A refused machine type shows on that line while
   the fold is closed. A key that no type has shows "Pick a machine type: no type has the
-  key browser." under that line, and in the fold, above the picker, the notice "Pick a
-  machine type for make-mockups." with the `process.yaml` that sets the key and the type
+  key browser." under that line, and in the fold, above the picker, the notice "Draw
+  mockups: pick a machine type." with the `process.yaml` that sets the key and the type
   the runs start on; on Workspace types the notice is the line.
   The check's words are in the fold, and on the row for a screen reader and as a title;
   the cross keeps its words on the row.
@@ -3369,7 +3379,7 @@ Workspace settings › Workflows does.
   newest pass is hidden.
 - **Standalone workflows.** The workflows that a fact starts, not the track, sit in a box
   "Standalone workflows" under the last stage, centred on the column, with no arrow:
-  today the entries with the condition `when: {feedback: new}`, such as triage-review.
+  today the entries with the condition `when: {feedback: new}`, such as Analyze feedback.
   An entry with `unless: {feedback: new}` stays in its stage, and a run counts here only
   where it ran at a standalone entry: a stage's other entry of the same workflow keeps
   its runs. One shows once it has run in the take in,
@@ -3435,13 +3445,14 @@ steps it (`Apiary.Stages.starts_in/4`, or `Apiary.Stages.accept_starts/1` for Ac
 is), so a stage a return or a move enters that passes on counts as the later stage the run
 starts in. The form of Request changes reads its hint as its dialog does, with a note. The
 escalation's card has one note for all its acts, and its hint follows the stage that Move
-back's list shows: the stage picked in it, else the stage it opens on, the return's stage
-or the nearest earlier stage (`ApiaryWeb.WorkItemLive.Workflow.move_back_target/2`, which
-the line under Move back follows too). Where the return of a return limit names the
-escalated stage, the list starts with that stage, "Build, from the start", picked; a Move
-back to it enters the stage again at its first entry, where the criteria are locked when
-the boxes show, so the hint reads "The next run can change only the criteria you tick.
-Tick none if your note changes no criterion." A Move back enters that stage as a person's move
+back stands for: the return's stage, else the nearest earlier stage
+(`ApiaryWeb.WorkItemLive.Workflow.move_back_target/2`, which the line under Move back
+follows too). Each item of the Move back menu sends its own stage. Where the return of a
+return limit names the escalated stage, the menu starts with that stage, "Build, from the
+start", and Move back stands for it; a Move back to it enters the stage again at its first
+entry, where the criteria are locked when the boxes show, so the hint reads "The next run
+can change only the criteria you tick. Tick none if your note changes no criterion." A
+Move back enters that stage as a person's move
 and runs it, so the hint reads that stage's lock from the process, with no other read, and
 a change of the note or of the ticks leaves it as it is. The hint holds for the other acts
 too: Run another round starts its run in the escalated stage, and Accept as it is starts
@@ -3516,6 +3527,9 @@ the Activity page's.
   owner's Delete account, is disabled and the page says why beside it.
 - The page says what the record says and infers nothing. A value the record lacks reads
   "n/a"; a key that never posted says so.
+- A workflow shows by the name its harness gives it (`Apiary.Stages.workflow_name/2`),
+  never in the mono font. A workflow the harness does not name, or whose name is not read
+  yet, shows its id.
 
 ## Accessibility
 

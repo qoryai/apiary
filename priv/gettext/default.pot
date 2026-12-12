@@ -111,12 +111,12 @@ msgstr ""
 
 #: lib/apiary_web/components/spend_dialog.ex
 #, elixir-autogen, elixir-format
-msgid "%{action} starts a run of %{workflow} on %{machine}. The run uses model tokens."
+msgid "%{action} starts a run on %{machine}. The run uses model tokens."
 msgstr ""
 
 #: lib/apiary_web/components/spend_dialog.ex
 #, elixir-autogen, elixir-format
-msgid "%{action} starts a run on %{machine}. The run uses model tokens."
+msgid "%{action} starts a run on %{machine}: %{workflow}. The run uses model tokens."
 msgstr ""
 
 #: lib/apiary_web/components/run_page_components.ex
@@ -824,6 +824,11 @@ msgstr ""
 msgid "%{email} is suspended."
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{entry} runs again with your note. Use it when the run changed more than the work item asks."
+msgstr ""
+
 #: lib/apiary_web/live/instance_live/features.ex
 #, elixir-autogen, elixir-format
 msgid "%{feature} needs it, and stays on while adapters are set in the server's environment. Remove them there to turn it off."
@@ -1310,11 +1315,6 @@ msgstr ""
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
 msgid "%{key} leaves focus"
-msgstr ""
-
-#: lib/apiary_web/activity/describer/core.ex
-#, elixir-autogen, elixir-format
-msgid "%{kind} runs"
 msgstr ""
 
 #: lib/apiary_web/live/instance_live/diagnostics_keys.ex
@@ -1983,7 +1983,7 @@ msgstr ""
 
 #: lib/apiary/model_choices.ex
 #, elixir-autogen, elixir-format
-msgid "%{name}, %{kind} runs"
+msgid "%{name}, for %{workflow}"
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
@@ -4088,10 +4088,8 @@ msgstr[1] ""
 
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
-msgid "%{workflow} returns to this stage, from the start, at most %{count} time"
-msgid_plural "%{workflow} returns to this stage, from the start, at most %{count} times"
-msgstr[0] ""
-msgstr[1] ""
+msgid "%{workflow} runs on the default type, %{fallback}."
+msgstr ""
 
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
@@ -4101,6 +4099,23 @@ msgstr ""
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
 msgid "%{workflow}: not in the harness"
+msgstr ""
+
+#: lib/apiary_web/live/stages_live/inspector.ex
+#, elixir-autogen, elixir-format
+msgid "%{workflow}: pick a machine type."
+msgstr ""
+
+#: lib/apiary_web/live/stages_live/words.ex
+#, elixir-autogen, elixir-format
+msgid "%{workflow}: returns to this stage, from the start, at most %{count} time"
+msgid_plural "%{workflow}: returns to this stage, from the start, at most %{count} times"
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "%{workflow}?"
 msgstr ""
 
 #: lib/apiary_web/live/workspace_live/overview.ex
@@ -5240,7 +5255,7 @@ msgstr ""
 
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
-msgid "Add a model key to %{provider}, or choose a model of another provider for workflow %{workflow}. %{provider} has no model key."
+msgid "Add a model key to %{provider}, or choose a model of another provider for %{workflow}. %{provider} has no model key."
 msgstr ""
 
 #: lib/apiary_web/live/model_choice_live.ex
@@ -7977,18 +7992,18 @@ msgstr ""
 
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
-msgid "Choose a model for workflow %{first}, or remove the model choices of the later workflows. Without a model, %{first} runs on the machine's local model provider credential, so later workflows get no model provider credential."
+msgid "Choose a model for %{first}, or remove the model choices of the later workflows. Without a model, %{first} runs on the machine's local model provider credential, so later workflows get no model provider credential."
 msgstr ""
 
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
-msgid "Choose a model for workflow %{workflow} that uses the %{api} API of %{provider}, as workflow %{earlier} does, or a model of another provider. One run uses one API of each provider."
+msgid "Choose a model for %{workflow} that uses the %{api} API of %{provider}, as %{earlier} does, or a model of another provider. One run uses one API of each provider."
 msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
-msgid "Choose a model for workflow %{workflow}. Without one it runs on %{runtime}, and this stage's runs can start on %{provider}, which %{runtime} cannot use."
+msgid "Choose a model for %{workflow}. Without one, it runs on %{runtime}, and this stage's runs can start on %{provider}, which %{runtime} cannot use."
 msgstr ""
 
 #: lib/apiary_web/live/harness_live.ex
@@ -8264,7 +8279,6 @@ msgstr ""
 #: lib/apiary_web/components/spend_dialog.ex
 #: lib/apiary_web/live/policy_live/views.ex
 #: lib/apiary_web/live/stages_live/inspector.ex
-#: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "Close"
 msgstr ""
@@ -10183,11 +10197,6 @@ msgstr ""
 msgid "Ended well"
 msgstr ""
 
-#: lib/apiary_web/live/work_item_live/stage_components.ex
-#, elixir-autogen, elixir-format
-msgid "Ends the work item. No change request is opened or updated."
-msgstr ""
-
 #: lib/apiary_web/components/policy_components.ex
 #, elixir-autogen, elixir-format
 msgid "Enforce"
@@ -11299,6 +11308,11 @@ msgstr ""
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
 msgid "For %{tool}, path %{path}"
+msgstr ""
+
+#: lib/apiary_web/activity/describer/core.ex
+#, elixir-autogen, elixir-format
+msgid "For %{workflow}"
 msgstr ""
 
 #: lib/apiary_web/components/overview_components.ex
@@ -14375,6 +14389,11 @@ msgstr ""
 msgid "Move back to"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "Move back to %{stage}"
+msgstr ""
+
 #: lib/apiary_web/live/work_item_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Move back?"
@@ -17309,11 +17328,6 @@ msgstr ""
 msgid "Pick Request changes to write %{outputs}. Approve needs %{outputs}."
 msgstr ""
 
-#: lib/apiary_web/live/stages_live/inspector.ex
-#, elixir-autogen, elixir-format
-msgid "Pick a machine type for %{workflow}."
-msgstr ""
-
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
 msgid "Pick a machine type: no type has the key %{key}."
@@ -18214,6 +18228,13 @@ msgstr ""
 
 #: lib/apiary/stages/points.ex
 #, elixir-autogen, elixir-format
+msgid "Read the open finding, then pick %{workflow} or Run another round."
+msgid_plural "Read the %{count} open findings, then pick %{workflow} or Run another round."
+msgstr[0] ""
+msgstr[1] ""
+
+#: lib/apiary/stages/points.ex
+#, elixir-autogen, elixir-format
 msgid "Read the open finding, then pick Accept as it is or Run another round."
 msgid_plural "Read the %{count} open findings, then pick Accept as it is or Run another round."
 msgstr[0] ""
@@ -18223,13 +18244,6 @@ msgstr[1] ""
 #, elixir-autogen, elixir-format
 msgid "Read the open finding, then pick Run another round."
 msgid_plural "Read the %{count} open findings, then pick Run another round."
-msgstr[0] ""
-msgstr[1] ""
-
-#: lib/apiary/stages/points.ex
-#, elixir-autogen, elixir-format
-msgid "Read the open finding, then pick Start %{workflow} or Run another round."
-msgid_plural "Read the %{count} open findings, then pick Start %{workflow} or Run another round."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -19063,6 +19077,11 @@ msgstr ""
 msgid "Resolved"
 msgstr ""
 
+#: lib/apiary_web/live/work_item_live/stage_components.ex
+#, elixir-autogen, elixir-format
+msgid "Restart %{stage}"
+msgstr ""
+
 #: lib/apiary_web/components/preparation_components.ex
 #: lib/apiary_web/components/run_page_components.ex
 #, elixir-autogen, elixir-format
@@ -19655,11 +19674,6 @@ msgstr ""
 msgid "Runs"
 msgstr ""
 
-#: lib/apiary_web/live/work_item_live/stage_components.ex
-#, elixir-autogen, elixir-format
-msgid "Runs %{entry} again with your note. Use it when the run changed more than the work item asks."
-msgstr ""
-
 #: lib/apiary_web/live/run_live/index.ex
 #, elixir-autogen, elixir-format
 msgid "Runs a page"
@@ -19759,16 +19773,6 @@ msgstr ""
 #: lib/apiary_web/live/target_live/further_repositories.ex
 #, elixir-autogen, elixir-format
 msgid "Runs of %{target} now read no other target."
-msgstr ""
-
-#: lib/apiary_web/live/stages_live/words.ex
-#, elixir-autogen, elixir-format
-msgid "Runs of %{workflow} start on the default type, %{fallback}."
-msgstr ""
-
-#: lib/apiary_web/live/harness_live.ex
-#, elixir-autogen, elixir-format
-msgid "Runs of %{workspace} follow the workflow %{workflow}."
 msgstr ""
 
 #: lib/apiary_web/live/node_live/show.ex
@@ -20050,7 +20054,7 @@ msgstr ""
 
 #: lib/apiary_web/live/harness_live.ex
 #, elixir-autogen, elixir-format
-msgid "Saved. Runs of %{workspace} now follow the workflow %{workflow}."
+msgid "Saved. Workflow for %{workspace}'s runs: %{workflow}."
 msgstr ""
 
 #: lib/apiary_web/components/harness_components.ex
@@ -21184,16 +21188,6 @@ msgstr ""
 msgid "Standard types"
 msgstr ""
 
-#: lib/apiary_web/live/work_item_live/stage_components.ex
-#, elixir-autogen, elixir-format
-msgid "Start %{workflow}"
-msgstr ""
-
-#: lib/apiary_web/live/work_item_live/stage_components.ex
-#, elixir-autogen, elixir-format
-msgid "Start %{workflow}?"
-msgstr ""
-
 #: lib/apiary_web/live/user_live/registration.ex
 #, elixir-autogen, elixir-format
 msgid "Start an organisation. You set up its first workspace next."
@@ -21283,7 +21277,7 @@ msgstr ""
 
 #: lib/apiary_web/components/spend_dialog.ex
 #, elixir-autogen, elixir-format
-msgid "Starts %{stage}: a run of %{workflow} on %{machine}. The run uses model tokens."
+msgid "Starts %{stage} on %{machine}: %{workflow}. The run uses model tokens."
 msgstr ""
 
 #: lib/apiary_web/components/spend_dialog.ex
@@ -25220,7 +25214,7 @@ msgstr ""
 
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
-msgid "Until you pick one, runs of %{workflow} start on the default type, %{fallback}."
+msgid "Until you pick one, %{workflow} runs on the default type, %{fallback}."
 msgstr ""
 
 #: lib/apiary_web/components/harness_update_components.ex
@@ -26335,6 +26329,11 @@ msgstr ""
 #: lib/apiary_web/live/stages_live/inspector.ex
 #, elixir-autogen, elixir-format
 msgid "Workflow"
+msgstr ""
+
+#: lib/apiary_web/live/harness_live.ex
+#, elixir-autogen, elixir-format
+msgid "Workflow for %{workspace}'s runs: %{workflow}."
 msgstr ""
 
 #: lib/apiary_web/live/harness_live.ex

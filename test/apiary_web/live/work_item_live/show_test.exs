@@ -1409,7 +1409,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
 
       refute has_element?(view, "#work-item-runs")
       assert has_element?(view, "#work-item-record", "Attempt 1")
-      assert has_element?(view, "#work-item-record", "explore-a-ticket")
+      assert has_element?(view, "#work-item-record", "Analyze request")
       assert has_element?(view, "#work-item-record", "undone")
       refute has_element?(view, "#work-item-record", "ended without a verdict")
     end

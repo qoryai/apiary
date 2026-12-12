@@ -71,19 +71,19 @@ defmodule ApiaryWeb.ActivityTimeLimitTest do
 
   test "the change lines are the workflow's runs, then the minutes" do
     set = %{"change" => "time_limit_set", "workflow" => "hello"}
-    assert change(nil, %{"minutes" => 90}, set) == ["hello runs", "90 minutes"]
+    assert change(nil, %{"minutes" => 90}, set) == ["For hello", "90 minutes"]
 
     changed = %{"change" => "time_limit_changed", "workflow" => "hello"}
 
     assert [
-             "hello runs",
+             "For hello",
              from_to
            ] = change(%{"minutes" => 90}, %{"minutes" => 1}, changed)
 
     assert from_to == Describer.from_to("90 minutes", "1 minute")
 
     removed = %{"change" => "time_limit_removed", "workflow" => "hello"}
-    assert change(%{"minutes" => 90}, %{}, removed) == ["hello runs"]
+    assert change(%{"minutes" => 90}, %{}, removed) == ["For hello"]
   end
 
   test "the entries a write leaves are described from the names the trail looks up" do
@@ -117,10 +117,10 @@ defmodule ApiaryWeb.ActivityTimeLimitTest do
 
     assert [
              {"github.example/acme/shop's time limit", "Set a time limit",
-              ["hello runs", "600 minutes"]},
-             {^workspace, "Set a time limit", ["hello runs", "90 minutes"]},
-             {^workspace, "Changed a time limit", ["hello runs", _from_to]},
-             {"github.example/acme/shop's time limit", "Removed a time limit", ["hello runs"]}
+              ["For hello", "600 minutes"]},
+             {^workspace, "Set a time limit", ["For hello", "90 minutes"]},
+             {^workspace, "Changed a time limit", ["For hello", _from_to]},
+             {"github.example/acme/shop's time limit", "Removed a time limit", ["For hello"]}
            ] = lines
   end
 end
