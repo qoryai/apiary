@@ -210,7 +210,7 @@ defmodule Apiary.Dispatches.HandoverTest do
              }
 
       assert run.registration_about == %{
-               "kind" => "explore-a-ticket",
+               "kind" => "Analyze request",
                "subjects" => [%{"type" => "work_item", "ref" => work_item.public_id}]
              }
 

@@ -68,7 +68,7 @@ defmodule ApiaryWeb.StagesLive.Inspector do
   attr :names, :map,
     default: %{},
     doc:
-      "the name of each workflow by id (`Stages.workflow_names/1`); a workflow with none shows its id"
+      "the name of each workflow by id (Apiary.Stages.workflow_names/1); a workflow with none shows its id"
 
   attr :types, :list, required: true
   attr :members, :list, required: true

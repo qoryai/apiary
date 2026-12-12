@@ -97,7 +97,7 @@ defmodule Apiary.Processes.HarnessUpdate do
       `commit`, by name; for a harness repository, a second read of the source at that
       commit, none where that read fails;
     * `names`: the name each workflow gives, by id: the workspace's
-      (`Apiary.Stages.workflow_names/1`), and for the Qory harness those of the
+      (Apiary.Stages.workflow_names/1), and for the Qory harness those of the
       template's stack at `commit` over them;
     * `refused`: the errors of `Apiary.Processes.validate/3` with `levels` and the
       workspace's model choices (`Apiary.Processes.workspace_models/2`) for a stage with

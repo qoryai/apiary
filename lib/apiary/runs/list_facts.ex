@@ -114,7 +114,9 @@ defmodule Apiary.Runs.ListFacts do
 
     stages = stage_names(rows)
     events = events(rows)
-    names = Apiary.Stages.workflow_names(workspace)
+    # The names are read only where a run has a workflow to show.
+    names =
+      if Enum.any?(rows, &workflow/1), do: Apiary.Stages.workflow_names(workspace), else: %{}
 
     Map.new(rows, fn row ->
       workflow = workflow(row)

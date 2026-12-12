@@ -28,7 +28,9 @@ defmodule Apiary.Runs.ListFactsTest do
       for origin <- [:file, :setting, :builtin] do
         run = started_run(scope)
         queue_run!(scope, run, walk: walk(:resolved, origin, "explore-a-ticket"))
-        assert facts(scope, run).workflow == "explore-a-ticket"
+
+        assert facts(scope, run).workflow ==
+                 Apiary.Stages.workflow_name(scope.workspace, "explore-a-ticket")
       end
     end
 

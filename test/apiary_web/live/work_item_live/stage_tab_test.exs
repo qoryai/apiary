@@ -2037,7 +2037,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         {:ok, view, _html} = live(conn, page(scope, work_item.number, tab))
 
         assert [explore, shape] = fold_rows(view)
-        assert explore =~ ~r/^Attempt 1 \(Run \d+\) · explore-a-ticket · round 1 · passed · \S/
+        assert explore =~ ~r/^Attempt 1 \(Run \d+\) · Analyze request · round 1 · passed · \S/
         assert shape =~ ~r/^Attempt 2 \(Run \d+\) · shape-a-ticket · round 1 · passed · \S/
       end
     end
@@ -2049,7 +2049,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @explore))
 
       assert [row] = fold_rows(view)
-      assert row =~ ~r/^Attempt 1 \(Run \d+\) · explore-a-ticket · round 1 · passed · \S/
+      assert row =~ ~r/^Attempt 1 \(Run \d+\) · Analyze request · round 1 · passed · \S/
     end
 
     test "a run with no verdict yet: running, and when it started", %{
@@ -5098,7 +5098,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       pick(view, "standard")
       view |> element("#work-item-step-go") |> render_click()
 
-      assert has_element?(view, "#spend-dialog-line", "Starts Shape: a run of shape-a-ticket")
+      assert has_element?(view, "#spend-dialog-line", ~r/Starts Shape on .+: shape-a-ticket\./)
       view |> form("#spend-dialog-form") |> render_submit()
 
       assert %{workflow: "shape-a-ticket", stage_id: @shape} = newest_run(work_item)
@@ -7172,7 +7172,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       |> form("#work-item-stage-gate-approve")
       |> render_submit(%{"track" => "fast-track"})
 
-      assert has_element?(view, "#spend-dialog-line", "Starts Build: a run of build-it")
+      assert has_element?(view, "#spend-dialog-line", ~r/Starts Build on .+: build-it\./)
       view |> form("#spend-dialog-form") |> render_submit()
 
       assert %{workflow: "build-it", stage_id: @build} = newest_run(work_item)
@@ -7208,7 +7208,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       })
       |> render_submit(%{"how" => "move_back"})
 
-      assert has_element?(view, "#spend-dialog-line", "Starts Build: a run of build-it")
+      assert has_element?(view, "#spend-dialog-line", ~r/Starts Build on .+: build-it\./)
       view |> form("#spend-dialog-form", %{"note" => "Use the new format."}) |> render_submit()
 
       assert %{workflow: "build-it", stage_id: @build} = newest_run(work_item)

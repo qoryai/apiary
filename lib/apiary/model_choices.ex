@@ -177,7 +177,7 @@ defmodule Apiary.ModelChoices do
 
   @typedoc """
   A place as a refusal names it: its `level`, the `workspace`'s name, the `target`'s name
-  and the `workflow`'s name (`Apiary.Stages.workflow_name/2`).
+  and the `workflow`'s name (Apiary.Stages.workflow_name/2).
   """
   @type named_place :: %{
           level: ModelChoice.level(),
