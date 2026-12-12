@@ -86,7 +86,7 @@ defmodule Apiary.Stages.RunnerTest do
       assert count(explore()) == 3
     end
 
-    test "an earlier loop that restarts runs the heaviest count of the entries after it in each round; a loop with no rounds runs 3" do
+    test "an earlier loop that restarts runs the heaviest count of the entries after it in each round; a loop with no rounds runs 2" do
       sequence = [
         wf("plan"),
         loop([wf("a"), wf("b")], 2),
@@ -94,11 +94,11 @@ defmodule Apiary.Stages.RunnerTest do
         wf("d")
       ]
 
-      # The first loop as the one that restarts runs the second loop's three rounds, each
-      # with d, in each of its own two: plan, then 2 × (a b, then 3 × c d), 17. The second
+      # The first loop as the one that restarts runs the second loop's two rounds, each
+      # with d, in each of its own two: plan, then 2 × (a b, then 2 × c d), 13. The second
       # loop as the one that restarts runs after the first's two rounds: plan a b a b,
-      # then 3 × c d, 11.
-      assert count(stage(sequence)) == 17
+      # then 2 × c d, 9.
+      assert count(stage(sequence)) == 13
     end
 
     test "an earlier loop restarts with every entry after it when a condition passes over the last" do
@@ -2849,7 +2849,7 @@ defmodule Apiary.Stages.RunnerTest do
     assert Runner.last_loop(stage([wf("a")])) == nil
     assert Runner.rounds(build(), 1) == 3
     assert Runner.rounds(build(), 0) == nil
-    assert Runner.rounds(stage([%{"loop" => %{"body" => [wf("a")]}}]), 0) == 3
+    assert Runner.rounds(stage([%{"loop" => %{"body" => [wf("a")]}}]), 0) == 2
     assert Runner.workflows(build()) == ["implement", "capture-demo", "fix-demo-findings"]
   end
 end

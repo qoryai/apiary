@@ -2382,6 +2382,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+<!-- feature: workflow_model -->
+- A loop runs at most 2 rounds by default, where it ran 3: a new loop in the Workflows
+  editor starts at 2, and a loop with no number of rounds stops after 2. A loop that
+  gives its own number keeps it.
+<!-- /feature -->
+
 - The runs list's first column is Run, the run's number alone ("29"), before State.
 
 <!-- feature: workflow_model -->
@@ -3950,6 +3956,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 <!-- /feature -->
 
 ### Fixed
+
+<!-- feature: factory -->
+- A stage's tab no longer shows a version written by a run a member cancelled as the
+  newest version of an output, in the summary of the stage's runs or, on a stage with a
+  verification, in its output frames, and a review comment written after it is on the
+  proposal before it. Such a version counts for no stage, as the Thread and the Artifacts
+  lists showed.
+<!-- /feature -->
 
 - The runs list's Work item column no longer shrinks to an empty cell beside a long
   target or workflow, with its header over the next one.

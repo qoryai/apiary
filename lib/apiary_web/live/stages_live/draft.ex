@@ -5,7 +5,7 @@ defmodule ApiaryWeb.StagesLive.Draft do
   # document). A stage's id is made once, when the stage is added, and never changes.
   @moduledoc false
 
-  @rounds 3
+  @rounds 2
 
   @doc false
   def stages(doc), do: doc["stages"]
@@ -95,7 +95,7 @@ defmodule ApiaryWeb.StagesLive.Draft do
     end)
   end
 
-  # A loop of 3 rounds with `workflow` in it, at the end of the sequence.
+  # A loop of 2 rounds with `workflow` in it, at the end of the sequence.
   @doc false
   def add_loop(stage, workflow) do
     loop = %{"loop" => %{"rounds" => @rounds, "body" => [%{"workflow" => workflow}]}}

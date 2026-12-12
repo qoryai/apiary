@@ -174,7 +174,7 @@ defmodule Apiary.Stages.Runner do
   alias Apiary.Findings
   alias Apiary.Stages.Points
 
-  @default_rounds 3
+  @default_rounds 2
   @default_returns 2
 
   @typedoc "Where a work item is in its stage's sequence."
@@ -1233,7 +1233,7 @@ defmodule Apiary.Stages.Runner do
 
   defp body(stage, index), do: get_in(Enum.at(sequence(stage), index), ["loop", "body"]) || []
 
-  # rounds/2 is the round limit of the loop at `index`, 3 by default (D7).
+  # rounds/2 is the round limit of the loop at `index`, 2 by default.
   @doc false
   @spec rounds(map, non_neg_integer | nil) :: pos_integer | nil
   def rounds(stage, index) when is_integer(index) do

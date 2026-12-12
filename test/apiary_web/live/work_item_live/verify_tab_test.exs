@@ -1577,6 +1577,41 @@ defmodule ApiaryWeb.WorkItemLive.VerifyTabTest do
       refute has_element?(view, "#work-item-marks-proposal-main-m")
       refute has_element?(view, "#work-item-marks", "Changed after approval")
     end
+
+    test "the tab's frame and its summary show the version before it",
+         %{conn: conn, scope: scope} do
+      work_item =
+        at_verify_gate!(scope, fn run, work_item ->
+          verification!(run, work_item)
+          walkthrough!(run, work_item)
+        end)
+
+      run = verify_run!(work_item, work_item.take_in)
+      %{number: 2} = walkthrough!(run, work_item)
+      cancel!(scope, run)
+
+      view = tab(conn, scope, work_item)
+
+      assert has_element?(view, "#work-item-tab-output-walkthrough-s", "Version 1")
+      assert has_element?(view, "#work-item-tab-output-walkthrough-row", "walkthrough v1")
+      assert has_element?(view, "#work-item-record-fold > summary", "walkthrough v1")
+      refute has_element?(view, "#work-item-record-fold > summary", "walkthrough v2")
+      refute has_element?(view, "#work-item-tab-output-walkthrough-row", "walkthrough v2")
+    end
+
+    test "the only version of its type has no frame and no summary piece",
+         %{conn: conn, scope: scope} do
+      work_item = at_verify_gate!(scope, &verification!/2)
+
+      run = verify_run!(work_item, work_item.take_in)
+      %{number: 1} = walkthrough!(run, work_item)
+      cancel!(scope, run)
+
+      view = tab(conn, scope, work_item)
+
+      refute has_element?(view, "#work-item-tab-output-walkthrough-s")
+      refute has_element?(view, "#work-item-record-fold > summary", "walkthrough")
+    end
   end
 
   describe "verification/1 and criteria/1" do

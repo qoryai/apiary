@@ -444,23 +444,17 @@ defmodule Apiary.WorkItems.Explore do
   end
 
   # proposal_version/3 is the version of the proposal the run `attempt` of take in
-  # `take_in` of the work item `id` stands at: the number of the newest version of the
-  # `proposal` named `main` a run of the take in up to it pushed, a run a member cancelled
-  # left out (`Apiary.Runs.Run.cancel_requested?/1`); nil for none.
+  # `take_in` of the work item `id` stands at (`version/4`).
   @doc false
   @spec proposal_version(Ecto.UUID.t(), pos_integer, pos_integer) :: pos_integer | nil
-  def proposal_version(id, take_in, attempt) do
-    Repo.one(
-      from v in version_query(id, take_in, attempt, "proposal"),
-        where: not exists(Run.cancelled_dispatch_run(:dispatch_run, :id))
-    )
-  end
+  def proposal_version(id, take_in, attempt), do: version(id, take_in, attempt, "proposal")
 
   # version/4 is the version of the type `type` the run `attempt` of take in `take_in` of
   # the work item `id` stands at, the version a review comment on that type is on: the
   # number of the newest version of its artifact named `main` a run of the take in up to
-  # it pushed; nil for none. A review comment's `on` has a type and a number and no
-  # artifact name, so `main` is the only artifact of a type it can be on.
+  # it pushed, a run a member cancelled left out (`Apiary.Runs.Run.cancel_requested?/1`);
+  # nil for none. A review comment's `on` has a type and a number and no artifact name, so
+  # `main` is the only artifact of a type it can be on.
   @doc false
   @spec version(Ecto.UUID.t(), pos_integer, pos_integer, String.t()) :: pos_integer | nil
   def version(id, take_in, attempt, type), do: Repo.one(version_query(id, take_in, attempt, type))
@@ -474,6 +468,7 @@ defmodule Apiary.WorkItems.Explore do
       on: d.id == v.run_id,
       where: a.work_item_id == ^id and a.type == ^type and a.name == "main",
       where: d.work_item_id == ^id and d.take_in == ^take_in and d.attempt <= ^attempt,
+      where: not exists(Run.cancelled_dispatch_run(:dispatch_run, :id)),
       order_by: [desc: v.number],
       limit: 1,
       select: v.number
@@ -493,13 +488,24 @@ defmodule Apiary.WorkItems.Explore do
   @doc false
   @spec versions(Ecto.UUID.t(), pos_integer, {String.t() | nil, boolean}) ::
           MapSet.t({String.t(), pos_integer})
-  def versions(id, take_in, {stage_id, explore?}) do
+  def versions(id, take_in, stage),
+    do: id |> stage_query(take_in, stage) |> Repo.all() |> MapSet.new()
+
+  # counted_versions/3 is `versions/3` without the versions of a run a member cancelled
+  # (`Apiary.Runs.Run.cancel_requested?/1`), which count for no stage.
+  @doc false
+  @spec counted_versions(Ecto.UUID.t(), pos_integer, {String.t() | nil, boolean}) ::
+          MapSet.t({String.t(), pos_integer})
+  def counted_versions(id, take_in, stage) do
     id
-    |> versions_query(take_in)
-    |> where(^at_stage(stage_id, explore?))
+    |> stage_query(take_in, stage)
+    |> where([], not exists(Run.cancelled_dispatch_run(:dispatch, :id)))
     |> Repo.all()
     |> MapSet.new()
   end
+
+  defp stage_query(id, take_in, {stage_id, explore?}),
+    do: id |> versions_query(take_in) |> where(^at_stage(stage_id, explore?))
 
   # at_stage/2 is the condition on a run of the queue, bound as `:dispatch`, that it ran at
   # the stage `stage_id`, or with no stage where `explore?`, as a run with no stage is

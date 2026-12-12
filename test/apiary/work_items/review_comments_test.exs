@@ -184,6 +184,30 @@ defmodule Apiary.WorkItems.ReviewCommentsTest do
                )
     end
 
+    test "is on the proposal before one that a run a member cancelled wrote", %{scope: scope} do
+      work_item = proposed!(scope)
+      {:ok, _} = WorkItems.review_comment(scope, work_item, 1, @comment)
+      {:ok, _} = WorkItems.send_review_comments(scope, work_item, 1)
+
+      work_item =
+        end_run!(reload(work_item), fn run, registered ->
+          push_result!(run, registered, understood_result(%{"message" => "## Cancelled"}))
+
+          {1, _rows} =
+            Repo.update_all(from(r in Apiary.Runs.Run, where: r.id == ^registered.id),
+              set: [
+                cancel_requested_at: DateTime.utc_now(),
+                cancel_requested_by_id: scope.user.id
+              ]
+            )
+        end)
+
+      assert {:ok, %WorkItem{}} = WorkItems.review_comment(scope, work_item, 2, "On version 1.")
+
+      assert [_first, %{"on" => %{"artifact" => "proposal", "version" => 1}}] =
+               review_comments(work_item)
+    end
+
     test "is written while questions are open, and queues no run", %{scope: scope} do
       work_item = proposed!(scope)
       {:ok, _} = WorkItems.answer(scope, work_item, 1, @comment)

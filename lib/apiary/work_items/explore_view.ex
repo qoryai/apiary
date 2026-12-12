@@ -228,12 +228,13 @@ defmodule Apiary.WorkItems.ExploreView do
   # newest_outputs/3 is the newest version of each of `types` that a run of `work_item`'s
   # current take in pushed at the stage `stage_id`, a stage after Explore's, by type, of the
   # artifact named `main`. A type with none has no entry, and so has a type whose `main` is
-  # withdrawn (`Apiary.WorkItems.Explore.versions/3`).
+  # withdrawn; a version that a run a member cancelled wrote counts for none
+  # (`Apiary.WorkItems.Explore.counted_versions/3`).
   @doc false
   @spec newest_outputs(WorkItem.t(), String.t(), [String.t()]) :: %{String.t() => pos_integer}
   def newest_outputs(%WorkItem{id: id, take_in: take_in}, stage_id, types)
       when is_binary(stage_id) and is_list(types) do
-    for {type, number} <- Explore.versions(id, take_in, {stage_id, false}),
+    for {type, number} <- Explore.counted_versions(id, take_in, {stage_id, false}),
         type in types,
         reduce: %{} do
       newest -> Map.update(newest, type, number, &max(&1, number))
@@ -981,15 +982,10 @@ defmodule Apiary.WorkItems.ExploreView do
 
   # The version of `type` the run `attempt` of take in `take_in` stands at, as
   # `Apiary.WorkItems.Explore.version/4` reads it: the newest version a run of the take in
-  # up to it pushed, from `ctx.pushed` (`pushed/1`); nil for none. For the proposal, as
-  # `Apiary.WorkItems.Explore.proposal_version/3` reads it: a run a member cancelled left
-  # out, from `ctx.counted`, so its proposal is not the one the take in stands at.
-  defp version_at(take_in, attempt, ctx, type \\ "proposal")
-
-  defp version_at(take_in, attempt, ctx, "proposal"),
-    do: newest_at(ctx.counted, take_in, attempt, "proposal")
-
-  defp version_at(take_in, attempt, ctx, type), do: newest_at(ctx.pushed, take_in, attempt, type)
+  # up to it pushed, a run a member cancelled left out, from `ctx.counted` (`pushed/1`);
+  # nil for none.
+  defp version_at(take_in, attempt, ctx, type \\ "proposal"),
+    do: newest_at(ctx.counted, take_in, attempt, type)
 
   defp newest_at(pushed, take_in, attempt, type) do
     pushed
