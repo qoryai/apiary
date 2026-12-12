@@ -222,21 +222,30 @@ defmodule Apiary.Stages do
           | term
 
   @typedoc """
+  What a person was shown that an accept starts: `version`, `entry` and `run` of
+  `accept_starts/1`.
+  """
+  @type shown_start :: %{
+          version: Ecto.UUID.t() | nil,
+          entry: String.t() | nil,
+          run: {:run, String.t(), String.t()} | :none
+        }
+
+  @typedoc """
   The stage the person acted on, as their page showed it: `expect_stage: stage_id`,
   required. An action on a work item that is no longer in that stage, or that names
   none, changes nothing and returns `{:error, :stage_changed}`. `track` is the id of the
   track an approval chooses (`approve/4`, `confirmed/3`); nil, or no `track`, for the
-  default. `start` is `{version_id, entry}`, what the person was shown that the accept
-  starts, as `accept_starts/1` read it (entry nil for Accept as it is): an accept that
-  would start another entry now is refused with `{:error, :stage_changed}`
-  (`resolve_escalation/5`). A `version_id` of nil, a read that found no accept, is not
-  checked.
+  default. `start` is what the person was shown that the accept starts: `version`,
+  `entry` and `run` of `accept_starts/1` (`t:shown_start/0`). An accept that now reads
+  another of them is refused with `{:error, :stage_changed}` (`resolve_escalation/5`).
+  A `version` of nil, where the person was shown no accept read, is not checked.
   """
   @type expect :: [
           expect_stage: String.t(),
           track: String.t() | nil,
           criteria: [String.t()],
-          start: {Ecto.UUID.t() | nil, String.t() | nil}
+          start: shown_start
         ]
 
   # on?/0 is whether the workflow model is on for the instance.
@@ -2720,17 +2729,19 @@ defmodule Apiary.Stages do
 
   defp accept_findings(_scope, _work_item, _stage, _resolution), do: :ok
 
-  # An accept starts only what the person was shown that it starts: `start` is
-  # `{version, entry}`, what `accept_starts/1` gave for the card or the spend dialog
-  # (`ApiaryWeb.WorkItemLive.Workflow`). Read again now, under the work item's lock, in
-  # the act's version; where the entry differs, also after another version became
-  # current, nothing changes and the page reads the stage again. Where either read found
-  # no accept (version nil), the checks after it refuse the accept.
+  # An accept starts only what the person was shown that it starts: `start` is the
+  # version, the entry and the run that `accept_starts/1` gave for the card or the spend
+  # dialog (`ApiaryWeb.WorkItemLive.Workflow`). Read again now, under the work item's
+  # lock, in the act's version; where any of them differs, also the version after another
+  # became current, nothing changes and the page reads the stage again. An act whose
+  # person was shown no read (version nil) is not checked, and neither is one whose
+  # read now finds no accept, which the checks after it refuse.
   defp shown_start(%WorkItem{} = work_item, :accept, opts) do
-    with {:ok, {shown_version, shown}} when is_binary(shown_version) <-
+    with {:ok, %{version: shown_version} = shown} when is_binary(shown_version) <-
            Keyword.fetch(opts, :start),
-         %{version: version, entry: now} when is_binary(version) and now != shown <-
-           accept_starts(work_item) do
+         %{version: version} = now when is_binary(version) <- accept_starts(work_item),
+         true <-
+           Map.take(now, [:version, :entry, :run]) != Map.take(shown, [:version, :entry, :run]) do
       {:error, :stage_changed}
     else
       _same -> :ok

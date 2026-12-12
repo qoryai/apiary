@@ -1046,20 +1046,15 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   # Confirm in the spend's dialog: the action of the click that opened it, with the
   # dialog's note, checked again as a click is (`ApiaryWeb.SpendDialog`).
+  # A confirm that sends another process version than the dialog shows acts in none: the
+  # dialog shows that version's instead (`SpendDialog.shown?/2`).
   def handle_event("spend_confirm", params, socket) do
-    case SpendDialog.take(socket.assigns.spend, params) do
-      nil ->
-        {:noreply, socket}
+    %{spend: spend} = socket.assigns
 
-      {event, params} ->
-        socket = assign(socket, :spend, nil)
-
-        in_version(socket, event, params, fn ->
-          if event in @actions,
-            do: action(event, params, socket, :act),
-            else: stage_action(event, params, socket, :act)
-        end)
-    end
+    if spend && not SpendDialog.shown?(spend, params),
+      do:
+        {:noreply, assign(socket, :spend, SpendDialog.version(spend, params["process_version"]))},
+      else: confirmed(spend, params, socket)
   end
 
   def handle_event("spend_cancel", _params, socket), do: {:noreply, assign(socket, :spend, nil)}
@@ -1292,6 +1287,24 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   ## The spends
 
+  # Confirm in the spend's dialog: the action of the click that opened it, with the
+  # dialog's note, checked again as a click is (`ApiaryWeb.SpendDialog`).
+  defp confirmed(spend, params, socket) do
+    case SpendDialog.take(spend, params) do
+      nil ->
+        {:noreply, socket}
+
+      {event, params} ->
+        socket = assign(socket, :spend, nil)
+
+        in_version(socket, event, params, fn ->
+          if event in @actions,
+            do: action(event, params, socket, :act),
+            else: stage_action(event, params, socket, :act)
+        end)
+    end
+  end
+
   # The dialog of `spend/3`, with the field Process version while the workspace has a trial
   # and the reader may pick one (`Apiary.Stages.pick/2`): the current version and each trial
   # in which the act starts a run. Where it starts none in the current version, that
@@ -1328,13 +1341,19 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       is_binary(stage_id) and is_nil(Processes.stage(current, stage_id)) ->
         nil
 
-      # The trial's start is not what this accept starts: the card's is checked.
+      # The trial's start is not what this accept starts: the dialog shows and keeps the
+      # current version's.
       params["how"] == "accept" ->
+        start =
+          current
+          |> Stages.in_version(fn -> Stages.accept_starts(socket.assigns.row) end)
+          |> Map.take([:version, :entry, :run])
+
         SpendDialog.without_run(%{
           spend
-          | title: StageComponents.accept_title(nil),
-            action: StageComponents.accept_label(nil),
-            params: Map.delete(spend.params, @dialog_start)
+          | title: StageComponents.accept_title(start.entry),
+            action: StageComponents.accept_label(start.entry),
+            params: Map.put(spend.params, @dialog_start, start)
         })
 
       true ->
@@ -1470,7 +1489,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   defp stage_spend("stage_resolve", %{"how" => "accept"} = params, socket) do
     case Stages.accept_starts(socket.assigns.row) do
       %{entry: entry, run: {:run, _workflow, _stage} = run, approves: approves} = starts ->
-        params = Map.put(params, @dialog_start, {starts.version, entry})
+        params = Map.put(params, @dialog_start, Map.take(starts, [:version, :entry, :run]))
         line = workflow_line(socket, run)
         # An accept that approves the stage closes the note: its ticks limit no run.
         criteria = if approves, do: [], else: socket.assigns.note_criteria
@@ -2045,7 +2064,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
   # again.
   defp shown_start(params, {seen_flow, _stage}) do
     case params[@dialog_start] do
-      {_version, _entry} = start -> start
+      %{} = start -> start
       _none -> Workflow.shown_start(seen_flow || %{})
     end
   end

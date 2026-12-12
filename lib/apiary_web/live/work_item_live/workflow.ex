@@ -132,7 +132,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     queued = state == :running and match?([%{shows: :queued} | _], runs)
     # The escalation card's accept and switches as a member's act reads them.
     act = act_version(scope, status)
-    {card, card_version} = card_status(scope, row, status, version, act)
+    {card, card_version, acts} = card_status(scope, row, status, version, act)
     switch = switch_tracks(row, state, card_version)
     # The work item waits in a stage that the process has no more: a member moves it to
     # any stage.
@@ -209,6 +209,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
             switch: switch,
             earlier: earlier,
             start: fn -> card_start(row, act) end,
+            acts: acts,
             can_decide: can_decide,
             approver_line: approver_line(scope, stage, get(status, :escalation), can_decide)
           }
@@ -345,22 +346,31 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
     end
   end
 
-  # The stage's status for the escalation card's accept and switches, and the version to
-  # read them in. Where a member's act runs in the version the page reads (`version`), the
-  # page's `status`, and nil. Where the page reads a trial and the act runs in the current
-  # version (`act`), the status read again in that version, and `:current`; where that
-  # version has not the work item's stage, the page's, as the act is refused there.
-  defp card_status(scope, row, status, version, act) do
-    with :current <- act,
-         :trial <- get(version, :status),
-         current = Stages.in_version(:current, fn -> Processes.version_for(row) end),
-         %{} <- Processes.stage(current, get(row, :stage_id)),
-         %{} = read <- Stages.in_version(:current, fn -> Stages.status(row, scope) end) do
-      {read, :current}
+  # `{status, version, acts}`: the stage's status for the escalation card's accept and
+  # switches, the version to read them in, and whether the act can accept. Where a
+  # member's act runs in the version the page reads (`version`), the page's `status`, nil
+  # and true. Where the page reads a trial and the act runs in the current version
+  # (`act`), the status read again in that version, `:current` and true; where that
+  # version has not the work item's stage, the act is refused there, so the page's
+  # status, `:current`, which offers no switch, and false.
+  defp card_status(scope, row, status, version, :current) do
+    if get(version, :status) == :trial do
+      current = Stages.in_version(:current, fn -> Processes.version_for(row) end)
+
+      case Processes.stage(current, get(row, :stage_id)) do
+        nil ->
+          {status, :current, false}
+
+        _stage ->
+          read = Stages.in_version(:current, fn -> Stages.status(row, scope) end)
+          {read || status, :current, true}
+      end
     else
-      _page -> {status, nil}
+      {status, nil, true}
     end
   end
+
+  defp card_status(_scope, _row, status, _version, _trial), do: {status, nil, true}
 
   # The track the work item is on, with the name the process version declares, else the id.
   defp current_track(nil, _document), do: nil
@@ -706,9 +716,10 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # that Accept as it is requires (`outputs` and `accept_needs` of `Apiary.Stages.status/2`,
   # in the version of `card_status/5`: the missing ones where the accept takes the stage
   # to its gate): with any missing, the stage has no result to accept. `accept` is
-  # whether the card shows Accept as it is (`accept?/2`). `controls` has `switch` and
+  # whether the card shows Accept as it is (`accept?/2`, and `acts` of `controls`, false
+  # where the act cannot accept, `card_status/5`). `controls` has `switch` and
   # `earlier`, the page's tracks to switch to and earlier stages, `start`, a function that
-  # reads the version and the entry an accept starts (`card_start/2`), `can_decide` and
+  # reads what an accept starts (`card_start/2`), `acts`, `can_decide` and
   # `approver_line` (`approver_line/4`); the points' words follow the controls the card
   # shows (`points/2`). `start` is that entry where the card shows the accept button, and
   # the button then reads Start and the entry in place of Accept as it is
@@ -725,13 +736,14 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       List.wrap(missing) == [] and
         result?(cause, outputs, get(escalation, :no_verdict) == true, run)
 
-    accept = accept?(result, switch)
+    accept = accept?(result, switch) and Map.get(controls, :acts, true)
 
     # Read only for a card that shows the accept to a reader who may decide.
-    {start_version, start} =
+    shown =
       if accept and Map.get(controls, :can_decide, true),
-        do: controls.start.(),
-        else: {nil, nil}
+        do: controls.start.()
+
+    start = shown && shown.entry
 
     points =
       points(get(escalation, :points), Map.merge(controls, %{accept: accept, start: start}))
@@ -743,8 +755,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       paused: get(escalation, :paused) == true,
       accept: accept,
       start: start,
-      # The version `start` was read in (`card_start/2`).
-      start_version: start_version,
+      # What the accept starts as the card read it (`card_start/2`), which the accept
+      # checks; nil where the card reads none.
+      shown_start: shown,
       points: points,
       round: get(escalation, :round),
       run: run,
@@ -1233,8 +1246,9 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
   # `page` is the page as the reader saw it, for the stage and the earlier stages.
   # `criteria` is the ids of the acceptance criteria that the note of a request for
   # changes, a move or an escalation changes, as the reader ticked them. `start` in
-  # `opts` is what the person was shown that an accept starts, `{version_id, entry}`;
-  # without it, what the card of `page` said (`shown_start/1`).
+  # `opts` is what the person was shown that an accept starts (type
+  # `Apiary.Stages.shown_start`); without it, what the card of `page` said
+  # (`shown_start/1`).
   @spec decide(Scope.t(), struct, map, tuple, [String.t()], keyword) ::
           {:ok, term} | {:error, term}
   def decide(scope, row, page, action, criteria \\ [], opts \\ []) do
@@ -1272,20 +1286,20 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
 
   # What the card's accept starts, read as the accept reads it
   # (`Apiary.Stages.accept_starts/1`) in `act`, the version a member's act runs in
-  # (`act_version/2`): `{version_id, entry}`.
+  # (`act_version/2`): its `version`, `entry` and `run`.
   defp card_start(row, act) do
-    %{entry: entry, version: version} =
-      Stages.in_version(act, fn -> Stages.accept_starts(row) end)
-
-    {version, entry}
+    act
+    |> Stages.in_version(fn -> Stages.accept_starts(row) end)
+    |> Map.take([:version, :entry, :run])
   end
 
   @doc false
-  # shown_start/1 is what the card's accept button of `page` said it starts,
-  # `{version_id, entry}` (`card_start/2`); `{nil, nil}` where the card read none.
-  @spec shown_start(map) :: {Ecto.UUID.t() | nil, String.t() | nil}
-  def shown_start(%{escalation: %{start: start, start_version: version}}), do: {version, start}
-  def shown_start(_page), do: {nil, nil}
+  # shown_start/1 is what the card's accept button of `page` said it starts
+  # (`card_start/2`, type `Apiary.Stages.shown_start`); one with version nil where the card
+  # read none.
+  @spec shown_start(map) :: Stages.shown_start()
+  def shown_start(%{escalation: %{shown_start: %{} = shown}}), do: shown
+  def shown_start(_page), do: %{version: nil, entry: nil, run: :none}
 
   # An action the page offered: a move back only to an earlier stage, a Request changes
   # only about a version at the gate.

@@ -136,6 +136,81 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       assert line(view, @card) == "Start implement-the-change"
     end
 
+    test "no dialog: the card named capture-demo, the accept would now start none: nothing changes",
+         %{conn: conn, scope: scope} do
+      work_item = case_one!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      assert line(view, @card) == "Start capture-demo"
+
+      # The accept now takes Build to its gate and starts no run, so no dialog opens.
+      save_build!(scope, &gate_only/1)
+      assert %{entry: nil, run: :none} = Stages.accept_starts(reload(work_item))
+
+      view
+      |> form("#work-item-stage-escalation-form", %{"note" => ""})
+      |> render_submit(%{"how" => "accept"})
+
+      refute has_element?(view, "#spend-dialog-form")
+      assert %Escalation{resolution: nil} = escalation(work_item)
+      assert line(view, @card) == @accept
+    end
+
+    test "the dialog's current version starts no run: the accept it shows is the one checked",
+         %{conn: conn, scope: scope} do
+      work_item = case_one!(scope)
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      assert line(view, @card) == "Start capture-demo"
+      before = runs(work_item)
+
+      # In the current version the accept takes Build to its gate; a trial still starts
+      # capture-demo.
+      original = Processes.current(scope.workspace).document
+      save_build!(scope, &gate_only/1)
+      {:ok, _trial} = Processes.save(scope, scope.workspace, original, trial: true)
+
+      view
+      |> form("#work-item-stage-escalation-form", %{"note" => ""})
+      |> render_submit(%{"how" => "accept"})
+
+      assert line(view, "#spend-dialog-go") == @accept
+
+      view |> form("#spend-dialog-form") |> render_submit()
+
+      assert %Escalation{resolution: :accept} = escalation(work_item)
+      assert runs(work_item) == before
+    end
+
+    test "a confirm that sends another process version than the dialog shows starts nothing",
+         %{conn: conn, scope: scope} do
+      work_item = case_one!(scope)
+
+      # A trial whose Build has another name, as a trial must differ from the current
+      # version; its accept also starts capture-demo.
+      trial = save_build!(scope, &%{&1 | "name" => "Build and demo"}, trial: true)
+
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      before = runs(work_item)
+
+      view
+      |> form("#work-item-stage-escalation-form", %{"note" => ""})
+      |> render_submit(%{"how" => "accept"})
+
+      assert line(view, "#spend-dialog-go") == "Start capture-demo"
+
+      view
+      |> form("#spend-dialog-form")
+      |> render_submit(%{"process_version" => Integer.to_string(trial.number)})
+
+      assert runs(work_item) == before
+      assert %Escalation{resolution: nil} = escalation(work_item)
+      assert has_element?(view, "#spend-dialog-form")
+
+      # The dialog now shows the trial's; a confirm of it starts the run in the trial.
+      view |> form("#spend-dialog-form") |> render_submit()
+      assert %DispatchRun{workflow: "capture-demo"} = run = newest_run(work_item)
+      assert run.process_version_id == trial.id
+    end
+
     test "an accept with no note is left off the page's notes; one with a note is listed", %{
       conn: conn,
       scope: scope
@@ -643,6 +718,31 @@ defmodule ApiaryWeb.WorkItemLive.AcceptButtonTest do
       ])
 
     {:ok, _version} = Processes.save(scope, scope.workspace, document)
+  end
+
+  # A version made from the current one, with Build changed by `fun`, saved as current or,
+  # with `trial: true`, as a trial.
+  defp save_build!(scope, fun, opts \\ []) do
+    document = Processes.current(scope.workspace).document
+
+    stages =
+      for stage <- document["stages"],
+          do: if(stage["id"] == @build, do: fun.(stage), else: stage)
+
+    {:ok, version} =
+      Processes.save(scope, scope.workspace, %{document | "stages" => stages}, opts)
+
+    version
+  end
+
+  # Build runs plan-the-build only and needs no build report: an accept of its escalation
+  # takes it to its gate.
+  defp gate_only(build) do
+    %{
+      build
+      | "sequence" => [%{"workflow" => "plan-the-build"}],
+        "outputs" => [%{"type" => "build-plan", "required" => false}]
+    }
   end
 
   defp loop(workflows),
