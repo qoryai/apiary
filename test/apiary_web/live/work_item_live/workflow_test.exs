@@ -3855,8 +3855,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#nav-work_items .q-nav-count")
       assert has_element?(view, "#work-items-views", "Waiting on you 0")
 
-      {:ok, _} =
-        Stages.resolve_escalation(scope, work_item, :close, nil, expect_stage: work_item.stage_id)
+      {:ok, _} = WorkItems.close(scope, work_item)
 
       assert WorkItems.count_waiting_on(scope) == 0
     end
@@ -4969,54 +4968,41 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
              ]
     end
 
-    test "at the return limit, Move back offers the return's stage first", %{
+    test "at the return limit, Move back stands for the return's stage", %{
       conn: conn,
       scope: scope
     } do
       work_item = at_return_limit(scope)
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      # Build is the nearest earlier stage, and without the preselect the select's first.
-      assert has_element?(view, "#work-item-stage-escalation-stage option:first-child", "Build")
+      # Build is the nearest earlier stage, the menu's first; the form's stage is Shape.
+      assert texts(view, "#work-item-stage-escalation-move-menu [role=menuitem]") ==
+               ["Build", "Shape", "Explore"]
 
       assert has_element?(
                view,
-               "#work-item-stage-escalation-stage option[value='#{@shape}'][selected]",
-               "Shape"
+               "input[type=hidden]#work-item-stage-escalation-stage[value='#{@shape}']"
              )
 
-      refute has_element?(
-               view,
-               "#work-item-stage-escalation-stage option[value='#{@build}'][selected]"
-             )
-
-      # Another cause preselects no stage.
+      # Another cause stands for the nearest earlier stage.
       moved = at_build(scope, :escalated, round: 3)
       escalate!(moved, :escalate, "Blocked")
       {:ok, view, _html} = live(conn, page(scope, moved.number))
-      refute has_element?(view, "#work-item-stage-escalation-stage option[selected]")
+      assert has_element?(view, "#work-item-stage-escalation-stage[value='#{@shape}']")
+      refute has_element?(view, "#work-item-stage-escalation-stage[value='#{@explore}']")
     end
 
-    test "at the limit of a return to the stage itself, Move back's list starts with it, picked",
+    test "at the limit of a return to the stage itself, Move back's menu starts with it",
          %{conn: conn, scope: scope} do
       work_item = at_return_limit(scope, %{}, {@verify, "Verify"})
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
-      select = "#work-item-stage-escalation-stage"
+      menu = "#work-item-stage-escalation-move-menu"
 
-      assert has_element?(
-               view,
-               "#{select} option:first-child[value='#{@verify}'][selected]",
-               "Verify, from the start"
-             )
-
-      assert texts(view, "#{select} option") ==
+      assert texts(view, "#{menu} [role=menuitem]") ==
                ["Verify, from the start", "Build", "Shape", "Explore"]
 
-      assert has_element?(
-               view,
-               "label.sr-only[for=work-item-stage-escalation-stage]",
-               "Stage to return to"
-             )
+      assert has_element?(view, "#work-item-stage-escalation-stage[value='#{@verify}']")
+      assert has_element?(view, "#{menu} ul[role=menu][aria-label='Stage to return to']")
     end
 
     test "Move back to the stage itself enters it again", %{conn: conn, scope: scope} do
@@ -5024,8 +5010,9 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       view
-      |> form("#work-item-stage-escalation-form", %{"note" => "Check again", "stage" => @verify})
-      |> render_submit(%{"how" => "move_back"})
+      |> form("#work-item-stage-escalation-form", %{"note" => "Check again"})
+      |> put_submitter("#work-item-stage-escalation-move-#{@verify}")
+      |> render_submit()
 
       assert %Escalation{resolution: :move_back, note: "Check again"} = escalation(work_item)
 
@@ -5041,7 +5028,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       # return goes to Verify.
       shape = at_return_limit(scope)
       {:ok, view, _html} = live(conn, page(scope, shape.number))
-      refute has_element?(view, "#work-item-stage-escalation-stage option[value='#{@verify}']")
+      refute has_element?(view, "#work-item-stage-escalation-move-#{@verify}")
 
       assert {:error, :not_earlier} =
                Stages.resolve_escalation(scope, shape, {:move_back, @verify}, nil,
@@ -5055,7 +5042,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       )
 
       {:ok, view, _html} = live(conn, page(scope, other.number))
-      refute has_element?(view, "#work-item-stage-escalation-stage option[value='#{@verify}']")
+      refute has_element?(view, "#work-item-stage-escalation-move-#{@verify}")
 
       assert {:error, :not_earlier} =
                Stages.resolve_escalation(scope, other, {:move_back, @verify}, nil,
@@ -5064,7 +5051,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
     end
 
     for level <- [:owner, :admin, :member] do
-      test "#{level}: Move back and Close", %{conn: conn, scope: scope} do
+      test "#{level}: Move back, and Close only in More", %{conn: conn, scope: scope} do
         conn = as(conn, scope, unquote(level))
 
         moved = at_build(scope, :escalated, round: 3)
@@ -5073,23 +5060,60 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         # At a gate of every member, Waiting on you has the escalation for its owner only.
         assert has_element?(view, "#nav-work_items .q-nav-count") == (unquote(level) == :owner)
 
+        # The card has no Close; Close work item… is in the header's More.
+        refute has_element?(view, "#work-item-stage-escalation-close")
+        refute has_element?(view, "#work-item-stage-escalation", "Close")
+        assert has_element?(view, "#work-item-head-close", "Close work item…")
+
         view
-        |> form("#work-item-stage-escalation-form", %{"note" => "Plan again", "stage" => @shape})
-        |> render_submit(%{"how" => "move_back"})
+        |> form("#work-item-stage-escalation-form", %{"note" => "Plan again"})
+        |> put_submitter("#work-item-stage-escalation-move-#{@shape}")
+        |> render_submit()
 
         assert %Escalation{resolution: :move_back, note: "Plan again"} = escalation(moved)
         assert Repo.get!(WorkItem, moved.id).stage_id == @shape
-
-        work_item = at_build(scope, :escalated, round: 3)
-        escalate!(work_item, :escalate, "Blocked")
-        {:ok, view, _html} = live(conn, page(scope, work_item.number))
-
-        view
-        |> form("#work-item-stage-escalation-form", %{"note" => ""})
-        |> render_submit(%{"how" => "close"})
-
-        assert Repo.get!(WorkItem, work_item.id).state == :closed
       end
+    end
+
+    test "Move back with several earlier stages: one menu, each item moves back to its stage",
+         %{conn: conn, scope: scope} do
+      work_item = at_build(scope, :escalated, round: 3)
+      escalate!(work_item, :escalate, "Blocked")
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+      menu = "#work-item-stage-escalation-move-menu"
+
+      # One control: the menu's button, and no list or other Move back button.
+      assert has_element?(
+               view,
+               "#{menu}[phx-hook=Menu] button#work-item-stage-escalation-move[aria-haspopup=menu]",
+               "Move back"
+             )
+
+      refute has_element?(view, "#work-item-stage-escalation select")
+
+      assert texts(view, "#work-item-stage-escalation button[value=move_back]") == [
+               "Shape",
+               "Explore"
+             ]
+
+      # Each item sends the form with its stage: it sets the stage, then submits.
+      for stage <- [@shape, @explore] do
+        assert has_element?(
+                 view,
+                 ~s|#{menu} button#work-item-stage-escalation-move-#{stage}[type=submit][name=how][value=move_back][phx-click*='"value","#{stage}"'][phx-click*="#work-item-stage-escalation-stage"]|
+               )
+      end
+
+      # Picking Explore, the one the form does not stand for, moves back to it.
+      view
+      |> form("#work-item-stage-escalation-form", %{"note" => "Start over"})
+      |> put_submitter("#work-item-stage-escalation-move-#{@explore}")
+      |> render_submit(%{"stage" => @explore})
+
+      confirm_spend(view)
+
+      assert %Escalation{resolution: :move_back, note: "Start over"} = escalation(work_item)
+      assert Repo.get!(WorkItem, work_item.id).stage_id == @explore
     end
 
     test "each button sends the note from the block, Run another round from outside the form",
@@ -5097,7 +5121,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       for {how, button} <- [
             accept: "#work-item-stage-escalation-accept",
             another_round: "#work-item-stage-escalation-another",
-            close: "#work-item-stage-escalation-close"
+            move_back: "#work-item-stage-escalation-move-#{@shape}"
           ] do
         work_item = at_build(scope, :escalated, round: 3)
         # Build's required outputs, so the card shows Accept as it is.
@@ -5512,7 +5536,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#work-item-stage-escalation-accept")
       assert has_element?(view, "#work-item-stage-escalation-another")
       assert has_element?(view, "#work-item-stage-escalation-move")
-      assert has_element?(view, "#work-item-stage-escalation-close")
+      refute has_element?(view, "#work-item-stage-escalation-close")
 
       render_hook(view, "stage_resolve", %{
         "number" => "#{work_item.number}",
@@ -5525,6 +5549,35 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       assert %WorkItem{stage_id: @shape, stage_state: :escalated} =
                Repo.get!(WorkItem, work_item.id)
+    end
+
+    test "Move back with one earlier stage: a button that names it and moves back to it",
+         %{conn: conn, scope: scope} do
+      work_item = shaping!(scope, [%{"type" => "acceptance-criteria", "required" => true}])
+      work_item = end_run!(work_item, passed())
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      # Shape has one earlier stage: a plain button, no menu and no list.
+      assert has_element?(
+               view,
+               "button#work-item-stage-escalation-move[type=submit][name=how][value=move_back]",
+               "Move back to Explore"
+             )
+
+      refute has_element?(view, "#work-item-stage-escalation-move-menu")
+      refute has_element?(view, "#work-item-stage-escalation [aria-haspopup]")
+      refute has_element?(view, "#work-item-stage-escalation select")
+      assert has_element?(view, "#work-item-stage-escalation-stage[value='#{@explore}']")
+
+      view
+      |> form("#work-item-stage-escalation-form", %{"note" => "Ask again"})
+      |> put_submitter("#work-item-stage-escalation-move")
+      |> render_submit()
+
+      confirm_spend(view)
+
+      assert %Escalation{resolution: :move_back, note: "Ask again"} = escalation(work_item)
+      assert Repo.get!(WorkItem, work_item.id).stage_id == @explore
     end
 
     test "an optional output missing: Accept as it is, and Approve at the gate", %{
@@ -5731,7 +5784,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       work_item
     end
 
-    test "Fast track: Switch to Standard, the stage list and Move back, Run another round and Close, and no Accept",
+    test "Fast track: Switch to Standard, Move back's menu, Run another round, and no Accept or Close",
          %{conn: conn, scope: scope} do
       work_item = on_track!(scope, "fast-track")
       {:ok, view, html} = live(conn, page(scope, work_item.number))
@@ -5743,22 +5796,25 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
              )
 
       refute has_element?(view, "#work-item-stage-escalation-switch-fast-track")
-      assert has_element?(view, "#work-item-stage-escalation-close", "Close")
+      refute has_element?(view, "#work-item-stage-escalation-close")
       assert has_element?(view, "#work-item-needs #work-item-stage-escalation-another")
       refute has_element?(view, "#work-item-stage-escalation-accept")
       assert has_element?(view, "#work-item-stage-escalation-move", "Move back")
 
-      # The earlier stages, nearest first: the list opens on the nearest.
-      assert texts(view, "#work-item-stage-escalation-stage option") == ["Shape", "Explore"]
-      refute has_element?(view, "#work-item-stage-escalation-stage option[selected]")
+      # The earlier stages, nearest first: the form stands for the nearest.
+      assert texts(view, "#work-item-stage-escalation-move-menu [role=menuitem]") ==
+               ["Shape", "Explore"]
 
-      # One row between the switch with its line and Close.
+      assert has_element?(view, "#work-item-stage-escalation-stage[value='#{@shape}']")
+
+      # The switch with its line, then Move back with its line.
       at = fn id -> html |> :binary.match(~s|id="#{id}"|) |> elem(0) end
 
       assert at.("work-item-stage-escalation-switch-standard-line") <
-               at.("work-item-stage-escalation-stage")
+               at.("work-item-stage-escalation-move")
 
-      assert at.("work-item-stage-escalation-move") < at.("work-item-stage-escalation-close")
+      assert at.("work-item-stage-escalation-move") <
+               at.("work-item-stage-escalation-move-line")
     end
 
     test "a switch with points that ask only for another round: no filled button",
@@ -5796,10 +5852,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
                "Explore runs again with your note. You pick the track again at its gate."
              ]
 
-      assert has_element?(
-               view,
-               ~s|#work-item-stage-escalation-stage option[value="#{@explore}"][selected]|
-             )
+      assert has_element?(view, ~s|#work-item-stage-escalation-stage[value="#{@explore}"]|)
     end
 
     test "the line under Move back says a stage the track passed over runs, not runs again",
@@ -5892,7 +5945,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
                "Shape runs again with your note."
              ]
 
-      refute has_element?(view, "#work-item-stage-escalation-stage option[selected]")
+      assert has_element?(view, "#work-item-stage-escalation-stage[value='#{@shape}']")
     end
 
     test "the stage picked in Move back's list ends when the stage changes, and when another member resolves the escalation",
@@ -5932,7 +5985,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
                  "Shape runs again with your note."
                ]
 
-        refute has_element?(view, "#work-item-stage-escalation-stage option[selected]")
+        assert has_element?(view, "#work-item-stage-escalation-stage[value='#{@shape}']")
       end
 
       # Kim moves the work item back to Shape: the stage changes.
@@ -6257,15 +6310,15 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#work-item-stage-escalation-accept")
     end
 
-    test "Standard: today's card, with Accept, the stage list and Move back, and no switch",
+    test "Standard: today's card, with Accept and Move back's menu, and no switch or Close",
          %{conn: conn, scope: scope} do
       work_item = on_track!(scope, "standard")
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       assert has_element?(view, "#work-item-stage-escalation-accept", "Accept as it is")
-      assert has_element?(view, "#work-item-stage-escalation-stage")
+      assert has_element?(view, "#work-item-stage-escalation-move-menu")
       assert has_element?(view, "#work-item-stage-escalation-move", "Move back")
-      assert has_element?(view, "#work-item-stage-escalation-close")
+      refute has_element?(view, "#work-item-stage-escalation-close")
       refute has_element?(view, ~s|[id^="work-item-stage-escalation-switch"]|)
     end
 
@@ -6370,7 +6423,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#work-item-stage-escalation-close-line")
     end
 
-    test "the lines under Switch to Standard, Run another round and Close", %{
+    test "the lines under Switch to Standard and Run another round, and no Close", %{
       conn: conn,
       scope: scope
     } do
@@ -6387,8 +6440,8 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
                "capture-demo runs again with your note. " <>
                  "Use it when the session changed more than the ticket asks."
 
-      assert line(view, "#work-item-stage-escalation-close-line") ==
-               "Ends the work item. No pull request is opened or updated."
+      refute has_element?(view, "#work-item-stage-escalation-close")
+      refute has_element?(view, "#work-item-stage-escalation-close-line")
     end
 
     test "one later stage reads \"runs\"", %{conn: conn, scope: scope} do
@@ -6461,11 +6514,8 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
       view
-      |> form("#work-item-stage-escalation-form", %{
-        "note" => "Agree the API first",
-        "stage" => @shape
-      })
-      |> put_submitter("#work-item-stage-escalation-move")
+      |> form("#work-item-stage-escalation-form", %{"note" => "Agree the API first"})
+      |> put_submitter("#work-item-stage-escalation-move-#{@shape}")
       |> render_submit()
 
       assert has_element?(view, "#spend-dialog-title", "Move back?")
@@ -6600,9 +6650,8 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       escalate!(work_item, :escalate, "Blocked")
       {:ok, view, _html} = live(conn, page(scope, work_item.number))
 
-      view
-      |> form("#work-item-stage-escalation-form", %{"note" => ""})
-      |> render_submit(%{"how" => "close"})
+      view |> element("#work-item-head-close") |> render_click()
+      view |> element("#work-item-close-go") |> render_click()
 
       for view <- [view, elem(live(conn, page(scope, work_item.number)), 1)] do
         html = render(view)
@@ -6616,6 +6665,44 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         refute has_element?(view, "#work-item-head-stage-status")
       end
     end
+
+    test "Close work item… on a stage that waits for a person resolves its escalation as a close",
+         %{conn: conn, scope: scope} do
+      work_item = at_build(scope, :escalated, round: 3)
+      escalate!(work_item, :escalate, "Blocked")
+      user_id = scope.user.id
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      view |> element("#work-item-head-close") |> render_click()
+      view |> element("#work-item-close-go") |> render_click()
+
+      assert %WorkItem{state: :closed} = Repo.get!(WorkItem, work_item.id)
+
+      assert [%Escalation{resolution: :close, note: nil, resolved_by_id: ^user_id}] =
+               Repo.all(from e in Escalation, where: e.work_item_id == ^work_item.id)
+
+      assert escalation_audits(work_item) == [
+               %{"change" => "escalation_close", "stage_id" => @build, "cause" => "escalate"}
+             ]
+
+      # Elsewhere the close is as before: no escalation, nothing in its audit.
+      gate = at_build(scope, :at_gate)
+      {:ok, view, _html} = live(conn, page(scope, gate.number))
+      view |> element("#work-item-head-close") |> render_click()
+      view |> element("#work-item-close-go") |> render_click()
+
+      assert %WorkItem{state: :closed} = Repo.get!(WorkItem, gate.id)
+      assert Repo.all(from e in Escalation, where: e.work_item_id == ^gate.id) == []
+      assert escalation_audits(gate) == []
+    end
+  end
+
+  defp escalation_audits(work_item) do
+    Repo.all(
+      from e in Apiary.Audit.Entry,
+        where: e.action == "gate.approve" and e.subject_id == ^work_item.id,
+        select: e.details
+    )
   end
 
   describe "the head's status" do
@@ -10020,11 +10107,9 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       before = spend_runs(work_item)
 
       view
-      |> form("#work-item-stage-escalation-form", %{
-        "note" => "Explore again",
-        "stage" => @explore
-      })
-      |> render_submit(%{"how" => "move_back"})
+      |> form("#work-item-stage-escalation-form", %{"note" => "Explore again"})
+      |> put_submitter("#work-item-stage-escalation-move-#{@explore}")
+      |> render_submit(%{"stage" => @explore})
 
       assert has_element?(view, "#spend-dialog-title", "Move back?")
       assert has_element?(view, "#spend-dialog-go", "Move back")

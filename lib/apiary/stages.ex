@@ -194,7 +194,7 @@ defmodule Apiary.Stages do
 
   @typedoc "A resolution of an escalation."
   @type resolution ::
-          :accept | :another_round | {:move_back, String.t()} | {:switch, String.t()} | :close
+          :accept | :another_round | {:move_back, String.t()} | {:switch, String.t()}
 
   @typedoc "Why a person's action is refused."
   @type refusal ::
@@ -2648,8 +2648,8 @@ defmodule Apiary.Stages do
 
   # resolve_escalation/5 acts on the work item's open escalation: accept it as it is, run
   # another round with the person's note, move the work item back to an earlier stage,
-  # switch it to another track of the gate that recorded its track (`{:switch, track}`,
-  # `switch_tracks/1`), or close it. A work item that is offered a switch (`switch_tracks/1`
+  # or switch it to another track of the gate that recorded its track (`{:switch, track}`,
+  # `switch_tracks/1`). A close is the work item's (`close_escalation/2`). A work item that is offered a switch (`switch_tracks/1`
   # is not empty) is offered no accept: it is refused with `:invalid`.
   # A switch to a track that skips a stage the work item already entered in its take in is
   # refused with `{:track_skips_entered, track_name, stage_name}`.
@@ -2819,14 +2819,36 @@ defmodule Apiary.Stages do
     end
   end
 
-  defp resolve(scope, work_item, _version, _stage, escalation, :close, note) do
-    :ok = resolve!(escalation, :close, scope, note)
-
-    with {:ok, _ended} <- Moves.close(scope, work_item), do: {:ok, lock!(work_item.id)}
-  end
-
   defp resolve(_scope, _work_item, _version, _stage, _escalation, _resolution, _note),
     do: {:error, :invalid}
+
+  # close_escalation/2 resolves the open escalation of `work_item`, which the caller holds
+  # under its lock in its transaction, as a close by the person, with no note, and records
+  # `escalation_close` as `resolve_escalation/5` records its acts: for
+  # `Apiary.WorkItems.Moves.close/2`, which then closes the work item. A work item that is
+  # not escalated is left as it is.
+  @doc false
+  @spec close_escalation(Scope.t(), WorkItem.t()) :: :ok
+  def close_escalation(%Scope{} = scope, %WorkItem{stage_state: :escalated} = work_item) do
+    by_member(fn ->
+      with {:ok, version, stage} <- place(work_item),
+           %Escalation{} = escalation <- escalation!(work_item, version, stage) do
+        :ok = resolve!(escalation, :close, scope, nil)
+
+        {:ok, _entry} =
+          audit(scope, work_item, "escalation_close", %{
+            "stage_id" => stage["id"],
+            "cause" => Atom.to_string(escalation.cause)
+          })
+
+        :ok
+      else
+        _not_escalated -> :ok
+      end
+    end)
+  end
+
+  def close_escalation(_scope, _work_item), do: :ok
 
   defp resolution_name({:move_back, _stage_id}), do: "move_back"
   defp resolution_name({:switch, _track}), do: "switch"

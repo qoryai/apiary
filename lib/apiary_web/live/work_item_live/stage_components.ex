@@ -14,9 +14,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   #   * `"stage_approve"` - Approve, with `note`;
   #   * `"stage_ask_changes"`, `"stage_request_changes"` - Request changes opens its form,
   #     which sends `note` and `version`, the artifact version it is about or `""`;
-  #   * `"stage_resolve"` - an escalation action: `how` (`accept`, `another_round`,
-  #     `move_back` or `close`), `note`, and `stage` for `move_back`; or `switch`, the id
-  #     of the track to switch to, with no `how`;
+  #   * `"stage_resolve"` - an escalation action: `how` (`accept`, `another_round` or
+  #     `move_back`), `note`, and `stage` for `move_back`; or `switch`, the id of the track
+  #     to switch to, with no `how`;
   #   * `"stage_move"` - Move back while the stage waits for inputs: `stage` and `note`.
   #
   # Each form with a note also sends `criteria`, the ids of the acceptance criteria ticked
@@ -916,14 +916,17 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # none for a paused stage, whose block has a pause line in place of points; the run it
   # came from, and Accept as it is (only where `Workflow.accept?/2` is true: with a result,
   # with no required output missing where the accept takes the stage to its gate, and with
-  # no switch), Move back and Close; where the page shows a switch (`page.switch`, one track
-  # a button, "Switch to <track>"), the switches, Move back and Close, with a line under
-  # Move back. That line follows the stage the list shows (`Workflow.move_back_target/2`):
-  # the stage picked in it (`pick`), else the return's stage (`return_to`), else the nearest
-  # earlier stage. Their form has the note field and Run another round in the block, which
-  # name it in their `form` attribute, so the note goes with every action. A change of the
-  # form (`"stage_escalation_change"`) keeps the pick, the note and the ticks, which the
-  # block renders again (`needs_block/1`).
+  # no switch) and Move back; where the page shows a switch (`page.switch`, one track a
+  # button, "Switch to <track>"), the switches and Move back, with a line under Move back.
+  # Move back is one control: with one earlier stage (`Workflow.back_options/1`), a button
+  # "Move back to <stage>"; with more, a menu of them (the `Menu` hook), whose item sets
+  # the hidden `stage` and sends the form. Close work item… is in the header's More. The
+  # line follows `Workflow.move_back_target/2`: the stage picked (`pick`), else the
+  # return's stage (`return_to`), else the nearest earlier stage. Their form has the note
+  # field and Run another round in the block, which name it in their `form` attribute, so
+  # the note goes with every action. A change of the form (`"stage_escalation_change"`)
+  # keeps the pick, the note and the ticks, which the block renders again
+  # (`needs_block/1`).
   defp escalation_card(assigns) do
     switch = Map.get(assigns.page, :switch) || []
     result = Map.get(assigns.page, :accept_needs, []) == []
@@ -944,8 +947,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
       )
       |> assign(:switch, switch)
 
-    {picked, move_to} = Workflow.move_back_target(assigns.page, assigns.pick)
-    assigns = assign(assigns, picked: picked, move_to: move_to)
+    {_picked, move_to} = Workflow.move_back_target(assigns.page, assigns.pick)
+    assigns = assign(assigns, back: Workflow.back_options(assigns.page), move_to: move_to)
 
     ~H"""
     <div id={@id} class="flex flex-col gap-2">
@@ -1000,30 +1003,55 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
             {accept_label(@escalation.start)}
           </.button>
         </div>
-        <div :if={Workflow.move_back?(@page)} class="q-wi-acts flex-wrap">
-          <label for={"#{@id}-stage"} class="sr-only">{gettext("Stage to return to")}</label>
-          <select id={"#{@id}-stage"} name="stage" class="select select-sm w-auto">
-            <option
-              :for={{stage, label} <- Workflow.back_options(@page)}
-              value={stage.id}
-              selected={stage.id == @picked}
-            >
-              {label}
-            </option>
-          </select>
-          <.button id={"#{@id}-move"} type="submit" name="how" value="move_back">
-            {gettext("Move back")}
+        <div :if={@back != []} class="q-wi-acts flex-wrap">
+          <input type="hidden" id={"#{@id}-stage"} name="stage" value={@move_to.id} />
+          <.button
+            :if={match?([_], @back)}
+            id={"#{@id}-move"}
+            type="submit"
+            name="how"
+            value="move_back"
+          >
+            {gettext("Move back to %{stage}", stage: elem(hd(@back), 1))}
           </.button>
+          <div
+            :if={match?([_, _ | _], @back)}
+            id={"#{@id}-move-menu"}
+            class="q-listmenu dropdown"
+            phx-hook="Menu"
+            data-float
+            phx-mounted={JS.ignore_attributes(["class"])}
+          >
+            <.button
+              id={"#{@id}-move"}
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              phx-mounted={JS.ignore_attributes(["aria-expanded"])}
+            >
+              {gettext("Move back")}<.icon name="hero-chevron-down-micro" class="size-4" />
+            </.button>
+            <ul
+              class="q-rowmenu-list q-listmenu-list menu menu-sm dropdown-content"
+              role="menu"
+              aria-label={gettext("Stage to return to")}
+              popover="manual"
+              phx-mounted={JS.ignore_attributes(["style"])}
+            >
+              <.menu_item
+                :for={{stage, label} <- @back}
+                id={"#{@id}-move-#{stage.id}"}
+                type="submit"
+                name="how"
+                value="move_back"
+                phx-click={JS.set_attribute({"value", stage.id}, to: "##{@id}-stage")}
+              >
+                {label}
+              </.menu_item>
+            </ul>
+          </div>
           <p :if={@switch != []} id={"#{@id}-move-line"} class="basis-full text-xs opacity-70">
             {move_back_line(@move_to, @page)}
-          </p>
-        </div>
-        <div class="q-wi-acts flex-wrap">
-          <.button id={"#{@id}-close"} type="submit" name="how" value="close">
-            {gettext("Close")}
-          </.button>
-          <p :if={@switch != []} id={"#{@id}-close-line"} class="basis-full text-xs opacity-70">
-            {gettext("Ends the work item. No change request is opened or updated.")}
           </p>
         </div>
       </form>
@@ -1036,7 +1064,7 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # `run_stopped` or `check_failed`), with no switch offered, not paused, and every point
   # is `run_again` with no fix line. Then Run another round in the block "What Qory
   # needs from you" is the page's one filled button, and the card's accept (Accept as it
-  # is, or the entry's name) is a plain one, as Move back and Close are. Elsewhere, as
+  # is, or the entry's name) is a plain one, as Move back is. Elsewhere, as
   # where a round or return limit's fix line names the card's buttons, the card's accept
   # is the filled button.
   @doc false

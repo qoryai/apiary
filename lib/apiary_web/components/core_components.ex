@@ -2115,12 +2115,14 @@ defmodule ApiaryWeb.CoreComponents do
 
   @doc """
   An item of a menu (`row_menu/1`, `filter_menu/1`, `sort_menu/1`): a link when given
-  `navigate`, `patch` or `href`, else a button. `checked` makes it one of a set
+  `navigate`, `patch` or `href`, else a button: `type="submit"`, with `name` and
+  `value`, for one that sends the form it is in. `checked` makes it one of a set
   (`menuitemradio`, or `menuitemcheckbox` with `multiple`) with its mark; `hint` is a
   faint line under its words. It is never red: a destructive act opens its confirm
   dialog, which is.
   """
-  attr :rest, :global, include: ~w(href navigate patch method disabled)
+  attr :rest, :global, include: ~w(href navigate patch method disabled name value)
+  attr :type, :string, default: "button", values: ~w(button submit)
   attr :checked, :any, default: nil, doc: "true or false for one of a set; nil for an act"
   attr :multiple, :boolean, default: false
   attr :hint, :string, default: nil
@@ -2153,7 +2155,7 @@ defmodule ApiaryWeb.CoreComponents do
       </.link>
       <button
         :if={!@link?}
-        type="button"
+        type={@type}
         role={@role}
         tabindex="-1"
         aria-checked={!is_nil(@checked) && to_string(@checked)}

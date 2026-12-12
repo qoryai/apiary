@@ -2387,6 +2387,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   entry in `qory-stack.yaml`, where it showed the workflow's id. Only a workflow the
   harness no longer lists shows its id. The accept button of an escalation reads the
   entry's name, such as **Record demos**, where it read **Start** and the workflow.
+- The card of a stage that waits for a person has two controls: Accept as it is or the
+  name of the workflow it starts, and one Move back, a menu of the earlier stages. Close
+  work item… is in the work item's More menu.
 - A member who cannot edit a workspace's process sees the editor's stage panel on
   Workspace settings › Workflows, with the same boxes, rows, folds and values, every field
   disabled and no button that changes anything, where the member saw a separate panel

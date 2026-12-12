@@ -269,7 +269,7 @@ place:
   escalated, the run stopped or a check failed, with no switch, not paused, and every point
   a `run_again` point with no fix), **Run another round** under the points of "What Qory
   needs from you" is the filled button, and the card's **Start** or **Accept as it is** is
-  plain, as Move back and Close are
+  plain, as Move back is
   (`ApiaryWeb.WorkItemLive.StageComponents.another_round_first?/1`). Elsewhere, as at a
   round or return limit, the card's next step is the filled button and Run another round is
   plain. **Run another round of Explore** under Open questions is plain while the stage is
@@ -283,7 +283,11 @@ place:
   **Approve** under a proposal that waits after its work item left Explore, follow the same
   rule, as beside the card's **Approve** at a stage's gate. Where the block is on the page,
   the card has no "Waits for you" line: the block lists the points. The note under the
-  points has no hint.
+  points has no hint. The card of a stage that waits for a person has two controls:
+  **Start** or **Accept as it is**, and **Move back**. With one earlier stage, Move back
+  is a button, "Move back to Shape"; with more, it opens a menu of them, and picking one
+  moves back to it. Switch buttons show only where the stage offers a switch. **Close
+  work item…** is in the work item's **More** menu, not on the card.
 
 - **A form is a page** of its section at a separate path, never a dialog over a list:
   Invite people, New machine, a policy's New rule and Edit rule,
@@ -3007,7 +3011,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   of "Waits for a person", and so does the workflow's entry on the work item's Executions
   tab. The run reads stopped in the list of its runs, as do a shared run's line and its
   newest session with no report. The card has no "Waits for you" line, as the member has
-  no point; the rest of the card stays: the run it came from, Move back and Close.
+  no point; the rest of the card stays: the run it came from and Move back.
   Explore pauses by the same rule. `harness_invalid` on the workspace's harness, and
   every other escalation, the round limit included, stay as above.
 
@@ -3435,10 +3439,10 @@ steps it (`Apiary.Stages.starts_in/4`, or `Apiary.Stages.accept_starts/1` for Ac
 is), so a stage a return or a move enters that passes on counts as the later stage the run
 starts in. The form of Request changes reads its hint as its dialog does, with a note. The
 escalation's card has one note for all its acts, and its hint follows the stage that Move
-back's list shows: the stage picked in it, else the stage it opens on, the return's stage
-or the nearest earlier stage (`ApiaryWeb.WorkItemLive.Workflow.move_back_target/2`, which
-the line under Move back follows too). Where the return of a return limit names the
-escalated stage, the list starts with that stage, "Build, from the start", picked; a Move
+back stands for: the stage last picked in its menu, else the return's stage or the nearest
+earlier stage (`ApiaryWeb.WorkItemLive.Workflow.move_back_target/2`, which the line under
+Move back follows too). Where the return of a return limit names the escalated stage, the
+menu starts with that stage, "Build, from the start", and Move back stands for it; a Move
 back to it enters the stage again at its first entry, where the criteria are locked when
 the boxes show, so the hint reads "The next run can change only the criteria you tick.
 Tick none if your note changes no criterion." A Move back enters that stage as a person's move

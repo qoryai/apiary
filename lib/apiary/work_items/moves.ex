@@ -339,7 +339,7 @@ defmodule Apiary.WorkItems.Moves do
   import Ecto.Query, warn: false
 
   alias Apiary.{Access, Audit, Dispatches, MachineTypes, Names, Organisations, PublicId}
-  alias Apiary.{Repo, WorkItems}
+  alias Apiary.{Repo, Stages, WorkItems}
   alias Apiary.Accounts.Scope
   alias Apiary.Adapters.{Collection, Connection, Feed}
   alias Apiary.Dispatches.DispatchRun
@@ -943,6 +943,9 @@ defmodule Apiary.WorkItems.Moves do
 
   ## Close
 
+  # close/2 is a person's Close work item…: in one transaction, it resolves the open
+  # escalation of a stage that waits for a person (`Apiary.Stages.close_escalation/2`),
+  # then closes the work item.
   @doc false
   @spec close(Scope.t(), WorkItem.t()) ::
           {:ok, WorkItem.t()} | {:error, :not_found | :forbidden | :not_live}
@@ -950,6 +953,7 @@ defmodule Apiary.WorkItems.Moves do
     result =
       Repo.transact(fn ->
         with {:ok, held} <- hold(scope, :"work_item.close", work_item),
+             :ok <- Stages.close_escalation(scope, held),
              {:ok, workspace_ids} <-
                WorkItems.close_locked([held], {:person, scope.user.id}, DateTime.utc_now()),
              closed = Repo.get!(WorkItem, held.id),

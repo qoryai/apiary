@@ -673,7 +673,7 @@ defmodule Apiary.WorkflowEndToEndTest do
     refute has_element?(view, "#work-item-stage-escalation-accept")
     assert has_element?(view, "#work-item-stage-escalation-another")
     assert has_element?(view, "#work-item-stage-escalation-move")
-    assert has_element?(view, "#work-item-stage-escalation-close")
+    refute has_element?(view, "#work-item-stage-escalation-close")
 
     assert Stages.resolve_escalation(scope, work_item, :accept, nil, expect_stage: @shape) ==
              {:error, :invalid}
