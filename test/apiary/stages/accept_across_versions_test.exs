@@ -28,10 +28,10 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
   defp sequence_a do
     [
       loop([%{"workflow" => "triage-review", "when" => %{"feedback" => "new"}}], 1),
-      slow(%{"workflow" => "plan-the-build"}),
-      slow(%{"workflow" => "write-acceptance-checks"}),
-      slow(loop(workflows(~w(implement-changes review-changes)))),
-      fast(loop(workflows(~w(make-a-small-change review-a-small-change)), 2))
+      %{"workflow" => "plan-the-build"},
+      %{"workflow" => "write-acceptance-checks"},
+      loop(workflows(~w(implement-changes review-changes))),
+      loop(workflows(~w(make-a-small-change review-a-small-change)), 2)
     ]
   end
 
@@ -39,32 +39,32 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
   defp sequence_b do
     [
       loop([%{"workflow" => "triage-review", "when" => %{"feedback" => "new"}}]),
-      slow(loop(workflows(["plan-the-build"]))),
-      slow(
-        loop([
-          %{
-            "workflow" => "write-acceptance-checks",
-            "return" => %{"stage" => @build, "limit" => 2}
-          }
-        ])
-      ),
-      slow(
-        loop([
-          %{"workflow" => "implement-changes"},
-          %{"workflow" => "review-changes", "return" => %{"stage" => @build, "limit" => 2}}
-        ])
-      ),
-      fast(loop(workflows(~w(make-a-small-change review-a-small-change)), 2))
+      loop(workflows(["plan-the-build"])),
+      loop([
+        %{
+          "workflow" => "write-acceptance-checks",
+          "return" => %{"stage" => @build, "limit" => 2}
+        }
+      ]),
+      loop([
+        %{"workflow" => "implement-changes"},
+        %{"workflow" => "review-changes", "return" => %{"stage" => @build, "limit" => 2}}
+      ]),
+      loop(workflows(~w(make-a-small-change review-a-small-change)), 2)
     ]
   end
 
-  # The harness has `unless: {track: fast-track}` and `when: {track: fast-track}` here;
-  # with no track recorded they keep each entry but the fast track's, which no accept
-  # here reaches, so the test leaves them out.
-  defp slow(entry), do: entry
-  defp fast(entry), do: entry
+  # The harness also has `unless: {track: fast-track}` on each entry but the fast
+  # track's loop, which has `when: {track: fast-track}`; with no track recorded they keep
+  # each entry but the fast track's, which no accept here reaches, so the test leaves them
+  # out.
 
   defp save!(scope, sequence) do
+    {:ok, version} = Processes.save(scope, scope.workspace, document(sequence))
+    version
+  end
+
+  defp document(sequence) do
     build = %{
       "id" => @build,
       "name" => "Build",
@@ -75,14 +75,7 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
       "gate" => %{"kind" => "none"}
     }
 
-    document = %{
-      "schema" => "qory.process/v1",
-      "machine" => "default",
-      "stages" => [build]
-    }
-
-    {:ok, version} = Processes.save(scope, scope.workspace, document)
-    version
+    %{"schema" => "qory.process/v1", "machine" => "default", "stages" => [build]}
   end
 
   defp loop(body, rounds \\ 3), do: %{"loop" => %{"rounds" => rounds, "body" => body}}
@@ -317,22 +310,67 @@ defmodule Apiary.Stages.AcceptAcrossVersionsTest do
   test "an accept whose card named another start changes nothing", %{scope: scope} do
     work_item = escalated!(scope)
     before = newest_run(work_item)
+    %{entry: "implement-changes", version: version} = Stages.accept_starts(reload(work_item))
 
     assert {:error, :stage_changed} =
              Stages.resolve_escalation(scope, reload(work_item), :accept, nil,
                expect_stage: @build,
-               start: "write-acceptance-checks"
+               start: {version, "write-acceptance-checks"}
              )
 
     assert newest_run(work_item).id == before.id
     assert {:escalated, 2, nil, "write-acceptance-checks", _round} = place(work_item)
 
+    # A card read in another version, such as a trial the person then picks, is not
+    # checked: the dialog showed that version's entry.
     assert {:ok, _work_item} =
              Stages.resolve_escalation(scope, reload(work_item), :accept, nil,
                expect_stage: @build,
-               start: "implement-changes"
+               start: {Ecto.UUID.generate(), "write-acceptance-checks"}
              )
 
     assert %DispatchRun{workflow: "implement-changes"} = newest_run(work_item)
+  end
+
+  # The page draws the stage in the trial its newest run ran under, and a member's act
+  # runs in the current version: the card's accept names what the act starts.
+  test "the card names what the accept starts while the work item's newest run is of a trial",
+       %{scope: scope} do
+    work_item = escalated!(scope)
+
+    # A trial where review-changes follows write-acceptance-checks at once.
+    {:ok, trial} =
+      Processes.save(scope, scope.workspace, document(sequence_trial()), trial: true)
+
+    {1, _rows} =
+      Repo.update_all(from(d in DispatchRun, where: d.id == ^newest_run(work_item).id),
+        set: [process_version_id: trial.id]
+      )
+
+    # The stage as the page draws it is the trial's, whose accept starts review-changes;
+    # the accept runs in the current version, where it starts implement-changes.
+    assert Stages.status(reload(work_item)).accept_entry == "review-changes"
+
+    page = ApiaryWeb.WorkItemLive.Workflow.page(scope, reload(work_item))
+    assert page.escalation.start == "implement-changes"
+
+    assert {:ok, _work_item} =
+             ApiaryWeb.WorkItemLive.Workflow.decide(
+               scope,
+               reload(work_item),
+               page,
+               {:resolve, :accept, nil}
+             )
+
+    assert %DispatchRun{workflow: "implement-changes"} = newest_run(work_item)
+  end
+
+  defp sequence_trial do
+    [
+      loop([%{"workflow" => "triage-review", "when" => %{"feedback" => "new"}}], 1),
+      %{"workflow" => "plan-the-build"},
+      %{"workflow" => "write-acceptance-checks"},
+      loop(workflows(~w(review-changes implement-changes)))
+    ]
   end
 end

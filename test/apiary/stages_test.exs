@@ -11809,7 +11809,7 @@ defmodule Apiary.StagesTest do
       assert %{accept_entry: "capture-demo"} = Stages.status(work_item, scope)
       assert Stages.starts_in(work_item, :accept) == {:run, "capture-demo", "Shape"}
       # At the click, the entry and the run come from one step.
-      assert Stages.accept_starts(work_item) == %{
+      assert Map.delete(Stages.accept_starts(work_item), :version) == %{
                entry: "capture-demo",
                run: {:run, "capture-demo", "Shape"},
                approves: false
@@ -11835,7 +11835,7 @@ defmodule Apiary.StagesTest do
       assert %WorkItem{stage_entry: 1, stage_state: :escalated} = work_item
       assert %{accept_entry: "Second review"} = Stages.status(work_item, scope)
 
-      assert Stages.accept_starts(work_item) == %{
+      assert Map.delete(Stages.accept_starts(work_item), :version) == %{
                entry: "Second review",
                run: {:run, "review-spec", "Shape"},
                approves: false
@@ -11882,7 +11882,7 @@ defmodule Apiary.StagesTest do
       assert %{accept_entry: "write-spec", accept_needs: []} = Stages.status(work_item, scope)
       assert Stages.starts_in(work_item, :accept) == {:run, "write-spec", "Shape"}
 
-      assert Stages.accept_starts(work_item) == %{
+      assert Map.delete(Stages.accept_starts(work_item), :version) == %{
                entry: "write-spec",
                run: {:run, "write-spec", "Shape"},
                approves: false
@@ -11902,7 +11902,7 @@ defmodule Apiary.StagesTest do
       assert %{accept_entry: "Film the demo"} = Stages.status(work_item, scope)
       assert Stages.starts_in(work_item, :accept) == :none
 
-      assert Stages.accept_starts(work_item) == %{
+      assert Map.delete(Stages.accept_starts(work_item), :version) == %{
                entry: "Film the demo",
                run: :none,
                approves: false
