@@ -246,7 +246,7 @@ defmodule Apiary.Stages.NoteCriteriaTest do
     defp escalation(work_item),
       do: Repo.one!(from e in Escalation, where: e.work_item_id == ^work_item.id)
 
-    test "keeps the ticked criteria with Run another round, a move back, an accept and a close",
+    test "keeps the ticked criteria with Run another round, a move back and an accept; a close keeps none",
          %{scope: scope} do
       work_item = escalated!(scope)
 
@@ -278,18 +278,21 @@ defmodule Apiary.Stages.NoteCriteriaTest do
       assert %Escalation{criteria: ["ac-3"]} = escalation(work_item)
       assert [%GateDecision{criteria: [], note: nil}] = decisions(work_item, :move)
 
-      # An accept and a close.
-      for resolution <- [:accept, :close] do
-        work_item = escalated!(scope)
+      # An accept.
+      work_item = escalated!(scope)
 
-        assert {:ok, _work_item} =
-                 Stages.resolve_escalation(scope, work_item, resolution, "Keep the coupon.",
-                   expect_stage: @build,
-                   criteria: ["ac-1"]
-                 )
+      assert {:ok, _work_item} =
+               Stages.resolve_escalation(scope, work_item, :accept, "Keep the coupon.",
+                 expect_stage: @build,
+                 criteria: ["ac-1"]
+               )
 
-        assert %Escalation{resolution: ^resolution, criteria: ["ac-1"]} = escalation(work_item)
-      end
+      assert %Escalation{resolution: :accept, criteria: ["ac-1"]} = escalation(work_item)
+
+      # A close is the work item's, with no note: the escalation is resolved with none.
+      work_item = escalated!(scope)
+      assert {:ok, %WorkItem{state: :closed}} = WorkItems.close(scope, work_item)
+      assert %Escalation{resolution: :close, note: nil, criteria: []} = escalation(work_item)
     end
 
     test "refuses a removed id and resolves nothing", %{scope: scope} do

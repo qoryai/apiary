@@ -3983,8 +3983,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 - In a loop, a run of Explore whose take in has a proposal, or that pushes `passed`,
   leaves the loop, as `passed` from any other workflow does. Before, Explore in a loop
   ran every round and then escalated at the round limit.
-- When a stage waits for you after an escalation, its **Start** button shows what the
-  accept starts, also when the work item's last run used a trial version. An accept
+- When a stage waits for you after an escalation, its accept button shows the name of the
+  workflow the accept starts, also when the work item's last run used a trial version. An accept
   changes nothing and shows the card again where the stage or the process version
   changed since the card was drawn.
 <!-- /feature -->
