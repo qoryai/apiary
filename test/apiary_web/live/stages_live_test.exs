@@ -5430,7 +5430,7 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       assert steps(view, "Shape") == [
                %{"workflow" => "explore-a-ticket"},
-               %{"loop" => "at most 3 rounds", "workflows" => ["explore-a-ticket"]}
+               %{"loop" => "at most 2 rounds", "workflows" => ["explore-a-ticket"]}
              ]
     end
 
