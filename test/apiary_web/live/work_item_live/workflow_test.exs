@@ -5091,16 +5091,17 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
 
       refute has_element?(view, "#work-item-stage-escalation select")
 
-      assert texts(view, "#work-item-stage-escalation button[value=move_back]") == [
+      assert texts(view, "#work-item-stage-escalation button[name=move_back]") == [
                "Shape",
                "Explore"
              ]
 
-      # Each item sends the form with its stage: it sets the stage, then submits.
+      # Each item sends the form with its stage as its value, as a switch sends its track:
+      # no script.
       for stage <- [@shape, @explore] do
         assert has_element?(
                  view,
-                 ~s|#{menu} button#work-item-stage-escalation-move-#{stage}[type=submit][name=how][value=move_back][phx-click*='"value","#{stage}"'][phx-click*="#work-item-stage-escalation-stage"]|
+                 ~s|#{menu} button#work-item-stage-escalation-move-#{stage}[type=submit][name=move_back][value="#{stage}"]:not([phx-click])|
                )
       end
 
@@ -5108,7 +5109,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       view
       |> form("#work-item-stage-escalation-form", %{"note" => "Start over"})
       |> put_submitter("#work-item-stage-escalation-move-#{@explore}")
-      |> render_submit(%{"stage" => @explore})
+      |> render_submit()
 
       confirm_spend(view)
 

@@ -1995,7 +1995,8 @@ defmodule Apiary.Stages do
   # (`Apiary.Processes.saved_workflow_names/1`), over it the names of the workspace's
   # snapshot (`Apiary.Processes.declared_snapshot/1`), and over those, on the Qory
   # harness, the names its stack declares (`Apiary.Processes.qory_workflow_names/1`). A
-  # workflow the harness no longer lists has none. `workflow_name/2` reads it.
+  # workflow the harness no longer lists, or that has no name, has none. `workflow_name/2`
+  # reads it.
   @doc false
   @spec workflow_names(Workspace.t()) :: %{String.t() => String.t()}
   def workflow_names(%Workspace{} = workspace) do
@@ -2017,23 +2018,10 @@ defmodule Apiary.Stages do
     |> Map.merge(harness)
   end
 
-  # workflow_name/2 is the name a page shows for `workflow`: the name the workspace's
-  # harness declares for it, the Qory harness's first
-  # (`Apiary.Processes.qory_workflow_name/3`), else `workflow` itself, for a workflow the
-  # harness no longer lists. Given the names of `workflow_names/1` in place of the
-  # workspace, it reads them. It writes nothing.
+  # workflow_name/2 is the name a page shows for `workflow`, given `names`, the names of
+  # `workflow_names/1`: its name there, else `workflow` itself.
   @doc false
-  @spec workflow_name(Workspace.t() | %{String.t() => String.t()}, String.t()) :: String.t()
-  def workflow_name(%Workspace{} = workspace, workflow) when is_binary(workflow) do
-    named =
-      case Sources.chosen(workspace) do
-        %{choice: :qory} = qory -> Processes.qory_workflow_name(qory, workspace, workflow)
-        _other -> nil
-      end
-
-    named || workflow_name(workflow_names(workspace), workflow)
-  end
-
+  @spec workflow_name(%{String.t() => String.t()}, String.t()) :: String.t()
   def workflow_name(names, workflow) when is_map(names) and is_binary(workflow),
     do: Map.get(names, workflow, workflow)
 
@@ -2825,25 +2813,33 @@ defmodule Apiary.Stages do
   # close_escalation/2 resolves the open escalation of `work_item`, which the caller holds
   # under its lock in its transaction, as a close by the person, with no note, and records
   # `escalation_close` as `resolve_escalation/5` records its acts: for
-  # `Apiary.WorkItems.Moves.close/2`, which then closes the work item. A work item that is
-  # not escalated is left as it is.
+  # `Apiary.WorkItems.Moves.close/2`, which then closes the work item. A work item in a
+  # stage that its process no longer has resolves its open escalation all the same. A work
+  # item that is not escalated is left as it is.
   @doc false
   @spec close_escalation(Scope.t(), WorkItem.t()) :: :ok
   def close_escalation(%Scope{} = scope, %WorkItem{stage_state: :escalated} = work_item) do
     by_member(fn ->
-      with {:ok, version, stage} <- place(work_item),
-           %Escalation{} = escalation <- escalation!(work_item, version, stage) do
-        :ok = resolve!(escalation, :close, scope, nil)
+      escalation =
+        case place(work_item) do
+          {:ok, version, stage} -> escalation!(work_item, version, stage)
+          _removed_or_not_placed -> open_escalation(work_item)
+        end
 
-        {:ok, _entry} =
-          audit(scope, work_item, "escalation_close", %{
-            "stage_id" => stage["id"],
-            "cause" => Atom.to_string(escalation.cause)
-          })
+      case escalation do
+        %Escalation{} = escalation ->
+          :ok = resolve!(escalation, :close, scope, nil)
 
-        :ok
-      else
-        _not_escalated -> :ok
+          {:ok, _entry} =
+            audit(scope, work_item, "escalation_close", %{
+              "stage_id" => escalation.stage_id,
+              "cause" => Atom.to_string(escalation.cause)
+            })
+
+          :ok
+
+        _not_escalated ->
+          :ok
       end
     end)
   end
@@ -4276,7 +4272,8 @@ defmodule Apiary.Stages do
   # `rn_…`) that ran as one run of a stage with `shared_run: true` (`Apiary.Stages.Session`),
   # in the order they ran, by the run's public id; a run with no session has no entry. Each
   # is `%{sequence:, workflow:, round:, stage_entry:, loop_entry:, state:, verdict:,
-  # own_verdict:, forager_session:, started_at:, ended_at:, stamped_from:, stamped_to:}`:
+  # own_verdict:, forager_session:, stopped:, started_at:, ended_at:, stamped_from:,
+  # stamped_to:}`:
   #
   #   * `state` is the end the run reported for the session ("succeeded", "failed" or
   #     "cancelled"), nil for a session no report ended: the one the run is in, or was in
@@ -4297,6 +4294,8 @@ defmodule Apiary.Stages do
   #     the stage runner counts;
   #   * `forager_session` is the session's number in its run (`session` of its start
   #     event), nil before the run gave it one;
+  #   * `stopped` is whether the run stopped as `run_stop/2` says, so that no verdict of
+  #     it counts but escalate;
   #   * `started_at` and `ended_at` are those of the session's `Apiary.Runs.SessionRecord`;
   #     with no record, or none of that time, when the row was written and, for a session a
   #     report ended, when the report was recorded. `ended_at` is nil for no end. With a
@@ -4379,7 +4378,11 @@ defmodule Apiary.Stages do
 
          session
          |> shown_session(record, stop_verdict(verdict, stops[id]))
-         |> Map.merge(%{own_verdict: verdict, forager_session: session.forager_session})
+         |> Map.merge(%{
+           own_verdict: verdict,
+           forager_session: session.forager_session,
+           stopped: stops[id] != nil
+         })
        end}
     end)
   end

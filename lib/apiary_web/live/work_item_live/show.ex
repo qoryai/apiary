@@ -1412,6 +1412,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
   defp spend(_event, _params, _socket), do: nil
 
+  # The params of a Move back menu item (`move_back`) as the Move back button sends them.
+  defp moved_back(params, stage),
+    do: params |> Map.delete("move_back") |> Map.merge(%{"how" => "move_back", "stage" => stage})
+
   # Approve at Confirm: on the step card, or under the proposal where the page shows none.
   defp approve_button(%{flow: flow, item: item}) do
     if step_card?(flow, item), do: "work-item-step-go", else: "work-item-explore-gate-go"
@@ -1521,6 +1525,12 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       criteria: socket.assigns.note_criteria
     )
   end
+
+  # A Move back menu item sends its stage as `move_back`, read as the button's `how` and
+  # `stage`.
+  defp stage_spend("stage_resolve", %{"move_back" => stage} = params, socket)
+       when is_binary(stage),
+       do: stage_spend("stage_resolve", moved_back(params, stage), socket)
 
   # A Move back to a stage that the card's list does not offer opens none: the act refuses
   # it (`Workflow.decide/5`).
@@ -1897,6 +1907,10 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         )
     end
   end
+
+  defp stage_act("stage_resolve", %{"move_back" => stage} = params, socket)
+       when is_binary(stage),
+       do: stage_act("stage_resolve", moved_back(params, stage), socket)
 
   defp stage_act("stage_resolve", %{"how" => "move_back"} = params, socket) do
     case text(params["stage"]) do

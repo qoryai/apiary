@@ -2547,7 +2547,7 @@ defmodule ApiaryWeb.StagesLiveTest do
 
       version |> Ecto.Changeset.change(document: document) |> Repo.update!()
       [%{"workflow" => workflow} | _rest] = hd(document["stages"])["sequence"]
-      name = Apiary.Stages.workflow_name(scope.workspace, workflow)
+      name = Apiary.Stages.workflow_name(Apiary.Stages.workflow_names(scope.workspace), workflow)
       {:ok, view, _html} = live(conn, path)
       summary = ~s{details[id^="stage-entry-0-settings-"] > summary}
 
@@ -2601,7 +2601,7 @@ defmodule ApiaryWeb.StagesLiveTest do
       version |> Ecto.Changeset.change(document: document) |> Repo.update!()
       %{user: user} = member_fixture(scope)
       [%{"workflow" => workflow} | _rest] = hd(document["stages"])["sequence"]
-      name = Apiary.Stages.workflow_name(scope.workspace, workflow)
+      name = Apiary.Stages.workflow_name(Apiary.Stages.workflow_names(scope.workspace), workflow)
       {:ok, view, _html} = live(log_in_user(build_conn(), user), path)
 
       # The line stays while the fold is open: the notice in the fold does not say it.
@@ -4518,7 +4518,10 @@ defmodule ApiaryWeb.StagesLiveTest do
       assert has_element?(
                view,
                "select#stage-entry-0-workflow[disabled] option[selected]",
-               Apiary.Stages.workflow_name(scope.workspace, "explore-a-ticket")
+               Apiary.Stages.workflow_name(
+                 Apiary.Stages.workflow_names(scope.workspace),
+                 "explore-a-ticket"
+               )
              )
 
       assert has_element?(

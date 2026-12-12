@@ -1079,7 +1079,7 @@ defmodule ApiaryWeb.WorkItemLive.Workflow do
       is_nil(raw) ->
         nil
 
-      raw == List.first(stages_of(work_item.process_version)) and
+      work_item.stage_id == Stages.explore_stage_in(work_item.process_version) and
         state in [:running, :waiting_answers, :at_gate] and row.status in @explore_statuses ->
         nil
 

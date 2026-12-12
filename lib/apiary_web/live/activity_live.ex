@@ -427,19 +427,20 @@ defmodule ApiaryWeb.ActivityLive do
   ## One row
 
   # The workflow names of each workspace in use that an entry with a workflow is in
-  # (`Stages.workflow_names/1`), by the workspace's id: read once per page.
+  # (`Stages.workflow_names/1`), by the workspace's id: read once per workspace.
   defp workflow_names(entries, workspaces) do
-    for %{workspace_id: id, details: %{"workflow" => workflow}} <- entries,
-        is_binary(workflow),
-        workspace = workspaces[id],
-        uniq: true,
-        into: %{},
-        do: {id, Stages.workflow_names(workspace)}
+    ids =
+      for %{workspace_id: id, details: %{"workflow" => workflow}} <- entries,
+          is_binary(workflow),
+          workspaces[id] != nil,
+          uniq: true,
+          do: id
+
+    Map.new(ids, &{&1, Stages.workflow_names(workspaces[&1])})
   end
 
   # An entry's details with its workflow's name in place of its id, so the describers say
-  # the name (`Stages.workflow_name/2`); a workflow the harness no longer lists
-  # keeps its id.
+  # the name (`Stages.workflow_name/2`); a workflow with no name keeps its id.
   defp named_workflow(%{"workflow" => workflow} = details, names) when is_binary(workflow),
     do: Map.put(details, "workflow", Stages.workflow_name(names, workflow))
 

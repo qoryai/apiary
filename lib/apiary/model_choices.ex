@@ -1913,11 +1913,13 @@ defmodule Apiary.ModelChoices do
     # The name each workflow gives in its workspace (`Apiary.Stages.workflow_names/1`),
     # read once per workspace.
     names =
-      for %{choice: %{workflow: workflow}, workspace_row: %Workspace{id: id} = w} <- rows,
-          is_binary(workflow),
-          uniq: true,
-          into: %{},
-          do: {id, Apiary.Stages.workflow_names(w)}
+      for(
+        %{choice: %{workflow: workflow}, workspace_row: %Workspace{} = w} <- rows,
+        is_binary(workflow),
+        do: w
+      )
+      |> Enum.uniq_by(& &1.id)
+      |> Map.new(&{&1.id, Apiary.Stages.workflow_names(&1)})
 
     rows
     |> Enum.map(fn %{choice: choice} = row ->

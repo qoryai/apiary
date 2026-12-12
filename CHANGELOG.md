@@ -645,7 +645,7 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   records the track as a move at that gate, so `Stages.track/1` stays the only reader of the
   track, and enters the stage after that gate: the runner passes over each stage that does
   not run on the new track and starts the first one that does. Its dialog names the run it
-  starts. The card then offers only the switches, Run another round and Close: Accept as it
+  starts. The card then offers only the switches and Run another round: Accept as it
   is and Move back are refused (`Stages.resolve_escalation/5`, `:invalid`). A track that the
   gate does not offer, or the track the work item is on, is refused and nothing is written.
   A work item on the gate's first track, or on none, keeps the card as it was. The
@@ -2386,9 +2386,10 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 <!-- feature: workflow_model -->
 - Every screen shows a workflow by the name its harness gives it, in `name` of its
-  entry in `qory-stack.yaml`, where it showed the workflow's id. Only a workflow the
-  harness no longer lists shows its id. The accept button of an escalation reads the
-  entry's name, such as **Record demos**, where it read **Start** and the workflow.
+  entry in `qory-stack.yaml`, where it showed the workflow's id. A workflow the harness
+  does not name, or whose name is not read yet, shows its id. The accept button of an
+  escalation reads the entry's name, such as **Record demos**, where it read **Start** and
+  the workflow.
 - The card of a stage that waits for a person has two controls: Accept as it is or the
   name of the workflow it starts, and one Move back, a menu of the earlier stages. Close
   work item… is in the work item's More menu.

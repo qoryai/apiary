@@ -30,7 +30,10 @@ defmodule Apiary.Runs.ListFactsTest do
         queue_run!(scope, run, walk: walk(:resolved, origin, "explore-a-ticket"))
 
         assert facts(scope, run).workflow ==
-                 Apiary.Stages.workflow_name(scope.workspace, "explore-a-ticket")
+                 Apiary.Stages.workflow_name(
+                   Apiary.Stages.workflow_names(scope.workspace),
+                   "explore-a-ticket"
+                 )
       end
     end
 

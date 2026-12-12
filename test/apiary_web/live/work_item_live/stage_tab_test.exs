@@ -1772,18 +1772,26 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       )
     end
 
+    # A loop of capture-demos, which pushes no verdict, and verify-a-ticket: the loop goes
+    # on after capture-demos.
+    @capture_loop [
+      %{
+        "loop" => %{
+          "rounds" => 3,
+          "body" => [%{"workflow" => "capture-demos"}, %{"workflow" => "verify-a-ticket"}]
+        }
+      }
+    ]
+
     test "counts the run's demo videos and pictures, leaving out a count of 0", %{
       conn: conn,
       scope: scope
     } do
-      capture_sequence!(scope, [
-        %{"workflow" => "capture-demos"},
-        %{"workflow" => "verify-a-ticket"}
-      ])
+      capture_sequence!(scope, @capture_loop)
 
       # The files of each picture version; a demo video version counts once.
       for {videos, pictures, words} <- [
-            {0, [], "passed"},
+            {0, [], "ended without a verdict"},
             {1, [], "recorded 1 demo video"},
             {0, [1], "recorded 1 picture"},
             {1, [1], "recorded 1 demo video and 1 picture"},
@@ -1797,7 +1805,6 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         for {files, i} <- Enum.with_index(pictures, 1),
             do: :ok = media!(run, work_item, "screenshot", "scenario-#{i}", files)
 
-        :ok = verdict!(run, "passed")
         {:session, %{workflow: "verify-a-ticket"}} = report!(run, 1)
         :ok = verdict!(run, "passed")
         assert report!(run, 2) == :end
@@ -1806,9 +1813,63 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
         {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
 
         assert [capture, verify] = run_rows(view, registered.number)
-        assert untimed(capture) == "capture-demos · #{words}"
-        assert verify =~ ~r/^verify-a-ticket · passed · /
+        assert untimed(capture) == "capture-demos · round 1 · #{words}"
+        assert verify =~ ~r/^verify-a-ticket · round 1 · passed · /
       end
+    end
+
+    test "a session whose verdict passed reads passed, not what it recorded", %{
+      conn: conn,
+      scope: scope
+    } do
+      capture_sequence!(scope, [
+        %{"workflow" => "capture-demos"},
+        %{"workflow" => "verify-a-ticket"}
+      ])
+
+      {work_item, run, registered} = in_build!(scope)
+
+      :ok = media!(run, work_item, "demo-video", "scenario-1")
+      :ok = verdict!(run, "passed")
+      {:session, %{workflow: "verify-a-ticket"}} = report!(run, 1)
+      :ok = verdict!(run, "passed")
+      assert report!(run, 2) == :end
+      :ok = exited!(run, registered)
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
+
+      assert [capture, _verify] = run_rows(view, registered.number)
+      assert untimed(capture) == "capture-demos · passed"
+    end
+
+    test "a session with no verdict in a run that then failed reads ended without a verdict",
+         %{conn: conn, scope: scope} do
+      capture_sequence!(scope, @capture_loop)
+      {work_item, run, registered} = in_build!(scope)
+
+      :ok = media!(run, work_item, "demo-video", "scenario-1")
+      {:session, %{workflow: "verify-a-ticket"}} = report!(run, 1)
+
+      # The run fails in verify-a-ticket's session.
+      registered
+      |> Ecto.Changeset.change(
+        state: "failed",
+        exit_state: "failed",
+        exited_at: DateTime.utc_now()
+      )
+      |> Repo.update!()
+
+      run
+      |> Repo.reload!()
+      |> Ecto.Changeset.change(state: :ended, end_cause: :run_ended)
+      |> Repo.update!()
+
+      run.id |> Apiary.Dispatches.Settle.settle() |> Apiary.Dispatches.broadcast()
+
+      {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
+
+      assert [capture, _verify] = run_rows(view, registered.number)
+      assert untimed(capture) == "capture-demos · round 1 · ended without a verdict"
     end
 
     test "a session whose verdict asks for changes reads did not pass, not what it recorded", %{
@@ -1836,10 +1897,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
     end
 
     test "leaves out a withdrawn version", %{conn: conn, scope: scope} do
-      capture_sequence!(scope, [
-        %{"workflow" => "capture-demos"},
-        %{"workflow" => "verify-a-ticket"}
-      ])
+      capture_sequence!(scope, @capture_loop)
 
       {work_item, run, registered} = in_build!(scope)
 
@@ -1852,7 +1910,6 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
                  stage_id: run.stage_id
                )
 
-      :ok = verdict!(run, "passed")
       {:session, %{workflow: "verify-a-ticket"}} = report!(run, 1)
       :ok = verdict!(run, "passed")
       assert report!(run, 2) == :end
@@ -1861,7 +1918,7 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       {:ok, view, _html} = live(conn, stage(scope, work_item.number, @build))
 
       assert [capture, _verify] = run_rows(view, registered.number)
-      assert untimed(capture) == "capture-demos · recorded 1 demo video"
+      assert untimed(capture) == "capture-demos · round 1 · recorded 1 demo video"
     end
 
     test "counts each session of a loop for what it recorded alone", %{

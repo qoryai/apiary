@@ -373,19 +373,6 @@ defmodule Apiary.Processes do
   def qory_workflow_names(%{choice: :qory}), do: %{}
 
   @doc """
-  qory_workflow_name/3 is the name the stack of `qory_workflows/1` declares for the
-  workflow `id` (Apiary.Harnesses.Reader.workflow_name/2), at the same commit; nil for
-  none.
-  """
-  @spec qory_workflow_name(%{choice: :qory, stack: String.t() | nil}, %Workspace{}, String.t()) ::
-          String.t() | nil
-  def qory_workflow_name(%{choice: :qory, stack: stack} = chosen, %Workspace{}, id)
-      when is_binary(stack),
-      do: Qory.workflow_name(Qory.chosen_commit(chosen), stack, id)
-
-  def qory_workflow_name(%{choice: :qory}, %Workspace{}, _id), do: nil
-
-  @doc """
   validate/1 checks `document` against the schema (`priv/schemas/process/v1.schema.json`)
   and the rules it cannot say: every stage id and every stage name once, the stage of each
   workflow entry's `return` the entry's stage or one before it, and in a loop the entry's

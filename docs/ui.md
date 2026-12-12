@@ -238,8 +238,9 @@ place:
   image again.
   Its title is the act's name as a question ("Run another round?"), then one line on what
   starts, with the stage the run is in first, then the workflow's name ("Starts Explore
-  on a machine of build-eu: Analyze request. The run uses model tokens."): for Approve and Confirm the
-  stage they enter, or a later one where that stage passes on; for Accept as it is the
+  on a machine of build-eu: Analyze request. The run uses model tokens."): for Approve and
+  Confirm the stage they enter, or a later one where that stage passes on; for Accept as it
+  is the
   same stage, or the next one where the stage passes on; for Run another round, Request
   changes and Check again the same stage, unless Request changes returns the work item to
   an earlier stage; for Move back the stage it goes to, or a later one where that stage
@@ -260,22 +261,23 @@ place:
   of an escalation starts a run of the stage, or an entry whose workflow the stage then
   waits for, the card's button reads the name of that entry, from the process, else its
   workflow's name, and its dialog that name as a question: **Record demos** and "Record
-  demos?" in place of **Accept as it is** and "Accept as it is?". Where the accept takes the stage to
-  its gate, or the stage escalates again, the button stays **Accept as it is**.
+  demos?" in place of **Accept as it is** and "Accept as it is?". Where the accept takes
+  the stage to its gate, or the stage escalates again, the button stays **Accept as it
+  is**.
   A work item's page has one filled button at a time. While a red confirmation is open,
   Close work item's, a comment's Delete comment on the Thread tab, or Cancel run's on a
   run's line, its red button is that one: every other is plain until it closes, and opening
   one closes the others. Where the stage offers only another round (the run's verdict
   escalated, the run stopped or a check failed, with no switch, not paused, and every point
   a `run_again` point with no fix), **Run another round** under the points of "What Qory
-  needs from you" is the filled button, and the card's **Start** or **Accept as it is** is
-  plain, as Move back is
+  needs from you" is the filled button, and the card's accept button, the entry's name or
+  **Accept as it is**, is plain, as Move back is
   (`ApiaryWeb.WorkItemLive.StageComponents.another_round_first?/1`). Elsewhere, as at a
   round or return limit, the card's next step is the filled button and Run another round is
   plain. **Run another round of Explore** under Open questions is plain while the stage is
   escalated. It is filled on Explore's Questions tab when the stage offers only another
-  round, because that tab has no block. It is filled too where the card has no **Start** or
-  **Accept as it is** and the block's Run another round is plain, and in every other state.
+  round, because that tab has no block. It is filled too where the card has no accept
+  button and the block's Run another round is plain, and in every other state.
   The Thread tab's **Comment** is plain where a stage action on the page is the filled
   button: the card's next step, its Approve or its Request changes form, the block's Run
   another round, or Run Explore again or Confirm on the step card; it is filled where none
@@ -283,10 +285,10 @@ place:
   **Approve** under a proposal that waits after its work item left Explore, follow the same
   rule, as beside the card's **Approve** at a stage's gate. Where the block is on the page,
   the card has no "Waits for you" line: the block lists the points. The note under the
-  points has no hint. The card of a stage that waits for a person has two controls:
-  the workflow's name or **Accept as it is**, and **Move back**. With one earlier stage, Move back
-  is a button, "Move back to Shape"; with more, it opens a menu of them, and picking one
-  moves back to it. Switch buttons show only where the stage offers a switch. **Close
+  points has no hint. The card of a stage that waits for a person has two controls: the
+  entry's name or **Accept as it is**, and **Move back**. With one earlier stage, Move
+  back is a button, "Move back to Shape"; with more, it opens a menu of them, and picking
+  one moves back to it. Switch buttons show only where the stage offers a switch. **Close
   work item…** is in the work item's **More** menu, not on the card.
 
 - **A form is a page** of its section at a separate path, never a dialog over a list:
@@ -998,10 +1000,10 @@ version in force is exported; another version's path sends on to it.
 - **A run is one line** (`<.runs_table>` with `Apiary.Runs.list_facts/2`), in the
   columns Run, State, Workflow, Work item, Started by, Runtime, Started, Duration and
   Denied. The state is a dot and its word for every state, Completed included; Cancelled
-  shows its word muted and a grey dot. Run is the run's number ("29"), the link to its page,
-  which covers the row; a screen reader hears "Run 29". Workflow is the name of the workflow
-  the claim handed to the machine ("Analyze request", "hello"): the run's harness walk's workflow, only while
-  that walk is resolved from the target's harness file, a setting or the built-in
+  shows its word muted and a grey dot. Run is the run's number ("29"), the link to its
+  page, which covers the row; a screen reader hears "Run 29". Workflow is the name of the
+  workflow the claim handed to the machine ("Analyze request", "hello"): the run's harness
+  walk's workflow, only while that walk is resolved from the target's harness file, a setting or the built-in
   harness; empty for any other run (a walk pending or failed, a walk that resolved to no
   workflow, a run queued before walks were kept, a run of the step `prebuild` from before,
   a direct `qory run`). With the workflow model, the stage that placed the run is a
@@ -1010,8 +1012,8 @@ version in force is exported; another version's path sends on to it.
   triage-an-issue has none). Work item is "#3 Say hello", a link to the work item for a
   reader who may read work items; a work item that moved to another workspace shows its
   title alone, with no number, no link and no target; a run with none shows the title the run gave, with what
-  it is about (its kind and up to two subjects, as text) muted under it, else "No work
-  item". Started by says how the run started: "Taken in by dana", "Taken in again by
+  it is about (its kind, a workflow's name where the kind is the workflow's id, and up to
+  two subjects, as text) muted under it, else "No work item". Started by says how the run started: "Taken in by dana", "Taken in again by
   dana", "Attempt 2 of 3, after answers from dana", "Explore again by dana", "Test run by
   dana" (the two take in texts only for the run a take in queued, at the start of the
   first stage),
@@ -1023,9 +1025,10 @@ version in force is exported; another version's path sends on to it.
   is no Host column; the Host filter stays, and the Machine or pool column (from 1300 px)
   names the instance's Qory Pool. Where the table is narrow the columns give way in
   this order: Runtime below 1100 px, Target below 1000, Started by below 900, which then
-  shows muted under the work item. Below 640 px a run is a card: its number and its workflow
-  (the number, a middle dot and the workflow's name; nothing after the number for "n/a") and its state; its work
-  item; when it started and how long it ran; its denials when it has any. Another list of
+  shows muted under the work item. Below 640 px a run is a card: its number and its
+  workflow (the number, a middle dot and the workflow's name; nothing after the number for
+  "n/a") and its state; its work item; when it started and how long it ran; its denials
+  when it has any. Another list of
   runs, such as a machine's recent runs, keeps the line it had: the title, else the id,
   the target after it, what the run is about under it, and Runtime and Host from 1150
   px.
@@ -2835,7 +2838,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   None names who or what ended the run. `workflow_not_in_harness`, which qory gives
   when the harness it composed for the run has no skill for the run's workflow, reads
   two sentences: "The run's harness has no skill for the workflow
-  explore-a-ticket.", then where the harness came from, from the run's harness walk:
+  analyze-request.", then where the harness came from, from the run's harness walk:
   "The harness comes from the harness file at the root of target acme/web-shop."
   ("repository" in a software workspace), "The harness comes from
   https://git.example.com/acme/harness, stack core." (or "folder" and the path, or the
@@ -3439,9 +3442,9 @@ steps it (`Apiary.Stages.starts_in/4`, or `Apiary.Stages.accept_starts/1` for Ac
 is), so a stage a return or a move enters that passes on counts as the later stage the run
 starts in. The form of Request changes reads its hint as its dialog does, with a note. The
 escalation's card has one note for all its acts, and its hint follows the stage that Move
-back stands for: the stage last picked in its menu, else the return's stage or the nearest
-earlier stage (`ApiaryWeb.WorkItemLive.Workflow.move_back_target/2`, which the line under
-Move back follows too). Where the return of a return limit names the escalated stage, the
+back stands for: the return's stage, else the nearest earlier stage
+(`ApiaryWeb.WorkItemLive.Workflow.move_back_target/2`, which the line under Move back
+follows too). Each item of the Move back menu sends its own stage. Where the return of a return limit names the escalated stage, the
 menu starts with that stage, "Build, from the start", and Move back stands for it; a Move
 back to it enters the stage again at its first entry, where the criteria are locked when
 the boxes show, so the hint reads "The next run can change only the criteria you tick.
@@ -3521,7 +3524,8 @@ the Activity page's.
 - The page says what the record says and infers nothing. A value the record lacks reads
   "n/a"; a key that never posted says so.
 - A workflow shows by the name its harness gives it (`Apiary.Stages.workflow_name/2`),
-  never in the mono font. Only a workflow the harness no longer lists shows its id.
+  never in the mono font. A workflow the harness does not name, or whose name is not read
+  yet, shows its id.
 
 ## Accessibility
 

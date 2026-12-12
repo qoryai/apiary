@@ -15,8 +15,9 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   #   * `"stage_ask_changes"`, `"stage_request_changes"` - Request changes opens its form,
   #     which sends `note` and `version`, the artifact version it is about or `""`;
   #   * `"stage_resolve"` - an escalation action: `how` (`accept`, `another_round` or
-  #     `move_back`), `note`, and `stage` for `move_back`; or `switch`, the id of the track
-  #     to switch to, with no `how`;
+  #     `move_back`), `note`, and `stage` for `move_back`; or, with no `how`, `switch`, the
+  #     id of the track to switch to, or `move_back`, the id of the stage a Move back menu
+  #     item moves back to;
   #   * `"stage_move"` - Move back while the stage waits for inputs: `stage` and `note`.
   #
   # Each form with a note also sends `criteria`, the ids of the acceptance criteria ticked
@@ -919,8 +920,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
   # no switch) and Move back; where the page shows a switch (`page.switch`, one track a
   # button, "Switch to <track>"), the switches and Move back, with a line under Move back.
   # Move back is one control: with one earlier stage (`Workflow.back_options/1`), a button
-  # "Move back to <stage>"; with more, a menu of them (the `Menu` hook), whose item sets
-  # the hidden `stage` and sends the form. Close work item… is in the header's More. The
+  # "Move back to <stage>", which sends the hidden `stage`; with more, a menu of them (the
+  # `Menu` hook), whose item sends its stage as `move_back`, as a switch sends its track. Close work item… is in the header's More. The
   # line follows `Workflow.move_back_target/2`: the stage picked (`pick`), else the
   # return's stage (`return_to`), else the nearest earlier stage. Their form has the note
   # field and Run another round in the block, which name it in their `form` attribute, so
@@ -1042,9 +1043,8 @@ defmodule ApiaryWeb.WorkItemLive.StageComponents do
                 :for={{stage, label} <- @back}
                 id={"#{@id}-move-#{stage.id}"}
                 type="submit"
-                name="how"
-                value="move_back"
-                phx-click={JS.set_attribute({"value", stage.id}, to: "##{@id}-stage")}
+                name="move_back"
+                value={stage.id}
               >
                 {label}
               </.menu_item>

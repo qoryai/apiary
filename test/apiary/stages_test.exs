@@ -7607,6 +7607,29 @@ defmodule Apiary.StagesTest do
                )
     end
 
+    test "Close work item… resolves it where the process no longer has its stage",
+         %{scope: scope, work_item: work_item} do
+      stage_id = reload(work_item).stage_id
+
+      # The work item's stage is one its process no longer has.
+      {1, _} =
+        Repo.update_all(from(w in WorkItem, where: w.id == ^work_item.id),
+          set: [stage_id: "st_zzzzzzzzzz"]
+        )
+
+      assert {:ok, %WorkItem{state: :closed}} = WorkItems.close(scope, reload(work_item))
+
+      assert %Escalation{resolution: :close, resolved_at: %DateTime{}} =
+               Repo.get_by(Escalation, work_item_id: work_item.id)
+
+      assert %{"change" => "escalation_close", "stage_id" => ^stage_id} =
+               Repo.one(
+                 from e in Entry,
+                   where: e.action == "gate.approve" and e.subject_id == ^work_item.id,
+                   select: e.details
+               )
+    end
+
     test "a close is no longer an act on the escalation", %{scope: scope, work_item: work_item} do
       assert {:error, :invalid} =
                Stages.resolve_escalation(scope, work_item, :close, nil,
