@@ -256,7 +256,8 @@ Returns `200` with the work item snapshot:
   "verdict": {"verdict": "escalate",
               "points": [{"text": "...", "action": "answer", "question": "q4"}],
               "version": {"id": "av_...", "number": 1},
-              "workflow": "review-implementation", "draft_version": "...", "stage": "st_..."},
+              "workflow": "review-implementation", "draft_version": "...",
+              "stage": "st_..."},
   "gaps": "...",
   "ticket": {"external_ref": "...", "url": "...", "title": "...", "body": "...",
              "filed_by": {"name": "Dana", "kind": "person"}, "filed_at": "...", "collection": "..."},
@@ -349,12 +350,11 @@ Returns `200` with the work item snapshot:
   once a member cancelled it. The verdict can be
   from an earlier stage or an earlier run. At a run's end, the stage reads only a verdict
   that run pushed. `points` is its list of points, as the verdict's file has them, or
-  null for a verdict with none.
-  `workflow` is the workflow whose session pushed the verdict, such as `review-implementation`,
-  `draft_version` is the version of the change request that the session worked on, as
-  the next-session request that reported the session's end had it, and `stage` is the
-  id of the stage of the verdict's version. A verdict without one of them has no such
-  member.
+  null for a verdict with none. `workflow` is the workflow whose session pushed the
+  verdict, such as `review-implementation`, `draft_version` is the version of the change
+  request that the session worked on, as the next-session request that reported the
+  session's end had it, and `stage` is the id of the stage of the verdict's version. A
+  verdict without one of them has no such member.
 - `gaps` is why the stage waits for a workflow, or the failed checks that started its
   round; null otherwise.
 - `ticket`, `instruction`, `comments` and `comments_omitted` are the same as in
@@ -1010,12 +1010,13 @@ The body, at most 64 KiB:
   point. Its text is "3 of 3 rounds ran, and 2 review findings are still open." followed
   by the `text` of each point, each followed by the point's `fix` where it has one, with a
   full stop added where the `fix` has no sentence end, and the round limit's point has the
-  fix "Read the 2 open findings, then pick Accept as it is or Run another round." Where the accept starts a run of the stage, or an
-  entry whose workflow the stage then waits for, the page shows the name of that entry in
-  place of **Accept as it is** (the accept button, in the paragraph on a run that ends
-  with no verdict in [POST verdict](#post-verdict)), and the fix is "Read the 2 open
-  findings, then pick Record demos or Run another round." Where the
-  page shows neither, the fix is "Read the 2 open findings, then pick Run another round."
+  fix "Read the 2 open findings, then pick Accept as it is or Run another round." Where
+  the accept starts a run of the stage, or an entry whose workflow the stage then waits
+  for, the page shows the name of that entry in place of **Accept as it is** (the accept
+  button, in the paragraph on a run that ends with no verdict in [POST
+  verdict](#post-verdict)), and the fix is "Read the 2 open findings, then pick Record
+  demos or Run another round." Where the page shows neither, the fix is "Read the 2 open
+  findings, then pick Run another round."
   With no points, the text is "3 of 3 rounds ran." Where the stage owns open findings
   ([GET findings](#get-findings)), the point has those in place of the verdict's points,
   whatever the verdict: their number, then the id and the `point` of each, such as "f3: The

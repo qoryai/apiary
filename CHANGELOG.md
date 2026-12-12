@@ -2951,14 +2951,14 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   "round 1" for a run with no loop. Inside it, one row for each session in the order it
   ran: its workflow, "round 2" for a session in a loop, and "passed", "did not pass" or
   "ended without a verdict"; a session that runs reads "running · started …". The latest
-  run's fold is open, earlier ones closed. The row of capture-demos reads how many demo
-  videos and pictures the session wrote, such as "recorded 2 demo videos and 3 pictures":
-  a demo video counts once and a picture counts each file. A workflow entry that the runner
-  passed over has no row and does not count as one of the run's workflows. A
-  session that reported failed or cancelled reads that state. The run's line and its rows
-  show the state of a run that stopped in lower case, like "passed": failed, lost,
-  cancelled, paused or "time limit reached". The Ticket tab and the Thread show the run as
-  before.
+  run's fold is open, earlier ones closed. The row of a session with no verdict, in a run
+  that did not stop, reads how many demo videos and pictures it wrote, such as "recorded 2
+  demo videos and 3 pictures": a demo video counts once and a picture counts each file. A
+  workflow entry that the runner passed over has no row and does not count as one of the
+  run's workflows. A session that reported failed or cancelled reads that state. The run's
+  line and its rows show the state of a run that stopped in lower case, like "passed":
+  failed, lost, cancelled, paused or "time limit reached". The Ticket tab and the Thread
+  show the run as before.
 - In the list of a work item's outputs and on an artifact's page, a version that a run of a
   stage with `shared_run: true` wrote shows the round of the session that wrote it, "Run 3 ·
   round 2", and "Run 3 · round 1" for a run of a stage with no loop. In a stage with a
