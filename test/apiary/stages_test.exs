@@ -7591,13 +7591,30 @@ defmodule Apiary.StagesTest do
       assert [%{check: :passed}] = Stages.status(work_item).outputs
     end
 
-    test "close ends the work item", %{scope: scope, work_item: work_item} do
-      assert {:ok, %WorkItem{state: :closed}} =
+    test "Close work item… resolves it as a close, in the audit log too",
+         %{scope: scope, work_item: work_item} do
+      stage_id = reload(work_item).stage_id
+      assert {:ok, %WorkItem{state: :closed}} = WorkItems.close(scope, work_item)
+
+      assert %Escalation{resolution: :close, note: nil, resolved_at: %DateTime{}} =
+               Repo.get_by(Escalation, work_item_id: work_item.id)
+
+      assert %{"change" => "escalation_close", "stage_id" => ^stage_id} =
+               Repo.one(
+                 from e in Entry,
+                   where: e.action == "gate.approve" and e.subject_id == ^work_item.id,
+                   select: e.details
+               )
+    end
+
+    test "a close is no longer an act on the escalation", %{scope: scope, work_item: work_item} do
+      assert {:error, :invalid} =
                Stages.resolve_escalation(scope, work_item, :close, nil,
                  expect_stage: reload(work_item).stage_id
                )
 
-      assert %Escalation{resolution: :close} = Repo.get_by(Escalation, work_item_id: work_item.id)
+      assert %Escalation{resolution: nil} = Repo.get_by(Escalation, work_item_id: work_item.id)
+      assert %WorkItem{state: :exploring} = reload(work_item)
     end
 
     test "move back goes to an earlier stage only", %{scope: scope, work_item: work_item} do
@@ -8294,7 +8311,7 @@ defmodule Apiary.StagesTest do
       assert %Escalation{cause: :return_limit} = escalation(work_item)
 
       {:ok, _closed} =
-        Stages.resolve_escalation(scope, work_item, :close, nil, expect_stage: @verify)
+        WorkItems.close(scope, work_item)
 
       item = Repo.get!(Apiary.Sources.Item, work_item.item_id)
 
@@ -8989,7 +9006,7 @@ defmodule Apiary.StagesTest do
       work_item = end_run!(work_item, verdict("escalate", @unclear))
 
       {:ok, _closed} =
-        Stages.resolve_escalation(scope, work_item, :close, nil, expect_stage: @build)
+        WorkItems.close(scope, work_item)
 
       item = Repo.get!(Apiary.Sources.Item, work_item.item_id)
       {:ok, _again} = WorkItems.take_in_again(scope, item.public_id, %{owner_id: scope.user.id})
@@ -10420,9 +10437,9 @@ defmodule Apiary.StagesTest do
       assert %Escalation{resolution: nil} = escalation(work_item)
       assert decisions(work_item) == before
 
-      # Run another round and Close are kept.
+      # Run another round and Close work item… are kept.
       assert {:ok, %WorkItem{state: :closed}} =
-               Stages.resolve_escalation(scope, work_item, :close, nil, expect_stage: @build)
+               WorkItems.close(scope, work_item)
     end
 
     test "Move back beside a switch starts the stage picked again, with the note",

@@ -3855,8 +3855,7 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
       refute has_element?(view, "#nav-work_items .q-nav-count")
       assert has_element?(view, "#work-items-views", "Waiting on you 0")
 
-      {:ok, _} =
-        Stages.resolve_escalation(scope, work_item, :close, nil, expect_stage: work_item.stage_id)
+      {:ok, _} = WorkItems.close(scope, work_item)
 
       assert WorkItems.count_waiting_on(scope) == 0
     end
@@ -6666,6 +6665,44 @@ defmodule ApiaryWeb.WorkItemLive.WorkflowTest do
         refute has_element?(view, "#work-item-head-stage-status")
       end
     end
+
+    test "Close work item… on a stage that waits for a person resolves its escalation as a close",
+         %{conn: conn, scope: scope} do
+      work_item = at_build(scope, :escalated, round: 3)
+      escalate!(work_item, :escalate, "Blocked")
+      user_id = scope.user.id
+      {:ok, view, _html} = live(conn, page(scope, work_item.number))
+
+      view |> element("#work-item-head-close") |> render_click()
+      view |> element("#work-item-close-go") |> render_click()
+
+      assert %WorkItem{state: :closed} = Repo.get!(WorkItem, work_item.id)
+
+      assert [%Escalation{resolution: :close, note: nil, resolved_by_id: ^user_id}] =
+               Repo.all(from e in Escalation, where: e.work_item_id == ^work_item.id)
+
+      assert escalation_audits(work_item) == [
+               %{"change" => "escalation_close", "stage_id" => @build, "cause" => "escalate"}
+             ]
+
+      # Elsewhere the close is as before: no escalation, nothing in its audit.
+      gate = at_build(scope, :at_gate)
+      {:ok, view, _html} = live(conn, page(scope, gate.number))
+      view |> element("#work-item-head-close") |> render_click()
+      view |> element("#work-item-close-go") |> render_click()
+
+      assert %WorkItem{state: :closed} = Repo.get!(WorkItem, gate.id)
+      assert Repo.all(from e in Escalation, where: e.work_item_id == ^gate.id) == []
+      assert escalation_audits(gate) == []
+    end
+  end
+
+  defp escalation_audits(work_item) do
+    Repo.all(
+      from e in Apiary.Audit.Entry,
+        where: e.action == "gate.approve" and e.subject_id == ^work_item.id,
+        select: e.details
+    )
   end
 
   describe "the head's status" do
