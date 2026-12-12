@@ -437,9 +437,9 @@ defmodule ApiaryWeb.StagesLiveTest do
       )
       |> render_change()
 
-      # The form is novalidate: 40 is refused under the field, and the loop keeps 3.
+      # The form is novalidate: 40 is refused under the field, and the loop keeps 2.
       assert Enum.at(steps(view, "Build"), 1) == %{
-               "loop" => "at most 3 rounds",
+               "loop" => "at most 2 rounds",
                "workflows" => ["explore-a-ticket"]
              }
 

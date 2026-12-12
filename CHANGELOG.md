@@ -2382,6 +2382,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
+<!-- feature: workflow_model -->
+- A loop runs at most 2 rounds by default, where it ran 3: a new loop in the Workflows
+  editor starts at 2, and a loop with no number of rounds stops after 2. A loop that
+  gives its own number keeps it.
+<!-- /feature -->
+
 - The runs list's first column is Run, the run's number alone ("29"), before State.
 
 <!-- feature: workflow_model -->

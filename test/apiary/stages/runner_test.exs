@@ -2849,7 +2849,7 @@ defmodule Apiary.Stages.RunnerTest do
     assert Runner.last_loop(stage([wf("a")])) == nil
     assert Runner.rounds(build(), 1) == 3
     assert Runner.rounds(build(), 0) == nil
-    assert Runner.rounds(stage([%{"loop" => %{"body" => [wf("a")]}}]), 0) == 3
+    assert Runner.rounds(stage([%{"loop" => %{"body" => [wf("a")]}}]), 0) == 2
     assert Runner.workflows(build()) == ["implement", "capture-demo", "fix-demo-findings"]
   end
 end
