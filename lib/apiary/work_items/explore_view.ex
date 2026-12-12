@@ -635,15 +635,14 @@ defmodule Apiary.WorkItems.ExploreView do
   # position of the reply each move of a reply wrote, by the move's event, the runs a send
   # of the review comments was made at, by take in and attempt, each with the member who
   # sent them (`sent`, from the `"review_comments"` key of the event), the newest
-  # questions that no cancelled run wrote (`Apiary.Explore.Questions.shown/1`) and the
-  # newest review comments, the runs by their registered run's number, the steps of
+  # questions and review comments, the runs by their registered run's number, the steps of
   # the current take in and their registered runs' numbers (`current_runs`), and
   # `waiting`, the latest run of the current take in where its questions wait, else nil.
   # The newest questions and review comments are read once, for `given` too; `given` reads
   # an earlier version of the questions only for an answer a run reopened.
   defp context(work_item, steps, events, waiting) do
     {pushed, counted, markdown} = pushed(work_item.id)
-    questions = Questions.shown(work_item)
+    questions = Questions.newest(work_item)
     review_comments = document(ReviewComments.newest(work_item))
     current = Enum.filter(steps, &(&1.take_in == work_item.take_in))
 

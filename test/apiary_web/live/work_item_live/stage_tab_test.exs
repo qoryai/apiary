@@ -1225,19 +1225,6 @@ defmodule ApiaryWeb.WorkItemLive.StageTabTest do
       assert shown == ["spec v1", "test features v1"]
       assert shown == summary(conn, page(scope, work_item.number, "/thread"))
     end
-
-    test "the questions the page reads are not a version a run a member cancelled wrote", %{
-      scope: scope
-    } do
-      work_item =
-        cancelled_round!(scope, fn run, registered, _work_item ->
-          push_result!(run, registered, questions_result(["A cancelled question?"]))
-        end)
-
-      cancelled = Artifacts.newest(work_item, "questions")
-      assert Artifacts.cancelled?(cancelled)
-      refute WorkItems.explore(scope, work_item).questions_version == cancelled.number
-    end
   end
 
   describe "what each tab lists" do
