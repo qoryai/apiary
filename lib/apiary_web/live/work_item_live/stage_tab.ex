@@ -354,14 +354,6 @@ defmodule ApiaryWeb.WorkItemLive.StageTab do
 
   def track_line(_flow), do: nil
 
-  @doc """
-  fast_track?/1 is whether the work item of `flow` is on the track `fast-track`. A work item
-  on another track, and one on none, is not.
-  """
-  @spec fast_track?(map) :: boolean
-  def fast_track?(%{track: %{id: "fast-track"}}), do: true
-  def fast_track?(_flow), do: false
-
   # The stage of a run, a question or a version: one with none belongs to Explore.
   defp stage_of(row, flow), do: Map.get(row, :stage_id) || flow.explore_id
 
