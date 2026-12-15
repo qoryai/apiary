@@ -2386,6 +2386,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   work item, "The harness stopped this run." in Explore, and "harness stopped the run" on
   its page, and no longer asks whoever maintains the harness to correct it.
 
+- Explore's tab no longer ends a run's cause with "Run Explore again." where the step
+  card has the Run Explore again button.
+
 <!-- feature: workflow_model -->
 - A loop runs at most 2 rounds by default, where it ran 3: a new loop in the Workflows
   editor starts at 2, and a loop with no number of rounds stops after 2. A loop that

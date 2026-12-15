@@ -2415,7 +2415,11 @@ defmodule ApiaryWeb.WorkItemComponents do
       "whether Explore is the current stage and a question is open, of any stage; nil reads it from `questions`"
 
   attr :review_comments, :list, default: [], doc: "the review comments on its proposals"
-  attr :can_act, :boolean, default: false, doc: "whether the reader may confirm"
+
+  attr :can_act, :boolean,
+    default: false,
+    doc:
+      "whether the reader may confirm; after a run with no result, the step card then has Run Explore again"
 
   attr :approve, :boolean,
     default: true,
@@ -2527,6 +2531,9 @@ defmodule ApiaryWeb.WorkItemComponents do
         run: run,
         earlier_runs: earlier_runs,
         view: view,
+        # The step card shows Run Explore again (`step_body/1`), so the cause leaves out
+        # the sentence.
+        again_shown: assigns.can_act and status in @no_result,
         # The proposal shown is not one that the latest run wrote.
         earlier: not is_nil(assigns.proposal) and run[:wrote] != assigns.proposal.version,
         running: running,
@@ -2583,6 +2590,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         id={"#{@id}-none"}
         run={@run}
         earlier={@earlier}
+        again={!@again_shown}
       />
       <.ended
         :if={@view in [:closed, :undone]}
@@ -7274,9 +7282,14 @@ defmodule ApiaryWeb.WorkItemComponents do
     default: false,
     doc: "whether a proposal of an earlier round shows below"
 
+  attr :again, :boolean,
+    default: true,
+    doc:
+      "whether the cause ends with \"Run Explore again.\": false where the page shows the Run Explore again button"
+
   # A run that gave no result: what happened, and its page.
   defp no_result(assigns) do
-    {icon, heading, body} = no_result_words(assigns.run, assigns.earlier)
+    {icon, heading, body} = no_result_words(assigns.run, assigns.earlier, assigns.again)
     assigns = assign(assigns, icon: icon, heading: heading, body: body)
 
     ~H"""
@@ -7326,18 +7339,20 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   # A run that pushed a proposal before it ended shows that proposal on the tab, so the
   # page shows no line that there is nothing to show.
-  defp no_result_words(%{state: :failed, wrote: version}, _earlier) when is_integer(version),
-    do: {"hero-exclamation-triangle-micro", failed_after(version), nil}
+  defp no_result_words(%{state: :failed, wrote: version}, _earlier, _again)
+       when is_integer(version),
+       do: {"hero-exclamation-triangle-micro", failed_after(version), nil}
 
-  defp no_result_words(%{state: :lost, wrote: version}, _earlier) when is_integer(version),
-    do: {"hero-signal-slash-micro", gettext("The run was lost."), nil}
+  defp no_result_words(%{state: :lost, wrote: version}, _earlier, _again)
+       when is_integer(version),
+       do: {"hero-signal-slash-micro", gettext("The run was lost."), nil}
 
-  defp no_result_words(%{state: :lost, stopped_by: %{cause: :machine_lost} = by}, earlier),
+  defp no_result_words(%{state: :lost, stopped_by: %{cause: :machine_lost} = by}, earlier, again),
     do:
       {"hero-signal-slash-micro", gettext("The run was lost."),
-       stopped_by_body(gettext("Its machine stopped responding."), by, earlier)}
+       stopped_by_body(gettext("Its machine stopped responding."), by, earlier, again)}
 
-  defp no_result_words(%{state: :lost}, earlier),
+  defp no_result_words(%{state: :lost}, earlier, _again),
     do:
       {"hero-signal-slash-micro", gettext("The run was lost."),
        if(earlier,
@@ -7349,53 +7364,65 @@ defmodule ApiaryWeb.WorkItemComponents do
            gettext("Qory Apiary has no result from the run. There is nothing to show or approve.")
        )}
 
-  defp no_result_words(%{place: :time_limit, wrote: version}, _earlier)
+  defp no_result_words(%{place: :time_limit, wrote: version}, _earlier, _again)
        when is_integer(version),
        do: {"hero-clock-micro", gettext("The run reached its time limit."), nil}
 
-  defp no_result_words(%{place: :time_limit}, earlier),
+  defp no_result_words(%{place: :time_limit}, earlier, _again),
     do: {"hero-clock-micro", gettext("The run reached its time limit."), nothing_left(earlier)}
 
-  defp no_result_words(%{state: :cancelled, wrote: version}, _earlier)
+  defp no_result_words(%{state: :cancelled, wrote: version}, _earlier, _again)
        when is_integer(version),
        do: {"hero-stop-circle-micro", gettext("The run was cancelled."), nil}
 
-  defp no_result_words(%{state: :cancelled}, earlier),
+  defp no_result_words(%{state: :cancelled}, earlier, _again),
     do: {"hero-stop-circle-micro", gettext("The run was cancelled."), nothing_left(earlier)}
 
-  defp no_result_words(%{end_cause: :harness_unresolved} = run, _earlier),
+  defp no_result_words(%{end_cause: :harness_unresolved} = run, _earlier, _again),
     do:
       {"hero-exclamation-triangle-micro", gettext("The run did not start."),
        harness_failure_words(run[:harness_failure])}
 
-  defp no_result_words(%{end_cause: :run_refused, end_detail: "model_key_missing"}, _earlier),
-    do:
-      {"hero-exclamation-triangle-micro", gettext("The run did not start."),
-       gettext(
-         "Add a model key in Organisation settings › Model provider keys. The gateway had no model key for the run."
-       )}
+  defp no_result_words(
+         %{end_cause: :run_refused, end_detail: "model_key_missing"},
+         _earlier,
+         _again
+       ),
+       do:
+         {"hero-exclamation-triangle-micro", gettext("The run did not start."),
+          gettext(
+            "Add a model key in Organisation settings › Model provider keys. The gateway had no model key for the run."
+          )}
 
   # A run whose variables are more than it takes, or take more than it takes: the claim
   # kept which, as the end's detail (`Apiary.Dispatches.Handover`).
-  defp no_result_words(%{end_cause: :variables_invalid, end_detail: "names_" <> _}, _earlier),
-    do:
-      {"hero-exclamation-triangle-micro", gettext("The run did not start."),
-       gettext(
-         "Remove variables in the workspace or its organisation, then start the run again. The run has more than %{limit} variables.",
-         limit: Apiary.Variables.Resolution.max_names()
-       )}
+  defp no_result_words(
+         %{end_cause: :variables_invalid, end_detail: "names_" <> _},
+         _earlier,
+         _again
+       ),
+       do:
+         {"hero-exclamation-triangle-micro", gettext("The run did not start."),
+          gettext(
+            "Remove variables in the workspace or its organisation, then start the run again. The run has more than %{limit} variables.",
+            limit: Apiary.Variables.Resolution.max_names()
+          )}
 
-  defp no_result_words(%{end_cause: :variables_invalid, end_detail: "bytes_" <> _}, _earlier),
-    do:
-      {"hero-exclamation-triangle-micro", gettext("The run did not start."),
-       gettext(
-         "Remove variables in the workspace or its organisation, then start the run again. The run's variables take more than %{limit}.",
-         limit: "#{div(Apiary.Variables.Resolution.max_bytes(), 1024)} KiB"
-       )}
+  defp no_result_words(
+         %{end_cause: :variables_invalid, end_detail: "bytes_" <> _},
+         _earlier,
+         _again
+       ),
+       do:
+         {"hero-exclamation-triangle-micro", gettext("The run did not start."),
+          gettext(
+            "Remove variables in the workspace or its organisation, then start the run again. The run's variables take more than %{limit}.",
+            limit: "#{div(Apiary.Variables.Resolution.max_bytes(), 1024)} KiB"
+          )}
 
   # A run of a stage with `shared_run: true` that ended after a session, as the input of
   # its next session could not be formed.
-  defp no_result_words(%{end_cause: cause, ended_after_session: session}, _earlier)
+  defp no_result_words(%{end_cause: cause, ended_after_session: session}, _earlier, _again)
        when cause in [:ticket_gone, :inputs_invalid] and is_integer(session),
        do:
          {"hero-exclamation-triangle-micro",
@@ -7407,7 +7434,8 @@ defmodule ApiaryWeb.WorkItemComponents do
   # runs with.
   defp no_result_words(
          %{end_cause: :shared_access_differs, shared_access: {:access, workflow, _level, other}},
-         _earlier
+         _earlier,
+         _again
        ),
        do:
          {"hero-exclamation-triangle-micro", gettext("The run did not start."),
@@ -7424,7 +7452,8 @@ defmodule ApiaryWeb.WorkItemComponents do
            end_cause: :model_choice_missing,
            shared_models: {:model_choice_missing, workflow, runtime, provider}
          },
-         _earlier
+         _earlier,
+         _again
        ),
        do:
          {"hero-exclamation-triangle-micro", gettext("The run did not start."),
@@ -7440,7 +7469,8 @@ defmodule ApiaryWeb.WorkItemComponents do
            end_cause: :too_many_providers,
            shared_models: {:too_many_providers, count, providers}
          },
-         _earlier
+         _earlier,
+         _again
        ),
        do:
          {"hero-exclamation-triangle-micro", gettext("The run did not start."),
@@ -7457,7 +7487,8 @@ defmodule ApiaryWeb.WorkItemComponents do
            end_cause: :session_key_missing,
            shared_models: {:session_key_missing, _, _} = detail
          },
-         _earlier
+         _earlier,
+         _again
        ),
        do: session_key_words(detail)
 
@@ -7466,7 +7497,8 @@ defmodule ApiaryWeb.WorkItemComponents do
            end_cause: :session_key_missing,
            shared_models: {:session_key_missing, _, _, _} = detail
          },
-         _earlier
+         _earlier,
+         _again
        ),
        do: session_key_words(detail)
 
@@ -7475,79 +7507,86 @@ defmodule ApiaryWeb.WorkItemComponents do
            end_cause: :session_key_missing,
            shared_models: {:session_key_missing, _, _, _, _, _} = detail
          },
-         _earlier
+         _earlier,
+         _again
        ),
        do: session_key_words(detail)
 
   # A run whose stage's entries set access levels that one run cannot have, with no
   # harness level between them.
-  defp no_result_words(%{end_cause: :shared_access_differs, shared_access: :access}, _earlier),
-    do:
-      {"hero-exclamation-triangle-micro", gettext("The run did not start."),
-       gettext(
-         "Move one of the workflows to a separate stage in Workspace settings › Workflows, then run the round again."
-       )}
+  defp no_result_words(
+         %{end_cause: :shared_access_differs, shared_access: :access},
+         _earlier,
+         _again
+       ),
+       do:
+         {"hero-exclamation-triangle-micro", gettext("The run did not start."),
+          gettext(
+            "Move one of the workflows to a separate stage in Workspace settings › Workflows, then run the round again."
+          )}
 
   # A run held on the build of its target's environment, which failed, and the run that
   # built, whose build failed: why, by how the build ended, as the work item's stop cause
   # has it (`Apiary.Stages.StopCause.build_failure/1`), with the number of the run that
   # built linked to its page where the reader may read runs. A held run did not start;
   # the run that built did, and ended without a result.
-  defp no_result_words(%{build: %{} = build} = run, _earlier) do
+  defp no_result_words(%{build: %{} = build} = run, _earlier, again) do
     heading =
       if run[:end_cause] == :build_failed,
         do: gettext("The run did not start."),
         else: gettext("The run ended without a result.")
 
     {"hero-exclamation-triangle-micro", heading,
-     [build_failed_words(build), " ", gettext("Run Explore again.")]}
+     sentences([build_failed_words(build) | explore_again(again)])}
   end
 
-  defp no_result_words(%{end_cause: cause}, _earlier) when cause in @unstarted,
+  defp no_result_words(%{end_cause: cause}, _earlier, _again) when cause in @unstarted,
     do:
       {"hero-exclamation-triangle-micro", gettext("The run did not start."),
        unstarted_words(cause)}
 
-  defp no_result_words(%{workflow_gap: %{} = gap}, _earlier),
+  defp no_result_words(%{workflow_gap: %{} = gap}, _earlier, _again),
     do:
       {"hero-exclamation-triangle-micro", gettext("The run did not start."),
        ApiaryWeb.HarnessComponents.workflow_gap_words(gap)}
 
-  defp no_result_words(%{read_needs: %{} = facts}, _earlier),
+  defp no_result_words(%{read_needs: %{} = facts}, _earlier, _again),
     do:
       {"hero-exclamation-triangle-micro", gettext("The run ended without a result."),
        read_needs_words(facts)}
 
-  defp no_result_words(%{write_needs: %{} = facts}, _earlier),
+  defp no_result_words(%{write_needs: %{} = facts}, _earlier, _again),
     do:
       {"hero-exclamation-triangle-micro", gettext("The run ended without a result."),
        write_needs_words(facts)}
 
   defp no_result_words(
          %{stopped_by: %{cause: {:end_code, code, place}, target: target} = by},
-         earlier
+         earlier,
+         again
        )
        when is_binary(target) do
     words = Apiary.Stages.StopCause.end_code_words(code, place, by)
 
     {"hero-exclamation-triangle-micro", gettext("The run ended without a result."),
-     end_code_body(words, by, earlier)}
+     end_code_body(words, by, earlier, again)}
   end
 
   defp no_result_words(
          %{stopped_by: %{cause: {:agent_did_not_start, what, _place}} = by},
-         earlier
+         earlier,
+         again
        ),
        do:
          {"hero-exclamation-triangle-micro", gettext("The agent did not start."),
-          stopped_by_body(not_started_words(what), by, earlier)}
+          stopped_by_body(not_started_words(what), by, earlier, again)}
 
-  defp no_result_words(%{outcome: :none}, earlier),
+  defp no_result_words(%{outcome: :none}, earlier, _again),
     do:
       {"hero-exclamation-triangle-micro", gettext("The run ended without a result."),
        nothing_left(earlier)}
 
-  defp no_result_words(%{outcome: :refused}, _earlier),
+  defp no_result_words(%{outcome: :refused}, _earlier, _again),
     do:
       {"hero-exclamation-triangle-micro",
        gettext("The run's result did not pass Qory Apiary's check."),
@@ -7555,7 +7594,7 @@ defmodule ApiaryWeb.WorkItemComponents do
          "Qory Apiary accepts a result only in Explore's format and up to 128 KiB. This result is outside those limits, so it is not shown."
        )}
 
-  defp no_result_words(_error, earlier),
+  defp no_result_words(_error, earlier, _again),
     do:
       {"hero-exclamation-triangle-micro", gettext("The run ended with an error."),
        if(earlier,
@@ -7577,18 +7616,15 @@ defmodule ApiaryWeb.WorkItemComponents do
   # responding (`Apiary.Stages.StopCause.stopped_by/2`): `cause`, then who acts, as the
   # work item's escalation says it: on the pool shared with every workspace, and for a
   # lost machine, nothing in the target needs to change; on a pool of the workspace, its
-  # admin can see the cause on the run's page. Then Run Explore again, and a proposal of
-  # an earlier round below where there is one.
-  defp stopped_by_body(cause, by, earlier) do
-    [cause, " "] ++
-      who_acts(by) ++
-      [gettext("Run Explore again.")] ++ if(earlier, do: [" ", nothing_left(true)], else: [])
-  end
+  # admin can see the cause on the run's page. Then Run Explore again (`explore_again/1`),
+  # and a proposal of an earlier round below where there is one.
+  defp stopped_by_body(cause, by, earlier, again),
+    do: sentences([cause] ++ who_acts(by) ++ explore_again(again) ++ earlier_below(earlier))
 
   # What Explore's tab says under a run that ended with an end code
   # (`Apiary.Stages.StopCause.end_code_words/3`): the cause, then who acts as the work
-  # item says it, then Run Explore again.
-  defp end_code_body(words, by, earlier) do
+  # item says it, then Run Explore again (`explore_again/1`).
+  defp end_code_body(words, by, earlier, again) do
     who =
       case words.who do
         :nothing -> nothing_to_change(by.target)
@@ -7596,10 +7632,17 @@ defmodule ApiaryWeb.WorkItemComponents do
         nil -> []
       end
 
-    [words.cause, " "] ++
-      who ++
-      [gettext("Run Explore again.")] ++ if(earlier, do: [" ", nothing_left(true)], else: [])
+    sentences([words.cause] ++ who ++ explore_again(again) ++ earlier_below(earlier))
   end
+
+  # "Run Explore again." where the page shows no Run Explore again button (`no_result/1`).
+  defp explore_again(true), do: [gettext("Run Explore again.")]
+  defp explore_again(false), do: []
+
+  defp earlier_below(true), do: [nothing_left(true)]
+  defp earlier_below(false), do: []
+
+  defp sentences(parts), do: Enum.intersperse(parts, " ")
 
   defp who_acts(%{cause: {:agent_did_not_start, _what, :workspace}} = by), do: admin_reads(by)
   defp who_acts(%{target: target}) when is_binary(target), do: nothing_to_change(target)
@@ -7611,12 +7654,11 @@ defmodule ApiaryWeb.WorkItemComponents do
       gettext("An admin of %{workspace} can see the cause on the page of run %{run}.",
         workspace: by.workspace,
         run: by.run
-      ),
-      " "
+      )
     ]
 
   defp nothing_to_change(target),
-    do: [gettext("Nothing in %{target} needs to change.", target: target), " "]
+    do: [gettext("Nothing in %{target} needs to change.", target: target)]
 
   defp not_started_words(:image), do: gettext("The machine could not pull the run's image.")
   defp not_started_words(:agent), do: gettext("The machine could not start the agent.")
