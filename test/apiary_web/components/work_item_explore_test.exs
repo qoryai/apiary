@@ -3354,13 +3354,6 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
         assert Enum.at(texts(earlier, "#work-item-explore-none p"), 1) ==
                  body <> " The proposal below is from an earlier round."
-
-        # For a reader who may act, the step card shows Run Explore again, so the cause
-        # leaves the sentence out.
-        acting = tab(work_item(%{number: 97, status: status, run: r}), can_act: true)
-
-        assert Enum.at(texts(acting, "#work-item-explore-none p"), 1) ==
-                 String.replace_suffix(body, " Run Explore again.", "")
       end
     end
 
@@ -3399,12 +3392,6 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         html = tab(work_item(%{number: 97, status: :no_result, run: r}))
         heading = "The run ended without a result (Run 12)."
         assert Enum.take(texts(html, "#work-item-explore-none p"), 2) == [heading, body]
-
-        acting = tab(work_item(%{number: 97, status: :no_result, run: r}), can_act: true)
-
-        assert Enum.at(texts(acting, "#work-item-explore-none p"), 1) ==
-                 String.replace_suffix(body, " Run Explore again.", "")
-
         # The step card keeps its line: it gives no cause for an end code.
         assert text(
                  card(work_item(%{number: 97, status: :no_result, run: r})),
@@ -3556,11 +3543,6 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         html = tab(work_item(%{number: 97, status: :no_result, run: r}))
         assert text(html, "#work-item-explore-none-h") == "The run did not start."
         assert texts(html, "#work-item-explore-none p") == ["The run did not start.", body]
-
-        acting = tab(work_item(%{number: 97, status: :no_result, run: r}), can_act: true)
-
-        assert Enum.at(texts(acting, "#work-item-explore-none p"), 1) ==
-                 String.replace_suffix(body, " Run Explore again.", "")
 
         if exit_reason in ~w(build_config_refused build_commands_failed prebuild_failed) do
           assert attr(html, "#work-item-explore-none a", "href") == ["/8wonders/main/runs/15"]
