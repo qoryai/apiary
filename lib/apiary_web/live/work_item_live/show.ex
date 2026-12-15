@@ -509,7 +509,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
             runs_on_track={StageTab.runs_on_track?(@flow, @view.stage)}
             findings={@findings}
             wrote={@view.wrote}
-            suite={@suite}
             submissions={@submissions}
             questions={@view.questions}
             waiting={@view.waiting}
@@ -774,8 +773,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
            harness: {nil, nil},
            output_frames: false,
            findings: [],
-           suite: nil,
-           suite_reads: %{},
            submissions: nil,
            submission_reads: %{},
            frame_texts: %{},
@@ -3268,7 +3265,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
 
     frames = anchored(frames)
     {submissions, submission_reads} = submissions(socket, frames)
-    {suite, suite_reads} = suite(assigns, frames)
     {findings, reads} = loose_findings(stage, frames, socket, reads)
 
     assign(socket,
@@ -3278,9 +3274,7 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       frame_texts: texts,
       stored_reads: reads,
       submissions: submissions,
-      submission_reads: submission_reads,
-      suite: suite,
-      suite_reads: suite_reads
+      submission_reads: submission_reads
     )
   end
 
@@ -3290,7 +3284,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
         frames: [],
         output_frames: false,
         findings: [],
-        suite: nil,
         submissions: nil
       )
 
@@ -3343,22 +3336,6 @@ defmodule ApiaryWeb.WorkItemLive.Show do
       else
         _none -> {nil, reads}
       end
-    end
-  end
-
-  # The full test suite result under the build report's frame, from the newest verdict
-  # with a result of the run that wrote the shown report version (`Stages.full_suite/3`),
-  # and only where the tab has that frame (name `main`). Returns it and the reads kept so
-  # far (`suite_reads`, a verdict version's read by its public id, as `frame_texts` keeps
-  # a frame's text).
-  defp suite(assigns, frames) do
-    with %{version: number} <-
-           Enum.find(frames, &(&1.type == "build-report" and &1.name == "main")),
-         {%{} = suite, reads} <- Stages.full_suite(assigns.artifacts, number, assigns.suite_reads) do
-      {Map.put(suite, :fast, StageTab.fast_track?(assigns.flow)), reads}
-    else
-      {nil, reads} -> {nil, reads}
-      _no_report -> {nil, assigns.suite_reads}
     end
   end
 
