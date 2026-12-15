@@ -2942,7 +2942,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   development container configuration of northwind/storefront asks for something Qory
   does not build, …", "A build command in the development container configuration of
   northwind/storefront failed. …" or "Qory could not prepare the environment for target
-  northwind/storefront. …", then "Run Explore again.".
+  northwind/storefront. …".
   A run that ended with `timeout` reads "time limit
   reached" on its run page; the work item shows "Attempt 3 reached its time limit, so
   Build has no result." ("Attempt" stays capitalised after "The run stopped:"; "Build" is
@@ -3045,7 +3045,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
 
   Explore's tab shows these under "The run ended without a result.": the cause as a
   sentence, then who acts as on the work item, with "An admin of Main can see the cause
-  on the page of run #128." for its admin, then "Run Explore again.". Its step card keeps "Attempt 1 (Run 16) ended
+  on the page of run #128." for its admin. Its step card keeps "Attempt 1 (Run 16) ended
   without a result.".
   A run whose agent did not start reads, after "The run stopped:", "the agent did not
   start, because the machine could not pull the run's image." when its first failed step
@@ -3061,7 +3061,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   "The machine could not pull the run's image." or "The machine could not start the
   agent.", and "The run was lost." over "Its machine stopped responding.", then who acts
   as on the work item, on a pool of the workspace "An admin of Main can see the cause on
-  the page of run #128.", then "Run Explore again.". Its step card reads "Attempt 1 (Run 16)
+  the page of run #128.". Its step card reads "Attempt 1 (Run 16)
   stopped before its agent started, so Explore has no result." and "Attempt 1 (Run 16)
   was lost when its machine stopped responding, so Explore has no result.", with "That
   was attempt 3 of 3, the last attempt of this take in." after it on the last attempt. The

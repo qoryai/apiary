@@ -19350,11 +19350,6 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Run Explore again."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
 msgid "Run Explore again. If the run ends the same way, %{contact_support}. The harness walk stopped on an error in Qory Apiary."
 msgstr ""
 
