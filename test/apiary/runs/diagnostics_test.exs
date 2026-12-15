@@ -499,7 +499,7 @@ defmodule Apiary.Runs.DiagnosticsTest do
                "steps" => [
                  %{
                    "number" => 1,
-                   "name" => "Clone the repository",
+                   "name" => "Fetch acme/shop",
                    "kind" => "fetch",
                    "state" => "succeeded",
                    "exit_code" => 0,

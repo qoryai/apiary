@@ -466,7 +466,7 @@
           "minimum": 1
         },
         "name": {
-          "description": "The step's name, as the run page shows it, 1 or more characters; absent when Qory Apiary has recorded only the step's exit.",
+          "description": "The step's name as recorded, and for an image step the run page's name, 1 or more characters; absent when Qory Apiary has recorded only the step's exit.",
           "type": "string",
           "minLength": 1,
           "$ref": "https://qory.dev/contracts/integration/v1/definitions.schema.json#/$defs/text"

@@ -3957,8 +3957,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
-- A run's diagnostics name each step as the run page does, such as Pull the images, in
-  place of the image's registry address.
+- A run's diagnostics name an image step Pull the images, as the run page does, in place
+  of the image's registry address.
 
 <!-- feature: factory -->
 - A stage's tab no longer shows a version written by a run a member cancelled as the
