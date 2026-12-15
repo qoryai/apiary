@@ -7587,7 +7587,7 @@ defmodule ApiaryWeb.WorkItemComponents do
 
   # What Explore's tab says under a run that ended with an end code
   # (`Apiary.Stages.StopCause.end_code_words/3`): the cause, then who acts as the work
-  # item says it, then the fix where there is one for Explore, then Run Explore again.
+  # item says it, then Run Explore again.
   defp end_code_body(words, by, earlier) do
     who =
       case words.who do
@@ -7596,11 +7596,8 @@ defmodule ApiaryWeb.WorkItemComponents do
         nil -> []
       end
 
-    fix = if words.explore_fix, do: [words.explore_fix, " "], else: []
-
     [words.cause, " "] ++
       who ++
-      fix ++
       [gettext("Run Explore again.")] ++ if(earlier, do: [" ", nothing_left(true)], else: [])
   end
 

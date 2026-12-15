@@ -2996,12 +2996,12 @@ Forager claimed for the run, when it claimed one, under "Machine id".
     allow the push."), fix "Check that the connection for acme/shop may change it, for
     example that no rule in acme/shop blocks the change, then run another round." ("Check
     that the integration for acme/shop may push to branches named qory/…, for example that
-    no branch rule protects them, then run another round."); `harness_invalid`, "harness
-    stopped the run", "a problem in the harness.", with no fix, as the card already shows
-    Run another round, and for a harness shared with every workspace, the one built into
-    Qory Apiary or the Qory harness of the workspace's type, "a problem in the harness.
-    Nothing in acme/shop needs to change."; Explore's tab says "The harness stopped this
-    run." in its place.
+    no branch rule protects them, then run another round.");
+  - the harness: `harness_invalid`, "harness stopped the run", "a problem in the
+    harness.", with no fix, as the card already shows Run another round; for a harness
+    shared with every workspace, the one built into Qory Apiary or the Qory harness of the
+    workspace's type, then "Nothing in acme/shop needs to change.". Explore's tab says
+    "The harness stopped this run." in its place.
 
   A run that stopped with `harness_invalid` on a harness shared with every workspace
   pauses its stage: the fault is in Qory, not in the work item
@@ -3045,9 +3045,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
 
   Explore's tab shows these under "The run ended without a result.": the cause as a
   sentence, then who acts as on the work item, with "An admin of Main can see the cause
-  on the page of run #128." for its admin, then for the workspace's harness "Whoever
-  maintains the harness corrects it, for example a workflow whose agent cannot run
-  unattended.", then "Run Explore again.". Its step card keeps "Attempt 1 (Run 16) ended
+  on the page of run #128." for its admin, then "Run Explore again.". Its step card keeps "Attempt 1 (Run 16) ended
   without a result.".
   A run whose agent did not start reads, after "The run stopped:", "the agent did not
   start, because the machine could not pull the run's image." when its first failed step

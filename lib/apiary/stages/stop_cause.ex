@@ -750,8 +750,7 @@ defmodule Apiary.Stages.StopCause do
   #   * `who` acts: `:nothing` for a cause on our side, so nothing in the target needs to
   #     change; `:admin` for a cause an admin of the workspace reads on the run's page;
   #     nil where the code does not say;
-  #   * `fix`, what the work item shows after the point, nil for none;
-  #   * `explore_fix`, what Explore's tab says before "Run Explore again.", nil for none.
+  #   * `fix`, what the work item shows after the point, nil for none.
   #
   # `facts` has the work item's `target` and the workspace's name, `workspace`.
   # `push_refused` has causes on several sides; its fix holds only where the workspace's
@@ -759,69 +758,67 @@ defmodule Apiary.Stages.StopCause do
   @spec end_code_words(String.t(), :instance | :workspace | nil, map) :: %{
           cause: String.t(),
           who: :nothing | :admin | nil,
-          fix: String.t() | nil,
-          explore_fix: String.t() | nil
+          fix: String.t() | nil
         }
   def end_code_words(code, place, facts) do
-    {cause, who, fix, explore_fix} = end_code_parts(code, place, facts)
-    %{cause: cause, who: who, fix: fix, explore_fix: explore_fix}
+    {cause, who, fix} = end_code_parts(code, place, facts)
+    %{cause: cause, who: who, fix: fix}
   end
 
   defp end_code_parts("push_credential_missing", _place, _facts),
     do:
       {gettext("The run's work could not be sent, because the run had no permission to send it."),
-       :nothing, nil, nil}
+       :nothing, nil}
 
   defp end_code_parts("push_not_recorded", _place, facts),
     do:
       {gettext("The run sent its work to %{target}, but the sending was not recorded.",
          target: facts.target
-       ), :nothing, nil, nil}
+       ), :nothing, nil}
 
   defp end_code_parts("run_documents_invalid", _place, _facts),
-    do: {gettext("The machine could not read the run's settings."), :nothing, nil, nil}
+    do: {gettext("The machine could not read the run's settings."), :nothing, nil}
 
   defp end_code_parts("machine_setup_invalid", place, _facts),
     do:
       {gettext("The machine was not set up for this run."),
-       if(place == :instance, do: :nothing, else: :admin), nil, nil}
+       if(place == :instance, do: :nothing, else: :admin), nil}
 
   defp end_code_parts("target_fetch_failed", _place, facts),
-    do: {gettext("The machine could not fetch %{target}.", target: facts.target), nil, nil, nil}
+    do: {gettext("The machine could not fetch %{target}.", target: facts.target), nil, nil}
 
   defp end_code_parts("forge_unreachable", _place, facts),
-    do: {gettext("The machine could not reach %{target}.", target: facts.target), nil, nil, nil}
+    do: {gettext("The machine could not reach %{target}.", target: facts.target), nil, nil}
 
   defp end_code_parts("repository_check_failed", _place, facts),
     do:
       {gettext("A step on the files of %{target} failed on the machine.", target: facts.target),
-       nil, nil, nil}
+       nil, nil}
 
   defp end_code_parts("push_scope_refused", _place, _facts),
     do:
       {gettext(
          "The agent changed files that this step may not change, for example a file outside its plan, so the run's work was not sent."
-       ), nil, nil, nil}
+       ), nil, nil}
 
   defp end_code_parts("push_key_found", _place, _facts),
     do:
       {gettext(
          "The run's work contains the value of a secret, or is too large to check, so none of it was sent."
-       ), nil, nil, nil}
+       ), nil, nil}
 
   defp end_code_parts("history_rewritten", _place, _facts),
     do:
       {gettext(
          "The agent changed the work that the run started from, so the run's work was not sent."
-       ), nil, nil, nil}
+       ), nil, nil}
 
   defp end_code_parts("push_head_changed", _place, facts),
     do:
       {gettext(
          "The changes of this work item in %{target} were changed or removed during the run, so the run's work was not sent.",
          target: facts.target
-       ), nil, gettext("Leave the changes of this work item to the run, then run another round."),
-       nil}
+       ), nil, gettext("Leave the changes of this work item to the run, then run another round.")}
 
   defp end_code_parts("push_refused", _place, facts),
     do:
@@ -829,15 +826,15 @@ defmodule Apiary.Stages.StopCause do
        gettext(
          "Check that the connection for %{target} may change it, for example that no rule in %{target} blocks the change, then run another round.",
          target: facts.target
-       ), nil}
+       )}
 
-  # Every place that shows this line also shows Run another round or Run Explore again,
+  # Every place that shows this cause also shows Run another round or Run Explore again,
   # so it has no fix.
   defp end_code_parts("harness_invalid", :instance, _facts),
-    do: {gettext("The harness stopped this run."), :nothing, nil, nil}
+    do: {gettext("The harness stopped this run."), :nothing, nil}
 
   defp end_code_parts("harness_invalid", _place, _facts),
-    do: {gettext("The harness stopped this run."), nil, nil, nil}
+    do: {gettext("The harness stopped this run."), nil, nil}
 
   defp not_started(:image),
     do: gettext("The agent did not start, because the machine could not pull the run's image.")
