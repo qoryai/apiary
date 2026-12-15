@@ -4610,6 +4610,11 @@ msgstr ""
 msgid "A pool takes the waiting runs of %{workspace} and starts each run on a machine that joined the pool."
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "A problem in the harness."
+msgstr ""
+
 #: lib/apiary_web/live/integration_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "A program from an address has one release: what its address serves. It is fetched again, and you move to it from there."

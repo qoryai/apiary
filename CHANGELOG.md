@@ -2382,8 +2382,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Changed
 
-- A run that its harness stopped says "The harness stopped this run." on the work item
-  and in Explore, and "harness stopped the run" on its page, with no fix.
+- A run that its harness stopped says "The run stopped: a problem in the harness." on the
+  work item, "The harness stopped this run." in Explore, and "harness stopped the run" on
+  its page, with no fix.
 
 <!-- feature: workflow_model -->
 - A loop runs at most 2 rounds by default, where it ran 3: a new loop in the Workflows

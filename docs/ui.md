@@ -2997,10 +2997,11 @@ Forager claimed for the run, when it claimed one, under "Machine id".
     example that no rule in acme/shop blocks the change, then run another round." ("Check
     that the integration for acme/shop may push to branches named qory/…, for example that
     no branch rule protects them, then run another round."); `harness_invalid`, "harness
-    stopped the run", "the harness stopped this run.", with no fix, as the card already
-    shows Run another round, and for a harness shared with every workspace, the one built
-    into Qory Apiary or the Qory harness of the workspace's type, "the harness stopped
-    this run. Nothing in acme/shop needs to change.".
+    stopped the run", "a problem in the harness.", with no fix, as the card already shows
+    Run another round, and for a harness shared with every workspace, the one built into
+    Qory Apiary or the Qory harness of the workspace's type, "a problem in the harness.
+    Nothing in acme/shop needs to change."; Explore's tab says "The harness stopped this
+    run." in its place.
 
   A run that stopped with `harness_invalid` on a harness shared with every workspace
   pauses its stage: the fault is in Qory, not in the work item

@@ -320,7 +320,7 @@ defmodule Apiary.Stages.StoppedByTest do
       {_run, dispatch_run, work_item} = ended!(ctx, :instance, "harness_invalid")
 
       assert point(dispatch_run, work_item) ==
-               {"The run stopped: the harness stopped this run.", nil}
+               {"The run stopped: a problem in the harness.", nil}
 
       {_run, dispatch_run, work_item} = ended!(ctx, :instance, "harness_invalid")
 
@@ -331,7 +331,7 @@ defmodule Apiary.Stages.StoppedByTest do
         )
 
       assert point(dispatch_run, work_item) ==
-               {"The run stopped: the harness stopped this run. " <>
+               {"The run stopped: a problem in the harness. " <>
                   "Nothing in #{work_item.target_path} needs to change.", nil}
 
       # The Qory harness of the workspace's type, which a walk takes where the workspace
@@ -344,7 +344,7 @@ defmodule Apiary.Stages.StoppedByTest do
           set: [origin: :setting, stack_id: nil, document: %{"extends" => %{"stack" => "core"}}]
         )
 
-      assert {"The run stopped: the harness stopped this run." <> _nothing, nil} =
+      assert {"The run stopped: a problem in the harness." <> _nothing, nil} =
                point(dispatch_run, work_item)
     end
 

@@ -1895,7 +1895,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert has_element?(
                view,
                "#work-item-needs-points",
-               "The run stopped: the harness stopped this run."
+               "The run stopped: a problem in the harness."
              )
 
       refute has_element?(view, "#work-item-stage-waits")
