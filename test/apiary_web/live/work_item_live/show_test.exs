@@ -1233,7 +1233,7 @@ defmodule ApiaryWeb.WorkItemLive.ShowTest do
              "Contact support: a run that writes needs a branch, which comes from its work item."},
             # A run held on a build with no run that built found, as no build ran here.
             {:build_failed,
-             "Qory could not prepare the environment for repository acme/shop. Nothing in acme/shop needs to change. Run Explore again."}
+             "Qory could not prepare the environment for repository acme/shop. Nothing in acme/shop needs to change."}
           ] do
         work_item = work_item_fixture(scope)
         explore_run_fixture(work_item, end_cause: cause)

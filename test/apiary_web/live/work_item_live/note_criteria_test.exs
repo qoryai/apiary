@@ -1415,7 +1415,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
   describe "a run that stopped on a fault in Qory" do
     @pause_line "Paused: a problem in Qory, not in this work item."
 
-    # The registered run's end of a run whose harness could not be used on the machine.
+    # The registered run's end of a run whose harness stopped it.
     @harness_invalid %{
       state: "failed",
       exit_state: "failed",
@@ -1486,7 +1486,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
 
       assert has_element?(view, "#run-state", "Stopped")
       refute has_element?(view, "#run-state", "Failed")
-      assert has_element?(view, "#run-reason", "harness could not be used")
+      assert has_element?(view, "#run-reason", "harness stopped the run")
       # Details reads it the same way.
       assert has_element?(view, "#run-facts .q-sdot-failed", "Stopped")
       refute has_element?(view, "#run-facts", "Failed")
@@ -1763,7 +1763,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       Apiary.Runs.broadcast_changed(Repo.get!(Apiary.Runs.Run, run.id))
 
       assert has_element?(view, "#run-state", "Stopped")
-      assert has_element?(view, "#run-announcer", "Stopped · harness could not be used")
+      assert has_element?(view, "#run-announcer", "Stopped · harness stopped the run")
       refute has_element?(view, "#run-announcer", "Run failed")
     end
 
@@ -1895,7 +1895,7 @@ defmodule ApiaryWeb.WorkItemLive.NoteCriteriaTest do
       assert has_element?(
                view,
                "#work-item-needs-points",
-               "The run stopped: the harness of #{scope.workspace.name} could not be used on the machine."
+               "The run stopped: a problem in the harness."
              )
 
       refute has_element?(view, "#work-item-stage-waits")

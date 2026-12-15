@@ -7499,8 +7499,7 @@ defmodule ApiaryWeb.WorkItemComponents do
         do: gettext("The run did not start."),
         else: gettext("The run ended without a result.")
 
-    {"hero-exclamation-triangle-micro", heading,
-     [build_failed_words(build), " ", gettext("Run Explore again.")]}
+    {"hero-exclamation-triangle-micro", heading, build_failed_words(build)}
   end
 
   defp no_result_words(%{end_cause: cause}, _earlier) when cause in @unstarted,
@@ -7577,17 +7576,13 @@ defmodule ApiaryWeb.WorkItemComponents do
   # responding (`Apiary.Stages.StopCause.stopped_by/2`): `cause`, then who acts, as the
   # work item's escalation says it: on the pool shared with every workspace, and for a
   # lost machine, nothing in the target needs to change; on a pool of the workspace, its
-  # admin can see the cause on the run's page. Then Run Explore again, and a proposal of
-  # an earlier round below where there is one.
-  defp stopped_by_body(cause, by, earlier) do
-    [cause, " "] ++
-      who_acts(by) ++
-      [gettext("Run Explore again.")] ++ if(earlier, do: [" ", nothing_left(true)], else: [])
-  end
+  # admin can see the cause on the run's page. Then a proposal of an earlier round below
+  # where there is one.
+  defp stopped_by_body(cause, by, earlier), do: sentences([cause | who_acts(by)], earlier)
 
   # What Explore's tab says under a run that ended with an end code
   # (`Apiary.Stages.StopCause.end_code_words/3`): the cause, then who acts as the work
-  # item says it, then the fix where there is one for Explore, then Run Explore again.
+  # item says it.
   defp end_code_body(words, by, earlier) do
     who =
       case words.who do
@@ -7596,13 +7591,13 @@ defmodule ApiaryWeb.WorkItemComponents do
         nil -> []
       end
 
-    fix = if words.explore_fix, do: [words.explore_fix, " "], else: []
-
-    [words.cause, " "] ++
-      who ++
-      fix ++
-      [gettext("Run Explore again.")] ++ if(earlier, do: [" ", nothing_left(true)], else: [])
+    sentences([words.cause | who], earlier)
   end
+
+  # `parts` as sentences, then that the proposal below is from an earlier round
+  # (`earlier`).
+  defp sentences(parts, earlier),
+    do: Enum.intersperse(parts ++ if(earlier, do: [nothing_left(true)], else: []), " ")
 
   defp who_acts(%{cause: {:agent_did_not_start, _what, :workspace}} = by), do: admin_reads(by)
   defp who_acts(%{target: target}) when is_binary(target), do: nothing_to_change(target)
@@ -7614,12 +7609,11 @@ defmodule ApiaryWeb.WorkItemComponents do
       gettext("An admin of %{workspace} can see the cause on the page of run %{run}.",
         workspace: by.workspace,
         run: by.run
-      ),
-      " "
+      )
     ]
 
   defp nothing_to_change(target),
-    do: [gettext("Nothing in %{target} needs to change.", target: target), " "]
+    do: [gettext("Nothing in %{target} needs to change.", target: target)]
 
   defp not_started_words(:image), do: gettext("The machine could not pull the run's image.")
   defp not_started_words(:agent), do: gettext("The machine could not start the agent.")

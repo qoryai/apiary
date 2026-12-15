@@ -4610,6 +4610,11 @@ msgstr ""
 msgid "A pool takes the waiting runs of %{workspace} and starts each run on a machine that joined the pool."
 msgstr ""
 
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "A problem in the harness."
+msgstr ""
+
 #: lib/apiary_web/live/integration_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "A program from an address has one release: what its address serves. It is fetched again, and you move to it from there."
@@ -19345,11 +19350,6 @@ msgstr ""
 
 #: lib/apiary_web/components/work_item_components.ex
 #, elixir-autogen, elixir-format
-msgid "Run Explore again."
-msgstr ""
-
-#: lib/apiary_web/components/work_item_components.ex
-#, elixir-autogen, elixir-format
 msgid "Run Explore again. If the run ends the same way, %{contact_support}. The harness walk stopped on an error in Qory Apiary."
 msgstr ""
 
@@ -22721,11 +22721,6 @@ msgstr "The harness comes from the harness file at the root of repository %{targ
 msgid "The harness could not be read"
 msgstr ""
 
-#: lib/apiary/stages/stop_cause.ex
-#, elixir-autogen, elixir-format
-msgid "The harness could not be used on the machine."
-msgstr ""
-
 #: lib/apiary_web/live/stages_live/words.ex
 #, elixir-autogen, elixir-format
 msgid "The harness has not been read yet."
@@ -22751,11 +22746,6 @@ msgstr ""
 msgid "The harness listed no workflows %{time}."
 msgstr ""
 
-#: lib/apiary/stages/stop_cause.ex
-#, elixir-autogen, elixir-format
-msgid "The harness of %{workspace} could not be used on the machine."
-msgstr ""
-
 #: lib/apiary_web/components/host_components.ex
 #, elixir-autogen, elixir-format
 msgid "The harness source %{source}"
@@ -22764,6 +22754,11 @@ msgstr ""
 #: lib/apiary_web/live/work_item_live/stage_components.ex
 #, elixir-autogen, elixir-format
 msgid "The harness still does not list %{workflow}."
+msgstr ""
+
+#: lib/apiary/stages/stop_cause.ex
+#, elixir-autogen, elixir-format
+msgid "The harness stopped this run."
 msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
@@ -24105,11 +24100,6 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgctxt "plain"
 msgid "Then reload this page. The guides are also in the %{directory} directory of the repository, as Markdown."
-msgstr ""
-
-#: lib/apiary/stages/stop_cause.ex
-#, elixir-autogen, elixir-format
-msgid "Then run another round."
 msgstr ""
 
 #: lib/apiary/policy.ex
@@ -26145,11 +26135,6 @@ msgstr ""
 msgid "Whoever maintains %{source} makes it smaller, or owners and admins of %{ws} choose another harness on the set-up step Harness. %{source} is larger than Qory Apiary reads."
 msgstr ""
 
-#: lib/apiary/stages/stop_cause.ex
-#, elixir-autogen, elixir-format
-msgid "Whoever maintains the harness corrects it, for example a workflow whose agent cannot run unattended."
-msgstr ""
-
 #: lib/apiary_web/live/run_live/show.ex
 #, elixir-autogen, elixir-format
 msgid "Why it waits"
@@ -28010,7 +27995,7 @@ msgstr ""
 
 #: lib/apiary_web/components/run_components.ex
 #, elixir-autogen, elixir-format
-msgid "harness could not be used"
+msgid "harness stopped the run"
 msgstr ""
 
 #: lib/apiary_web/components/model_key_components.ex

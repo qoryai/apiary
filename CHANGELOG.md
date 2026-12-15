@@ -2464,11 +2464,12 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   that line; for a test work item, after the integration's uninstall, or while the
   Backlog leaves the ticket out, it has no line, where it had one.
 <!-- /feature -->
-- A run's diagnostics name an image step by its reference as Forager sent it, with the
-  digest cut to 12 digits, where they gave the whole reference with an upper-case first
-  letter. They give no exit code for a step that ran no process, or for a run with no
-  exit status, such as one with no session, where they gave -1. A failed image step's
-  cause line on the run page has the short reference too.
+- A run's diagnostics name an image step Pull the images, as the run page does, where
+  they gave the image's whole reference with an upper-case first letter. They give no
+  exit code for a step that ran no process, or for a run with no exit status, such as
+  one with no session, where they gave -1. A failed image step's cause line on the run
+  page names the image by its reference as Forager sent it, with the digest cut to 12
+  digits.
 - Run diagnostics keep the last 4 MiB of the run log, where they kept 1 MiB.
 <!-- feature: secrets -->
 - The Forager contract is vendored at a later commit. `CLAUDE_CODE_BUBBLEWRAP` and
@@ -2533,6 +2534,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   changes of this work item to the run, then run another round.” A run that lost its
   connection reads “The run stopped: its machine lost its connection during the run.
   Nothing in acme/shop needs to change.”, and “Failed · lost contact” on its run page.
+  A run that its harness stopped reads “The run stopped: a problem in the harness.” on
+  its work item, “The harness stopped this run.” in Explore, and “harness stopped the
+  run” on its run page.
 - A missing image to build from reads “Nothing in acme/shop needs to change.” in place of
   “Contact support with run #128.”
 - The set-up's **Test run** says that a lost test run's machine stopped responding, with
@@ -2585,8 +2589,8 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
   .devcontainer/devcontainer.json, may need a change; run #15's log shows why.” The run
   that built gets the same line when its build failed, in place of “it ended without a
   result.”; a run that built and was lost keeps its line. Explore's tab shows the cause
-  under “The run did not start.”, then “Run Explore again.” Run another round builds
-  again. The run page's header reads “environment image too large”.
+  under “The run did not start.” Run another round builds again. The run page's header
+  reads “environment image too large”.
 - A failed build of a run's environment says on whose side the cause is, with one line
   for each of four end codes. Explore's tab reads, for the repository's side:
   “acme/shop has no development container configuration. Add one on its default branch,

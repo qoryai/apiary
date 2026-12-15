@@ -2773,8 +2773,8 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   that reference: "Pull the images failed (registry.example.com/acme/storefront-dev:1)."
   An image step's reference pinned by its digest has the digest cut to its first 12
   digits: "Pull the images failed (registry.example.com/acme/app@sha256:0f1e2d3c0f1e…)."
-  The diagnostics document names an image step by that short reference, as sent, with no
-  upper-case first letter, and leaves out the exit code -1 of every step and of the run.
+  The diagnostics document names an image step Pull the images, as its row does, and
+  leaves out the exit code -1 of every step and of the run.
   The environment image Qory Apiary built and stores for the workspace
   (`Apiary.Environments.own_image/2`) has no parentheses: "Pull the images failed with
   exit code 1." The fix after the cause line, in the set-up's Test run and in the
@@ -2942,7 +2942,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   development container configuration of northwind/storefront asks for something Qory
   does not build, …", "A build command in the development container configuration of
   northwind/storefront failed. …" or "Qory could not prepare the environment for target
-  northwind/storefront. …", then "Run Explore again.".
+  northwind/storefront. …".
   A run that ended with `timeout` reads "time limit
   reached" on its run page; the work item shows "Attempt 3 reached its time limit, so
   Build has no result." ("Attempt" stays capitalised after "The run stopped:"; "Build" is
@@ -2996,13 +2996,12 @@ Forager claimed for the run, when it claimed one, under "Machine id".
     allow the push."), fix "Check that the connection for acme/shop may change it, for
     example that no rule in acme/shop blocks the change, then run another round." ("Check
     that the integration for acme/shop may push to branches named qory/…, for example that
-    no branch rule protects them, then run another round."); `harness_invalid`, "harness
-    could not be used", "the harness of Main could not be used on the machine.", fix
-    "Whoever maintains the harness corrects it, for example a workflow whose agent cannot
-    run unattended. Then run another round.", and for a harness shared with every
-    workspace, the one built into Qory Apiary or the Qory harness of the workspace's type,
-    "the harness could not be used on the machine. Nothing in acme/shop needs to
-    change.".
+    no branch rule protects them, then run another round.");
+  - the harness: `harness_invalid`, "harness stopped the run", "a problem in the
+    harness.", with no fix, as the card already shows Run another round; for a harness
+    shared with every workspace, the one built into Qory Apiary or the Qory harness of the
+    workspace's type, then "Nothing in acme/shop needs to change.". Explore's tab says
+    "The harness stopped this run." in its place.
 
   A run that stopped with `harness_invalid` on a harness shared with every workspace
   pauses its stage: the fault is in Qory, not in the work item
@@ -3022,7 +3021,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   every other escalation, the round limit included, stay as above.
 
   A run that stopped on a fault in Qory is stored `failed` and reads Stopped wherever its
-  state shows: on its page "Stopped · harness could not be used", with no "Continues in
+  state shows: on its page "Stopped · harness stopped the run", with no "Continues in
   run", and in every list. It keeps the mark and colours of a failed run, and its page
   keeps its cause line. The runs list's Stopped filter finds it and Failed does not,
   Ended badly does not count it, the overview's days count it as stopped, not as ended
@@ -3045,35 +3044,31 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   no target.
 
   Explore's tab shows these under "The run ended without a result.": the cause as a
-  sentence, then who acts as on the work item, with "An admin of Main can see the cause
-  on the page of run #128." for its admin, then for the workspace's harness "Whoever
-  maintains the harness corrects it, for example a workflow whose agent cannot run
-  unattended.", then "Run Explore again.". Its step card keeps "Attempt 1 (Run 16) ended
-  without a result.".
-  A run whose agent did not start reads, after "The run stopped:", "the agent did not
-  start, because the machine could not pull the run's image." when its first failed step
-  of the machine's side was an image step or it ended with one of Forager's image codes,
-  and "the agent did not start on the run's machine." when it was a join or a wall step.
-  On the Qory Pool, "Nothing in acme/shop needs to change." follows (none for a work item
-  with no target) and the card asks for another round. On a pool of the workspace, the
-  fix "An admin of Main can see the cause on the page of run #128." replaces "Run another
-  round.". A run that ended with `session_lost`, or that the lost-run check ended for 10
-  minutes of silence, reads "it was lost, because its machine stopped responding. Nothing
-  in acme/shop needs to change.". A run lost another way, and a run with another end,
-  keep their lines. Explore's tab shows the same causes: "The agent did not start." over
-  "The machine could not pull the run's image." or "The machine could not start the
-  agent.", and "The run was lost." over "Its machine stopped responding.", then who acts
-  as on the work item, on a pool of the workspace "An admin of Main can see the cause on
-  the page of run #128.", then "Run Explore again.". Its step card reads "Attempt 1 (Run 16)
-  stopped before its agent started, so Explore has no result." and "Attempt 1 (Run 16)
-  was lost when its machine stopped responding, so Explore has no result.", with "That
-  was attempt 3 of 3, the last attempt of this take in." after it on the last attempt. The
+  sentence, then who acts as on the work item, with "An admin of Main can see the cause on
+  the page of run #128." for its admin. Its step card keeps "Attempt 1 (Run 16) ended
+  without a result.". A run whose agent did not start reads, after "The run stopped:",
+  "the agent did not start, because the machine could not pull the run's image." when its
+  first failed step of the machine's side was an image step or it ended with one of
+  Forager's image codes, and "the agent did not start on the run's machine." when it was a
+  join or a wall step. On the Qory Pool, "Nothing in acme/shop needs to change." follows
+  (none for a work item with no target) and the card asks for another round. On a pool of
+  the workspace, the fix "An admin of Main can see the cause on the page of run #128."
+  replaces "Run another round.". A run that ended with `session_lost`, or that the
+  lost-run check ended for 10 minutes of silence, reads "it was lost, because its machine
+  stopped responding. Nothing in acme/shop needs to change.". A run lost another way, and
+  a run with another end, keep their lines. Explore's tab shows the same causes: "The
+  agent did not start." over "The machine could not pull the run's image." or "The machine
+  could not start the agent.", and "The run was lost." over "Its machine stopped
+  responding.", then who acts as on the work item, on a pool of the workspace "An admin of
+  Main can see the cause on the page of run #128.". Its step card reads "Attempt 1 (Run
+  16) stopped before its agent started, so Explore has no result." and "Attempt 1 (Run 16)
+  was lost when its machine stopped responding, so Explore has no result.", with "That was
+  attempt 3 of 3, the last attempt of this take in." after it on the last attempt. The
   Thread reads "Attempt 2 (Run 20) was lost when its machine stopped responding, so Build
   has no result" for such a lost run, and "Attempt 2 (Run 19) stopped before its agent
   started, so Build has no result" for a run whose agent did not start ("Explore" at
-  Explore). Any
-  other code is the run's starter's, shown as given with spaces for underscores: "no
-  longer needed".
+  Explore). Any other code is the run's starter's, shown as given with spaces for
+  underscores: "no longer needed".
   A run a pool's claim registered whose machine never started it reads its cause in
   the meta line, the rail and the preview: "No machine was made: <the starter's reason>."
   when the starter released its dispatch, "The pool did not start a machine within 10
@@ -3102,7 +3097,7 @@ Forager claimed for the run, when it claimed one, under "Machine id".
   the lost-run check marked for its silence; a paused run as its page reads it, "Stopped ·
   usage limit · Continues in run 15", or "Stopped · usage limit" where no run continues
   it (`ApiaryWeb.PauseWords.line/2`); a run that stopped on a fault in Qory as its header
-  reads it, "Stopped · harness could not be used"; and "Heartbeats resumed." when a quiet
+  reads it, "Stopped · harness stopped the run"; and "Heartbeats resumed." when a quiet
   run is heard again. A state stored under an older name is said as its new state.
 - **A run through a gateway** looks as any run: its Machine or pool is the machine or pool that registered it,
   and its Host the machine the runtime ran on.

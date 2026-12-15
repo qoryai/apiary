@@ -3314,7 +3314,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       end
     end
 
-    test "a run whose agent did not start, or whose machine stopped responding: the cause, who acts, Run Explore again" do
+    test "a run whose agent did not start, or whose machine stopped responding: the cause, who acts" do
       shared = fn cause -> %{cause: cause, target: "acme/shop", workspace: "Main", run: "#12"} end
 
       for {status, overrides, heading, body} <- [
@@ -3324,24 +3324,24 @@ defmodule ApiaryWeb.WorkItemExploreTest do
                outcome: :none,
                stopped_by: shared.({:agent_did_not_start, :image, :instance})
              }, "The agent did not start (Run 12).",
-             "The machine could not pull the run's image. Nothing in acme/shop needs to change. Run Explore again."},
+             "The machine could not pull the run's image. Nothing in acme/shop needs to change."},
             {:no_result,
              %{
                state: :failed,
                outcome: :none,
                stopped_by: shared.({:agent_did_not_start, :agent, :instance})
              }, "The agent did not start (Run 12).",
-             "The machine could not start the agent. Nothing in acme/shop needs to change. Run Explore again."},
+             "The machine could not start the agent. Nothing in acme/shop needs to change."},
             {:no_result,
              %{
                state: :failed,
                outcome: :none,
                stopped_by: shared.({:agent_did_not_start, :image, :workspace})
              }, "The agent did not start (Run 12).",
-             "The machine could not pull the run's image. An admin of Main can see the cause on the page of run #12. Run Explore again."},
+             "The machine could not pull the run's image. An admin of Main can see the cause on the page of run #12."},
             {:lost, %{state: :lost, outcome: nil, stopped_by: shared.(:machine_lost)},
              "The run was lost (Run 12).",
-             "Its machine stopped responding. Nothing in acme/shop needs to change. Run Explore again."}
+             "Its machine stopped responding. Nothing in acme/shop needs to change."}
           ] do
         r =
           run(Map.merge(%{proposal: nil, ended_at: ago(3600), duration: "4 minutes"}, overrides))
@@ -3357,7 +3357,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       end
     end
 
-    test "a run that ended with an end code: the cause, who acts, the fix, Run Explore again" do
+    test "a run that ended with an end code: the cause, who acts" do
       by = fn code, place ->
         %{
           cause: {:end_code, code, place},
@@ -3369,15 +3369,13 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       for {stopped_by, body} <- [
             {by.("run_documents_invalid", nil),
-             "The machine could not read the run's settings. Nothing in acme/shop needs to change. Run Explore again."},
+             "The machine could not read the run's settings. Nothing in acme/shop needs to change."},
             {by.("machine_setup_invalid", :workspace),
-             "The machine was not set up for this run. An admin of Main can see the cause on the page of run #12. Run Explore again."},
-            {by.("forge_unreachable", nil),
-             "The machine could not reach acme/shop. Run Explore again."},
-            {by.("harness_invalid", :workspace),
-             "The harness of Main could not be used on the machine. Whoever maintains the harness corrects it, for example a workflow whose agent cannot run unattended. Run Explore again."},
+             "The machine was not set up for this run. An admin of Main can see the cause on the page of run #12."},
+            {by.("forge_unreachable", nil), "The machine could not reach acme/shop."},
+            {by.("harness_invalid", :workspace), "The harness stopped this run."},
             {by.("harness_invalid", :instance),
-             "The harness could not be used on the machine. Nothing in acme/shop needs to change. Run Explore again."}
+             "The harness stopped this run. Nothing in acme/shop needs to change."}
           ] do
         r =
           run(%{
@@ -3392,6 +3390,13 @@ defmodule ApiaryWeb.WorkItemExploreTest do
         html = tab(work_item(%{number: 97, status: :no_result, run: r}))
         heading = "The run ended without a result (Run 12)."
         assert Enum.take(texts(html, "#work-item-explore-none p"), 2) == [heading, body]
+
+        earlier =
+          tab(work_item(%{number: 97, status: :no_result, run: r}), proposal: proposal_v(1))
+
+        assert Enum.at(texts(earlier, "#work-item-explore-none p"), 1) ==
+                 body <> " The proposal below is from an earlier round."
+
         # The step card keeps its line: it gives no cause for an end code.
         assert text(
                  card(work_item(%{number: 97, status: :no_result, run: r})),
@@ -3487,7 +3492,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       end
     end
 
-    test "a run held on a build that failed: why, under the heading, then Run Explore again" do
+    test "a run held on a build that failed: why, under the heading" do
       built = %{
         number: 15,
         workspace_id: nil,
@@ -3498,33 +3503,32 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       for {exit_reason, body} <- [
             {"build_config_missing",
              "acme/shop has no development container configuration. " <>
-               "Add one on its default branch, for example .devcontainer/devcontainer.json. " <>
-               "Run Explore again."},
+               "Add one on its default branch, for example .devcontainer/devcontainer.json."},
             {"build_config_refused",
              "The development container configuration of acme/shop asks for something Qory does not build, " <>
                "for example dockerComposeFile. Change it; " <>
-               "run #15's log shows what was refused. Run Explore again."},
+               "run #15's log shows what was refused."},
             {"build_commands_failed",
              "A build command in the development container configuration of acme/shop failed. " <>
-               "Fix it; run #15's log shows which command and why. Run Explore again."},
+               "Fix it; run #15's log shows which command and why."},
             {"build_platform_failed",
              "Qory could not prepare the environment for repository acme/shop. " <>
-               "Nothing in acme/shop needs to change. Run Explore again."},
+               "Nothing in acme/shop needs to change."},
             {"prebuild_failed",
              "The environment for acme/shop could not be built. " <>
                "Its development container configuration, for example .devcontainer/devcontainer.json, " <>
-               "may need a change; run #15's log shows why. Run Explore again."},
+               "may need a change; run #15's log shows why."},
             {"prebuilt_image_too_large",
              "The environment image of acme/shop is larger than Qory accepts. " <>
                "Make it smaller, for example with a smaller base image in .devcontainer/devcontainer.json, " <>
-               "or ask support to accept a larger image. Run Explore again."},
+               "or ask support to accept a larger image."},
             # A software workspace's word for the target.
             {"environment_image_missing",
              "Qory could not prepare the environment for repository acme/shop. " <>
-               "Nothing in acme/shop needs to change. Run Explore again."},
+               "Nothing in acme/shop needs to change."},
             {nil,
              "Qory could not prepare the environment for repository acme/shop. " <>
-               "Nothing in acme/shop needs to change. Run Explore again."}
+               "Nothing in acme/shop needs to change."}
           ] do
         r =
           run(%{
@@ -3611,7 +3615,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert Enum.at(texts(html, "#work-item-explore-none p"), 1) ==
                "The environment for acme/shop could not be built. " <>
                  "Its development container configuration, for example .devcontainer/devcontainer.json, " <>
-                 "may need a change; run #15's log shows why. Run Explore again."
+                 "may need a change; run #15's log shows why."
 
       assert "/8wonders/main/runs/15" in attr(html, "#work-item-explore-none p a", "href")
       refute html =~ "ended with an error"
@@ -3640,7 +3644,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
 
       assert Enum.at(texts(html, "#work-item-explore-none p"), 1) ==
                "A build command in the development container configuration of acme/shop failed. " <>
-                 "Fix it; run #15's log shows which command and why. Run Explore again."
+                 "Fix it; run #15's log shows which command and why."
 
       assert "/8wonders/main/runs/15" in attr(html, "#work-item-explore-none p a", "href")
       assert "#15" in texts(html, "#work-item-explore-none p a")
@@ -3667,7 +3671,7 @@ defmodule ApiaryWeb.WorkItemExploreTest do
       assert texts(html, "#work-item-explore-none p") == [
                "The run did not start.",
                "Qory could not prepare the environment for repository acme/shop. " <>
-                 "Nothing in acme/shop needs to change. Run Explore again."
+                 "Nothing in acme/shop needs to change."
              ]
     end
 

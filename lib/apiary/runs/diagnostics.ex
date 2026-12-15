@@ -428,7 +428,7 @@ defmodule Apiary.Runs.Diagnostics do
       "state" => step.state,
       "output" => output_member(step.output)
     }
-    |> put("name", nonempty(step.name))
+    |> put("name", step_name(step))
     |> put("kind", step.kind && code(step.kind))
     |> put("exit_code", exit_code(step.exit_code))
     |> put("started_at", time(step.started_at))
@@ -438,6 +438,13 @@ defmodule Apiary.Runs.Diagnostics do
       if(is_integer(step.duration_ms) and step.duration_ms >= 0, do: step.duration_ms)
     )
   end
+
+  # A step's name as recorded, with its first letter in upper case; an image step's is the
+  # run page's, Pull the images, in place of the image's reference. Absent when only the
+  # step's exit is recorded.
+  defp step_name(%{name: nil}), do: nil
+  defp step_name(%{kind: "image"} = step), do: Preparation.row_name(step)
+  defp step_name(step), do: nonempty(step.name)
 
   # -1 is no exit status (the Forager contract's `dev.qory.run.exited` and
   # `dev.qory.run.step_exited`), as for a run with no session or a step that runs no

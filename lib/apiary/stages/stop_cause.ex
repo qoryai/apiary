@@ -225,7 +225,7 @@ defmodule Apiary.Stages.StopCause do
   # round, with no note. That is a run that ended by its exit, sent no result with an
   # error and was not cancelled by a member, whose exit is the end code `harness_invalid`
   # on a harness shared with every workspace (`stopped_by/2`, place `:instance`): the run
-  # whose stop cause is "The harness could not be used on the machine." A
+  # whose stop cause is "a problem in the harness." A
   # `harness_invalid` on the workspace's harness, which its maintainer can fix, does not
   # pause. paused?/2 is the same for `run` with its registered run `registered`, as
   # `stopped_by/2` takes it with `cancel_requested_at`; paused_all/1 is the ids of the runs
@@ -714,7 +714,7 @@ defmodule Apiary.Stages.StopCause do
         })
       end)
 
-    cause = after_stopped(words.cause)
+    cause = after_stopped(in_domain_words(n, fn -> point_cause(code, words.cause) end))
 
     case words do
       %{who: :nothing} -> {:one, in_domain_words(n, fn -> unchanged(cause, n.work_item) end)}
@@ -723,6 +723,12 @@ defmodule Apiary.Stages.StopCause do
       %{fix: fix} -> {:then, cause, fix}
     end
   end
+
+  # The cause of an end code after "The run stopped:": a harness that stopped the run reads
+  # "a problem in the harness" there, where Explore's tab says "The harness stopped this
+  # run."
+  defp point_cause("harness_invalid", _cause), do: gettext("A problem in the harness.")
+  defp point_cause(_code, cause), do: cause
 
   # A sentence that opens with "The run " keeps "the run" after "The run stopped:"
   # (`Apiary.Stages.Points.run_stopped/2` reads "The run " as "it").
@@ -744,8 +750,7 @@ defmodule Apiary.Stages.StopCause do
   #   * `who` acts: `:nothing` for a cause on our side, so nothing in the target needs to
   #     change; `:admin` for a cause an admin of the workspace reads on the run's page;
   #     nil where the code does not say;
-  #   * `fix`, what the work item shows after the point, nil for none;
-  #   * `explore_fix`, what Explore's tab says before "Run Explore again.", nil for none.
+  #   * `fix`, what the work item shows after the point, nil for none.
   #
   # `facts` has the work item's `target` and the workspace's name, `workspace`.
   # `push_refused` has causes on several sides; its fix holds only where the workspace's
@@ -753,69 +758,67 @@ defmodule Apiary.Stages.StopCause do
   @spec end_code_words(String.t(), :instance | :workspace | nil, map) :: %{
           cause: String.t(),
           who: :nothing | :admin | nil,
-          fix: String.t() | nil,
-          explore_fix: String.t() | nil
+          fix: String.t() | nil
         }
   def end_code_words(code, place, facts) do
-    {cause, who, fix, explore_fix} = end_code_parts(code, place, facts)
-    %{cause: cause, who: who, fix: fix, explore_fix: explore_fix}
+    {cause, who, fix} = end_code_parts(code, place, facts)
+    %{cause: cause, who: who, fix: fix}
   end
 
   defp end_code_parts("push_credential_missing", _place, _facts),
     do:
       {gettext("The run's work could not be sent, because the run had no permission to send it."),
-       :nothing, nil, nil}
+       :nothing, nil}
 
   defp end_code_parts("push_not_recorded", _place, facts),
     do:
       {gettext("The run sent its work to %{target}, but the sending was not recorded.",
          target: facts.target
-       ), :nothing, nil, nil}
+       ), :nothing, nil}
 
   defp end_code_parts("run_documents_invalid", _place, _facts),
-    do: {gettext("The machine could not read the run's settings."), :nothing, nil, nil}
+    do: {gettext("The machine could not read the run's settings."), :nothing, nil}
 
   defp end_code_parts("machine_setup_invalid", place, _facts),
     do:
       {gettext("The machine was not set up for this run."),
-       if(place == :instance, do: :nothing, else: :admin), nil, nil}
+       if(place == :instance, do: :nothing, else: :admin), nil}
 
   defp end_code_parts("target_fetch_failed", _place, facts),
-    do: {gettext("The machine could not fetch %{target}.", target: facts.target), nil, nil, nil}
+    do: {gettext("The machine could not fetch %{target}.", target: facts.target), nil, nil}
 
   defp end_code_parts("forge_unreachable", _place, facts),
-    do: {gettext("The machine could not reach %{target}.", target: facts.target), nil, nil, nil}
+    do: {gettext("The machine could not reach %{target}.", target: facts.target), nil, nil}
 
   defp end_code_parts("repository_check_failed", _place, facts),
     do:
       {gettext("A step on the files of %{target} failed on the machine.", target: facts.target),
-       nil, nil, nil}
+       nil, nil}
 
   defp end_code_parts("push_scope_refused", _place, _facts),
     do:
       {gettext(
          "The agent changed files that this step may not change, for example a file outside its plan, so the run's work was not sent."
-       ), nil, nil, nil}
+       ), nil, nil}
 
   defp end_code_parts("push_key_found", _place, _facts),
     do:
       {gettext(
          "The run's work contains the value of a secret, or is too large to check, so none of it was sent."
-       ), nil, nil, nil}
+       ), nil, nil}
 
   defp end_code_parts("history_rewritten", _place, _facts),
     do:
       {gettext(
          "The agent changed the work that the run started from, so the run's work was not sent."
-       ), nil, nil, nil}
+       ), nil, nil}
 
   defp end_code_parts("push_head_changed", _place, facts),
     do:
       {gettext(
          "The changes of this work item in %{target} were changed or removed during the run, so the run's work was not sent.",
          target: facts.target
-       ), nil, gettext("Leave the changes of this work item to the run, then run another round."),
-       nil}
+       ), nil, gettext("Leave the changes of this work item to the run, then run another round.")}
 
   defp end_code_parts("push_refused", _place, facts),
     do:
@@ -823,21 +826,15 @@ defmodule Apiary.Stages.StopCause do
        gettext(
          "Check that the connection for %{target} may change it, for example that no rule in %{target} blocks the change, then run another round.",
          target: facts.target
-       ), nil}
+       )}
 
+  # Every place that shows this cause also shows Run another round or Run Explore again,
+  # so it has no fix.
   defp end_code_parts("harness_invalid", :instance, _facts),
-    do: {gettext("The harness could not be used on the machine."), :nothing, nil, nil}
+    do: {gettext("The harness stopped this run."), :nothing, nil}
 
-  defp end_code_parts("harness_invalid", _place, facts) do
-    corrects =
-      gettext(
-        "Whoever maintains the harness corrects it, for example a workflow whose agent cannot run unattended."
-      )
-
-    {gettext("The harness of %{workspace} could not be used on the machine.",
-       workspace: facts.workspace
-     ), nil, corrects <> " " <> gettext("Then run another round."), corrects}
-  end
+  defp end_code_parts("harness_invalid", _place, _facts),
+    do: {gettext("The harness stopped this run."), nil, nil}
 
   defp not_started(:image),
     do: gettext("The agent did not start, because the machine could not pull the run's image.")
