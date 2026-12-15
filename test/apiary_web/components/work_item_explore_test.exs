@@ -3372,10 +3372,8 @@ defmodule ApiaryWeb.WorkItemExploreTest do
              "The machine could not read the run's settings. Nothing in acme/shop needs to change."},
             {by.("machine_setup_invalid", :workspace),
              "The machine was not set up for this run. An admin of Main can see the cause on the page of run #12."},
-            {by.("forge_unreachable", nil),
-             "The machine could not reach acme/shop."},
-            {by.("harness_invalid", :workspace),
-             "The harness stopped this run."},
+            {by.("forge_unreachable", nil), "The machine could not reach acme/shop."},
+            {by.("harness_invalid", :workspace), "The harness stopped this run."},
             {by.("harness_invalid", :instance),
              "The harness stopped this run. Nothing in acme/shop needs to change."}
           ] do
