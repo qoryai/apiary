@@ -2567,8 +2567,9 @@ Forager claimed for the run, when it claimed one, under "Machine id".
      - **Prepare the session**: the session's join, Start the agent, and its wall, Start
        the wall, with any other step that ran after the start of the session before, in
        the order they ran. A join, and any other step but a wall that runs after the first
-       session's start, belongs to the first agent session that starts after it, or, when
-       none does, to a Start session that has not started. A wall belongs to the session
+       session's start, belongs to the first agent session that starts after it. When none
+       does, a join belongs to a Start session that has not started, and any other step to
+       the last session that started before it. A wall belongs to the session
        of the last join before it when no agent session started between the two, as for a
        wall that fails before its session starts; else to the last session that started
        before it. A step with only its exit recorded belongs to the last session that
