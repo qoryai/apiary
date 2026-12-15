@@ -499,7 +499,7 @@ defmodule Apiary.Runs.DiagnosticsTest do
                "steps" => [
                  %{
                    "number" => 1,
-                   "name" => "Fetch acme/shop",
+                   "name" => "Clone the repository",
                    "kind" => "fetch",
                    "state" => "succeeded",
                    "exit_code" => 0,
@@ -537,7 +537,7 @@ defmodule Apiary.Runs.DiagnosticsTest do
       refute Map.has_key?(document["run"], "exit_code")
     end
 
-    test "has no exit code for a step with no process, and an image step's short reference",
+    test "has no exit code for a step with no process, and an image step's row name",
          %{schema: schema} do
       %{scope: scope} = sign_up_fixture()
       run = run_fixture(scope, %{public_id: Run.new_public_id()})
@@ -554,7 +554,7 @@ defmodule Apiary.Runs.DiagnosticsTest do
       document = valid!(schema, Diagnostics.document(run, :instance))
 
       assert [step] = document["preparation"]["steps"]
-      assert step["name"] == "registry.example/acme/app@sha256:0f1e2d3c0f1e…"
+      assert step["name"] == "Pull the images"
       refute Map.has_key?(step, "exit_code")
     end
 

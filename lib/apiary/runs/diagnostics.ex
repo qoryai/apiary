@@ -422,13 +422,15 @@ defmodule Apiary.Runs.Diagnostics do
     |> put("stopped", stopped_member(preparation.stopped))
   end
 
+  # A step's name is its row's name on the run page (`Preparation.row_name/1`), as the
+  # contract has it, and absent when only the step's exit is recorded.
   defp step_member(step) do
     %{
       "number" => step.number,
       "state" => step.state,
       "output" => output_member(step.output)
     }
-    |> put("name", nonempty(step.name))
+    |> put("name", step.name && nonempty(Preparation.row_name(step)))
     |> put("kind", step.kind && code(step.kind))
     |> put("exit_code", exit_code(step.exit_code))
     |> put("started_at", time(step.started_at))
