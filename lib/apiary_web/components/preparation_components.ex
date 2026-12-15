@@ -1062,20 +1062,18 @@ defmodule ApiaryWeb.PreparationComponents do
 
   # Where each step of the run goes: `machine`, the steps of Prepare machine, and
   # `sessions`, one place per agent session in the order they started, each with its
-  # join, its wall, the other steps between it and the session before, its pushes and the
-  # versions it saved. A join, and any step but a wall that runs after the first
-  # session's start, belong to the first agent session that starts after it; with none,
-  # a join goes to a session that has not started, after the others, and any other step
-  # to the last session that started before it. A wall goes to the session of the last
-  # join before it when no agent session started between the two, else to the last
-  # session that started before it; a push to the last session that started before it;
-  # a version to the last that started before its time. A step or a push with no
-  # session, as on a run that failed before any session started, goes to a session that
-  # has not started. A step with only its exit
-  # goes to the last session that started before its exit. The `image` step of a
-  # prebuild from before, which Forager wrote in the session's join after the session's
-  # start, goes to Prepare machine. Helper steps, and the step of the kind `machine` of a run a pool
-  # claimed, which is Start machine, have no place.
+  # join, its wall, the other steps between its start and the next session's, its pushes
+  # and the versions it saved. A join belongs to the first agent session that starts after it,
+  # else to a session that has not started, after the others. A wall goes to the session
+  # of the last join before it when no agent session started between the two, else to
+  # the last session that started before it. Any other step that runs after the first
+  # session's start goes to the last session that started before it, by its start, else
+  # by its exit; a push to the last session that started before it; a version to the
+  # last that started before its time. A step or a push with no session, as on a run
+  # that failed before any session started, goes to a session that has not started. The
+  # `image` step of a prebuild from before, which Forager wrote in the session's join
+  # after the session's start, goes to Prepare machine. Helper steps, and the step of the
+  # kind `machine` of a run a pool claimed, which is Start machine, have no place.
   defp plan(preparation) do
     steps =
       preparation.steps
@@ -1173,13 +1171,10 @@ defmodule ApiaryWeb.PreparationComponents do
           seq < first.session.sequence ->
         :machine
 
-      # A step with only its exit may have started before the session: it stays with the
-      # last session that started before its exit.
-      is_nil(step.started_sequence) ->
-        started_before(places, seq).index
-
+      # Forager writes a session's start as its join ends, so every later step of the
+      # session comes after its start. A step with only its exit is placed by its exit.
       true ->
-        (started_after(places, seq) || started_before(places, seq)).index
+        started_before(places, seq).index
     end
   end
 

@@ -2565,15 +2565,16 @@ Forager claimed for the run, when it claimed one, under "Machine id".
      its agent; its steps stay in the Start session of its join. Each opens to the same
      three steps:
      - **Prepare the session**: the session's join, Start the agent, and its wall, Start
-       the wall, with any other step that ran after the start of the session before, in
-       the order they ran. A join, and any other step but a wall that runs after the first
-       session's start, belongs to the first agent session that starts after it. When none
-       does, a join belongs to a Start session that has not started, and any other step to
-       the last session that started before it. A wall belongs to the session
-       of the last join before it when no agent session started between the two, as for a
-       wall that fails before its session starts; else to the last session that started
-       before it. A step with only its exit recorded belongs to the last session that
-       started before its exit. It is running on a live run until its session starts.
+       the wall, with any other step that ran after the session's start and before the
+       next session's start, in the order they ran. A join belongs to the first agent
+       session that starts after it, or, when none does, to a Start session that has not
+       started. A wall belongs to the session of the last join before it when no agent
+       session started between the two, as for a wall that fails before its session
+       starts; else to the last session that started before it. Any other step that runs
+       after the first session's start, such as After, Commit or Merge, belongs to the
+       last session that started before it; a step with only its exit recorded, to the
+       last session that started before its exit. Prepare the session is running on a
+       live run until its session starts.
      - **Run the agent**: from the session's `dev.qory.session.started` to its last
        `dev.qory.session.exited`, with the exit's state: Stopped, with the ring of a paused
        run, for an exit `paused`, or `cancelled` with the reason `model_key_limit` from a

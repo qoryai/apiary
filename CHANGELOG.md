@@ -3961,8 +3961,9 @@ self-hoster knows what a restart does before doing it (the Upgrading guide,
 
 ### Fixed
 
-- On the run page, a step that ran after the last session, such as After, Commit or
-  Merge, is in that session, where it opened a Start session that never started.
+- On the run page, a step that ran after a session, such as After, Commit or Merge, is
+  in that session, where it was in the next session or in a Start session that never
+  started.
 
 <!-- feature: factory -->
 - A stage's tab no longer shows a version written by a run a member cancelled as the

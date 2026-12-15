@@ -722,17 +722,41 @@ defmodule ApiaryWeb.RunListTest do
       assert "prepare-machine-session-2-agent" in skipped(html)
     end
 
-    test "a step that runs after a session's start goes into the next Start session" do
+    test "a step that runs after a session's start stays in that Start session" do
       # A setup step at 150 s, while session 1 runs, before session 2 starts at 203 s.
       setup = step(3, "setup", "setup npm ci", 150, 2)
       html = list(two_sessions(%{steps: two_sessions().steps ++ [setup]}))
 
-      assert children(html, "prepare-machine-session-prepare") == ["prepare-machine-step-2"]
-
-      assert children(html, "prepare-machine-session-2-prepare") == [
-               "prepare-machine-step-3",
-               "prepare-machine-step-4"
+      assert children(html, "prepare-machine-session-prepare") == [
+               "prepare-machine-step-2",
+               "prepare-machine-step-3"
              ]
+
+      assert children(html, "prepare-machine-session-2-prepare") == ["prepare-machine-step-4"]
+    end
+
+    test "the steps after session 1, before session 2's join, are in session 1" do
+      # After fails at 195 s; Commit and Merge run after it, before session 2 joins at
+      # 201 s.
+      steps =
+        two_sessions().steps ++
+          [
+            step(11, "after", "After", 195, 1, %{state: "failed", exit_code: 1}),
+            step(12, "commit", "Commit", 197, 1),
+            step(13, "merge", "Merge", 199, 1)
+          ]
+
+      html = list(two_sessions(%{steps: steps}))
+
+      assert children(html, "prepare-machine-session-prepare") == [
+               "prepare-machine-step-2",
+               "prepare-machine-step-11",
+               "prepare-machine-step-12",
+               "prepare-machine-step-13"
+             ]
+
+      assert children(html, "prepare-machine-session-2-prepare") == ["prepare-machine-step-4"]
+      assert count(html, "#prepare-machine-session-2[data-state=failed]") == 0
     end
 
     test "a step after the last session's start, with no later session, is in that session" do
