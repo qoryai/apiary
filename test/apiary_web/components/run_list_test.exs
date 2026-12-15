@@ -501,6 +501,28 @@ defmodule ApiaryWeb.RunListTest do
                "prepare-machine-session-agent"
              )
     end
+
+    test "the steps after the only session are in it, with no Start session 2" do
+      # After fails at 383 s, Commit and Merge run after it; no other session starts.
+      steps =
+        preparation().steps ++
+          [
+            step(11, "after", "After", 383, 1, %{state: "failed", exit_code: 1}),
+            step(12, "commit", "Commit", 385, 1),
+            step(13, "merge", "Merge", 387, 1)
+          ]
+
+      html = list(preparation(%{steps: steps}), run_state: "completed")
+
+      assert children(html, "prepare-machine-session-prepare") == [
+               "prepare-machine-step-2",
+               "prepare-machine-step-11",
+               "prepare-machine-step-12",
+               "prepare-machine-step-13"
+             ]
+
+      refute "prepare-machine-session-2" in rows(html)
+    end
   end
 
   describe "Save the outputs" do
@@ -713,14 +735,17 @@ defmodule ApiaryWeb.RunListTest do
              ]
     end
 
-    test "a step after the last session's start, with no later session, goes into one that has not started" do
+    test "a step after the last session's start, with no later session, is in that session" do
       # A setup step at 300 s, while session 2 runs; no session starts after it.
       setup = step(5, "setup", "setup npm ci", 300, 2)
       html = list(two_sessions(%{steps: two_sessions().steps ++ [setup]}))
 
-      assert children(html, "prepare-machine-session-2-prepare") == ["prepare-machine-step-4"]
-      assert "prepare-machine-session-3" in rows(html)
-      assert children(html, "prepare-machine-session-3-prepare") == ["prepare-machine-step-5"]
+      assert children(html, "prepare-machine-session-2-prepare") == [
+               "prepare-machine-step-4",
+               "prepare-machine-step-5"
+             ]
+
+      refute "prepare-machine-session-3" in rows(html)
     end
 
     test "each Run the agent opens to its session's events, and opens for a link into it" do

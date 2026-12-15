@@ -1064,12 +1064,14 @@ defmodule ApiaryWeb.PreparationComponents do
   # `sessions`, one place per agent session in the order they started, each with its
   # join, its wall, the other steps between it and the session before, its pushes and the
   # versions it saved. A join, and any step but a wall that runs after the first
-  # session's start, belong to the first agent session that starts after it; a wall to
-  # the session of the last join before it when no agent session started between the
-  # two, else to the last session that started before it; a push to the last session
-  # that started before it; a version to the last that started before its time. A step
-  # or a push with no such session, as on a run that failed before any session started,
-  # goes to a session that has not started, after the others. A step with only its exit
+  # session's start, belong to the first agent session that starts after it; with none,
+  # a join goes to a session that has not started, after the others, and any other step
+  # to the last session that started before it. A wall goes to the session of the last
+  # join before it when no agent session started between the two, else to the last
+  # session that started before it; a push to the last session that started before it;
+  # a version to the last that started before its time. A step or a push with no
+  # session, as on a run that failed before any session started, goes to a session that
+  # has not started. A step with only its exit
   # goes to the last session that started before its exit. The `image` step of a
   # prebuild from before, which Forager wrote in the session's join after the session's
   # start, goes to Prepare machine. Helper steps, and the step of the kind `machine` of a run a pool
@@ -1177,7 +1179,7 @@ defmodule ApiaryWeb.PreparationComponents do
         started_before(places, seq).index
 
       true ->
-        next_place(places, seq)
+        (started_after(places, seq) || started_before(places, seq)).index
     end
   end
 
