@@ -22,8 +22,8 @@ defmodule ApiaryWeb.PreparationComponents do
       Prepare the session, with Start the agent, Start the wall and any other step of the
       session, in the order they ran; Run the agent, from the session's start to its exit,
       with Started, Finished, the result and the model, then the session's events (the
-      `session` slot); and Save the outputs, the artifact versions the session saved and
-      its push steps. A prebuild from before, a run of the queue for the step `prebuild`,
+      `session` slot); and Save the outputs, the artifact versions the session saved, its
+      After, Commit and Merge, and its push steps. A prebuild from before, a run of the queue for the step `prebuild`,
       has in their place Build the image, its session, with the session's join and wall,
       Started, Finished and the session's events, and Save the outputs, its
       `dev.qory.run.built` with the image, as steps of the run (`prebuild_nodes/3`). Save
@@ -115,15 +115,13 @@ defmodule ApiaryWeb.PreparationComponents do
           | :stays
 
   @doc """
-  The numbers of the failed steps that a Save the outputs shows: the pushes, and the
-  steps of the kinds after, commit and merge.
+  The numbers of the failed steps that the sessions' Save the outputs show: their
+  pushes, After, Commit and Merge.
   """
   @spec failed_outputs(Preparation.t()) :: [pos_integer]
   def failed_outputs(preparation) do
-    steps = Enum.filter(Map.get(preparation, :steps) || [], &(&1.kind in @output_kinds))
-
-    for %{state: "failed", number: number} <-
-          (Map.get(preparation, :after_session) || []) ++ steps,
+    for place <- plan(preparation).sessions,
+        %{state: "failed", number: number} <- shown_pushes(place, preparation),
         do: number
   end
 
@@ -1788,7 +1786,8 @@ defmodule ApiaryWeb.PreparationComponents do
   end
 
   # Save the outputs: the versions the session's agent saved and the session's pushes,
-  # with the key `key`. A new row once a push failed, so it opens on an open page.
+  # After, Commit and Merge, with the key `key`. A new row once one of its steps failed,
+  # so it opens on an open page.
   defp outputs_node(key, %{pushes: [], versions: []}, alive),
     do: missing(key, gettext("Save the outputs"), alive)
 
@@ -2103,12 +2102,12 @@ defmodule ApiaryWeb.PreparationComponents do
     [exit, result] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join(" · ")
   end
 
-  # Save the outputs: the artifact versions saved, and the push steps. It starts at
-  # the first push's start and ends at the end of the last push; with no push step, it
-  # spans from the first version pushed to the last. It is failed when a push failed; else
-  # running when one runs; else cancelled when one was cancelled; else succeeded. Its
-  # duration is nil while a push runs, and when it starts and ends at one moment. Nil
-  # with neither.
+  # Save the outputs: the artifact versions saved, and the steps in `after_session`: the
+  # pushes, and a session's After, Commit and Merge. It starts at the first step's start
+  # and ends at the end of the last step; with no step, it spans from the first version
+  # pushed to the last. It is failed when a step failed; else running when one runs;
+  # else cancelled when one was cancelled; else succeeded. Its duration is nil while a
+  # step runs, and when it starts and ends at one moment. Nil with neither.
   defp outputs_row(preparation) do
     steps = pushes(preparation)
     versions = Map.get(preparation, :outputs, [])

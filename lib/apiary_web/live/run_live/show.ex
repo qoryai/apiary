@@ -4230,8 +4230,8 @@ defmodule ApiaryWeb.RunLive.Show do
   # lists are new elements and have none of the items sent before: the window is sent again
   # as it is, with the count of new items kept. So is it once a session's wall fails after
   # its start: the items of that session sent before move to the steps
-  # (`ApiaryWeb.PreparationComponents.place/2`); and once a push fails, as its Save the
-  # outputs is drawn again with its lists empty. `was` is the `layout/1` before. Any other
+  # (`ApiaryWeb.PreparationComponents.place/2`); and once a step of a Save the outputs
+  # fails, as the Save the outputs is drawn again with its lists empty. `was` is the `layout/1` before. Any other
   # change of the list needs no such resend: a row's place depends only on what happened
   # before it, so a new list, as a step's or a later session's, receives only the items
   # the flush inserts once the preparation has it (`flush/1`).
@@ -4257,7 +4257,8 @@ defmodule ApiaryWeb.RunLive.Show do
     preparation = assigns[:preparation] || %{}
     unrun = Map.get(preparation, :unrun) || []
 
-    failed = PreparationComponents.failed_outputs(preparation)
+    failed =
+      if assigns[:preparation], do: PreparationComponents.failed_outputs(preparation), else: []
 
     {listed?(assigns), Enum.map(unrun, & &1.sequence), failed}
   end
