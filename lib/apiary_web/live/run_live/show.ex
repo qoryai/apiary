@@ -4230,8 +4230,8 @@ defmodule ApiaryWeb.RunLive.Show do
   # lists are new elements and have none of the items sent before: the window is sent again
   # as it is, with the count of new items kept. So is it once a session's wall fails after
   # its start: the items of that session sent before move to the steps
-  # (`ApiaryWeb.PreparationComponents.place/2`); and once a push fails, as its Save the
-  # outputs is drawn again with its lists empty. `was` is the `layout/1` before. Any other
+  # (`ApiaryWeb.PreparationComponents.place/2`); and once a step of a Save the outputs
+  # fails, as the Save the outputs is drawn again with its lists empty. `was` is the `layout/1` before. Any other
   # change of the list needs no such resend: a row's place depends only on what happened
   # before it, so a new list, as a step's or a later session's, receives only the items
   # the flush inserts once the preparation has it (`flush/1`).
@@ -4250,15 +4250,15 @@ defmodule ApiaryWeb.RunLive.Show do
   defp resend_window(socket, _was), do: socket
 
   # Whether the page has the **Run** list (`listed?/1`); the starts of the sessions that
-  # never ran their agent, whose items are under the steps; and the pushes that failed,
-  # whose Save the outputs is then a new row, with new lists inside it.
+  # never ran their agent, whose items are under the steps; and the steps of a Save the
+  # outputs that failed (`PreparationComponents.failed_outputs/1`), whose Save the outputs
+  # is then a new row, with new lists inside it.
   defp layout(assigns) do
     preparation = assigns[:preparation] || %{}
     unrun = Map.get(preparation, :unrun) || []
 
     failed =
-      for %{state: "failed", number: number} <- Map.get(preparation, :after_session) || [],
-          do: number
+      if assigns[:preparation], do: PreparationComponents.failed_outputs(preparation), else: []
 
     {listed?(assigns), Enum.map(unrun, & &1.sequence), failed}
   end

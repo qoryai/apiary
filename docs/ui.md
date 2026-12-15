@@ -2565,14 +2565,16 @@ Forager claimed for the run, when it claimed one, under "Machine id".
      its agent; its steps stay in the Start session of its join. Each opens to the same
      three steps:
      - **Prepare the session**: the session's join, Start the agent, and its wall, Start
-       the wall, with any other step that ran after the start of the session before, in
-       the order they ran. A join, and any other step but a wall that runs after the first
-       session's start, belongs to the first agent session that starts after it, or, when
-       none does, to a Start session that has not started. A wall belongs to the session
-       of the last join before it when no agent session started between the two, as for a
-       wall that fails before its session starts; else to the last session that started
-       before it. A step with only its exit recorded belongs to the last session that
-       started before its exit. It is running on a live run until its session starts.
+       the wall, with any other step that ran after the session's start and before the
+       next session's start, in the order they ran. A join belongs to the first agent
+       session that starts after it, or, when none does, to a Start session that has not
+       started. A wall belongs to the session of the last join before it when no agent
+       session started between the two, as for a wall that fails before its session
+       starts; else to the last session that started before it. Any other step that runs
+       after the first session's start belongs to the last session that started before
+       it; a step with only its exit recorded, to the last session that started before
+       its exit. The session's After, Commit and Merge are under its Save the outputs.
+       Prepare the session is running on a live run until its session starts.
      - **Run the agent**: from the session's `dev.qory.session.started` to its last
        `dev.qory.session.exited`, with the exit's state: Stopped, with the ring of a paused
        run, for an exit `paused`, or `cancelled` with the reason `model_key_limit` from a
@@ -2624,11 +2626,13 @@ Forager claimed for the run, when it claimed one, under "Machine id".
        events under the last step that started before them.
      - **Save the outputs**: the artifact versions the session's agent saved, by their run
        of the queue (`runs.dispatch_run_id`), such as "proposal Version 3", after Outputs
-       saved and the time of the first, and the `push` steps, the host work a run does
-       after its last agent session, in the last session. A version belongs to the last
-       session that started by its time. It starts at the first push's start and ends at
-       the end of the last push; with no push step, it runs from the first version to the
-       last. A session that saved nothing has no Save the outputs. A failed push is no
+       saved and the time of the first; the session's `after`, `commit` and `merge` steps;
+       and the `push` steps, the host work a run does after its last agent session, in
+       the last session. The steps are in the order they ran. A version belongs to the
+       last session that started by its time. It starts at the first step's start and
+       ends at the end of the last step; with no step, it runs from the first version to
+       the last. A session that saved nothing and has none of these steps has no Save the
+       outputs. A failed step fails it. A failed push is no
        failed preparation: it adds no cause line, no reason in the meta line and no note
        above the timeline. "How it ended" in the header states what happened at the push
        when no failed result or turn comes first (The header). When the copy of the run's

@@ -501,6 +501,34 @@ defmodule ApiaryWeb.RunListTest do
                "prepare-machine-session-agent"
              )
     end
+
+    test "After, Commit and Merge of the only session are in its Save the outputs" do
+      # After fails from 380 s, before the session's exit at 382 s; Commit, Merge and the
+      # push run after it; no other session starts.
+      steps =
+        preparation().steps ++
+          [
+            step(11, "after", "After", 380, 1, %{state: "failed", exit_code: 1}),
+            step(12, "commit", "Commit", 383, 1),
+            step(13, "merge", "Merge", 385, 1)
+          ]
+
+      push = step(3, "push", "Push proposal", 387, 2)
+      preparation = preparation(%{steps: steps, after_session: [push]})
+      html = list(preparation, run_state: "completed")
+      assert PreparationComponents.failed_outputs(preparation) == [11]
+
+      assert children(html, "prepare-machine-session-prepare") == ["prepare-machine-step-2"]
+
+      assert children(html, "prepare-machine-session-outputs-failed") == [
+               "prepare-machine-step-11",
+               "prepare-machine-step-12",
+               "prepare-machine-step-13",
+               "prepare-machine-step-3"
+             ]
+
+      refute "prepare-machine-session-2" in rows(html)
+    end
   end
 
   describe "Save the outputs" do
@@ -700,27 +728,55 @@ defmodule ApiaryWeb.RunListTest do
       assert "prepare-machine-session-2-agent" in skipped(html)
     end
 
-    test "a step that runs after a session's start goes into the next Start session" do
+    test "a step that runs after a session's start stays in that Start session" do
       # A setup step at 150 s, while session 1 runs, before session 2 starts at 203 s.
       setup = step(3, "setup", "setup npm ci", 150, 2)
       html = list(two_sessions(%{steps: two_sessions().steps ++ [setup]}))
 
-      assert children(html, "prepare-machine-session-prepare") == ["prepare-machine-step-2"]
-
-      assert children(html, "prepare-machine-session-2-prepare") == [
-               "prepare-machine-step-3",
-               "prepare-machine-step-4"
+      assert children(html, "prepare-machine-session-prepare") == [
+               "prepare-machine-step-2",
+               "prepare-machine-step-3"
              ]
+
+      assert children(html, "prepare-machine-session-2-prepare") == ["prepare-machine-step-4"]
     end
 
-    test "a step after the last session's start, with no later session, goes into one that has not started" do
+    test "the steps after session 1, before session 2's join, are in session 1" do
+      # After fails from 195 s, before session 1's exit at 200 s; Commit and Merge run
+      # after it, before session 2 joins at 201 s.
+      steps =
+        two_sessions().steps ++
+          [
+            step(11, "after", "After", 195, 1, %{state: "failed", exit_code: 1}),
+            step(12, "commit", "Commit", 197, 1),
+            step(13, "merge", "Merge", 199, 1)
+          ]
+
+      html = list(two_sessions(%{steps: steps}))
+
+      assert children(html, "prepare-machine-session-prepare") == ["prepare-machine-step-2"]
+
+      assert children(html, "prepare-machine-session-outputs-failed") == [
+               "prepare-machine-step-11",
+               "prepare-machine-step-12",
+               "prepare-machine-step-13"
+             ]
+
+      assert children(html, "prepare-machine-session-2-prepare") == ["prepare-machine-step-4"]
+      assert count(html, "#prepare-machine-session-2[data-state=failed]") == 0
+    end
+
+    test "a step after the last session's start, with no later session, is in that session" do
       # A setup step at 300 s, while session 2 runs; no session starts after it.
       setup = step(5, "setup", "setup npm ci", 300, 2)
       html = list(two_sessions(%{steps: two_sessions().steps ++ [setup]}))
 
-      assert children(html, "prepare-machine-session-2-prepare") == ["prepare-machine-step-4"]
-      assert "prepare-machine-session-3" in rows(html)
-      assert children(html, "prepare-machine-session-3-prepare") == ["prepare-machine-step-5"]
+      assert children(html, "prepare-machine-session-2-prepare") == [
+               "prepare-machine-step-4",
+               "prepare-machine-step-5"
+             ]
+
+      refute "prepare-machine-session-3" in rows(html)
     end
 
     test "each Run the agent opens to its session's events, and opens for a link into it" do

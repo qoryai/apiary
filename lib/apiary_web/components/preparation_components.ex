@@ -22,8 +22,8 @@ defmodule ApiaryWeb.PreparationComponents do
       Prepare the session, with Start the agent, Start the wall and any other step of the
       session, in the order they ran; Run the agent, from the session's start to its exit,
       with Started, Finished, the result and the model, then the session's events (the
-      `session` slot); and Save the outputs, the artifact versions the session saved and
-      its push steps. A prebuild from before, a run of the queue for the step `prebuild`,
+      `session` slot); and Save the outputs, the artifact versions the session saved, its
+      After, Commit and Merge, and its push steps. A prebuild from before, a run of the queue for the step `prebuild`,
       has in their place Build the image, its session, with the session's join and wall,
       Started, Finished and the session's events, and Save the outputs, its
       `dev.qory.run.built` with the image, as steps of the run (`prebuild_nodes/3`). Save
@@ -98,6 +98,11 @@ defmodule ApiaryWeb.PreparationComponents do
   # How long after the run ended Stop machine waits for a report, in seconds.
   @clean_up_wait_seconds 15 * 60
 
+  # The kinds of step that run after a session's agent and show under its Save the
+  # outputs, beside its pushes: the After command, and the commit and the merge of the
+  # session's work.
+  @output_kinds ~w(after commit merge)
+
   @typedoc """
   What the last row of the list shows: the starter's last report, `{:report, state, at}`;
   that a report is awaited until `due_at`, `{:waiting, due_at}`; that none came,
@@ -108,6 +113,17 @@ defmodule ApiaryWeb.PreparationComponents do
           | {:waiting, DateTime.t()}
           | :no_report
           | :stays
+
+  @doc """
+  The numbers of the failed steps that the sessions' Save the outputs show: their
+  pushes, After, Commit and Merge.
+  """
+  @spec failed_outputs(Preparation.t()) :: [pos_integer]
+  def failed_outputs(preparation) do
+    for place <- plan(preparation).sessions,
+        %{state: "failed", number: number} <- shown_pushes(place, preparation),
+        do: number
+  end
 
   @doc """
   Whether a preparation has a row to show: a machine, a step with a row, a push, or an
@@ -1062,18 +1078,19 @@ defmodule ApiaryWeb.PreparationComponents do
 
   # Where each step of the run goes: `machine`, the steps of Prepare machine, and
   # `sessions`, one place per agent session in the order they started, each with its
-  # join, its wall, the other steps between it and the session before, its pushes and the
-  # versions it saved. A join, and any step but a wall that runs after the first
-  # session's start, belong to the first agent session that starts after it; a wall to
+  # join, its wall, the other steps between its start and the next session's, its pushes
+  # and the versions it saved. A join belongs to the first agent session that starts
+  # after it, else to a session that has not started, after the others. A wall goes to
   # the session of the last join before it when no agent session started between the
-  # two, else to the last session that started before it; a push to the last session
-  # that started before it; a version to the last that started before its time. A step
-  # or a push with no such session, as on a run that failed before any session started,
-  # goes to a session that has not started, after the others. A step with only its exit
-  # goes to the last session that started before its exit. The `image` step of a
-  # prebuild from before, which Forager wrote in the session's join after the session's
-  # start, goes to Prepare machine. Helper steps, and the step of the kind `machine` of a run a pool
-  # claimed, which is Start machine, have no place.
+  # two, else to the last session that started before it. Any other step that runs after
+  # the first session's start goes to the last session that started before it, by its
+  # start, else by its exit: an after, a commit or a merge to its pushes, any other to
+  # its steps. A push goes to the last session that started before it; a version to the
+  # last that started before its time. A step or a push with no session, as on a run
+  # that failed before any session started, goes to a session that has not started. The
+  # `image` step of a prebuild from before, which Forager wrote in the session's join
+  # after the session's start, goes to Prepare machine. Helper steps, and the step of the
+  # kind `machine` of a run a pool claimed, which is Start machine, have no place.
   defp plan(preparation) do
     steps =
       preparation.steps
@@ -1093,9 +1110,17 @@ defmodule ApiaryWeb.PreparationComponents do
     {machine, places, next} =
       Enum.reduce(steps, {[], places, next}, fn step, {machine, places, next} ->
         case place_of(step, places, steps, preparation[:prebuild]) do
-          :machine -> {[step | machine], places, next}
-          :next -> {machine, places, put_step(next, step)}
-          index -> {machine, update_place(places, index, &put_step(&1, step)), next}
+          :machine ->
+            {[step | machine], places, next}
+
+          :next ->
+            {machine, places, put_step(next, step)}
+
+          {:outputs, i} ->
+            {machine, update_place(places, i, &%{&1 | pushes: &1.pushes ++ [step]}), next}
+
+          index ->
+            {machine, update_place(places, index, &put_step(&1, step)), next}
         end
       end)
 
@@ -1171,13 +1196,13 @@ defmodule ApiaryWeb.PreparationComponents do
           seq < first.session.sequence ->
         :machine
 
-      # A step with only its exit may have started before the session: it stays with the
-      # last session that started before its exit.
-      is_nil(step.started_sequence) ->
-        started_before(places, seq).index
+      # Forager writes a session's start as its join ends, so every later step of the
+      # session comes after its start. A step with only its exit is placed by its exit.
+      step.kind in @output_kinds ->
+        {:outputs, started_before(places, seq).index}
 
       true ->
-        next_place(places, seq)
+        started_before(places, seq).index
     end
   end
 
@@ -1761,7 +1786,8 @@ defmodule ApiaryWeb.PreparationComponents do
   end
 
   # Save the outputs: the versions the session's agent saved and the session's pushes,
-  # with the key `key`. A new row once a push failed, so it opens on an open page.
+  # After, Commit and Merge, with the key `key`. A new row once one of its steps failed,
+  # so it opens on an open page.
   defp outputs_node(key, %{pushes: [], versions: []}, alive),
     do: missing(key, gettext("Save the outputs"), alive)
 
@@ -1792,7 +1818,8 @@ defmodule ApiaryWeb.PreparationComponents do
       ticking: row.ticking,
       events: events,
       versions: place.versions,
-      children: Enum.map(place.pushes, &step_node/1)
+      children:
+        place.pushes |> Enum.sort_by(&{sequence(&1) || 0, &1.number}) |> Enum.map(&step_node/1)
     )
   end
 
@@ -2075,12 +2102,12 @@ defmodule ApiaryWeb.PreparationComponents do
     [exit, result] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join(" · ")
   end
 
-  # Save the outputs: the artifact versions saved, and the push steps. It starts at
-  # the first push's start and ends at the end of the last push; with no push step, it
-  # spans from the first version pushed to the last. It is failed when a push failed; else
-  # running when one runs; else cancelled when one was cancelled; else succeeded. Its
-  # duration is nil while a push runs, and when it starts and ends at one moment. Nil
-  # with neither.
+  # Save the outputs: the artifact versions saved, and the steps in `after_session`: the
+  # pushes, and a session's After, Commit and Merge. It starts at the first step's start
+  # and ends at the end of the last step; with no step, it spans from the first version
+  # pushed to the last. It is failed when a step failed; else running when one runs;
+  # else cancelled when one was cancelled; else succeeded. Its duration is nil while a
+  # step runs, and when it starts and ends at one moment. Nil with neither.
   defp outputs_row(preparation) do
     steps = pushes(preparation)
     versions = Map.get(preparation, :outputs, [])
